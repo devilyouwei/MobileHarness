@@ -24,7 +24,7 @@ Use the unsuffixed resource for English and a `.zh-Hans` sibling for Simplified 
 | `Shared/SkillCatalog.json`、`Shared/AgentCatalog.json`、`Shared/ActionCatalog.json` | 目录标题及条目排版。Swift 填入公开 Skill、获准委派的 Agent 和本轮有效 Action（`ActionCatalog` 只含 Action；参数行不含类型）。 |
 | `Shared/ControlCatalog.json` | `# AGENT CONTROLS` 段：control 声明排版加所有者使用指南。仅有 control 的 Agent 渲染。 |
 | `Shared/StateContext.json` | 状态 system 消息（`# STATE`）的模板：`frame`、`## CURRENT STATE`、`## CURRENT STATE IMAGES`、`## AGENT STATE`，以及系统提示中 `# STATE VARIABLES` 的声明排版。 |
-| `<AgentName>/Agent.json` | 必需。v14 身份、通信权限和状态声明。只有 Assistant 和 Writer 声明基础 skills。 |
+| `<AgentName>/Agent.json` | 必需。v15 身份、通信权限和状态声明。只有 Assistant 和 Writer 声明基础 skills。 |
 | `<AgentName>/Description.md`、`Description.zh-Hans.md` | 角色的英文与简体中文公开简介，供委派目录使用，每种语言最多 2048 UTF-8 字节。 |
 | `<AgentName>/Agent.zh-Hans.json` | 有状态文案翻译时提供，以 `state.<name>` 对应状态声明。 |
 | `Assistant/Instructions.md` | Assistant 自身的身份、用户沟通和如实汇报责任。业务流程归 Skill，共用协议提示词归 `Shared/`。 |
@@ -45,15 +45,14 @@ Use the unsuffixed resource for English and a `.zh-Hans` sibling for Simplified 
 
 ## Agent.json 字段
 
-除可选的 skills 外，下列顶层字段应显式填写；空数组写 `[]`，空信道映射写 `{}`，不得用缺失或 null 表示。配置不接受 `actions` / `tools`、函数文档或未实现字段；加载器展开 skills，并从 Skill 函数绑定和 canonical 元数据生成目录；Agent.json 出现 functions/actions/tools 会明确拒绝。Agent.json 是角色初始化时加载的 skills、states、channels 与 feedback 的配置和校验入口；Skill 目录下的 Skill.json 由 Assistant 和 Writer 的模型上下文使用，其 `useStates` 只表示该 Skill 工作所需的状态。
+除可选的 skills 外，下列顶层字段应显式填写；空数组写 `[]`，空信道映射写 `{}`，不得用缺失或 null 表示。配置不接受 `actions` / `tools`、函数文档或未实现字段；加载器展开 skills，并从 Skill 函数绑定和 canonical 元数据生成目录；Agent.json 出现 functions/actions/tools 会明确拒绝。Agent.json 是角色初始化时加载的 skills、states 与 channels 的配置和校验入口；Skill 目录下的 Skill.json 由 Assistant 和 Writer 的模型上下文使用，其 `useStates` 只表示该 Skill 工作所需的状态。
 
 | 字段 | 类型 | 作用 |
 | --- | --- | --- |
-| `version` | integer | 资源 Schema 版本，当前固定为 14；不是角色发布版本。加载器投影为 AgentCore v10 函数/通信契约。 |
+| `version` | integer | Bundled resource schema version 15, projected into the AgentCore v11 contract. |
 | `id` | string | 实际 Agent 身份，用于执行所有权、通信和上下文隔离；必须与代码创建的身份一致且全局唯一。 |
 | `category` | string | 必填的静态类别，只接受 `perception` 或 `cognition`；缺失、null、错误类型及未知值拒绝加载。加载后进入 AgentConfiguration 和 AgentDescriptor。 |
 | `channels` | object | 以业务协议为键，声明实际信道名及收发方式。 |
-| `feedback` | string array | 角色接收的执行反馈协议，由执行所有者适配器投递。 |
 | `skills` | string array | Assistant 和 Writer 必填，声明模型使用的基础 Skill ID，无重复、最多 16 个。三个 Perception 角色和 Memory 省略此字段。 |
 | `states` | object array | 角色预设的自身变量声明，最多 16 项，见下表；无预设变量写 `[]`。 |
 
@@ -76,17 +75,26 @@ Assistant 的 `state.set` 控制声明提供 `wakeCondition`，仅供进入 quie
 
 ### channels / 信道声明
 
-The key identifies the versioned business signal. The caller supplies the transport name and kind to Gateway when binding its endpoint. Rename matching declarations together. Gateway does not load Agent resources.
+Each key identifies a versioned Signal protocol. Its `name` selects the transport and its `type` is `send` or `pubSub`. Agents registers the declarations when it binds the role. For a directed channel, the receiver declares `receive: true` and installs a handler. Each caller declares its outgoing channel. For a publication, the producer declares `publish: true` and the subscriber declares `sources` and optional `events`. Rename the participating declarations together.
 
-键是稳定的业务协议，`name` 是信道名。`type` 为 `send` 或 `pubSub`。定向请求的接收方声明 `receive: true` 并绑定对应处理器，调用方使用自己的 `name` 投递。发布方声明 `publish: true`，订阅方声明 `sources`，可用 `events` 选择事件。信道改名时同步修改相关端的声明；协议、消息载荷和处理器保持原有身份。
+| Protocol | Issuing role | Actions execution endpoint |
+| --- | --- | --- |
+| `tool.call.v1` | Sends a Tool invocation or Tool round boundary | Receives and admits each invocation independently |
+| `tool.call.result.v1` | Receives the value or error while its request is in flight | Sends to the issuing incarnation |
+| `action.call.v1` | Assistant submits an Action or Action round boundary | Receives and schedules under the Shell's channel and wait rules |
+| `action.call.result.v1` | Assistant receives the terminal | Sends to the issuing incarnation |
+| `action.control.v1` | Assistant sends an execution control | Receives the control |
+| `action.execution.event.v1` | Assistant receives execution starts and control events | Sends to the issuing incarnation |
 
-The runtime.delivery.v1 key selects a directed host ingress for task termination and activity notifications. The envelope retains the original business signal protocol. 承担任务的角色使用 runtime.delivery.v1 配置宿主定向通知入口；任务停止通知保留原信号协议及所有者身份。
+All six bundled roles use Tools. Agents validates required declarations during resource loading. Each result channel is distinct from the request channel. An acknowledgment on a call carries no business result. Role code decides whether receiving a result advances its workflow or triggers model reasoning.
 
-SpeechPerception 发布 VAD 的 `perception.speech.activity.v1`、ASR 的 `user.input.speech.v1` 和关键词的 `perception.speech.keyword.v1`。Assistant 订阅 VAD、ASR 的 final 和 `keywordMatched`。姿态和声源保持各自的频道。ApplicationControl 在独立的 `agent.interruption` 频道发布 `agent.interruption.v1`，由 Assistant 处理。
+Task-capable roles declare `runtime.delivery.v1` for directed host task termination and activity notifications. The runtime sends from its registered endpoint and preserves the original business protocol and owner identity in the delivery.
 
-Writer、Memory、VisionPerception、ApplicationControl 启用 `agent.task.v1`，包含 submit/update/answer/status/cancel。代码目录声明正文能力；当前模型可见的文本适配器为 Writer，其他角色消费自身的类型化 scoped 正文。任务进度与终态通过 `agent.task.events.v1` 在 `agent.task` 频道按任务身份订阅，Assistant 从启动装配起静态订阅 Writer 的 agent.task 频道，按任务/session 跟踪返回；任务结束只清理跟踪，停止角色才关闭常驻频道。Writer 等任务执行角色通过 publish 声明 agent.task / agent.task.events.v1，实际按需发布，不能触发对方订阅。启动校验订阅来源配置及匹配的 publication，并验证双方真实代码能力；不要求双方在线，允许 publication 没有订阅者。任务恢复/消费失败由消费角色诊断。请求直接返回类型化 Reply；publish 只确认接纳。配置不包含发送者/接收者配对白名单。
+SpeechPerception publishes VAD activity, final speech and keyword matches to Assistant. Pose and sound source use dedicated channels. ApplicationControl publishes `agent.interruption.v1` to Assistant on `agent.interruption`.
 
-未知字段、旧 signals/inputs/sends/communication、重复或重叠订阅、协议/频道不一致及未实现处理器都拒绝加载。角色目录只投影已启用协议和真实代码适配能力；公开介绍不创造权限。动作反馈按实际执行所有者返回，不能通过任意订阅获得。
+Writer, Memory, VisionPerception and ApplicationControl receive `agent.task.v1` submit, update, answer, status and cancel requests. Writer exposes the text submission adapter. Other task receivers use their own typed content. Task owners publish progress and terminal events on `agent.task` using `agent.task.events.v1`. Assistant subscribes to Writer at startup, tracks results by task and session, and removes that tracking at task completion. Role retirement closes the subscription. Startup validates each static subscription against the declared source and its publication. Publishers may operate without online subscribers. Consumers diagnose recovery or consumption failures. Direct requests return a typed reply. Publication acknowledges admission.
+
+Loading rejects unknown fields, legacy resource keys, overlapping subscriptions, inconsistent protocol bindings and missing implementations. The role catalog exposes the enabled protocols backed by code. Execution results are addressed to their owner.
 
 ## 函数注册来源
 
@@ -122,7 +130,7 @@ Assistant 的输入协议 `instructions` 注入同一 `replyInterruptedMarker`�
 
 1. 先确定 Agent 是否必要。用户对话流程优先作为 Skill；独立感知、设备状态机、事务或后台流程才由独立 Agent 承担。先更新代码目录设计，说明上下文所有权、输入预处理、容量、取消、清理、失败和重启行为。
 2. 新目录必须按仓库规则取得批准。角色代码放 Agents，纯资源放本目录，索引登记到 Catalog；不新增顶层模块或第二套加载路径。
-3. 创建 v14 Agent.json，在同目录的 Description.md 维护公开介绍，在 JSON 中声明已实现的通信契约和状态，Assistant 和 Writer 配置基础 Skill；不创建 Permissions.json，不复制 Skill 的业务函数。配置名、运行时 id、代码身份、通信 source / target 分别核对，不能混用。
+3. 创建 v15 Agent.json，在同目录的 Description.md 维护公开介绍，在 JSON 中声明已实现的通信契约和状态，Assistant 和 Writer 配置基础 Skill；不创建 Permissions.json，不复制 Skill 的业务函数。配置名、运行时 id、代码身份、通信 source / target 分别核对，不能混用。
 4. 需要对话时遵守 Assistant + Skill 边界；确定性 Agent 不复制 Assistant Chat worker。需要标题等模型事务时使用事务专用模板，不创建普通历史记录。
 5. 能力变更更新 canonical 元数据、拥有者代码 README 和对应 Skills；同一函数绑定保持一致。身份和协议不兼容变更必须设计迁移，不能用改文件名隐式迁移持久化数据。
 6. 新增可委派角色需要实现接收、执行、取消和终态，并在通信中声明消息权限。投递接纳与终态分别确认。角色的私有上下文由自己持有。
@@ -185,7 +193,7 @@ Controls.md 区分自身目标 state.set 与向同伴委派的 send，不维护�
 
 ## 公开目录装配与失败
 
-AgentConfigurations 按 Catalog 读取 v14 资源并校验必填字段、身份、通信声明与容量；缺失、未知字段、错误类型、旧版本和超限均明确失败，不用旧介绍兜底。最多 32 个角色，每条介绍最多 2048 UTF-8 字节，最终目录最多 8192 字节，超限不截断。
+AgentConfigurations 按 Catalog 读取 v15 资源并校验必填字段、身份、通信声明与容量；缺失、未知字段、错误类型、旧版本和超限均明确失败，不用旧介绍兜底。最多 32 个角色，每条介绍最多 2048 UTF-8 字节，最终目录最多 8192 字节，超限不截断。
 
 Assistant 用已启用协议和 AgentTaskMessaging 的代码适配能力 组装公开目录。有效函数目录包含 `send` 时展示实际接收 agent.task.v1 的角色，目前为 Writer。
 

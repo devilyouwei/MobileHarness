@@ -157,7 +157,7 @@ public enum AgentConfigurations {
             else { throw AgentConfigurationError.invalidFormat }
         }
     }
-    /// Bundled role metadata is separate from the compiled v10 function/communication contract.
+    /// Bundled role metadata is separate from the compiled v11 function/communication contract.
     struct Resource: Decodable {
         let version: Int
         let id: String
@@ -173,24 +173,40 @@ public enum AgentConfigurations {
             init?(intValue: Int) { return nil }
         }
         private enum CodingKeys: String, CodingKey {
-            case version, id, category, channels, feedback, skills, states
+            case version, id, category, channels, skills, states
         }
         init(from decoder: any Decoder) throws {
             let all = try decoder.container(keyedBy: Key.self)
             guard
                 Set(all.allKeys.map(\.stringValue)).subtracting(["skills"]) == [
-                    "version", "id", "category", "channels", "feedback", "states",
+                    "version", "id", "category", "channels", "states",
                 ]
             else { throw AgentConfigurationError.invalidFormat }
             let fields = try decoder.container(keyedBy: CodingKeys.self)
             version = try fields.decode(Int.self, forKey: .version)
-            guard version == 14 else { throw AgentConfigurationError.unsupportedVersion(version) }
+            guard version == 15 else { throw AgentConfigurationError.unsupportedVersion(version) }
             id = try fields.decode(String.self, forKey: .id)
             category = try fields.decode(AgentCategory.self, forKey: .category)
+            let role = AgentID(rawValue: id)
             communication = try .init(
                 channels: fields.decode([String: AgentChannelBinding].self, forKey: .channels),
-                feedback: fields.decode([String].self, forKey: .feedback), contracts: AgentContracts.communication)
-            let role = AgentID(rawValue: id)
+                feedback: AgentContracts.localFeedback(for: role), contracts: AgentContracts.communication)
+            var required = [ToolCallSignal.contract, ToolExecutionResult.contract]
+            if role == .assistant {
+                required += [
+                    ActionCallSignal.contract, ExecutionResult.contract, ActionControl.contract,
+                    ActionExecutionEventSignal.contract,
+                ]
+            }
+            if role != .speechPerception {
+                required += [CommunicationContracts.runtimeDelivery, AgentTaskRequest.contract]
+            }
+            for protocolID in required where communication.sendChannels[protocolID] == nil {
+                throw AgentProtocolStartupError(
+                    agentID: role, field: "channels." + protocolID,
+                    protocolID: protocolID, reason: .missingRequiredProtocol)
+            }
+            try AgentContracts.validateBundledPeerChannels(communication, role: role)
             if role == .assistant || role == .writer {
                 baseSkills = try fields.decode([String].self, forKey: .skills)
             } else {
@@ -384,7 +400,7 @@ public enum AgentConfigurations {
         }
         root.removeValue(forKey: "skills")
         root.removeValue(forKey: "states")
-        root["version"] = 10
+        root["version"] = 11
         if metadata.baseSkills.isEmpty {
             root["actions"] = ["Speech": [], "Display": []]
             root["tools"] = []
@@ -399,16 +415,17 @@ public enum AgentConfigurations {
         }
         let configuration = try AgentConfiguration(
             contracts: AgentContracts.communication,
+            localFeedback: AgentContracts.localFeedback(for: .init(rawValue: metadata.id)),
             data: JSONSerialization.data(withJSONObject: root, options: [.sortedKeys]))
         cache.lock.withLock { cache.agents[name] = configuration }
         return configuration
     }
     public static func registry(_ bindings: [Binding], owner: AgentID? = nil) throws -> CapabilityRegistry {
         let d = try declaration(bindings, owner: owner, localize: true)
-        var root: [String: Any] = [
-            "version": 10, "id": "catalog", "category": "perception", "actions": d.actions, "tools": d.tools,
+        let root: [String: Any] = [
+            "version": 11, "id": "catalog", "category": "perception", "actions": d.actions, "tools": d.tools,
             "scheduling": d.scheduling,
-            "channels": [String: Any](), "feedback": [String](),
+            "channels": [String: Any](),
         ]
         let configuration = try AgentConfiguration(data: JSONSerialization.data(withJSONObject: root))
         return configuration.capabilities

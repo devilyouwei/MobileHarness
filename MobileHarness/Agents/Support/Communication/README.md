@@ -74,4 +74,4 @@ AgentTaskMessaging 供角色目录与发送端校验已实现的后台消息路�
 
 角色的请求和发布适配器按业务协议查找当前配置的信道。定向请求的 Reply 随原请求返回，任务进度和终态通过已绑定的发布信道投递。 [channel declaration contract](../../Resources/AgentAuthoring.md#channels--信道声明)
 
-Compiled v9 configuration remains readable for programmatic callers. Its directed requests resolve the receiver by protocol. Bundled Agent.json uses v14 and compiles to v10 with explicit endpoint names.
+Compiled v9 configuration remains readable for programmatic callers. Its directed requests resolve the receiver by protocol. Bundled Agent.json uses v15 and compiles to v11 with explicit endpoint names.

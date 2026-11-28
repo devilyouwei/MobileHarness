@@ -59,6 +59,13 @@ struct SignalRequestHandler: Sendable {
     let requestType: ObjectIdentifier
     let replyType: ObjectIdentifier
     let operation: @Sendable (any Sendable, SignalRequestContext) async throws -> any Sendable
+
+    func validate<Request, Reply>(_ descriptor: SignalRequestProtocol<Request, Reply>) throws {
+        guard requestType == ObjectIdentifier(Request.self), replyType == ObjectIdentifier(Reply.self),
+            maximumRequestBytes == descriptor.maximumRequestBytes, maximumReplyBytes == descriptor.maximumReplyBytes,
+            timeout == descriptor.timeout
+        else { throw SignalTransportError.schemaMismatch }
+    }
 }
 
 struct SignalRequestInvocation: Sendable {
@@ -74,6 +81,11 @@ final class SignalReplyBox<Value: Sendable>: Sendable {
             return result
         }
     }
+}
+
+struct ChannelProtocol: Hashable {
+    let channel: String
+    let contract: String
 }
 
 enum SignalRequestChain {
@@ -95,11 +107,15 @@ extension SignalTransport {
         handler: @escaping @Sendable (Request, SignalRequestContext) async throws -> Reply
     ) throws {
         try validateRequestEndpoint(endpoint)
-        guard requestHandlers[endpoint]?[descriptor.id] == nil else { throw SignalTransportError.duplicateProtocol }
-        guard (requestHandlers[endpoint]?.count ?? 0) < 32 else { throw SignalTransportError.capacityExceeded }
         let channel = channel ?? descriptor.id
-        try declareSendChannel(channel, endpoint: endpoint)
-        requestHandlers[endpoint, default: [:]][descriptor.id] = SignalRequestHandler(
+        let key = ChannelProtocol(channel: channel, contract: descriptor.id)
+        if let existing = requestHandlers[endpoint]?[key] {
+            try existing.validate(descriptor)
+            return
+        }
+        guard (requestHandlers[endpoint]?.count ?? 0) < 32 else { throw SignalTransportError.capacityExceeded }
+        try declareChannel(channel, kind: .send, endpoint: endpoint)
+        requestHandlers[endpoint, default: [:]][key] = SignalRequestHandler(
             channel: channel, maximumRequestBytes: descriptor.maximumRequestBytes,
             maximumReplyBytes: descriptor.maximumReplyBytes,
             timeout: descriptor.timeout,
@@ -127,14 +143,17 @@ extension SignalTransport {
         try validateRequestEndpoint(source)
         try validateRequestEndpoint(target)
         if let name = envelope?.explicitChannel { try validateSendChannel(name, target: target) }
-        guard let handler = requestHandlers[target]?[descriptor.id] else {
+        let handler: SignalRequestHandler?
+        if let channel = envelope?.explicitChannel {
+            handler = requestHandlers[target]?[ChannelProtocol(channel: channel, contract: descriptor.id)]
+        } else {
+            let matches = requestHandlers[target]?.filter { $0.key.contract == descriptor.id }
+            handler = matches?.count == 1 ? matches?.first?.value : nil
+        }
+        guard let handler else {
             throw SignalTransportError.unsupportedProtocol
         }
-        guard handler.requestType == ObjectIdentifier(Request.self), handler.replyType == ObjectIdentifier(Reply.self),
-            handler.maximumRequestBytes == descriptor.maximumRequestBytes,
-            handler.maximumReplyBytes == descriptor.maximumReplyBytes,
-            handler.timeout == descriptor.timeout
-        else { throw SignalTransportError.schemaMismatch }
+        try handler.validate(descriptor)
         let chain = SignalRequestChain.endpoints.isEmpty ? [source.address] : SignalRequestChain.endpoints
         guard chain.count < 8, !chain.contains(target.address) else { throw SignalTransportError.cyclicRequest }
         let size = try handler.measureRequest(request)

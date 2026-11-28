@@ -49,4 +49,4 @@ SignalTransport bounds endpoints to 128, active deliveries to 256 and reserved b
 
 Gateway state reports transport phase, endpoint and delivery counts, bytes, publications, branches and observers. State readers are independent actor-isolated snapshots. Execution, resource and role state belong to their respective owners.
 
-Gateway 提供 send 和 pubSub 两种信道。调用方声明名称及传输类型，Gateway 在投递前检查绑定并对缺失或类型不符的信道抛出 channelUnavailable。 [channel declaration contract](../Agents/Resources/AgentAuthoring.md#channels--信道声明)
+A transport retains channel names and kinds in memory. Each endpoint binds its own protocol and direction. Directed sends check the source grant and receiving endpoint. Pub/Sub uses the producer and subscription handles. [channel declaration contract](../Agents/Resources/AgentAuthoring.md#channels--信道声明)

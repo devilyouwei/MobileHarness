@@ -334,13 +334,24 @@ import StorageFiles
                 chatProvider: { [languageModels] in languageModels },
                 language: language)
         }
-        public func bindExecution(_ binding: AgentExecutionBinding, facilities: AgentGatewayCapabilities) throws {
+        @ObservationIgnored private var connectExecution: (@MainActor () async throws -> AgentRuntime)?
+
+        public func configureExecution(
+            _ binding: AgentExecutionBinding, ports: GatewayCapabilities,
+            observations: GatewayObservationAccess, engine: any ActionExecutionHost
+        ) throws {
             guard !lifecycle.isStopped else { throw AgentContainerError.stopped }
-            guard runtimeValue == nil else { throw GatewayContainerError.alreadyConfigured }
-            runtimeValue = try binding.finish(facilities)
+            guard connectExecution == nil, runtimeValue == nil else { throw GatewayContainerError.alreadyConfigured }
+            connectExecution = {
+                let assembly = AgentGatewayAssembly(
+                    signals: ports.signals, admission: ports.admission, configuration: binding.configuration)
+                let facilities = try await assembly.bind(ports: ports, observations: observations, engine: engine)
+                return try binding.finish(facilities)
+            }
         }
         /// App calls this after Gateway stops, retaining execution endpoints through cleanup.
         public func releaseExecutionBindings() async {
+            connectExecution = nil
             await runtimeValue?.shutdown()
             runtimeValue = nil
         }
@@ -473,6 +484,10 @@ import StorageFiles
             }
         }
         private func startServices() async throws {
+            if let connectExecution {
+                self.connectExecution = nil
+                runtimeValue = try await connectExecution()
+            }
             try await startAgents()
             try Task.checkCancellation()
             try await startNativeServices()

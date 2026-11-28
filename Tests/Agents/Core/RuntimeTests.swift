@@ -109,6 +109,7 @@ private actor Recorder {
         await recorder.act()
     }
     await island.start()
+    for name in [present.id, capture.id] { try await transport.registerSender(producer, channel: name, contract: name) }
     try await transport.registerRequest(present, endpoint: execution) { $0 }
     try await transport.registerRequest(capture, endpoint: execution) { value in
         await island.submit(.init(title: "Listening", primary: .symbol(name: "mic.fill")))

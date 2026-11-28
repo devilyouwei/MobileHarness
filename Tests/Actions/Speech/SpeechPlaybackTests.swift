@@ -283,6 +283,8 @@ func playbackControlUsesExecutionIdentityAndKeepsSpeakRunning(scenario: Playback
     let ports = try gateway.configure()
     let execution = try await ActionExecutionTransport.connect(
         ports: ports, engine: engine,
+        policy: try CommunicationPolicy(
+            contracts: AgentContracts.communication, configurations: AgentConfigurations.all()),
         receiveActionResult: { result, _ in results.withLock { $0.append(result) } },
         deliverStart: { start in
             starts.withLock { $0.append(start) }
@@ -293,7 +295,8 @@ func playbackControlUsesExecutionIdentityAndKeepsSpeakRunning(scenario: Playback
             return .accepted
         })
     let owner = ExecutionOwner(endpoint: "assistant", incarnation: "incarnation", sessionID: "session")
-    _ = try await ports.signals.register(address: owner.endpoint, incarnation: owner.incarnation) { _ in }
+    let caller = try await ports.signals.register(address: owner.endpoint, incarnation: owner.incarnation) { _ in }
+    try await execution.bindCaller(caller)
     let context = ActionExecutionContext(source: owner.endpoint, sessionID: owner.sessionID, inputID: "reply")
     let invocation = try ScheduledAction(
         envelope: .init(

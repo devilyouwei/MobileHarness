@@ -1,5 +1,5 @@
 {
-  "version": 14,
+  "version": 15,
   "category": "cognition",
   "id": "assistant",
   "skills": [
@@ -74,12 +74,33 @@
       "type": "send",
       "name": "runtime.agent",
       "receive": true
+    },
+    "tool.call.v1": {
+      "type": "send",
+      "name": "tool.call"
+    },
+    "tool.call.result.v1": {
+      "type": "send",
+      "name": "tool.call.result",
+      "receive": true
+    },
+    "action.call.v1": {
+      "type": "send",
+      "name": "action.call"
+    },
+    "action.call.result.v1": {
+      "type": "send",
+      "name": "action.call.result",
+      "receive": true
+    },
+    "action.control.v1": {
+      "type": "send",
+      "name": "action.control"
+    },
+    "action.execution.event.v1": {
+      "type": "send",
+      "name": "action.execution.event",
+      "receive": true
     }
-  },
-  "feedback": [
-    "action.execution.event.v1",
-    "action.result.v1",
-    "tool.result.v1",
-    "action.control.result.v1"
-  ]
+  }
 }

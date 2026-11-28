@@ -36,7 +36,7 @@ public struct SignalEndpoint: Hashable, Sendable {
     fileprivate let token: UUID
 }
 public struct GatewaySignal: Sendable {
-    public let source: SignalEndpoint?
+    public let source: SignalEndpoint
     public let envelope: SignalEnvelope
     public let payload: any Sendable
 }
@@ -72,7 +72,8 @@ public actor SignalTransport {
         try Task.checkCancellation()
         let events = await eventFacility?.runtimeCounts() ?? [:]
         var runtime: [String: GatewayStateSnapshot.Value] = [
-            "endpoints": .count(endpoints.count), "deliveries": .count(deliveries.count),
+            "channels": .count(definitions.count), "endpoints": .count(endpoints.count),
+            "deliveries": .count(deliveries.count),
             "active": .count(active), "bytes": .count(bytes),
             "closed": .flag(closed), "eventFacility": .flag(eventFacility != nil),
         ]
@@ -83,16 +84,52 @@ public actor SignalTransport {
     private var sendChannels: [SignalEndpoint: Set<String>] = [:]
     private var channelBindings: [SignalEndpoint: [String: SignalChannelKind]] = [:]
 
+    private var definitions: [String: SignalChannelKind] = [:]
+    private var outbound: [SignalEndpoint: Set<ChannelProtocol>] = [:]
+
+    /// Definitions live until shutdown. Endpoint grants live only for one incarnation.
+    public func registerChannel(_ name: String, kind: SignalChannelKind) throws {
+        guard !closed else { throw SignalTransportError.closed }
+        try validateChannel(name, kind: kind)
+        definitions[name] = kind
+    }
+
+    private var receivers: [SignalEndpoint: [ChannelProtocol: @Sendable (GatewaySignal) async throws -> Void]] = [:]
+
+    public func registerReceiver(
+        _ endpoint: SignalEndpoint, channel: String, contract: String,
+        receive: @escaping @Sendable (GatewaySignal) async throws -> Void
+    ) throws {
+        try validateRequestEndpoint(endpoint)
+        guard !contract.isEmpty, contract.utf8.count <= 128 else { throw SignalTransportError.invalidEnvelope }
+        let binding = ChannelProtocol(channel: channel, contract: contract)
+        guard receivers[endpoint]?[binding] == nil else { return }
+        guard (receivers[endpoint]?.count ?? 0) < 128 else { throw SignalTransportError.capacityExceeded }
+        try declareChannel(channel, kind: .send, endpoint: endpoint)
+        receivers[endpoint, default: [:]][binding] = receive
+    }
+
+    public func registerSender(_ endpoint: SignalEndpoint, channel: String, contract: String) throws {
+        try validateRequestEndpoint(endpoint)
+        guard !contract.isEmpty, contract.utf8.count <= 128 else { throw SignalTransportError.invalidEnvelope }
+        let grant = ChannelProtocol(channel: channel, contract: contract)
+        guard outbound[endpoint]?.contains(grant) != true else { return }
+        guard (outbound[endpoint]?.count ?? 0) < 128 else { throw SignalTransportError.capacityExceeded }
+        try registerChannel(channel, kind: .send)
+        outbound[endpoint, default: []].insert(grant)
+    }
+
     private func validateChannel(_ name: String, kind: SignalChannelKind) throws {
         guard !name.isEmpty, name.utf8.count <= 256,
-            !channelBindings.values.contains(where: { $0[name].map { $0 != kind } == true })
+            definitions[name].map({ $0 == kind }) ?? true
         else { throw SignalTransportError.channelUnavailable(name) }
+        guard definitions[name] != nil || definitions.count < 256 else { throw SignalTransportError.capacityExceeded }
     }
 
     /// Declaring a channel selects its transport. Only a receiver or producer binding admits delivery.
     public func declareChannel(_ name: String, kind: SignalChannelKind, endpoint: SignalEndpoint) throws {
         try validateRequestEndpoint(endpoint)
-        try validateChannel(name, kind: kind)
+        try registerChannel(name, kind: kind)
         channelBindings[endpoint, default: [:]][name] = kind
     }
 
@@ -101,16 +138,16 @@ public actor SignalTransport {
         sendChannels[endpoint, default: []].insert(name)
     }
     func validateSendChannel(_ name: String, target: SignalEndpoint) throws {
-        guard sendChannels[target]?.contains(name) == true else { throw SignalTransportError.channelUnavailable(name) }
+        guard channelBindings[target]?[name] == .send else { throw SignalTransportError.channelUnavailable(name) }
     }
 
-    var requestHandlers: [SignalEndpoint: [String: SignalRequestHandler]] = [:]
+    var requestHandlers: [SignalEndpoint: [ChannelProtocol: SignalRequestHandler]] = [:]
     func validateRequestEndpoint(_ endpoint: SignalEndpoint) throws {
         guard !closed else { throw SignalTransportError.closed }
         guard endpoints[endpoint.address]?.port == endpoint else { throw SignalTransportError.staleEndpoint }
     }
     private struct Delivery {
-        let source: SignalEndpoint?
+        let source: SignalEndpoint
         let target: SignalEndpoint
         let cleanup: Bool
         let task: Task<Void, any Error>
@@ -138,13 +175,17 @@ public actor SignalTransport {
         }
         guard endpoints[address] != nil || endpoints.count < 128 else { throw SignalTransportError.capacityExceeded }
         guard replaceExisting || endpoints[address] == nil else { throw SignalTransportError.duplicateEndpoint }
+        guard Set(definitions.keys).union(declared).count <= 256 else { throw SignalTransportError.capacityExceeded }
         for name in declared { try validateChannel(name, kind: .send) }
+        for name in declared { definitions[name] = .send }
         if let existing = endpoints[address], existing.port.incarnation == incarnation {
             for name in declared { try declareSendChannel(name, endpoint: existing.port) }
             return existing.port
         }
         let retired = endpoints[address]?.port
         if let retired {
+            receivers[retired] = nil
+            outbound[retired] = nil
             channelBindings[retired] = nil
             sendChannels[retired] = nil
             requestHandlers[retired] = nil
@@ -170,6 +211,8 @@ public actor SignalTransport {
     public func unregister(_ endpoint: SignalEndpoint) async {
         guard endpoints[endpoint.address]?.port == endpoint else { return }
         endpoints[endpoint.address] = nil
+        receivers[endpoint] = nil
+        outbound[endpoint] = nil
         channelBindings[endpoint] = nil
         sendChannels[endpoint] = nil
         await eventFacility?.unregister(endpoint)
@@ -184,13 +227,21 @@ public actor SignalTransport {
     }
     /// Directed delivery acknowledges the receiver's return and bounds the whole request.
     public func send(
-        source: SignalEndpoint?, target: SignalEndpoint, envelope: SignalEnvelope,
+        source: SignalEndpoint, target: SignalEndpoint, envelope: SignalEnvelope,
         payload: any Sendable, timeout: Duration = .seconds(30)
     ) async throws {
         guard timeout > .zero, timeout <= .seconds(120) else { throw SignalTransportError.invalidEnvelope }
         try validateEnvelope(envelope)
         try validateEndpoint(source, target: target)
         try validateSendChannel(envelope.channel, target: target)
+        let binding = ChannelProtocol(channel: envelope.channel, contract: envelope.contract)
+        guard outbound[source]?.contains(binding) == true else {
+            throw SignalTransportError.channelUnavailable(envelope.channel)
+        }
+        guard
+            payload is SignalRequestInvocation || sendChannels[target]?.contains(envelope.channel) == true
+                || receivers[target]?[binding] != nil
+        else { throw SignalTransportError.channelUnavailable(envelope.channel) }
         let latest = ContinuousClock.now.advanced(by: timeout)
         let deadline = envelope.expiresAt.map { min($0, latest) } ?? latest
         let addressed = SignalEnvelope(
@@ -208,12 +259,12 @@ public actor SignalTransport {
     }
 
     private func deliver(
-        source: SignalEndpoint?, target: SignalEndpoint, envelope: SignalEnvelope,
+        source: SignalEndpoint, target: SignalEndpoint, envelope: SignalEnvelope,
         payload: any Sendable, deadline: ContinuousClock.Instant?
     ) async throws {
         try Task.checkCancellation()
         try validateEnvelope(envelope)
-        if let source, endpoints[source.address]?.port != source { throw SignalTransportError.staleEndpoint }
+        if endpoints[source.address]?.port != source { throw SignalTransportError.staleEndpoint }
         guard let receiver = endpoints[target.address], receiver.port == target else {
             throw SignalTransportError.staleEndpoint
         }
@@ -278,7 +329,7 @@ public actor SignalTransport {
     }
 
     private func deliverToEndpoint(
-        _ receiver: Endpoint, source: SignalEndpoint?, envelope: SignalEnvelope,
+        _ receiver: Endpoint, source: SignalEndpoint, envelope: SignalEnvelope,
         payload: any Sendable, deadline: ContinuousClock.Instant?
     ) async throws {
         try Task.checkCancellation()
@@ -288,7 +339,10 @@ public actor SignalTransport {
         if let request = payload as? SignalRequestInvocation {
             try await request.operation()
         } else {
-            try await receiver.receive(GatewaySignal(source: source, envelope: envelope, payload: payload))
+            let handler =
+                receivers[receiver.port]?[ChannelProtocol(channel: envelope.channel, contract: envelope.contract)]
+                ?? receiver.receive
+            try await handler(GatewaySignal(source: source, envelope: envelope, payload: payload))
         }
         try Task.checkCancellation()
         try validateEndpoint(source, target: receiver.port)
@@ -307,9 +361,9 @@ public actor SignalTransport {
         else { throw SignalTransportError.invalidEnvelope }
         if let expiry = envelope.expiresAt, expiry <= .now { throw SignalTransportError.expired }
     }
-    private func validateEndpoint(_ source: SignalEndpoint?, target: SignalEndpoint) throws {
+    private func validateEndpoint(_ source: SignalEndpoint, target: SignalEndpoint) throws {
         guard !closed, endpoints[target.address]?.port == target else { throw SignalTransportError.staleEndpoint }
-        if let source, endpoints[source.address]?.port != source { throw SignalTransportError.staleEndpoint }
+        if endpoints[source.address]?.port != source { throw SignalTransportError.staleEndpoint }
     }
     func suspend() async {
         await eventFacility?.suspend()
@@ -323,6 +377,9 @@ public actor SignalTransport {
         let pending = deliveries
         for delivery in pending.values { delivery.task.cancel() }
         for (id, delivery) in pending where id != SignalDispatchOwnership.current { _ = await delivery.task.result }
+        definitions.removeAll()
+        receivers.removeAll()
+        outbound.removeAll()
         sendChannels.removeAll()
         channelBindings.removeAll()
         endpoints.removeAll()

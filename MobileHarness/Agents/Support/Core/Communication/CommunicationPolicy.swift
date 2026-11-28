@@ -1,4 +1,5 @@
 import Foundation
+import FunctionContracts
 
 public enum CommunicationError: Error, Equatable, Sendable {
     case unauthorized, unsupportedContract, invalidPayload, unknownTarget, unavailableTarget, noRecipients
@@ -49,6 +50,15 @@ public struct CommunicationContract: Sendable {
         self.startsNewWork = startsNewWork
         self.validateMessage = validateMessage
     }
+}
+
+/// Execution wire protocols. Role-local projections are selected separately by role code.
+public enum ExecutionSignalChannels {
+    public static let requests = [ActionCallSignal.contract, ToolCallSignal.contract, ActionControl.contract]
+    public static let results = [
+        ExecutionResult.contract, ToolExecutionResult.contract, ActionExecutionEventSignal.contract,
+    ]
+    public static let protocols = Set(requests + results)
 }
 
 public struct CommunicationContracts: Sendable {
@@ -170,6 +180,12 @@ public struct CommunicationDeclaration: Decodable, Sendable {
         var publications: [Publication] = []
         var subscriptions: [Subscription] = []
         for (key, binding) in channels.sorted(by: { $0.key < $1.key }) {
+            if ExecutionSignalChannels.protocols.contains(key) {
+                guard binding.type == .send, (binding.receive == true) == ExecutionSignalChannels.results.contains(key)
+                else { throw AgentConfigurationError.invalidField("channels." + key) }
+                sends[key] = binding.name
+                continue
+            }
             guard let contract = contracts[key],
                 contract.kind == .observation || key == CommunicationContracts.runtimeDelivery,
                 contract.isPublication == (binding.type == .pubSub)
@@ -191,6 +207,10 @@ public struct CommunicationDeclaration: Decodable, Sendable {
                         .init(channel: binding.name, protocol: key, sources: sources, events: binding.events))
                 }
             }
+        }
+        let executionNames = sends.filter { ExecutionSignalChannels.protocols.contains($0.key) }.values
+        guard Set(executionNames).count == executionNames.count else {
+            throw AgentConfigurationError.invalidField("channels.execution")
         }
         self.init(
             requests: requests, feedback: feedback, publications: publications,
@@ -270,8 +290,16 @@ public struct CommunicationPolicy: Sendable {
         agents = Dictionary(uniqueKeysWithValues: configurations.map { ($0.agentID, $0.communication) })
         var channels = Set<String>()
         var subscribers: [String: Int] = [:]
+        var executionContracts: [String: String] = [:]
         for declaration in agents.values {
             try declaration.validate(contracts: contracts)
+            for (contract, channel) in declaration.sendChannels
+            where ExecutionSignalChannels.protocols.contains(contract) {
+                guard executionContracts[channel].map({ $0 == contract }) ?? true else {
+                    throw AgentConfigurationError.invalidField("channels." + contract)
+                }
+                executionContracts[channel] = contract
+            }
             channels.formUnion(declaration.publications.map(\.channel))
             for sub in declaration.subscriptions {
                 channels.insert(sub.channel)
@@ -294,10 +322,19 @@ public struct CommunicationPolicy: Sendable {
         return agents[target]?.sendChannels[CommunicationContracts.runtimeDelivery]
     }
 
+    /// Project v9 protocol-only routing into explicit sender grants at endpoint binding.
+    public func legacyRequestChannels(for source: AgentID) -> [(contract: String, channel: String)] {
+        guard legacyRoles.contains(source) else { return [] }
+        return agents.values.flatMap { target in
+            target.requests.compactMap { key in target.sendChannels[key].map { (key, $0) } }
+        }
+    }
+
     /// Older compiled callers selected the receiving endpoint by protocol alone.
     public func sendChannel(for key: String, from source: AgentID, to target: AgentID) -> String? {
-        if let channel = agents[source]?.sendChannels[key] { return channel }
-        return legacyRoles.contains(source) ? agents[target]?.sendChannels[key] : nil
+        if legacyRoles.contains(source) { return agents[target]?.sendChannels[key] }
+        guard let declaration = agents[source], !declaration.requests.contains(key) else { return nil }
+        return declaration.sendChannels[key]
     }
     public func permitsScopedSubscription(_ filter: AgentEventFilter, consumer: AgentID) -> Bool {
         guard legacyRoles.contains(consumer) || agents[consumer]?.eventChannels[filter.protocolID] == filter.channel

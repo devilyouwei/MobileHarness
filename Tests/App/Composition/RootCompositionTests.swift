@@ -142,8 +142,8 @@ private enum RootCompositionFailure: Error { case startup }
             id: "bindings",
             start: {
                 try root.configure(BehaviorAssembly(capabilityModules: []))
-                let engine = try root.configureExecution(resources: [])
-                _ = try await ActionExecutionTransport.connect(ports: gateway.configure(), engine: engine)
+                try root.configureExecution(resources: [])
+                _ = try gateway.configure()
                 order.append("bindings")
             },
             stop: {
@@ -176,6 +176,12 @@ private enum RootCompositionFailure: Error { case startup }
             id: "agents", dependencies: ["gateway"],
             start: {
                 #expect(gateway.isAvailable)
+                let ports = try gateway.capabilities
+                await #expect(throws: SignalTransportError.staleEndpoint) {
+                    try await ports.signals.endpoint(address: "actions.execution")
+                }
+                _ = try await ActionExecutionTransport.connect(ports: ports, engine: #require(root.executionEngine))
+                _ = try await ports.signals.endpoint(address: "actions.execution")
                 order.append("agents")
             },
             stop: {
@@ -198,8 +204,8 @@ private enum RootCompositionFailure: Error { case startup }
             id: "bindings",
             start: {
                 try actions.configure(BehaviorAssembly(capabilityModules: []))
-                let engine = try actions.configureExecution(resources: [])
-                _ = try await ActionExecutionTransport.connect(ports: gateway.configure(), engine: engine)
+                try actions.configureExecution(resources: [])
+                _ = try gateway.configure()
             },
             stop: {
                 #expect(actions.state == .stopped && gateway.state == .stopped)
@@ -208,7 +214,12 @@ private enum RootCompositionFailure: Error { case startup }
         ManagedService(id: "actions", dependencies: ["bindings"], start: { try actions.start() }, stop: actions.stop),
         ManagedService(id: "gateway", dependencies: ["actions"], start: gateway.start, stop: gateway.stop),
         ManagedService(
-            id: "agents", dependencies: ["gateway"], start: { throw RootCompositionFailure.startup }, stop: {}),
+            id: "agents", dependencies: ["gateway"],
+            start: {
+                _ = try await ActionExecutionTransport.connect(
+                    ports: gateway.capabilities, engine: #require(actions.executionEngine))
+                throw RootCompositionFailure.startup
+            }, stop: {}),
     ])
     await #expect(throws: Error.self) { try await lifecycle.start() }
     #expect(released && !gateway.isAvailable)

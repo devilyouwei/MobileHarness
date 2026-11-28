@@ -155,7 +155,7 @@ func agentConfigurationRejectsInvalidDocuments(_ mutation: String) throws {
 
 @Test(.actionCatalog) func bundledConfigurationsSeparateFixedAndSkillFunctions() throws {
     let config = try AgentConfigurations.load(named: "Assistant")
-    #expect(config.version == 10 && config.agentID == .assistant)
+    #expect(config.version == 11 && config.agentID == .assistant)
     #expect(config.capabilities.actions.contains { $0.alias == "express" })
     #expect(config.capabilities.controls.isEmpty)
     #expect(!config.capabilities.actions.contains { $0.path.domain == "Agent" })
@@ -599,11 +599,12 @@ func skillUseStateRejectsInvalidDeclarations(_ mutation: String) throws {
     #expect(communication.subscriptions.isEmpty)
 }
 
-@Test(.actionCatalog, arguments: ["inlineDescription", "oldVersion", "unknownField", "wrongID"])
+@Test(.actionCatalog, arguments: ["inlineDescription", "oldVersion", "unknownField", "wrongID", "feedback"])
 func invalidAgentResourceMetadataFailsExplicitly(failure: String) throws {
     let data = try AgentConfigurations.data("Agents/Writer/Agent.json")
     var resource = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
     switch failure {
+    case "feedback": resource["feedback"] = [] as [String]
     case "inlineDescription": resource["description"] = "Use the Markdown resource"
     case "oldVersion": resource["version"] = 8
     case "unknownField": resource["privateInstructions"] = "must not be public"
@@ -714,5 +715,36 @@ func agentCategoryRejectsInvalidResourceAndCompiledConfiguration(mutation: Strin
     let unsupported = try communicationConfiguration("assistant", publishes: true)
     #expect(throws: AgentProtocolStartupError.self) {
         try AgentContracts.validateEventImplementations(unsupported)
+    }
+}
+
+@Test(arguments: [
+    "tool.call.v1", "tool.call.result.v1", "action.call.result.v1", "agent.task.v1", "agent.task.events.v1",
+    "user.input.speech.v1", "runtime.delivery.v1", "action.call.v1", "action.execution.event.v1", "action.control.v1",
+])
+func missingExecutionChannelRejectsBundledRoleAtLoad(protocolID: String) throws {
+    let data = try AgentConfigurations.data("Agents/Assistant/Agent.json")
+    var resource = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+    var channels = try #require(resource["channels"] as? [String: Any])
+    channels.removeValue(forKey: protocolID)
+    resource["channels"] = channels
+    let changed = try JSONSerialization.data(withJSONObject: resource)
+    #expect(
+        throws: AgentProtocolStartupError(
+            agentID: .assistant, field: "channels." + protocolID,
+            protocolID: protocolID, reason: .missingRequiredProtocol)
+    ) {
+        try AgentConfigurations.decodeResource(changed, expectedID: .assistant)
+    }
+}
+
+@Test func toolResultCannotUseItsOutgoingRequestChannel() throws {
+    let data = try AgentConfigurations.data("Agents/Writer/Agent.json")
+    var resource = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+    var channels = try #require(resource["channels"] as? [String: Any])
+    channels["tool.call.result.v1"] = ["type": "send", "name": "tool.call", "receive": true] as [String: Any]
+    resource["channels"] = channels
+    #expect(throws: AgentConfigurationError.invalidField("channels.execution")) {
+        try AgentConfigurations.decodeResource(JSONSerialization.data(withJSONObject: resource), expectedID: .writer)
     }
 }

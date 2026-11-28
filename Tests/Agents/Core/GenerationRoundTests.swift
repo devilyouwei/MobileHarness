@@ -121,7 +121,7 @@ private actor RoundLog {
     private(set) var failures: [String] = []
     func record(_ output: OutputEnvelope, result: OutputExecutionResult) {
         outputs.append(output)
-        if let failure = result.failure { failures.append(failure) }
+        if let failure = result.failure { failures.append("\(output.output): \(failure)") }
     }
 }
 

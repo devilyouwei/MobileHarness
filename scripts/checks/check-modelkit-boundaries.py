@@ -1189,7 +1189,7 @@ if targets['Agents'].get('path') != 'MobileHarness/Agents':
     errors.append('Agents must own its sources and packaged assets under MobileHarness/Agents')
 asset_root = ROOT / 'MobileHarness/Agents/Resources'
 asset_catalog = json.loads((asset_root / 'Catalog.json').read_text())
-for group, version in [('agents', 14), ('skills', 4)]:
+for group, version in [('agents', 15), ('skills', 4)]:
     for name, relative in asset_catalog[group].items():
         source = asset_root / relative
         parts = Path(relative).parts

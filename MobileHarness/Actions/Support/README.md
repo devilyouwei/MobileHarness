@@ -13,7 +13,7 @@ Support contains mechanisms shared across business domains. Each directory has o
 | [Localization](Localization/): ActionLocalization | Actions | Loads and validates per-language translations of declared function prose from the Actions resource bundle via `Bundle.module`; depends on FunctionContracts. |
 | Call: ActionMacro | Actions | @Action / @ActionCatalog author API; [macro implementation](../../../Macros/BehaviorDefinitions/README.md) emits definitions and pure preflight. |
 
-Actual App execution uses ActionsContainer's port and the [execution Shell](Shell/README.md) built over it. App registers the Actions receiver through Gateway's typed request facility. Agents reads neutral metadata and performs cognitive authorization separately. Business-specific services remain in their owning domains.
+Actual App execution uses ActionsContainer's port and the [execution Shell](Shell/README.md) built over it. Agents registers the Actions receiver through Gateway's typed request facility. Agents reads neutral metadata and performs cognitive authorization separately. Business-specific services remain in their owning domains.
 
 ## Validation and preparation
 

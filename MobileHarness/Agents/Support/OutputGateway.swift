@@ -904,7 +904,13 @@ public actor OutputGateway {
             code = failure == nil ? nil : .deliveryFailed
         } catch {
             try Task.checkCancellation()
-            if case .roundFinished = envelope.output, error is CancellationError { throw error }
+            if error is CancellationError {
+                if isCancelled(scope) { throw error }
+                switch envelope.output {
+                case .roundBranchSealed, .roundFinished: throw error
+                default: break
+                }
+            }
             if error as? SignalTransportError == .expired {
                 code = .deliveryFailed
                 if case .actionCall = envelope.output { unconfirmedActionAdmission = true }

@@ -3,8 +3,8 @@
 The technical design is organized by scope.
 
 1. [Part I — Architecture](#part-i--architecture) — Explains the biomimetic design philosophy, framework and architectural boundaries.
-2. [Part II — Module Design](#part-ii--module-responsibilities) — Describes module responsibilities, interfaces and relationships.
-3. [Part III — Key Workflows](#part-iii--cross-module-technical-design) — Explains the principal workflows across modules.
+2. [Part II — Module Design](#part-ii--module-design) — Describes module responsibilities, interfaces and relationships.
+3. [Part III — Key Workflows](#part-iii--key-workflows) — Explains the principal workflows across modules.
 
 Detailed implementation design belongs in the owning module and nested directory READMEs. Each first-level directory links to its development guide. The [repository instructions](../AGENTS.md#1-read-and-maintain-documentation) define what to read before making changes.
 
@@ -23,7 +23,7 @@ flowchart TB
     end
     subgraph Behavior["BEHAVIOR LOOP"]
         A["Agents<br/>Cognition and role policy"]:::agent
-        G["Gateway<br/>Internal Signal channel"]:::gateway
+        G["Gateway<br/>Internal Signal transport"]:::gateway
         X["Actions<br/>Business validation and execution"]:::action
     end
     subgraph Foundations["FOUNDATIONS"]
@@ -36,8 +36,8 @@ flowchart TB
     App -.->|"owns module lifetimes"| Behavior
     App -.->|"constructs and injects"| Foundations
     A ==>|"authorized calls /<br/>Signals"| G
-    G ==>|"prepare / execute /<br/>discard"| X
-    X -.->|"actual outcomes"| G
+    G ==>|"forward registered<br/>call requests"| X
+    X -.->|"Tool / Action<br/>result channels"| G
     G -.->|"delivered Signals /<br/>results"| A
     A -->|"selected cognitive /<br/>data capabilities"| Foundations
     X ==>|"selected execution<br/>capabilities"| Foundations
@@ -78,7 +78,7 @@ IoC and module containers form the framework's core design pattern. The followin
 
 3. **Keep the four foundations independent.** UI, PlatformKit, ModelKit and Storage provide interface/presentation, native-platform, model-inference and storage capabilities respectively. They neither depend on other project modules nor receive one another's interfaces or containers. Where external facilities are required, App supplies adapters through ports defined by the receiving foundation, preserving its independence from the supplying module's types and implementation.
 
-4. **Give business modules clear responsibilities and acyclic dependencies.** Agents owns cognition and decisions; Gateway owns the internal Signal channel; Actions owns business execution together with its scheduling, resource and call-result Shell. App explicitly connects their public interfaces and neutral contracts. Dependency and injection directions remain clear and acyclic; results and callbacks do not introduce reverse implementation dependencies.
+4. **Give business modules clear responsibilities and acyclic dependencies.** Agents owns cognition and decisions; Gateway owns internal Signal routing; Actions owns business execution together with its scheduling, resource and call-result Shell. App explicitly connects their public interfaces and neutral contracts. Dependency and injection directions remain clear and acyclic; results and callbacks do not introduce reverse implementation dependencies.
 
 5. **Use containers for encapsulation and self-description.** Each container manages permissions and admission constraints, dependencies, state machines, asynchronous work and failures within its responsibility. Public contracts describe available capabilities, callable interfaces, current state, usage constraints and failure semantics. Interfaces, function catalogs, validation rules and model-visible descriptions use the owning module's authoritative declarations rather than independent definitions of the same capability. Internal implementation remains encapsulated while consumers can understand how to use and observe the module. Technical documentation describes implemented design and stays aligned with those contracts.
 
@@ -116,7 +116,7 @@ MobileHarness/
 | ------------------------------------- | ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Lifecycle host                        | [App](App/README.md)                 | Construct scoped roots, connect public interfaces and coordinate application lifetime.                                           | Receives OS lifecycle events; assembles module roots and invokes their public lifecycle interfaces.                                                                        |
 | Cognition                             | [Agents](Agents/README.md)           | Interpret inputs, own goals and private context, select behavior and coordinate roles.                                           | Consumes required foundation capabilities; submits messages and output to Gateway; receives read-only catalog metadata and App-bound host ports through neutral contracts. |
-| Internal Signal communication         | [Gateway](Gateway/README.md)         | Own an App-scoped GatewayContainer for the four internal Signals: Agent messages, events, invocation to Actions and feedback to Agents. | Routes opaque endpoint messages and registered requests, replies and events. |
+| Internal Signal communication         | [Gateway](Gateway/README.md)         | Own the in-memory Signal channel registry, endpoint bindings and bounded delivery. | Routes addressed sends, typed requests and Pub/Sub events using registered endpoints. |
 | Business execution                    | [Actions](Actions/README.md)         | Implement callable domain operations, validate execution preconditions and report actual outcomes.                               | Receives authorized invocations; uses required foundation capabilities and explicit domain ports.                                                                          |
 | Foundation                            | [UI](UI/README.md)                   | Own typed interaction requests, presentation state, rendering and display receipts.                                              | Exposes public request sources and presentation capabilities to injected consumers.                                                                                        |
 | Foundation                            | [PlatformKit](PlatformKit/README.md) | Own native I/O, platform permissions, device transport and native observations.                                                  | Exposes native operations and factual observations through its own interfaces.                                                                                             |
@@ -197,7 +197,7 @@ flowchart TB
 
 The diagram summarizes permitted dependency directions between logical groups. It does not enumerate every target or require every possible dependency.
 
-Every arrow in this figure means **compile-time dependency**. Dashed arrows identify neutral contract imports; solid arrows identify public module or support-mechanism dependencies. Gateway has no project dependencies. App composition connects the Actions endpoint to Gateway and injects the Actions management interface separately. Agents receives immutable descriptors and host ports without importing Actions, CallRuntime or ExecutionRuntime. Foundation-frame edges mean selected public capabilities, not a dependency on every foundation.
+Every arrow in this figure means **compile-time dependency**. Dashed arrows identify neutral contract imports; solid arrows identify public module or support-mechanism dependencies. Gateway has no project dependencies. App injects Gateway capabilities and the neutral Actions host into Agents. Agents registers the execution endpoint and uses the host’s management interface for scoped cleanup. Agents receives immutable descriptors and host ports without importing Actions, CallRuntime or ExecutionRuntime. Foundation-frame edges mean selected public capabilities, not a dependency on every foundation.
 
 System frameworks and approved third-party libraries are external dependencies and are omitted from the graph for readability. Dependencies between targets inside one foundation remain internal to that foundation and must be acyclic. In the current target graph, UI has no package-target dependencies and uses Apple presentation frameworks; PlatformKit has no package-target dependencies; ModelKit and Storage each contain multiple targets within their own SDK boundary. [Package.swift](../Package.swift) defines those exact build units.
 
@@ -220,7 +220,7 @@ Inversion of Control (IoC) separates dependency assembly from capability use. Ap
 | App-owned module root | Containerized capabilities within the root                                                                                                              |
 | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | AgentContainer        | Assistant, ApplicationControl, Writer, Memory, SpeechPerception and VisionPerception                             |
-| GatewayContainer      | Bound Signal endpoints, event subscriptions, transport admission and reply routing                                                                   |
+| GatewayContainer      | In-memory channel definitions, endpoint grants, typed request handlers, event subscriptions and bounded delivery                                                                   |
 | ActionsContainer      | Function catalogs, validation and execution services; business domains and individual functions remain library declarations without separate containers |
 | UIContainer           | Home, Camera, Settings, ModelResources, Navigation, Album, History, Devices, Diagnostics, Window, Web, Island and RuntimeLog                                                  |
 | PlatformContainer     | AudioContainer, VisionContainer and ConnectivityContainer                                                                                               |
@@ -257,9 +257,9 @@ flowchart TB
     APP -.->|construct / start / stop| A
     APP -.->|construct / start / stop| G
     APP -.->|construct / start / stop| X
-    A -->|injected Signal and invocation ports| G
-    G ==>|injected neutral execution port| X
-    X -.->|completion / failure| G
+    A -->|register endpoints and send requests| G
+    G ==>|dispatch to actions.execution handler| X
+    X -.->|declared result channels| G
     G -.->|signals / results| A
 
     classDef app fill:#eaf2ff,stroke:#5078b8,color:#203b64
@@ -283,7 +283,7 @@ flowchart TB
 
 Dashed arrows from App show root construction and lifecycle control. The solid arrow carries Signal and invocation requests, the thick arrow forwards invocations to Actions, and dashed return arrows deliver Signals and outcomes.
 
-Agents uses Gateway Signal ports to reach the Actions execution endpoint registered by App. The Actions Shell returns scheduled Action and direct Tool outcomes through the shared result signal. Agents resolves those outcomes for the original caller. Role authorization, admission and business validation retain separate ownership.
+Agents uses Gateway Signal ports to reach the Actions execution endpoint registered by Agents. The Actions Shell returns scheduled Action and direct Tool outcomes through their respective result signals. Agents resolves those outcomes for the original caller. Role authorization, admission and business validation retain separate ownership.
 
 ### 3. Ownership at runtime
 
@@ -339,6 +339,8 @@ flowchart TB
     D --> U
     S --> B["executionBindings"]
     M --> B
+    M --> MP["memoryPressure"]
+    P --> MP
     P --> B
     U --> B
     B --> X["ActionsContainer"]
@@ -349,14 +351,14 @@ flowchart TB
     classDef host fill:#eaf2ff,stroke:#5078b8,color:#203b64
     classDef foundation fill:#eaf7ed,stroke:#56936a,color:#2c573a
     classDef business fill:#f0eaff,stroke:#8261b5,color:#463065
-    class D,B,H host
+    class D,B,H,MP host
     class S,M,P,U foundation
     class X,G,A business
 ```
 
-[ApplicationLifecycle](App/Lifecycle/ApplicationLifecycle.swift) selects the first registered service whose prerequisites are ready and starts services serially. With the current registration order, startup is: **diagnostics → storage → model → platform → ui → executionBindings → actions → gateway → agents → homePreparation**. This sequence reflects the current registration order; the readiness prerequisites are the edges above. Storage opens repositories; ModelKit prepares its own artifact management and registers inference capabilities, with weights loaded on demand. executionBindings waits for all four foundation roots before assembling the business execution interfaces.
+[ApplicationLifecycle](App/Lifecycle/ApplicationLifecycle.swift) selects the first registered service whose prerequisites are ready and starts services serially. With the current registration order, startup is: **diagnostics → storage → model → platform → memoryPressure → ui → executionBindings → actions → gateway → agents → homePreparation**. This sequence reflects the current registration order; the readiness prerequisites are the edges above. Storage opens repositories; ModelKit prepares its own artifact management and registers inference capabilities, with weights loaded on demand. executionBindings waits for all four foundation roots before assembling the business execution interfaces.
 
-During `executionBindings`, Agents prepares its requirements, Actions assembles the business services and catalog, and Agents validates catalog coverage. Actions then builds its execution Shell, App registers the Actions endpoint on the Gateway transport and injects the client and management ports into Agents. Actions then starts execution services, Gateway opens admission, and Agents starts its roles. Home preparation follows the foreground barrier and visible-home condition.
+During `executionBindings`, Agents prepares its requirements, Actions assembles the business services and catalog, and Agents validates catalog coverage. Actions builds its execution Shell and App supplies the execution host and Gateway capabilities to Agents. Once Actions and Gateway start, Agents registers the execution service and binds each role’s declared channels during role startup. Home preparation follows the foreground barrier and visible-home condition.
 
 Home foreground preparation includes the selected local Decision route alongside the existing conversation/speech and optional vision capabilities. Agents supplies saved selection, App connects the generic preparation worker, and ModelKit checks/warms the resource. An absent local selection performs no load; preparation failures remain visible before home reports ready. Optional installed speech enhancement is also prepared through ModelKit, independently of the listening denoising switch. The ModelKit root independently warms installed Zipformer while foregrounded, without making it a Home readiness requirement. See [foreground preparation](App/Composition/README.md).
 
@@ -369,7 +371,7 @@ Home foreground preparation includes the selected local Decision route alongside
 | Startup failure / interruption | Invalidate admission, cancel startup, clean the partially started service, then stop started services in reverse order. Preserve primary and cleanup failures.                                                                                                                                           |
 | Root stop / replacement        | Invalidate admission, cancel and join startup/scene workers, then stop services in reverse order. Each root joins its owned work; cleanup must complete before scope replacement.                                                                                                                        |
 
-Shutdown runs **homePreparation → agents → gateway → actions → executionBindings → ui → platform → model → storage → diagnostics**. Execution bindings and cleanup ports remain available until Agents, Gateway and Actions finish draining. Repeated stop requests join the same shutdown; failed cleanup retains the scope and blocks replacement. Reactivation does not replay device effects.
+Shutdown runs **homePreparation → agents → gateway → actions → executionBindings → ui → memoryPressure → platform → model → storage → diagnostics**. Execution bindings and cleanup ports remain available until Agents, Gateway and Actions finish draining. Repeated stop requests join the same shutdown; failed cleanup retains the scope and blocks replacement. Reactivation does not replay device effects.
 
 [Container ownership](#ioc-and-container-ownership) · [Composition](App/Composition/README.md) · [Lifecycle](App/Lifecycle/README.md)
 
@@ -386,47 +388,33 @@ External Signal uses module-owned SignalListener subtypes. Internal Signal inclu
 
 2. **Internal Signal — Agent-to-Agent communication.** An Agent sends typed requests to a peer or publishes events, including perception results and task facts. Agents binds identity, schema and execution authority. Consumers explicitly own event subscriptions; publishers do not discover consumers or wait for readiness. Gateway routes direct requests and filters existing event branches by channel, source and scope/session. The receiving Agent owns interpretation, acknowledgment and subsequent processing.
 
-**Internal execution feedback — call outcomes.** The Actions Shell delivers scheduled outcomes through the Gateway feedback Signal to the owning Agent endpoint. Direct Tool invocations enter the Actions edge through Gateway, and completion returns on the original call. Agents correlates the result with the original session, input, call and Task before deciding whether to continue, update state or report to the user.
+**Role channel declarations.** Each role’s `Agent.json` maps protocol IDs to channel names and transport kinds in `channels`. Role loading rejects a missing required declaration. At startup, Agents registers the execution service and binds each live role endpoint to its declared routes. For example, Writer and Assistant both send on `tool.call` and receive on `tool.call.result`. Each needs its own sender grant and result handler, bound to its current endpoint incarnation. [Role configuration](Agents/Resources/AgentAuthoring.md#channels--信道声明)
 
-Gateway owns concurrent addressed Send with an acknowledgment or typed reply and deadline per request. Pub/Sub preserves each subscriber's order on its channel across publishers, and independent channels can progress in parallel. Producers choose their business channels, and Actions owns execution scheduling and resource waits after admission. [Gateway Signal channels](Gateway/README.md#signal-channel-ordering)
-
-Agents correlates an Action call with its originating input and round. Actions uses a typed scheduling scope to seal or cancel a group and an execution ID to control an admitted instance. Assistant sends round boundaries through the two call contracts and joins both lane settlements. Assistant queues round settlement by round ID independently of the semantic inputs that can be combined into a new model request. [Action contracts](Actions/Support/Contracts/README.md#completion-failure-and-ownership) · [Assistant output](Agents/Assistant/Output/README.md)
+Gateway keeps up to 256 channel definitions in memory until shutdown. A definition records the name and transport kind (`send` or `pubSub`). Registering the same name and kind reuses the definition. A conflicting kind fails. App can define additional system channels through `signals.registerChannel(_:kind:)`. Access still depends on the endpoint’s own bindings. [Gateway transport](Gateway/Input/SignalTransport.swift)
 
 ```mermaid
 flowchart LR
-    subgraph External["1 · EXTERNAL SIGNAL"]
-        P["PlatformKit<br/>Device IO"] --> D["Module-owned SignalListener<br/>Media / Sensor / State / Request"]
-        U["UI<br/>Screen IO: clicks / text / forms"] --> D
-        O["Capability owners<br/>Local observations"] --> D
-    end
-    subgraph Internal["2 · INTERNAL SIGNAL"]
-        Peer["Producing Agent<br/>Messages / data"] --> T["Gateway · SignalTransport<br/>Authenticated endpoint delivery"]
-    end
-    subgraph Feedback["2 · INTERNAL EXECUTION FEEDBACK"]
-        X["Actions<br/>Completion / failure / cancellation"] --> R["Gateway feedback Signal · Call results<br/>Scheduled delivery or direct return"]
-    end
-    D --> A["Receiving Agent<br/>Perception / cognition / task control"]
-    T --> A
-    R --> A
-    A -.->|"authorized execution request"| E["Gateway · Addressed delivery"]
-    E -.->|"execute"| X
-    style External fill:#e7f6fc,stroke:#3985a4,color:#1f4c60
-    style Internal fill:#f0eaff,stroke:#8261b5,color:#463065
-    style Feedback fill:#eaf7ed,stroke:#56936a,color:#2c573a
-    classDef agent fill:#f0eaff,stroke:#8261b5,color:#463065
-    classDef gateway fill:#fff2d9,stroke:#bf842c,color:#694511
-    classDef action fill:#ffecef,stroke:#b86178,color:#6b2b3d
-    class A,Peer agent
-    class T,R,E gateway
-    class X action
+    P["PlatformKit, UI and capability owners"] -->|"local observation or request"| A["Agent instance"]
+    Peer["Peer Agent"] -->|"typed request or publication"| G["Gateway"]
+    G -->|"addressed request or matching subscription"| A
+    Runtime["Agents runtime<br/>agents.runtime"] -->|"runtime.agent"| G
+    G -->|"addressed task or activity fact"| A
+    A -->|"tool.call / action.call / action.control"| G
+    G -->|"registered request handler"| X["Actions<br/>actions.execution"]
+    X -.->|"tool.call.result / action.call.result"| G
+    G -.->|"terminal to original caller incarnation"| A
+    X -.->|"action.execution.event"| G
+    G -.->|"execution start or control feedback"| A
 ```
 
-Solid arrows carry the incoming Signal paths; dashed arrows carry outgoing execution requests. Agents process Signals deterministically or through ModelKit and can produce further Internal Signals or execution requests.
+The diagram shows the bundled channel names. Tool and Action calls use independent request and result channels. The role decides whether a received result completes a waiting call, updates local state or enters model context. The [execution sequence](#tool-and-action-request-and-result-channels) shows each pair separately.
+
+`runtime.delivery.v1` declares an inbound route for runtime notifications. On the bundled `runtime.agent` channel, the sender is the Agents-owned endpoint `agents.runtime`. The payload retains its task-request, task-event or activity contract. For example, when a delegated task executor retires, Agents can send a failure to the surviving requester. Gateway validates and delivers the addressed message. [Runtime sender and delivery](Agents/Support/InputGateway.swift)
 
 #### Delivery and lifecycle
 
 - **Identity and authorization.** Direct inputs retain their source/session/generation. Internal Signals bind the actual producer/incarnation and communication contract; Gateway checks endpoint tokens, envelope version, size, hops, deadline and capacity. Execution Feedback retains the original endpoint and call identity. Retired identities cannot target replacement roles.
-- **Admission and completion.** Directed send returns a typed AgentRequestReply without an inbox receipt; publish confirms bounded admission and may have no subscribers. The business owner reports actual completion separately. Processing context carries causality; execution permissions remain owner-bound.
+- **Admission and completion.** An addressed send completes when the receiver’s handler returns. A typed peer request returns the receiver’s reply to the waiting caller. A publication confirms local admission and can succeed without subscribers. Gateway delivers matching events in order per channel and subscriber, with independent branches for other channels or subscribers. The business owner reports actual completion separately. Processing context carries causality; execution permissions remain owner-bound.
 - **Capacity and cleanup.** Native buffers, Agent input queues and Gateway delivery retain owner-defined bounds and overflow policies. Cancellation and endpoint retirement join affected deliveries; root shutdown closes admission and joins owned work. Business owners define deduplication policies; Agent pub/sub publishes once without redelivery.
 
 [Agents communication](Agents/Support/Core/Communication/README.md) · [Signal transport](Gateway/Input/README.md) · [Speech intake](#11-listening-asr-and-sound-source-observations) · [Vision intake](#13-camera-preview-vision-and-tracking)
@@ -445,14 +433,17 @@ sequenceDiagram
     participant G as Gateway
     participant S as Storage
     participant W as Writer
+    participant M as Agents / AgentManager
     A->>G: At startup, statically subscribe to Writer task channel
     A->>A: Track producer / task ID / session / origin dialog in memory
-    A->>G: Send authenticated agent.task.v1
+    A->>S: Persist addressed message and originating dialog
+    A->>G: Send agent.task.v1 on agent.request
     G->>W: Deliver for verification and inbox admission
-    G-->>A: Inbox admission receipt
+    W-->>G: Typed inbox admission reply
+    G-->>A: Return reply to waiting Assistant
     W->>W: Decide how to handle the message
     alt New assignment
-        W->>G: Obtain execution grant for the original message ID
+        W->>M: Obtain execution grant for the original message ID
         W->>S: Admit and own the execution
         W->>G: Publish acceptance, milestones or questions
         G-->>W: Local publication admitted
@@ -470,19 +461,19 @@ sequenceDiagram
     opt Accepted delegation reaches a terminal outcome
         W->>W: Join model and file cleanup
         W->>S: Commit terminal outcome in writer_executions (task_state)
-        W->>G: Publish agent.task.events.v1 once
+        W->>G: Publish agent.task.events.v1 on agent.task
         G-->>W: Local publication admitted
         G-->>A: Async report if subscribed
         A->>S: Write trace record
-        A->>A: Apply report; remove terminal task tracking; retain static subscription
-        W->>G: Retire the execution grant once
+        A->>A: Apply report and clear terminal tracking while retaining subscription
+        W->>M: Retire the execution grant once
         W->>S: Record retirement result (done or failed)
     end
 ```
 
 The send control completes when the delivery reply confirms Writer admission. Writer separately reports task acceptance and selected progress through `agent.task.events.v1`. Every progress, rejection and terminal report is published once, with no redelivery, retry or fallback; a publication failure is recorded only in Writer's `deliveryFailure` snapshot. Assistant validates and deduplicates reports against the original message or delegation, and writes each received report to agent_messages as a trace record that never decides processing. In full-duplex mode, eligible reports for the active originating dialog enter the semantic input queue directly, bypassing the human-input Decision model. Synchronous mode adds the report to the originating dialog as a completed turn and uses the notification playback path. Writer presents its own progress and results in its Island.
 
-Task event publication is independent of subscription and consumption. Assistant listens to Writer's task channel throughout its role lifetime, and tracks producer/task/session separately before dispatch. Finishing a task removes tracking, while role stop retires the subscription. Writer declares its task-event production capability and publishes on demand without receiver readiness checks or subscription side effects. Startup validates publication/subscription pairs and real code capabilities, without requiring producer or consumer instances to be running. Gateway provides best-effort live events with no late-subscriber replay; direct send returns a typed peer Reply. Task tracking is in memory and is not restored after restart; a missed report is simply missed.
+Task event publication is independent of subscription and consumption. Assistant listens to Writer's task channel throughout its role lifetime, and tracks producer/task/session separately before dispatch. Finishing a task removes tracking, while role stop retires the subscription. Writer declares its task-event production capability and publishes on demand without receiver readiness checks or subscription side effects. Startup validates publication/subscription pairs and real code capabilities, without requiring producer or consumer instances to be running. Gateway provides best-effort live events with no late-subscriber replay; a typed peer request returns its Reply to the caller. Task tracking is in memory and is not restored after restart; a missed report is simply missed.
 
 Fixed-task executors implement `agent.task.v1` with submit/update/answer/status/cancel and role-owned typed bodies. Their progress and terminal reports share the `agent.task.events.v1` contract and are distinguished by the signal kind. The Agents output adapter validates the execution grant and coordinates outstanding Gateway work before terminal delivery. Local publication admission retires the fixed-task grant; it does not await consumer acknowledgment.
 
@@ -507,7 +498,7 @@ sequenceDiagram
     UI->>A: request and original reply identity
     A->>A: authorize fixed or frozen Skill / Task scope
     A->>G: canonical ActionCall or ToolCall and bound owner
-    G->>G: validate owner / envelope / scope
+    G->>G: check endpoint grants, envelope and transport limits
     G->>X: forward invocation to Actions Shell
     X->>X: prepare with the submitted call protocol (ticket / resources / budget)
     alt ActionCall
@@ -517,7 +508,7 @@ sequenceDiagram
     end
     X->>X: arbitrate resources, obtain live permit and execute
     X->>X: recheck conditions, perform work, validate output
-    X-->>G: completion / value / partial report / failure
+    X-->>G: terminal on the matching call result channel
     G-->>A: correlated outcome
     A-->>UI: resolve original typed reply
 ```
@@ -557,8 +548,9 @@ flowchart TB
             subgraph VoicePath["Voice"]
                 direction TB
                 Voice["Voice input"] --> Perception["Speech perception"]
-                Perception --> Cognition["Cognitive Agent"]
-                Cognition --> VoiceGateway["Gateway"]
+                Perception -->|publish speech fact| VoiceGateway["Gateway"]
+                VoiceGateway -->|deliver subscribed fact| Cognition["Cognitive Agent"]
+                Cognition -->|execution request| VoiceGateway
                 VoiceGateway --> VoiceActions["Actions"]
             end
         end
@@ -574,7 +566,7 @@ flowchart TB
     style UI fill:#e7f6fc,stroke:#3985a4
 ```
 
-The two Actions nodes represent the same shared execution capability. Actions owns business execution and submits presentation updates through injected UI interfaces; UI owns the resulting state and rendering. Execution feedback returns to the requesting Agent and does not automatically become displayed content. Direct responses remain limited to presentation responsibilities; device effects and domain lifecycle coordination belong to the Agent/Gateway/Actions path.
+Both input paths use the same Gateway and Actions instances. Actions owns business execution and submits presentation updates through injected UI interfaces; UI owns the resulting state and rendering. Execution feedback returns to the requesting Agent and does not automatically become displayed content. Direct responses remain limited to presentation responsibilities; device effects and domain lifecycle coordination belong to the Agent/Gateway/Actions path.
 
 **Routing rule for development:** keep changes limited to UI presentation state on the direct path. Route business data queries or mutations, persistence, device operations and domain lifecycle coordination through the responsible Agent → Gateway → Actions. Classify by the actual effect, not by whether the input is a click or voice command. A combined interaction may use both paths: opening a page is presentation-only, while loading its business data uses the business path; closing a window that must stop capture requires business lifecycle coordination. UI handlers submit business intent rather than implementing the business operation themselves. Voice-selected presentation commands still enter through Agent execution; presentation-only classification does not bypass that voice decision path.
 
@@ -622,7 +614,7 @@ flowchart TB
     end
     style Cognition fill:#f0eaff,stroke:#8261b5,color:#463065
     subgraph Coordination["GATEWAY"]
-        G["Bound execution scope"]:::gateway
+        G["Registered call route"]:::gateway
     end
     style Coordination fill:#fff2d9,stroke:#bf842c,color:#694511
     subgraph Execution["ACTIONS"]
@@ -634,7 +626,7 @@ flowchart TB
     Input --> A
     A --> Call
     Call -->|"canonical call"| G
-    G ==>|"prepare / execute"| X
+    G ==>|"forward registered call"| X
     X ==>|"commit path"| State
     State -->|"render destination"| View
     View -.->|"matching acknowledgment"| State
@@ -712,7 +704,7 @@ flowchart TB
     classDef model fill:#eeefff,stroke:#747bb8,color:#3c426d
     classDef neutral fill:#f4f5f8,stroke:#939bad,color:#414b60
     linkStyle 0,1,2,3,4,5 stroke:#5078b8,stroke-width:1.5px
-    linkStyle 6,7,8,11,12,13,14,15 stroke:#747bb8,stroke-width:1.5px
+    linkStyle 6,7,8,11,12,13,14 stroke:#747bb8,stroke-width:1.5px
     linkStyle 9 stroke:#5078b8,stroke-width:1.5px
     linkStyle 10 stroke:#438463,stroke-width:1.5px,stroke-dasharray:2 3
 ```
@@ -794,29 +786,34 @@ sequenceDiagram
         Note over App,X: Configuration and registration
         App->>A: prepare role and Skill requirements
         A-->>App: required declarations and bindings
-        App->>X: configure business assembly and execution Shell
-        X->>X: validate canonical functions and project both call routes
-        X-->>App: immutable catalog and ActionExecutionEngine port
+        App->>X: assemble business services and catalog
         App->>A: validate catalog coverage
-        App->>G: configure Signal transport and bind Shell
-        G-->>App: bound Gateway facilities
-        App->>A: bind execution facilities
+        App->>X: configure execution Shell
+        X-->>App: neutral execution host
+        App->>G: configure Signal transport
+        G-->>App: Gateway capabilities
+        App->>A: inject validated bindings, Gateway ports and execution host
         App->>X: start Actions
         App->>G: start Gateway
-        App->>A: start roles
+        App->>A: start Agents
+        A->>G: register actions.execution and declared execution routes
+        A->>X: bind owner validation and outbound Signal callbacks
+        loop Each role at startup
+            A->>G: bind endpoint incarnation, grants, handlers and subscriptions
+        end
     end
     rect rgb(255,255,255)
         Note over A,X: One request through completion
         A->>A: resolve / authorize producer, Skill, Task and decision
         A->>G: canonical invocation / bound execution owner
-        G->>G: validate endpoint / scope and gate admission
+        G->>G: check endpoint incarnations, channel grants and envelope
         G->>X: forward invocation (ActionCall / wait / ToolCall)
         X->>X: prepare (validate input / resolve resources and budget)
         X->>X: Shell: ActionCall FIFO / wait or ToolCall direct, acquire resources
         X->>X: consume ticket / recheck permit and business conditions
         X->>X: execute / validate output / join cleanup
         X->>X: release resources / retain delivery evidence
-        X-->>G: feedback Signal (completion / value / partial report / failure)
+        X-->>G: tool.call.result or action.call.result
         G-->>A: correlated outcome
         A->>A: interpret / update history, Task and continuation
     end
@@ -832,14 +829,14 @@ The configuration phase is part of [executionBindings and root startup](#1-conta
 | ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | App                                       | Scoped roots, constructor/configuration injection, readiness order, foreground transitions, reverse joined stop and failed-start rollback.                                          | Keeps required bindings and module lifetimes available through cleanup. Function registration stays inside Actions; Skill/Task permission stays inside Agents.                                                                                                                                                                                                                                           |
 | Agents                                    | Role instances, fixed and effective Skill catalogs, private Task/context, call resolution, communication policy, authorization revocation and cognitive interpretation of outcomes. | Checks actual producer/incarnation/session, allowed output/function, frozen decision capabilities and Task grants before submission. Parsing/alias checks use the exposed catalog; authoritative business decoding belongs to Actions. Coverage validation proves registered support, not permission for every future call.                                                                              |
-| Gateway                                   | Neutral endpoints, Signal envelopes, bounded transport admission and addressed delivery.                                                             | Checks endpoint identity, envelope structure and transport capacity. It does not resolve roles, schedule Channels, arbitrate resources, query Skills/Tasks or authorize business-function use.                                                                                                                                                                     |
+| Gateway                                   | Neutral endpoints, Signal envelopes, bounded transport admission and addressed delivery.                                                             | Checks live endpoint identities, channel bindings and grants, envelope structure and transport capacity. It does not resolve roles, schedule Channels, arbitrate resources, query Skills/Tasks or authorize business-function use.                                                                                                                                                                     |
 | ActionsContainer and its business library | Compiled canonical definitions, registry/catalog, execution Shell (Channel/wait, direct dispatch, resources, result retention), pure preparation, actual invocation and cleanup. | Rejects duplicate or invalid definitions and missing functions; validates arguments, budget/resource resolution and one-use root/catalog-bound preparation. Enforces injected resource policies, lease validity, live permits, current service/session/business preconditions and completion contracts. Functions and domain services implement their own business checks; the module root coordinates them without acquiring role policy. |
 
 Registration, exposure and authorization are different facts. Actions registers an implementation; Agents selects the functions visible/available to a role or decision; only an authorized request is sent through Gateway. A valid authorization does not bypass capacity, ordering, resource conflicts or live business conditions. Required platform permissions remain enforced by the owning foundation APIs invoked by Actions.
 
 **Gateway has no project dependencies.** Agents and Actions own both ends of the execution protocol. AgentManager, Skill/Task checks, InputGateway, OutputGateway and cognitive projections live in Agents. The adapters' names do not change their module owner. Gateway receives endpoint/incarnation/session metadata and opaque payloads. The registered endpoints interpret execution correlation. Callback/result flow does not create a reverse implementation dependency.
 
-Resource authority belongs to the Actions Shell. For example, explicit lease acquisition checks configured allowed endpoint values and takeover checks configured preemption pairs; live permits fence actual use. Agents authors role takeover policy and App binds its neutral values. The Shell enforces those values without interpreting a role name or repeating the Skill/Task/function authorization decision, using an App-bound endpoint-identity check to fence stale incarnations. After admission, revocation is explicit scope cancellation; rechecking current business conditions belongs to Actions.
+Resource authority belongs to the Actions Shell. For example, explicit lease acquisition checks configured allowed endpoint values and takeover checks configured preemption pairs; live permits fence actual use. Agents authors role takeover policy and App binds its neutral values. The Shell enforces those values without interpreting a role name or repeating the Skill/Task/function authorization decision, using an endpoint-identity check bound by Agents to fence stale incarnations. After admission, revocation is explicit scope cancellation; rechecking current business conditions belongs to Actions.
 
 Gateway transports execution outcomes to Agents, which decides whether to record history, advance a Task or run another decision. The Actions Shell ledger retries scheduled results, and the direct endpoint retries Tool results within the waiting request. Both resend the existing execution outcome. Cancellation joins outstanding work and retains independent failures. The [resource](Actions/Support/Shell/README.md#resources), [result](Actions/Support/Shell/README.md#results-and-feedback) and [Actions](Actions/README.md) documents own their detailed contracts.
 
@@ -892,18 +889,30 @@ flowchart TB
 
 ModelKit supplies output fragments. Agents interprets their protocol using the frozen decision catalog and translates authorized calls for the Actions endpoint.
 
+#### Tool and Action request and result channels
+
+The arrows show business messages on the bundled channels. Each request and each terminal crosses Gateway once per delivery attempt. Transport acknowledgments are omitted. All six bundled roles use the Tool pair. Assistant also declares the Action pair.
+
 ```mermaid
-flowchart LR
-    Roles["Calling Agent"] -->|ActionCall or ToolCall| Request["Agents request adapter"]
-    Request --> Gateway["Gateway transport"]
-    Gateway --> Receive["Actions execution endpoint"]
-    Receive -->|schedule Action or directly execute Tool| Shell["Actions Shell"]
-    Shell -->|typed execution terminal| Gateway
-    Gateway -->|execution.call.result.v1| Result["Agents result adapter"]
-    Result -->|original caller| Roles
+sequenceDiagram
+    participant R as Calling Agent instance
+    participant G as Gateway
+    participant X as Actions
+    alt Tool call
+        Note over R: Reserve a pending entry for this call
+        R->>G: tool.call
+        G->>X: Deliver Tool request
+        X-->>G: tool.call.result
+        G-->>R: Match result while request is still in flight
+    else Action call
+        R->>G: action.call
+        G->>X: Deliver Action to scheduler
+        X-->>G: action.call.result
+        G-->>R: Deliver result to original instance
+    end
 ```
 
-Assistant sends resolved `ActionCall` messages, including scoped Wait calls, through `action.call.v1`. Action and Tool round boundaries travel on their respective call contracts. Assistant joins the two lane settlements. Both call types use the same addressed result exit and authenticated Agents receiving endpoint. Action responses confirm admission and its terminal settles the originating call. Perception roles send independent `tool.call.v1` requests. The Agents adapter resolves each returned `execution.call.result.v1` for the waiting caller. VisionPerception and ApplicationControl use that result to advance the originating transaction locally. Only calls with a round ID participate in that round's settlement. Control commands address an `executionID` through `action.control.v1`, with independent control receipts. Actions sends execution lifecycle events through `action.execution.event.v1`. Agents projects those events and its own round and interruption settlements to the owning role locally.
+Assistant sends resolved `ActionCall` messages, including scoped Wait calls, through `action.call.v1`. Action and Tool round boundaries travel on their respective call contracts. Assistant joins the two lane settlements. The typed Action reply confirms scheduler admission. Its business outcome arrives separately on `action.call.result`. For a Tool, the caller reserves a pending entry before sending. Actions waits for the original endpoint to accept the terminal on `tool.call.result` before acknowledging the request. The caller reads the matched outcome after that acknowledgment. Concurrent calls have independent entries keyed by owner, execution ID, input ID and round ID. VisionPerception and ApplicationControl use that result to advance the originating transaction locally. Only calls with a round ID participate in that round's settlement. Control commands address an `executionID` through `action.control.v1`, with independent control receipts. Actions sends execution lifecycle events through `action.execution.event.v1`. Agents projects those events and its own round and interruption settlements to the owning role locally. [Execution transport](Agents/Support/ActionExecutionTransport.swift) · [Execution endpoint](Actions/Support/Contracts/ActionExecutionEngine.swift)
 
 | Boundary              | Contract                                                                                                                                                                                                                                                       |
 | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -912,7 +921,7 @@ Assistant sends resolved `ActionCall` messages, including scoped Wait calls, thr
 | FunctionToken         | An Agent-local parsed text, action, boundary or scheduling event. Its boundary is independent of provider tokenizer tokens and network fragments. Incremental parsing handles incomplete UTF-8 and markup across fragments.                                    |
 | ActionCall            | A resolved actionPath, channel and string parameter map. Agents resolves aliases and parameters against its effective catalog; text mapping, when configured, produces ordered calls through the same generation pipeline.                                     |
 | Scheduling events     | beginWait/endWait travel in order with calls. Each call uses its registered Channel. Dropping wait events changes execution semantics.                                           |
-| Execution envelope    | OutputEnvelope supplies producer and processing correlation separately from ActionCall. Agents' Gateway adapter translates authorized intent into neutral execution requests; Gateway checks endpoint scope and forwards the request to the Actions Shell, which schedules execution. |
+| Execution envelope    | OutputEnvelope supplies producer and processing correlation separately from ActionCall. Agents' Gateway adapter translates authorized intent into neutral execution requests; Gateway checks the endpoint and channel grants and forwards the request to the Actions Shell, which schedules execution. |
 
 For example, when the current catalog includes the BasicInteraction Skill's `express` alias, permits the Display Channel and the role configures natural-text mapping:
 
@@ -960,7 +969,9 @@ flowchart TB
     Resources ==>|"execute with authority"| X
     X -.->|"actual terminal<br/>evidence"| Join
     Join -->|"after joined work"| Release
-    Join -.->|"feedback Signal"| G
+    Join -.->|"tool.call.result / action.call.result"| G
+    Role["Calling Agent instance"] -->|"tool.call / action.call"| G
+    G -.->|"deliver terminal to caller"| Role
     classDef action fill:#ffecef,stroke:#b86178,color:#6b2b3d
     classDef gateway fill:#fff2d9,stroke:#bf842c,color:#694511
     linkStyle 0 stroke:#bf842c,stroke-width:2.5px
@@ -976,9 +987,9 @@ flowchart TB
 
 The Actions Shell owns Channel FIFO, wait trees and resource arbitration, and Actions declares required resources and owns actual device operations. Agents selects role takeover policy and App injects opaque policy values and native stop callbacks. The Shell compares neutral endpoint identities without understanding role semantics.
 
-Different Channels may run concurrently subject to live resource permits. A wait group first joins preceding work in its parent phase, then runs its own Channel lanes. The parent continuation becomes eligible once the group is closed and all its work settles. Handler failures retain their outcomes and allow eligible work to advance. Decisions requiring real outcomes wait for feedback. Accepted ToolCalls start independently of Channel/wait and share the same resource admission. Callers that need serial Tool execution await each result before submitting the next call.
+Different Channels may run concurrently subject to live resource permits. A wait group first joins preceding work in its parent phase, then runs its own Channel lanes. The parent continuation becomes eligible once the group is closed and all its work settles. Handler failures retain their outcomes and allow eligible work to advance. Decisions requiring real outcomes wait for feedback. Accepted ToolCalls enter bounded direct execution independently of the Action scheduler and share resource admission. The calling Agent can await each Tool before issuing the next, or submit independent calls concurrently and await their individual results. Actions schedules ActionCalls using its Channel FIFO, wait groups and resource permits.
 
-A Channel is a concurrency concept, not a module or page name: Actions share one only when they are mutually exclusive or occupy the same surface, device or session, and independent work uses different Channels so it can overlap. Skill resources follow this: `Camera` (capture/recording session), `CameraCancel` (cancelCapture, which must not queue behind the countdown it cancels), `Vision`, `Window`, `Web`, `Device`, `ModelResources`, `History`, `Provider`, `Robot` and `ListeningControl`, alongside the runtime-fixed `Speech`, `Display` and `Listening`. See [Skills](Agents/Resources/SkillAuthoring.md).
+Here, a Channel is an Actions scheduling lane. Gateway Signal channels such as `action.call` carry messages. Functions that occupy the same surface, device or session can share a scheduling lane for mutual exclusion. Independent lanes allow work to overlap. Skill resources follow this: `Camera` (capture/recording session), `CameraCancel` (cancelCapture, which must not queue behind the countdown it cancels), `Vision`, `Window`, `Web`, `Device`, `ModelResources`, `History`, `Provider`, `Robot` and `ListeningControl`, alongside the runtime-fixed `Speech`, `Display` and `Listening`. See [Skills](Agents/Resources/SkillAuthoring.md).
 
 Owners, leases and revocable permits fence writes. Unconfigured conflicts fail busy without an implicit resource queue. Configured takeover blocks new writes, stops and joins the old owner, then grants authority. A timeout is not completed cleanup; late cleanup cannot grant a revoked request or replay an effect. Occupancy does not become a replacement device-health state. See [Scheduling](Actions/Support/Shell/README.md#scheduling) and [Resources](Actions/Support/Shell/README.md#resources).
 
@@ -1000,7 +1011,11 @@ sequenceDiagram
         participant X as Shell / ActionsContainer
     end
     A->>B: roundStarted
-    B-->>A: round start feedback
+    B->>G: start round on action.call and tool.call
+    G->>X: deliver typed boundary requests
+    X-->>G: boundary replies
+    G-->>B: return replies to caller
+    B-->>A: local round start feedback
     A->>M: frozen catalog, context and current input
     M-->>A: text fragments / native call events
     A->>A: parse, resolve, authorize and register calls
@@ -1011,16 +1026,21 @@ sequenceDiagram
     par Generation closes
         A->>A: seal the generated call set
         A->>B: roundFinished
-        B->>G: request round settlement
-        G->>X: forward settlement barrier
-    and Calls settle
-        X-->>G: Action start and terminal outcome
-        G-->>B: correlated terminal evidence
-        B-->>A: cognitive call results
+        B->>G: end round on action.call and tool.call
+        G->>X: deliver typed boundary requests
+        X-->>G: return lane settlement handles
+        G-->>B: return handles to caller
+    and Calls execute
+        opt Scheduled Action starts
+            X-->>G: action.execution.event
+            G-->>B: deliver start to issuing role
+        end
+        X-->>G: action.call.result or tool.call.result
+        G-->>B: deliver terminal to issuing role
+        B-->>A: role-local result handling
     end
-    X-->>G: scheduling / delivery barrier settled
-    G-->>B: round settlement complete
-    B-->>A: correlated round terminal feedback
+    B->>B: await both lane settlements
+    B-->>A: local round terminal feedback
     A->>A: join round evidence and evaluate continuation
     opt business output or real failure requires another decision
         A->>M: refreshed facts and execution observations
@@ -1031,7 +1051,7 @@ Agents submits a frozen request to ModelKit, resolves streamed output against it
 
 Call completion, delivery, round closure and the next inference are separate boundaries. Results retain endpoint/incarnation/session/input/round/execution identity and opaque cognitive correlation; Agents interprets turn/Task semantics. Late results cannot target the latest chat or awaken a replacement owner. Reply barriers also join synthesis and playback before continuation.
 
-Assistant associates each source-bearing reply Action with its call identity and source text. At interruption admission it captures the current candidates. Gateway joins execution and terminal-result delivery across channels before confirming cleanup. Assistant then checkpoints the successful Actions' fragments in submission order through Storage and projects the settled reply into the next model request. Storage retains the raw generation and execution evidence under the original request ID.
+Assistant associates each source-bearing reply Action with its call identity and source text. At interruption admission it captures the current candidates. On interruption, Agents cancels the execution scope and joins outstanding round delivery through the Actions management port before confirming cleanup. Assistant then checkpoints the successful Actions' fragments in submission order through Storage and projects the settled reply into the next model request. Storage retains the raw generation and execution evidence under the original request ID.
 
 Model-generated business values, rejected calls and real call failures can become execution observations. Native Tool continuations preserve complete call/result pairs. A successful Void call or pure cancellation only settles execution. Runtime-generated speech and presentation calls can affect cleanup and diagnostics, while their receipts stay outside model observations. Transport, parsing, lifecycle and cancellation failures do not automatically retry device effects. Partial and unknown effects and cleanup failures retain their evidence. Action deadlines belong to execution; conversation has no hidden universal TTL. See [Assistant continuation](Agents/Assistant/README.md#results-history-and-continuation), [Results](Actions/Support/Shell/README.md#results-and-feedback) and [ExecutionRuntime](Actions/Support/README.md).
 
@@ -1060,8 +1080,8 @@ sequenceDiagram
     end
     UI->>S: typed listening request
     S->>S: check listening policy
-    S->>G: authorized listening call
-    G->>X: execute with permit
+    S->>G: tool.call for listening
+    G->>X: forward listening Tool request
     X->>P: authorize and start capture
     P-->>S: direct ordered PCM observation
     S->>S: validate PCM and select mono/W
@@ -1089,11 +1109,12 @@ sequenceDiagram
         M-->>S: End-of-turn probability
     end
     S->>S: Continue the recognition turn or finalize transcript / direction
-    S->>G: final caption and seal submissions
+    S->>G: tool.call for final caption and seal
+    G->>X: forward caption requests
     S-->>G: ASR final with text, empty result or failure
     G-->>A: final with utterance identity and onset evidence
     S->>S: reset full-utterance state / resume eligible audio
-    S-->>X: low-rate measurement
+    S-->>X: low-rate measurement through injected observation port
     X->>UI: present spectrum / diagnostic facts
 ```
 
@@ -1147,7 +1168,7 @@ sequenceDiagram
         T->>C: append / finish / fail
     and consume and play
         A->>G: authorized playback ActionCall
-        G->>P: execute with resource permit
+        G->>P: forward action.call to the scheduler
         P->>P: check playback admission
         P->>C: borrow matching stream
         C-->>P: PCM stream
@@ -1155,7 +1176,7 @@ sequenceDiagram
         N-->>P: drained or stopped
         P->>C: release or fail the stream
         P->>P: join listening restoration
-        P-->>G: actual playback outcome
+        P-->>G: action.call.result with playback outcome
         G-->>A: correlated terminal result
     end
     A->>A: join reply / synthesis / playback barriers
@@ -1163,7 +1184,7 @@ sequenceDiagram
 
 Assistant maps natural text through its injected speech-output interface into an owner-bound AudioCache ID and a playback call. Its private speech producer owns ModelKit TTS, bounded FIFO admission and joined cancellation; it has no separate Agent registration or messaging endpoint. Actions checks out the matching single-use stream and waits for native output drain. Synthesis admission, producer completion, playback drain and listening restoration are joined separately.
 
-A confirmed onset enables SpeechPerception to report PCM energy independently of playback and ASR completion. Energy recovery follows a sustained drop below the current band or capture retirement. Voice activity, ASR, keyword matches and sound location each enter a Gateway-owned FIFO. Each channel preserves its emission order and runs independently. Assistant retains that session’s energy and applies it to the active or next `speak` execution. It sends pause and resume through `ActionControl`. Independent `Speech.Playback.setVolume` calls set the gain for current and future playback, including between replies. Actions owns execution lifecycle and playback volume. PlatformKit confirms the player state after the native transition, including a fade before pausing and after resuming. ASR and other Actions continue. An accepted interruption cancels the target reply through the existing cleanup path. Playback control follows the executing instance, and speech energy follows the capture and utterance.
+A confirmed onset enables SpeechPerception to report PCM energy independently of playback and ASR completion. Energy recovery follows a sustained drop below the current band or capture retirement. SpeechPerception publishes voice activity, ASR, keyword and sound-location facts on separate Signal channels. Gateway preserves delivery order for each channel and subscriber. Assistant retains that session’s energy and applies it to the active or next `speak` execution. It sends pause and resume through `action.control`. The caller receives a typed control receipt. Actions reports execution starts and control feedback separately on `action.execution.event`. Independent `Speech.Playback.setVolume` calls set the gain for current and future playback, including between replies. Actions owns execution lifecycle and playback volume. PlatformKit confirms the player state after the native transition, including a fade before pausing and after resuming. ASR and other Actions continue. An accepted interruption cancels the target reply through the existing cleanup path. Playback control follows the executing instance, and speech energy follows the capture and utterance.
 
 On restricted audio routes, the voice coordinator obtains playback admission after the current utterance finishes and pauses recognition. It joins eligible restoration after playback settles. Phone and headset routes with confirmed combined Voice Processing (echo cancellation and noise suppression) continue recognition during playback; Bluetooth is not a reason to disable duplex. Native mono capture fails explicitly when that processor cannot be enabled. Restoration checks listening consent, capture identity and other audio owners. SpeechPerception controls the recognition lifecycle. Assistant manages model production, reply waiting and cancellation within its own workflow. Writer uses its own Island presentation. Playback and restoration each report their outcomes. See [Assistant speech](Agents/Assistant/README.md#presentation-speech-and-cleanup), [Speech](Actions/Speech/README.md) and [AudioCache](Storage/Cache/Audio/README.md).
 
@@ -1178,7 +1199,7 @@ flowchart TB
     Signals["Gateway<br/>Signal delivery"]:::gateway
     Assistant["Assistant<br/>Decision, queue and round settlement"]:::agent
     Models["ModelKit<br/>Decision and reply inference"]:::model
-    Execution["Actions Shell<br/>Channel scheduling and feedback"]:::gateway
+    Execution["Actions Shell<br/>Scheduling and direct execution"]:::action
     Effects["Actions<br/>Business execution"]:::action
     Device["PlatformKit<br/>Audio playback and device I/O"]:::platform
     Presentation["UI<br/>Conversation presentation"]:::ui
@@ -1189,7 +1210,10 @@ flowchart TB
     Signals -->|"Speech facts and verified peer reports"| Assistant
     Input -->|"Typed user input"| Assistant
     Assistant <-->|"Requests and model events"| Models
-    Assistant <-->|"Action calls and correlated results"| Execution
+    Assistant -->|"action.call / tool.call / action.control"| Signals
+    Signals -->|"registered execution request"| Execution
+    Execution -.->|"action.call.result / tool.call.result / action.execution.event"| Signals
+    Signals -.->|"addressed result or lifecycle event"| Assistant
     Execution <-->|"Scheduled calls and outcomes"| Effects
     Effects -->|"Playback and device commands"| Device
     Effects -->|"Captions and status"| Presentation
@@ -1248,7 +1272,7 @@ sequenceDiagram
         participant UI as Preview and pose
     end
     V->>G: authorized camera call
-    G->>X: execute with capture permit
+    G->>X: forward camera Tool request
     X->>C: authorize and start capture
     C-->>X: preview frames
     X->>UI: independent native preview
@@ -1256,15 +1280,15 @@ sequenceDiagram
     V->>M: cadence-selected current frame
     M-->>V: pose inference
     V->>G: tool.call.v1
-    G->>X: prepare / execute presentation
+    G->>X: forward presentation Tool request
     X->>X: check frame and UI generation
     X->>UI: matched frame / skeleton / gaze
-    X-->>G: execution.call.result.v1
+    X-->>G: tool.call.result.v1
     G-->>V: correlated Tool completion
     V->>G: perception.vision.pose.v1
     V->>V: local tracking consumes fresh pose
     V->>G: tracking call from fresh pose
-    G->>X: execute with motor permit
+    G->>X: forward tracking Tool request
 ```
 
 Authorized camera calls reach Actions through the Gateway invocation Signal. CameraCoordinator owns capture demand and leases and requests capture through PlatformKit, which owns the native session and checks platform permission. Preview and inference are independent: native preview and camera-only controls can work before the vision model is ready. Vision retains one inference and a latest candidate instead of queueing old frames.
@@ -1373,7 +1397,7 @@ System export waits for the actual Photos transaction. Denied permission or writ
 
 #### Recording, microphone handoff and media completion
 
-Camera UI settings/countdown/start-stop/disposition requests flow through VisionPerception → Gateway → declared Camera.Capture/Video Actions. Assistant's `camera-and-vision` Skill groups capture, recording and background vision Actions. Its prompt reads actual camera state and routes each request to the matching Action. CameraCoordinator keeps photo/video demand independent of background Vision; both consume the same PlatformKit camera session and immutable preview. UI's file player and window activity labels are presentation-only.
+Camera UI settings/countdown/start-stop/disposition requests flow through VisionPerception → Gateway → native Tools for the Camera.Capture/Video functions. Assistant's `camera-and-vision` Skill groups capture, recording and background vision Actions. Its prompt reads actual camera state and routes each request to the matching Action. CameraCoordinator keeps photo/video demand independent of background Vision; both consume the same PlatformKit camera session and immutable preview. UI's file player and window activity labels are presentation-only.
 
 openCamera and takePhoto are independent Actions: opening/restoring the unique window waits for ready preview without capturing; takePhoto requires the visible ready camera and accepts a per-shot countdown override. Agents may emit both in one response, and the Actions Shell orders them on the Camera Channel without an intermediate model continuation after open. Capture rechecks business readiness and returns actual media evidence; failures never cause implicit opening or retry. startRecording retains its internal canonical open composition with stop-on-failure. Generic scheduled Action failures advance later eligible work; successful composition child reports never replace the final value in Actions or Gateway.
 
@@ -1396,7 +1420,7 @@ flowchart TB
     end
     style Cognition fill:#f0eaff,stroke:#8261b5,color:#463065
     subgraph Coordination["GATEWAY"]
-        G["Signal admission / bound scope"]:::gateway
+        G["Signal admission / endpoint grants"]:::gateway
     end
     style Coordination fill:#fff2d9,stroke:#bf842c,color:#694511
     subgraph Execution["ACTIONS"]
@@ -1414,7 +1438,7 @@ flowchart TB
     style Hardware fill:#f4f5f8,stroke:#939bad,color:#414b60
     UI -->|"ApplicationControl<br/>input"| A
     A -->|"authorized motion /<br/>tracking call"| G
-    G ==>|"prepare / live permit /<br/>execute"| Service
+    G ==>|"forward motion request"| Service
     Service ==>|"typed native command"| Native
     Native ==>|"protocol write"| Device
     Device -->|"actual hardware<br/>feedback"| Native
@@ -1470,11 +1494,11 @@ sequenceDiagram
     end
     Caller->>Agent: original request identity
     Agent->>Gate: authorized control call
-    Gate->>Owner: prepare / schedule / execute
+    Gate->>Owner: forward tool.call
     Owner->>SDK: scan / connect using actual ID
     SDK-->>Owner: discovery / connection / feedback
     Owner->>DB: confirmed selection / identity mapping
-    Owner-->>Gate: actual command result
+    Owner-->>Gate: tool.call.result with command outcome
     Gate-->>Agent: correlated outcome
     Agent-->>Caller: typed reply
 ```
@@ -1514,7 +1538,7 @@ flowchart TB
     style Persistence fill:#faf3e4,stroke:#a18a4e,color:#61512a
     UI -->|"original request<br/>identity"| A
     A -->|"authorized canonical<br/>call"| G
-    G ==>|"prepare / execute"| X
+    G ==>|"forward registered call"| X
     X ==>|"apply provider / manage<br/>artifacts"| M
     X ==>|"actual persistence"| S
     M -->|"direct artifact<br/>revisions / transfer<br/>facts"| A
@@ -1582,7 +1606,7 @@ flowchart TB
     Decision ==>|"record actual boundary<br/>evidence"| Store
     UI --> A
     A -->|"authorized call"| G
-    G ==>|"prepare / execute"| X
+    G ==>|"forward registered call"| X
     X ==>|"read / commit mutation"| Store
     X ==>|"project real results"| View
     X -->|"archive schedules title<br/>job"| Title
@@ -1730,7 +1754,7 @@ flowchart TB
     Channel -->|"diagnostic delivery"| A
     A -->|"runtime issue and<br/>optional toast"| UI
     A -->|"authorized state<br/>presentation call"| G
-    G ==>|"prepare / execute"| X
+    G ==>|"forward registered call"| X
     X ==>|"public UI presentation<br/>capability"| UI
     Bootstrap -->|"App-bound bootstrap<br/>fallback"| UI
     classDef action fill:#ffecef,stroke:#b86178,color:#6b2b3d
@@ -1761,7 +1785,7 @@ UI presentation admission differs from native completion. Finite expressions awa
 
 Each Agent owns its presentation intent and calls registered UI.Island internal tools through its own Gateway identity. Skill catalogs expose only model-facing business capabilities. Writer and Assistant own their task islands; Assistant separately owns inference waiting. SpeechPerception owns listening/recognition and captions. Assistant owns synthesis and actual playback presentation through its speech subcomponent; Actions' player returns joined start/end facts through an App-bound neutral callback, without a peer-Agent delegation or UI-state observer. VisionPerception uses its existing camera fact input and ApplicationControl its connection input for their own presentation. Shared AgentIslandPublication owns only bounded delivery/retry and cleanup, not role policy. Actions executes validated calls, while UI owns arbitration, layout, animation and ActivityKit. Playback spectra use a dedicated data port without Action/ActivityKit updates per frame. System submission failure does not erase local content; iOS controls actual system display.
 
-The producer-bound internal-completion port accepts the registered role’s declared internal native tools outside model rounds. Agents validates the producer and its tool grant, Actions Shell coordinates admission and resources and executes the presentation call, returning real outcomes directly to the presenting workflow without Signal/InputGateway ToolResult feedback. Assistant model Tool calls retain their paired results through local round settlement. Workflows that explicitly consume addressed Tool feedback use `tool.result.v1`. Internal presentation receipts can synchronize execution and playback without becoming cognitive input; ownership and session fences remain unchanged. See [Agents Support](Agents/Support/README.md).
+The producer-bound internal-completion port accepts the role’s declared native Tools outside model rounds. Agents validates the producer and Tool grant. Actions executes the presentation call and sends `tool.call.result.v1` through Gateway to the issuing endpoint. Its result handler correlates the outcome with the pending Tool call, which returns it to the presenting workflow. Role code decides whether to use that outcome as cognitive input. [Execution transport](Agents/Support/ActionExecutionTransport.swift) · [Agents Support](Agents/Support/README.md)
 
 Only explicitly model-generated calls can contribute execution observations to ReACT. The Assistant-owned chat worker records origin per invocation: natural-text speech/caption expansion and code-owned lifecycle/waiting calls are runtime work even when a model can explicitly call the same function. Their successful values, failures and exceptions are handled internally; they may join completion barriers and retain diagnostic evidence but never become model observations or independently request another inference. Unmatched Tool feedback cannot become a fresh Chat input.
 
@@ -1793,12 +1817,14 @@ sequenceDiagram
         participant F as Owned capability services
     end
     App->>A: close requests / stop and join roles
-    A->>G: cancel owned execution scopes
-    G->>X: forward scope cancellation to Shell
+    A->>X: cancel owned scopes through injected management port
     X->>F: request and join required native cleanup
     F-->>X: cleanup result or retained failure
-    X-->>G: joined terminal evidence
-    G-->>A: Signal delivery and admission barriers
+    opt Terminal for a still-bound caller
+        X-->>G: send on the declared result channel
+        G-->>A: deliver to the original endpoint incarnation
+    end
+    X-->>A: scope cancellation returns through management port
     A-->>App: cognitive shutdown settled
     App->>G: close admission / stop Signal transport
     G-->>App: transport and Signal delivery joined
@@ -1838,6 +1864,7 @@ App requests iOS continued processing for eligible Writer segments while the sce
 | --- | --- | --- |
 | Album and settings | [UI execution](#3-ui-requests-and-shared-business-execution) · [Photo and album](#14-photovideo-capture-app-album-and-system-export) · [Provider settings](#17-settings-provider-and-model-resource-workflows) | Page path, business reply and media commit have separate receipts. |
 | Voice conversation | [ASR](#11-listening-asr-and-sound-source-observations) · [TTS](#12-reply-synthesis-playback-and-listening-restoration) · [Full duplex](#assistant-full-duplex-interaction) | Assistant admits keyword or Decision interruption. The 64-window boundary and confirmed cleanup govern continuation dispatch. |
+| Tool or Action execution | [Request and result channels](#tool-and-action-request-and-result-channels) · [Channel ordering](#9-channel-ordering-wait-and-resource-ownership) | The original role incarnation receives the terminal on its declared result channel. |
 | Expression and speech sequence | [Function Tokens](#8-function-token-and-action-call-protocol) · [Channel and wait](#9-channel-ordering-wait-and-resource-ownership) | The Actions Shell joins the wait group before the parent phase continues. |
 | Vision and tracking | [Camera and vision](#13-camera-preview-vision-and-tracking) · [Robot motion](#15-robot-motion-hardware-facts-and-control-handoff) | Pose freshness and motor authority gate effects. Observed feedback determines motion completion. |
 | Device or module change | [Bluetooth](#16-bluetooth-discovery-connection-and-recovery) · [Diagnostics](#20-diagnostics-ui-presentation-and-native-rendering) | Native facts and failures reach their owners and UI projections. |
@@ -1845,5 +1872,3 @@ App requests iOS continued processing for eligible Writer segments while the sce
 | Navigation and inactivity | [Navigation](#4-page-navigation-and-visible-page-context) · [Scene lifetime](#scene-visibility-versus-execution-lifetime) | Page acknowledgment and device cleanup follow their own owners. |
 
 Automated checks, iOS builds, real-model samples, native UI and physical-device acceptance are separate evidence categories maintained in [validation](../docs/validation/README.md). Requirements and decisions live in [requirements](../docs/requirements/README.md) and [ADR](../docs/adr/README.md); historical design rationale lives in [documentation history](../docs/history/Documentation-History.md).
-
-各 Agent 在初始化端点时从配置解析信道名，再向 Gateway 声明传输方式。Agent 拥有业务协议，Gateway 负责信道绑定与投递。 [channel declaration contract](Agents/Resources/AgentAuthoring.md#channels--信道声明)

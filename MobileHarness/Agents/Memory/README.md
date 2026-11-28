@@ -28,7 +28,7 @@ MemoryAgent 构造注入 `UIHistoryContainer`、会话身份、私有 `AgentCont
 
 角色入口维护 MemoryContextState，记录在途调用和任务视图。容器通过 stateSnapshot() 对外投影角色生命周期、计数和任务阶段。输入适配、信号分类与输入选择归 [Input](Input/)，历史事务和标题推理归 [Workflow](Workflow/)。
 
-Memory 直接声明历史事务使用的内部 Tool。标题请求只接收标题提示与会话内容。所有业务调用使用 `tool.call.v1`，沿原请求消费 `execution.call.result.v1`。历史事务按原始请求和调用 ID 顺序推进，标题生成独立使用一次 Chat 请求。固定任务沿 `agent.task.v1` 接纳，执行结果沿 `agent.task.events.v1` 发布。
+Memory declares the internal Tools used by history transactions. Title generation receives only its title prompt and the session content in an independent Chat request. Memory sends each Tool on `tool.call.v1` and consumes its `tool.call.result.v1` on the originating endpoint. History transactions advance in request and call-ID order. Fixed tasks arrive on `agent.task.v1` and publish their results on `agent.task.events.v1`.
 
 ## 外部关系（一层）
 

@@ -31,7 +31,7 @@ flowchart LR
 - [Workflow](Workflow/) 管理独立采集代、姿态推理、采样、视线和跟踪策略，以及具有请求身份的摄影事务。跟踪仅保留一个执行中的设备调用和一个待发送的最新目标。
 - [Output](Output/) 绑定执行端、派发摄影与跟踪工具、编码骨架载荷。摄影岛依据真实相机事实更新。相机请求按请求 ID 对应结果，保留预览、录像及已保存媒体的身份。
 
-业务调用以 tool.call.v1 到达 Actions，execution.call.result.v1 沿原请求返回。固定任务沿 agent.task.v1 接纳，沿 agent.task.events.v1 报告。对外保留 perception.vision.pose.v1；跟踪直接读取本代已接纳的姿态，设备故障独立报告。
+VisionPerception sends Tool requests on `tool.call.v1` and receives completions on `tool.call.result.v1`. Fixed tasks arrive on `agent.task.v1` and report through `agent.task.events.v1`. The role publishes `perception.vision.pose.v1`, tracks poses accepted for the current generation locally and reports device failures independently.
 
 ## Input, workers and freshness
 
@@ -72,7 +72,7 @@ Geometry/rotation changes reset gray/ROI/noise/association/stability state but r
 
 `perception.vision.pose.v1` on channel `perception.vision.pose` permits up to 300 people, each exactly 17 COCO joints, upright/unmirrored pixel coordinates, finite x/y (possibly outside frame), confidence 0–1, sequence/time/rotation and dimensions 1–4096. Encoded limit is 256 KiB, validity one second capped by parent. Empty people is an observed empty frame. One independent publisher retains one latest pending pose. Local presentation continues if a subscriber rejects delivery.
 
-The bound role consumer uses `callTool` for `UI.Pose.showPose` and `UI.Gaze.moveEyes`. The request uses `tool.call.v1` and the actual completion returns on `execution.call.result.v1` for the session to consume. The session records non-cancellation failures for media presentation health.
+The bound role consumer uses `callTool` for `UI.Pose.showPose` and `UI.Gaze.moveEyes`. The request uses `tool.call.v1` and the actual completion returns on `tool.call.result.v1` for the session to consume. The session records non-cancellation failures for media presentation health.
 
 showPose payload is ≤3000 UTF-8 bytes with at most six full COCO-17 people. Coordinates are integer normalized×10000, bounded −10000…20000; confidence is integer×1000 and out-of-frame confidence becomes zero. Optional same-frame statistics carry wait/inference/total latency, actual FPS, replacement count, next cadence and motion evidence. UI handles crop/mirroring and rejects stale sequence.
 

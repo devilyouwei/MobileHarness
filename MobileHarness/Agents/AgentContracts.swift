@@ -124,6 +124,14 @@ public enum AgentContracts {
 }
 
 extension AgentContracts {
+    static func localFeedback(for role: AgentID) -> [String] {
+        guard role == .assistant else { return [] }
+        return [
+            ExecutionFeedback.actionResultContract, ExecutionFeedback.toolResultContract,
+            ExecutionFeedback.contract, ExecutionFeedback.controlResultContract,
+        ]
+    }
+
     public static var requestImplementations: [AgentID: [AgentRequestImplementation]] {
         let operations = Set(AgentRequestOperation.allCases)
         return [
@@ -227,6 +235,24 @@ extension AgentContracts {
             .memory: ["agent.task.events.v1"],
         ]
     }
+    static func validateBundledPeerChannels(_ declaration: CommunicationDeclaration, role: AgentID) throws {
+        let enabled = Set(declaration.publications.map(\.protocol))
+        let subscriptions = Set(declaration.subscriptions.map(\.protocol))
+        var missing = publicationImplementations[role, default: []].subtracting(enabled)
+        missing.formUnion(
+            eventImplementations[role, default: []].map(\.protocolID).filter { !subscriptions.contains($0) })
+        let taskProtocol = AgentTaskRequest.contract
+        if declaration.requests.contains(taskProtocol)
+            != (requestImplementations[role]?.contains { $0.protocolID == taskProtocol } == true)
+        {
+            missing.insert(taskProtocol)
+        }
+        if let key = missing.sorted().first {
+            throw AgentProtocolStartupError(
+                agentID: role, field: "channels." + key, protocolID: key, reason: .missingRequiredProtocol)
+        }
+    }
+
     static func validateEventImplementations(_ configuration: AgentConfiguration) throws {
         for subscription in configuration.communication.subscriptions {
             let implementations = eventImplementations[configuration.agentID, default: []].filter {

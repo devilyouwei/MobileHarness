@@ -60,7 +60,7 @@ flowchart LR
 
 ## 授权与身份
 
-注册契约定义消息类型、版本、大小及内容校验。角色的 channels 按协议键选择 send 或 pubSub 及其名称，订阅方声明来源与可选事件筛选。feedback 选择本角色接受的执行反馈。
+注册契约定义消息类型、版本、大小及内容校验。角色的 channels 按协议键选择 send 或 pubSub 及其名称，订阅方声明来源与可选事件筛选。Execution result ingress is declared in channels. Role code selects its local feedback inputs.
 
 因果值保留 incarnation/root/parent/session/turn，最多八跳。Signal 无默认 TTL；显式感知 freshness 由生产者和接收者校验。容器／运行故障由上层直接观察，不在通信注册表发布。
 

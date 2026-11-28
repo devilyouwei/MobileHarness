@@ -49,11 +49,8 @@ import Gateway
                     let engine = try services.actions.configureExecution(
                         resources: business.resources, onExecutionSnapshot: log)
                     let ports = try services.gateway.configure()
-                    let communication = AgentGatewayAssembly(
-                        signals: ports.signals, admission: ports.admission, configuration: binding.configuration)
-                    let facilities = try await communication.bind(
-                        ports: ports, observations: services.gateway.observations, engine: engine)
-                    try services.agents.bindExecution(binding, facilities: facilities)
+                    try services.agents.configureExecution(
+                        binding, ports: ports, observations: services.gateway.observations, engine: engine)
                 },
                 stop: {
                     var failure: (any Error)?

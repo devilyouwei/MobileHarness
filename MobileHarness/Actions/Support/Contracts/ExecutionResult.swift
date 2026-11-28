@@ -20,6 +20,8 @@ public struct ExecutionStart: Sendable {
 
 /// Action → Agent terminal fact (internal Signal feedback), redelivered by the result ledger without re-executing.
 public struct ExecutionResult: Sendable {
+    public static let contract = "action.call.result.v1"
+    public static let channel = "action.call.result"
     public enum Status: String, Sendable { case succeeded, partialFailure, failed, cancelled }
     public enum Effect: String, Sendable { case notStarted, contractCompleted, unknown }
     public enum Failure: String, Sendable { case handlerFailed, cancelled, resourceUnavailable }
@@ -51,6 +53,8 @@ public struct ExecutionResult: Sendable {
 }
 
 public struct ToolExecutionResult: Sendable {
+    public static let contract = "tool.call.result.v1"
+    public static let channel = "tool.call.result"
     public let executionID: String
     public let owner: ExecutionOwner
     public let inputID: String
@@ -60,8 +64,13 @@ public struct ToolExecutionResult: Sendable {
 
 /// Terminal execution payload sent to the original caller independently of call acknowledgment.
 public enum CallResultSignal: Sendable {
-    public static let contract = "execution.call.result.v1"
-    public static let channel = "execution.call.result"
+    public var contract: String {
+        switch self {
+        case .action: ExecutionResult.contract
+        case .tool: ToolExecutionResult.contract
+        }
+    }
+
     case action(ExecutionResult)
     case tool(ToolExecutionResult)
 

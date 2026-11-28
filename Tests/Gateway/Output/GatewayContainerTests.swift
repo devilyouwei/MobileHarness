@@ -53,6 +53,10 @@ private actor ActionFeedbackReceiver: Agent {
     }
 }
 
+private func bundledExecutionPolicy() throws -> CommunicationPolicy {
+    try CommunicationPolicy(contracts: AgentContracts.communication, configurations: AgentConfigurations.all())
+}
+
 @MainActor private struct GatewayHarness {
     let actions: ActionsContainer
     let engine: ActionExecutionCoordinator
@@ -74,8 +78,10 @@ private actor ActionFeedbackReceiver: Agent {
         let root = GatewayContainer()
         let ports = try root.configure()
         self.ports = ports
-        self.execution = try await ActionExecutionTransport.connect(ports: ports, engine: engine)
-        _ = try await ports.signals.register(address: "producer", incarnation: "generation") { _ in }
+        self.execution = try await ActionExecutionTransport.connect(
+            ports: ports, engine: engine, policy: bundledExecutionPolicy())
+        let producer = try await ports.signals.register(address: "assistant", incarnation: "generation") { _ in }
+        try await self.execution.bindCaller(producer)
         self.actions = actions
         self.engine = engine
         self.root = root
@@ -86,13 +92,13 @@ private actor ActionFeedbackReceiver: Agent {
     }
 }
 private func gatewayJob(id: String = UUID().uuidString) throws -> ScheduledAction {
-    let context = ActionExecutionContext(source: "producer", sessionID: "session", inputID: id)
+    let context = ActionExecutionContext(source: "assistant", sessionID: "session", inputID: id)
     return try ScheduledAction(
         envelope: .init(
             source: context.source, sessionID: context.sessionID,
             inputID: id, schedulingScope: .input(id), context: context), call: .init(actionPath: gatewayPath),
         channel: "main",
-        owner: .init(endpoint: "producer", incarnation: "generation", sessionID: "session"))
+        owner: .init(endpoint: "assistant", incarnation: "generation", sessionID: "session"))
 }
 private func gatewaySignal(id: String = UUID().uuidString, cleanup: Bool = false) -> SignalEnvelope {
     .init(
@@ -129,7 +135,8 @@ func actionTerminalReturnsThroughGatewayBeforeAgentsAdaptation() async throws {
     let root = GatewayContainer()
     let ports = try root.configure()
     let assembly = AgentGatewayAssembly(
-        signals: ports.signals, admission: ports.admission, configuration: .init(catalog: try actions.catalog()))
+        signals: ports.signals, admission: ports.admission,
+        configuration: .init(catalog: try actions.catalog(), policy: try bundledExecutionPolicy()))
     let agents = try await assembly.bind(ports: ports, observations: root.observations, engine: engine)
     let agent = ActionFeedbackReceiver()
     let session = UUID().uuidString
@@ -182,7 +189,11 @@ func actionTerminalReturnsThroughGatewayBeforeAgentsAdaptation() async throws {
     let raw = try #require(await engine.scheduler.resultSnapshot().first?.result)
     let agentEndpoint = try await ports.signals.endpoint(address: owner.endpoint, incarnation: incarnation)
     let actionsEndpoint = try await ports.signals.endpoint(address: "actions.execution")
-    let resultEndpoint = try await ports.signals.endpoint(address: "agents.execution.results")
+    await #expect(throws: SignalTransportError.staleEndpoint) {
+        try await ports.signals.endpoint(address: "agents.execution.results")
+    }
+    try await ports.signals.registerSender(
+        agentEndpoint, channel: ExecutionResult.channel, contract: ExecutionResult.contract)
     let invalidResults: [(SignalEndpoint, String, CommunicationError)] = [
         (agentEndpoint, session, .unauthorized),
         (actionsEndpoint, "other-session", .invalidPayload),
@@ -190,12 +201,20 @@ func actionTerminalReturnsThroughGatewayBeforeAgentsAdaptation() async throws {
     for (source, envelopeSession, error) in invalidResults {
         await #expect(throws: error) {
             try await ports.signals.send(
-                source: source, target: resultEndpoint,
+                source: source, target: agentEndpoint,
                 envelope: .init(
-                    id: executionID, sessionID: envelopeSession, contract: CallResultSignal.contract,
-                    channel: CallResultSignal.channel, payloadBytes: 0),
+                    id: executionID, sessionID: envelopeSession, contract: ExecutionResult.contract,
+                    channel: ExecutionResult.channel, payloadBytes: 0),
                 payload: CallResultSignal.action(raw))
         }
+    }
+    await #expect(throws: CommunicationError.invalidPayload) {
+        try await ports.signals.send(
+            source: actionsEndpoint, target: agentEndpoint,
+            envelope: .init(
+                id: executionID, sessionID: session, contract: ToolExecutionResult.contract,
+                channel: ToolExecutionResult.channel, payloadBytes: 0),
+            payload: CallResultSignal.action(raw))
     }
     #expect(await agent.attempts == 2)
     await agents.output.shutdown()
@@ -213,7 +232,7 @@ func actionTerminalReturnsThroughGatewayBeforeAgentsAdaptation() async throws {
     }
     try await harness.root.start()
     let round = UUID().uuidString
-    let owner = ExecutionOwner(endpoint: "producer", incarnation: "generation", sessionID: "session")
+    let owner = ExecutionOwner(endpoint: "assistant", incarnation: "generation", sessionID: "session")
     let context = ActionExecutionContext(source: owner.endpoint, sessionID: owner.sessionID, inputID: "input")
     let action = try ScheduledAction(
         envelope: .init(
@@ -267,10 +286,12 @@ func actionTerminalReturnsThroughGatewayBeforeAgentsAdaptation() async throws {
     try await harness.actions.stop()
 }
 
-@Test(.actionCatalog) @MainActor func toolCallTransportPreservesLargeResultsAndChecksTheBoundOwner() async throws {
+@Test(.actionCatalog, arguments: [false, true]) @MainActor
+func toolCallTransportPreservesLargeResultsAndChecksTheBoundOwner(secondRole: Bool) async throws {
     let path = ActionIdentifier(domain: "Artifacts", module: "Fixture", function: "read")
     let size = 4 * 1024 * 1024 + 1
     let calls = GatewayCounter()
+    let firstMayFinish = GatewayCounter()
     let actions = ActionsContainer()
     try actions.configure(
         BehaviorAssembly(capabilityModules: [
@@ -285,6 +306,12 @@ func actionTerminalReturnsThroughGatewayBeforeAgentsAdaptation() async throws {
                             try await Task.sleep(for: .milliseconds(10))
                         }
                         let prefix = invocation.call.parameters["marker"] ?? ""
+                        if prefix == "1" {
+                            while await firstMayFinish.count == 0 {
+                                guard .now < deadline else { throw GatewayTestError.cleanup }
+                                try await Task.sleep(for: .milliseconds(5))
+                            }
+                        }
                         return .value(prefix + String(repeating: "a", count: size))
                     })
             ])
@@ -293,9 +320,21 @@ func actionTerminalReturnsThroughGatewayBeforeAgentsAdaptation() async throws {
     try actions.start()
     let root = GatewayContainer()
     let ports = try root.configure()
-    let execution = try await ActionExecutionTransport.connect(ports: ports, engine: engine)
+    let writer = try AgentConfiguration(
+        data: Data(
+            """
+            {"version":11,"id":"writer","category":"cognition","actions":{},"tools":[],"channels":{
+              "tool.call.v1":{"type":"send","name":"fixture.tools"},
+              "tool.call.result.v1":{"type":"send","name":"fixture.outcome","receive":true}
+            }}
+            """.utf8))
+    let assistant = try AgentConfigurations.load(named: "Assistant").restrictingCommunication(
+        to: [ToolCallSignal.contract, ToolExecutionResult.contract])
+    let policy = try CommunicationPolicy(configurations: [writer, assistant])
+    let execution = try await ActionExecutionTransport.connect(ports: ports, engine: engine, policy: policy)
     let owner = ExecutionOwner(endpoint: "writer", incarnation: "one", sessionID: "session")
-    _ = try await ports.signals.register(address: owner.endpoint, incarnation: owner.incarnation) { _ in }
+    let caller = try await ports.signals.register(address: owner.endpoint, incarnation: owner.incarnation) { _ in }
+    try await execution.bindCaller(caller)
     try await root.start()
     let tool = ToolRequest(id: UUID().uuidString, toolPath: path.description)
     let foreign = FunctionInvocation(
@@ -304,15 +343,37 @@ func actionTerminalReturnsThroughGatewayBeforeAgentsAdaptation() async throws {
     #expect(await calls.count == 0)
     let context = ActionExecutionContext(source: owner.endpoint, sessionID: owner.sessionID, inputID: "input")
     let firstRound = UUID().uuidString
-    let secondRound = UUID().uuidString
-    for round in [firstRound, secondRound] {
-        _ = try await execution.roundBoundary(.init(roundID: round, scope: .start), lane: .tool, owner: owner)
+    let secondOwner =
+        secondRole ? ExecutionOwner(endpoint: "assistant", incarnation: "two", sessionID: owner.sessionID) : owner
+    let secondRound = secondRole ? UUID().uuidString : firstRound
+    let secondContext = ActionExecutionContext(
+        source: secondOwner.endpoint, sessionID: secondOwner.sessionID, inputID: context.inputID)
+    _ = try await execution.roundBoundary(.init(roundID: firstRound, scope: .start), lane: .tool, owner: owner)
+    if secondRole {
+        let endpoint = try await ports.signals.register(
+            address: secondOwner.endpoint, incarnation: secondOwner.incarnation
+        ) { _ in }
+        try await execution.bindCaller(endpoint)
+        _ = try await execution.roundBoundary(
+            .init(roundID: secondRound, scope: .start), lane: .tool, owner: secondOwner)
     }
     let firstTool = ToolRequest(id: tool.id, toolPath: tool.toolPath, arguments: ["marker": "1"])
-    let secondTool = ToolRequest(id: tool.id, toolPath: tool.toolPath, arguments: ["marker": "2"])
+    let secondTool = ToolRequest(
+        id: secondRole ? tool.id : UUID().uuidString, toolPath: tool.toolPath, arguments: ["marker": "2"])
     async let first = execution.execute(.init(tool: firstTool, context: context, roundID: firstRound), owner: owner)
-    async let second = execution.execute(.init(tool: secondTool, context: context, roundID: secondRound), owner: owner)
-    if case (.value(let firstValue), .value(let secondValue)) = try await (first, second) {
+    let admissionDeadline = ContinuousClock.now + .seconds(3)
+    while await calls.count == 0 {
+        guard .now < admissionDeadline else { throw GatewayTestError.cleanup }
+        try await Task.sleep(for: .milliseconds(5))
+    }
+    await #expect(throws: SignalTransportError.invalidEnvelope) {
+        try await execution.execute(.init(tool: firstTool, context: context, roundID: firstRound), owner: owner)
+    }
+    async let second = execution.execute(
+        .init(tool: secondTool, context: secondContext, roundID: secondRound), owner: secondOwner)
+    let secondResult = try await second
+    await firstMayFinish.increment()
+    if case (.value(let firstValue), .value(let secondValue)) = (try await first, secondResult) {
         #expect(firstValue.utf8.count == size + 1 && firstValue.hasPrefix("1"))
         #expect(secondValue.utf8.count == size + 1 && secondValue.hasPrefix("2"))
     } else {
@@ -345,14 +406,15 @@ func visionSessionCallsPresentationToolsAfterCameraRequestReturns() async throws
     try actions.start()
     let root = GatewayContainer()
     let ports = try root.configure()
-    let execution = try await ActionExecutionTransport.connect(ports: ports, engine: engine)
+    let execution = try await ActionExecutionTransport.connect(
+        ports: ports, engine: engine, policy: bundledExecutionPolicy())
     let signals = ports.signals
     let visionPerception = try await signals.register(address: AgentID.visionPerception.rawValue, incarnation: "one") {
         _ in
     }
     let actionsEndpoint = try await signals.endpoint(address: "actions.execution")
     let owner = ExecutionOwner(endpoint: AgentID.visionPerception.rawValue, incarnation: "one", sessionID: "vision")
-    _ = try await signals.register(address: owner.endpoint, incarnation: owner.incarnation) { _ in }
+    try await execution.bindCaller(visionPerception)
     let context = ActionExecutionContext(source: owner.endpoint, sessionID: owner.sessionID, inputID: "frame")
     let pose = FunctionInvocation(
         tool: .init(id: "pose", toolPath: posePath.description), context: context)
@@ -363,6 +425,7 @@ func visionSessionCallsPresentationToolsAfterCameraRequestReturns() async throws
     let presented = AsyncStream<Bool>.makeStream(bufferingPolicy: .bufferingOldest(1))
     let open = try SignalRequestProtocol<Bool, Task<Void, any Error>>(
         id: "fixture.camera.open.v1", maximumRequestBytes: 1, maximumReplyBytes: nil, requestSize: { _ in 1 })
+    try await signals.registerSender(visionPerception, channel: open.id, contract: open.id)
     try await signals.registerRequest(open, endpoint: actionsEndpoint) { _ in
         await #expect(throws: SignalTransportError.cyclicRequest) {
             _ = try await execution.execute(pose, owner: owner)
@@ -414,6 +477,7 @@ func visionSessionCallsPresentationToolsAfterCameraRequestReturns() async throws
     let endpoint = try await ports.signals.register(
         address: "independent", incarnation: "one", sendChannels: ["fixture.data", "fixture.cleanup"]
     ) { _ in }
+    try await ports.signals.registerSender(endpoint, channel: "fixture.data", contract: "fixture.data")
     try await ports.signals.send(source: endpoint, target: endpoint, envelope: gatewaySignal(), payload: 1)
     try await root.stop()
     try await harness.stop()
@@ -430,6 +494,7 @@ func visionSessionCallsPresentationToolsAfterCameraRequestReturns() async throws
         #expect((signal.payload as? String) == "data")
         await count.increment()
     }
+    try await harness.ports.signals.registerSender(source, channel: "fixture.data", contract: "fixture.data")
     try await harness.ports.signals.send(source: source, target: target, envelope: gatewaySignal(), payload: "data")
     _ = try await harness.ports.signals.register(address: "source", incarnation: "replacement") { _ in }
     await #expect(throws: SignalTransportError.staleEndpoint) {
@@ -448,6 +513,7 @@ func visionSessionCallsPresentationToolsAfterCameraRequestReturns() async throws
     ) { signal in
         #expect(signal.payload as? Int == 42)
     }
+    try await harness.ports.signals.registerSender(source, channel: "fixture.data", contract: "fixture.data")
     try await harness.ports.signals.send(source: source, target: target, envelope: gatewaySignal(), payload: 42)
     await #expect(throws: SignalTransportError.invalidEnvelope) {
         try await harness.ports.signals.send(
@@ -481,6 +547,7 @@ func visionSessionCallsPresentationToolsAfterCameraRequestReturns() async throws
         try await harness.execution.enqueue(invocation: gatewayJob())
     }
     try await harness.root.setForeground(true)
+    try await harness.ports.signals.registerSender(endpoint, channel: "fixture.data", contract: "fixture.data")
     try await harness.ports.signals.send(source: endpoint, target: endpoint, envelope: gatewaySignal(), payload: "data")
     let job = try gatewayJob()
     try await harness.execution.enqueue(invocation: job)
@@ -505,6 +572,7 @@ func visionSessionCallsPresentationToolsAfterCameraRequestReturns() async throws
             throw error
         }
     }
+    try await harness.ports.signals.registerSender(endpoint, channel: "fixture.data", contract: "fixture.data")
     let send = Task {
         try await harness.ports.signals.send(
             source: endpoint, target: endpoint, envelope: gatewaySignal(), payload: "data")
@@ -562,11 +630,11 @@ func visionSessionCallsPresentationToolsAfterCameraRequestReturns() async throws
     let count = GatewayCounter()
     let harness = try await GatewayHarness { _ in await count.increment() }
     try await harness.root.start()
-    await harness.ports.signals.unregister(address: "producer", incarnation: "generation")
+    await harness.ports.signals.unregister(address: "assistant", incarnation: "generation")
     await #expect(throws: SignalTransportError.staleEndpoint) {
         try await harness.execution.enqueue(invocation: gatewayJob())
     }
-    _ = try await harness.ports.signals.register(address: "producer", incarnation: "replacement") { _ in }
+    _ = try await harness.ports.signals.register(address: "assistant", incarnation: "replacement") { _ in }
     await #expect(throws: SignalTransportError.staleEndpoint) {
         try await harness.execution.enqueue(invocation: gatewayJob())
     }
@@ -586,20 +654,24 @@ func visionSessionCallsPresentationToolsAfterCameraRequestReturns() async throws
             await release.wait()
         }
     }
+    let source = try await transport.register(address: "sender", incarnation: "one") { _ in }
+    for name in ["fixture.data", "fixture.cleanup"] {
+        try await transport.registerSender(source, channel: name, contract: "fixture.data")
+    }
     let ordinary = Task {
         try await transport.send(
-            source: nil, target: endpoint,
+            source: source, target: endpoint,
             envelope: .init(id: "large", sessionID: "session", contract: "fixture.data", payloadBytes: 7936 * 1024),
             payload: 1)
     }
     await entered.wait()
     await #expect(throws: SignalTransportError.capacityExceeded) {
-        try await transport.send(source: nil, target: endpoint, envelope: gatewaySignal(), payload: 1)
+        try await transport.send(source: source, target: endpoint, envelope: gatewaySignal(), payload: 1)
     }
-    try await transport.send(source: nil, target: endpoint, envelope: gatewaySignal(cleanup: true), payload: 1)
+    try await transport.send(source: source, target: endpoint, envelope: gatewaySignal(cleanup: true), payload: 1)
     await #expect(throws: SignalTransportError.capacityExceeded) {
         try await transport.send(
-            source: nil, target: endpoint,
+            source: source, target: endpoint,
             envelope: .init(
                 id: "oversized", sessionID: "session", contract: "fixture.data",
                 payloadBytes: 256 * 1024 + 1, cleanup: true), payload: 1)
@@ -617,7 +689,7 @@ func gatewaySendAndRequestRunConcurrentlyOnTheSameChannel() async throws {
     let acknowledged = GatewayCounter()
     let source = try await transport.register(address: "producer", incarnation: "one") { _ in }
     let target = try await transport.register(
-        address: "receiver", incarnation: "one", sendChannels: ["fixture.data", "fixture.cleanup"]
+        address: "receiver", incarnation: "one", sendChannels: ["fixture.requests"]
     ) { signal in
         if signal.envelope.id == "first" {
             await entered.release()
@@ -627,6 +699,8 @@ func gatewaySendAndRequestRunConcurrentlyOnTheSameChannel() async throws {
     }
     let request = try integerSignalProtocol(timeout: .seconds(10))
     let channel = "fixture.requests"
+    try await transport.registerSender(source, channel: channel, contract: "fixture.send.v1")
+    try await transport.registerSender(source, channel: channel, contract: request.id)
     try await transport.registerRequest(request, endpoint: target, channel: channel) { $0 + 1 }
     let first = Task {
         try await transport.send(
@@ -675,9 +749,11 @@ func gatewaySendTimeoutCancelsReceiverAndReleasesCapacity() async throws {
             throw CancellationError()
         }
     }
+    let source = try await transport.register(address: "sender", incarnation: "one") { _ in }
+    try await transport.registerSender(source, channel: "fixture.timeout.v1", contract: "fixture.timeout.v1")
     await #expect(throws: SignalTransportError.expired) {
         try await transport.send(
-            source: nil, target: target,
+            source: source, target: target,
             envelope: .init(id: "send", sessionID: "session", contract: "fixture.timeout.v1", payloadBytes: 1),
             payload: 1, timeout: .seconds(2))
     }
@@ -700,6 +776,7 @@ func gatewaySendTimeoutCancelsReceiverAndReleasesCapacity() async throws {
                 await release.wait()
                 if fails { throw GatewayTestError.cleanup }
             }
+            try await transport.registerSender(source, channel: "fixture.data", contract: "fixture.data")
             let pending = Task {
                 try await transport.send(source: source, target: target, envelope: gatewaySignal(), payload: 1)
             }
@@ -734,9 +811,17 @@ private func integerSignalProtocol(id: String = "fixture.request.v1", timeout: D
         Issue.record("A typed request must enter its handler")
     }
     let descriptor = try integerSignalProtocol()
+    try await transport.registerSender(source, channel: descriptor.id, contract: descriptor.id)
     try await transport.registerRequest(descriptor, endpoint: target) { value in
         await calls.increment()
         return value + 1
+    }
+    try await transport.registerRequest(descriptor, endpoint: target) { _ in
+        Issue.record("Re-registering a compatible binding replaced its handler")
+        return 0
+    }
+    await #expect(throws: SignalTransportError.schemaMismatch) {
+        try await transport.registerRequest(integerSignalProtocol(timeout: .milliseconds(1)), endpoint: target) { $0 }
     }
     #expect(try await transport.request(source: source, target: target, using: descriptor, request: 41) == 42)
     await #expect(throws: SignalTransportError.unsupportedProtocol) {
@@ -754,6 +839,7 @@ extension LiveRuntimeTests {
         let target = try await transport.register(address: "receiver", incarnation: "one") { _ in }
         let joined = GatewayCounter()
         let descriptor = try integerSignalProtocol(timeout: .milliseconds(20))
+        try await transport.registerSender(source, channel: descriptor.id, contract: descriptor.id)
         try await transport.registerRequest(descriptor, endpoint: target) { value in
             do { try await Task.sleep(for: .seconds(10)) } catch {
                 await joined.increment()
@@ -779,6 +865,7 @@ extension LiveRuntimeTests {
     let target = try await transport.register(address: "receiver", incarnation: "one") { _ in }
     let descriptor = try integerSignalProtocol()
     try await transport.registerRequest(descriptor, endpoint: source) { $0 }
+    try await transport.registerSender(source, channel: descriptor.id, contract: descriptor.id)
     try await transport.registerRequest(descriptor, endpoint: target) { value in
         try await transport.request(source: target, target: source, using: descriptor, request: value)
     }
@@ -1102,7 +1189,55 @@ private actor OwnedEventSubscription {
                 id: "id", sessionID: "session", contract: request.id, channel: "named.events", payloadBytes: 8))
     }
     #expect(await count.count == 0)
+    await #expect(throws: SignalTransportError.channelUnavailable("named.direct")) {
+        try await transport.request(source: source, target: target, using: request, request: 3)
+    }
+    try await transport.registerSender(source, channel: "named.direct", contract: request.id)
     #expect(try await transport.request(source: source, target: target, using: request, request: 3) == 3)
     #expect(await count.count == 1)
     await transport.shutdown()
+}
+
+@Test func sharedChannelRetainsIndependentSenderGrantsAcrossRetirement() async throws {
+    let bus = SignalTransport()
+    let channel = "fixture.shared"
+    let contract = "fixture.shared.v1"
+    let receiver = try await bus.register(address: "receiver", incarnation: "1", sendChannels: [channel]) { _ in }
+    let writer = try await bus.register(address: "writer", incarnation: "1") { _ in }
+    let assistant = try await bus.register(address: "assistant", incarnation: "1") { _ in }
+    let outsider = try await bus.register(address: "memory", incarnation: "1") { _ in }
+    let envelope = SignalEnvelope(
+        id: "message", sessionID: "session", contract: contract, channel: channel, payloadBytes: 0)
+    try await bus.registerChannel(channel, kind: .send)
+    async let writerGrant: Void = bus.registerSender(writer, channel: channel, contract: contract)
+    async let assistantGrant: Void = bus.registerSender(assistant, channel: channel, contract: contract)
+    _ = try await (writerGrant, assistantGrant)
+    for endpoint in [writer, assistant, writer] {
+        try await bus.registerSender(endpoint, channel: channel, contract: contract)
+        try await bus.send(source: endpoint, target: receiver, envelope: envelope, payload: 0)
+    }
+    await #expect(throws: SignalTransportError.channelUnavailable(channel)) {
+        try await bus.send(source: outsider, target: receiver, envelope: envelope, payload: 0)
+    }
+    await bus.unregister(writer)
+    await #expect(throws: SignalTransportError.staleEndpoint) {
+        try await bus.send(source: writer, target: receiver, envelope: envelope, payload: 0)
+    }
+    try await bus.send(source: assistant, target: receiver, envelope: envelope, payload: 0)
+    await #expect(throws: SignalTransportError.channelUnavailable(channel)) {
+        try await bus.registerChannel(channel, kind: .pubSub)
+    }
+    try await bus.send(source: assistant, target: receiver, envelope: envelope, payload: 0)
+    #expect(try await bus.stateSnapshot().runtime["channels"] == .count(1))
+    for index in 1..<256 {
+        try await bus.registerChannel("fixture.temporary.\(index)", kind: .send)
+    }
+    await #expect(throws: SignalTransportError.capacityExceeded) {
+        try await bus.registerChannel("fixture.overflow", kind: .send)
+    }
+    try await bus.registerChannel(channel, kind: .send)
+    await bus.shutdown()
+    let restarted = SignalTransport()
+    #expect(try await restarted.stateSnapshot().runtime["channels"] == .count(0))
+    await restarted.shutdown()
 }

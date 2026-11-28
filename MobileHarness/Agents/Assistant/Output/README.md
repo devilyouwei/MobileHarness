@@ -1,6 +1,6 @@
 # Assistant output
 
-Assistant emits Actions, native Tools, speech and captions. Actions returns Action and Tool terminals through Gateway to the [shared Agents result receiver](../../Support/README.md#interfaces-and-flow). The execution session consumes each Tool result through its original pending request. Calls with a round contribute to that round's history. Calls without a round settle independently. The Action result adapter delivers the projected terminal to the role's feedback handler.
+Assistant emits Actions, native Tools, speech and captions. Actions returns Action and Tool terminals through Gateway to the [issuing Assistant endpoint](../../Support/README.md#interfaces-and-flow). The execution session consumes each Tool result through its original pending request. Calls with a round contribute to that round's history. Calls without a round settle independently. The Action result adapter delivers the projected terminal to the role's feedback handler.
 
 While `state.listening` is false, output skips new playback and reply captions. On model entry to quiet, Assistant cancels audio for the initiating input through its speech producer, which joins audio cleanup independently of the generation worker. Normal round settlement records the state control and any admitted Action outcomes.
 

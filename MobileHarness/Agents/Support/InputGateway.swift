@@ -56,17 +56,41 @@ public actor InputGateway {
         self.manager = manager
     }
 
+    private weak var executionTransport: ActionExecutionTransport?
+    func installExecutionTransport(_ transport: ActionExecutionTransport) { executionTransport = transport }
+
+    private var runtimeSender: Task<SignalEndpoint, any Error>?
+
+    private func runtimeEndpoint() async throws -> SignalEndpoint {
+        guard !closed else { throw CommunicationError.scopeClosed }
+        if let runtimeSender { return try await runtimeSender.value }
+        let registration = Task { [signals] in
+            try await signals.register(
+                address: "agents.runtime", incarnation: UUID().uuidString, replaceExisting: false
+            ) { _ in
+                throw SignalTransportError.unsupportedProtocol
+            }
+        }
+        runtimeSender = registration
+        do { return try await registration.value } catch {
+            runtimeSender = nil
+            throw error
+        }
+    }
+
     private var requestBindings: [AgentID: (SignalEndpoint, Task<Void, any Error>)] = [:]
     @discardableResult func bindEndpoint(_ agent: any Agent, incarnation: String) async throws -> SignalEndpoint {
         let id = agent.descriptor.id
         let runtimeChannel = policy.map { $0.runtimeChannel(for: id) } ?? CommunicationContracts.runtimeDelivery
+        let host = runtimeChannel == nil ? nil : try await runtimeEndpoint()
         let channels = Set([runtimeChannel].compactMap { $0 })
         let port = try await signals.register(address: id.rawValue, incarnation: incarnation, sendChannels: channels) {
             [weak self, manager] signal in
             guard let self else { throw CommunicationError.scopeClosed }
             guard let value = signal.payload as? AgentInput else { throw CommunicationError.invalidPayload }
             _ = try await self.validatePayload(value)
-            if let source = signal.source {
+            let source = signal.source
+            if source != host {
                 guard signal.envelope.channel != runtimeChannel, value.metadata.origin == .agent,
                     value.metadata.source == source.address,
                     value.metadata.incarnation == source.incarnation, value.metadata.topic == signal.envelope.channel,
@@ -75,7 +99,9 @@ public actor InputGateway {
                 try await manager.validate(
                     .init(rawValue: source.address), incarnation: source.incarnation, sessionID: value.sessionID)
             } else {
-                guard value.metadata.origin == .runtime, signal.envelope.channel == runtimeChannel else {
+                guard value.metadata.origin == .runtime,
+                    signal.envelope.contract == value.metadata.contract, signal.envelope.channel == runtimeChannel
+                else {
                     throw CommunicationError.unauthorized
                 }
             }
@@ -98,9 +124,21 @@ public actor InputGateway {
         let enabled = policy?.agents[id]?.requests ?? []
         let declaration = policy?.agents[id]
         let task = Task { [signals] in
+            for (contract, channel) in policy?.legacyRequestChannels(for: id) ?? [] {
+                try await signals.registerSender(port, channel: channel, contract: contract)
+            }
+            if let host, let runtimeChannel {
+                for contract in [AgentTaskRequest.contract, AgentTaskSignal.responseContract, "activity.event"] {
+                    try await signals.registerSender(host, channel: runtimeChannel, contract: contract)
+                }
+            }
+            try await executionTransport?.bindCaller(port)
             if let declaration {
-                for channel in Set(declaration.sendChannels.values) {
-                    try await signals.declareChannel(channel, kind: .send, endpoint: port)
+                for (contract, channel) in declaration.sendChannels
+                where contract != CommunicationContracts.runtimeDelivery
+                    && !ExecutionSignalChannels.protocols.contains(contract) && !enabled.contains(contract)
+                {
+                    try await signals.registerSender(port, channel: channel, contract: contract)
                 }
                 for channel in Set(declaration.eventChannels.values) {
                     try await signals.declareChannel(channel, kind: .pubSub, endpoint: port)
@@ -518,6 +556,10 @@ public actor InputGateway {
     public func flushPublications() async { await eventFacility?.flush() }
     public func shutdown() async {
         closed = true
+        if let runtimeSender, case .success(let endpoint) = await runtimeSender.result {
+            await signals.unregister(endpoint)
+        }
+        runtimeSender = nil
         await eventFacility?.cancelPublications(sources: Set(requestBindings.values.map { $0.0 }), includeCleanup: true)
         for observer in signalObservers.values { observer.finish() }
         signalObservers.removeAll()
@@ -798,23 +840,16 @@ public actor InputGateway {
                             if task?.kind != .cancel && task?.kind != .result { try admission.check() }
                         }
                         let targetPort = try await self.bindEndpoint(agent, incarnation: incarnation)
-                        let sourcePort: SignalEndpoint?
+                        let sourcePort: SignalEndpoint
                         if let sourceIncarnation = input.metadata.incarnation {
                             let source = try await manager.agent(AgentID(rawValue: input.metadata.source))
-                            sourcePort = try await signals.register(
-                                address: input.metadata.source, incarnation: sourceIncarnation
-                            ) { signal in
-                                guard let value = signal.payload as? AgentInput else {
-                                    throw CommunicationError.invalidPayload
-                                }
-                                try await source.receive(value)
-                            }
+                            sourcePort = try await self.bindEndpoint(source, incarnation: sourceIncarnation)
                         } else {
-                            sourcePort = nil
+                            guard input.metadata.origin == .runtime else { throw CommunicationError.unauthorized }
+                            sourcePort = try await self.runtimeEndpoint()
                         }
                         if input.metadata.origin == .agent,
-                            policy?.agents[target]?.requests.contains(input.metadata.contract) == true,
-                            let sourcePort
+                            policy?.agents[target]?.requests.contains(input.metadata.contract) == true
                         {
                             let reply = try await signals.request(
                                 source: sourcePort, target: targetPort,

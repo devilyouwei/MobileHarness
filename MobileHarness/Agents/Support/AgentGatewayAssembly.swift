@@ -59,10 +59,11 @@ extension AgentObservationAccess {
     ) async throws -> AgentGatewayCapabilities {
         let input = self.input
         let execution = try await ActionExecutionTransport.connect(
-            ports: ports, engine: engine,
+            ports: ports, engine: engine, policy: cognitive.policy,
             receiveActionResult: { try await input.receiveActionResult($0, deadline: $1) },
             deliverStart: { await input.deliverActionStart($0) },
             deliverControl: { await input.deliverActionControl($0) })
+        await input.installExecutionTransport(execution)
         let output = OutputGateway(
             manager: manager, requests: input, catalog: cognitive.catalog,
             execution: execution, policy: cognitive.policy,

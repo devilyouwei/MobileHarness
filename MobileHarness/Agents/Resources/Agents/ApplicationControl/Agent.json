@@ -1,5 +1,5 @@
 {
-  "version": 14,
+  "version": 15,
   "category": "perception",
   "id": "applicationControl",
   "states": [],
@@ -23,7 +23,15 @@
       "type": "send",
       "name": "runtime.agent",
       "receive": true
+    },
+    "tool.call.v1": {
+      "type": "send",
+      "name": "tool.call"
+    },
+    "tool.call.result.v1": {
+      "type": "send",
+      "name": "tool.call.result",
+      "receive": true
     }
-  },
-  "feedback": []
+  }
 }

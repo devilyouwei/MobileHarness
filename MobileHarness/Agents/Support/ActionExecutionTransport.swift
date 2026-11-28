@@ -92,12 +92,17 @@ public final class ActionExecutionTransport: ActionExecutionEngine {
     private let actionsEndpoint: SignalEndpoint
     private let contracts: Contracts
     private let pendingToolResults: PendingToolResults
+    private let policy: CommunicationPolicy?
+    private let receiveResult: @Sendable (GatewaySignal, SignalEndpoint) async throws -> Void
     private let activeControls = Mutex(0)
 
     private init(
         management: any ActionExecutionManagement, ports: GatewayCapabilities, target: SignalEndpoint,
-        contracts: Contracts, pendingToolResults: PendingToolResults
+        contracts: Contracts, pendingToolResults: PendingToolResults, policy: CommunicationPolicy?,
+        receiveResult: @escaping @Sendable (GatewaySignal, SignalEndpoint) async throws -> Void
     ) {
+        self.policy = policy
+        self.receiveResult = receiveResult
         self.management = management
         admission = ports.admission
         signals = ports.signals
@@ -106,9 +111,31 @@ public final class ActionExecutionTransport: ActionExecutionEngine {
         self.pendingToolResults = pendingToolResults
     }
 
-    /// The host connects the Actions receiver to registered communication ports at composition.
+    /// Install grants and terminal handlers on the actual caller incarnation.
+    public func bindCaller(_ endpoint: SignalEndpoint) async throws {
+        let channels = Self.channels(for: endpoint.address, policy: policy)
+        for contract in ExecutionSignalChannels.requests {
+            if let channel = channels[contract] {
+                try await signals.registerSender(endpoint, channel: channel, contract: contract)
+            }
+        }
+        for contract in ExecutionSignalChannels.results {
+            if let channel = channels[contract] {
+                try await signals.registerReceiver(endpoint, channel: channel, contract: contract) {
+                    [receiveResult] signal in
+                    try await receiveResult(signal, endpoint)
+                }
+            }
+        }
+    }
+
+    private static func channels(for address: String, policy: CommunicationPolicy?) -> [String: String] {
+        return policy?.agents[AgentID(rawValue: address)]?.sendChannels ?? [:]
+    }
+
+    /// Agents connects the execution service to the declared request and terminal routes.
     public static func connect(
-        ports: GatewayCapabilities, engine: any ActionExecutionHost,
+        ports: GatewayCapabilities, engine: any ActionExecutionHost, policy: CommunicationPolicy? = nil,
         receiveActionResult: @escaping @Sendable (ExecutionResult, ContinuousClock.Instant?) async throws -> Void = {
             _, _ in throw CommunicationError.scopeClosed
         },
@@ -123,67 +150,72 @@ public final class ActionExecutionTransport: ActionExecutionEngine {
         ) { _ in
             throw SignalTransportError.unsupportedProtocol
         }
-        var feedbackEndpoint: SignalEndpoint?
-        do {
-            let feedback = try await signals.register(
-                address: "agents.execution.results", incarnation: UUID().uuidString, replaceExisting: false,
-                sendChannels: [CallResultSignal.channel, ActionExecutionEventSignal.channel]
-            ) { signal in
-                guard signal.source == target else { throw CommunicationError.unauthorized }
-                switch signal.payload {
-                case let result as CallResultSignal:
-                    guard signal.envelope.contract == CallResultSignal.contract,
-                        signal.envelope.channel == CallResultSignal.channel, signal.envelope.id == result.executionID,
-                        signal.envelope.sessionID == result.owner.sessionID
-                    else { throw CommunicationError.invalidPayload }
-                    switch result {
-                    case .action(let result): try await receiveActionResult(result, signal.envelope.expiresAt)
-                    case .tool(let result): try pendingToolResults.receive(result)
-                    }
-                case let event as ActionExecutionEventSignal:
-                    guard signal.envelope.contract == ActionExecutionEventSignal.contract,
-                        signal.envelope.channel == ActionExecutionEventSignal.channel,
-                        signal.envelope.id == event.executionID, signal.envelope.sessionID == event.owner.sessionID
-                    else { throw CommunicationError.invalidPayload }
-                    let delivery: ActionResultDelivery
-                    switch event {
-                    case .started(let started): delivery = await deliverStart(started)
-                    case .control(let control): delivery = await deliverControl(control)
-                    }
-                    switch delivery {
-                    case .accepted: return
-                    case .retry: throw CommunicationError.capacityExceeded
-                    case .closed: throw CommunicationError.scopeClosed
-                    }
-                default: throw CommunicationError.invalidPayload
+        let receive: @Sendable (GatewaySignal, SignalEndpoint) async throws -> Void = { signal, endpoint in
+            guard signal.source == target else { throw CommunicationError.unauthorized }
+            switch signal.payload {
+            case let result as CallResultSignal:
+                guard signal.envelope.contract == result.contract,
+                    endpoint.address == result.owner.endpoint, endpoint.incarnation == result.owner.incarnation,
+                    signal.envelope.id == result.executionID,
+                    signal.envelope.sessionID == result.owner.sessionID
+                else { throw CommunicationError.invalidPayload }
+                switch result {
+                case .action(let result): try await receiveActionResult(result, signal.envelope.expiresAt)
+                case .tool(let result): try pendingToolResults.receive(result)
                 }
+            case let event as ActionExecutionEventSignal:
+                guard signal.envelope.contract == ActionExecutionEventSignal.contract,
+                    endpoint.address == event.owner.endpoint, endpoint.incarnation == event.owner.incarnation,
+                    signal.envelope.id == event.executionID, signal.envelope.sessionID == event.owner.sessionID
+                else { throw CommunicationError.invalidPayload }
+                let delivery: ActionResultDelivery
+                switch event {
+                case .started(let started): delivery = await deliverStart(started)
+                case .control(let control): delivery = await deliverControl(control)
+                }
+                switch delivery {
+                case .accepted: return
+                case .retry: throw CommunicationError.capacityExceeded
+                case .closed: throw CommunicationError.scopeClosed
+                }
+            default: throw CommunicationError.invalidPayload
             }
-            feedbackEndpoint = feedback
+        }
+        do {
             let deliver: @Sendable (CallResultSignal) async -> ActionResultDelivery = {
                 await sendFeedback(
-                    $0, owner: $0.owner, executionID: $0.executionID, contract: CallResultSignal.contract,
-                    channel: CallResultSignal.channel, from: target, to: feedback, over: signals)
+                    $0, owner: $0.owner, executionID: $0.executionID, contract: $0.contract,
+                    policy: policy, from: target, over: signals)
             }
             let deliverEvent: @Sendable (ActionExecutionEventSignal) async -> ActionResultDelivery = {
                 await sendFeedback(
                     $0, owner: $0.owner, executionID: $0.executionID, contract: ActionExecutionEventSignal.contract,
-                    channel: ActionExecutionEventSignal.channel, from: target, to: feedback, over: signals)
+                    policy: policy, from: target, over: signals)
             }
             let receiver = ActionExecutionEndpoint(engine: engine, deliverResult: deliver)
-            try await signals.registerContextualRequest(
-                contracts.action, endpoint: target, channel: ActionCallSignal.channel
-            ) { request, context in
-                try await receiver.receive(request, owner: owner(of: context))
+            let declarations = policy.map { $0.agents.values.map(\.sendChannels) } ?? []
+            for contract in ExecutionSignalChannels.results {
+                for channel in Set(declarations.compactMap { $0[contract] }) {
+                    try await signals.registerSender(target, channel: channel, contract: contract)
+                }
             }
-            try await signals.registerContextualRequest(
-                contracts.tool, endpoint: target, channel: ToolCallSignal.channel
-            ) { request, context in
-                try await receiver.receive(request, owner: owner(of: context))
+            for channel in Set(declarations.compactMap { $0[ActionCallSignal.contract] }) {
+                try await signals.registerContextualRequest(contracts.action, endpoint: target, channel: channel) {
+                    request, context in
+                    try await receiver.receive(request, owner: owner(of: context))
+                }
             }
-            try await signals.registerContextualRequest(
-                contracts.control, endpoint: target, channel: ActionControl.channel
-            ) { request, context in
-                try await receiver.receive(request, owner: owner(of: context))
+            for channel in Set(declarations.compactMap { $0[ToolCallSignal.contract] }) {
+                try await signals.registerContextualRequest(contracts.tool, endpoint: target, channel: channel) {
+                    request, context in
+                    try await receiver.receive(request, owner: owner(of: context))
+                }
+            }
+            for channel in Set(declarations.compactMap { $0[ActionControl.contract] }) {
+                try await signals.registerContextualRequest(contracts.control, endpoint: target, channel: channel) {
+                    request, context in
+                    try await receiver.receive(request, owner: owner(of: context))
+                }
             }
             try engine.bindSignals(
                 .init(
@@ -200,22 +232,23 @@ public final class ActionExecutionTransport: ActionExecutionEngine {
                     deliverStart: { await deliverEvent(.started($0)) },
                     deliverControl: { await deliverEvent(.control($0)) }))
         } catch {
-            if let feedbackEndpoint { await signals.unregister(feedbackEndpoint) }
             await signals.unregister(target)
             throw error
         }
         return ActionExecutionTransport(
             management: engine, ports: ports, target: target, contracts: contracts,
-            pendingToolResults: pendingToolResults)
+            pendingToolResults: pendingToolResults, policy: policy, receiveResult: receive)
     }
 
     private static func sendFeedback(
-        _ payload: any Sendable, owner: ExecutionOwner, executionID: String, contract: String, channel: String,
-        from source: SignalEndpoint, to target: SignalEndpoint,
+        _ payload: any Sendable, owner: ExecutionOwner, executionID: String, contract: String,
+        policy: CommunicationPolicy?,
+        from source: SignalEndpoint,
         over signals: SignalTransport
     ) async -> ActionResultDelivery {
         do {
-            _ = try await signals.endpoint(address: owner.endpoint, incarnation: owner.incarnation)
+            guard let channel = channels(for: owner.endpoint, policy: policy)[contract] else { return .closed }
+            let target = try await signals.endpoint(address: owner.endpoint, incarnation: owner.incarnation)
             try await signals.send(
                 source: source, target: target,
                 envelope: .init(
@@ -239,11 +272,14 @@ public final class ActionExecutionTransport: ActionExecutionEngine {
     }
 
     private func request<Request: Sendable, Reply: Sendable>(
-        _ payload: Request, using contract: SignalRequestProtocol<Request, Reply>, channel: String,
+        _ payload: Request, using contract: SignalRequestProtocol<Request, Reply>,
         id: String, owner: ExecutionOwner, control: Bool = false, expiresAt: ContinuousClock.Instant? = nil
     ) async throws -> Reply {
         try admission.check()
         let source = try await signals.endpoint(address: owner.endpoint, incarnation: owner.incarnation)
+        guard let channel = Self.channels(for: owner.endpoint, policy: policy)[contract.id] else {
+            throw CommunicationError.unauthorized
+        }
         return try await signals.request(
             source: source, target: actionsEndpoint, using: contract, request: payload,
             envelope: .init(
@@ -255,7 +291,7 @@ public final class ActionExecutionTransport: ActionExecutionEngine {
         guard let owner = invocation.owner else { throw ActionExecutionError.invalidInvocation }
         guard
             case .acknowledged(let id) = try await request(
-                .call(invocation), using: contracts.action, channel: ActionCallSignal.channel,
+                .call(invocation), using: contracts.action,
                 id: invocation.executionID, owner: owner)
         else { throw SignalTransportError.invalidReply }
         return id
@@ -277,13 +313,13 @@ public final class ActionExecutionTransport: ActionExecutionEngine {
         case .action:
             guard
                 case .round(let settlement) = try await request(
-                    .round(boundary), using: contracts.action, channel: ActionCallSignal.channel, id: id, owner: owner)
+                    .round(boundary), using: contracts.action, id: id, owner: owner)
             else { throw SignalTransportError.invalidReply }
             return settlement
         case .tool:
             guard
                 case .round(let settlement) = try await request(
-                    .round(boundary), using: contracts.tool, channel: ToolCallSignal.channel, id: id, owner: owner,
+                    .round(boundary), using: contracts.tool, id: id, owner: owner,
                     expiresAt: .now.advanced(by: .seconds(30)))
             else { throw SignalTransportError.invalidReply }
             return settlement
@@ -301,7 +337,7 @@ public final class ActionExecutionTransport: ActionExecutionEngine {
         defer { activeControls.withLock { $0 -= 1 } }
         do {
             return try await request(
-                control, using: contracts.control, channel: ActionControl.channel, id: control.controlID.uuidString,
+                control, using: contracts.control, id: control.controlID.uuidString,
                 owner: owner, control: true)
         } catch SignalTransportError.capacityExceeded {
             return .init(control, status: .busy)
@@ -315,7 +351,7 @@ public final class ActionExecutionTransport: ActionExecutionEngine {
         defer { pendingToolResults.release(key) }
         guard
             case .acknowledged(let id) = try await request(
-                .call(input), using: contracts.tool, channel: ToolCallSignal.channel, id: input.executionID,
+                .call(input), using: contracts.tool, id: input.executionID,
                 owner: owner), id == input.executionID
         else { throw SignalTransportError.invalidReply }
         return try pendingToolResults.completion(key)

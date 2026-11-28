@@ -44,7 +44,7 @@ public struct AgentConfiguration: Sendable {
         self.capabilities = capabilities
     }
 
-    public init(contracts: CommunicationContracts = .standard, data: Data) throws {
+    public init(contracts: CommunicationContracts = .standard, localFeedback: [String] = [], data: Data) throws {
         guard !data.isEmpty, data.count <= 65_536 else { throw AgentConfigurationError.invalidFormat }
         let raw: Any
         do { raw = try JSONSerialization.jsonObject(with: data) } catch {
@@ -53,9 +53,11 @@ public struct AgentConfiguration: Sendable {
         // Scheduling registration is optional: absent means no scheduling Action is registered.
         let hasScheduling = (raw as? [String: Any])?.keys.contains("scheduling") == true
         var keys = Self.rootKeys
-        if (raw as? [String: Any])?["version"] as? Int == 10 {
+        let schema = (raw as? [String: Any])?["version"] as? Int
+        if schema == 10 || schema == 11 {
             keys.remove("signals")
-            keys.formUnion(["channels", "feedback"])
+            keys.insert("channels")
+            if schema == 10 { keys.insert("feedback") }
         }
         let root = try Self.dictionary(
             raw, keys: hasScheduling ? keys : keys.subtracting(["scheduling"]), field: "root")
@@ -63,12 +65,13 @@ public struct AgentConfiguration: Sendable {
         do { decoded = try JSONDecoder().decode(Document.self, from: data) } catch {
             throw AgentConfigurationError.invalidFormat
         }
-        guard decoded.version == 9 || decoded.version == 10 else {
+        guard (9...11).contains(decoded.version) else {
             throw AgentConfigurationError.unsupportedVersion(decoded.version)
         }
         version = decoded.version
         category = decoded.category
-        if let channels = decoded.channels, let feedback = decoded.feedback {
+        if let channels = decoded.channels {
+            let feedback = decoded.version == 11 ? localFeedback : (decoded.feedback ?? [])
             communication = try .init(channels: channels, feedback: feedback, contracts: contracts)
         } else if let legacy = decoded.signals {
             communication = legacy
