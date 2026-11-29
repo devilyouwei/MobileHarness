@@ -15,11 +15,6 @@ public struct OutputEnvelope: Sendable {
     public let sequence: UInt64
     public let roundID: String?
     public let callID: String?
-    public var schedulingScope: ActionSchedulingScope {
-        if let roundID { return .round(roundID) }
-        if let taskScope { return .task(taskScope.id) }
-        return .input(inputID)
-    }
     public let output: AgentOutput
     public let media: ImageInput?
     public let executionAttachment: (any Sendable)?

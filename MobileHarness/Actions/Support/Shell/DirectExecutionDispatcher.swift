@@ -29,7 +29,7 @@ public actor DirectExecutionDispatcher {
         guard work.count < 128 else { throw ActionSchedulingError.directCapacityExceeded }
         let input = FunctionInvocation(
             call: request.call, context: request.context, executionID: request.executionID, results: request.results,
-            attachment: request.attachment, executionOwner: owner, roundID: request.roundID)
+            attachment: request.attachment, executionOwner: owner, batchID: request.batchID)
         let id = UUID()
         let executor = executor
         let resources = resources

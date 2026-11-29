@@ -341,11 +341,14 @@ struct UnusedDeviceControl: DeviceControlCapability {
     }
 }
 
-private func endpointInvocation(source: String, session: String, decision: String? = nil) -> FunctionInvocation {
+private func endpointInvocation(source: String, session: String, allowsSessionControl: Bool = true)
+    -> FunctionInvocation
+{
     FunctionInvocation(
         call: FunctionRequest(
             actionPath: .init(domain: "Camera", module: "Capture", function: "savePhoto"), parameters: [:]),
-        context: .init(source: source, sessionID: session, inputID: "input", decisionID: decision),
+        context: .init(
+            source: source, sessionID: session, inputID: "input", allowsSessionControl: allowsSessionControl),
         executionID: UUID().uuidString, results: ActionReportStore())
 }
 

@@ -792,7 +792,10 @@ core_input = (ROOT / 'MobileHarness/Agents/Support/Core/AgentInput.swift').read_
 if 'MemoryHistoryIntent(rawValue:' in history_agent or 'MemoryHistoryIntent' in core_input:
     errors.append('History intent must use typed domain content outside Core payloads')
 result_ledger = (ROOT / 'MobileHarness/Actions/Support/Shell/Results/ActionResultLedger.swift').read_text()
-if 'envelope: invocation.envelope' not in result_ledger or 'envelope.correlation as? SignalCausality' not in (ROOT / 'MobileHarness/Agents/Support/GatewayProjections.swift').read_text():
+projection = (ROOT / 'MobileHarness/Agents/Support/GatewayProjections.swift').read_text()
+if ('envelope: invocation.envelope' not in result_ledger
+        or 'AgentExecutionCorrelation(causality: SignalCausality(envelope: self), roundID: roundID)' not in projection
+        or 'agentCorrelation?.causality' not in projection):
     errors.append('Scheduled feedback must retain original envelope causality')
 # Resource UI state must remain passive; asynchronous effects belong to the feature.
 resource_state = (ROOT / 'MobileHarness/UI/Settings/ModelResourcesState.swift').read_text()

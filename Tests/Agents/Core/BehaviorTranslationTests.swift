@@ -10,6 +10,26 @@ import Testing
 @testable import Agents
 @testable import Gateway
 
+@Test func agentProjectsDistinctStableScopesWhenBusinessIDsMatch() throws {
+    let id = "same-id"
+    let input = AgentInput(id: id, sessionID: "session", payload: .event("fixture"))
+    let task = AgentTaskScope(id: id, requester: .assistant, executor: .writer, sessionID: input.sessionID)
+    func output(round: String? = nil, task: AgentTaskScope? = nil) -> OutputEnvelope {
+        .init(source: .writer, context: input.context, output: .control("fixture"), roundID: round, taskScope: task)
+    }
+    guard case .group(let inputKey) = output().schedulingScope,
+        case .group(let taskKey) = output(task: task).schedulingScope,
+        case .batch(let batchKey) = output(round: id, task: task).schedulingScope
+    else {
+        Issue.record("Expected unbatched inputs and tasks, and an explicitly settled batch for the round")
+        return
+    }
+    #expect(
+        Set([inputKey, taskKey, batchKey, task.replyGroupID, AgentTaskScope.workspaceEditorID(for: id), id]).count == 6)
+    #expect(output(task: task).schedulingScope == .group(taskKey))
+    #expect(output(round: id).schedulingEnvelope.schedulingScope == .batch(batchKey))
+}
+
 @Test(.actionCatalog) func behaviorTranslationPreservesCorrelationWithoutAgentObjectsInExecution() throws {
     let turn = AgentTurn(id: UUID().uuidString, ordinal: 9)
     let input = AgentInput(

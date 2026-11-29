@@ -44,30 +44,30 @@ public final class ActionExecutionCoordinator: ActionExecutionHost {
     public let resources: ResourceCoordinator
     private let binding: Binding
 
-    private struct RoundKey: Hashable {
+    private struct BatchKey: Hashable {
         let id: String
         let lane: CallLane
         let owner: ExecutionOwner
     }
 
-    private enum RoundState {
+    private enum BatchState {
         case opening(Task<Void, any Error>)
         case open(active: Int)
-        case sealed(CallRoundSettlement)
-        case settled(CallRoundSettlement)
+        case sealed(ExecutionSettlement)
+        case settled(ExecutionSettlement)
         case cancelled
     }
 
-    private let rounds = Mutex<[RoundKey: RoundState]>([:])
+    private let batches = Mutex<[BatchKey: BatchState]>([:])
 
-    public func roundBoundary(
-        _ boundary: CallRoundBoundary, lane: CallLane, owner: ExecutionOwner
-    ) async throws -> CallRoundSettlement? {
+    public func scopeBoundary(
+        _ boundary: ExecutionBoundary, lane: CallLane, owner: ExecutionOwner
+    ) async throws -> ExecutionSettlement? {
         try admission.check()
-        guard UUID(uuidString: boundary.roundID) != nil else { throw ActionExecutionError.invalidInvocation }
-        let key = RoundKey(id: boundary.roundID, lane: lane, owner: owner)
+        guard (1...128).contains(boundary.batchID.utf8.count) else { throw ActionExecutionError.invalidInvocation }
+        let key = BatchKey(id: boundary.batchID, lane: lane, owner: owner)
         var opening: Task<Void, any Error>?
-        let result = try rounds.withLock { states -> CallRoundSettlement? in
+        let result = try batches.withLock { states -> ExecutionSettlement? in
             switch (boundary.scope, states[key]) {
             case (.start, .opening(let task)):
                 opening = task
@@ -75,9 +75,6 @@ public final class ActionExecutionCoordinator: ActionExecutionHost {
             case (.start, .open), (.start, .sealed), (.start, .settled):
                 return nil
             case (.start, nil):
-                guard !states.keys.contains(where: { $0.id == key.id && $0.owner != owner }) else {
-                    throw ActionExecutionError.invalidInvocation
-                }
                 if states.count >= 256 {
                     states = states.filter { _, state in
                         switch state {
@@ -90,18 +87,18 @@ public final class ActionExecutionCoordinator: ActionExecutionHost {
                 if lane == .action {
                     let task = Task {
                         do {
-                            try await scheduler.openRound(key.id, owner: owner)
+                            try await scheduler.openBatch(key.id, owner: owner)
                         } catch {
-                            rounds.withLock { if !Task.isCancelled, case .opening = $0[key] { $0[key] = nil } }
+                            batches.withLock { if !Task.isCancelled, case .opening = $0[key] { $0[key] = nil } }
                             throw error
                         }
-                        let opened = rounds.withLock {
+                        let opened = batches.withLock {
                             guard !Task.isCancelled, case .opening = $0[key] else { return false }
                             $0[key] = .open(active: 0)
                             return true
                         }
                         if !opened {
-                            await scheduler.cancel(scope: .round(key.id), source: owner.endpoint)
+                            await scheduler.cancel(scope: .batch(key.id), source: .endpoint(owner))
                             throw CancellationError()
                         }
                     }
@@ -114,15 +111,15 @@ public final class ActionExecutionCoordinator: ActionExecutionHost {
             case (.end, .open(active: 0)):
                 let task = Task {
                     defer {
-                        rounds.withLock {
+                        batches.withLock {
                             if case .sealed(let settlement) = $0[key] { $0[key] = .settled(settlement) }
                         }
                     }
                     if lane == .action {
-                        try await self.settleActionRound(key.id, source: owner.endpoint)
+                        try await self.settleBatch(key.id, owner: owner)
                     }
                 }
-                let settlement = CallRoundSettlement(task: task)
+                let settlement = ExecutionSettlement(task: task)
                 states[key] = .sealed(settlement)
                 return settlement
             case (.end, .sealed(let settlement)), (.end, .settled(let settlement)):
@@ -135,26 +132,26 @@ public final class ActionExecutionCoordinator: ActionExecutionHost {
         return result
     }
 
-    private func beginCall(roundID: String?, lane: CallLane, owner: ExecutionOwner?) throws -> RoundKey? {
-        guard let roundID else { return nil }
+    private func beginCall(batchID: String?, lane: CallLane, owner: ExecutionOwner?) throws -> BatchKey? {
+        guard let batchID else { return nil }
         guard let owner else { throw ActionExecutionError.invalidInvocation }
-        let key = RoundKey(id: roundID, lane: lane, owner: owner)
-        try rounds.withLock {
+        let key = BatchKey(id: batchID, lane: lane, owner: owner)
+        try batches.withLock {
             guard case .open(let active) = $0[key] else { throw ActionSchedulingError.invalidSchedule }
             $0[key] = .open(active: active + 1)
         }
         return key
     }
 
-    private func endCall(_ key: RoundKey?) {
+    private func endCall(_ key: BatchKey?) {
         guard let key else { return }
-        rounds.withLock {
+        batches.withLock {
             if case .open(let active) = $0[key] { $0[key] = .open(active: active - 1) }
         }
     }
 
-    private func cancelRounds(where predicate: (RoundKey) -> Bool) async {
-        let openings = rounds.withLock { states in
+    private func cancelBatches(where predicate: (BatchKey) -> Bool) async {
+        let openings = batches.withLock { states in
             var openings: [Task<Void, any Error>] = []
             for key in states.keys.filter(predicate) {
                 switch states[key] {
@@ -197,7 +194,7 @@ public final class ActionExecutionCoordinator: ActionExecutionHost {
 
     /// Cancels and joins ordinary work and releases leases; the engine can reopen afterwards.
     public func suspend() async throws {
-        await cancelRounds { _ in true }
+        await cancelBatches { _ in true }
         async let scheduled: Void = scheduler.suspend()
         async let directWork: Void = direct.suspend()
         var failure: (any Error)?
@@ -223,35 +220,37 @@ public final class ActionExecutionCoordinator: ActionExecutionHost {
         return await scheduler.control(control, owner: owner)
     }
     public func enqueue(invocation: ScheduledAction) async throws -> String {
-        let key = try beginCall(roundID: invocation.envelope.roundID, lane: .action, owner: invocation.owner)
+        let key = try beginCall(batchID: invocation.envelope.batchID, lane: .action, owner: invocation.owner)
         defer { endCall(key) }
         return try await scheduler.enqueue(invocation: invocation)
     }
-    public func finish(scope: ActionSchedulingScope, source: String) async throws {
+    public func finish(scope: ExecutionScope, source: ExecutionSource) async throws {
         try await scheduler.finish(scope: scope, source: source)
     }
-    public func cancel(scope: ActionSchedulingScope, source: String) async {
-        if case .round(let id) = scope { await cancelRounds { $0.id == id && $0.owner.endpoint == source } }
+    public func cancel(scope: ExecutionScope, source: ExecutionSource) async {
+        if case .batch(let id) = scope, case .endpoint(let owner) = source {
+            await cancelBatches { $0.id == id && $0.owner == owner }
+        }
         await scheduler.cancel(scope: scope, source: source)
     }
     public func cancel(sessionID: String) async {
-        await cancelRounds { $0.owner.sessionID == sessionID }
+        await cancelBatches { $0.owner.sessionID == sessionID }
         await scheduler.cancel(sessionID: sessionID)
     }
     @discardableResult public func cancel(endpoint: String, incarnation: String, sessionID: String?) async -> Bool {
-        await cancelRounds {
+        await cancelBatches {
             $0.owner.endpoint == endpoint && $0.owner.incarnation == incarnation
                 && (sessionID == nil || $0.owner.sessionID == sessionID)
         }
         return await scheduler.cancel(endpoint: endpoint, incarnation: incarnation, sessionID: sessionID)
     }
     public func execute(_ input: FunctionInvocation, owner: ExecutionOwner) async throws -> ActionCompletion {
-        let key = try beginCall(roundID: input.roundID, lane: .tool, owner: owner)
+        let key = try beginCall(batchID: input.batchID, lane: .tool, owner: owner)
         defer { endCall(key) }
         return try await direct.execute(input, owner: owner)
     }
-    public func finishRoundDelivery(_ roundID: String) async throws {
-        try await scheduler.finishRoundDelivery(roundID)
+    public func finishBatchDelivery(_ batchID: String, owner: ExecutionOwner) async throws {
+        try await scheduler.finishBatchDelivery(batchID, owner: owner)
     }
     public func executionSnapshot() async -> ActionExecutionSnapshot { await scheduler.executionSnapshot() }
 

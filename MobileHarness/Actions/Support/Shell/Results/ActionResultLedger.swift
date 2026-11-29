@@ -6,7 +6,6 @@ struct ActionResultLedger {
     enum DeliveryState: String, Sendable { case reserved, pending, accepted, closed, expired }
     struct Record: Sendable {
         let executionID: String
-        let roundID: String?
         let result: ExecutionResult?
         let state: DeliveryState
     }
@@ -45,77 +44,87 @@ struct ActionResultLedger {
         self.deliveryTimeout = deliveryTimeout
     }
 
-    // Settlement has its own lifetime. Diagnostic history may evict a terminal before its owner seals the round.
-    private struct Round {
-        let source: String
-        let session: String
-        let incarnation: String?
+    // Settlement has its own lifetime. Diagnostic history may evict a terminal before its owner seals the batch.
+    struct BatchKey: Hashable {
+        let id: String
+        let source: ExecutionSource
+        let sessionID: String
+    }
+    private func batchKey(_ invocation: ScheduledAction) -> BatchKey? {
+        invocation.envelope.batchID.map {
+            BatchKey(
+                id: $0, source: .init(source: invocation.envelope.source, owner: invocation.owner),
+                sessionID: invocation.envelope.sessionID)
+        }
+    }
+    private struct Batch {
         var pending = 0
         var retired = false
         var cleanupFailed = false
         var deliveryFailure: ActionSchedulingError?
     }
-    private var rounds: [String: Round] = [:]
-    private var collectedRounds: [String] = []
+    private var batches: [BatchKey: Batch] = [:]
+    private var collectedBatches: [BatchKey] = []
 
-    mutating func openRound(_ id: String, owner: ExecutionOwner) throws {
-        guard rounds[id] == nil else { throw ActionSchedulingError.invalidSchedule }
-        try checkRoundCapacity()
-        rounds[id] = Round(source: owner.endpoint, session: owner.sessionID, incarnation: owner.incarnation)
+    mutating func openBatch(_ id: String, owner: ExecutionOwner) throws {
+        let key = BatchKey(id: id, source: .endpoint(owner), sessionID: owner.sessionID)
+        guard batches[key] == nil else { throw ActionSchedulingError.invalidSchedule }
+        try checkBatchCapacity()
+        batches[key] = Batch()
     }
 
-    private func checkRoundCapacity() throws {
-        guard rounds.count - collectedRounds.count < 1024 else { throw ActionSchedulingError.resultCapacityExceeded }
+    private func checkBatchCapacity() throws {
+        guard batches.count - collectedBatches.count < 1024 else { throw ActionSchedulingError.resultCapacityExceeded }
     }
 
-    mutating func retireRounds(where matches: (String, String, String, String?) -> Bool) {
-        let selected = rounds.filter { matches($0.key, $0.value.source, $0.value.session, $0.value.incarnation) }
-        for (id, round) in selected {
-            rounds[id]?.retired = true
-            if round.pending == 0 { rememberCollected(id) }
+    mutating func retireBatches(where matches: (BatchKey) -> Bool) {
+        let selected = batches.filter { matches($0.key) }
+        for (id, batch) in selected {
+            batches[id]?.retired = true
+            if batch.pending == 0 { rememberCollected(id) }
         }
     }
 
-    private mutating func settledOne(in id: String) {
-        rounds[id]?.pending -= 1
-        if let round = rounds[id], round.retired && round.pending == 0 { rememberCollected(id) }
+    private mutating func settledOne(in id: BatchKey) {
+        batches[id]?.pending -= 1
+        if let batch = batches[id], batch.retired && batch.pending == 0 { rememberCollected(id) }
     }
 
-    private mutating func rememberCollected(_ id: String) {
-        guard rounds[id] != nil, !collectedRounds.contains(id) else { return }
-        if collectedRounds.count == 256 { rounds[collectedRounds.removeFirst()] = nil }
-        collectedRounds.append(id)
+    private mutating func rememberCollected(_ id: BatchKey) {
+        guard batches[id] != nil, !collectedBatches.contains(id) else { return }
+        if collectedBatches.count == 256 { batches[collectedBatches.removeFirst()] = nil }
+        collectedBatches.append(id)
     }
 
-    mutating func roundDelivered(_ id: String) throws -> Bool {
-        guard let round = rounds[id] else { throw ActionSchedulingError.invalidSchedule }
-        guard round.pending == 0 else { return false }
+    mutating func batchDelivered(_ batchID: String, owner: ExecutionOwner) throws -> Bool {
+        let id = BatchKey(id: batchID, source: .endpoint(owner), sessionID: owner.sessionID)
+        guard let batch = batches[id] else { throw ActionSchedulingError.invalidSchedule }
+        guard batch.pending == 0 else { return false }
         rememberCollected(id)
-        if round.cleanupFailed {
+        if batch.cleanupFailed {
             var errors: [any Error] = [ActionSchedulingError.cleanupUnconfirmed]
-            if let failure = round.deliveryFailure { errors.append(failure) }
+            if let failure = batch.deliveryFailure { errors.append(failure) }
             throw NativeCleanupFailure(errors: errors)
         }
-        if let failure = round.deliveryFailure { throw failure }
+        if let failure = batch.deliveryFailure { throw failure }
         return true
     }
 
     func retainsExecution(_ id: String) -> Bool {
         entries[id] != nil || history.contains { $0.executionID == id }
-            || rounds.values.contains {
+            || batches.values.contains {
                 if case .resultDeliveryFailed(let executionID, _, _) = $0.deliveryFailure { return executionID == id }
                 return false
             }
     }
 
     func checkCapacity(_ invocation: ScheduledAction) throws -> ActionInvocationSnapshot? {
-        if let id = invocation.envelope.roundID {
-            if let round = rounds[id] {
-                guard round.source == invocation.envelope.source, round.session == invocation.envelope.sessionID,
-                    round.incarnation == invocation.owner?.incarnation, !round.retired, !collectedRounds.contains(id)
+        if let id = batchKey(invocation) {
+            if let batch = batches[id] {
+                guard !batch.retired, !collectedBatches.contains(id)
                 else { throw ActionSchedulingError.invalidSchedule }
             } else {
-                try checkRoundCapacity()
+                try checkBatchCapacity()
             }
         }
         guard invocation.feedback != .none else { return nil }
@@ -129,13 +138,8 @@ struct ActionResultLedger {
     }
 
     mutating func reserve(_ invocation: ScheduledAction, snapshot: ActionInvocationSnapshot?) {
-        if let round = invocation.envelope.roundID {
-            rounds[
-                round,
-                default: Round(
-                    source: invocation.envelope.source, session: invocation.envelope.sessionID,
-                    incarnation: invocation.owner?.incarnation)
-            ].pending += 1
+        if let batch = batchKey(invocation) {
+            batches[batch, default: Batch()].pending += 1
         }
         guard let snapshot else { return }
         order &+= 1
@@ -153,16 +157,16 @@ struct ActionResultLedger {
         _ invocation: ScheduledAction, status: ExecutionResult.Status, effect: ExecutionResult.Effect,
         completion: ActionCompletion? = nil, failure: ExecutionResult.Failure? = nil
     ) {
-        let round = invocation.envelope.roundID
-        if let round, completion?.cleanupConfirmed == false { rounds[round]?.cleanupFailed = true }
+        let batch = batchKey(invocation)
+        if let batch, completion?.cleanupConfirmed == false { batches[batch]?.cleanupFailed = true }
         if invocation.feedback == .none {
-            if let round { settledOne(in: round) }
+            if let batch { settledOne(in: batch) }
             return
         }
         guard var entry = entries[invocation.executionID], let owner = invocation.owner else { return }
         if invocation.feedback == .failuresOnly && status == .succeeded {
             entries[invocation.executionID] = nil
-            if let round { settledOne(in: round) }
+            if let batch { settledOne(in: batch) }
             return
         }
         entry.result = ExecutionResult(
@@ -236,26 +240,26 @@ struct ActionResultLedger {
         history
             + entries.values.sorted { $0.order < $1.order }.map {
                 Record(
-                    executionID: $0.invocation.executionID, roundID: $0.invocation.envelope.roundID, result: $0.result,
+                    executionID: $0.invocation.executionID, result: $0.result,
                     state: $0.result == nil ? .reserved : .pending)
             }
     }
 
     private mutating func finish(_ id: String, state: DeliveryState) {
         guard let entry = entries.removeValue(forKey: id) else { return }
-        if let round = entry.invocation.envelope.roundID {
-            if state == .closed || state == .expired, rounds[round]?.deliveryFailure == nil {
-                rounds[round]?.deliveryFailure = .resultDeliveryFailed(
+        if let batch = batchKey(entry.invocation) {
+            if state == .closed || state == .expired, batches[batch]?.deliveryFailure == nil {
+                batches[batch]?.deliveryFailure = .resultDeliveryFailed(
                     executionID: id, path: entry.invocation.call.actionPath.description, state: state.rawValue)
             }
-            settledOne(in: round)
+            settledOne(in: batch)
         }
         if history.count == 256 {
             history.removeFirst()
         }
         history.append(
             Record(
-                executionID: id, roundID: entry.invocation.envelope.roundID, result: entry.result, state: state))
+                executionID: id, result: entry.result, state: state))
         while history.reduce(0, { $0 + ($1.result?.invocation?.retainedBytes ?? 0) }) > 32 * 1024 * 1024 {
             history.removeFirst()
         }

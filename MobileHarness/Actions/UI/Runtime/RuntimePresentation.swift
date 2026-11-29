@@ -34,7 +34,7 @@ public final class RuntimePresentation: UIPresentationCapability, UIUpdateCapabi
     private func validateApplicationControl(_ invocation: any FunctionInput) throws {
         try Task.checkCancellation()
         guard invocation.context.sessionID == rootSessionID,
-            invocation.context.taskID == nil
+            invocation.context.allowsSessionControl
         else { throw ActionHostError.unauthorized }
     }
     public func setLoadingExpression(_ enabled: Bool, revision: UInt64, invocation: any FunctionInput) async throws {

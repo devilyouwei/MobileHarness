@@ -114,23 +114,23 @@ private struct FixtureExecutionEngine: ActionExecutionEngine {
     let scheduler: ChannelScheduler
     let direct: DirectExecutionDispatcher
     let resources: ResourceCoordinator
-    func roundBoundary(_ boundary: CallRoundBoundary, lane: CallLane, owner: ExecutionOwner) async throws
-        -> CallRoundSettlement?
+    func scopeBoundary(_ boundary: ExecutionBoundary, lane: CallLane, owner: ExecutionOwner) async throws
+        -> ExecutionSettlement?
     {
         guard lane == .action else { return boundary.scope == .end ? .init(task: Task {}) : nil }
         if boundary.scope == .start {
-            try await scheduler.openRound(boundary.roundID, owner: owner)
+            try await scheduler.openBatch(boundary.batchID, owner: owner)
             return nil
         }
-        return .init(task: Task { try await settleActionRound(boundary.roundID, source: owner.endpoint) })
+        return .init(task: Task { try await settleBatch(boundary.batchID, owner: owner) })
     }
     func enqueue(invocation: ScheduledAction) async throws -> String {
         try await scheduler.enqueue(invocation: invocation)
     }
-    func finish(scope: ActionSchedulingScope, source: String) async throws {
+    func finish(scope: ExecutionScope, source: ExecutionSource) async throws {
         try await scheduler.finish(scope: scope, source: source)
     }
-    func cancel(scope: ActionSchedulingScope, source: String) async {
+    func cancel(scope: ExecutionScope, source: ExecutionSource) async {
         await scheduler.cancel(scope: scope, source: source)
     }
     func cancel(sessionID: String) async { await scheduler.cancel(sessionID: sessionID) }
@@ -140,7 +140,9 @@ private struct FixtureExecutionEngine: ActionExecutionEngine {
     func execute(_ input: FunctionInvocation, owner: ExecutionOwner) async throws -> ActionCompletion {
         try await direct.execute(input, owner: owner)
     }
-    func finishRoundDelivery(_ roundID: String) async throws { try await scheduler.finishRoundDelivery(roundID) }
+    func finishBatchDelivery(_ batchID: String, owner: ExecutionOwner) async throws {
+        try await scheduler.finishBatchDelivery(batchID, owner: owner)
+    }
     func executionSnapshot() async -> ActionExecutionSnapshot { await scheduler.executionSnapshot() }
     func lease(for owner: ExecutionOwner, resources requested: Set<ResourceID>) async -> ResourceLease? {
         await resources.lease(for: owner, resources: requested)

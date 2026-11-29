@@ -37,7 +37,7 @@ public actor ArtifactService: ArtifactCapability, ArtifactStreaming {
     private var lockedProjects: Set<WorkspaceID> = []
     private enum Lane { case mutation, observation }
     private struct Work {
-        let delegateID: String?
+        let editorID: String?
         let lane: Lane
         let cleanup: Bool
         let cancel: @Sendable () -> Void
@@ -65,19 +65,19 @@ public actor ArtifactService: ArtifactCapability, ArtifactStreaming {
         self.describe = describe
     }
     public func perform(invocation: any FunctionInput) async throws -> String {
-        let owner = invocation.context.source == "writer" ? invocation.context.taskID : nil
+        let owner = invocation.context.workspaceEditorID
         if let owner, let session = sessions[owner], session.sessionID != invocation.context.sessionID {
             throw ActionExecutionError.invalidInvocation
         }
         let lane: Lane = invocation.call.actionPath.function == "preview" ? .observation : .mutation
-        return try await run(delegateID: owner, lane: lane) {
+        return try await run(editorID: owner, lane: lane) {
             try await self.performAdmitted(invocation: invocation)
         }
     }
     private func performAdmitted(invocation: any FunctionInput) async throws -> String {
         let args = invocation.call.parameters
         let command = invocation.call.actionPath.function
-        guard let delegateID = invocation.context.taskID, invocation.context.source == "writer" else {
+        guard let editorID = invocation.context.workspaceEditorID else {
             throw ActionExecutionError.invalidInvocation
         }
         if command == "searchWorkspaces" {
@@ -98,7 +98,7 @@ public actor ArtifactService: ArtifactCapability, ArtifactStreaming {
         }
         switch command {
         case "start", "resume":
-            guard sessions[delegateID] == nil, !admitting.contains(delegateID), sessions.count + admitting.count < 1
+            guard sessions[editorID] == nil, !admitting.contains(editorID), sessions.count + admitting.count < 1
             else {
                 throw ArtifactWorkspaceError.busy
             }
@@ -106,9 +106,9 @@ public actor ArtifactService: ArtifactCapability, ArtifactStreaming {
                 id.agent == invocation.context.source
             else { throw ArtifactWorkspaceError.invalidPath }
             guard !lockedProjects.contains(id) else { throw ArtifactWorkspaceError.busy }
-            admitting.insert(delegateID)
+            admitting.insert(editorID)
             lockedProjects.insert(id)
-            defer { admitting.remove(delegateID) }
+            defer { admitting.remove(editorID) }
             do {
                 let original = try await workspace.published(id)
                 let checkpoint = try await workspace.checkpoint(for: id)
@@ -131,7 +131,7 @@ public actor ArtifactService: ArtifactCapability, ArtifactStreaming {
                             workspaceID: id, baseRevision: original?.revision, title: title, entry: entry, draft: draft,
                             interrupted: true))
                 }
-                sessions[delegateID] = Session(
+                sessions[editorID] = Session(
                     id: id, sessionID: invocation.context.sessionID,
                     title: title, entry: entry, editor: ArtifactEditing(draft: draft),
                     revision: original?.revision)
@@ -148,13 +148,13 @@ public actor ArtifactService: ArtifactCapability, ArtifactStreaming {
                 return try workspaceEvidence(
                     id, title: title, entry: entry, entryContent: draft.files[entry], presentation: presentation)
             } catch {
-                sessions.removeValue(forKey: delegateID)
+                sessions.removeValue(forKey: editorID)
                 lockedProjects.remove(id)
                 throw error
             }
         default: break
         }
-        guard var session = sessions[delegateID] else { throw ArtifactWorkspaceError.missingProject }
+        guard var session = sessions[editorID] else { throw ArtifactWorkspaceError.missingProject }
         if command == "describe" {
             try await describe(session.id, nil, args["subtitle"])
             return "Presentation metadata accepted; closed windows remain closed."
@@ -171,7 +171,7 @@ public actor ArtifactService: ArtifactCapability, ArtifactStreaming {
                         workspaceID: session.id, baseRevision: session.revision, title: title, entry: session.entry,
                         draft: draft,
                         interrupted: true))
-                sessions[delegateID] = session
+                sessions[editorID] = session
                 try await describe(session.id, title, nil)
                 return "Title updated: " + title
             }
@@ -189,8 +189,8 @@ public actor ArtifactService: ArtifactCapability, ArtifactStreaming {
             }
             let result = try await present(session.id, session.title, session.entry, visible.files, true)
             // A preview awaits independently of streaming. Never write its old Session over a newer edit.
-            if sessions[delegateID]?.generation == session.generation {
-                sessions[delegateID]?.previewFiles = visible.files
+            if sessions[editorID]?.generation == session.generation {
+                sessions[editorID]?.previewFiles = visible.files
             }
             return result
         }
@@ -254,7 +254,7 @@ public actor ArtifactService: ArtifactCapability, ArtifactStreaming {
             if movingEntry, let destination { session.entry = destination + session.entry.dropFirst(path.count) }
             session.rendered = false
             session.generation += 1
-            sessions[delegateID] = session
+            sessions[editorID] = session
             try await save(session, draft)
             return "Draft updated. Repair affected links/imports, then render the complete change set."
         case "diff":
@@ -286,7 +286,7 @@ public actor ArtifactService: ArtifactCapability, ArtifactStreaming {
             guard session.stream == nil else { throw ArtifactWorkspaceError.busy }
             let id = "savepoint_\(session.savepoints.count + 1)"
             session.savepoints[id] = (await session.editor.snapshot(), session.entry)
-            sessions[delegateID] = session
+            sessions[editorID] = session
             return try encode(["savepoint": id])
         case "restore":
             guard let id = args["savepoint"], let (draft, entry) = session.savepoints[id] else {
@@ -296,7 +296,7 @@ public actor ArtifactService: ArtifactCapability, ArtifactStreaming {
             session.entry = entry
             session.rendered = false
             session.generation += 1
-            sessions[delegateID] = session
+            sessions[editorID] = session
             try await save(session, draft)
             return "Savepoint restored. Render before finishing."
         case "edit":
@@ -324,7 +324,7 @@ public actor ArtifactService: ArtifactCapability, ArtifactStreaming {
             session.editBase = base
             session.generation += 1
             session.rendered = false
-            sessions[delegateID] = session
+            sessions[editorID] = session
             if let title = args["title"] { try await describe(session.id, title, nil) }
             return try await encode(
                 session.editor.preparedEdit(for: id, instruction: instruction, relatedFiles: related))
@@ -336,7 +336,7 @@ public actor ArtifactService: ArtifactCapability, ArtifactStreaming {
             let draft = try await session.editor.replace(path: path, reference: reference, old: old, new: new)
             session.rendered = false
             session.generation += 1
-            sessions[delegateID] = session
+            sessions[editorID] = session
             try await workspace.checkpoint(
                 .init(
                     workspaceID: session.id, baseRevision: session.revision,
@@ -349,7 +349,7 @@ public actor ArtifactService: ArtifactCapability, ArtifactStreaming {
             let draft = try await session.editor.remove(path: path, reference: reference)
             session.rendered = false
             session.generation += 1
-            sessions[delegateID] = session
+            sessions[editorID] = session
             try await workspace.checkpoint(
                 .init(
                     workspaceID: session.id, baseRevision: session.revision,
@@ -359,11 +359,11 @@ public actor ArtifactService: ArtifactCapability, ArtifactStreaming {
             guard session.stream == nil else { throw ArtifactWorkspaceError.busy }
             let draft = await session.editor.snapshot()
             let result = try await present(session.id, session.title, session.entry, draft.files, false)
-            guard sessions[delegateID] != nil else { throw ArtifactWorkspaceError.conflict }
+            guard sessions[editorID] != nil else { throw ArtifactWorkspaceError.conflict }
             session.verification =
                 (try? JSONDecoder().decode([String: String].self, from: Data(result.utf8)))?["status"] ?? "unverified"
             session.rendered = true
-            sessions[delegateID] = session
+            sessions[editorID] = session
             return "Draft revision: \(session.generation). Rendering is execution evidence, not semantic acceptance.\n"
                 + result
         case "publish":
@@ -374,7 +374,7 @@ public actor ArtifactService: ArtifactCapability, ArtifactStreaming {
             let project = try await workspace.publish(
                 id: session.id, expecting: session.revision, title: session.title, draft: draft, entry: session.entry)
             session.revision = project.revision
-            sessions[delegateID] = session
+            sessions[editorID] = session
             return try encode([
                 "workspaceID": project.id.rawValue, "revision": project.revision.uuidString,
                 "summary": String((args["summary"] ?? language().text("Project saved")).prefix(512)),
@@ -383,20 +383,20 @@ public actor ArtifactService: ArtifactCapability, ArtifactStreaming {
         default: throw ArtifactWorkspaceError.invalidPath
         }
     }
-    public func append(streamID: String, delegateID: String, text: String) async throws {
-        try await run(delegateID: delegateID) {
-            try await self.appendAdmitted(streamID: streamID, delegateID: delegateID, text: text)
+    public func append(streamID: String, editorID: String, text: String) async throws {
+        try await run(editorID: editorID) {
+            try await self.appendAdmitted(streamID: streamID, editorID: editorID, text: text)
         }
     }
-    private func appendAdmitted(streamID: String, delegateID: String, text: String) async throws {
-        guard var session = sessions[delegateID], let id = UUID(uuidString: streamID), session.stream == id else {
+    private func appendAdmitted(streamID: String, editorID: String, text: String) async throws {
+        guard var session = sessions[editorID], let id = UUID(uuidString: streamID), session.stream == id else {
             throw ArtifactWorkspaceError.conflict
         }
         try Task.checkCancellation()
         try await session.editor.append(text, to: id)
         if session.lastCheckpoint.duration(to: .now) >= .milliseconds(200) {
             session.lastCheckpoint = .now
-            sessions[delegateID] = session
+            sessions[editorID] = session
             let preview = try await session.editor.preview(id)
             try await workspace.checkpoint(
                 .init(
@@ -405,18 +405,18 @@ public actor ArtifactService: ArtifactCapability, ArtifactStreaming {
 
         }
     }
-    public func complete(streamID: String, delegateID: String) async throws -> String {
-        try await run(delegateID: delegateID) {
-            try await self.completeAdmitted(streamID: streamID, delegateID: delegateID)
+    public func complete(streamID: String, editorID: String) async throws -> String {
+        try await run(editorID: editorID) {
+            try await self.completeAdmitted(streamID: streamID, editorID: editorID)
         }
     }
-    private func completeAdmitted(streamID: String, delegateID: String) async throws -> String {
-        guard var session = sessions[delegateID], let id = UUID(uuidString: streamID), session.stream == id else {
+    private func completeAdmitted(streamID: String, editorID: String) async throws -> String {
+        guard var session = sessions[editorID], let id = UUID(uuidString: streamID), session.stream == id else {
             throw ArtifactWorkspaceError.conflict
         }
         let draft = try await session.editor.finish(id)
         session.stream = nil
-        sessions[delegateID] = session
+        sessions[editorID] = session
         try await workspace.checkpoint(
             .init(
                 workspaceID: session.id, baseRevision: session.revision,
@@ -424,17 +424,17 @@ public actor ArtifactService: ArtifactCapability, ArtifactStreaming {
 
         let changes = Self.changes(before: session.editBase?.files ?? [:], after: draft.files)
         session.editBase = nil
-        guard sessions[delegateID] != nil else { throw ArtifactWorkspaceError.conflict }
-        sessions[delegateID] = session
+        guard sessions[editorID] != nil else { throw ArtifactWorkspaceError.conflict }
+        sessions[editorID] = session
         return try encode(changes)
     }
-    public func abort(streamID: String, delegateID: String) async throws {
-        try await run(delegateID: delegateID, cleanup: true) {
-            try await self.abortAdmitted(streamID: streamID, delegateID: delegateID)
+    public func abort(streamID: String, editorID: String) async throws {
+        try await run(editorID: editorID, cleanup: true) {
+            try await self.abortAdmitted(streamID: streamID, editorID: editorID)
         }
     }
-    private func abortAdmitted(streamID: String, delegateID: String) async throws {
-        guard var session = sessions[delegateID], let id = UUID(uuidString: streamID), session.stream == id else {
+    private func abortAdmitted(streamID: String, editorID: String) async throws {
+        guard var session = sessions[editorID], let id = UUID(uuidString: streamID), session.stream == id else {
             return
         }
         var errors: [any Error] = []
@@ -447,42 +447,42 @@ public actor ArtifactService: ArtifactCapability, ArtifactStreaming {
         } catch { errors.append(error) }
         do { try await session.editor.cancel(id) } catch { errors.append(error) }
         session.stream = nil
-        sessions[delegateID] = session
+        sessions[editorID] = session
         if !errors.isEmpty { throw NativeCleanupFailure(errors: errors) }
     }
-    public func snapshot(delegateID: String) async throws -> Data? {
-        try await run(delegateID: delegateID, lane: .observation) {
-            try await self.snapshotAdmitted(delegateID: delegateID)
+    public func snapshot(editorID: String) async throws -> Data? {
+        try await run(editorID: editorID, lane: .observation) {
+            try await self.snapshotAdmitted(editorID: editorID)
         }
     }
-    private func snapshotAdmitted(delegateID: String) async throws -> Data? {
-        guard let session = sessions[delegateID], session.rendered else { return nil }
+    private func snapshotAdmitted(editorID: String) async throws -> Data? {
+        guard let session = sessions[editorID], session.rendered else { return nil }
         return try await capture(session.id)
     }
-    public func revoke(delegateID: String) {
-        let selected = work.values.filter { $0.delegateID == delegateID }
-        guard sessions[delegateID] != nil || !selected.isEmpty || releases[delegateID] != nil else { return }
-        revoked.insert(delegateID)
+    public func revoke(editorID: String) {
+        let selected = work.values.filter { $0.editorID == editorID }
+        guard sessions[editorID] != nil || !selected.isEmpty || releases[editorID] != nil else { return }
+        revoked.insert(editorID)
         for operation in selected where !operation.cleanup { operation.cancel() }
     }
-    public func release(delegateID: String) async throws {
+    public func release(editorID: String) async throws {
         if let shutdownTask { return try await shutdownTask.value }
-        if let release = releases[delegateID] { return try await release.value }
+        if let release = releases[editorID] { return try await release.value }
         if let cleanupFailure { throw cleanupFailure }
-        revoke(delegateID: delegateID)
-        let selected = work.values.filter { $0.delegateID == delegateID }
-        guard sessions[delegateID] != nil || !selected.isEmpty else {
-            revoked.remove(delegateID)
+        revoke(editorID: editorID)
+        let selected = work.values.filter { $0.editorID == editorID }
+        guard sessions[editorID] != nil || !selected.isEmpty else {
+            revoked.remove(editorID)
             return
         }
         let release = Task {
             for operation in selected { await operation.join() }
-            try await self.releaseAdmitted(delegateID: delegateID)
+            try await self.releaseAdmitted(editorID: editorID)
         }
-        releases[delegateID] = release
+        releases[editorID] = release
         defer {
-            releases[delegateID] = nil
-            revoked.remove(delegateID)
+            releases[editorID] = nil
+            revoked.remove(editorID)
         }
         do { try await release.value } catch {
             cleanupFailure = error
@@ -490,16 +490,16 @@ public actor ArtifactService: ArtifactCapability, ArtifactStreaming {
             throw error
         }
     }
-    private func releaseAdmitted(delegateID: String) async throws {
-        guard let session = sessions[delegateID] else { return }
+    private func releaseAdmitted(editorID: String) async throws {
+        guard let session = sessions[editorID] else { return }
         var failure: (any Error)?
         if let stream = session.stream {
-            do { try await abortAdmitted(streamID: stream.uuidString, delegateID: delegateID) } catch {
+            do { try await abortAdmitted(streamID: stream.uuidString, editorID: editorID) } catch {
                 failure = error
             }
         }
         await session.editor.close()
-        sessions.removeValue(forKey: delegateID)
+        sessions.removeValue(forKey: editorID)
         lockedProjects.remove(session.id)
         if let failure { throw failure }
     }
@@ -517,7 +517,7 @@ public actor ArtifactService: ArtifactCapability, ArtifactStreaming {
                 do { try await release.value } catch { errors.append(error) }
             }
             for id in Array(self.sessions.keys) where retiring[id] == nil {
-                do { try await self.releaseAdmitted(delegateID: id) } catch { errors.append(error) }
+                do { try await self.releaseAdmitted(editorID: id) } catch { errors.append(error) }
             }
             if let failure = self.cleanupFailure, errors.isEmpty { errors.append(failure) }
             if !errors.isEmpty { throw NativeCleanupFailure(errors: errors) }
@@ -527,16 +527,16 @@ public actor ArtifactService: ArtifactCapability, ArtifactStreaming {
     }
     /// Zero waiting slots: source intake uses caller backpressure; previews have a separate lane.
     private func run<Value: Sendable>(
-        delegateID: String?, lane: Lane = .mutation, cleanup: Bool = false,
+        editorID: String?, lane: Lane = .mutation, cleanup: Bool = false,
         operation: @escaping @Sendable () async throws -> Value
     ) async throws -> Value {
         try Task.checkCancellation()
         guard !closed else { throw ArtifactWorkspaceError.closed }
-        if let delegateID {
-            guard releases[delegateID] == nil, cleanup || !revoked.contains(delegateID) else {
+        if let editorID {
+            guard releases[editorID] == nil, cleanup || !revoked.contains(editorID) else {
                 throw ArtifactWorkspaceError.conflict
             }
-            guard !work.values.contains(where: { $0.delegateID == delegateID && $0.lane == lane }) else {
+            guard !work.values.contains(where: { $0.editorID == editorID && $0.lane == lane }) else {
                 throw ArtifactWorkspaceError.busy
             }
         }
@@ -550,7 +550,7 @@ public actor ArtifactService: ArtifactCapability, ArtifactStreaming {
             return result
         }
         work[id] = Work(
-            delegateID: delegateID, lane: lane, cleanup: cleanup,
+            editorID: editorID, lane: lane, cleanup: cleanup,
             cancel: { task.cancel() }, join: { _ = await task.result })
         return try await withTaskCancellationHandler {
             try await task.value

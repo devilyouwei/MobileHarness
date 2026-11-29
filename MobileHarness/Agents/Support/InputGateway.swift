@@ -674,11 +674,11 @@ public actor InputGateway {
 
     func deliverActionStart(_ started: ExecutionStart) async -> ActionResultDelivery {
         guard await usesUnifiedActionFeedback(started.owner) else { return .accepted }
-        let causality = (started.envelope.correlation as? SignalCausality) ?? .root(id: started.envelope.inputID)
+        let causality = started.envelope.causality
         return await deliverFeedback(
             .executionFeedback(
                 .actionStarted(
-                    roundID: started.envelope.roundID, callID: started.envelope.callID,
+                    roundID: started.envelope.agentCorrelation?.roundID, callID: started.envelope.callID,
                     executionID: started.executionID, controlCapabilities: started.controlCapabilities,
                     path: started.path.map { .init(domain: $0.domain, module: $0.module, function: $0.function) })),
             owner: started.owner, causality: causality
@@ -691,7 +691,7 @@ public actor InputGateway {
         case .stateChanged(let change): feedback = .actionStateChanged(change)
         case .receipt(let receipt): feedback = .actionControlReceipt(receipt)
         }
-        let causality = (control.envelope.correlation as? SignalCausality) ?? .root(id: control.envelope.inputID)
+        let causality = control.envelope.causality
         return await deliverFeedback(.executionFeedback(feedback), owner: control.owner, causality: causality)
     }
 

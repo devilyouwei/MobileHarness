@@ -4,17 +4,17 @@ public enum CallLane: String, Codable, Sendable, Hashable {
     case action, tool
 }
 
-public struct CallRoundBoundary: Sendable {
-    public let roundID: String
+public struct ExecutionBoundary: Sendable {
+    public let batchID: String
     public let scope: CallScope
 
-    public init(roundID: String, scope: CallScope) {
-        self.roundID = roundID
+    public init(batchID: String, scope: CallScope) {
+        self.batchID = batchID
         self.scope = scope
     }
 }
 
-public struct CallRoundSettlement: Sendable {
+public struct ExecutionSettlement: Sendable {
     private let task: Task<Void, any Error>
 
     public init(task: Task<Void, any Error>) {
@@ -47,19 +47,19 @@ public enum ActionCallSignal: Sendable {
     public static let channel = "action.call"
     public static let contract = "action.call.v1"
     case call(ScheduledAction)
-    case round(CallRoundBoundary)
+    case batch(ExecutionBoundary)
 }
 
 public enum ToolCallSignal: Sendable {
     public static let channel = "tool.call"
     public static let contract = "tool.call.v1"
     case call(FunctionInvocation)
-    case round(CallRoundBoundary)
+    case batch(ExecutionBoundary)
 }
 
 public enum CallReply: Sendable {
     case acknowledged(String)
-    case round(CallRoundSettlement?)
+    case batch(ExecutionSettlement?)
 }
 
 /// The Actions receiver consumes an identity derived from the registered transport endpoint.
@@ -80,8 +80,8 @@ public struct ActionExecutionEndpoint: Sendable {
         case .call(let action):
             guard action.owner == owner else { throw ActionExecutionError.invalidInvocation }
             return .acknowledged(try await engine.enqueue(invocation: action))
-        case .round(let boundary):
-            return .round(try await engine.roundBoundary(boundary, lane: .action, owner: owner))
+        case .batch(let boundary):
+            return .batch(try await engine.scopeBoundary(boundary, lane: .action, owner: owner))
         }
     }
 
@@ -101,7 +101,7 @@ public struct ActionExecutionEndpoint: Sendable {
             }
             let result = ToolExecutionResult(
                 executionID: invocation.executionID, owner: owner, inputID: invocation.context.inputID,
-                roundID: invocation.roundID, outcome: outcome)
+                batchID: invocation.batchID, outcome: outcome)
             do {
                 while true {
                     try Task.checkCancellation()
@@ -119,8 +119,8 @@ public struct ActionExecutionEndpoint: Sendable {
                 _ = try outcome.get()
                 throw error
             }
-        case .round(let boundary):
-            return .round(try await engine.roundBoundary(boundary, lane: .tool, owner: owner))
+        case .batch(let boundary):
+            return .batch(try await engine.scopeBoundary(boundary, lane: .tool, owner: owner))
         }
     }
 
@@ -134,12 +134,12 @@ public struct ActionExecutionEndpoint: Sendable {
 
 /// App-injected management of actions, resources, and joined cleanup.
 public protocol ActionExecutionManagement: Sendable {
-    func finish(scope: ActionSchedulingScope, source: String) async throws
-    func cancel(scope: ActionSchedulingScope, source: String) async
+    func finish(scope: ExecutionScope, source: ExecutionSource) async throws
+    func cancel(scope: ExecutionScope, source: ExecutionSource) async
     func cancel(sessionID: String) async
     /// Joins selected work and returns whether its native cleanup was confirmed.
     @discardableResult func cancel(endpoint: String, incarnation: String, sessionID: String?) async -> Bool
-    func finishRoundDelivery(_ roundID: String) async throws
+    func finishBatchDelivery(_ batchID: String, owner: ExecutionOwner) async throws
     func executionSnapshot() async -> ActionExecutionSnapshot
     func lease(for owner: ExecutionOwner, resources: Set<ResourceID>) async -> ResourceLease?
     func acquireLease(resources: Set<ResourceID>, owner: ExecutionOwner, duration: Duration) async throws
@@ -152,9 +152,9 @@ public protocol ActionExecutionManagement: Sendable {
 
 /// Actions-owned execution and the corresponding caller port.
 public protocol ActionExecutionEngine: ActionExecutionManagement {
-    func roundBoundary(
-        _ boundary: CallRoundBoundary, lane: CallLane, owner: ExecutionOwner
-    ) async throws -> CallRoundSettlement?
+    func scopeBoundary(
+        _ boundary: ExecutionBoundary, lane: CallLane, owner: ExecutionOwner
+    ) async throws -> ExecutionSettlement?
     func control(_ control: ActionControl, owner: ExecutionOwner) async throws -> ActionControlReceipt?
     func enqueue(invocation: ScheduledAction) async throws -> String
     func execute(_ input: FunctionInvocation, owner: ExecutionOwner) async throws -> ActionCompletion
@@ -167,12 +167,12 @@ public protocol ActionExecutionHost: ActionExecutionEngine {
 
 extension ActionExecutionManagement {
     /// Join execution and delivery even when unwinding a malformed scope or a failed closing phase.
-    public func settleActionRound(_ id: String, source: String) async throws {
+    public func settleBatch(_ id: String, owner: ExecutionOwner) async throws {
         do {
-            try await finish(scope: .round(id), source: source)
+            try await finish(scope: .batch(id), source: .endpoint(owner))
         } catch let primary {
-            await cancel(scope: .round(id), source: source)
-            do { try await finishRoundDelivery(id) } catch let secondary {
+            await cancel(scope: .batch(id), source: .endpoint(owner))
+            do { try await finishBatchDelivery(id, owner: owner) } catch let secondary {
                 // The ledger also records the scope's unconfirmed cleanup. Keep the original detail once.
                 let extra =
                     (secondary as? NativeCleanupFailure)?.errors.filter {
@@ -185,19 +185,19 @@ extension ActionExecutionManagement {
             }
             throw primary
         }
-        try await finishRoundDelivery(id)
+        try await finishBatchDelivery(id, owner: owner)
     }
 }
 
 extension ActionExecutionEngine {
-    public func roundBoundary(
-        _ boundary: CallRoundBoundary, lane: CallLane, owner: ExecutionOwner
-    ) async throws -> CallRoundSettlement? {
+    public func scopeBoundary(
+        _ boundary: ExecutionBoundary, lane: CallLane, owner: ExecutionOwner
+    ) async throws -> ExecutionSettlement? {
         guard boundary.scope == .end else { return nil }
-        return CallRoundSettlement(
+        return ExecutionSettlement(
             task: Task {
                 if lane == .action {
-                    try await self.settleActionRound(boundary.roundID, source: owner.endpoint)
+                    try await self.settleBatch(boundary.batchID, owner: owner)
                 }
             })
     }

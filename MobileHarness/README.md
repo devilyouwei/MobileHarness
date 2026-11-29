@@ -1833,7 +1833,7 @@ sequenceDiagram
 
 Assistant interruption stops the current round and retains the active foreground Task and its Skills. Closing releases session-scoped work and capabilities. Resumption uses current state and retained records without replaying effects. Actor isolation, a cancellation flag or a deadline cannot prove another owner has finished. Every queue/slot has an owner-defined bound and explicit rejection, backpressure or latest-value replacement policy.
 
-Agents closes new cognitive work and explicitly cancels its scopes. Gateway joins transport and Signal delivery and closes its admission. Actions then joins direct/scheduled execution, result delivery and remaining business/native work through its Shell; only then does App release execution bindings and stop foundations. Failed startup rolls back completed stages while preserving both primary and cleanup failures.
+Agents owns the mapping from Tasks, rounds and inputs to opaque execution scopes. Actions isolates scheduling and batch settlement by endpoint incarnation and session. Agents closes new cognitive work and explicitly cancels its scopes. Gateway joins transport and Signal delivery and closes its admission. Actions then joins direct/scheduled execution, result delivery and remaining business/native work through its Shell; only then does App release execution bindings and stop foundations. Failed startup rolls back completed stages while preserving both primary and cleanup failures.
 
 UI, PlatformKit and ModelKit runtime `stopped` flags describe their admission fences. `cleanupJoined` separately records successful joined shutdown; neither flag establishes physical-device completion or safety.
 

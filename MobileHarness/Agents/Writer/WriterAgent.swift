@@ -140,7 +140,7 @@ public actor WriterAgent: Agent {
         let selected = workers
         suspending.formUnion(selected.keys)
         for worker in selected.values { worker.cancel() }
-        for id in selected.keys { await streaming.revoke(delegateID: id) }
+        for id in selected.keys { await streaming.revoke(editorID: AgentTaskScope.workspaceEditorID(for: id)) }
         for worker in selected.values { await worker.value }
         reportWorker?.cancel()
         await reportWorker?.value
@@ -174,7 +174,7 @@ public actor WriterAgent: Agent {
         for admission in Array(cancellationAdmissions.values) { _ = await admission.result }
         let selected = workers
         for worker in selected.values { worker.cancel() }
-        for id in selected.keys { await streaming.revoke(delegateID: id) }
+        for id in selected.keys { await streaming.revoke(editorID: AgentTaskScope.workspaceEditorID(for: id)) }
         for worker in selected.values { await worker.value }
         for (id, input) in inputs {
             if let scope = input.taskScope {

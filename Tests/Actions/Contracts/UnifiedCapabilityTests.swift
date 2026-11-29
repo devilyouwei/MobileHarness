@@ -198,6 +198,8 @@ private actor UnifiedReceiptAgent: Agent {
                     actionPath: .init(domain: path.domain, module: path.module, function: path.function),
                     channel: "main", parameters: ["mode": "first"])), sequence: 1))
     await started.wait()
+    let executionOwner = ExecutionOwner(
+        agent: agent.descriptor.id, incarnation: try await manager.identity(agent.descriptor.id), sessionID: session)
     let native = AgentInput(id: UUID().uuidString, sessionID: session, payload: .event("native"))
     let call = ToolCall(id: UUID().uuidString, toolPath: path.description, arguments: ["mode": "second"])
     let work = Task {
@@ -208,7 +210,7 @@ private actor UnifiedReceiptAgent: Agent {
     #expect(rejected.isError == true)
     #expect(await log.values == ["first:" + first.id])
     await release.open()
-    try await scheduler.finish(scope: .input(first.id), source: agent.descriptor.id)
+    try await scheduler.finish(scope: .input(first.id), source: .endpoint(executionOwner))
     let result = try await gateway.dispatch(
         .init(
             source: agent.descriptor.id, context: native.context,
@@ -219,7 +221,7 @@ private actor UnifiedReceiptAgent: Agent {
     #expect(await log.values == ["first:" + first.id, "second:" + native.id])
     let receipts = await agent.receipts
     #expect(receipts.count == 2 && receipts.first?.isError == true && receipts.last?.completion == .value("second"))
-    try await scheduler.finish(scope: .input(first.id), source: agent.descriptor.id)
+    try await scheduler.finish(scope: .input(first.id), source: .endpoint(executionOwner))
     let held = AgentInput(id: UUID().uuidString, sessionID: session, payload: .event("hold"))
     let cancellation = Task {
         try await gateway.dispatch(

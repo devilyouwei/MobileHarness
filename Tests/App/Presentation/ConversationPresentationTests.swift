@@ -18,8 +18,7 @@ import Testing
         correlationID: turn.id, ordinal: turn.ordinal)
     let child = ActionExecutionContext(
         source: "visionPerception", sessionID: session, inputID: UUID().uuidString, sequence: 2,
-        correlationID: turn.id, ordinal: turn.ordinal, taskID: UUID().uuidString,
-        taskExecutor: "visionPerception")
+        correlationID: turn.id, ordinal: turn.ordinal, replyGroupID: UUID().uuidString)
     var presentation = ConversationPresentation()
     let parentAccepted = presentation.accept(parent, update: .beginReply)
     #expect(parentAccepted)
@@ -44,7 +43,7 @@ import Testing
     {
         .init(
             source: source, sessionID: session, inputID: "input", sequence: sequence,
-            correlationID: "turn-" + String(ordinal), ordinal: ordinal, decisionID: decision)
+            correlationID: "turn-" + String(ordinal), ordinal: ordinal, replyRequestID: decision)
     }
     #expect(accept(context(1, 1, source: "speechPerception"), update: .transcript))
     state.presentTranscript("old user")
@@ -170,7 +169,7 @@ func uiExpressionCancellationJoinsWaitAndPreservesRendererFailure() async throws
     func context(_ sequence: UInt64, decision: String = "first") -> ActionExecutionContext {
         .init(
             source: "assistant", sessionID: session, inputID: "input", sequence: sequence,
-            correlationID: turn.id, ordinal: turn.ordinal, decisionID: decision)
+            correlationID: turn.id, ordinal: turn.ordinal, replyRequestID: decision)
     }
     var presentation = ConversationPresentation()
     func accept(_ context: ActionExecutionContext, update: ConversationPresentation.Update) -> Bool {
@@ -192,7 +191,7 @@ func uiExpressionCancellationJoinsWaitAndPreservesRendererFailure() async throws
     func context(_ sequence: UInt64, decision: String? = nil) -> ActionExecutionContext {
         .init(
             source: "assistant", sessionID: "session", inputID: "input", sequence: sequence,
-            correlationID: "turn", ordinal: 1, decisionID: decision)
+            correlationID: "turn", ordinal: 1, replyRequestID: decision)
     }
     var presentation = ConversationPresentation()
     func waiting(_ input: ActionExecutionContext, requestID: String, enabled: Bool) -> Bool {

@@ -19,7 +19,7 @@ public final class ActionExecutionTransport: ActionExecutionEngine {
                     switch signal {
                     case .call(let action):
                         Self.bytes(action.call.parameters) + action.call.actionPath.description.utf8.count
-                    case .round(let round): Self.bytes(round)
+                    case .batch(let boundary): Self.bytes(boundary)
                     }
                 })
             tool = try .init(
@@ -28,7 +28,7 @@ public final class ActionExecutionTransport: ActionExecutionEngine {
                 requestSize: { signal in
                     switch signal {
                     case .call(let tool): Self.bytes(tool.call.parameters)
-                    case .round(let round): Self.bytes(round)
+                    case .batch(let boundary): Self.bytes(boundary)
                     }
                 })
             control = try .init(
@@ -39,8 +39,8 @@ public final class ActionExecutionTransport: ActionExecutionEngine {
         private static func bytes(_ values: [String: String]) -> Int {
             values.reduce(0) { $0 + $1.key.utf8.count + $1.value.utf8.count }
         }
-        private static func bytes(_ round: CallRoundBoundary) -> Int {
-            round.roundID.utf8.count + round.scope.rawValue.utf8.count
+        private static func bytes(_ boundary: ExecutionBoundary) -> Int {
+            boundary.batchID.utf8.count + boundary.scope.rawValue.utf8.count
         }
     }
 
@@ -49,7 +49,7 @@ public final class ActionExecutionTransport: ActionExecutionEngine {
             let owner: ExecutionOwner
             let executionID: String
             let inputID: String
-            let roundID: String?
+            let batchID: String?
         }
 
         private enum Entry: Sendable {
@@ -71,7 +71,7 @@ public final class ActionExecutionTransport: ActionExecutionEngine {
             try entries.withLock { entries in
                 let key = Key(
                     owner: result.owner, executionID: result.executionID, inputID: result.inputID,
-                    roundID: result.roundID)
+                    batchID: result.batchID)
                 guard let entry = entries[key] else { throw CommunicationError.scopeClosed }
                 if case .waiting = entry { entries[key] = .received(result.outcome) }
             }
@@ -311,21 +311,21 @@ public final class ActionExecutionTransport: ActionExecutionEngine {
         return id
     }
 
-    public func roundBoundary(
-        _ boundary: CallRoundBoundary, lane: CallLane, owner: ExecutionOwner
-    ) async throws -> CallRoundSettlement? {
+    public func scopeBoundary(
+        _ boundary: ExecutionBoundary, lane: CallLane, owner: ExecutionOwner
+    ) async throws -> ExecutionSettlement? {
         let id = UUID().uuidString
         switch lane {
         case .action:
             guard
-                case .round(let settlement) = try await request(
-                    .round(boundary), using: contracts.action, id: id, owner: owner)
+                case .batch(let settlement) = try await request(
+                    .batch(boundary), using: contracts.action, id: id, owner: owner)
             else { throw SignalTransportError.invalidReply }
             return settlement
         case .tool:
             guard
-                case .round(let settlement) = try await request(
-                    .round(boundary), using: contracts.tool, id: id, owner: owner,
+                case .batch(let settlement) = try await request(
+                    .batch(boundary), using: contracts.tool, id: id, owner: owner,
                     expiresAt: .now.advanced(by: .seconds(30)))
             else { throw SignalTransportError.invalidReply }
             return settlement
@@ -352,7 +352,7 @@ public final class ActionExecutionTransport: ActionExecutionEngine {
 
     public func execute(_ input: FunctionInvocation, owner: ExecutionOwner) async throws -> ActionCompletion {
         let key = PendingToolResults.Key(
-            owner: owner, executionID: input.executionID, inputID: input.context.inputID, roundID: input.roundID)
+            owner: owner, executionID: input.executionID, inputID: input.context.inputID, batchID: input.batchID)
         try pendingToolResults.reserve(key)
         defer { pendingToolResults.release(key) }
         guard
@@ -364,11 +364,14 @@ public final class ActionExecutionTransport: ActionExecutionEngine {
     }
 
     // These host-injected management operations retain their existing join and cleanup behavior.
-    public func finish(scope: ActionSchedulingScope, source: String) async throws {
+    public func finish(scope: ExecutionScope, source: ExecutionSource) async throws {
         try await management.finish(scope: scope, source: source)
     }
-    public func cancel(scope: ActionSchedulingScope, source: String) async {
-        revokeAdmissions { $0.envelope.source == source && $0.envelope.schedulingScope == scope }
+    public func cancel(scope: ExecutionScope, source: ExecutionSource) async {
+        revokeAdmissions {
+            ExecutionSource(source: $0.envelope.source, owner: $0.owner) == source
+                && $0.envelope.schedulingScope == scope
+        }
         await management.cancel(scope: scope, source: source)
     }
     public func cancel(sessionID: String) async {
@@ -382,8 +385,8 @@ public final class ActionExecutionTransport: ActionExecutionEngine {
         }
         return await management.cancel(endpoint: endpoint, incarnation: incarnation, sessionID: sessionID)
     }
-    public func finishRoundDelivery(_ roundID: String) async throws {
-        try await management.finishRoundDelivery(roundID)
+    public func finishBatchDelivery(_ batchID: String, owner: ExecutionOwner) async throws {
+        try await management.finishBatchDelivery(batchID, owner: owner)
     }
     public func executionSnapshot() async -> ActionExecutionSnapshot { await management.executionSnapshot() }
     public func lease(for owner: ExecutionOwner, resources: Set<ResourceID>) async -> ResourceLease? {
@@ -418,8 +421,8 @@ public struct DetachedActionExecution: ActionExecutionHost {
     public func enqueue(invocation: ScheduledAction) async throws -> String {
         throw ActionExecutionError.missingHandler(invocation.call.actionPath)
     }
-    public func finish(scope: ActionSchedulingScope, source: String) async throws {}
-    public func cancel(scope: ActionSchedulingScope, source: String) async {}
+    public func finish(scope: ExecutionScope, source: ExecutionSource) async throws {}
+    public func cancel(scope: ExecutionScope, source: ExecutionSource) async {}
     public func cancel(sessionID: String) async {}
     @discardableResult public func cancel(endpoint: String, incarnation: String, sessionID: String?) async -> Bool {
         true
@@ -427,7 +430,7 @@ public struct DetachedActionExecution: ActionExecutionHost {
     public func execute(_ input: FunctionInvocation, owner: ExecutionOwner) async throws -> ActionCompletion {
         throw ActionExecutionError.missingHandler(input.call.actionPath)
     }
-    public func finishRoundDelivery(_ roundID: String) async throws {}
+    public func finishBatchDelivery(_ batchID: String, owner: ExecutionOwner) async throws {}
     public func executionSnapshot() async -> ActionExecutionSnapshot {
         ActionExecutionSnapshot(revision: 0, records: [], evictedCount: 0)
     }

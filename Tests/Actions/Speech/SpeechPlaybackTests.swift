@@ -347,7 +347,7 @@ func playbackControlUsesExecutionIdentityAndKeepsSpeakRunning(scenario: Playback
         if scenario == .cancelWhilePaused {
             let cancel = ActionControl(executionID: executionID, controlSequence: 4, command: .cancel)
             #expect(try await execution.control(cancel, owner: owner)?.status == .accepted)
-            try await execution.finish(scope: .input("reply"), source: owner.endpoint)
+            try await execution.finish(scope: .input("reply"), source: .endpoint(owner))
             #expect(await playback.commands == [.pause])
         } else {
             if scenario == .resumeAfterPause {
@@ -364,7 +364,7 @@ func playbackControlUsesExecutionIdentityAndKeepsSpeakRunning(scenario: Playback
             #expect(await playback.commands == [.pause, .resume])
             #expect(results.withLock { $0.isEmpty })
             await release.open()
-            try await execution.finish(scope: .input("reply"), source: "assistant")
+            try await execution.finish(scope: .input("reply"), source: .endpoint(owner))
         }
         let phases = feedback.withLock { events in
             events.compactMap { event in

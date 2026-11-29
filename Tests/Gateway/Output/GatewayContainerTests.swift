@@ -34,9 +34,13 @@ private enum GatewayTestError: Error { case cleanup }
 private struct GatewayFixtureModule: CapabilityModule { let definitions: [ActionFunction] }
 
 private actor ActionFeedbackReceiver: Agent {
-    nonisolated let descriptor = AgentDescriptor(
-        category: .cognition, id: .assistant, name: "Action feedback fixture", inputs: [.executionFeedback], outputs: []
-    )
+    nonisolated let descriptor: AgentDescriptor
+    init(id: AgentID = .assistant) {
+        descriptor = .init(
+            category: .cognition, id: id, name: "Action feedback fixture",
+            inputs: [.executionFeedback], outputs: [.control])
+    }
+    private(set) var finishedRounds: [String] = []
     nonisolated let outputs = AsyncStream<OutputEnvelope> { $0.finish() }
     private(set) var attempts = 0
     private(set) var inputs: [AgentInput] = []
@@ -46,6 +50,7 @@ private actor ActionFeedbackReceiver: Agent {
     func stop() {}
     func status() -> AgentStatus { .init(lifecycle: .running, queuedInputs: 0, processedInputs: inputs.count) }
     func receive(_ input: AgentInput) throws {
+        if case .executionFeedback(.roundFinished(let end)) = input.payload { finishedRounds.append(end.id) }
         guard case .executionFeedback(.actionFinished) = input.payload else { return }
         attempts += 1
         guard attempts > 1 else { throw CommunicationError.capacityExceeded }
@@ -92,6 +97,40 @@ private func bundledExecutionPolicy() throws -> CommunicationPolicy {
         try await actions.stop()
     }
 }
+@Test(.actionCatalog) @MainActor func agentsSettleIdenticallyNamedRoundsIndependently() async throws {
+    let harness = try await GatewayHarness()
+    try await harness.root.start()
+    let manager = AgentManager()
+    let input = InputGateway(manager: manager)
+    let output = OutputGateway(
+        manager: manager, requests: input, catalog: try harness.actions.catalog(),
+        execution: harness.engine, sink: { _ in })
+    let first = ActionFeedbackReceiver()
+    let second = ActionFeedbackReceiver(id: .writer)
+    let session = "shared-session"
+    let round = "shared-round"
+    func dispatch(_ event: AgentOutput, from receiver: ActionFeedbackReceiver) async throws {
+        let input = AgentInput(id: "request", sessionID: session, payload: .event("fixture"))
+        _ = try await output.dispatch(
+            .init(
+                source: receiver.descriptor.id, context: input.context,
+                output: event, roundID: round))
+    }
+    for receiver in [first, second] {
+        try await manager.register(receiver, sessionID: session)
+        try await dispatch(.roundStarted(round), from: receiver)
+    }
+    try await dispatch(.roundBranchSealed(.action, round), from: first)
+    try await dispatch(.roundFinished(round), from: second)
+    #expect(await first.finishedRounds.isEmpty)
+    #expect(await second.finishedRounds == [round])
+    try await dispatch(.roundFinished(round), from: first)
+    #expect(await first.finishedRounds == [round])
+    await output.shutdown()
+    await manager.stopAll()
+    try await harness.stop()
+}
+
 private func gatewayJob(id: String = UUID().uuidString) throws -> ScheduledAction {
     let context = ActionExecutionContext(source: "assistant", sessionID: "session", inputID: id)
     return try ScheduledAction(
@@ -150,15 +189,17 @@ func actionTerminalReturnsThroughGatewayBeforeAgentsAdaptation() async throws {
     let context = ActionExecutionContext(source: owner.endpoint, sessionID: session, inputID: UUID().uuidString)
     let round = UUID().uuidString
     let call = UUID().uuidString
+    let modelRoundID = UUID().uuidString
     let job = try ScheduledAction(
         envelope: .init(
-            source: owner.endpoint, sessionID: session, inputID: context.inputID, schedulingScope: .round(round),
-            callID: call, context: context),
+            source: owner.endpoint, sessionID: session, inputID: context.inputID, schedulingScope: .batch(round),
+            callID: call, context: context,
+            correlation: AgentExecutionCorrelation(causality: .root(id: context.inputID), roundID: modelRoundID)),
         call: .init(actionPath: path), channel: "main", owner: owner, feedback: .terminal)
-    _ = try await agents.execution.roundBoundary(.init(roundID: round, scope: .start), lane: .action, owner: owner)
+    _ = try await agents.execution.scopeBoundary(.init(batchID: round, scope: .start), lane: .action, owner: owner)
     let executionID = try await agents.execution.enqueue(invocation: job)
     let settlement = try #require(
-        try await agents.execution.roundBoundary(.init(roundID: round, scope: .end), lane: .action, owner: owner))
+        try await agents.execution.scopeBoundary(.init(batchID: round, scope: .end), lane: .action, owner: owner))
     try await settlement.wait()
 
     #expect(await executions.count == 1)
@@ -166,7 +207,7 @@ func actionTerminalReturnsThroughGatewayBeforeAgentsAdaptation() async throws {
     let inputs = await agent.inputs
     try #require(inputs.count == 1)
     if case .executionFeedback(.actionFinished(let result)) = inputs[0].payload {
-        #expect(result.executionID == executionID && result.roundID == round && result.callID == call)
+        #expect(result.executionID == executionID && result.roundID == modelRoundID && result.callID == call)
         #expect(result.owner == owner && result.status == .succeeded)
         #expect(inputs[0].metadata.parentID == context.inputID && inputs[0].metadata.hops == 1)
     } else {
@@ -174,15 +215,15 @@ func actionTerminalReturnsThroughGatewayBeforeAgentsAdaptation() async throws {
     }
     let tool = ToolRequest(id: UUID().uuidString, toolPath: path.description)
     let failingTool = ToolRequest(id: UUID().uuidString, toolPath: path.description, arguments: ["fail": "true"])
-    let toolInvocation = FunctionInvocation(tool: tool, context: context, roundID: round)
-    _ = try await agents.execution.roundBoundary(.init(roundID: round, scope: .start), lane: .tool, owner: owner)
+    let toolInvocation = FunctionInvocation(tool: tool, context: context, batchID: round)
+    _ = try await agents.execution.scopeBoundary(.init(batchID: round, scope: .start), lane: .tool, owner: owner)
     let receipt = try await agents.execution.execute(toolInvocation, owner: owner)
     #expect(receipt == .completed)
     await #expect(throws: GatewayTestError.cleanup) {
-        try await agents.execution.execute(.init(tool: failingTool, context: context, roundID: round), owner: owner)
+        try await agents.execution.execute(.init(tool: failingTool, context: context, batchID: round), owner: owner)
     }
     let toolSettlement = try #require(
-        try await agents.execution.roundBoundary(.init(roundID: round, scope: .end), lane: .tool, owner: owner))
+        try await agents.execution.scopeBoundary(.init(batchID: round, scope: .end), lane: .tool, owner: owner))
     try await toolSettlement.wait()
     #expect(await executions.count == 3)
     #expect(await agent.inputs.count == 1)
@@ -263,12 +304,14 @@ func gatewayAdmitsCallsBehindTimerAndCancelsBeforeEffect(timedOpening: Bool) asy
         switch envelope.output {
         case .roundStarted:
             for lane in [CallLane.action, .tool] {
-                _ = try await execution.roundBoundary(.init(roundID: round, scope: .start), lane: lane, owner: owner)
+                _ = try await execution.scopeBoundary(
+                    .init(batchID: ExecutionScope.batchID(forRound: round), scope: .start), lane: lane, owner: owner)
             }
         case .actionCall(let call):
             try await dispatcher.dispatch(call, envelope: envelope, owner: owner, feedback: .none)
         case .roundBranchSealed(let lane, _):
-            _ = try await execution.roundBoundary(.init(roundID: round, scope: .end), lane: lane, owner: owner)
+            _ = try await execution.scopeBoundary(
+                .init(batchID: ExecutionScope.batchID(forRound: round), scope: .end), lane: lane, owner: owner)
         case .roundFinished: break
         default: throw GatewayTestError.cleanup
         }
@@ -298,7 +341,8 @@ func gatewayAdmitsCallsBehindTimerAndCancelsBeforeEffect(timedOpening: Bool) asy
             endpoint: owner.endpoint, incarnation: owner.incarnation, sessionID: owner.sessionID))
     #expect(await harness.engine.executionSnapshot().records.first { $0.id == job.id }?.phase == .cancelled)
     let settlement = try #require(
-        try await execution.roundBoundary(.init(roundID: round, scope: .end), lane: .action, owner: owner))
+        try await execution.scopeBoundary(
+            .init(batchID: ExecutionScope.batchID(forRound: round), scope: .end), lane: .action, owner: owner))
     await #expect(throws: CancellationError.self) { try await settlement.wait() }
     #expect(await effects.count == 2)
     try await harness.stop()
@@ -318,19 +362,19 @@ func gatewayAdmitsCallsBehindTimerAndCancelsBeforeEffect(timedOpening: Bool) asy
     let action = try ScheduledAction(
         envelope: .init(
             source: owner.endpoint, sessionID: owner.sessionID, inputID: context.inputID,
-            schedulingScope: .round(round), callID: "call", context: context),
+            schedulingScope: .batch(round), callID: "call", context: context),
         call: .init(actionPath: gatewayPath), channel: "main", owner: owner)
     let execution = harness.execution
     await #expect(throws: ActionSchedulingError.invalidSchedule) { _ = try await execution.enqueue(invocation: action) }
-    _ = try await execution.roundBoundary(.init(roundID: round, scope: .start), lane: .action, owner: owner)
-    _ = try await execution.roundBoundary(.init(roundID: round, scope: .start), lane: .tool, owner: owner)
+    _ = try await execution.scopeBoundary(.init(batchID: round, scope: .start), lane: .action, owner: owner)
+    _ = try await execution.scopeBoundary(.init(batchID: round, scope: .start), lane: .tool, owner: owner)
     _ = try await execution.enqueue(invocation: action)
     await entered.wait()
     do {
         let sealedAction = try #require(
-            try await execution.roundBoundary(.init(roundID: round, scope: .end), lane: .action, owner: owner))
+            try await execution.scopeBoundary(.init(batchID: round, scope: .end), lane: .action, owner: owner))
         let sealedTool = try #require(
-            try await execution.roundBoundary(.init(roundID: round, scope: .end), lane: .tool, owner: owner))
+            try await execution.scopeBoundary(.init(batchID: round, scope: .end), lane: .tool, owner: owner))
         try await sealedTool.wait()
         await #expect(throws: ActionSchedulingError.invalidSchedule) {
             _ = try await execution.enqueue(invocation: action)
@@ -338,7 +382,7 @@ func gatewayAdmitsCallsBehindTimerAndCancelsBeforeEffect(timedOpening: Bool) asy
         await release.release()
         try await sealedAction.wait()
         let repeatedEnd = try #require(
-            try await execution.roundBoundary(.init(roundID: round, scope: .end), lane: .action, owner: owner))
+            try await execution.scopeBoundary(.init(batchID: round, scope: .end), lane: .action, owner: owner))
         try await repeatedEnd.wait()
         try await harness.stop()
     } catch {
@@ -429,29 +473,29 @@ func toolCallTransportPreservesLargeResultsAndChecksTheBoundOwner(secondRole: Bo
     let secondRound = secondRole ? UUID().uuidString : firstRound
     let secondContext = ActionExecutionContext(
         source: secondOwner.endpoint, sessionID: secondOwner.sessionID, inputID: context.inputID)
-    _ = try await execution.roundBoundary(.init(roundID: firstRound, scope: .start), lane: .tool, owner: owner)
+    _ = try await execution.scopeBoundary(.init(batchID: firstRound, scope: .start), lane: .tool, owner: owner)
     if secondRole {
         let endpoint = try await ports.signals.register(
             address: secondOwner.endpoint, incarnation: secondOwner.incarnation
         ) { _ in }
         try await execution.bindCaller(endpoint)
-        _ = try await execution.roundBoundary(
-            .init(roundID: secondRound, scope: .start), lane: .tool, owner: secondOwner)
+        _ = try await execution.scopeBoundary(
+            .init(batchID: secondRound, scope: .start), lane: .tool, owner: secondOwner)
     }
     let firstTool = ToolRequest(id: tool.id, toolPath: tool.toolPath, arguments: ["marker": "1"])
     let secondTool = ToolRequest(
         id: secondRole ? tool.id : UUID().uuidString, toolPath: tool.toolPath, arguments: ["marker": "2"])
-    async let first = execution.execute(.init(tool: firstTool, context: context, roundID: firstRound), owner: owner)
+    async let first = execution.execute(.init(tool: firstTool, context: context, batchID: firstRound), owner: owner)
     let admissionDeadline = ContinuousClock.now + .seconds(3)
     while await calls.count == 0 {
         guard .now < admissionDeadline else { throw GatewayTestError.cleanup }
         try await Task.sleep(for: .milliseconds(5))
     }
     await #expect(throws: SignalTransportError.invalidEnvelope) {
-        try await execution.execute(.init(tool: firstTool, context: context, roundID: firstRound), owner: owner)
+        try await execution.execute(.init(tool: firstTool, context: context, batchID: firstRound), owner: owner)
     }
     async let second = execution.execute(
-        .init(tool: secondTool, context: secondContext, roundID: secondRound), owner: secondOwner)
+        .init(tool: secondTool, context: secondContext, batchID: secondRound), owner: secondOwner)
     let secondResult = try await second
     await firstMayFinish.increment()
     if case (.value(let firstValue), .value(let secondValue)) = (try await first, secondResult) {
@@ -632,7 +676,8 @@ func visionSessionCallsPresentationToolsAfterCameraRequestReturns() async throws
     try await harness.ports.signals.send(source: endpoint, target: endpoint, envelope: gatewaySignal(), payload: "data")
     let job = try gatewayJob()
     try await harness.execution.enqueue(invocation: job)
-    try await harness.execution.finish(scope: job.envelope.schedulingScope, source: job.envelope.source)
+    try await harness.execution.finish(
+        scope: job.envelope.schedulingScope, source: .init(source: job.envelope.source, owner: job.owner))
     #expect(await count.count == 1)
     try await harness.stop()
 }

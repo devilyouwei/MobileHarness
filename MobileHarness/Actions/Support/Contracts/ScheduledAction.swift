@@ -5,10 +5,9 @@ public enum CallScope: String, Codable, Sendable {
     case start, end
 }
 
-public enum ActionSchedulingScope: Hashable, Sendable {
-    case round(String)
-    case task(String)
-    case input(String)
+public enum ExecutionScope: Hashable, Sendable {
+    case batch(String)
+    case group(String)
 }
 
 /// Agent–Action invocation envelope (internal Signal). Scheduling correlation is independent of the producer's business protocol.
@@ -17,17 +16,17 @@ public struct ExecutionEnvelope: Sendable {
     public let source: String
     public let sessionID: String
     public let inputID: String
-    public let schedulingScope: ActionSchedulingScope
+    public let schedulingScope: ExecutionScope
     public let sequence: UInt64
     public let callID: String?
-    public var roundID: String? {
-        if case .round(let id) = schedulingScope { return id }
+    public var batchID: String? {
+        if case .batch(let id) = schedulingScope { return id }
         return nil
     }
     public let context: ActionExecutionContext
     public let correlation: (any Sendable)?
     public init(
-        source: String, sessionID: String, inputID: String, schedulingScope: ActionSchedulingScope,
+        source: String, sessionID: String, inputID: String, schedulingScope: ExecutionScope,
         sequence: UInt64 = 0, callID: String? = nil,
         context: ActionExecutionContext, correlation: (any Sendable)? = nil,
         invocationSnapshot: ActionInvocationSnapshot? = nil

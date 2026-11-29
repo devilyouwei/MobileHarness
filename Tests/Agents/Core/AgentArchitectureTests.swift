@@ -396,7 +396,7 @@ extension LiveRuntimeTests {
             displayName: "Synthetic photo", kind: .finite, completion: "Synthetic fixture value.",
             completing: { invocation in
                 #expect(invocation.context.source == "taskPhotographer")
-                #expect(invocation.context.taskExecutor == "taskPhotographer")
+                #expect(!invocation.context.allowsSessionControl && invocation.context.workspaceEditorID == nil)
                 return .value("one actual fixture effect")
             })
         let scheduler = ChannelScheduler(
@@ -566,8 +566,8 @@ extension LiveRuntimeTests {
     func context(_ source: String, _ turn: AgentTurn, _ seq: UInt64, task: Bool = false) -> ActionExecutionContext {
         ActionExecutionContext(
             source: source, sessionID: session, inputID: UUID().uuidString, sequence: seq,
-            correlationID: turn.id, ordinal: turn.ordinal, decisionID: round,
-            taskID: task ? childTask : nil, taskExecutor: task ? source : nil)
+            correlationID: turn.id, ordinal: turn.ordinal, replyRequestID: round,
+            replyGroupID: task ? childTask : nil)
     }
     let accepted1 = presentation.accept(context("speechPerception", new, 1), update: .transcript)
     #expect(accepted1)

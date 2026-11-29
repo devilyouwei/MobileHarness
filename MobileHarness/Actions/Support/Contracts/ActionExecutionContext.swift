@@ -1,6 +1,6 @@
 import Foundation
 
-/// Opaque correlation supplied by the host; no Agent, permissions or scheduling state.
+/// Caller-projected presentation identity and capability grants used by individual handlers.
 public struct ActionExecutionContext: Equatable, Sendable {
     public let resourceBindings: [String: String]
     public let source: String
@@ -9,12 +9,14 @@ public struct ActionExecutionContext: Equatable, Sendable {
     public let sequence: UInt64
     public let correlationID: String?
     public let ordinal: UInt64?
-    public let decisionID: String?
-    public let taskID: String?
-    public let taskExecutor: String?
+    public let replyRequestID: String?
+    public let replyGroupID: String?
+    public let workspaceEditorID: String?
+    public let allowsSessionControl: Bool
     public init(
         source: String, sessionID: String, inputID: String, sequence: UInt64 = 0, correlationID: String? = nil,
-        ordinal: UInt64? = nil, decisionID: String? = nil, taskID: String? = nil, taskExecutor: String? = nil,
+        ordinal: UInt64? = nil, replyRequestID: String? = nil, replyGroupID: String? = nil,
+        workspaceEditorID: String? = nil, allowsSessionControl: Bool = false,
         resourceBindings: [String: String] = [:]
     ) {
         self.resourceBindings = resourceBindings
@@ -24,9 +26,10 @@ public struct ActionExecutionContext: Equatable, Sendable {
         self.sequence = sequence
         self.correlationID = correlationID
         self.ordinal = ordinal
-        self.decisionID = decisionID
-        self.taskID = taskID
-        self.taskExecutor = taskExecutor
+        self.replyRequestID = replyRequestID
+        self.replyGroupID = replyGroupID
+        self.workspaceEditorID = workspaceEditorID
+        self.allowsSessionControl = allowsSessionControl
     }
 }
 

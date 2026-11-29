@@ -461,7 +461,7 @@ func callerSelectsChannelOrderingOrConcurrentDirectExecutionForTheSameFunction()
     await releaseAction.release()
     await releaseTool.release()
     #expect(try await pending.value == .completed)
-    try await harness.engine.finish(scope: .input(input), source: owner.endpoint)
+    try await harness.engine.finish(scope: .input(input), source: .endpoint(owner))
     #expect(await calls.values == [1, 3, 4, 2])
     try await harness.root.stop()
 }

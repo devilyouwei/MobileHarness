@@ -19,12 +19,12 @@ struct ActionDispatcher: Sendable {
             invocation: ScheduledAction(envelope: envelope, owner: owner, feedback: feedback))
     }
 
-    func finish(_ envelope: OutputEnvelope) async throws {
-        try await executor.finish(scope: envelope.schedulingScope, source: envelope.source)
+    func finish(_ envelope: OutputEnvelope, owner: ExecutionOwner) async throws {
+        try await executor.finish(scope: envelope.schedulingScope, source: .endpoint(owner))
     }
 
-    func cancel(_ envelope: OutputEnvelope) async {
-        await executor.cancel(scope: envelope.schedulingScope, source: envelope.source)
+    func cancel(_ envelope: OutputEnvelope, owner: ExecutionOwner) async {
+        await executor.cancel(scope: envelope.schedulingScope, source: .endpoint(owner))
     }
 
     func cancel(sessionID: String) async { await executor.cancel(sessionID: sessionID) }

@@ -153,7 +153,7 @@ private actor ReACTCaptionSink {
             .init(
                 source: context.source, sessionID: context.sessionID, inputID: context.inputID,
                 sequence: last.sequence + 100, correlationID: context.correlationID, ordinal: context.ordinal,
-                decisionID: context.decisionID, taskID: context.taskID)
+                replyRequestID: context.replyRequestID, replyGroupID: context.replyGroupID)
         }
         let staleRejected = !policy.accept(later(first), update: .reply)
         policy.suspendReplies()
@@ -197,7 +197,7 @@ func fullDuplexReACTRepliesReachCaptions(native: Bool) async throws {
     #expect(reply == "已观察真实结果。")
     #expect(begins.count == 2)
     #expect(begins.allSatisfy { $0.correlationID == turn.id && $0.ordinal == turn.ordinal })
-    #expect(Set(begins.compactMap(\.decisionID)).count == 2)
+    #expect(Set(begins.compactMap(\.replyRequestID)).count == 2)
     #expect(await captions.rejectsStaleAndCancelledReplies())
     await harness.close()
     pump.cancel()

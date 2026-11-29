@@ -900,7 +900,7 @@ private func bluetoothEnvironment(
         homeBluetooth: root.home.conversation, deviceBluetooth: root.devices.state)
     func invocation(
         source: String = "applicationControl", session: String = "bluetooth-root", revision: String = "2",
-        extra: Bool = false
+        extra: Bool = false, allowsSessionControl: Bool = true
     ) -> FunctionInvocation {
         var parameters = ["phase": "connected", "revision": revision]
         if extra { parameters["unknown"] = "value" }
@@ -908,10 +908,14 @@ private func bluetoothEnvironment(
             call: FunctionRequest(
                 actionPath: ActionIdentifier(domain: "UI", module: "BluetoothStatus", function: "showBluetoothHome"),
                 parameters: parameters),
-            context: ActionExecutionContext(source: source, sessionID: session, inputID: UUID().uuidString),
+            context: ActionExecutionContext(
+                source: source, sessionID: session, inputID: UUID().uuidString,
+                allowsSessionControl: allowsSessionControl),
             executionID: UUID().uuidString, results: ActionReportStore())
     }
-    for value in [invocation(session: "retired-root"), invocation(extra: true)] {
+    for value in [
+        invocation(session: "retired-root"), invocation(extra: true), invocation(allowsSessionControl: false),
+    ] {
         await #expect(throws: (any Error).self) {
             _ = try await UIActions.showBluetoothHome(invocation: value, using: presentation)
         }
@@ -1046,7 +1050,7 @@ private struct UnusedLoadingHistory: HistoryPresentationCapability {
             try await ToolExecutor(registry: registry).execute(
                 call,
                 context: ActionExecutionContext(
-                    source: source, sessionID: "loading-root", inputID: UUID().uuidString),
+                    source: source, sessionID: "loading-root", inputID: UUID().uuidString, allowsSessionControl: true),
                 returning: true))
         #expect(response.isError == rejected)
         if !rejected {

@@ -22,21 +22,21 @@ public struct FunctionInvocation: FunctionInput {
     public let results: any FunctionReporting
     public let executionID: String
     public let executionOwner: ExecutionOwner?
-    public let roundID: String?
+    public let batchID: String?
     public let context: ActionExecutionContext
     public let call: FunctionRequest
     public let attachment: (any Sendable)?
     public init(
         call: FunctionRequest, context: ActionExecutionContext, executionID: String,
         results: any FunctionReporting, attachment: (any Sendable)? = nil, executionOwner: ExecutionOwner? = nil,
-        roundID: String? = nil
+        batchID: String? = nil
     ) {
         self.attachment = attachment
         self.call = call
         self.context = context
         self.executionID = executionID
         self.executionOwner = executionOwner
-        self.roundID = roundID
+        self.batchID = batchID
         self.results = results
     }
 }

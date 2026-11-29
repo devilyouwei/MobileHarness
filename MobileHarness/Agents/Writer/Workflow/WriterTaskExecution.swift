@@ -184,12 +184,12 @@ extension WriterAgent {
         phases[id] = "cancelling"
         if let worker = workers[id] {
             worker.cancel()
-            await streaming.revoke(delegateID: id)
+            await streaming.revoke(editorID: AgentTaskScope.workspaceEditorID(for: id))
         } else {
             workers[id] = Task {
-                await streaming.revoke(delegateID: id)
+                await streaming.revoke(editorID: AgentTaskScope.workspaceEditorID(for: id))
                 do {
-                    try await streaming.release(delegateID: id)
+                    try await streaming.release(editorID: AgentTaskScope.workspaceEditorID(for: id))
                     try await report(
                         "Writing was cancelled. The draft was kept.", scope: scope, input: original, status: .cancelled)
                 } catch {
@@ -229,7 +229,7 @@ extension WriterAgent {
             expiredBackgroundRuns.insert(id).inserted
         else { return }
         worker.cancel()
-        await streaming.revoke(delegateID: id)
+        await streaming.revoke(editorID: AgentTaskScope.workspaceEditorID(for: id))
     }
     func run(_ request: Request, input: AgentInput, scope: AgentTaskScope, userInitiated: Bool = false) async {
         await AgentPrompts.$language.withValue(request.language) {
@@ -346,7 +346,11 @@ extension WriterAgent {
         await Task { await self.updateSubtitle(self.presentationCopy.text(subtitle), input: input) }.value
         await preview.stop()
         previews.removeValue(forKey: scope.id)
-        do { try await Task { [streaming] in try await streaming.release(delegateID: scope.id) }.value } catch {
+        do {
+            try await Task { [streaming] in
+                try await streaming.release(editorID: AgentTaskScope.workspaceEditorID(for: scope.id))
+            }.value
+        } catch {
             if failure == nil { failureStage = "Workspace cleanup" }
             failure = failure.map { WriterCleanupFailure(primary: $0, cleanup: error) } ?? error
         }

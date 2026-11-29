@@ -14,6 +14,7 @@ extension WriterAgent {
         let editingTools = try WriterControlDomain.editing.definitions(editing)
         let libraryTools = try WriterControlDomain.library.definitions(library)
         guard let delegateID = input.taskScope?.id else { throw CommunicationError.unauthorized }
+        let editorID = AgentTaskScope.workspaceEditorID(for: delegateID)
         return WriterTools(
             definitions: editingTools,
             execute: { call in
@@ -62,7 +63,7 @@ extension WriterAgent {
                     return .write(try JSONDecoder().decode(ArtifactEditPreparation.self, from: Data(response.utf8)))
                 }
                 if operation == "render" {
-                    if let bytes = try await self.streaming.snapshot(delegateID: delegateID) {
+                    if let bytes = try await self.streaming.snapshot(editorID: editorID) {
                         return .visual(response, try ChatImage(id: UUID().uuidString, data: bytes))
                     }
                     return .observation(response + (try AgentPrompts.text("Writer/WorkspaceFeedback", "noScreenshot")))
@@ -71,17 +72,17 @@ extension WriterAgent {
                 return .observation(response)
             },
             append: { [streaming] id, text in
-                try await streaming.append(streamID: id, delegateID: delegateID, text: text)
+                try await streaming.append(streamID: id, editorID: editorID, text: text)
                 await preview.changed()
             },
             complete: { [streaming] id in
-                let result = try await streaming.complete(streamID: id, delegateID: delegateID)
+                let result = try await streaming.complete(streamID: id, editorID: editorID)
                 await preview.changed()
                 return result
             },
             abort: { [streaming] id in
                 await preview.settle()
-                try await streaming.abort(streamID: id, delegateID: delegateID)
+                try await streaming.abort(streamID: id, editorID: editorID)
             },
             refresh: { await preview.flush() }, library: libraryTools)
     }
@@ -250,7 +251,7 @@ extension WriterAgent {
         }
         let priorAllocation = try await executions.workspace(previousWorkspaceID, agent: "writer")
         await preview.resetForWorkspace()
-        try await streaming.release(delegateID: id)
+        try await streaming.release(editorID: AgentTaskScope.workspaceEditorID(for: id))
         try Task.checkCancellation()
         do {
             return try await enterEditing(target, input: input, resuming: false, title: title, entry: entry)
@@ -258,7 +259,7 @@ extension WriterAgent {
             let primary = error
             try Task.checkCancellation()
             do {
-                try await streaming.release(delegateID: id)
+                try await streaming.release(editorID: AgentTaskScope.workspaceEditorID(for: id))
                 _ = try await enterEditing(priorAllocation, input: input, resuming: true)
             } catch {
                 throw WriterCleanupFailure(primary: primary, cleanup: error)

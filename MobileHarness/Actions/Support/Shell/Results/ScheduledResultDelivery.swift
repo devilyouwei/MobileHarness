@@ -19,14 +19,14 @@ extension ChannelScheduler {
         }
     }
 
-    public func openRound(_ id: String, owner: ExecutionOwner) throws {
+    public func openBatch(_ id: String, owner: ExecutionOwner) throws {
         guard !isShutdown else { throw ActionSchedulingError.shutdown }
-        try resultLedger.openRound(id, owner: owner)
+        try resultLedger.openBatch(id, owner: owner)
     }
 
-    public func finishRoundDelivery(_ roundID: String) async throws {
+    public func finishBatchDelivery(_ batchID: String, owner: ExecutionOwner) async throws {
         try Task.checkCancellation()
-        while try !resultLedger.roundDelivered(roundID) {
+        while try !resultLedger.batchDelivered(batchID, owner: owner) {
             try await Task.sleep(for: .milliseconds(10))
         }
     }

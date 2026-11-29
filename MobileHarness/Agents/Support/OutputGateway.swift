@@ -149,9 +149,12 @@ public actor OutputGateway {
     private var cancelledScopes: Set<OutputScope> = []
     private var cancellingProducers: [ProducerSession: ExecutionEnd.Reason] = [:]
     private var directExecutions: [String: DirectExecution] = [:]
-    private var openRounds: [String: OutputEnvelope] = [:]
-    private var endingRounds:
-        [String: (token: UUID, scope: OutputScope, reason: ExecutionEnd.Reason, task: Task<Void, Error>)] = [:]
+    private struct RoundKey: Hashable {
+        let owner: ExecutionOwner
+        let id: String
+    }
+    private var openRounds: [RoundKey: OutputEnvelope] = [:]
+    private var endingRounds: [RoundKey: (token: UUID, reason: ExecutionEnd.Reason, task: Task<Void, Error>)] = [:]
     private func isCancelled(_ scope: OutputScope) -> Bool {
         cancelledScopes.contains(scope)
             || cancellingProducers[.init(source: scope.source, session: scope.session)] != nil
@@ -199,8 +202,8 @@ public actor OutputGateway {
         default: return try await dispatch(envelope)
         }
     }
-    private var branchSettlements: [String: [CallLane: CallRoundSettlement]] = [:]
-    private var roundFailures: [String: String] = [:]
+    private var branchSettlements: [RoundKey: [CallLane: ExecutionSettlement]] = [:]
+    private var roundFailures: [RoundKey: String] = [:]
     private var outputResults: [OutputExecutionResult] = []
     private var evictedOutputs: UInt64 = 0
     private let admission: GatewayAdmission?
@@ -405,7 +408,7 @@ public actor OutputGateway {
                     if task.kind == .result {
                         let completion = try await manager.beginTaskCompletion(task.scope, executor: source)
                         try await joinTaskCompletion(
-                            task.scope, schedulingScopes: completion.schedulingScopes,
+                            task.scope, owner: completion.owner, schedulingScopes: completion.schedulingScopes,
                             succeeded: task.status == .succeeded)
                     }
                 }
@@ -478,7 +481,7 @@ public actor OutputGateway {
         try await manager.observeStops(id: lifecycleObserverID) { [weak self] agent, incarnation, terminations in
             for event in terminations {
                 for schedulingScope in event.schedulingScopes {
-                    await scheduler.cancel(scope: schedulingScope, source: event.scope.executor)
+                    await scheduler.cancel(scope: schedulingScope, source: .endpoint(event.executorOwner))
                 }
                 await self?.cancelTaskCalls(event.scope.id)
                 let outcome = await requests.deliverTaskTermination(event)
@@ -535,16 +538,16 @@ public actor OutputGateway {
     }
 
     private func joinTaskCompletion(
-        _ scope: AgentTaskScope, schedulingScopes: Set<ActionSchedulingScope>, succeeded: Bool
+        _ scope: AgentTaskScope, owner: ExecutionOwner, schedulingScopes: Set<ExecutionScope>, succeeded: Bool
     ) async throws {
         let calls = taskCalls[scope.id] ?? [:]
         if !succeeded {
-            for id in schedulingScopes { await actions.executor.cancel(scope: id, source: scope.executor) }
+            for id in schedulingScopes { await actions.executor.cancel(scope: id, source: .endpoint(owner)) }
             for call in calls.values { call.cancel() }
             for call in calls.values { _ = await call.result }
         }
         for id in schedulingScopes {
-            do { try await actions.executor.finish(scope: id, source: scope.executor) } catch {
+            do { try await actions.executor.finish(scope: id, source: .endpoint(owner)) } catch {
                 if succeeded { throw error }
                 try Task.checkCancellation()
             }
@@ -566,7 +569,8 @@ public actor OutputGateway {
         else { return }
         do {
             try await joinTaskCompletion(
-                scope, schedulingScopes: completion.schedulingScopes, succeeded: status == .succeeded)
+                scope, owner: completion.owner, schedulingScopes: completion.schedulingScopes,
+                succeeded: status == .succeeded)
             if await manager.retireTask(scope.id, admissionID: completion.admissionID) {
                 await requests.recordTaskRetirement(evidence, owner: owner)
             }
@@ -585,7 +589,7 @@ public actor OutputGateway {
                 scope, executor: owner.agent, incarnation: owner.incarnation, reason: reason, admissionID: admissionID)
             for event in events {
                 for id in event.schedulingScopes {
-                    await actions.executor.cancel(scope: id, source: event.scope.executor)
+                    await actions.executor.cancel(scope: id, source: .endpoint(event.executorOwner))
                 }
                 await cancelTaskCalls(event.scope.id)
                 let outcome = await requests.deliverTaskTermination(event)
@@ -661,9 +665,9 @@ public actor OutputGateway {
         cancellingProducers[producer] = reason
         cancelledScopes.formUnion(outputScopes.keys.filter { $0.source == id && $0.session == sessionID })
         let owner = ExecutionOwner(agent: id, incarnation: incarnation, sessionID: sessionID)
-        let rounds = openRounds.values.filter { $0.source == id && $0.sessionID == sessionID }
-        let ending = endingRounds.filter { key, transition in
-            transition.scope.source == id && transition.scope.session == sessionID && openRounds[key] == nil
+        let rounds = openRounds.filter { $0.key.owner == owner }.values
+        let ending = endingRounds.filter { key, _ in
+            key.owner == owner && openRounds[key] == nil
         }.values
         async let started: Void = publishInterruptionStart(interruptionID, owner: owner)
         let direct = directExecutions.values.filter {
@@ -715,63 +719,64 @@ public actor OutputGateway {
     }
 
     private func settleRoundBranch(
-        _ boundary: CallRoundBoundary, lane: CallLane, owner: ExecutionOwner
+        _ roundID: String, lane: CallLane, owner: ExecutionOwner
     ) async -> ExecutionEnd {
         do {
-            let existing = branchSettlements[boundary.roundID]?[lane]
-            let settlement: CallRoundSettlement?
+            let existing = branchSettlements[RoundKey(owner: owner, id: roundID)]?[lane]
+            let settlement: ExecutionSettlement?
             if let existing {
                 settlement = existing
             } else {
-                settlement = try await execution.roundBoundary(boundary, lane: lane, owner: owner)
+                settlement = try await execution.scopeBoundary(
+                    .init(batchID: ExecutionScope.batchID(forRound: roundID), scope: .end), lane: lane, owner: owner)
             }
             guard let settlement else { throw CommunicationError.invalidPayload }
             try await settlement.wait()
-            return .init(id: boundary.roundID)
+            return .init(id: roundID)
         } catch {
-            await execution.cancel(scope: .round(boundary.roundID), source: owner.endpoint)
+            await execution.cancel(scope: .batch(ExecutionScope.batchID(forRound: roundID)), source: .endpoint(owner))
             return .init(
-                id: boundary.roundID, reason: .failed, cleanupConfirmed: false, failure: String(describing: error))
+                id: roundID, reason: .failed, cleanupConfirmed: false, failure: String(describing: error))
         }
     }
 
     private func closeRound(
         _ id: String, envelope: OutputEnvelope, owner: ExecutionOwner, reason: ExecutionEnd.Reason
     ) async throws {
-        if let ending = endingRounds[id] {
-            guard reason != .completed, ending.reason == .completed, openRounds[id] != nil else {
+        let key = RoundKey(owner: owner, id: id)
+        if let ending = endingRounds[key] {
+            guard reason != .completed, ending.reason == .completed, openRounds[key] != nil else {
                 return try await ending.task.value
             }
             ending.task.cancel()
-            endingRounds[id] = nil
+            endingRounds[key] = nil
         }
-        guard openRounds[id] != nil else { return }
+        guard openRounds[key] != nil else { return }
         if reason == .completed, isCancelled(OutputScope(envelope)) { throw CancellationError() }
         let token = UUID()
         let task = Task {
-            var failure = roundFailures.removeValue(forKey: id)
+            var failure = roundFailures.removeValue(forKey: key)
             var cleanupConfirmed = true
             var branchOutcomes: [(CallLane, ExecutionEnd)] = []
-            let boundary = CallRoundBoundary(roundID: id, scope: .end)
             if reason == .completed {
-                async let action = settleRoundBranch(boundary, lane: .action, owner: owner)
-                async let tool = settleRoundBranch(boundary, lane: .tool, owner: owner)
+                async let action = settleRoundBranch(id, lane: .action, owner: owner)
+                async let tool = settleRoundBranch(id, lane: .tool, owner: owner)
                 branchOutcomes = await [(.action, action), (.tool, tool)]
                 failure = failure ?? branchOutcomes.compactMap { $0.1.failure }.first
                 cleanupConfirmed = branchOutcomes.allSatisfy { $0.1.cleanupConfirmed }
             } else {
                 // Release the round boundary retained during endpoint/session interruption.
-                await actions.cancel(envelope)
+                await actions.cancel(envelope, owner: owner)
                 do {
-                    try await actions.executor.finishRoundDelivery(id)
+                    try await actions.executor.finishBatchDelivery(ExecutionScope.batchID(forRound: id), owner: owner)
                 } catch {
                     cleanupConfirmed = false
                     failure = String(describing: error)
                 }
             }
-            branchSettlements[id] = nil
+            branchSettlements[key] = nil
             if reason == .completed, Task.isCancelled || isCancelled(OutputScope(envelope)) { return }
-            guard openRounds.removeValue(forKey: id) != nil else { return }
+            guard openRounds.removeValue(forKey: key) != nil else { return }
             let causality = SignalCausality(envelope: envelope)
             for (lane, outcome) in branchOutcomes {
                 try await requests.deliverExecutionFeedback(
@@ -785,8 +790,8 @@ public actor OutputGateway {
                 throw AgentExecutionCleanupError(reason: failure ?? "Round cleanup unconfirmed")
             }
         }
-        endingRounds[id] = (token, OutputScope(envelope), reason, task)
-        defer { if endingRounds[id]?.token == token { endingRounds[id] = nil } }
+        endingRounds[key] = (token, reason, task)
+        defer { if endingRounds[key]?.token == token { endingRounds[key] = nil } }
         try await task.value
     }
 
@@ -888,6 +893,60 @@ public actor OutputGateway {
         try admission?.check()
     }
 
+    private func recordRoundFailure(
+        _ failure: String, code: ActionExecutionFailureCode?, envelope: OutputEnvelope, roundID: String
+    ) async throws {
+        // Keep the local output failure even if the producer has already retired.
+        guard let incarnation = try? await sourceIdentity(envelope) else { return }
+        let key = RoundKey(
+            owner: .init(agent: envelope.source, incarnation: incarnation, sessionID: envelope.sessionID), id: roundID)
+        guard openRounds[key] != nil || envelope.callID != nil else { return }
+        guard roundFailures.count < 128 || roundFailures[key] != nil else { throw HarnessError.queueFull }
+        if code == .deliveryFailed {
+            roundFailures[key] = failure
+        } else if let callID = envelope.callID {
+            do {
+                let owner = try await executionOwner(envelope)
+                switch envelope.output {
+                case .actionCall(let call):
+                    let cancelled = code == .cancelled
+                    let report = try ActionReport(entries: [
+                        .init(
+                            path: call.actionPath.description, status: cancelled ? .cancelled : .failed,
+                            code: cancelled ? .cancelled : .handlerFailed,
+                            details: ["failureDescription": failure])
+                    ])
+                    let receipt = ActionResult(
+                        executionID: nil, owner: owner, path: call.actionPath,
+                        causality: SignalCausality(envelope: envelope),
+                        status: cancelled ? .cancelled : .failed, effect: .notStarted,
+                        completion: .report(report.agentValue),
+                        failure: cancelled ? .cancelled : .handlerFailed,
+                        callID: callID,
+                        roundID: roundID, invocation: envelope.invocation)
+                    guard await requests.deliverActionResult(receipt) == .accepted else {
+                        throw CommunicationError.scopeClosed
+                    }
+                case .toolCall where !AgentToolFeedbackDelivery.returnsToCaller:
+                    try await requests.deliverToolResult(
+                        .init(
+                            callID: callID, value: failure, isError: true,
+                            failureCode: code?.rawValue ?? "handlerFailed", roundID: roundID,
+                            invocation: envelope.invocation), owner: owner,
+                        envelope: envelope)
+                default: break
+                }
+            } catch {
+                try Task.checkCancellation()
+                roundFailures[key] = "Execution feedback failed: \(error)"
+            }
+        } else if case .rejectedCall = envelope.output {
+            // Parser-local rejections are already terminal observations in the Agent.
+        } else {
+            roundFailures[key] = failure
+        }
+    }
+
     @discardableResult
     public func execute(_ submitted: OutputEnvelope) async throws -> OutputExecutionResult {
         var envelope = submitted
@@ -957,53 +1016,8 @@ public actor OutputGateway {
             failure = String(
                 ((error as? any LocalizedError)?.errorDescription ?? String(describing: error)).prefix(512))
         }
-        if let roundID = envelope.roundID, let failure, !unconfirmedActionAdmission, !isCancelled(scope),
-            openRounds[roundID] != nil || envelope.callID != nil
-        {
-            guard roundFailures.count < 128 || roundFailures[roundID] != nil else { throw HarnessError.queueFull }
-            if code == .deliveryFailed {
-                roundFailures[roundID] = failure
-            } else if let callID = envelope.callID {
-                do {
-                    let owner = try await executionOwner(envelope)
-                    switch envelope.output {
-                    case .actionCall(let call):
-                        let cancelled = code == .cancelled
-                        let report = try ActionReport(entries: [
-                            .init(
-                                path: call.actionPath.description, status: cancelled ? .cancelled : .failed,
-                                code: cancelled ? .cancelled : .handlerFailed,
-                                details: ["failureDescription": failure])
-                        ])
-                        let receipt = ActionResult(
-                            executionID: nil, owner: owner, path: call.actionPath,
-                            causality: SignalCausality(envelope: envelope),
-                            status: cancelled ? .cancelled : .failed, effect: .notStarted,
-                            completion: .report(report.agentValue), failure: cancelled ? .cancelled : .handlerFailed,
-                            callID: callID,
-                            roundID: roundID, invocation: envelope.invocation)
-                        guard await requests.deliverActionResult(receipt) == .accepted else {
-                            throw CommunicationError.scopeClosed
-                        }
-                    case .toolCall where !AgentToolFeedbackDelivery.returnsToCaller:
-                        try await requests.deliverToolResult(
-                            .init(
-                                callID: callID, value: failure, isError: true,
-                                failureCode: code?.rawValue ?? "handlerFailed", roundID: roundID,
-                                invocation: envelope.invocation), owner: owner,
-                            envelope: envelope)
-                    default: break
-                    }
-                } catch {
-                    try Task.checkCancellation()
-                    roundFailures[roundID] = "Execution feedback failed: \(error)"
-                }
-            } else if case .rejectedCall = envelope.output {
-                // Parser-local rejections are already terminal observations in the Agent.
-            } else {
-                guard roundFailures.count < 128 || roundFailures[roundID] != nil else { throw HarnessError.queueFull }
-                roundFailures[roundID] = failure
-            }
+        if let roundID = envelope.roundID, let failure, !unconfirmedActionAdmission, !isCancelled(scope) {
+            try await recordRoundFailure(failure, code: code, envelope: envelope, roundID: roundID)
         }
         let result = OutputExecutionResult(
             source: envelope.source, inputID: envelope.inputID,
@@ -1050,6 +1064,7 @@ public actor OutputGateway {
         try Task.checkCancellation()
         let identity = try await sourceIdentity(envelope)
         try await manager.validate(envelope.source, incarnation: identity, sessionID: envelope.sessionID)
+        let owner = ExecutionOwner(agent: envelope.source, incarnation: identity, sessionID: envelope.sessionID)
         let descriptor = try await manager.agent(envelope.source).descriptor
         try Task.checkCancellation()
         do {
@@ -1068,7 +1083,7 @@ public actor OutputGateway {
             }
             try OutputValidator.validate(envelope.output, descriptor: validationDescriptor)
         } catch {
-            await actions.cancel(envelope)
+            await actions.cancel(envelope, owner: owner)
             throw error
         }
         if case .rejectedCall(let rejection) = envelope.output, rejection.kind == .tool {
@@ -1123,7 +1138,7 @@ public actor OutputGateway {
                 try Task.checkCancellation()
                 guard !isCancelled(OutputScope(envelope)) else { throw CancellationError() }
                 if let round = envelope.roundID, descriptor.inputs.contains(.executionFeedback),
-                    openRounds[round] == nil
+                    openRounds[RoundKey(owner: owner, id: round)] == nil
                 {
                     throw CancellationError()
                 }
@@ -1142,7 +1157,7 @@ public actor OutputGateway {
                 if token.scope != nil || error is ActionSchedulingError || Task.isCancelled
                     || error is CommunicationError
                 {
-                    await actions.cancel(envelope)
+                    await actions.cancel(envelope, owner: owner)
                 }
                 throw error
             }
@@ -1157,7 +1172,9 @@ public actor OutputGateway {
             }
         case .tool(let call):
             let owner = try await executionOwner(envelope)
-            if let round = envelope.roundID, descriptor.inputs.contains(.executionFeedback), openRounds[round] == nil {
+            if let round = envelope.roundID, descriptor.inputs.contains(.executionFeedback),
+                openRounds[RoundKey(owner: owner, id: round)] == nil
+            {
                 throw CancellationError()
             }
             if let scope = envelope.taskScope {
@@ -1182,31 +1199,33 @@ public actor OutputGateway {
                 toolResult = try await tools.dispatch(call, envelope: envelope, owner: owner)
             }
         case .roundBranchSealed(let lane, let id):
-            guard envelope.roundID == id, openRounds[id] != nil, !isCancelled(OutputScope(envelope)) else {
+            let owner = try await executionOwner(envelope)
+            let key = RoundKey(owner: owner, id: id)
+            guard envelope.roundID == id, openRounds[key] != nil, !isCancelled(OutputScope(envelope)) else {
                 throw CancellationError()
             }
-            let owner = try await executionOwner(envelope)
-            if branchSettlements[id]?[lane] == nil {
-                let settlement = try await execution.roundBoundary(
-                    .init(roundID: id, scope: .end), lane: lane, owner: owner)
-                guard openRounds[id] != nil, !isCancelled(OutputScope(envelope)) else { throw CancellationError() }
-                branchSettlements[id, default: [:]][lane] = settlement
+            if branchSettlements[key]?[lane] == nil {
+                let settlement = try await execution.scopeBoundary(
+                    .init(batchID: ExecutionScope.batchID(forRound: id), scope: .end), lane: lane, owner: owner)
+                guard openRounds[key] != nil, !isCancelled(OutputScope(envelope)) else { throw CancellationError() }
+                branchSettlements[key, default: [:]][lane] = settlement
             }
         case .roundStarted:
             guard let id = envelope.roundID, case .roundStarted(let startedID) = envelope.output,
                 id == startedID, descriptor.inputs.contains(.executionFeedback)
             else { throw CommunicationError.invalidPayload }
-            guard openRounds[id] == nil, openRounds.count < 128 else { throw HarnessError.queueFull }
             let owner = try await executionOwner(envelope)
+            let key = RoundKey(owner: owner, id: id)
+            guard openRounds[key] == nil, openRounds.count < 128 else { throw HarnessError.queueFull }
             guard !isCancelled(OutputScope(envelope)) else { throw CancellationError() }
-            let boundary = CallRoundBoundary(roundID: id, scope: .start)
+            let boundary = ExecutionBoundary(batchID: ExecutionScope.batchID(forRound: id), scope: .start)
             do {
-                async let action = execution.roundBoundary(boundary, lane: .action, owner: owner)
-                async let tool = execution.roundBoundary(boundary, lane: .tool, owner: owner)
+                async let action = execution.scopeBoundary(boundary, lane: .action, owner: owner)
+                async let tool = execution.scopeBoundary(boundary, lane: .tool, owner: owner)
                 _ = try await (action, tool)
                 guard !isCancelled(OutputScope(envelope)) else { throw CancellationError() }
             } catch {
-                await actions.cancel(envelope)
+                await actions.cancel(envelope, owner: owner)
                 let terminal = ExecutionEnd(
                     id: id, reason: error is CancellationError ? .cancelled : .failed,
                     failure: String(describing: error))
@@ -1214,7 +1233,7 @@ public actor OutputGateway {
                     .roundFinished(terminal), owner: owner, causality: SignalCausality(envelope: envelope))
                 throw error
             }
-            openRounds[id] = envelope
+            openRounds[key] = envelope
             try await requests.deliverExecutionFeedback(
                 .roundStarted(id), owner: owner, causality: SignalCausality(envelope: envelope))
         case .roundFinished:
@@ -1227,9 +1246,9 @@ public actor OutputGateway {
             try await closeRound(roundID, envelope: envelope, owner: owner, reason: .completed)
         case .finish:
             do {
-                try await actions.finish(envelope)
+                try await actions.finish(envelope, owner: owner)
             } catch {
-                await actions.cancel(envelope)
+                await actions.cancel(envelope, owner: owner)
                 throw error
             }
         case .cancel:
@@ -1240,17 +1259,17 @@ public actor OutputGateway {
                 recordFailure(envelope, message: value, code: nil)
                 reason = .failed
             }
-            if let roundID = envelope.roundID, openRounds[roundID] != nil {
+            if let roundID = envelope.roundID, openRounds[RoundKey(owner: owner, id: roundID)] != nil {
                 let scope = OutputScope(envelope)
                 let producer = ProducerSession(source: scope.source, session: scope.session)
                 cancelledScopes.insert(scope)
                 try await closeRound(
                     roundID, envelope: envelope, owner: executionOwner(envelope),
                     reason: cancellingProducers[producer] ?? reason)
-            } else if let roundID = envelope.roundID, let ending = endingRounds[roundID] {
+            } else if let roundID = envelope.roundID, let ending = endingRounds[RoundKey(owner: owner, id: roundID)] {
                 try await ending.task.value
             } else {
-                await actions.cancel(envelope)
+                await actions.cancel(envelope, owner: owner)
             }
         case .observe: break
         }

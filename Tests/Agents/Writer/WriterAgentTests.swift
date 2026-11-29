@@ -649,7 +649,7 @@ func writerBackgroundRoleUsesDirectGatewayAndPublishesActualArtifact(mode: Int)
                 parameters: parameters.merging(["workspaceID": "workspace_1", "createWorkspace": "true"]) {
                     existing, _ in existing
                 }),
-            context: .init(source: "writer", sessionID: "session", inputID: task, taskID: task),
+            context: .init(source: "writer", sessionID: "session", inputID: task, workspaceEditorID: task),
             executionID: UUID().uuidString, results: ActionReportStore())
     }
     let first = try await service.perform(
@@ -668,20 +668,20 @@ func writerBackgroundRoleUsesDirectGatewayAndPublishesActualArtifact(mode: Int)
         invocation: invocation("one", ["command": "edit", "path": "index.html", "instruction": "Create"]))
     let stream = try JSONDecoder().decode(ArtifactEditPreparation.self, from: Data(edit.utf8)).streamID
     await #expect(throws: ArtifactWorkspaceError.conflict) {
-        try await service.append(streamID: stream, delegateID: "two", text: "wrong owner")
+        try await service.append(streamID: stream, editorID: "two", text: "wrong owner")
     }
-    try await service.append(streamID: stream, delegateID: "one", text: "<p>draft")
-    try await service.release(delegateID: "one")
+    try await service.append(streamID: stream, editorID: "one", text: "<p>draft")
+    try await service.release(editorID: "one")
     await #expect(throws: ArtifactWorkspaceError.conflict) {
-        try await service.append(streamID: stream, delegateID: "one", text: "late")
+        try await service.append(streamID: stream, editorID: "one", text: "late")
     }
     let workspaceID = try #require(WorkspaceID(rawValue: project))
     let checkpoint = try #require(await workspace.checkpoint(for: workspaceID))
     #expect(checkpoint.draft.files["index.html"] == "<p>draft")
     #expect(try await workspace.list().isEmpty)
     _ = try await service.perform(invocation: invocation("three", ["command": "start"]))
-    try await service.release(delegateID: "two")
-    try await service.release(delegateID: "three")
+    try await service.release(editorID: "two")
+    try await service.release(editorID: "three")
 }
 
 private actor WriterLifetimeLatch {
@@ -708,7 +708,7 @@ private func writerLifetimeInvocation(_ parameters: [String: String], session: S
             parameters: parameters.merging(["workspaceID": "workspace_1", "createWorkspace": "true"]) {
                 existing, _ in existing
             }),
-        context: .init(source: "writer", sessionID: session, inputID: UUID().uuidString, taskID: "delegate"),
+        context: .init(source: "writer", sessionID: session, inputID: UUID().uuidString, workspaceEditorID: "delegate"),
         executionID: UUID().uuidString, results: ActionReportStore())
 }
 
@@ -737,8 +737,8 @@ private func writerLifetimeInvocation(_ parameters: [String: String], session: S
     #expect(prepared.path == path && prepared.instruction == "Create document")
     let query = String(repeating: "文本", count: 200)
     let source = query + "\n" + String(repeating: "A long line of text for the read fixture.\n", count: 640)
-    try await service.append(streamID: stream, delegateID: "delegate", text: source)
-    _ = try await service.complete(streamID: stream, delegateID: "delegate")
+    try await service.append(streamID: stream, editorID: "delegate", text: source)
+    _ = try await service.complete(streamID: stream, editorID: "delegate")
 
     struct ReadOutput: Decodable {
         let reference: String
@@ -765,7 +765,7 @@ private func writerLifetimeInvocation(_ parameters: [String: String], session: S
     #expect(relatedEdit.relatedFiles.count == 9)
     #expect(relatedEdit.relatedFiles.first?.text == source)
     #expect(relatedEdit.selection == nil && relatedEdit.projectFiles == [path])
-    try await service.abort(streamID: relatedEdit.streamID, delegateID: "delegate")
+    try await service.abort(streamID: relatedEdit.streamID, editorID: "delegate")
 
     struct SearchOutput: Decodable {
         let matches: [[String: String]]
@@ -782,7 +782,7 @@ private func writerLifetimeInvocation(_ parameters: [String: String], session: S
     let project = try await workspace.project(#require(WorkspaceID(rawValue: "workspace_1")))
     #expect(project.title == title)
     #expect(project.files[path] == source)
-    try await service.release(delegateID: "delegate")
+    try await service.release(editorID: "delegate")
 }
 
 @Test(.actionCatalog) func writerStreamingRevocationRejectsLateAndCrossSessionWork() async throws {
@@ -798,30 +798,30 @@ private func writerLifetimeInvocation(_ parameters: [String: String], session: S
     let response = try await service.perform(
         invocation: writerLifetimeInvocation(["command": "edit", "path": "index.html", "instruction": "Create"]))
     let stream = try JSONDecoder().decode(ArtifactEditPreparation.self, from: Data(response.utf8)).streamID
-    try await service.append(streamID: stream, delegateID: "delegate", text: "<p>preserved</p>")
+    try await service.append(streamID: stream, editorID: "delegate", text: "<p>preserved</p>")
     let cancelledCompletion = Task {
         withUnsafeCurrentTask { $0?.cancel() }
-        return try await service.complete(streamID: stream, delegateID: "delegate")
+        return try await service.complete(streamID: stream, editorID: "delegate")
     }
     await #expect(throws: CancellationError.self) { try await cancelledCompletion.value }
-    await service.revoke(delegateID: "delegate")
+    await service.revoke(editorID: "delegate")
     await #expect(throws: ArtifactWorkspaceError.conflict) {
-        try await service.append(streamID: stream, delegateID: "delegate", text: "late")
+        try await service.append(streamID: stream, editorID: "delegate", text: "late")
     }
     await #expect(throws: ArtifactWorkspaceError.conflict) {
-        try await service.complete(streamID: stream, delegateID: "delegate")
+        try await service.complete(streamID: stream, editorID: "delegate")
     }
     await #expect(throws: ArtifactWorkspaceError.conflict) {
         try await service.perform(invocation: writerLifetimeInvocation(["command": "finish"]))
     }
     // Cleanup remains legal after revocation and retains the partial draft.
-    try await service.abort(streamID: stream, delegateID: "delegate")
-    try await service.release(delegateID: "delegate")
+    try await service.abort(streamID: stream, editorID: "delegate")
+    try await service.release(editorID: "delegate")
     let id = try #require(WorkspaceID(rawValue: "workspace_1"))
     #expect(try await workspace.checkpoint(for: id)?.draft.files["index.html"] == "<p>preserved</p>")
     _ = try await service.perform(invocation: writerLifetimeInvocation(["command": "resume"]))
     await #expect(throws: ArtifactWorkspaceError.conflict) {
-        try await service.append(streamID: stream, delegateID: "delegate", text: "old generation")
+        try await service.append(streamID: stream, editorID: "delegate", text: "old generation")
     }
     let cancelled = Task {
         withUnsafeCurrentTask { $0?.cancel() }
@@ -868,22 +868,22 @@ private func writerLifetimeInvocation(_ parameters: [String: String], session: S
     let response = try await service.perform(
         invocation: writerLifetimeInvocation(["command": "edit", "path": "index.html", "instruction": "Create"]))
     let stream = try JSONDecoder().decode(ArtifactEditPreparation.self, from: Data(response.utf8)).streamID
-    try await service.append(streamID: stream, delegateID: "delegate", text: "<p>first</p>")
+    try await service.append(streamID: stream, editorID: "delegate", text: "<p>first</p>")
     let preview = Task { try await service.perform(invocation: writerLifetimeInvocation(["command": "preview"])) }
     await entered.wait()
     // A slow renderer must not back up model content intake or overwrite its latest session.
-    try await service.append(streamID: stream, delegateID: "delegate", text: "<p>second</p>")
+    try await service.append(streamID: stream, editorID: "delegate", text: "<p>second</p>")
     let cleanup = Task {
-        if shutdown { try await actions.stop() } else { try await service.release(delegateID: "delegate") }
+        if shutdown { try await actions.stop() } else { try await service.release(editorID: "delegate") }
         await finished.open()
     }
     await cancelled.wait()
     #expect(await finished.opened == false)
     await #expect(throws: shutdown ? ArtifactWorkspaceError.closed : ArtifactWorkspaceError.conflict) {
-        try await service.append(streamID: stream, delegateID: "delegate", text: "late")
+        try await service.append(streamID: stream, editorID: "delegate", text: "late")
     }
     let repeated = Task {
-        if shutdown { try await actions.stop() } else { try await service.release(delegateID: "delegate") }
+        if shutdown { try await actions.stop() } else { try await service.release(editorID: "delegate") }
     }
     await unblock.open()
     await #expect(throws: CancellationError.self) { try await preview.value }
@@ -893,7 +893,7 @@ private func writerLifetimeInvocation(_ parameters: [String: String], session: S
     #expect(try await workspace.checkpoint(for: id)?.draft.files["index.html"] == "<p>first</p><p>second</p>")
     if !shutdown {
         _ = try await service.perform(invocation: writerLifetimeInvocation(["command": "resume"]))
-        try await service.release(delegateID: "delegate")
+        try await service.release(editorID: "delegate")
     }
     try await actions.stop()
     try await records.shutdown()
@@ -949,13 +949,13 @@ private func writerLifetimeInvocation(_ parameters: [String: String], session: S
     let response = try await service.perform(
         invocation: writerLifetimeInvocation(["command": "edit", "path": "index.html", "instruction": "Create"]))
     let stream = try JSONDecoder().decode(ArtifactEditPreparation.self, from: Data(response.utf8)).streamID
-    try await service.append(streamID: stream, delegateID: "delegate", text: "<p>draft</p>")
+    try await service.append(streamID: stream, editorID: "delegate", text: "<p>draft</p>")
     // Explicit filesystem failure fixture: checkpoint cannot create files beneath a regular file.
     let directory = root.appendingPathComponent("writer/workspace_1")
     try FileManager.default.removeItem(at: directory)
     try Data("blocked".utf8).write(to: directory)
-    await #expect(throws: NativeCleanupFailure.self) { try await service.release(delegateID: "delegate") }
-    await #expect(throws: NativeCleanupFailure.self) { try await service.release(delegateID: "delegate") }
+    await #expect(throws: NativeCleanupFailure.self) { try await service.release(editorID: "delegate") }
+    await #expect(throws: NativeCleanupFailure.self) { try await service.release(editorID: "delegate") }
     await #expect(throws: ArtifactWorkspaceError.closed) {
         try await service.perform(invocation: writerLifetimeInvocation(["command": "resume"]))
     }
@@ -983,11 +983,11 @@ private func writerLifetimeInvocation(_ parameters: [String: String], session: S
         })
     let start = Task { try await service.perform(invocation: writerLifetimeInvocation(["command": "start"])) }
     await entered.wait()
-    await service.revoke(delegateID: "delegate")
+    await service.revoke(editorID: "delegate")
     await unblock.open()
     await #expect(throws: CancellationError.self) { try await start.value }
     // start has already removed its session; release must still retire the revocation fence.
-    try await service.release(delegateID: "delegate")
+    try await service.release(editorID: "delegate")
     _ = try await service.perform(invocation: writerLifetimeInvocation(["command": "resume"]))
     try await service.shutdown()
     try await records.shutdown()
@@ -1035,13 +1035,13 @@ func writerCheckpointRevocationDistinguishesCommitFromCleanup(aborting: Bool) as
     let response = try await service.perform(
         invocation: writerLifetimeInvocation(["command": "edit", "path": "index.html", "instruction": "Create"]))
     let stream = try JSONDecoder().decode(ArtifactEditPreparation.self, from: Data(response.utf8)).streamID
-    try await service.append(streamID: stream, delegateID: "delegate", text: "<p>checkpoint</p>")
+    try await service.append(streamID: stream, editorID: "delegate", text: "<p>checkpoint</p>")
     await probe.arm()
     let write = Task {
         if aborting {
-            try await service.abort(streamID: stream, delegateID: "delegate")
+            try await service.abort(streamID: stream, editorID: "delegate")
         } else {
-            _ = try await service.complete(streamID: stream, delegateID: "delegate")
+            _ = try await service.complete(streamID: stream, editorID: "delegate")
         }
     }
     await probe.entered.wait()
@@ -1049,8 +1049,8 @@ func writerCheckpointRevocationDistinguishesCommitFromCleanup(aborting: Bool) as
     await #expect(throws: ArtifactWorkspaceError.busy) {
         try await service.perform(invocation: writerLifetimeInvocation(["command": "rename", "title": "late"]))
     }
-    await service.revoke(delegateID: "delegate")
-    let release = Task { try await service.release(delegateID: "delegate") }
+    await service.revoke(editorID: "delegate")
+    let release = Task { try await service.release(editorID: "delegate") }
     await probe.unblock.open()
     if aborting {
         try await write.value
@@ -1063,7 +1063,7 @@ func writerCheckpointRevocationDistinguishesCommitFromCleanup(aborting: Bool) as
     #expect(try await workspace.checkpoint(for: id)?.draft.files["index.html"] == "<p>checkpoint</p>")
     _ = try await service.perform(invocation: writerLifetimeInvocation(["command": "resume"]))
     await #expect(throws: ArtifactWorkspaceError.conflict) {
-        try await service.complete(streamID: stream, delegateID: "delegate")
+        try await service.complete(streamID: stream, editorID: "delegate")
     }
     try await service.shutdown()
     try await records.shutdown()
@@ -1098,7 +1098,7 @@ private actor WriterRenderProbe {
                     parameters: parameters.merging(["workspaceID": "workspace_1", "createWorkspace": "true"]) {
                         existing, _ in existing
                     }),
-                context: .init(source: "writer", sessionID: "s", inputID: "t", taskID: "t"),
+                context: .init(source: "writer", sessionID: "s", inputID: "t", workspaceEditorID: "t"),
                 executionID: UUID().uuidString, results: ActionReportStore()))
     }
     func strings(_ value: String) throws -> [String: String] {
@@ -1118,8 +1118,8 @@ private actor WriterRenderProbe {
     let stream = initial.streamID
     #expect(initial.selection?.start == 0 && initial.selection?.end == 0 && initial.selection?.selected == "")
     try await Task.sleep(for: .milliseconds(210))
-    try await service.append(streamID: stream, delegateID: "t", text: "<h1 class=diagram>Hello</h1>")
-    _ = try await service.complete(streamID: stream, delegateID: "t")
+    try await service.append(streamID: stream, editorID: "t", text: "<h1 class=diagram>Hello</h1>")
+    _ = try await service.complete(streamID: stream, editorID: "t")
     #expect(await probe.frames.count == 1)  // Only the startup placeholder, no edit-driven render.
     #expect(try await workspace.checkpoint(for: namingProject)?.title == "Simple flowchart")
     _ = try await call(["command": "rename", "title": "Project flowchart"])
@@ -1140,8 +1140,8 @@ private actor WriterRenderProbe {
     #expect(prepared.relatedFiles.first?.text.contains("class=diagram") == true)
     let live = prepared.streamID
     let css = (0..<40).map { ".diagram { --value: \($0); }" }.joined(separator: "\n")
-    try await service.append(streamID: live, delegateID: "t", text: css)
-    _ = try await service.complete(streamID: live, delegateID: "t")
+    try await service.append(streamID: live, editorID: "t", text: css)
+    _ = try await service.complete(streamID: live, editorID: "t")
     _ = try await call(["command": "preview"])
     #expect(await probe.frames.last?.0["styles/a.css"] == css)
     #expect(await probe.frames.last?.1 == true)
@@ -1149,8 +1149,8 @@ private actor WriterRenderProbe {
     let count = await probe.frames.count
     let next = try await call(["command": "edit", "path": "note.txt", "instruction": "Write"])
     let nextID = try JSONDecoder().decode(ArtifactEditPreparation.self, from: Data(next.utf8)).streamID
-    try await service.append(streamID: nextID, delegateID: "t", text: "note")
-    _ = try await service.complete(streamID: nextID, delegateID: "t")
+    try await service.append(streamID: nextID, editorID: "t", text: "note")
+    _ = try await service.complete(streamID: nextID, editorID: "t")
     #expect(await probe.frames.count == count)
     let search = try #require(
         JSONSerialization.jsonObject(
@@ -1188,7 +1188,7 @@ private actor WriterRenderProbe {
     await probe.fail()
     _ = try await call(["command": "render"])
     await #expect(throws: ArtifactWorkspaceError.renderRequired) { try await call(["command": "finish"]) }
-    try await service.release(delegateID: "t")
+    try await service.release(editorID: "t")
     let resumed = try strings(await call(["command": "resume", "workspaceID": workspaceID]))
     #expect(resumed["entryExists"] == "true" && resumed["entryEmpty"] == "false")
     #expect(try await workspace.checkpoint(for: namingProject) == nil)
@@ -1197,10 +1197,10 @@ private actor WriterRenderProbe {
     #expect(published.files["index.html"] == "<h1 class=diagram>Hello</h1>")
 
     #expect(await probe.prepared == 1)
-    try await service.release(delegateID: "t")
+    try await service.release(editorID: "t")
     _ = try await call(["command": "start", "workspaceID": workspaceID])
     #expect(await probe.prepared == 2)
-    try await service.release(delegateID: "t")
+    try await service.release(editorID: "t")
 }
 
 @Test func writerHistoryPersistsExactRequestsAndSeparatesAssistantInSQLite() async throws {
@@ -2254,7 +2254,12 @@ private actor WriterPreviewProbe {
             call: .init(
                 actionPath: artifactFixturePath(command),
                 parameters: ["command": command, "workspaceID": task, "query": "流程"]),
-            context: .init(source: source, sessionID: "library", inputID: "lookup", taskID: "delegate"),
+            context: OutputEnvelope(
+                source: AgentID(rawValue: source),
+                context: AgentInput(id: "lookup", sessionID: "library", payload: .event("lookup")).context,
+                output: .control("fixture"),
+                taskScope: .init(id: "delegate", requester: .assistant, executor: .writer, sessionID: "library")
+            ).executionContext,
             executionID: UUID().uuidString, results: ActionReportStore())
     }
     for command in ["searchWorkspaces", "open", "delete"] {
@@ -2275,7 +2280,7 @@ private actor WriterPreviewProbe {
     #expect(try await workspace.inventory().count == 1)
     _ = try await service.perform(invocation: call("delete"))
     #expect(try await workspace.inventory().isEmpty)
-    try await service.release(delegateID: "delegate")
+    try await service.release(editorID: "delegate")
 }
 
 private actor WriterCohesionModel: ChatCapability {

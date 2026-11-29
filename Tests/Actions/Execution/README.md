@@ -6,7 +6,7 @@ ActionsContainerTests exercises pure preparation, credentials, both call protoco
 
 ContainerContextTests also verifies that an explicitly encoded owner snapshot remains a JSON object through collection and that read failures propagate, rather than encoding Data as a base64 string.
 
-ActionLifecycleTests covers failed delivery after diagnostic eviction, replay and expiry, genuine empty rounds, failed paired ends under all three feedback policies, multiple native stop errors in one scoped close, and sequential and concurrent execution-ID conflicts across scopes.
+ActionLifecycleTests covers failed delivery after diagnostic eviction, replay and expiry, empty execution batches, independent cancellation and collection for identical batch IDs in different sessions and endpoint incarnations, failed paired ends under all three feedback policies, multiple native stop errors in one scoped close, and sequential and concurrent execution-ID conflicts across scopes.
 
 ## Files
 

@@ -2,8 +2,41 @@ import AgentCore
 import Foundation
 import FunctionContracts
 import Gateway
+import StorageCore
+
+extension ExecutionScope {
+    // Domain separation makes retries stable without retaining another table of Agent lifetimes.
+    fileprivate static func token(_ domain: String, _ id: String) -> String {
+        ContentFingerprint.digest(Data((domain + "/" + id).utf8)).base64EncodedString()
+    }
+
+    public static func input(_ id: String) -> Self { .group(token("input", id)) }
+    public static func task(_ id: String) -> Self { .group(token("task", id)) }
+    public static func batchID(forRound id: String) -> String { token("round", id) }
+}
+
+extension AgentTaskScope {
+    public static func workspaceEditorID(for id: String) -> String { ExecutionScope.token("editor", id) }
+    public var replyGroupID: String { ExecutionScope.token("reply", id) }
+}
+
+struct AgentExecutionCorrelation: Sendable {
+    let causality: SignalCausality
+    let roundID: String?
+}
+
+extension ExecutionEnvelope {
+    var agentCorrelation: AgentExecutionCorrelation? { correlation as? AgentExecutionCorrelation }
+    var causality: SignalCausality { agentCorrelation?.causality ?? .root(id: inputID) }
+}
 
 extension OutputEnvelope {
+    public var schedulingScope: ExecutionScope {
+        if let roundID { return .batch(ExecutionScope.batchID(forRound: roundID)) }
+        if let taskScope { return .task(taskScope.id) }
+        return .input(inputID)
+    }
+
     func toolFeedbackInput(_ result: ToolResult) throws -> AgentInput {
         guard (0..<8).contains(inputMetadata.hops) else { throw CommunicationError.hopLimitExceeded }
         let payload = InputPayload.toolResult(result)
@@ -18,7 +51,8 @@ extension OutputEnvelope {
         .init(
             source: source.rawValue, sessionID: sessionID, inputID: inputID, schedulingScope: schedulingScope,
             sequence: sequence, callID: callID, context: executionContext,
-            correlation: SignalCausality(envelope: self), invocationSnapshot: invocation)
+            correlation: AgentExecutionCorrelation(causality: SignalCausality(envelope: self), roundID: roundID),
+            invocationSnapshot: invocation)
     }
     public var actionObservation: ActionOutputObservation {
         let kind: ActionOutputObservation.Kind
@@ -32,7 +66,7 @@ extension OutputEnvelope {
 }
 extension ExecutionResult {
     var causality: SignalCausality {
-        (envelope.correlation as? SignalCausality) ?? .root(id: envelope.inputID)
+        envelope.causality
     }
 
     public var agentValue: ActionResult {
@@ -41,7 +75,7 @@ extension ExecutionResult {
             path: .init(domain: path.domain, module: path.module, function: path.function),
             causality: causality,
             status: status.agentValue, effect: effect.agentValue, completion: completion?.agentValue,
-            failure: failure?.agentValue, callID: envelope.callID, roundID: envelope.roundID,
+            failure: failure?.agentValue, callID: envelope.callID, roundID: envelope.agentCorrelation?.roundID,
             invocation: envelope.invocationSnapshot ?? invocation)
     }
 }
@@ -86,12 +120,6 @@ extension ScheduledAction {
 
 }
 extension ActionExecutionEngine {
-    public func finish(scope: ActionSchedulingScope, source: AgentID) async throws {
-        try await finish(scope: scope, source: source.rawValue)
-    }
-    public func cancel(scope: ActionSchedulingScope, source: AgentID) async {
-        await cancel(scope: scope, source: source.rawValue)
-    }
     @discardableResult public func cancel(agent: AgentID, incarnation: String, sessionID: String? = nil) async -> Bool {
         await cancel(endpoint: agent.rawValue, incarnation: incarnation, sessionID: sessionID)
     }
@@ -125,8 +153,11 @@ extension OutputEnvelope {
     public var executionContext: ActionExecutionContext {
         .init(
             source: source.rawValue, sessionID: sessionID, inputID: inputID, sequence: sequence,
-            correlationID: turn?.id, ordinal: turn?.ordinal, decisionID: roundID, taskID: taskScope?.id,
-            taskExecutor: taskScope?.executor.rawValue, resourceBindings: resourceBindings)
+            correlationID: turn?.id, ordinal: turn?.ordinal, replyRequestID: roundID,
+            replyGroupID: taskScope?.replyGroupID,
+            workspaceEditorID: source == .writer && taskScope?.executor == .writer
+                ? taskScope.map { AgentTaskScope.workspaceEditorID(for: $0.id) } : nil,
+            allowsSessionControl: taskScope == nil, resourceBindings: resourceBindings)
     }
 
 }

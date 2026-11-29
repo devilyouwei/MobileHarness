@@ -531,7 +531,7 @@ public enum VoiceReplyCancellation {
 
         public func prepareListening(pressed: Bool, invocation: any FunctionInput) async throws {
             try Task.checkCancellation()
-            guard invocation.context.sessionID == runtime.interactionSessionID, invocation.context.taskID == nil,
+            guard invocation.context.sessionID == runtime.interactionSessionID, invocation.context.allowsSessionControl,
                 started, !changingSettings
             else { throw ActionHostError.unauthorized }
             guard pressed else { return }

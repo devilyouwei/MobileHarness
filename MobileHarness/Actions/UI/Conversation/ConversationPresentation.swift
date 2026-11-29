@@ -12,8 +12,8 @@ public struct ConversationPresentation: Sendable {
     public private(set) var turn: ConversationTurn?
     public private(set) var replyTurn: ConversationTurn?
     public private(set) var replySource: String?
-    public private(set) var replyDecisionID: String?
-    public private(set) var replyTaskID: String?
+    public private(set) var replyRequestID: String?
+    public private(set) var replyGroupID: String?
     public private(set) var transcriptClosed = false
     private var waitingUpdate: (context: ActionExecutionContext, requestID: String, enabled: Bool)?
     private var repliesEnabled = true
@@ -46,12 +46,13 @@ public struct ConversationPresentation: Sendable {
     }
     public func isCurrent(_ context: ActionExecutionContext) -> Bool {
         context.correlationID != nil && context.correlationID == replyTurn?.id && context.ordinal == replyTurn?.ordinal
-            && context.source == replySource && context.decisionID == replyDecisionID && context.taskID == replyTaskID
+            && context.source == replySource && context.replyRequestID == replyRequestID
+            && context.replyGroupID == replyGroupID
     }
     // A waiting Tool can arrive before the scheduled beginReplyTurn Action. Keep the latest
     // update for that request without letting it claim the reply's Display sequence.
     mutating func acceptWaiting(_ context: ActionExecutionContext, requestID: String, enabled: Bool) -> Bool {
-        if context.decisionID != nil { return accept(context, update: .replyWaiting) }
+        if context.replyRequestID != nil { return accept(context, update: .replyWaiting) }
         guard repliesEnabled, let id = context.correlationID, !cancelledTurns.contains(id),
             let ordinal = context.ordinal, ordinal > 0, context.sequence > 0
         else { return false }
@@ -60,20 +61,20 @@ public struct ConversationPresentation: Sendable {
         {
             return false
         }
-        guard context.sequence > (producerSequences[context.source] ?? 0) || requestID == replyDecisionID else {
+        guard context.sequence > (producerSequences[context.source] ?? 0) || requestID == replyRequestID else {
             return false
         }
         waitingUpdate = (context, requestID, enabled)
-        return requestID == replyDecisionID && id == replyTurn?.id && ordinal == replyTurn?.ordinal
-            && context.source == replySource && context.taskID == replyTaskID
+        return requestID == replyRequestID && id == replyTurn?.id && ordinal == replyTurn?.ordinal
+            && context.source == replySource && context.replyGroupID == replyGroupID
             && (!enabled || context.sequence > (sequences[.reply] ?? 0))
     }
 
     func waitingRequestAfterBegin(_ context: ActionExecutionContext) -> String? {
-        guard let update = waitingUpdate, update.enabled, update.requestID == context.decisionID,
+        guard let update = waitingUpdate, update.enabled, update.requestID == context.replyRequestID,
             update.context.sessionID == context.sessionID, update.context.source == context.source,
             update.context.correlationID == context.correlationID, update.context.ordinal == context.ordinal,
-            update.context.taskID == context.taskID, update.context.sequence > context.sequence
+            update.context.replyGroupID == context.replyGroupID, update.context.sequence > context.sequence
         else { return nil }
         return update.requestID
     }
@@ -84,8 +85,8 @@ public struct ConversationPresentation: Sendable {
         let incoming = ConversationTurn(id: id, ordinal: ordinal)
         let source = context.source
         let sequence = context.sequence
-        let decisionID = context.decisionID
-        let taskID = context.taskID
+        let requestID = context.replyRequestID
+        let groupID = context.replyGroupID
         let recognition = update == .transcript || update == .finishTranscript || update == .voiceState
         if recognition {
             if incoming != turn {
@@ -101,19 +102,19 @@ public struct ConversationPresentation: Sendable {
             guard repliesEnabled, !cancelledTurns.contains(incoming.id) else { return false }
             if update == .beginReply {
                 guard sequence > (producerSequences[source] ?? 0),
-                    incoming != replyTurn || source != replySource || decisionID != replyDecisionID
-                        || taskID != replyTaskID
+                    incoming != replyTurn || source != replySource || requestID != replyRequestID
+                        || groupID != replyGroupID
                 else { return false }
                 guard producerSequences[source] != nil || producerSequences.count < 32 else { return false }
                 producerSequences[source] = sequence
                 replyTurn = incoming
                 replySource = source
-                replyDecisionID = decisionID
-                replyTaskID = taskID
+                replyRequestID = requestID
+                replyGroupID = groupID
                 for key in [Update.beginReply, .reply, .expression, .replyWaiting] { sequences[key] = nil }
             } else {
-                guard incoming == replyTurn, source == replySource, decisionID == replyDecisionID,
-                    taskID == replyTaskID,
+                guard incoming == replyTurn, source == replySource, requestID == replyRequestID,
+                    groupID == replyGroupID,
                     sequence > (sequences[.beginReply] ?? 0)
                 else { return false }
             }

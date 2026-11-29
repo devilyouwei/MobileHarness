@@ -63,7 +63,7 @@ public final class SpeechExecutionEndpoint: SpeechPlaybackCapability, SpeechList
     public func runDetection(invocation: any FunctionInput) async throws {
         try Task.checkCancellation()
         guard invocation.context.sessionID == rootSessionID,
-            invocation.context.taskID == nil
+            invocation.context.allowsSessionControl
         else { throw ActionHostError.unauthorized }
         guard let audioDetection, let readiness = invocation.attachment as? AudioDetectionReadiness else {
             throw ActionHostError.scopeClosed

@@ -49,7 +49,7 @@ public struct ExecutionResult: Sendable {
         self.failure = failure
         self.invocation = invocation
     }
-    public var roundID: String? { envelope.roundID }
+    public var batchID: String? { envelope.batchID }
 }
 
 public struct ToolExecutionResult: Sendable {
@@ -58,7 +58,7 @@ public struct ToolExecutionResult: Sendable {
     public let executionID: String
     public let owner: ExecutionOwner
     public let inputID: String
-    public let roundID: String?
+    public let batchID: String?
     public let outcome: Result<ActionCompletion, any Error>
 }
 

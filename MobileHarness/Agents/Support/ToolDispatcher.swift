@@ -43,7 +43,8 @@ struct ToolDispatcher: Sendable {
                 let completion = try await executor.execute(
                     FunctionInvocation(
                         tool: call.executionRequest, context: envelope.executionContext,
-                        attachment: try Self.executionAttachment(envelope), roundID: envelope.roundID), owner: owner)
+                        attachment: try Self.executionAttachment(envelope),
+                        batchID: envelope.roundID.map(ExecutionScope.batchID(forRound:))), owner: owner)
                 result = try ToolResponse.response(
                     completion,
                     policy: envelope.roundID != nil || AgentToolFeedbackDelivery.returnsToCaller

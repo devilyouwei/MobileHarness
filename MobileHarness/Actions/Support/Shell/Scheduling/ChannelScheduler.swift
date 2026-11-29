@@ -4,8 +4,17 @@ import FunctionContracts
 /// Source-ordered Action phases, shared business FIFOs and independent resource arbitration.
 public actor ChannelScheduler {
     private struct SchedulingKey: Hashable {
-        let source: String
-        let scope: ActionSchedulingScope
+        let source: ExecutionSource
+        let scope: ExecutionScope
+
+        init(source: ExecutionSource, scope: ExecutionScope) {
+            self.source = source
+            self.scope = scope
+        }
+
+        init(_ envelope: ExecutionEnvelope, owner: ExecutionOwner?) {
+            self.init(source: .init(source: envelope.source, owner: owner), scope: envelope.schedulingScope)
+        }
     }
     private enum CancellationScope: Hashable {
         case scope(SchedulingKey)
@@ -18,7 +27,7 @@ public actor ChannelScheduler {
             case .scope(let selected): key == selected
             case .session(let selected): session == selected
             case .endpoint(let endpoint, let identity, let selected):
-                key.source == endpoint && incarnation == identity && (selected == nil || session == selected)
+                key.source.name == endpoint && incarnation == identity && (selected == nil || session == selected)
             case .all: true
             }
         }
@@ -53,7 +62,7 @@ public actor ChannelScheduler {
         let resources: Set<ResourceID>
         let invocation: ScheduledAction
         var scopeKey: SchedulingKey {
-            SchedulingKey(source: invocation.envelope.source, scope: invocation.envelope.schedulingScope)
+            SchedulingKey(invocation.envelope, owner: invocation.owner)
         }
     }
     private struct Running {
@@ -100,7 +109,6 @@ public actor ChannelScheduler {
         var cancelling = false
         var retainCancelledBoundary = false
         var admissionTickets: [String: ActionAdmissionTicket] = [:]
-        var producerIncarnation: String?
         // Failed scopes remain fenced until their producer finishes or explicit cancellation joins them.
         var settled = false
 
@@ -227,7 +235,7 @@ public actor ChannelScheduler {
         try Task.checkCancellation()
         guard !isShutdown else { throw ActionSchedulingError.shutdown }
         try admission?.check()
-        let key = SchedulingKey(source: envelope.source, scope: envelope.schedulingScope)
+        let key = SchedulingKey(envelope, owner: owner)
         guard
             !closingScopes.keys.contains(where: {
                 $0.matches(key, session: envelope.sessionID, incarnation: owner?.incarnation)
@@ -237,25 +245,17 @@ public actor ChannelScheduler {
             guard state.sessionID == envelope.sessionID else { throw ActionSchedulingError.inputSessionMismatch }
             if let error = state.failure { throw error }
             guard !state.finishing && !state.cancelling else { throw ActionSchedulingError.inputClosing }
-            if let incarnation = owner?.incarnation {
-                guard state.producerIncarnation == nil || state.producerIncarnation == incarnation else {
-                    throw ActionExecutionError.invalidInvocation
-                }
-                state.producerIncarnation = incarnation
-            }
             return state
         }
         guard scopes.count < maximumTrackedScopes else { throw ActionSchedulingError.inputCapacityExceeded }
-        let state = ScopeState(
+        return ScopeState(
             sessionID: envelope.sessionID, mainKey: MainKey(source: envelope.source, incarnation: owner?.incarnation))
-        state.producerIncarnation = owner?.incarnation
-        return state
     }
     /// Returns after admission, never after execution. All dormant jobs count toward capacity.
     @discardableResult
     public func enqueue(invocation submitted: ScheduledAction) async throws -> String {
         try admission?.check()
-        let key = SchedulingKey(source: submitted.envelope.source, scope: submitted.envelope.schedulingScope)
+        let key = SchedulingKey(submitted.envelope, owner: submitted.owner)
         guard
             !closingScopes.keys.contains(where: {
                 $0.matches(key, session: submitted.envelope.sessionID, incarnation: submitted.owner?.incarnation)
@@ -308,7 +308,7 @@ public actor ChannelScheduler {
         }
         try await validateScope(submitted.execution, submitted.owner)
         try Task.checkCancellation()
-        let key = SchedulingKey(source: submitted.envelope.source, scope: submitted.envelope.schedulingScope)
+        let key = SchedulingKey(submitted.envelope, owner: submitted.owner)
         if try acknowledged(submitted, key: key) { return submitted.executionID }
         if submitted.scope == .end {
             try close(submitted, key: key)
@@ -497,7 +497,7 @@ public actor ChannelScheduler {
         state.pendingMainAndGroupPhases -= job.markerCost
     }
     /// Seals the root group and joins all accepted work. Only one finish waiter is admitted.
-    public func finish(scope: ActionSchedulingScope, source: String) async throws {
+    public func finish(scope: ExecutionScope, source: ExecutionSource) async throws {
         let key = SchedulingKey(source: source, scope: scope)
         guard let state = scopes[key] else {
             try Task.checkCancellation()
@@ -519,21 +519,21 @@ public actor ChannelScheduler {
         try outcome.get()
         try Task.checkCancellation()
     }
-    public func cancel(scope: ActionSchedulingScope, source: String) async {
+    public func cancel(scope: ExecutionScope, source: ExecutionSource) async {
         let key = SchedulingKey(source: source, scope: scope)
         await cancelSelected(.scope(key))
-        if case .round(let id) = scope {
-            resultLedger.retireRounds { round, endpoint, _, _ in round == id && endpoint == source }
+        if case .batch(let id) = scope {
+            resultLedger.retireBatches { key in key.id == id && key.source == source }
         }
     }
     public func cancel(sessionID: String) async {
         await cancelSelected(.session(sessionID))
         resultLedger.close(sessionID: sessionID)
-        resultLedger.retireRounds { _, _, session, _ in session == sessionID }
+        resultLedger.retireBatches { key in key.sessionID == sessionID }
     }
     func suspend() async {
         await cancelSelected(.all)
-        resultLedger.retireRounds { _, _, _, _ in true }
+        resultLedger.retireBatches { _ in true }
         // Pending retry evidence remains bounded and may be delivered after resume.
         await joinDeliveryAttempt()
     }
@@ -554,7 +554,12 @@ public actor ChannelScheduler {
             .endpoint(endpoint, incarnation: incarnation, session: sessionID),
             retainBoundary: sessionID != nil)
         if sessionID == nil {
-            resultLedger.retireRounds { _, source, _, identity in source == endpoint && identity == incarnation }
+            resultLedger.retireBatches { key in
+                if case .endpoint(let owner) = key.source {
+                    return owner.endpoint == endpoint && owner.incarnation == incarnation
+                }
+                return false
+            }
         }
         return confirmed
     }
@@ -564,10 +569,10 @@ public actor ChannelScheduler {
         let selected = scopes.filter {
             selection.matches(
                 $0.key, session: $0.value.sessionID,
-                incarnation: $0.value.producerIncarnation)
+                incarnation: $0.value.mainKey.incarnation)
         }
         let preparations = admissionWork.values.filter { request, _ in
-            let key = SchedulingKey(source: request.envelope.source, scope: request.envelope.schedulingScope)
+            let key = SchedulingKey(request.envelope, owner: request.owner)
             return selection.matches(key, session: request.envelope.sessionID, incarnation: request.owner?.incarnation)
         }
         guard !selected.isEmpty || !preparations.isEmpty else { return true }

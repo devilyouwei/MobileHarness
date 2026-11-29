@@ -4,8 +4,9 @@ import FunctionContracts
 public struct AgentTaskTermination: Sendable {
     public let scope: AgentTaskScope
     public let recipient: ExecutionOwner
+    public let executorOwner: ExecutionOwner
     public let requesterStopped: Bool
-    public let schedulingScopes: Set<ActionSchedulingScope>
+    public let schedulingScopes: Set<ExecutionScope>
     public let reason: String
 }
 
@@ -15,7 +16,8 @@ public actor AgentManager {
         let admissionID = UUID().uuidString
         let requester: String
         let executor: String
-        var schedulingScopes: Set<ActionSchedulingScope> = []
+        var owner: ExecutionOwner { .init(agent: scope.executor, incarnation: executor, sessionID: scope.sessionID) }
+        var schedulingScopes: Set<ExecutionScope> = []
         var cancelling = false
         var finishing = false
     }
@@ -59,7 +61,7 @@ public actor AgentManager {
         }
     }
     public func beginTaskCompletion(_ scope: AgentTaskScope, executor: AgentID) throws
-        -> (admissionID: String, schedulingScopes: Set<ActionSchedulingScope>)
+        -> (admissionID: String, owner: ExecutionOwner, schedulingScopes: Set<ExecutionScope>)
     {
         try validateTask(scope, agent: executor, sessionID: scope.sessionID)
         guard scope.executor == executor, let grant = taskGrants[scope.id] else {
@@ -69,10 +71,10 @@ public actor AgentManager {
             throw CommunicationError.scopeClosed
         }
         taskGrants[scope.id]?.finishing = true
-        return (grant.admissionID, grant.schedulingScopes)
+        return (grant.admissionID, grant.owner, grant.schedulingScopes)
     }
     public func beginTaskCompletionIfPresent(_ scope: AgentTaskScope, executor: AgentID, incarnation: String) throws
-        -> (admissionID: String, schedulingScopes: Set<ActionSchedulingScope>)?
+        -> (admissionID: String, owner: ExecutionOwner, schedulingScopes: Set<ExecutionScope>)?
     {
         guard scope.executor == executor else { throw CommunicationError.unauthorized }
         try validate(executor, incarnation: incarnation, sessionID: scope.sessionID)
@@ -93,12 +95,12 @@ public actor AgentManager {
         guard requester == scope.requester else { throw CommunicationError.unauthorized }
         taskGrants[scope.id]?.cancelling = true
     }
-    public func taskExecutions(_ scope: AgentTaskScope) throws -> Set<ActionSchedulingScope> {
+    public func taskExecutions(_ scope: AgentTaskScope) throws -> Set<ExecutionScope> {
         let grant = try validatedGrant(scope.id, agent: scope.executor, sessionID: scope.sessionID)
         guard grant.scope == scope else { throw CommunicationError.unauthorized }
         return grant.schedulingScopes
     }
-    public func registerExecution(_ schedulingScope: ActionSchedulingScope, scope: AgentTaskScope, agent: AgentID)
+    public func registerExecution(_ schedulingScope: ExecutionScope, scope: AgentTaskScope, agent: AgentID)
         throws
     {
         try validateTaskInput(scope, agent: agent)
@@ -134,7 +136,8 @@ public actor AgentManager {
                 recipient: ExecutionOwner(
                     agent: child ? grant.scope.executor : grant.scope.requester,
                     incarnation: child ? grant.executor : grant.requester, sessionID: grant.scope.sessionID),
-                requesterStopped: child, schedulingScopes: grant.schedulingScopes, reason: String(reason.prefix(512)))
+                executorOwner: grant.owner, requesterStopped: child, schedulingScopes: grant.schedulingScopes,
+                reason: String(reason.prefix(512)))
         }
         for id in ids { taskGrants[id] = nil }
         return events
@@ -213,7 +216,8 @@ public actor AgentManager {
                 recipient: ExecutionOwner(
                     agent: requesterStopped ? grant.scope.executor : grant.scope.requester,
                     incarnation: requesterStopped ? grant.executor : grant.requester, sessionID: grant.scope.sessionID),
-                requesterStopped: requesterStopped, schedulingScopes: grant.schedulingScopes,
+                executorOwner: grant.owner, requesterStopped: requesterStopped,
+                schedulingScopes: grant.schedulingScopes,
                 reason: requesterStopped ? "Requesting task or Agent ended" : "Executing Agent stopped")
         }
         for grant in ending { taskGrants[grant.scope.id] = nil }

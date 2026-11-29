@@ -16,3 +16,20 @@ public enum ActionResultDelivery: Sendable, Equatable { case accepted, retry, cl
 public enum ActionHostError: Error, Sendable {
     case outOfOrder, unavailable, scopeClosed, unauthorized, unsupportedContract, staleIncarnation, invalidPayload
 }
+
+/// A local host has no Gateway incarnation. An endpoint operation belongs to its exact registered owner.
+public enum ExecutionSource: Hashable, Sendable {
+    case host(String)
+    case endpoint(ExecutionOwner)
+
+    public init(source: String, owner: ExecutionOwner?) {
+        self = owner.map(Self.endpoint) ?? .host(source)
+    }
+
+    public var name: String {
+        switch self {
+        case .host(let name): name
+        case .endpoint(let owner): owner.endpoint
+        }
+    }
+}
