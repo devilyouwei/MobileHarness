@@ -1,4 +1,3 @@
-import Actions
 import AgentCore
 import Foundation
 import FunctionContracts
@@ -6,6 +5,7 @@ import StorageChat
 import StorageCore
 import Testing
 
+@testable import Actions
 @testable import Agents
 
 @Test(.actionCatalog) func actionMacroOwnsSchemasAndModuleProjection() throws {
@@ -189,4 +189,15 @@ import Testing
     }
     #expect(!bound.isEmpty)
     #expect(bound.filter { chinese[$0] == nil }.sorted().isEmpty)
+}
+
+@Test func artifactPresentationLoadsItsDomainTableForTheChosenLanguage() {
+    #expect(ArtifactText.project.localized(in: .simplifiedChinese) == "作品")
+    #expect(ArtifactText.preparing.localized(in: .simplifiedChinese) == "正在准备创作…")
+    #expect(ArtifactText.saved.localized(in: .simplifiedChinese) == "作品已保存")
+    #expect(ArtifactText.previewRestoreFailure("A%/B", language: .simplifiedChinese) == "作品预览恢复失败（A%/B）")
+    #expect(
+        ArtifactText.previewRestoreFailure("A%/B", language: .english) == "Could not restore the project preview (A%/B)"
+    )
+    #expect(ArtifactText.project.localized(in: .english) == "Project")
 }

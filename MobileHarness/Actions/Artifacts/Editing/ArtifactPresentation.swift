@@ -81,7 +81,7 @@ import UI
                     if let window = bindings[id] {
                         restoreFailures.insert(id)
                         windows.report(
-                            window, message: language().format("Could not restore the project preview (%@)", reason))
+                            window, message: ArtifactText.previewRestoreFailure(reason, language: language()))
                     }
                 }
             }

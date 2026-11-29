@@ -37,7 +37,7 @@ The module root keeps the execution root (ActionsContainer, ActionsFailure), the
 | ActionsContainer / ActionsFailure | Unique root, admission state, preparation credentials, execution workers, execution Shell and structured lifecycle errors. |
 | Composition: ActionsBusinessAssembly / ActionsBusinessBindings / ActionsUIFacades | Actions-owned service construction and narrow public binding ports; helper objects retained by the root, not peer containers. |
 | CapabilityModules (root) / Composition: BehaviorProtocolBindings / BehaviorAssembly | Explicit compiled declarations, canonical function assembly, dual call projections and Tool feedback policy. |
-| [ActionLocalization](Support/Localization/ActionLocalization.swift) | Loads and validates per-language translations of declared function prose from the `Localization` directory of [Resources](Resources/README.md), packaged in the Actions resource bundle. |
+| [ActionLocalization](Support/Localization/ActionLocalization.swift) | Loads and validates per-language translations of declared function prose from the `Localization` directory of [Resources](Resources/README.md), packaged in the Actions resource bundle. Domains also read their presentation strings from their own directory in this bundle. |
 | Composition: ActionEndpoints | Instance-level composition of presentation, speech, camera and Task ports; no capability lookup/downcast. |
 | [Camera](Camera/README.md) | Capture, camera control and private photo/album operations. |
 | [History](History/README.md) | Queries, full reads, mutations, title jobs and history presentation. |

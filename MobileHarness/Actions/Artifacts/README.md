@@ -82,13 +82,15 @@ replace使用fresh read引用约束字面旧文本，唯一匹配后原子替换
 
 连续呈现以每项目 previews/<workspaceID> 作为稳定 WebKit 读取根，两个快照槽各保存一个唯一版本子目录，另保留一个稳定 preview.html 宿主文件直到项目关闭；相对资源使用新版本 URL，避免复用过期 CSS/图片缓存。只回收非当前槽，不因版本变化更换原生页面。preview 调用 UI 的同文档增量能力，完整 render 调用保留视口的本地导航；新页面/安全域仍由 UI 隔离。取消及项目锁继续覆盖写入、呈现和清理，关闭作品不重开窗口。
 
-## 标题、副标题与后台快照
+## Window titles, subtitles and background snapshots
 
-会话标题在start接纳，首个edit的可选title随后续文件检查点保存；rename独立持久化标题，续作沿用。describe为Writer运行时更新操作subtitle，不改源码或模型上下文。ArtifactPresentation将这些通用显示值提交WindowState；重名仅在活动窗口显示层加稳定创建顺序后缀，业务标题不带序号。
+A session accepts its title at start. The first edit can supply a title that persists with the next file checkpoint. Renaming persists independently and subsequent sessions reuse the title. Writer uses `describe` to update the operation subtitle. Source files and model context retain their original content. ArtifactPresentation sends the display values to WindowState, which adds a creation-order suffix when active windows share a title.
 
-每项目最多一份latest快照，最多十二项目；Scene隐藏不创建窗口/写预览资源/调用WebKit，返回deferred并保留最新文件。显式render可留下deferred验证证据供finish保存，不能宣称视觉检查通过。Actions 持有一个场景预览恢复任务。前台接纳后异步启动，按项目锁重新读取最新快照，避免排队旧副本覆盖新文件或名称；关闭/删除已退休的快照不复活，最小化不恢复。场景隐藏或 Actions 停止取消并加入恢复任务。恢复失败记入对应窗口与日志，保留快照并继续处理其他窗口。后续成功渲染清除本次窗口诊断。Writer 发起的 preview/describe 命令经 Gateway direct。
+Artifacts reads the default project title, draft status, save summary and preview restoration error from its [domain presentation table](../Resources/Localization/Artifacts/Presentation.zh-Hans.strings). Lookup uses the app language at presentation time. A supplied project title or diagnostic reason passes through verbatim.
 
-窗口身份在等待首次呈现前预留并绑定，切后台导致回执中断时保留同一窗口，不按标题猜测归属。正在渲染时隐藏转换为 deferred，截图不可见返回 nil。显式文件与渲染命令保留原始失败结果。UI窗口生命周期与Writer执行独立。后台CPU/进程存活由系统控制，本能力不伪造后台运行权限。
+Each of up to twelve projects retains its latest snapshot. While the scene is hidden, rendering returns a deferred result and keeps the latest files. Window creation, preview writes and WebKit calls resume in the foreground. An explicit render can record deferred verification evidence for the final save. Actions owns the restoration task and reads the latest snapshot under each project lock. Closed or deleted projects and minimized windows remain retired from restoration. Scene hiding and Actions shutdown cancel and join this task. A restore failure is recorded on the affected window and in the log. Its snapshot remains available and restoration continues for other windows. A successful render clears the window diagnostic. Writer sends preview and describe commands through the direct Gateway path.
+
+Window identity is reserved before the first presentation so backgrounding during acknowledgment preserves the binding. Hiding during rendering produces a deferred result. Screenshot requests return nil when the window is invisible. Explicit file and render requests preserve their original failures. Window lifetime is independent of Writer execution. The OS controls background execution.
 
 ## Workspace and editing identities
 

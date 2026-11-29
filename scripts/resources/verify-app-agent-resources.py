@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify final app Agent declarations and prompt resources against source bytes."""
+"""Verify packaged Agent resources and domain-owned Action translations against source."""
 import pathlib
 import json
 import re
@@ -98,6 +98,14 @@ if (bundle / 'Agents/System').exists():
 action_source = root / 'MobileHarness/Actions/Resources/Localization'
 action_bundle = app / 'HarnessKit_Actions.bundle'
 action_expected = {p.relative_to(action_source): p for p in action_source.rglob('*') if p.is_file()}
+if not action_expected:
+    raise SystemExit('Missing source Action translations')
+for path in action_expected:
+    if len(path.parts) != 2 or not (root / 'MobileHarness/Actions' / path.parts[0]).is_dir():
+        raise SystemExit(f'Action translation must be directly under its source domain: {path}')
+    parts = path.name.split('.')
+    if len(parts) != 3 or not all(parts) or parts[2] not in ('json', 'strings'):
+        raise SystemExit(f'Invalid Action translation filename: {path}')
 action_actual = {
     p.relative_to(action_bundle / 'Localization'): p
     for p in (action_bundle / 'Localization').rglob('*') if p.is_file()
@@ -107,6 +115,8 @@ if set(action_expected) != set(action_actual):
 for path, original in action_expected.items():
     if original.read_bytes() != action_actual[path].read_bytes():
         raise SystemExit(f'Stale Action localization: {path}')
+domain_count = len({p.parent for p in action_expected})
+print(f'Final Actions bundle verified: {len(action_expected)} translation files across {domain_count} domains.')
 for owner in ('ModelKit',):
     if (app / f'HarnessKit_{owner}.bundle').exists():
         raise SystemExit(f'Retired {owner} prompt bundle remains packaged')

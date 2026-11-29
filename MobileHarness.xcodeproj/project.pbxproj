@@ -1407,6 +1407,7 @@
 		5CE65FD9F1A1AA855A388DF1 /* MobileHarness/Agents/Resources/Skills/WriterWorkspace/Skill.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = MobileHarness/Agents/Resources/Skills/WriterWorkspace/Skill.json; sourceTree = SOURCE_ROOT; };
 		0638394455756D1B5C5F82A8 /* MobileHarness/Agents/Resources/README.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = MobileHarness/Agents/Resources/README.md; sourceTree = SOURCE_ROOT; };
 		EA2A7DC94092B1ACAEC5DFFF /* MobileHarness/Actions/Resources/Localization/Artifacts/Workspace.zh-Hans.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = MobileHarness/Actions/Resources/Localization/Artifacts/Workspace.zh-Hans.json; sourceTree = SOURCE_ROOT; };
+		9CF23BABC8F047FEB8089AC1 /* MobileHarness/Actions/Resources/Localization/Artifacts/Presentation.zh-Hans.strings */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; path = MobileHarness/Actions/Resources/Localization/Artifacts/Presentation.zh-Hans.strings; sourceTree = SOURCE_ROOT; };
 		BCC222DC39C1DCEE36A02F76 /* MobileHarness/Actions/Resources/Localization/Camera/Capture.zh-Hans.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = MobileHarness/Actions/Resources/Localization/Camera/Capture.zh-Hans.json; sourceTree = SOURCE_ROOT; };
 		910C6A90E0CC279807F98605 /* MobileHarness/Actions/Resources/Localization/Camera/Perception.zh-Hans.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = MobileHarness/Actions/Resources/Localization/Camera/Perception.zh-Hans.json; sourceTree = SOURCE_ROOT; };
 		9FEE6B5851C37E83092FF033 /* MobileHarness/Actions/Resources/Localization/Camera/Video.zh-Hans.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = MobileHarness/Actions/Resources/Localization/Camera/Video.zh-Hans.json; sourceTree = SOURCE_ROOT; };
@@ -4822,6 +4823,7 @@
 			isa = PBXGroup;
 			children = (
 				EA2A7DC94092B1ACAEC5DFFF /* MobileHarness/Actions/Resources/Localization/Artifacts/Workspace.zh-Hans.json */,
+				9CF23BABC8F047FEB8089AC1 /* MobileHarness/Actions/Resources/Localization/Artifacts/Presentation.zh-Hans.strings */,
 			);
 			name = Artifacts;
 			sourceTree = "<group>";

@@ -35,3 +35,9 @@ All six roles and eight Skills have localized public descriptions. Across the ei
 
 The full repository check stopped at the production model catalog assertion. Its expected package set omits kokoro-82m, smart-turn and zipformer-kws. No physical-device or real-model run was performed.
 全量仓库检查在生产模型清单断言处停止。检查脚本的预期集合缺少 kokoro-82m、smart-turn 和 zipformer-kws。本次未运行真机或真实模型。
+
+## Actions domain packaging (2026-11-30)
+
+The five generic iOS Simulator schemes and the signed generic iOS device app built successfully. The final simulator and device apps each contained 18 Action signature JSON files with 72 translated declarations and one Artifacts presentation table across nine source domains. The packaging verifier checked relative paths and file contents against the source tree. Foundation loaded all four Simplified Chinese presentation strings from each app and returned their English defaults when requested. Each compiled UI catalog retained the independent Writer status and omitted the three Artifacts-only keys. All four translations matched their previously committed values. The device app passed strict nested code signature verification.
+
+Four localization tests and two Artifacts and Writer consumer tests passed. Eight Python engineering checks, changed Swift formatting and diff formatting passed independently. The repository check passed the module boundaries and stopped at the previously recorded production model catalog mismatch. Research-tool regressions, real-model experiments and installation or execution on a physical device were not run.

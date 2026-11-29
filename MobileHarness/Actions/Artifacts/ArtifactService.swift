@@ -3,6 +3,22 @@ import FunctionContracts
 import StorageCore
 import UI
 
+enum ArtifactText: String {
+    case project = "Project"
+    case preparing = "Preparing the draft…"
+    case saved = "Project saved"
+    case previewRestoreFailure = "Could not restore the project preview (%@)"
+
+    func localized(in language: AppLanguage) -> String {
+        Bundle.module.localizedString(
+            forKey: rawValue, value: rawValue, table: "Localization/Artifacts/Presentation.\(language.rawValue)")
+    }
+
+    static func previewRestoreFailure(_ reason: String, language: AppLanguage) -> String {
+        String(format: Self.previewRestoreFailure.localized(in: language), locale: language.locale, reason)
+    }
+}
+
 public protocol ArtifactCapability: Sendable {
     func perform(invocation: any FunctionInput) async throws -> String
 }
@@ -121,7 +137,9 @@ public actor ArtifactService: ArtifactCapability, ArtifactStreaming {
                 guard ArtifactFilePath.isEntry(entry) else {
                     throw ArtifactWorkspaceError.invalidPath
                 }
-                let title = args["title"] ?? checkpoint?.title ?? original?.title ?? language().text("Project")
+                let title =
+                    args["title"] ?? checkpoint?.title ?? original?.title
+                    ?? ArtifactText.project.localized(in: language())
                 guard !title.isEmpty else { throw ArtifactWorkspaceError.invalidTitle }
                 var draft = try checkpoint?.draft ?? ArtifactDraft(files: original?.files ?? [:])
                 if args["createWorkspace"] == "true", draft.files[entry] == nil {
@@ -138,7 +156,7 @@ public actor ArtifactService: ArtifactCapability, ArtifactStreaming {
                 if command == "start" { try await prepare(id, false) }
                 var visible = draft.files
                 if visible[entry]?.isEmpty != false {
-                    let status = language().text("Preparing the draft…")
+                    let status = ArtifactText.preparing.localized(in: language())
                     visible[entry] =
                         entry.hasSuffix(".html")
                         ? "<!doctype html><meta charset=utf-8><h2>Writer</h2><p>\(status)</p>" : status
@@ -377,7 +395,7 @@ public actor ArtifactService: ArtifactCapability, ArtifactStreaming {
             sessions[editorID] = session
             return try encode([
                 "workspaceID": project.id.rawValue, "revision": project.revision.uuidString,
-                "summary": String((args["summary"] ?? language().text("Project saved")).prefix(512)),
+                "summary": String((args["summary"] ?? ArtifactText.saved.localized(in: language())).prefix(512)),
                 "verification": session.verification,
             ])
         default: throw ArtifactWorkspaceError.invalidPath

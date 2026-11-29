@@ -36,3 +36,7 @@ Move the existing English and Simplified Chinese descriptions of each indexed ro
 
 Align the English and Simplified Chinese Skill workflows and Writer tool descriptions with registered aliases, parameters, state and result semantics. Correct obsolete control names in the owning design guides and keep developer guides outside packaged runtime assets. Verify localized resource parity and packaged contents.
 按现有注册表、参数、状态与回执校准英文和简体中文 Skill 教程及 Writer 工具说明。更新所属设计文档中过时的控制名，开发指南与运行时资源分开打包，验证两种语言的内容与打包结果。
+
+## Actions domain catalogs
+
+Keep Action signature translations in `Actions/Resources/Localization/<Domain>/<Module>.<language>.json`. Keep Actions-owned presentation copy in the same domain directory, in a separate Foundation strings table per language. Move the four Artifacts presentation strings from UI lookup to the Artifacts table, preserving English defaults, Chinese text and the preview error argument. Preserve the UI translation used to display existing Writer status. Document the two formats in the Actions resources README. Exercise the runtime lookup in both languages and verify the final Actions bundle against the source domain directories, file names and contents.

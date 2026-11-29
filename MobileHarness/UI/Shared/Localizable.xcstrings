@@ -2059,17 +2059,6 @@
         }
       }
     },
-    "Could not restore the project preview (%@)": {
-      "extractionState": "manual",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "作品预览恢复失败（%@）"
-          }
-        }
-      }
-    },
     "Could not save settings. Check the model and keychain access.": {
       "extractionState": "extracted",
       "localizations": {
@@ -5535,17 +5524,6 @@
         }
       }
     },
-    "Preparing the draft…": {
-      "extractionState": "manual",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "正在准备创作…"
-          }
-        }
-      }
-    },
     "Preparing…": {
       "extractionState": "extracted",
       "localizations": {
@@ -5663,17 +5641,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "进度"
-          }
-        }
-      }
-    },
-    "Project": {
-      "extractionState": "manual",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "作品"
           }
         }
       }
