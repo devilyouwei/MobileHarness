@@ -366,7 +366,7 @@ func qwenExpressionIssues(_ expected: QwenTurn, calls: [QwenCall]) -> [String] {
         issues.append("expressionSequence:\(actual)")
     }
     if Set(expressions.compactMap(\.round)).count != 1 { issues.append("expressionSequenceMustUseOneRound") }
-    if expressions.contains(where: { $0.channel != "Display" }) { issues.append("expressionChannel") }
+    if expressions.contains(where: { $0.channel != "Expression" }) { issues.append("expressionChannel") }
     let speech = calls.filter { $0.path == "Speech.Playback.speak" }
     guard expected.expressionSpeech == true else {
         if !speech.isEmpty { issues.append("unexpectedSequenceSpeech") }

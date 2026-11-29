@@ -621,7 +621,7 @@ private enum ReplyInterruptionFailure: Error, Equatable { case unavailable }
     try await gateway.dispatch(
         OutputEnvelope(
             source: .assistant, context: input.context,
-            output: .actionCall(ActionCall(actionPath: path, channel: "Display", parameters: ["emotion": "smile"])),
+            output: .actionCall(ActionCall(actionPath: path, channel: "Expression", parameters: ["emotion": "smile"])),
             taskScope: input.taskScope))
     await started.wait()
     let finishing = Task {

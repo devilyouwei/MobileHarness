@@ -381,7 +381,7 @@ func malformedNativeToolsFailExplicitly(_ mutation: String) throws {
                     repeating: GenerationEvent.action(
                         ActionCall(
                             actionPath: .init(domain: "UI", module: "Caption", function: "print"),
-                            channel: "Display", parameters: ["text": "Hi"])), count: count)
+                            channel: "Caption", parameters: ["text": "Hi"])), count: count)
             })
         #expect(throws: GenerationError.limitExceeded) { try invalid.append("Hi<wait></wait>") }
         #expect(throws: GenerationError.closed) { try invalid.finish() }
@@ -396,7 +396,7 @@ func malformedNativeToolsFailExplicitly(_ mutation: String) throws {
 
 @Test(.actionCatalog) func internalPermissionBoundsAndArgumentValidationRemainEnforced() throws {
     let action = InternalAction(
-        domain: "UI", module: "Caption", function: "print", channel: "Display", required: ["text"])
+        domain: "UI", module: "Caption", function: "print", channel: "Caption", required: ["text"])
     #expect(throws: GenerationError.invalidParameters) { try action.call() }
     let registry = try CapabilityRegistry(channels: ["Other"], internalActions: [action])
     #expect(registry.permits(try action.call(["text": "Hi"])))
@@ -405,7 +405,7 @@ func malformedNativeToolsFailExplicitly(_ mutation: String) throws {
         !registry.permits(
             ActionCall(
                 actionPath: .init(domain: "UI", module: "Caption", function: "beginReplyTurn"),
-                channel: "Display", parameters: [:])))
+                channel: "Caption", parameters: [:])))
     #expect(throws: GenerationError.limitExceeded) {
         try CapabilityRegistry(channels: Set((0..<16).map { "lane\($0)" }), internalActions: [action])
     }

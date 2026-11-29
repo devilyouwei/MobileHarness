@@ -960,10 +960,10 @@ public actor AssistantChatWorker<State: AssistantChatState>: Agent {
     var peerNotices: [PeerTaskNotice] = []
     var activePeerTaskNoticeID: String?
 
-    // Beginning the model-generated reply must be scheduled before its captions on the Display channel.
+    // Beginning the model-generated reply must be scheduled before its captions on the Caption channel.
     static var beginReply: InternalAction {
         InternalAction(
-            domain: "UI", module: "Caption", function: "beginReplyTurn", channel: "Display")
+            domain: "UI", module: "Caption", function: "beginReplyTurn", channel: "Caption")
     }
     var activeReplyWaitingID: String?
     var replyPresentation: (@Sendable (Bool) async -> Void)?
@@ -980,10 +980,10 @@ public actor AssistantChatWorker<State: AssistantChatState>: Agent {
     static var playbackVolume: InternalTool {
         InternalTool(path: "Speech.Playback.setVolume", required: ["volume"])
     }
-    // Captions render model-generated text through the ordered Display channel.
+    // Captions render model-generated text through the ordered Caption channel.
     static var caption: InternalAction {
         InternalAction(
-            domain: "UI", module: "Caption", function: "print", channel: "Display", required: ["text"])
+            domain: "UI", module: "Caption", function: "print", channel: "Caption", required: ["text"])
     }
 
     let uiHome: UIHomeContainer?

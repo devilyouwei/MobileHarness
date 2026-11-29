@@ -1044,7 +1044,7 @@ Skill.json：新增列表 `useControls`，元素为 `{path, alias}`，与 `useAc
 
 | Channel | 内容 | 互斥依据 |
 | --- | --- | --- |
-| `Speech`、`Display`（运行时固定） | 语音输出；字幕、回复等待与表情 | 同一扬声器；同一回复展示面 |
+| `Speech`, `Caption`, `Expression` | Speech playback, caption turn setup/printing, and eye expressions | Independent business queues for audio, text and eyes |
 | `ListeningControl`（BasicSkill）、`Listening`（运行时固定） | startListening/stopListening；感知更新 | 同一聆听会话 |
 | `Robot` | NexArm 全部动作 | 同一机械臂 |
 | `Camera` | Camera.Capture/Video 全部动作，除 cancelCapture | 同一相机会话 |
@@ -1058,13 +1058,13 @@ Skill.json：新增列表 `useControls`，元素为 `{path, alias}`，与 `useAc
 | `History` | History.list/read | 会话历史 |
 | `Provider` | Provider.readSettings | Provider 设置 |
 
-表情（ExpressionInteraction）保持在 `Display`，与字幕同属回复展示面；`Query` 与 `System` 不再使用。同时存活的 Channel 名不超过 16 个：以上共 15 个，且并非所有 Skill 同时加载。
+Expression and Caption have distinct FIFOs. The Shell allows up to 16 live business Channels. Loaded Skills select the active bindings.
 
-不变：固定运行时 Channel（`Speech`、`Display`、`Listening`）、Shell 的 Channel 语义与上限、原生 Tool 不使用 Channel。
+The runtime supplies the Speech, Caption and Listening bindings. BasicInteraction supplies Expression. Native Tools bypass Action scheduling.
 
 受影响：Resources/Skills 各 Skill.json（channel、revision）及 Instructions（en/zh）中的 Channel 表述、Skills 与 Agents 与主 README 的 Channel 描述、RuntimeLog 的 Channel 颜色、断言 Channel 名的测试。无新目录或模块，无 Swift 调度逻辑变更。
 
-验收：`./scripts/check.sh`、`./scripts/build-ios.sh`；新增测试确认各 Skill 的 channel 划分（cancelCapture 与 takePhoto 不同 Channel、Vision 与 Camera 不同、Window/Web/Display 互相独立）及总 Channel 数不超过 16。真实模型对新目录的编排效果不在工程检查范围内，不得标记为已验证。
+验收：`./scripts/check.sh`、`./scripts/build-ios.sh`；新增测试确认各 Skill 的 channel 划分（cancelCapture 与 takePhoto 不同 Channel、Vision 与 Camera 不同、Window/Web/Caption/Expression 互相独立）及总 Channel 数不超过 16。真实模型对新目录的编排效果不在工程检查范围内，不得标记为已验证。
 
 ## 22. 控制函数归属与 AssistantChatWorker 按职责拆分
 

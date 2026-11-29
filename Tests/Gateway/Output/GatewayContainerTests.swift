@@ -223,10 +223,18 @@ func actionTerminalReturnsThroughGatewayBeforeAgentsAdaptation() async throws {
     try await actions.stop()
 }
 
-@Test(.actionCatalog, .timeLimit(.minutes(1))) @MainActor
-func gatewayAdmitsCallsBehindTimerAndCancelsBeforeEffect() async throws {
+@Test(.actionCatalog, .timeLimit(.minutes(1)), arguments: [false, true]) @MainActor
+func gatewayAdmitsCallsBehindTimerAndCancelsBeforeEffect(timedOpening: Bool) async throws {
     let effects = GatewayCounter()
-    let harness = try await GatewayHarness { _ in await effects.increment() }
+    let firstEntered = GatewayTestGate()
+    let finishFirst = GatewayTestGate()
+    let harness = try await GatewayHarness { _ in
+        await effects.increment()
+        if await effects.count == 1 {
+            await firstEntered.release()
+            await finishFirst.wait()
+        }
+    }
     try await harness.root.start()
     let action = try gatewayJob()
     let owner = try #require(action.owner)
@@ -237,11 +245,12 @@ func gatewayAdmitsCallsBehindTimerAndCancelsBeforeEffect() async throws {
                     alias: "perform", path: .init(domain: "Fixture", module: "Execution", function: "perform"),
                     defaultChannel: "main")
             ], supportsWait: true))
-    let calls = try (generator.append("<wait time='60'/><perform/>") + generator.finish()).compactMap(\.actionCall)
-    try #require(calls.count == 2)
+    let xml = timedOpening ? "<wait time='60'><perform/></wait>" : "<wait time='60'/><perform/>"
+    let calls = try (generator.append(xml) + generator.finish()).compactMap(\.actionCall)
+    try #require(calls.count == (timedOpening ? 3 : 2))
     let input = AgentInput(id: action.envelope.inputID, sessionID: owner.sessionID, payload: .text("fixture"))
     let round = UUID().uuidString
-    let stream = AsyncStream<OutputEnvelope>.makeStream(bufferingPolicy: .bufferingOldest(4))
+    let stream = AsyncStream<OutputEnvelope>.makeStream(bufferingPolicy: .bufferingOldest(calls.count + 2))
     for output in [.roundStarted(round)] + calls.map(AgentOutput.actionCall) + [.roundFinished(round)] {
         stream.continuation.yield(
             OutputEnvelope(source: .assistant, context: input.context, output: output, roundID: round))
@@ -268,10 +277,15 @@ func gatewayAdmitsCallsBehindTimerAndCancelsBeforeEffect() async throws {
     #expect(queued.count == 1 && job.phase == .queued)
     #expect(await effects.count == 0)
     #expect(try await harness.engine.scheduler.stateSnapshot().runtime["pausedScopes"] == .count(1))
-    let tool = ToolRequest(id: UUID().uuidString, toolPath: gatewayPath.description)
-    #expect(
-        try await harness.execution.execute(.init(tool: tool, context: action.envelope.context), owner: owner)
-            == .completed)
+    let first = ToolRequest(id: UUID().uuidString, toolPath: gatewayPath.description)
+    let second = ToolRequest(id: UUID().uuidString, toolPath: gatewayPath.description)
+    async let firstResult = execution.execute(.init(tool: first, context: action.envelope.context), owner: owner)
+    await firstEntered.wait()
+    let secondResult = try await execution.execute(.init(tool: second, context: action.envelope.context), owner: owner)
+    await finishFirst.release()
+    let joinedFirst = try await firstResult
+    #expect(secondResult == .completed && joinedFirst == .completed)
+    #expect(try await harness.engine.scheduler.stateSnapshot().runtime["pausedScopes"] == .count(1))
     #expect(
         await harness.execution.cancel(
             endpoint: owner.endpoint, incarnation: owner.incarnation, sessionID: owner.sessionID))
@@ -279,7 +293,7 @@ func gatewayAdmitsCallsBehindTimerAndCancelsBeforeEffect() async throws {
     let settlement = try #require(
         try await execution.roundBoundary(.init(roundID: round, scope: .end), lane: .action, owner: owner))
     await #expect(throws: CancellationError.self) { try await settlement.wait() }
-    #expect(await effects.count == 1)
+    #expect(await effects.count == 2)
     try await harness.stop()
 }
 

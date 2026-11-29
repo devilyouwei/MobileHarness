@@ -68,6 +68,16 @@ import Testing
     }
 }
 
+@Test(.actionCatalog) func toolSkillChannelHasNoEffectOnBindingOrRegistry() throws {
+    let json = #"{"path":"UI.Expression.express","alias":"express","callType":"tool","channel":"UnusedLane"}"#
+    let decoded = try JSONDecoder().decode(AgentConfigurations.Binding.self, from: Data(json.utf8))
+    let plain = AgentConfigurations.Binding(path: decoded.path, callType: "tool", alias: "express", channel: nil)
+    #expect(decoded == plain)
+    let registry = try AgentConfigurations.registry([decoded])
+    #expect(registry.actions.isEmpty && registry.channels.isEmpty)
+    #expect(try registry.resolveTool("express", arguments: ["emotion": "smile"]).toolPath == decoded.path)
+}
+
 @Test(.actionCatalog) func localToolProjectionRequiresItsDeclaredOwnerAndNativeProtocol() throws {
     let binding = AgentConfigurations.Binding(
         path: "Agent.Writer.ask", callType: "tool", alias: "ask", channel: nil)

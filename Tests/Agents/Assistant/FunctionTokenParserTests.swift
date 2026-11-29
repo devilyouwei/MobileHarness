@@ -87,7 +87,8 @@ private func generator() throws -> AgentGenerator {
     #expect(normalizeToolIDs(actual) == normalizeToolIDs(expected))
     #expect(
         expected.compactMap(\.actionCall).filter { !$0.isWait }.map(\.channel) == [
-            "Speech", "Display", "Speech", "Display", "Display", "Display", "Speech", "Display", "Speech", "Display",
+            "Speech", "Caption", "Speech", "Caption", "Expression", "Expression", "Speech", "Caption", "Speech",
+            "Caption",
         ])
     #expect((expected.compactMap(\.actionCall).filter { !$0.isWait })[2].parameters["text"] == "你好 & 世界")
     #expect((expected.compactMap(\.actionCall).filter { !$0.isWait })[5].parameters["emotion"] == "a>b \"引号\"")
@@ -102,9 +103,9 @@ private func generator() throws -> AgentGenerator {
         ])
     let early = try parser.append("/>")
     #expect(early.count == 1)
-    #expect(early.first?.actionCall?.channel == "Display")
+    #expect(early.first?.actionCall?.channel == "Expression")
     let next = try parser.append("</wait><express emotion='smile'/>")
-    #expect(next.last?.actionCall?.channel == "Display")
+    #expect(next.last?.actionCall?.channel == "Expression")
     #expect(try parser.finish().isEmpty)
 }
 
@@ -246,7 +247,7 @@ private actor MarkupChat: ChatCapability {
             #expect(output == .control("agent.finished"))
         }
     }
-    #expect(calls.map(\.channel) == ["Speech", "Display", "Display", "Speech", "Display"])
+    #expect(calls.map(\.channel) == ["Speech", "Caption", "Expression", "Speech", "Caption"])
     #expect(calls[2].actionPath.function == "express")
     let result = ToolResult(callID: UUID().uuidString, value: "<express emotion='smile'/>")
     await #expect(throws: CommunicationError.unauthorized) {
@@ -311,7 +312,7 @@ private func generationTrace() throws -> GenerationTrace {
     #expect(normalizeToolIDs(trace.events) == normalizeToolIDs(calls))
     #expect(
         trace.calls.filter { $0.actionPath.module != "Caption" && !$0.isWait }.map(\.channel) == [
-            "Speech", "Display", "Speech", "Speech",
+            "Speech", "Expression", "Speech", "Speech",
         ])
     #expect(trace.parserError == nil)
     #expect(trace.finished)
@@ -360,7 +361,7 @@ private func generationTrace() throws -> GenerationTrace {
 }
 
 @Test(.actionCatalog) func waitGenerationPreservesNestedBoundariesAcrossEveryByteSplit() throws {
-    let source = "前 &amp; 👨‍👩‍👧。<wait>甲<wait><express emotion='smile'/>乙</wait>丙</wait>后。"
+    let source = "前 &amp; 👨‍👩‍👧。<wait>甲<wait time='0.125'><express emotion='smile'/>乙</wait>丙</wait>后。"
     let bytes = Data(source.utf8)
     var whole = try generator()
     let located = try whole.appendLocated(bytes) + whole.finishLocated()
@@ -373,14 +374,15 @@ private func generationTrace() throws -> GenerationTrace {
     #expect(
         expected.filter { $0.actionCall?.isWait == true } == [
             .action(.init(actionPath: ActionCall.waitPath, channel: "Wait", scope: .start)),
-            .action(.init(actionPath: ActionCall.waitPath, channel: "Wait", scope: .start)),
+            .action(
+                .init(actionPath: ActionCall.waitPath, channel: "Wait", parameters: ["time": "0.125"], scope: .start)),
             .action(.init(actionPath: ActionCall.waitPath, channel: "Wait", scope: .end)),
             .action(.init(actionPath: ActionCall.waitPath, channel: "Wait", scope: .end)),
         ])
     let calls = expected.compactMap(\.actionCall).filter { $0.actionPath.module != "Caption" && !$0.isWait }
     #expect(
         calls.map(\.channel) == [
-            "Speech", "Speech", "Display", "Speech", "Speech", "Speech",
+            "Speech", "Speech", "Expression", "Speech", "Speech", "Speech",
         ])
     for split in 0...bytes.count {
         var incremental = try generator()
@@ -418,6 +420,15 @@ func invalidWaitSyntaxIsRejected(_ source: String) throws {
         ])
     var mismatch = FunctionTokenParser(scopedActions: ["wait", "fixture"])
     #expect(throws: GenerationError.malformedMarkup) { _ = try mismatch.append("<fixture></wait>") }
+}
+
+@Test(.actionCatalog, arguments: ["0", "-1", "0.0001", "60.001", "bad"])
+func invalidOpeningDelayStopsBeforeTheGroupBody(_ value: String) throws {
+    var interpreter = try generator()
+    #expect(throws: GenerationError.invalidParameters) {
+        try interpreter.append("<wait time='\(value)'><express emotion='happy'/></wait>")
+    }
+    #expect(throws: GenerationError.closed) { try interpreter.finish() }
 }
 
 @Test(.actionCatalog) func timedWaitResolvesDecimalSecondsAndRejectsInvalidForms() throws {

@@ -307,7 +307,8 @@ import Foundation
             switch channel {
             case "Camera": return .cyan
             case ActionActivityItem.controlChannel: return .teal
-            case "Display": return .indigo
+            case "Caption", "Display": return .indigo
+            case "Expression": return .orange
             case "Listening": return .teal
             case "ListeningControl": return .mint
             case "CameraCancel": return .red

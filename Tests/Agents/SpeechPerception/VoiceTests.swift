@@ -475,7 +475,7 @@ func textActionsRejectInvalidParametersBeforeSideEffects(_ text: String?) async 
     let input = AgentInput(
         id: UUID().uuidString, sessionID: UUID().uuidString, payload: .text("request"))
     let call = ActionCall(
-        actionPath: ActionPath(domain: "UI", module: "Caption", function: "print"), channel: "Display",
+        actionPath: ActionPath(domain: "UI", module: "Caption", function: "print"), channel: "Caption",
         parameters: text.map { ["text": $0] } ?? [:])
     let invocation = ActionInvocation(source: .assistant, input: input, call: call)
     await #expect(throws: UIActions.PresentationError.invalidText) {
@@ -512,7 +512,7 @@ func expressionsRejectInvalidEmotionBeforePresentation(_ emotion: String?) async
     let input = AgentInput(
         id: UUID().uuidString, sessionID: UUID().uuidString, payload: .text("request"))
     let call = ActionCall(
-        actionPath: ActionPath(domain: "UI", module: "Expression", function: "express"), channel: "Display",
+        actionPath: ActionPath(domain: "UI", module: "Expression", function: "express"), channel: "Expression",
         parameters: emotion.map { ["emotion": $0] } ?? [:])
     let invocation = ActionInvocation(source: .assistant, input: input, call: call)
     await #expect(throws: UIActions.ExpressionError.invalidEmotion) {
@@ -526,7 +526,7 @@ func expressionsRejectInvalidEmotionBeforePresentation(_ emotion: String?) async
     let input = AgentInput(
         id: UUID().uuidString, sessionID: UUID().uuidString, payload: .text("request"))
     let call = ActionCall(
-        actionPath: ActionPath(domain: "UI", module: "Expression", function: "express"), channel: "Display",
+        actionPath: ActionPath(domain: "UI", module: "Expression", function: "express"), channel: "Expression",
         parameters: ["emotion": "happy"])
     let invocation = ActionInvocation(source: .assistant, input: input, call: call)
     await #expect(throws: CancellationError.self) {

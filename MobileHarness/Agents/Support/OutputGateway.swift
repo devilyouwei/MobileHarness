@@ -1127,12 +1127,13 @@ public actor OutputGateway {
             } catch {
                 // Invocation/availability failures reject only this call. Lifecycle and
                 // structural scheduling failures still close the owning Action tree.
-                if let scheduling = error as? ActionSchedulingError,
+                if token.scope == nil, let scheduling = error as? ActionSchedulingError,
                     scheduling == .pauseLimitExceeded || scheduling == .invalidPause
                 {
                     throw ActionExecutionFailure(code: .invalidArguments, message: String(describing: scheduling))
                 }
-                if error is ActionSchedulingError || Task.isCancelled || error is CommunicationError {
+                let timedOpening = token.isWait && token.scope == .start && !token.parameters.isEmpty
+                if timedOpening || error is ActionSchedulingError || Task.isCancelled || error is CommunicationError {
                     await actions.cancel(envelope)
                 }
                 throw error

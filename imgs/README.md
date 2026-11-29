@@ -1,6 +1,6 @@
 # README images
 
-This directory contains the conceptual diagrams and feature examples used by the [project README](../README.md). Filenames describe the content and use lowercase words separated by hyphens.
+This directory contains conceptual diagrams and feature examples used by the [project README](../README.md) and module documentation. Filenames describe the content and use lowercase words separated by hyphens.
 
 | File | Purpose |
 | --- | --- |
@@ -8,6 +8,7 @@ This directory contains the conceptual diagrams and feature examples used by the
 | [perception-cognition-action.svg](perception-cognition-action.svg) | Perception, Cognition and Action loop with three incoming External Signals: audio (microphone), vision (camera), and motion (motion sensors, such as the accelerometer and gyroscope). Straight dashed sensory inputs converge on Perception; solid Internal Signal arrows close the loop. Modalities are conceptual examples, not claims of implemented sensor integrations. |
 | [agent-state-skill-capabilities.svg](agent-state-skill-capabilities.svg) | Agent State variables and Skill declarations: Actions, States, Instructions and dependencies. |
 | [multi-agent-communication.svg](multi-agent-communication.svg) | Assistant and Writer delegation through Gateway. |
+| [actions-shell-channels.svg](actions-shell-channels.svg) | Source main FIFOs and shared business Channels in the [Actions Shell scheduler](../MobileHarness/Actions/Support/Shell/README.md#scheduling). |
 | [start-listening-demo.gif](start-listening-demo.gif) | Pressing and holding the companion’s eyes to start listening. |
 | [everyday-voice-interaction.png](everyday-voice-interaction.png) | Voice interaction, captions, expressive eyes and pose overlays. |
 | [interactive-multiwindow.png](interactive-multiwindow.png) | Browser and Writer windows displayed together. |
@@ -23,4 +24,4 @@ This directory contains the conceptual diagrams and feature examples used by the
 
 PNG screenshots are resized proportionally to 480 pixels wide without cropping. The title emblem is separate artwork, preserves its generated alpha channel and uses an empty alt attribute because the adjacent title supplies the name. GIFs retain their original animation at 480 pixels wide; SVG diagrams remain scalable. The project README separates its text-only feature table from a four-column example gallery. The twelve screenshots and animations have their own cells, arranged in three rows of four, beginning with the listening activation demo. Previews are 200 pixels wide, preserve their aspect ratios and are clickable. Fixed preview widths help the four-column gallery use more horizontal space; GitHub’s table styling does not guarantee a full-width table. Screenshots preserve their captured interface language and visible state; they are examples, not acceptance-test results.
 
-- [Agent validation workflow](agent-validation-workflow.svg)：scripts 编排 Tests / experiments，双方仅共享 Models 制品。
+- [Agent validation workflow](agent-validation-workflow.svg) shows how scripts run tests and experiments. The two workflows share only model artifacts.

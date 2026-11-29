@@ -7,14 +7,14 @@ func expectedActionCall(name: String, parameters: [String: String] = [:]) -> Act
     return ActionCall(
         actionPath: ActionPath(
             domain: module, module: name == "say" ? "Playback" : "Expression", function: name == "say" ? "speak" : name),
-        channel: name == "say" ? "Speech" : "Display", parameters: parameters)
+        channel: name == "say" ? "Speech" : "Expression", parameters: parameters)
 }
 
 let fixtureToolID = UUID().uuidString
 func expectedPrint(_ text: String) -> AgentOutput {
     .actionCall(
         ActionCall(
-            actionPath: .init(domain: "UI", module: "Caption", function: "print"), channel: "Display",
+            actionPath: .init(domain: "UI", module: "Caption", function: "print"), channel: "Caption",
             parameters: ["text": text]))
 }
 func normalizeToolID(_ output: AgentOutput) -> AgentOutput {

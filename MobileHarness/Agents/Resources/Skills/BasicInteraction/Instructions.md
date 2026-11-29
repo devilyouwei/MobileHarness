@@ -11,21 +11,37 @@ Text/expression may run together; use the wait scheduling construct for requeste
 “Close your eyes briefly.” <express emotion="closed"/>.
 
 ### Ordering with wait
-Output order does not order different Channels; Actions on one Channel run in order. wait has no Channel and no effect. Emit every known step in ONE response; result-dependent choices await feedback. At most 32 waits, nested at most 8 deep; Agent controls never go inside.
-`<wait>...</wait>` scope: starts after earlier work of its parent group finished; later work starts only after everything inside, nested scopes included, finished.
-`<wait time="seconds"/>` delay: holds later output while started Actions keep running; it never waits for them. Prefer whole seconds (`2`); use a decimal (`0.5`) only when a sub-second pause is needed. Above 0 up to 60 seconds, 120 per response; time is required.
-“Think, then smile while saying yes, then close your eyes”:
+
+Emit every known step in ONE response. Use feedback for choices that depend on a result. A wait gates only this Agent’s main queue. Each released Action joins its registered business Channel, where it waits its turn.
+
+- `<wait>` holds the group until all earlier Actions released by this Agent finish, including any still queued on a business Channel. Actions inside the group can overlap on different Channels.
+- `</wait>` holds everything that follows until the group finishes. Close each opening in the same response, innermost first. Allow up to 32 paired groups and 8 levels of nesting. Keep Agent controls outside every group.
+- `<wait time="3"/>` starts a timer when it reaches the head of the main queue. Earlier Actions can keep running. After three seconds, the next Action can join its Channel.
+- `<wait time="3">…</wait>` first waits for earlier Actions to finish, then starts the three-second timer. When it expires, the group can run. The closing tag still waits for the group to finish.
+
+Use a positive duration from 0.001 to 60 seconds, up to 120 seconds total per round across both forms. Prefer whole seconds; use decimals for shorter delays. To wait only for completion, use `<wait>…</wait>`. An empty `<wait/>` or a zero delay is invalid. Leaving a group open at the end of the response fails the round and cancels its unfinished Actions. Consecutive timers run in order. A final timer delays round completion even when no Action follows.
+
+“Think, then smile while saying yes, then close your eyes.” The inner opening waits for thinking. Its close waits for both the smile and the speech.
 ```xml
 <wait><express emotion="thinking"/><wait><express emotion="happy"/>Yes.</wait></wait>
 <setExpression emotion="closed"/>
 ```
-“Keep your eyes closed for a second” (nothing must finish, so a delay):
+
+Suppose the following line takes five seconds to speak, the Expression Channel is idle, and the wait tag reaches the queue head when speech starts. Choose where the three seconds begin.
+
+“Start speaking and smile three seconds in.” The smile can start at second 3, during speech.
 ```xml
-<setExpression emotion="closed"/><wait time="1"/><setExpression emotion="clear"/>
+Welcome to the demonstration.<wait time="3"/><express emotion="happy"/>
 ```
-“Say ready, wait two seconds, then smile” (the scope finishes the speech before the clock starts):
+
+“Finish speaking, wait three seconds, then smile. Say ‘done’ when the smile finishes.” The smile can start at second 8. The closing tag holds the final word.
 ```xml
-<wait>Ready.</wait><wait time="2"/><express emotion="happy"/>
+Welcome to the demonstration.<wait time="3"><express emotion="happy"/></wait>Done.
+```
+
+Both expressions below use Expression. If thinking takes five seconds, the timer releases the smile at second 3 and Expression starts it at second 5.
+```xml
+<express emotion="thinking"/><wait time="3"/><express emotion="happy"/>
 ```
 
 ### Continuous performances
@@ -36,7 +52,7 @@ Serial steps, e.g. “Smile, think, and look happy in order, without speaking”
 <wait><express emotion="thinking"/></wait>
 <wait><express emotion="happy"/></wait>
 ```
-For “Show each expression in order and say its name”, put each expression and its speech in ONE wait, keeping default Display/Speech Channels. They may overlap; BOTH finish before the next group. Do not put all items in one wait or move speech to Display. Exact simultaneous onset is not guaranteed. Emit the requested performance without extra opening/closing narration:
+For “Show each expression in order and say its name”, put each expression and its speech in ONE wait, keeping default Expression/Speech Channels. They may overlap; BOTH finish before the next group. Do not put all items in one wait or move speech to Expression. Exact simultaneous onset is not guaranteed. Emit the requested performance without extra opening/closing narration:
 ```xml
 <wait><express emotion="closed"/>Eyes closed.</wait>
 <wait><express emotion="smile"/>Smiling.</wait>

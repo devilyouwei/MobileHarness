@@ -172,7 +172,7 @@ private actor ProtocolDispatchGate {
             7,
             .actionCall(
                 ActionCall(
-                    actionPath: ActionPath(domain: "UI", module: "Expression", function: "express"), channel: "Display")
+                    actionPath: .init(domain: "UI", module: "Expression", function: "express"), channel: "Expression")
             )
         ),
         (8, .actionCall(.init(actionPath: ActionCall.waitPath, channel: "Wait", scope: .end))),
@@ -216,7 +216,7 @@ private actor ProtocolDispatchGate {
             source: .assistant, context: input.context,
             output: .actionCall(
                 ActionCall(
-                    actionPath: ActionPath(domain: "UI", module: "Expression", function: "express"), channel: "Display")
+                    actionPath: .init(domain: "UI", module: "Expression", function: "express"), channel: "Expression")
             ),
             sequence: 1, roundID: round, taskScope: input.taskScope))
     outputs.continuation.yield(
@@ -260,7 +260,7 @@ private actor ProtocolDispatchGate {
             source: .assistant, context: input.context,
             output: .actionCall(
                 ActionCall(
-                    actionPath: ActionPath(domain: "UI", module: "Expression", function: "express"), channel: "Display")
+                    actionPath: .init(domain: "UI", module: "Expression", function: "express"), channel: "Expression")
             ),
             sequence: 1, roundID: round, taskScope: input.taskScope))
     outputs.continuation.yield(
@@ -323,7 +323,7 @@ private actor ProtocolDispatchGate {
             source: .assistant, context: input.context,
             output: .actionCall(
                 ActionCall(
-                    actionPath: ActionPath(domain: "UI", module: "Expression", function: "express"), channel: "Display")
+                    actionPath: .init(domain: "UI", module: "Expression", function: "express"), channel: "Expression")
             ),
             sequence: 1, roundID: round, taskScope: input.taskScope))
     let consumer = Task {
@@ -358,7 +358,7 @@ private actor ProtocolDispatchGate {
             2,
             .actionCall(
                 ActionCall(
-                    actionPath: ActionPath(domain: "UI", module: "Expression", function: "express"), channel: "Display")
+                    actionPath: .init(domain: "UI", module: "Expression", function: "express"), channel: "Expression")
             )
         ),
     ] {

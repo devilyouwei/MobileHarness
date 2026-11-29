@@ -1,7 +1,7 @@
 {
   "version": 4,
   "id": "basic-interaction",
-  "revision": 3,
+  "revision": 6,
   "dependencies": [],
   "useActions": [
     {
@@ -13,13 +13,13 @@
       "path": "UI.Expression.express",
       "callType": "action",
       "alias": "express",
-      "channel": "Display"
+      "channel": "Expression"
     },
     {
       "path": "UI.Expression.setExpression",
       "callType": "action",
       "alias": "setExpression",
-      "channel": "Display"
+      "channel": "Expression"
     },
     {
       "path": "Speech.Listening.startListening",

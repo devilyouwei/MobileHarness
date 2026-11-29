@@ -1461,7 +1461,7 @@ func interruptedReplyPersistsCompletedActionsAcrossTracks(keepCompleted: Bool, k
     }
 
     let success: ActionResult.Status = keepCompleted ? .succeeded : .cancelled
-    // The Display track completes before the earlier Expression track.
+    // The Caption track completes before the earlier Expression track.
     try await complete(actions[5], status: success)
     try await complete(actions[0], status: success)
     try await complete(actions[1], status: .failed)

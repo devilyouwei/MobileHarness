@@ -175,7 +175,7 @@ private func contractDefinition(
         input: AgentInput(
             id: UUID().uuidString, sessionID: UUID().uuidString, payload: .event("contract")),
         call: ActionCall(
-            actionPath: .init(domain: "UI", module: "Expression", function: "express"), channel: "Display",
+            actionPath: .init(domain: "UI", module: "Expression", function: "express"), channel: "Expression",
             parameters: ["emotion": "smile", "unexpected": "value"]))
     await #expect(throws: UIActions.ExpressionError.invalidEmotion) {
         try await UIActions.setExpression(invocation: invocation) { _, _ in Issue.record("Unexpected effect") }
@@ -338,12 +338,12 @@ private enum ContractFailure: Error, Equatable { case failed }
     let perform = ActionInvocation(
         source: .assistant, input: input,
         call: ActionCall(
-            actionPath: .init(domain: "UI", module: "Expression", function: "express"), channel: "Display",
+            actionPath: .init(domain: "UI", module: "Expression", function: "express"), channel: "Expression",
             parameters: ["emotion": "smile"]))
     let set = ActionInvocation(
         source: .assistant, input: input,
         call: ActionCall(
-            actionPath: .init(domain: "UI", module: "Expression", function: "setExpression"), channel: "Display",
+            actionPath: .init(domain: "UI", module: "Expression", function: "setExpression"), channel: "Expression",
             parameters: ["emotion": "thinking"]))
     _ = try await scheduler.enqueue(invocation: perform)
     await entered.wait()
@@ -367,7 +367,7 @@ private enum ContractFailure: Error, Equatable { case failed }
         input: AgentInput(
             id: UUID().uuidString, sessionID: UUID().uuidString, payload: .event("expression")),
         call: ActionCall(
-            actionPath: .init(domain: "UI", module: "Expression", function: "express"), channel: "Display",
+            actionPath: .init(domain: "UI", module: "Expression", function: "express"), channel: "Expression",
             parameters: ["emotion": "smile"]))
     let task = Task {
         try await UIActions.express(
@@ -394,7 +394,7 @@ private enum ContractFailure: Error, Equatable { case failed }
         input: AgentInput(
             id: UUID().uuidString, sessionID: UUID().uuidString, payload: .event("expression")),
         call: ActionCall(
-            actionPath: .init(domain: "UI", module: "Expression", function: "express"), channel: "Display",
+            actionPath: .init(domain: "UI", module: "Expression", function: "express"), channel: "Expression",
             parameters: ["emotion": "smile"]))
     do {
         try await UIActions.express(
@@ -551,7 +551,7 @@ func actionStoredResultsRetainSubsequentHandlerFailure(_ reported: Bool) async t
         .init(
             source: .assistant, input: input,
             call: .init(
-                actionPath: .init(domain: "UI", module: "Expression", function: function), channel: "Display",
+                actionPath: .init(domain: "UI", module: "Expression", function: function), channel: "Expression",
                 parameters: ["emotion": emotion]))
     }
     let state = ContractState()

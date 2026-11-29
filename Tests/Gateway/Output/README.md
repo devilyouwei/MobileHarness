@@ -9,7 +9,7 @@ These tests exercise public routing interfaces and explicit fixtures for failure
 - [NativeAttachmentTests.swift](NativeAttachmentTests.swift)
 - [WindowGatewayTests.swift](WindowGatewayTests.swift)
 
-GatewayContainerTests exercises Signal endpoints, admission, pause/resume, execution forwarding and event filtering by scope, session and source. It verifies that a real Action request behind a timer receives its admission receipt before dispatch and that caller cancellation joins cleanup. Subscription cancellation permits the current callback to acknowledge its event and closes subsequent delivery. Scheduler, resource, direct-call and result-ledger tests belong to [Actions execution](../../Actions/Execution/README.md).
+GatewayContainerTests exercises Signal endpoints, admission, pause/resume, execution forwarding and event filtering by scope, session and source. It verifies that a real Action request behind a timer receives its admission receipt before dispatch, that a second Tool returns to the caller while the first Tool remains active, and that cancellation joins cleanup. Subscription cancellation permits the current callback to acknowledge its event and closes subsequent delivery. Scheduler, resource, direct-call and result-ledger tests belong to [Actions execution](../../Actions/Execution/README.md).
 
 Channel-wide subscriptions cover multiple task scopes, unscoped events and rejection of overlapping bindings. Subscriptions receive live events only.
 

@@ -96,6 +96,22 @@ public enum AgentConfigurations {
         public let callType: String
         public let alias: String
         public let channel: String?
+        init(path: String, callType: String, alias: String, channel: String?) {
+            self.path = path
+            self.callType = callType
+            self.alias = alias
+            self.channel = callType == "tool" ? nil : channel
+        }
+
+        public init(from decoder: any Decoder) throws {
+            let fields = try decoder.container(keyedBy: CodingKeys.self)
+            let callType = try fields.decode(String.self, forKey: .callType)
+            try self.init(
+                path: fields.decode(String.self, forKey: .path), callType: callType,
+                alias: fields.decode(String.self, forKey: .alias),
+                channel: callType == "tool" ? nil : fields.decodeIfPresent(String.self, forKey: .channel))
+        }
+
         /// The only scheduling binding: Basic Interaction registers the Shell's main-track `wait`.
         public static let schedulingWaitPath = "Scheduling.Wait.wait"
         public var isSchedulingWait: Bool { callType == "scheduling" }
@@ -402,7 +418,7 @@ public enum AgentConfigurations {
         root.removeValue(forKey: "states")
         root["version"] = 11
         if metadata.baseSkills.isEmpty {
-            root["actions"] = ["Speech": [], "Display": []]
+            root["actions"] = [String: [[String: Any]]]()
             root["tools"] = []
             root["scheduling"] = []
         } else {
@@ -439,7 +455,9 @@ public enum AgentConfigurations {
             throw GenerationError.duplicateAlias
         }
         let functions = try installedCatalog()
-        var actions: [String: [[String: Any]]] = ["Speech": [], "Display": []]
+        // Action catalog clients also use the fixed lanes for natural-text playback and captions.
+        let containsActions = bindings.contains { $0.callType == "action" }
+        var actions: [String: [[String: Any]]] = containsActions ? ["Speech": [], "Caption": []] : [:]
         var tools: [[String: Any]] = []
         var scheduling: [String] = []
         let language = localize ? AgentPrompts.language : "en"

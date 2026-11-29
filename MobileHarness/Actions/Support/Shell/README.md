@@ -26,49 +26,43 @@ flowchart LR
 
 [`Scheduling/`](Scheduling/) holds ChannelScheduler, its Channel lanes, diagnostics and the passive execution ledger.
 
-The Shell maintains one FIFO per Channel across all callers, with scoped wait trees and separate resource arbitration. [ChannelScheduler](Scheduling/ChannelScheduler.swift) owns ordering, admission, finish, cancel and passive execution observation. Each task root contains phases and nested wait groups. A wait joins preceding parent work, executes ordinary per-Channel FIFO internally and releases its continuation only when closed and all children complete. Open active phases may execute received calls; dormant groups hold no resource locks. The caller selects this tree by sending an ActionCall and supplies the Channel on the scheduled request.
+[ChannelScheduler](Scheduling/ChannelScheduler.swift) owns the source main queues and the business sub-channels within the App-scoped Shell. Each registered Agent incarnation has a main FIFO. Agent Signals supply the incarnation from the first token. Scopes opened through the ownerless host interface use a source-only main FIFO. The ordered sender receives a short admission receipt for each token and can append more tokens while that FIFO is blocked. Actions reserves capacity at admission. It transfers the job to its configured business FIFO when the main queue releases it. This transfer on the Shell actor determines order between sources.
 
-The scheduler keys each root by producer and typed scheduling scope. The execution coordinator admits each round separately on the Action and Tool call lanes. It closes admission at each lane’s End and returns a settlement handle. Finishing or cancelling a round selects that root even when an input uses the same ID string. Session and endpoint cancellation continue to select all matching roots.
+![Assistant and Writer each handle waits on their own main FIFO. The Shell routes released Actions to the shared Speech, Caption, Expression or Camera FIFO.](../../../../imgs/actions-shell-channels.svg)
 
-The main track is a logical FIFO per scope. A prepared job is stored once in its phase lane with a Shell-wide sequence number. The oldest pending timer marks the first unreleased position. The write stack can accept more jobs and nested opens and closes while this timer runs. A structural close records its sequence, so the execution cursor crosses it only after release and completion of the corresponding phase. Each scope runs at most one timer, even if several pauses have already been acknowledged. A timer starts when reached in token order, including in a dormant group. Expiry never waits for running jobs on other Channels.
+| Token at the main queue head | Condition for advancing |
+| --- | --- |
+| Ordinary Action | Append it to its business FIFO and read the next token immediately. Each business Channel runs one job at a time and remains occupied through cleanup. |
+| `<wait>` | Wait for all earlier releases from this main, including jobs still queued on a business Channel. Push a new frame. Its actions can start as they arrive. |
+| `<wait time="3">` | Admit the opening and pause together. After all prior releases settle, push the frame and run the timer before releasing its body. |
+| `</wait>` | Wait for the current frame's released work to settle. Pop the frame and advance. Nested frames close last in, first out. |
+| `<wait time="3"/>` | Start one three-second timer on reaching the head. On expiry, advance. Earlier released jobs continue on their business Channels. |
 
-```mermaid
-flowchart LR
-    I["action.call"] --> W["Admit in token order"]
-    W -->|"job: reserve Channel position"| P["Phase lanes in the wait tree"]
-    W -->|"open / close: push / pop"| P
-    W -->|"timed marker"| T["One active timer per scope"]
-    T -->|"expiry releases later positions"| E["Eligible head of active phase"]
-    P --> E
-    E --> F["Earliest outstanding job on its Channel"]
-    F --> R["Resource permit and execution"]
-    U["tool.call"] --> D["Concurrent direct calls"]
-    D --> R
-```
+For a five-second A and B on an independent idle Channel, `<wait>A</wait><wait time="3"/>B` starts B at second eight. `A<wait time="3"/>B` starts B at second three, or second five if both use the same Channel. In `A<wait><wait time="3"/>B</wait>` the opening holds the timer until A finishes, so B starts at second eight. The shorthand `A<wait time="3">B</wait>` has the same timing and closing barrier. Another Agent can release to Camera during any of these waits. Its position depends on when it reaches Camera.
 
-The Shell decodes authorized `wait` calls and acknowledges each admitted directive immediately. A timed marker occupies no business Channel. Ordinary Action calls reserve their Channel position even behind a timer. For example, given `A <wait> <wait time="2"/> B </wait>`, B waits for both the two-second timer and A. Those waits can overlap. Consecutive timers in the same scope run in sequence. Finish joins trailing timers even in a scope containing only waits. Interruption cancels the timer and joins queued credential disposal and running cleanup. The original wait receipt remains an admission receipt.
+The typed scope identifies which jobs, frames and timer to join or cancel. Each scope validates tag pairing at admission even when its main queue has yet to reach those tags. Round End seals its lane and joins buffered calls, trailing waits and effects. Session and endpoint interruption retire the selected work from both queues and join its timer, preparation, credential disposal and running cleanup. The timer checks the scope lifetime on wake. Independent scopes retain their work and surviving jobs retain their business FIFO order.
 
 | Boundary | Limit / policy |
 | --- | --- |
-| Tracked tasks | 64 until finish/cancel |
-| Live Channel names | 16 process-wide |
-| Unfinished Actions per Channel name | 32 across all tasks, including running/dormant |
-| Cumulative Actions / waits per task | 120 / 32; root additional, at most 65 phases |
+| Tracked scheduling scopes | 64 until finish/cancel |
+| Live Channel names | 16 per Shell |
+| Unfinished Actions per Channel name | 32 across preparing, main-queued, business-queued and running calls |
+| Cumulative Actions / paired waits | 120 Actions and 32 paired waits per scope |
 | Pending directives | 256 across scopes, including a reserved close per open group. Admission rejects overflow. |
 | Timed wait | 1–60,000 ms each, 120,000 ms cumulative per scope. |
-| Runtime wait depth | Eight; parser also bounds combined lexical depth |
+| Runtime wait depth | Eight frames plus the root. The parser also bounds lexical depth. |
 | Preparation admissions | 128 concurrent |
 | Finish | One terminal signal and one waiter; duplicate finish rejects |
 
-The Shell assigns a sequence number on successful admission. An active phase can start its Channel head once all earlier admissions on that Channel have finished or been removed. This includes earlier jobs in dormant wait phases across all scope trees. Running jobs hold their Channel through cancellation cleanup. Other Channel heads can start independently. Caller identity identifies the result recipient and the work selected for control, cancellation and settlement. Overflow never evicts admitted work and offers no backpressure or retry queue: the Agents adapter records the failure and cancels the owning tree.
-
-Preparation reserves Channel capacity before the asynchronous prepare hop, validates matching envelope/context and registered endpoint scope, and rechecks scope and admission after actor hops. Actions resolves required resources from the prepared ticket and selects the supplied lease or the current matching owner lease. Rejection discards the credential; each accepted job retains the same report store. Caller cancellation and matching scope cancellation join preparation as well as queued/running work. The Shell executes under ResourceCoordinator's permit; action budgets apply during execution, not queue residence, and Channel/wait has no hidden overall timeout. finish seals a root and joins accepted work; unclosed waits fail invalidSchedule and cancel. A handler failure keeps its terminal report and advances later eligible work. Explicit cancellation removes dormant work and joins running handlers before advancing lanes or releasing resources. Executed effects are not rolled back.
+Preparation reserves Channel capacity before the asynchronous prepare hop, validates matching envelope/context and registered endpoint scope, and rechecks scope and admission after actor hops. Actions resolves required resources from the prepared ticket and selects the supplied lease or the current matching owner lease. Rejection discards the credential; each accepted job retains the same report store. On cancellation, removing a queued job releases admission capacity immediately. The scope joins disposal of its credential, and a released job counts toward its main's outstanding work through disposal. A running job retains its business Channel through cleanup. The Shell executes under ResourceCoordinator's permit; action budgets apply during execution, not queue residence, and Channel/wait has no hidden overall timeout. finish seals a root and joins accepted work; unclosed waits fail invalidSchedule and cancel. A handler failure keeps its terminal report and advances later eligible work. Explicit cancellation removes dormant work and joins running handlers before advancing lanes or releasing resources. Executed effects are not rolled back.
 
 ### Instance control
 
 The scheduler creates the per-execution [ActionControlRuntime](Scheduling/ActionControlRuntime.swift) for definitions that declare controls. If the Action supports pause or resume, the scheduled handler registers its controller before start feedback advertises the capabilities. Single-instance cancellation is performed by the scheduler and the existing execution cleanup still produces the terminal result. Runtime state changes and control receipts are delivered independently of execution results. A newer control can replace an in-flight transition, and a scheduled execution joins controls during cleanup before posting its terminal result. Each runtime has one active transition, one pending control, and up to 16 outstanding receipts. A bounded delivery worker can merge intermediate state under pressure and redelivers immutable feedback until acceptance, closure or expiry. The original Channel position, resource permits and deadline still apply during pause.
 
 ### Direct calls
+
+Tool calls have no scheduling Channel. Each admitted call goes from ActionExecutionCoordinator.execute to DirectExecutionDispatcher in its own task, independently of other calls, including calls to the same function. A Tool never enters a source main FIFO or a business FIFO and an Action wait cannot hold it. A Skill’s optional channel is ignored for Tools. The Gateway channels `tool.call` and `tool.call.result` carry the request and its result. Resource permits, admission capacity and explicit ordering chosen by the caller still apply.
 
 [DirectExecutionDispatcher.swift](DirectExecutionDispatcher.swift) admits up to 128 active Tool calls and rejects overflow with directCapacityExceeded. Each accepted ToolCall starts its own task and can run alongside other calls. A caller that requires ordering awaits each completion before submitting the next call. The dispatcher validates endpoint scope, prepares the Tool, rechecks admission and acquires the shared resource permit before execution. It discards preparation on every terminal path. Caller cancellation, suspension and stop join actual work.
 

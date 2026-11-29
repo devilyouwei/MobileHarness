@@ -132,7 +132,7 @@ func promptRenderingRejectsMalformedExpressions(body: String) throws {
     #expect(system.contains("AVAILABLE SKILLS") && system.contains("camera-and-vision"))
     #expect(system.contains(try AgentConfigurations.skillInstructions("basic-interaction")))
     #expect(!system.contains("{{functionToken}}"))
-    #expect(system.contains("in admission order across all callers, tasks and rounds"))
+    #expect(system.contains("in main-channel release order across all callers, tasks and rounds"))
     #expect(system.contains("A resource conflict fails unless host policy permits takeover after cleanup"))
     #expect(!system.contains("registered serialization"))
     for role in ["VisionPerception", "Memory", "ApplicationControl"] {
@@ -244,6 +244,47 @@ private func skillResponseExamples(_ id: String) throws -> [String] {
 /// The Assistant owner's control teaching (`Controls.md`), independent of any Skill.
 private func controlGuide() throws -> String { try AssistantControls.guidance.text }
 
+@Test(.actionCatalog, arguments: ["en", "zh-Hans"])
+func bundledWaitExamplesPutTimersAndBarriersInExecutionOrder(language: String) throws {
+    try AgentPrompts.$language.withValue(language) {
+        let config = try AgentConfigurations.load(named: "Assistant")
+        var skills = AgentTaskSkillState()
+        try skills.initialize(
+            fixed: config.assistantFixed, baseSkills: AgentConfigurations.baseSkills(named: "Assistant"))
+        let catalog = try skills.registry(fixed: config.assistantFixed)
+        let examples = try skillResponseExamples("basic-interaction")
+        try #require(examples.count == 6)
+        let open = ActionCall(actionPath: ActionCall.waitPath, channel: "Wait", scope: .start)
+        let close = ActionCall(actionPath: ActionCall.waitPath, channel: "Wait", scope: .end)
+        let delay = ActionCall(actionPath: ActionCall.waitPath, channel: "Wait", parameters: ["time": "3.0"])
+        let delayedOpen = ActionCall(
+            actionPath: ActionCall.waitPath, channel: "Wait", parameters: ["time": "3"], scope: .start)
+        let think = try catalog.resolveAction("express", parameters: ["emotion": "thinking"])
+        let smile = try catalog.resolveAction("express", parameters: ["emotion": "happy"])
+        let eyesClosed = try catalog.resolveAction("setExpression", parameters: ["emotion": "closed"])
+        let greeting = try AssistantAgent.mapText(language == "en" ? "Welcome to the demonstration." : "欢迎大家观看这次演示。")
+            .compactMap(\.actionCall)
+        let yes = try AssistantAgent.mapText(language == "en" ? "Yes." : "好。").compactMap(\.actionCall)
+        let done = try AssistantAgent.mapText(language == "en" ? "Done." : "完成。").compactMap(\.actionCall)
+        let expected = [
+            [open, think, open, smile] + yes + [close, close, eyesClosed],
+            greeting + [delay, smile],
+            greeting + [delayedOpen, smile, close] + done,
+            [think, delay, smile],
+        ]
+        for (example, calls) in zip(examples, expected) {
+            var trace = GenerationTrace(
+                capabilities: catalog, textMapping: AssistantAgent.mapText,
+                segmentation: try AssistantAgent.textSegmentation)
+            for character in example { try trace.append(String(character)) }
+            trace.finish()
+            #expect(trace.parserError == nil)
+            #expect(trace.events.count == calls.count)
+            #expect(trace.calls == calls)
+        }
+    }
+}
+
 @Test(.actionCatalog) func expressionSequenceTeachingUsesSerialGroupsAndParallelSpeech() throws {
     let config = try AgentConfigurations.load(named: "Assistant")
     var skills = AgentTaskSkillState()
@@ -253,28 +294,6 @@ private func controlGuide() throws -> String { try AssistantControls.guidance.te
     #expect(prompt.contains(try AgentConfigurations.skillInstructions("basic-interaction")))
     #expect(prompt.contains("Emit every known step in ONE response"))
     let allExamples = try skillResponseExamples("basic-interaction")
-    #expect(allExamples.count == 5)
-    // The leading three teach nesting and pauses; the trailing two are the continuous performances.
-    let orderingEvents = try allExamples.prefix(3).map { example -> [GenerationEvent] in
-        var trace = GenerationTrace(
-            capabilities: catalog, textMapping: AssistantAgent.mapText,
-            segmentation: try AssistantAgent.textSegmentation)
-        for character in example { try trace.append(String(character)) }
-        trace.finish()
-        #expect(trace.parserError == nil && !trace.events.contains { if case .rejected = $0 { true } else { false } })
-        return trace.events
-    }
-    #expect(
-        orderingEvents[0].filter {
-            $0 == .action(.init(actionPath: ActionCall.waitPath, channel: "Wait", scope: .start))
-        }.count == 2)
-    #expect(
-        orderingEvents[1].contains(
-            .action(.init(actionPath: ActionCall.waitPath, channel: "Wait", parameters: ["time": "1.0"]))))
-    #expect(
-        orderingEvents[2].contains(
-            .action(.init(actionPath: ActionCall.waitPath, channel: "Wait", parameters: ["time": "2.0"]))))
-    #expect(orderingEvents[2].first == .action(.init(actionPath: ActionCall.waitPath, channel: "Wait", scope: .start)))
     let examples = Array(allExamples.suffix(2))
     let emotions = UIActions.Emotion.allCases.filter { $0 != .clear }.map(\.rawValue)
     let labels = [
@@ -315,10 +334,10 @@ private func controlGuide() throws -> String { try AssistantControls.guidance.te
                 .compactMap { $0.parameters["emotion"] } == expectedEmotions)
         for (step, group) in groups.enumerated() {
             let expression = group.filter { $0.actionPath.description == "UI.Expression.express" }
-            #expect(expression.count == 1 && expression.first?.channel == "Display")
+            #expect(expression.count == 1 && expression.first?.channel == "Expression")
             let speech = group.filter { $0.channel == "Speech" }
             let captions = group.filter {
-                $0.channel == "Display" && $0.actionPath.description != "UI.Expression.express"
+                $0.channel == "Caption"
             }
             if index == 0 {
                 #expect(group.count == 1 && speech.isEmpty && captions.isEmpty)
@@ -364,9 +383,9 @@ private func controlGuide() throws -> String { try AssistantControls.guidance.te
                     trace.events.lastIndex(
                         of: .action(.init(actionPath: ActionCall.waitPath, channel: "Wait", scope: .end))))
                 #expect(begin < end && speech.count == 1)
-                #expect(trace.calls.filter { $0.channel == "Display" }.count == 1)
+                #expect(trace.calls.filter { $0.channel == "Caption" }.count == 1)
                 for (index, event) in trace.events.enumerated() {
-                    if let call = event.actionCall, ["Speech", "Display"].contains(call.channel) {
+                    if let call = event.actionCall, ["Speech", "Caption"].contains(call.channel) {
                         #expect(index > begin && index < end)
                     }
                     if let call = event.actionCall, call.channel == "Camera" {
@@ -952,7 +971,7 @@ extension AgentConfiguration {
     let guide = try #require(section.range(of: try controlGuide()))
     #expect(controls.lowerBound < guide.lowerBound)
     let teaching = try AgentConfigurations.skillInstructions("basic-interaction")
-    #expect(teaching.contains("32 waits") && teaching.contains("<wait time=\"2\"/>"))
+    #expect(teaching.contains("32 paired groups"))
     #expect(teaching.contains("Prefer whole seconds"))
     let empty = try AgentPrompts.capabilityContext().catalog(CapabilityRegistry())
     #expect(!empty.contains("Action wait") && !empty.contains("AGENT CONTROLS"))
@@ -962,6 +981,6 @@ extension AgentConfiguration {
         #expect(try #require(localized.controlGuidance).text.contains("控制"))
         #expect(!(try AgentPrompts.capabilityContext().catalog(localized)).contains("操作 wait"))
         let zh = try AgentConfigurations.skillInstructions("basic-interaction")
-        #expect(zh.contains("32 个") && zh.contains("优先写整秒"))
+        #expect(zh.contains("32 个成对组") && zh.contains("优先写整秒"))
     }
 }

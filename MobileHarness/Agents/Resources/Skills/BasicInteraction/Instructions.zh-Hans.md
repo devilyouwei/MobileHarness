@@ -14,21 +14,36 @@
 
 ### 用 wait 排序
 
-输出顺序不能排序不同 Channel；同一 Channel 内按序执行。wait 没有 Channel，也没有效果。已知的全部步骤在同一响应中发出，依赖结果的选择等反馈。wait 最多 32 个、嵌套最多 8 层；Agent 控制不能放进 wait。
-`<wait>...</wait>` 作用域：在父组此前的工作完成后才开始；内部（含嵌套）全部完成后，后续工作才开始。
-`<wait time="秒数"/>` 延时：后续输出等待该时长，已开始的 Action 继续运行，不会等待它们。优先写整秒（`2`），确需不足一秒时才写小数（`0.5`）。大于 0 至 60 秒，每个响应累计 120 秒；必须带 time。
-「想一想，边笑边说好，然后闭眼」：
+已知步骤在同一轮回复中全部发出。需要根据结果做选择时，等真实反馈。wait 只控制当前 Agent 的主轨。主轨放行的 Action 进入自己注册的业务 Channel 排队。
+
+- `<wait>` 先等本 Agent 此前放行的 Action 全部完成，包括还在业务 Channel 排队的 Action，再放行组内动作。组内不同 Channel 的动作可以并行。
+- `</wait>` 等本组动作全部完成，再放行后续动作。每个开标签都要在本轮回复中配对关闭，嵌套时先关内层。每轮最多 32 个成对组，最多嵌套 8 层。Agent 控制放在组外。
+- `<wait time="3"/>` 一到主轨队首就开始计时，此前的动作可以继续运行。三秒后，后续 Action 可以进入各自的业务 Channel。
+- `<wait time="3">…</wait>` 先等此前放行的动作全部完成，再开始计时。三秒后才放行组内动作。闭标签照常等待本组完成。
+
+两种写法的 time 都以秒为单位，取 0.001 至 60，每轮合计最多 120 秒。优先写整秒，需要更短的延时可写小数。只要求等动作完成时，用 `<wait>…</wait>`。空的 `<wait/>` 或零秒延时均无效。到回复末尾仍有组未关闭会导致本轮失败，Shell 会取消本轮未完成的 Action。连续两个计时标签按序计时。计时标签放在最后，即使后面没有 Action，本轮也要等计时结束。
+
+「先做思考表情，再边笑边说好，最后闭眼。」内层开标签等思考表情完成，内层闭标签等笑容和语音都完成。
 ```xml
 <wait><express emotion="thinking"/><wait><express emotion="happy"/>好。</wait></wait>
 <setExpression emotion="closed"/>
 ```
-「闭眼一秒」（无需等待完成，所以用延时）：
+
+假设下面这句开场白要说 5 秒，Expression 轨空闲，wait 标签在语音开始时到达主轨队首。根据用户要求选择计时起点。
+
+「开始说开场白，说到第 3 秒时笑一下。」笑容最早在第 3 秒开始，此时语音仍在播放。
 ```xml
-<setExpression emotion="closed"/><wait time="1"/><setExpression emotion="clear"/>
+欢迎大家观看这次演示。<wait time="3"/><express emotion="happy"/>
 ```
-「说准备好了，等两秒再笑」（作用域保证说完才开始计时）：
+
+「把开场白说完，等 3 秒再笑，笑完再说『完成』。」笑容最早在第 8 秒开始。闭标签会让最后一句等到笑容结束。
 ```xml
-<wait>准备好了。</wait><wait time="2"/><express emotion="happy"/>
+欢迎大家观看这次演示。<wait time="3"><express emotion="happy"/></wait>完成。
+```
+
+下面两个表情都用 Expression 轨。若思考表情持续 5 秒，主轨在第 3 秒放行笑容，Expression 到第 5 秒才开始执行它。
+```xml
+<express emotion="thinking"/><wait time="3"/><express emotion="happy"/>
 ```
 
 ### 连续演出
@@ -42,7 +57,7 @@
 <wait><express emotion="happy"/></wait>
 ```
 
-「所有表情挨个做，边做边说名称」：每种表情及对应口语放进各自 wait。保留 Display 与 Speech 默认 Channel，二者可并行，但均在下一组前结束。不能保证完全同时开始。省略开场和结束语。
+「所有表情挨个做，边做边说名称」：每种表情及对应口语放进各自 wait。保留 Expression 与 Speech 默认 Channel，二者可并行，但均在下一组前结束。不能保证完全同时开始。省略开场和结束语。
 ```xml
 <wait><express emotion="closed"/>这是闭眼。</wait>
 <wait><express emotion="smile"/>这是微笑。</wait>

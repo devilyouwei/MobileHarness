@@ -82,14 +82,23 @@ public struct AgentGenerator: Sendable {
                 }
                 sentenceSources += located.textSources
                 result += try mapText(sentences.append(text))
-            case .scope(let alias, let boundary):
+            case .scope(let alias, let boundary, let parameters):
                 result += try flush()
+                // A malformed opening cannot be skipped while allowing its body to execute.
+                if !parameters.isEmpty {
+                    try reserve(1)
+                    _ = try capabilities.resolvePause(parameters)
+                }
                 waitDepth += boundary == .start ? 1 : -1
                 do {
                     if alias == "wait" {
                         guard capabilities.supportsWait else { throw GenerationError.unknownCapability }
                         result.append(
-                            .init(.action(.init(actionPath: ActionCall.waitPath, channel: "Wait", scope: boundary))))
+                            .init(
+                                .action(
+                                    .init(
+                                        actionPath: ActionCall.waitPath, channel: "Wait", parameters: parameters,
+                                        scope: boundary))))
                     } else {
                         let call = try capabilities.resolveAction(alias, parameters: [:])
                         result.append(

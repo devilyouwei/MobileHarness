@@ -7,7 +7,7 @@ import FunctionContracts
 public enum FunctionToken: Equatable, Sendable {
     case text(String)
     case action(name: String, parameters: [String: String])
-    case scope(name: String, boundary: CallScope)
+    case scope(name: String, boundary: CallScope, parameters: [String: String] = [:])
 }
 
 public enum GenerationError: Error, Equatable, Sendable {

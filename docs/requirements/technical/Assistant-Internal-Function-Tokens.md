@@ -183,7 +183,7 @@ pub/sub 发后即丢：不补发、不重试、不兜底，错过就是错过。
 State 来源必须跟随 Skill 声明，不能由 Assistant 固定提供，因此 BasicSkill 的 `useStates` 不能迁出 Skill 体系；两个 Skill 合并，不保留旧名，也不保留空壳。
 
 - 新 Skill：`basic-interaction`，目录 `Resources/Skills/BasicInteraction/`。名称表示“与用户的基本交互与环境感知”：表情、聆听控制，以及基础环境 State。它不含任何 control 声明或教学，也不含 Task 或委派策略。
-- `useActions`：`express`、`setExpression`（Channel `Display`）与 `startListening`、`stopListening`（Channel `ListeningControl`）。
+- `useActions`：`express`、`setExpression`（Channel `Expression`）与 `startListening`、`stopListening`（Channel `ListeningControl`）。
 - `useStates`：原 BasicSkill 的全部来源（`agents.applicationcontrol`、`ui.navigation`、`ui.windows`、`platform.system.*`、`agents.writer`）与原 ExpressionInteraction 的 `ui.home.expression`。
 - `Instructions.md`：只保留表情与聆听的用法、窗口独立于 Task 与 Skill 生命周期的规则，以及读取基础 State 的方法；control、Task、wait 内容分别归 `Controls.md` 与 wait 声明。上下文各段（AVAILABLE SKILLS、DELEGATABLE AGENTS、AGENT CONTEXT）只存在于 Assistant 的请求中，其读法归入 Assistant 的 `Controls.md`，不进入共享的 `RequestContext`。
 - 删除 `Resources/Skills/BasicSkill/` 与 `Resources/Skills/ExpressionInteraction/`；`Catalog.json` 以 `basic-interaction` 替换两个条目；Assistant 的 `baseSkills` 由 `basic-skill`、`expression-interaction` 改为 `basic-interaction`。

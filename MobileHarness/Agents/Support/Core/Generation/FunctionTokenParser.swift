@@ -149,16 +149,8 @@ public struct FunctionTokenParser: Sendable {
             scopes.removeLast()
             return .scope(name: name, boundary: .end)
         }
-        if !content.hasSuffix("/") {
-            guard CapabilityRegistry.validName(content), scopedActions.contains(content) else {
-                throw GenerationError.malformedMarkup
-            }
-            guard scopeCount < 32, scopes.count < 8 else { throw GenerationError.limitExceeded }
-            scopeCount += 1
-            scopes.append(content)
-            return .scope(name: content, boundary: .start)
-        }
-        let chars = Array(content.dropLast())
+        let selfClosing = content.hasSuffix("/")
+        let chars = Array(selfClosing ? content.dropLast() : content[...])
         var index = 0
         func whitespace(_ c: Character) -> Bool { c == " " || c == "\n" || c == "\r" || c == "\t" }
         func name() -> String {
@@ -192,7 +184,14 @@ public struct FunctionTokenParser: Sendable {
             guard params.count <= 32 else { throw GenerationError.limitExceeded }
             index += 1
         }
-        return .action(name: alias, parameters: params)
+        if selfClosing { return .action(name: alias, parameters: params) }
+        guard scopedActions.contains(alias),
+            params.isEmpty || (alias == "wait" && params.count == 1 && params["time"] != nil)
+        else { throw GenerationError.malformedMarkup }
+        guard scopeCount < 32, scopes.count < 8 else { throw GenerationError.limitExceeded }
+        scopeCount += 1
+        scopes.append(alias)
+        return .scope(name: alias, boundary: .start, parameters: params)
     }
 
     private static func decodeAttribute(_ value: String) throws -> String {

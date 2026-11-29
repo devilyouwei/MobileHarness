@@ -43,9 +43,9 @@ Skill 是可复用的流程与能力集合，Task 是运行时目标、状态和
 | `path` | `Domain.Module.function` 三段 canonical 路径，必须有所属实现维护的中立声明和真实执行路由；通信函数声明由 Agents/Support/Communication 维护。 |
 | `callType` | 共享 Skill 使用 `action`，包括查询、设备操作、展示。Writer 专属 Skill 使用原生 `tool`。`scheduling` 只用于 Basic Interaction 注册系统调度 `wait`：path 固定为 `Scheduling.Wait.wait`、alias 为 `wait`、无 channel，不对应 Action 声明。 |
 | `alias` | 组合目录内唯一的模型调用标识，作为 Action 的 XML 别名或原生 Tool 名称。保留名为 `wait`，仅可由 `scheduling` 绑定使用。 |
-| `channel` | Action 必填，用于调度。原生 Tool 省略此字段。 |
+| `channel` | Required for ordinary Actions. Omit it for Tools. A supplied Tool channel is ignored during Skill composition and execution. |
 
-加载了 Skill 即可使用其全部合法 Action，不再维护 Agent 权限上限或重复登记函数。不同 Skill 引用同一 path 时，绑定完全相同才合并；类型、别名或 Channel 冲突时整个加载失败。不同 path 也不能共享 alias；同一函数不能同时作为 Action 和 Tool。send 是 Assistant 的 peer control。Task 与 Skill 控制是 Assistant 的固定 control（见 [Agent controls](../Support/Core/Capability/README.md#agent-controls)），Skill 不登记、不释放、不教学 control，control 声明与用法指南由拥有者 Agent 目录的 `Controls.json` 与 `Controls.md` 提供；Skill.json 出现 `useControls` 时解码拒绝。组合器没有固定 Task 函数注入特例。
+加载了 Skill 即可使用其全部合法 Action，不再维护 Agent 权限上限或重复登记函数。不同 Skill 引用同一 path 时，绑定完全相同才合并；类型、别名或 Action 业务 Channel 冲突时整个加载失败。不同 path 也不能共享 alias；同一函数不能同时作为 Action 和 Tool。send 是 Assistant 的 peer control。Task 与 Skill 控制是 Assistant 的固定 control（见 [Agent controls](../Support/Core/Capability/README.md#agent-controls)），Skill 不登记、不释放、不教学 control，control 声明与用法指南由拥有者 Agent 目录的 `Controls.json` 与 `Controls.md` 提供；Skill.json 出现 `useControls` 时解码拒绝。组合器没有固定 Task 函数注入特例。
 
 灵动岛展示由 Agent 自有运行流程调用 `UI.Island.*` 内部工具。Skill 目录只注册模型可用的业务能力。
 
@@ -53,7 +53,7 @@ Skill 是可复用的流程与能力集合，Task 是运行时目标、状态和
 
 [WriterWorkspace](Skills/WriterWorkspace/Skill.json) 是 Writer 的基础作品库 Skill，[WriterFileEditing](Skills/WriterFileEditing/Skill.json) 随编辑域自动激活。作品库 Skill 声明 Gateway 工具与 Writer 本地工具，区分已知 ID 的直接打开或进入与按名称搜索。文件编辑 Skill 依赖作品库 Skill，编辑阶段同时提供两者的工具与教学。详见 [Writer 工作区分域](../Writer/README.md#作品库与工作区分域)。
 
-BasicInteraction 的表情部分教学连续表情演出，提供指定子集的纯串行及“每项语音与表情并行、各项串行”的全量 XML 示例；“所有表情”按当前 express 参数枚举逐项展开，不包括仅用于清除状态的 clear。演出使用完成时等待过渡与恢复的 express，保持默认 Speech/Display Channel；不为有限演出创建需后续用户决策的 Task。资源 revision 随教学递增。`wait` 的注册和全部用法教学（成对作用域、嵌套、自闭 `time` 延时）由 BasicInteraction 的 Skill.json 与 Instructions 拥有；`time` 以秒为单位，教学要求优先整秒，仅在确需不足一秒时用小数。Actions 与共享目录不再提供 wait 条目。
+BasicInteraction 的表情部分教学连续表情演出，提供指定子集的纯串行及“每项语音与表情并行、各项串行”的全量 XML 示例；“所有表情”按当前 express 参数枚举逐项展开，不包括仅用于清除状态的 clear。演出使用完成时等待过渡与恢复的 express，保持默认 Speech/Expression Channel；不为有限演出创建需后续用户决策的 Task。资源 revision 随教学递增。`wait` 的注册和全部用法教学（成对作用域、嵌套、自闭 `time` 延时）由 BasicInteraction 的 Skill.json 与 Instructions 拥有；`time` 以秒为单位，教学要求优先整秒，仅在确需不足一秒时用小数。Actions 与共享目录不再提供 wait 条目。
 
 ### useStates 与当前事实
 
@@ -128,7 +128,7 @@ Assistant 的 [Controls.md](Agents/Assistant/Controls/Controls.md) 教学明确�
 
 ## 调用协议
 
-共享 Skill 的 Action 绑定须声明 Channel。BasicInteraction 的 wait 使用独立的 scheduling 绑定。Channel 是并发概念：只有互斥或占用同一表面、设备、会话的 Action 才共用 Channel，彼此独立的使用不同 Channel 才能并行。当前划分：`Camera`（拍摄与录像，除 cancelCapture）、`CameraCancel`（cancelCapture，取消不得排在被取消的拍照倒计时之后）、`Vision`（Vision.open/close/flip/retry，与拍摄会话独立）、`Window`（openPage 与 Window.*）、`Web`（Web.browse/snapshot/inspect/navigate）、`Device`（Bluetooth.control/readStatus）、`ModelResources`（download/cancel/snapshot）、`History`（History.list/read）、`Provider`（Provider.readSettings）、`Robot`、`ListeningControl`，以及运行时固定的 `Speech`、`Display`（字幕与表情）和 `Listening`。只读查询不再共用 Query。跨 Skill 复用的同一 path（如 Window.*）绑定必须一致。Channel 不替代资源 permit，硬件冲突仍由 Shell 裁决。WriterWorkspace 与 WriterFileEditing 归 Writer 所有，使用原生 Tool 并省略 Channel。
+共享 Skill 的 Action 绑定须声明 Channel。BasicInteraction 的 wait 使用独立的 scheduling 绑定。Channel 是并发概念：只有互斥或占用同一表面、设备、会话的 Action 才共用 Channel，彼此独立的使用不同 Channel 才能并行。当前划分：`Camera`（拍摄与录像，除 cancelCapture）、`CameraCancel`（cancelCapture，取消不得排在被取消的拍照倒计时之后）、`Vision`（Vision.open/close/flip/retry，与拍摄会话独立）、`Window`（openPage 与 Window.*）、`Web`（Web.browse/snapshot/inspect/navigate）、`Device`（Bluetooth.control/readStatus）、`ModelResources`（download/cancel/snapshot）、`History`（History.list/read）、`Provider`（Provider.readSettings）、`Robot`、`ListeningControl`，以及运行时固定的 `Speech`、`Caption`（字幕轮次开头与打印）、`Expression`（瞬时与持续表情）和 `Listening`。只读查询不再共用 Query。跨 Skill 复用的同一 path（如 Window.*）绑定必须一致。Channel 不替代资源 permit，硬件冲突仍由 Shell 裁决。WriterWorkspace 与 WriterFileEditing 归 Writer 所有，使用原生 Tool 并省略 Channel。
 
 ## 基础相册实施契约
 

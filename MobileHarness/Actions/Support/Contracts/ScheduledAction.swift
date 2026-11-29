@@ -43,7 +43,7 @@ public struct ExecutionEnvelope: Sendable {
         self.correlation = correlation
     }
 }
-/// Main-track scheduling events. pause stalls dispatch of later events for the owning input without waiting
+/// Main-track scheduling events. pause stalls dispatch of later events from the same source main FIFO without waiting
 /// for already dispatched Actions.
 public enum ExecutionSchedulingDirective: Sendable, Equatable {
     case beginWait, endWait

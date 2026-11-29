@@ -40,7 +40,7 @@ Budget resolution validates the definition and uses dynamicTimeout before static
 
 ## Completion, failure and ownership
 
-An Action request carries its Channel name and a scheduling scope for wait groups, settlement and cancellation. Channel FIFO is a property of the Shell shared by all owners. A Tool request enters direct execution. Both preserve owner identity for terminal delivery.
+An Action request carries its Channel name and a scheduling scope for wait groups, settlement and cancellation. The Shell buffers tokens by source incarnation and appends each released Action to the shared FIFO named by its registered Channel. ToolRequest carries an ID, path and arguments. It has no scheduling Channel. Each Tool request enters direct execution, independently of Action main queues and business FIFOs. Both preserve owner identity for terminal delivery.
 
 `ActionSchedulingScope` identifies the group for execution, sealing and cancellation. Model rounds, Tasks and inputs remain distinct even if their ID strings match. The execution envelope derives its round ID from the round scope and carries the individual call ID separately. `ScheduledAction` reads its execution ID from the contained `FunctionInvocation`.
 

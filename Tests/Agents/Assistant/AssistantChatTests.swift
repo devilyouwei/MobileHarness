@@ -1030,8 +1030,8 @@ func sameActionPathUsesInvocationOriginForModelFeedback(failed: Bool) async thro
         actions: [
             .init(
                 alias: "caption", path: .init(domain: "UI", module: "Caption", function: "print"),
-                defaultChannel: "Display", requiredParameters: ["text"])
-        ], channels: ["Speech", "Display"])
+                defaultChannel: "Caption", requiredParameters: ["text"])
+        ], channels: ["Speech", "Caption"])
     let agent = try FixtureNativeAgent(
         chat: model, conversations: history,
         context: AgentContextRepository(agent: .assistant, scope: UUID().uuidString, state: FixtureNativeChatState()),

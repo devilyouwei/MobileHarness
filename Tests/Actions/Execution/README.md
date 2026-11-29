@@ -9,7 +9,7 @@ ContainerContextTests also verifies that an explicitly encoded owner snapshot re
 ## Files
 
 - [ActionCompositionTests.swift](ActionCompositionTests.swift)
-- [ChannelSchedulerTests.swift](ChannelSchedulerTests.swift) covers Shell-wide Channel FIFO across owners, sessions and rounds, early admission behind a timer, consecutive and trailing timers, dormant wait phases, cancellation cleanup and independent Channel progress.
+- [ChannelSchedulerTests.swift](ChannelSchedulerTests.swift) covers source main FIFOs, business FIFO order at release, timed and paired waits with a controlled clock, consecutive and trailing timers, scoped cancellation cleanup and independent Agent progress. A held expression allows reply-turn setup and printing to finish on Caption in source order.
 - [ActionLifecycleTests.swift](ActionLifecycleTests.swift)
 - [ActionObservationTests.swift](ActionObservationTests.swift)
 - [ActionsContainerTests.swift](ActionsContainerTests.swift)
