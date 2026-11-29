@@ -721,7 +721,8 @@ private actor RevocationDevice {
     let invocation = try lifecycleInvocation(owner: owner, lease: lease, feedback: .none)
     try await scheduler.enqueue(invocation: invocation)
     await device.running.wait()
-    try await scheduler.enqueue(invocation: invocation)
+    let queued = try lifecycleInvocation(owner: owner, lease: lease, feedback: .none)
+    try await scheduler.enqueue(invocation: queued)
     let next = lifecycleOwner(otherAgent)
     let replacement = try await resources.acquire(resources: [armResource], owner: next, duration: .seconds(10)) {
         await scheduler.cancel(resources: $0)
@@ -729,9 +730,9 @@ private actor RevocationDevice {
     #expect(await device.starts == 1)
     #expect(await resources.snapshot()[armResource] == .locked(next))
     #expect(await scheduler.diagnosticSnapshot().records.filter { $0.phase == .cancelled }.count == 2)
-    await #expect(throws: ResourceError.staleLease) {
-        try await scheduler.enqueue(invocation: invocation)
-    }
+    await #expect(throws: CancellationError.self) { try await scheduler.enqueue(invocation: invocation) }
+    let stale = try lifecycleInvocation(owner: owner, lease: lease, feedback: .none)
+    await #expect(throws: ResourceError.staleLease) { try await scheduler.enqueue(invocation: stale) }
     try await resources.release(replacement, owner: next)
 }
 
@@ -1026,26 +1027,29 @@ func hostProducerCancellationPreservesOtherSessionAndOtherAgent() async throws {
     let assistantIdentity = try await manager.identity(.assistant)
     let otherIdentity = try await manager.identity(otherAgent)
     var original: OutputEnvelope?
-    for (id, owner) in [
-        ("current", ExecutionOwner(agent: .assistant, incarnation: assistantIdentity, sessionID: session)),
+    for (id, channel, owner) in [
+        ("current", "Control", ExecutionOwner(agent: .assistant, incarnation: assistantIdentity, sessionID: session)),
         (
-            "otherSession",
+            "otherSession", "Display",
             ExecutionOwner(agent: .assistant, incarnation: assistantIdentity, sessionID: UUID().uuidString)
         ),
-        ("otherAgent", ExecutionOwner(agent: otherAgent, incarnation: otherIdentity, sessionID: session)),
+        ("otherAgent", "Control", ExecutionOwner(agent: otherAgent, incarnation: otherIdentity, sessionID: session)),
     ] {
         let input = AgentInput(id: UUID().uuidString, sessionID: owner.sessionID, payload: .text(id))
         let envelope = OutputEnvelope(
             source: owner.agent, context: input.context,
-            output: .actionCall(ActionCall(actionPath: lifecyclePath, channel: "Control", parameters: ["id": id])),
+            output: .actionCall(ActionCall(actionPath: lifecyclePath, channel: channel, parameters: ["id": id])),
             taskScope: input.taskScope)
         if id == "current" { original = envelope }
         try await scheduler.enqueue(invocation: ScheduledAction(envelope: envelope, owner: owner, feedback: .none))
     }
     var entered = probe.entered.stream.makeAsyncIterator()
-    for _ in 0..<3 { _ = await entered.next() }
+    let first = await entered.next()
+    let second = await entered.next()
+    #expect(Set([first, second].compactMap { $0 }) == ["current", "otherSession"])
     try await gateway.cancelCalls(for: agent, sessionID: session)
     #expect(await probe.cleaned == ["current"])
+    #expect(await entered.next() == "otherAgent")
     let cancelled = try #require(original)
     await #expect(throws: CancellationError.self) {
         try await scheduler.finish(scope: cancelled.schedulingScope, source: .assistant)

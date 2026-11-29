@@ -1,6 +1,6 @@
 # Agents — Cognition, authorization and role coordination
 
-[开发规范](AGENTS.md)
+[Development guide](AGENTS.md)
 
 ## Responsibilities and boundaries
 
@@ -29,14 +29,14 @@ App binds camera/device/voice and maintenance collaboration through neutral port
 
 ## Agent categories
 
-每个角色的 `Agent.json.category` 是生产分类的唯一声明，加载器严格验证后通过 AgentConfiguration 传入不可变的 `AgentDescriptor.category`。AgentCategory 定义在 [AgentCore 身份契约](Support/Core/AgentDescriptor.swift)，只包含 perception 与 cognition，无默认类别。
+Each role declares its category in `Agent.json.category`. The loader validates it and passes it through AgentConfiguration into the immutable `AgentDescriptor.category`. [AgentCategory](Support/Core/AgentDescriptor.swift) accepts perception or cognition and requires an explicit value.
 
-| category | 角色 |
+| Category | Roles |
 | --- | --- |
-| cognition | Assistant、Writer、Memory |
-| perception | SpeechPerception、VisionPerception、ApplicationControl |
+| cognition | Assistant, Writer, Memory |
+| perception | SpeechPerception, VisionPerception, ApplicationControl |
 
-cognition 表示认知职责；perception 包括感知预处理、快速响应及确定性执行。类别不等于是否调用模型，不授予权限，也不自动改变调度、队列、模型选择或持久化。通信收窄和轮次有效能力投影保留原类别。
+Cognition covers cognitive responsibilities. Perception includes sensory preprocessing, fast responses and deterministic execution. Model use, permissions, scheduling, queues and persistence have their own policies. Communication restrictions and per-round capability projections preserve the role category.
 
 ## Root source ownership
 
@@ -136,7 +136,7 @@ Ordinary `setSceneActive(false)` reports the scene fact, joins VisionPerception 
 
 ## Reflexive state reads and disclosure
 
-每个角色容器通过 `business.lifecyclePhase` 公开实际角色的生命周期：registered、running、paused、stopped 或 failed。容器还未安装角色时返回 notInstalled，关闭后没有角色实例时返回 stopped。直接调用 stateSnapshot() 和已加载 Skill 选中该容器路径时，读到同一个值。
+Each role container exposes its lifecycle through `business.lifecyclePhase`: registered, running, paused, stopped or failed. It reports notInstalled before role installation and stopped after teardown. Direct stateSnapshot() calls and Skill-selected reads of the same container path observe the same value.
 
 `AgentContainer.stateSnapshot() async throws` reads only root lifecycle/health and returns six role path indices. stateReaders() binds independent weak-owner role readers using local AgentStateSnapshot, without reading private role context during discovery. Roles expose lifecycle, queue counters, installation/closure and private task/Skill counts or phases; no messages, goals, credentials or reasoning are copied into this inspection view. Root lifecycle failure is separate from normal suspension. Role State reads use Agent.residentContext() and the repository’s last initialized committed memory. They never restore persistence, wait for a pending write or trigger startup. Before initialization the context fields are unknown; Agent start retains restoration and failure ownership.
 
@@ -162,7 +162,7 @@ Agent task presentation belongs to the executing role: Writer publishes its crea
 
 SpeechPerception owns recognition-caption onset, VAD progress and ASR settlement. The reply caption stays until the new reply begins. Assistant combines VAD and ASR facts with its generation shutdown and Action execution feedback to decide when queued input may run.
 
-各角色均通过自己绑定的 Gateway consumer 调用内部灵动岛工具：SpeechPerception 拥有聆听/识别，Assistant 的语音子能力拥有合成/真实播放，VisionPerception 沿既有相机输入处理摄影，ApplicationControl 沿连接输入处理蓝牙提示；Assistant 同时管理自身任务、推理等待和语音输出。Actions 不设集中 UI 状态观察器代发。内部调用结果（含异常）由所属执行者处理，只有显式 LLM 调用反馈能触发 ReACT；Assistant 结果来源与续轮规则见 [Assistant](Assistant/README.md#results-history-and-continuation)。
+Each role calls internal Island Tools through its own bound Gateway endpoint. SpeechPerception presents listening and recognition, Assistant presents its tasks, inference waits, synthesis and actual playback, VisionPerception handles camera input, and ApplicationControl handles connection input. Each owner consumes its internal Tool outcomes and errors. Only explicit model calls can contribute execution feedback to ReACT. [Assistant continuation](Assistant/README.md#results-history-and-continuation)
 
 Skill-selected State can carry immutable images. Camera preview policy stays in Actions; shared Context/Chat handles scope reset, request assembly, budget protection and metadata-only audit. New user input retains images; a new dialog releases explicit selections through the owner callback.
 
@@ -172,7 +172,7 @@ Shared output execution carries private resource-scope bindings outside model me
 
 Agent startup binds the shared communication repository to its output router before any role accepts work. Assistant owns foreground scopes and its conversation messages; Writer owns workspace tasks and its own messages. Cross-role control and completion travel through authenticated communication records, while HTTP transport evidence uses the shared deletable log. History presentation never reads another role's private task state to decide execution.
 
-Assistant 通过 state.set / state.clear（name=task） 管理前台任务，通过 send 向 Writer 发出 agent.task.v1。Writer 自主管理任务并回报 agent.task.events.v1。固定任务执行方共用回报契约，按信封类型执行固定任务收尾。Writer 在作品库域按关键词分页查询，显式创建或进入后切到隔离的工作区域。纯查看使用只读呈现域。职责、延迟准备与完成边界见 [Writer](Writer/README.md#作品库与工作区分域)。
+Assistant manages its foreground task with state.set and state.clear using name=task, and sends agent.task.v1 to Writer through send. Writer manages delegated work and reports agent.task.events.v1. Fixed-task executors use the same reporting contract and process terminal events by envelope kind. Writer pages through keyword matches in its library, enters an isolated workspace after explicit creation or entry, and uses a read-only presentation scope for viewing. [Writer workspaces](Writer/README.md#作品库与工作区分域)
 
 ## Prompt ownership and discovery
 
@@ -180,21 +180,21 @@ The App supplies the default prompt language through the existing Agent root. Th
 
 Each role owns its public description in [Resources/Agents/<Role>/Description.md](Resources/AgentAuthoring.md) and its private model instructions in its own resource directory. Support validates resource schema v15 and projects the v11 compiled contract. Assistant assembles System protocols, its own identity, Skill instructions and a public peer directory filtered by the actual instance communication policy and the shared executable delegation adapter. AgentCore renders the supplied output templates. Writer owns its content-format templates. See [resource contracts](Resources/AgentAuthoring.md).
 
-Writer 运行以委托入口为身份，workspace 是可选编辑目标；前序与 workspace 消息保持同一请求链，界面分别查询。
+A delegation identifies a Writer run. Its workspace is an optional edit target. Preliminary and workspace messages share a request chain, and the UI queries them separately.
 
-Generation resolves Action and text-mapped output to registration-owned Channels. Camera UI inputs expose capture, saving and window controls; closing releases the photo session.
+Generation resolves Action and text-mapped output to registration-owned Channels. Each complete Action or wait goes to Actions in order. The admission receipt lets the sender advance while the Shell owns timers, queued calls and dispatch. Camera UI inputs expose capture, saving and window controls; closing releases the photo session.
 
-Assistant 的用户 final/input 采用短上下文 Decision→统一 Q。已认证同伴及 Action 业务返回值或异常直接进 Q。模型生成结束后继续缓冲。Gateway 结算本轮所有 Channel 和结果投递后，Assistant 冻结同会话待处理输入，通过带身份、来源和时间的 envelope 请求模型。Gateway 负责会话内的 Channel 顺序，其他 Agent 管理独立任务生命周期。
+Assistant routes final speech and user input through its short-context Decision into the input queue. Authenticated peer input, Action business values and errors can enter directly. Input continues to accumulate after generation closes. Once the round’s execution and result delivery settle, Assistant freezes pending inputs for that session and supplies their identities, sources and times to the model. Actions owns Channel FIFO across sessions and producers. Each Agent manages its own tasks.
 
-Assistant/Writer 的排队与请求准备不创建 message；模型实际开始时提交请求，真实失败保留。Assistant 会话为已丢弃及已完成打断发布限时灵动岛详情，Writer 委托生命周期由独立执行仓库保存。
+Assistant and Writer commit the model request when inference starts. Queueing and preparation create no message. Actual failures are retained. Assistant briefly presents Island details for discarded and completed interruptions. Writer persists the delegation lifecycle in its execution repository.
 
-Decision 使用独立于 Assistant 和 Writer 的已提交配置。每次分类从注入的配置读取本地模式及可选云端工厂，在同一次分类内使用该快照。Actions 负责按 Decision 绑定创建固定模型句柄。未配置或失败时保守入队，详情见 [Assistant](Assistant/README.md)。
+Decision reads its own committed configuration for each classification, including the local route and optional cloud factory. The snapshot stays fixed for that classification. Actions creates a pinned model handle from the binding. Missing configuration or classification failure queues the input. [Assistant](Assistant/README.md)
 
-AgentRuntime 通过 AgentBusinessBindings.readWebScreenshot 将 Actions 的当前网页图片注册为 actions.web.screenshot；WebBrowsing 选择后进入共享多模态 State。Agents 不拥有网页截图缓存、压缩或媒体回查，Assistant 不再从 Web feedback 附图。
+AgentRuntime registers the current Actions.Web image as actions.web.screenshot through AgentBusinessBindings.readWebScreenshot. WebBrowsing selects it for shared multimodal State. Actions.Web owns the image cache and compression. Assistant reads the current screenshot through State.
 
 Runtime log projection resolves app-owned status and issue copy through UI.AppLanguage using the App-supplied language reader. The shared adapters preserve canonical function identity, raw result values and producer diagnostics. File ownership and bounded presentation delivery are documented in [Support](Support/README.md).
 
-Decision 的当前独占模型失败由 Assistant 生成类型化呈现值；AgentRuntime 将其投影为带输入身份的本地化错误 Toast 和日志。取消与过期输入不提示。模型选择与入队兜底契约见 [Assistant](Assistant/README.md#full-duplex-input-and-decision)。
+Assistant produces a typed presentation value for failure of the current dedicated Decision model. AgentRuntime projects a localized error Toast and log with the input identity. Cancelled or stale inputs suppress the notice. [Decision model selection and fallback](Assistant/README.md#full-duplex-input-and-decision)
 
 SpeechPerception consumes a saved detection-settings snapshot through its injected host port when creating a VAD session. ApplicationControl transports settings edits through authorized resource functions; see [SpeechPerception](SpeechPerception/README.md).
 
@@ -202,7 +202,7 @@ AgentContainer exposes foregroundDecisionModelID by reading the saved Decision r
 
 SpeechPerception receives a read-only denoising preference and ModelKit enhancement capability through root composition. Its capture-owned PCM preparation runs optional windowed denoising before VAD/ASR; role shutdown and model maintenance join the same native consumer. See [speech processing](SpeechPerception/README.md#optional-speech-enhancement).
 
-PlatformKit 提供只读原生播放区间。SpeechPerception 按 PCM 的原始采集时刻选择起声门槛和静音端点。Actions 仍把播放句柄的生命周期交给 AssistantSpeechOutput 管理。详细参数见 [SpeechPerception](SpeechPerception/README.md)。
+PlatformKit supplies read-only native playback intervals. SpeechPerception selects onset and silence thresholds using the original PCM capture time. AssistantSpeechOutput manages the playback handle lifecycle supplied by Actions. [SpeechPerception](SpeechPerception/README.md)
 
 Assistant owns the `agent.interruption.v1` communication contract and unified target-bound interruption entry. Its independent Decision scheduler emits the same control request used by authorized peers and trusted host adapters; Gateway retains communication authorization and the execution session joins cleanup. See [Assistant interruption](Assistant/README.md#unified-interruption-control).
 
@@ -210,12 +210,12 @@ Agent–Agent communication uses bound AgentMessaging with direct AgentRequestRe
 
 Task event producers declare their production protocols and publish on demand through identity-bound ports and do not know subscribers or their readiness. Assistant statically subscribes to Writer events from startup until role stop; its own in-memory task tracking handles producer/task/session matching and completion cleanup without opening or closing that channel. Shared Support provides generic handles and routing only; it cannot create subscriptions in response to a publication. See [Assistant](Assistant/README.md) and [communication contracts](Support/Core/Communication/README.md).
 
-配置变更通过 App 请求 AgentContainer 退出受影响的语音、Assistant、Writer 或 Decision 工作。Writer 保留已产生的草稿，Decision 废弃旧配置代的结果。首页确认就绪后恢复相关角色入口。
+When configuration changes, App asks AgentContainer to drain affected speech, Assistant, Writer or Decision work. Writer retains existing drafts and Decision discards results from the old configuration generation. The affected roles resume once Home confirms readiness.
 
-感知角色的业务 Tool 使用调用方直接回执，各角色的 Input、Workflow、Output 子目录分别拥有输入接纳、处理策略和输出。
+Perception workflows receive business Tool results at the issuing endpoint. Role Input, Workflow and Output directories own admission, processing policy and outgoing operations respectively.
 
-## 角色代码的职责
+## Role code responsibilities
 
-Input 负责订阅输入源、验证和解码请求、信号分类、批次选择及准入。Workflow 从已接纳的输入开始，管理模型请求、业务步骤、取消恢复以及回执触发的下一步。Output 负责构造和派发对外调用、关联回执、发布事件和呈现结果。容器与注册会话管理角色生命周期。State 提供对外读取的快照，私有请求上下文跟随使用它的角色。
+Input subscribes to sources, validates and decodes requests, classifies signals, selects batches and owns admission. Workflow manages model requests, business steps, cancellation, recovery and follow-up work after receipts. Output constructs and dispatches calls, correlates receipts, publishes events and presents results. Role containers and registration sessions own lifecycle. State exposes snapshots, and each role owns its private request context.
 
-六个角色共用同一套信道声明。业务代码按协议键选择输入或输出，具体名称由参与通信的角色配置。修改信道名时同步修改收发两端。 [channel declaration contract](Resources/AgentAuthoring.md#channels--信道声明)
+All six roles use the same channel declaration schema. Business code selects input or output by protocol ID. Participating roles configure the transport name and must rename both ends together. [Channel declaration contract](Resources/AgentAuthoring.md#channels--信道声明)

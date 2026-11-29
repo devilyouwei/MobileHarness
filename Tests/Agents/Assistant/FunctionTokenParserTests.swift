@@ -450,7 +450,7 @@ func invalidWaitSyntaxIsRejected(_ source: String) throws {
         try budget.append("<wait time='60'/><wait time='60'/><wait time='1'/>") + budget.finish() == [
             .action(.init(actionPath: ActionCall.waitPath, channel: "Wait", parameters: ["time": "60.0"])),
             .action(.init(actionPath: ActionCall.waitPath, channel: "Wait", parameters: ["time": "60.0"])),
-            .rejected(CallRejection(kind: .action, alias: "wait", reason: .limitExceeded)),
+            .action(.init(actionPath: ActionCall.waitPath, channel: "Wait", parameters: ["time": "1.0"])),
         ])
 }
 

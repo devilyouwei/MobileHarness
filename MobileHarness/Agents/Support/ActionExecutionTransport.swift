@@ -95,6 +95,14 @@ public final class ActionExecutionTransport: ActionExecutionEngine {
     private let policy: CommunicationPolicy?
     private let receiveResult: @Sendable (GatewaySignal, SignalEndpoint) async throws -> Void
     private let activeControls = Mutex(0)
+    // Requests may still be resolving their endpoint when management closes a scope.
+    private let pendingAdmissions = Mutex<[UUID: ScheduledAction]>([:])
+
+    private func revokeAdmissions(where matches: (ScheduledAction) -> Bool) {
+        pendingAdmissions.withLock { requests in
+            for request in requests.values where matches(request) { request.admissionTicket.revoke() }
+        }
+    }
 
     private init(
         management: any ActionExecutionManagement, ports: GatewayCapabilities, target: SignalEndpoint,
@@ -289,6 +297,12 @@ public final class ActionExecutionTransport: ActionExecutionEngine {
 
     public func enqueue(invocation: ScheduledAction) async throws -> String {
         guard let owner = invocation.owner else { throw ActionExecutionError.invalidInvocation }
+        let pendingID = UUID()
+        try pendingAdmissions.withLock { requests in
+            guard requests.count < 128 else { throw SignalTransportError.capacityExceeded }
+            requests[pendingID] = invocation
+        }
+        defer { pendingAdmissions.withLock { $0[pendingID] = nil } }
         guard
             case .acknowledged(let id) = try await request(
                 .call(invocation), using: contracts.action,
@@ -362,14 +376,19 @@ public final class ActionExecutionTransport: ActionExecutionEngine {
         try await management.finish(scope: scope, source: source)
     }
     public func cancel(scope: ActionSchedulingScope, source: String) async {
+        revokeAdmissions { $0.envelope.source == source && $0.envelope.schedulingScope == scope }
         await management.cancel(scope: scope, source: source)
     }
-    public func cancel(sessionID: String) async { await management.cancel(sessionID: sessionID) }
-    @discardableResult public func cancel(endpoint: String, incarnation: String, sessionID: String?) async -> Bool {
-        await management.cancel(endpoint: endpoint, incarnation: incarnation, sessionID: sessionID)
+    public func cancel(sessionID: String) async {
+        revokeAdmissions { $0.envelope.sessionID == sessionID }
+        await management.cancel(sessionID: sessionID)
     }
-    public func requiredResources(for call: FunctionRequest) async throws -> Set<ResourceID> {
-        try await management.requiredResources(for: call)
+    @discardableResult public func cancel(endpoint: String, incarnation: String, sessionID: String?) async -> Bool {
+        revokeAdmissions {
+            $0.owner?.endpoint == endpoint && $0.owner?.incarnation == incarnation
+                && (sessionID == nil || $0.envelope.sessionID == sessionID)
+        }
+        return await management.cancel(endpoint: endpoint, incarnation: incarnation, sessionID: sessionID)
     }
     public func finishRoundDelivery(_ roundID: String) async throws {
         try await management.finishRoundDelivery(roundID)
@@ -414,9 +433,6 @@ public struct DetachedActionExecution: ActionExecutionHost {
     }
     public func execute(_ input: FunctionInvocation, owner: ExecutionOwner) async throws -> ActionCompletion {
         throw ActionExecutionError.missingHandler(input.call.actionPath)
-    }
-    public func requiredResources(for call: FunctionRequest) async throws -> Set<ResourceID> {
-        throw ActionExecutionError.missingHandler(call.actionPath)
     }
     public func finishRoundDelivery(_ roundID: String) async throws {}
     public func executionSnapshot() async -> ActionExecutionSnapshot {

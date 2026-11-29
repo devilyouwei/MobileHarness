@@ -18,8 +18,7 @@ extension OutputEnvelope {
         .init(
             source: source.rawValue, sessionID: sessionID, inputID: inputID, schedulingScope: schedulingScope,
             sequence: sequence, callID: callID, context: executionContext,
-            correlation: SignalCausality(envelope: self), orderingScope: source == .assistant ? "conversation" : nil,
-            invocationSnapshot: invocation)
+            correlation: SignalCausality(envelope: self), invocationSnapshot: invocation)
     }
     public var actionObservation: ActionOutputObservation {
         let kind: ActionOutputObservation.Kind
@@ -110,9 +109,6 @@ extension ActionExecutionEngine {
         } else {
             try await schedule(projected, envelope: envelope.schedulingEnvelope)
         }
-    }
-    public func requiredResources(for call: ActionCall) async throws -> Set<ResourceID> {
-        try await requiredResources(for: call.executionRequest.functionRequest)
     }
     public func closeResources(agent: AgentID, incarnation: String) async {
         await closeResources(endpoint: agent.rawValue, incarnation: incarnation)

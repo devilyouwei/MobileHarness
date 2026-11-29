@@ -15,6 +15,7 @@ This target imports Foundation and Synchronization only, with no project-target 
 | PreparedAction / ActionsExecutionPort | Effect-free prepare, one-use revision-bound credential, resources/budget, execute and discard. Root instances retain actual invocations privately. |
 | ActionExecutionEngine / ActionSignalBinding / ScheduledAction / ExecutionStart / ExecutionResult / ActionSchedulingError | Neutral Agent → Action invocation and Action → Agent feedback boundary: Agents binds the Actions receiver and caller result handlers on startup. The Actions Shell owns execution and provides the management interface. |
 | ActionCallSignal / ToolCallSignal / CallReply / CallResultSignal | Per-lane call and round messages share an acknowledgment shape. Their terminal payloads select separate contracts, `action.call.result.v1` and `tool.call.result.v1`. |
+| ActionAdmissionTicket | Copies of one in-process request share a revocable admission ticket. After admission the ticket identifies the Shell scope lifetime for retries. |
 | CallRoundBoundary / CallLane / CallRoundSettlement | A round boundary belongs to one call lane and carries the Assistant-issued round ID and start or end scope. The End acknowledgement returns a settlement handle for that lane. |
 | ActionControl / ActionPauseControl / ActionControlReceipt / ActionExecutionStateChange | Discoverable instance lifecycle commands, optional pause/resume hooks, and independently correlated feedback. The scheduler owns single-instance cancel. Domain settings use ordinary Action calls. Execution identity, control identity, command order and state version remain separate. |
 | ActionExecutionRecord / ActionExecutionSnapshot | Read-only scheduling observation with canonical path, bounded parameter previews and actual completion evidence. The argument preview formatter is also used for Agent-owned execution logs. |
@@ -39,6 +40,8 @@ Budget resolution validates the definition and uses dynamicTimeout before static
 
 ## Completion, failure and ownership
 
+An Action request carries its Channel name and a scheduling scope for wait groups, settlement and cancellation. Channel FIFO is a property of the Shell shared by all owners. A Tool request enters direct execution. Both preserve owner identity for terminal delivery.
+
 `ActionSchedulingScope` identifies the group for execution, sealing and cancellation. Model rounds, Tasks and inputs remain distinct even if their ID strings match. The execution envelope derives its round ID from the round scope and carries the individual call ID separately. `ScheduledAction` reads its execution ID from the contained `FunctionInvocation`.
 
 `CallResultSignal` carries an `ExecutionResult` from the scheduled ledger or a `ToolExecutionResult` with the actual value or execution error. Both retain the execution ID and owner. Result delivery acknowledgment and execution status are separate. `ActionExecutionEventSignal` carries starts and instance control events through a separate contract.
@@ -57,7 +60,7 @@ Prepared credentials are opaque to callers even though they travel as value type
 
 Connection and recovery fact enums expose stable raw values and finite cases for State metadata. Connection facts describe link workflow, independently from physical motion outcomes.
 
-VoicePerceptionHandling.setListening 接收明确 enabled 与会话，返回 SpeechActions.ListeningPolicy 的 enabled/paused/revision。感知 owner 只更新许可并返回快照，调用方负责原生应用；此路径不再次排队 Action。默认实现明确抛出 listeningUnavailable。VoiceOutputHandling.setListening 是原生执行控制端口，完成语义由 Actions/Speech/Listening 定义；旧的 stopListening(sessionID:) 保持仅撤销并发布内部策略的生命周期契约。
+VoicePerceptionHandling.setListening accepts an explicit enabled flag and session, and returns SpeechActions.ListeningPolicy with enabled, paused and revision. The perception owner updates consent and returns a snapshot. The caller applies the native change directly. The default implementation throws listeningUnavailable. VoiceOutputHandling.setListening exposes native execution with the completion contract in Actions/Speech/Listening. stopListening(sessionID:) revokes consent and publishes internal policy.
 
 WindowCapabilities defines neutral WindowOperation and WindowControlCapability. CameraCommandReceipt includes optional windowID; CameraControlCapability exposes an asynchronous identity read with nil default for hosts without window presentation. Native lifecycle ownership stays in Actions, not these value contracts.
 
@@ -68,13 +71,13 @@ CameraControlCapability distinguishes photo setEnabled/flip from setPerceptionEn
 CameraCaptureSettings is a complete validated settings value (photo/video mode, countdown, flash, zoom, duration). CameraCaptureSettings.Update carries only provided fields. CameraControlCapability includes partial configure/cancel, takePhoto(delaySeconds:invocation:) with an optional per-shot 0…30-second override (nil preserves the configured countdown), and typed recording start/wait/stop/save/ignore. Photo capture does not open the window or persist the override; setEnabled owns opening independently. Start accepts an optional validated duration override; its domain owner prepares video mode and otherwise preserves current capture preferences. CameraVideoReceipt separates recording, ready, saved and ignored, carrying recordingID, optional mediaID/duration/stopReason/fileName (a display basename, never a file URL). These values contain no native device or UI implementation. Defaults on capability test adapters reject unavailable operations rather than fabricating a recording.
 
 
-ArtifactStreaming 是已接纳编辑的宿主续写端口，streamID 与 delegateID 必须匹配；追加施加背压，complete 结束单次写入，snapshot 返回实际渲染图片。revoke 关闭普通准入并请求取消，不等待清理；已开始的 abort 不被它再次取消。abort 保存中断草稿并关闭流，release 是合并并发调用的会话清理屏障：加入在途操作后释放编辑资源，失败保留。恢复必须经工具重新接纳，旧流身份无效。它不包含模型或角色实现；服务容量和根关闭契约见 [Artifacts](../../Artifacts/README.md#执行与续写生命周期)。
+ArtifactStreaming continues an admitted edit for a matching streamID and delegateID. Append applies backpressure, complete finishes one write, and snapshot returns the rendered image. Revoke closes ordinary admission and requests cancellation without waiting for cleanup. An abort already in progress retains its own lifetime, saves the interrupted draft and closes the stream. Concurrent release calls share a cleanup barrier that joins outstanding operations before releasing editor resources and preserves failure. Resumption requires fresh Tool admission and a new stream identity. The port is independent of model and role implementations. [Artifact service capacity and shutdown](../../Artifacts/README.md#执行与续写生命周期)
 
-ArtifactEditPreparation 是 edit 接纳回执的 Codable 值，包含续写流身份、路径、原始指令、选区与相邻文本或项目文件列表，以及带版本和范围的关联片段。Writer 按自身请求格式呈现这些事实。
+ArtifactEditPreparation is the Codable edit admission receipt. It contains the stream identity, path, original instruction, selected and adjacent text or project file list, and correlated fragments with versions and ranges. Writer presents these facts in its own request format.
 
-ProviderSettings.writerThinking为私有布尔配置，默认false，跨暂存/呈现端口传递，不携带模型枚举或凭据序列化。生产Writer租约策略由Actions业务装配选择。
+ProviderSettings.writerThinking is a private Boolean with a default of false. Staging and presentation ports carry the value independently of model enumeration and credential serialization. The Actions business assembly selects the production Writer lease policy.
 
-VoicePresentationHandling 分别接收语音转写和回复呈现。setTranscript/finishTranscript 更新转写槽，beginReplyTurn 以可信调用上下文开启回复槽。
+VoicePresentationHandling receives transcript and reply presentation separately. setTranscript and finishTranscript update the transcript slot. beginReplyTurn opens the reply slot using trusted call context.
 
 ToolResponse preserves complete value results without a generic payload-length rejection. Source/round identity, return policy and completion/report validity remain independent checks.
 
@@ -88,12 +91,12 @@ MultimodalContextSnapshot.resourceBindings and ContextImage.resourceScope are pr
 
 CameraPhotoCommandReceipt represents a saved preview and optional feedback issues; CameraControlCapability exposes photo saving, with session expiry owned by Camera.
 
-ArtifactFilePath 统一 Writer 创建与 Artifacts 文件操作的路径校验。入口仅接受 HTML、Markdown 和纯文本文件路径。
+ArtifactFilePath validates paths for both Writer creation and Artifacts file operations. It accepts HTML, Markdown and plain-text file paths.
 
-ProviderSettings 的 decisionUsesLocal、decisionProviderID 和 decisionModel 通过私有设置端口共同传输。Decision 云端绑定共享 Provider 稳定身份和凭据，nil ID 与空模型表示云端未配置。旧文档的 nil 模式在恢复时由 Provider 设置服务解析为有效模式。
+ProviderSettings carries decisionUsesLocal, decisionProviderID and decisionModel together through the private settings port. The cloud Decision binding uses the stable Provider identity and credentials. A nil ID and empty model represent an unconfigured cloud binding. On restoration the Provider settings service resolves the legacy nil mode.
 
-CameraControlCapability 不承担网页图片读取；Actions.Web 通过同一 MultimodalContextSnapshot 契约提供当前截图，不暴露历史媒体加载接口。
+Actions.Web supplies the current screenshot through MultimodalContextSnapshot. CameraControlCapability owns camera operations. Historical media lookup remains outside both interfaces.
 
-ProviderSettings 的 writerUsesLocal 显式区分 Writer 本地选择与未配置；Decision 模式及本地 ID 与云端 Provider/Model 在使用时互斥。字段只描述私有配置，安装验证及运行策略归 Provider 服务与 Agent。
+ProviderSettings.writerUsesLocal distinguishes a local Writer selection from an unconfigured route. Decision’s local mode and model ID are mutually exclusive with its cloud Provider and model. The fields describe private settings. The owning services and Agents validate the selection and apply runtime policy.
 
 ActionInvocationSnapshot in FunctionRequest.swift captures the canonical function and original arguments before effects. It validates at most 128 arguments and 4 MiB encoded input. Snapshots above 128 KiB are archived through an injected Storage port before dispatch; encoding stores the immutable reference while live execution retains raw arguments. Archived replay verifies function and encoded byte count. No attachment bytes, credentials objects or service handles are added. Legacy missing snapshots remain nil.

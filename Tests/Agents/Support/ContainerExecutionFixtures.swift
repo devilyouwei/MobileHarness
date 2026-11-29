@@ -118,9 +118,6 @@ private struct FixtureExecutionEngine: ActionExecutionEngine {
     func execute(_ input: FunctionInvocation, owner: ExecutionOwner) async throws -> ActionCompletion {
         try await direct.execute(input, owner: owner)
     }
-    func requiredResources(for call: FunctionRequest) async throws -> Set<ResourceID> {
-        try await scheduler.requiredResources(for: call)
-    }
     func finishRoundDelivery(_ roundID: String) async throws { try await scheduler.finishRoundDelivery(roundID) }
     func executionSnapshot() async -> ActionExecutionSnapshot { await scheduler.executionSnapshot() }
     func lease(for owner: ExecutionOwner, resources requested: Set<ResourceID>) async -> ResourceLease? {

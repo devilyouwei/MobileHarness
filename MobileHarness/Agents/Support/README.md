@@ -11,7 +11,7 @@ Module-wide [host bindings](../AgentHostBindings.swift) and [Gateway ports](../A
 | File | Responsibility |
 | --- | --- |
 | [RuntimeLogProjection.swift](RuntimeLogProjection.swift) | Passive Action execution, Agent control and Agent/Task log projection with localized app-owned copy. |
-| [ActionDispatcher.swift](ActionDispatcher.swift) | Scheduled Action admission, channel ordering, finish and cancellation barriers. |
+| [ActionDispatcher.swift](ActionDispatcher.swift) | Submits scheduled Actions and delegates finish and cancellation to the execution engine. |
 | [ActionExecutionTransport.swift](ActionExecutionTransport.swift) | Bound Action, Tool and Control request client and per-caller terminal handlers. Connects the Actions endpoint and uses an injected management port for resources and cleanup. |
 | [ToolDispatcher.swift](ToolDispatcher.swift) | Direct Tool calls, fresh execution attachments, caller-owned replies and optional addressed feedback. |
 | [ExecutionRouter.swift](ExecutionRouter.swift) | OutputValidator permission checks and side-effect-free output classification. |
@@ -64,7 +64,7 @@ flowchart LR
     Results --> Logs["Passive localized presentation"]
 ```
 
-Roles produce OutputEnvelope with local processing identity. OutputGateway authenticates producer/incarnation, frozen decision/Skill catalog and Task scope. The producer selects the route with the authorized call type. ActionCall uses ChannelScheduler. ToolCall uses DirectExecutionDispatcher and runs independently of other ToolCalls subject to resource admission. A producer can await each Tool completion before submitting the next. Gateway does not repeat cognitive authorization. Revocation explicitly cancels the matching execution scope.
+Roles produce OutputEnvelope with local processing identity. OutputGateway authenticates producer/incarnation, frozen decision/Skill catalog and Task scope. The producer selects the route with the authorized call type. An ActionCall supplies the Channel name. The Actions Shell orders every admitted call on that Channel across callers and rounds. The ordered sender can submit the next token after admission, including during a timed wait. Shell retains the queued call and resolves its resources. Scope cancellation revokes outstanding transport admissions before joining Actions cleanup. ToolCall uses DirectExecutionDispatcher and runs independently of other ToolCalls subject to resource admission. A producer can await each Tool completion before submitting the next. Gateway does not repeat cognitive authorization. Revocation explicitly cancels the matching execution scope.
 
 InputGateway registers role endpoints. Broadcast requires exact subscription; directed messages and runtime feedback require declared inputs. OutputGateway constructs broadcast metadata from registered contracts. Gateway transports opaque payloads under its own endpoint/envelope/capacity/scope checks. Model context selection is separate.
 
@@ -122,4 +122,4 @@ InputGateway reports completed publication branches through the assembly-provide
 
 OutputExecutionResult exposes the captured invocation for direct native callers. Output diagnostic retention is bounded by both 256 results and 32 MiB original invocation bytes, evicting oldest evidence with a counter. Durable archive references and business records remain authoritative for replay.
 
-InputGateway 在角色启动时绑定定向接收端、发布者和订阅者。OutputGateway 以调用方声明的信道名发送业务信号。 [channel declaration contract](../Resources/AgentAuthoring.md#channels--信道声明)
+InputGateway binds addressed receivers, publishers and subscribers at role startup. OutputGateway sends business signals on the channel named in the caller’s declaration. [channel declaration contract](../Resources/AgentAuthoring.md#channels--信道声明)

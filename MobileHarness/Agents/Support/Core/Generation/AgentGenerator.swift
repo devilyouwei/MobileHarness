@@ -20,7 +20,6 @@ public struct AgentGenerator: Sendable {
     private var sentenceSources: [Range<Int>] = []
     private var calls = 0
     private var waitDepth = 0
-    private var pausedMilliseconds = 0
     private var closed = false
 
     public init(
@@ -111,9 +110,6 @@ public struct AgentGenerator: Sendable {
                         guard case .pause(let milliseconds) = try capabilities.resolvePause(parameters) else {
                             throw GenerationError.invalidParameters
                         }
-                        guard pausedMilliseconds + milliseconds <= CapabilityRegistry.maximumTotalPauseMilliseconds
-                        else { throw GenerationError.limitExceeded }
-                        pausedMilliseconds += milliseconds
                         result.append(
                             .init(
                                 .action(
@@ -133,7 +129,6 @@ public struct AgentGenerator: Sendable {
                     }
                 } catch let error as GenerationError
                     where error == .unknownCapability || error == .invalidParameters || error == .controlInsideWait
-                    || (alias == "wait" && error == .limitExceeded)
                 {
                     result.append(
                         .init(

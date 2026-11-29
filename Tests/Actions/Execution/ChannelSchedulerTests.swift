@@ -236,18 +236,18 @@ private enum ActionTestFailure: Error, Equatable { case playback }
     await sawCancellation.wait()
     let before = await log.values
     #expect(!before.contains("old:end") && !before.contains("finish:returned") && !before.contains("discard:start"))
-    try await executor.enqueue(invocation: actionInvocation("new", input: next))
-    // Independent inputs may run concurrently; cancellation joins only the old input.
+    try await executor.enqueue(invocation: actionInvocation("new", input: next, source: .writer))
     let afterAdmission = await log.values
-    #expect(!afterAdmission.contains("old:end") && !afterAdmission.contains("finish:returned"))
+    #expect(afterAdmission == ["old:start"])
     await releaseCleanup.open()
     await #expect(throws: CancellationError.self) { try await finishing.value }
-    try await executor.finish(scope: .input(next.id), source: AgentID(rawValue: "assistant"))
+    try await executor.finish(scope: .input(next.id), source: .writer)
     let values = await log.values
     #expect(Set(values) == ["old:start", "old:end", "new:start", "new:end", "finish:returned"])
     let oldEnd = try #require(values.firstIndex(of: "old:end"))
     let finish = try #require(values.firstIndex(of: "finish:returned"))
     #expect(oldEnd < finish)
+    #expect(try oldEnd < #require(values.firstIndex(of: "new:start")))
     #expect(try #require(values.firstIndex(of: "new:start")) < #require(values.firstIndex(of: "new:end")))
 }
 
@@ -588,8 +588,9 @@ private func boundary(_ directive: SchedulingDirective, _ input: AgentInput) -> 
     try await scheduler.enqueue(invocation: actionInvocation("display", input: input, path: printPath))
     try await scheduler.schedule(.endWait, envelope: boundary(.endWait, input))
     try await scheduler.enqueue(invocation: actionInvocation("after", input: input, path: printPath))
-    // Dormant UI jobs do not obstruct another task using the same channel and module.
-    try await scheduler.enqueue(invocation: actionInvocation("other", input: other, path: printPath))
+    // The dormant UI jobs hold their FIFO positions while a different Channel progresses.
+    try await scheduler.enqueue(invocation: actionInvocation("later", input: other, source: .writer, path: printPath))
+    try await scheduler.enqueue(invocation: actionInvocation("other", input: other, path: printPath, channel: "Other"))
     try await scheduler.finish(scope: .input(other.id), source: AgentID(rawValue: "assistant"))
     #expect(await log.values == ["before:start", "other:start", "other:end"])
     await releaseBefore.open()
@@ -599,7 +600,9 @@ private func boundary(_ directive: SchedulingDirective, _ input: AgentInput) -> 
     await releaseInside.open()
     await releaseDisplay.open()
     try await scheduler.finish(scope: .input(input.id), source: AgentID(rawValue: "assistant"))
+    try await scheduler.finish(scope: .input(other.id), source: .writer)
     let values = await log.values
+    #expect(try #require(values.firstIndex(of: "after:end")) < #require(values.firstIndex(of: "later:start")))
     #expect(values.firstIndex(of: "after:start")! > values.firstIndex(of: "inside:end")!)
     #expect(values.firstIndex(of: "after:start")! > values.firstIndex(of: "display:end")!)
 }
@@ -782,12 +785,11 @@ private func boundary(_ directive: SchedulingDirective, _ input: AgentInput) -> 
     await scheduler.shutdown()
 }
 
-@Test(.actionCatalog, .timeLimit(.minutes(1))) func parentAndChildSpeechRunIndependentlyWithoutCancellingParent()
+@Test(.actionCatalog, .timeLimit(.minutes(1))) func sameChannelSerializesActionsAcrossOwnersSessionsAndRounds()
     async throws
 {
     let started = ActionTestGate()
     let release = ActionTestGate()
-    let childFinished = ActionTestGate()
     let log = ActionTestLog()
     let scheduler = ChannelScheduler(
         registry: try testActionRegistry(handlers: [
@@ -799,27 +801,28 @@ private func boundary(_ directive: SchedulingDirective, _ input: AgentInput) -> 
                     try Task.checkCancellation()
                 }
                 await log.append("\(invocation.context.source):end")
-                if invocation.context.source == "visionPerception" { await childFinished.open() }
             }
         ]))
-    let session = UUID().uuidString
-    let parent = AgentInput(id: UUID().uuidString, sessionID: session, payload: .text("parent"))
-    let child = AgentInput(id: UUID().uuidString, sessionID: session, payload: .text("child"))
-    try await scheduler.enqueue(invocation: actionInvocation("parent", input: parent, source: .assistant))
+    let parent = AgentInput(id: "input-a", sessionID: "session-a", payload: .text("parent"))
+    let child = AgentInput(id: "input-b", sessionID: "session-b", payload: .text("child"))
+    let call = ActionCall(actionPath: sayPath, channel: "Speech", parameters: ["text": "fixture"])
+    let first = OutputEnvelope(source: .assistant, context: parent.context, output: .actionCall(call), roundID: "r1")
+    let second = OutputEnvelope(
+        source: .visionPerception, context: child.context, output: .actionCall(call), roundID: "r2")
+    try await scheduler.enqueue(invocation: ScheduledAction(envelope: first))
     await started.wait()
-    try await scheduler.enqueue(invocation: actionInvocation("child", input: child, source: .visionPerception))
-    await childFinished.wait()
-    #expect(await log.values == ["assistant:start", "visionPerception:start", "visionPerception:end"])
-    let parentFinish = Task { try await scheduler.finish(scope: .input(parent.id), source: .assistant) }
-    let childFinish = Task { try await scheduler.finish(scope: .input(child.id), source: .visionPerception) }
+    try await scheduler.enqueue(invocation: ScheduledAction(envelope: second))
+    #expect(await log.values == ["assistant:start"])
     await release.open()
-    try await parentFinish.value
-    try await childFinish.value
-    #expect(await log.values == ["assistant:start", "visionPerception:start", "visionPerception:end", "assistant:end"])
+    try await scheduler.finish(scope: .round("r1"), source: .assistant)
+    try await scheduler.finish(scope: .round("r2"), source: .visionPerception)
+    #expect(await log.values == ["assistant:start", "assistant:end", "visionPerception:start", "visionPerception:end"])
     await scheduler.shutdown()
 }
 
-@Test(.actionCatalog) func timedPauseStallsOnlyLaterDispatchAndNeverWaitsForStartedActions() async throws {
+@Test(.actionCatalog, .timeLimit(.minutes(1))) func timedPauseStallsOnlyLaterDispatchAndNeverWaitsForStartedActions()
+    async throws
+{
     let started = ActionTestGate()
     let release = ActionTestGate()
     let log = ActionTestLog()
@@ -838,38 +841,214 @@ private func boundary(_ directive: SchedulingDirective, _ input: AgentInput) -> 
     let input = AgentInput(id: UUID().uuidString, sessionID: UUID().uuidString, payload: .text("pause"))
     try await scheduler.enqueue(invocation: actionInvocation("before", input: input))
     await started.wait()
-    let elapsed = try await ContinuousClock().measure {
-        try await scheduler.schedule(
-            .pause(milliseconds: 200), envelope: boundary(.pause(milliseconds: 200), input))
-    }
-    #expect(elapsed >= .milliseconds(190))
-    // The pause returned while the earlier Action was still running.
+    let gate = boundary(.beginWait, input)
+    let start = ContinuousClock.now
+    try await scheduler.schedule(.pause(milliseconds: 200), envelope: gate)
+    _ = try await scheduler.enqueue(invocation: actionInvocation("after", input: input, channel: "other"))
     #expect(await log.values == ["before:start"])
-    try await scheduler.enqueue(invocation: actionInvocation("after", input: input))
+    // A still owns its Channel when B finishes on a different Channel.
+    while !(await log.values.contains("after:end")) { try await Task.sleep(for: .milliseconds(2)) }
+    #expect(start.duration(to: .now) >= .milliseconds(200))
     await release.open()
-    try await scheduler.finish(scope: .input(input.id), source: AgentID(rawValue: "assistant"))
-    #expect(await log.values.contains("after:end"))
+    try await scheduler.finish(scope: .input(input.id), source: .assistant)
     await scheduler.shutdown()
 }
 
 @Test(.actionCatalog) func pauseEndsWithTaskCancellationAndEnforcesItsBudget() async throws {
     let scheduler = ChannelScheduler(registry: try testActionRegistry(handlers: [:]))
     let input = AgentInput(id: UUID().uuidString, sessionID: UUID().uuidString, payload: .text("cancel"))
-    let pausing = Task {
-        try await scheduler.schedule(
-            .pause(milliseconds: 60_000), envelope: boundary(.pause(milliseconds: 60_000), input))
+    let envelope = boundary(.beginWait, input)
+    for _ in 0..<2 { try await scheduler.schedule(.pause(milliseconds: 60_000), envelope: envelope) }
+    for invalid in [0, 1, 60_001, Int.max] {
+        await #expect(throws: ActionSchedulingError.pauseLimitExceeded) {
+            try await scheduler.schedule(.pause(milliseconds: invalid), envelope: envelope)
+        }
     }
-    try await Task.sleep(for: .milliseconds(50))
-    await scheduler.cancel(scope: .input(input.id), source: AgentID(rawValue: "assistant"))
-    await #expect(throws: CancellationError.self) { try await pausing.value }
-    let other = AgentInput(id: UUID().uuidString, sessionID: UUID().uuidString, payload: .text("budget"))
-    await #expect(throws: ActionSchedulingError.pauseLimitExceeded) {
-        try await scheduler.schedule(
-            .pause(milliseconds: ChannelScheduler.maximumPauseMilliseconds + 1),
-            envelope: boundary(.pause(milliseconds: 1), other))
+    #expect(try await scheduler.stateSnapshot().runtime["pendingDirectives"] == .count(2))
+    let owner = ExecutionOwner(endpoint: "assistant", incarnation: "first", sessionID: input.sessionID)
+    let open = try ScheduledAction(
+        envelope: envelope, call: .init(actionPath: ScheduledAction.waitPath), channel: "Wait", owner: owner,
+        scope: .start)
+    _ = try await scheduler.enqueue(invocation: open)
+    _ = try await scheduler.enqueue(invocation: open)
+    try await scheduler.schedule(.endWait, envelope: envelope)
+    #expect(
+        await scheduler.cancel(endpoint: owner.endpoint, incarnation: owner.incarnation, sessionID: owner.sessionID))
+    await #expect(throws: CancellationError.self) {
+        try await scheduler.finish(scope: .input(input.id), source: .assistant)
     }
-    await #expect(throws: ActionSchedulingError.pauseLimitExceeded) {
-        try await scheduler.schedule(.pause(milliseconds: 0), envelope: boundary(.pause(milliseconds: 1), other))
+    #expect(try await scheduler.stateSnapshot().runtime["pausedScopes"] == .count(0))
+    await scheduler.shutdown()
+}
+
+@Test(.actionCatalog, .timeLimit(.minutes(1))) func mainTrackTimersAdvanceInOrderInsideDormantGroups() async throws {
+    let started = ActionTestGate()
+    let release = ActionTestGate()
+    let firstTimer = ActionTestGate()
+    let secondTimer = ActionTestGate()
+    let thirdTimer = ActionTestGate()
+    let wakes = ActionTestLog()
+    let effects = ActionTestLog()
+    let registry = try testActionRegistry(handlers: [
+        sayPath: { invocation in
+            let name = invocation.call.parameters["text"]!
+            await effects.append(name)
+            if name == "A" {
+                await started.open()
+                await release.wait()
+            }
+        }
+    ])
+    let scheduler = ChannelScheduler(
+        executor: fixtureExecutionPort(actions: registry.bindings),
+        sleepUntil: { _ in
+            await wakes.append("armed")
+            switch await wakes.values.count {
+            case 1: await firstTimer.wait()
+            case 2: await secondTimer.wait()
+            default: await thirdTimer.wait()
+            }
+        })
+    let input = AgentInput(id: "original", sessionID: "s", payload: .text("original"))
+    let other = AgentInput(id: "other", sessionID: "t", payload: .text("other"))
+    let envelope = boundary(.beginWait, input)
+    _ = try await scheduler.enqueue(invocation: actionInvocation("A", input: input, channel: "a"))
+    await started.wait()
+    try await scheduler.schedule(.beginWait, envelope: envelope)
+    for _ in 0..<2 { try await scheduler.schedule(.pause(milliseconds: 1), envelope: envelope) }
+    _ = try await scheduler.enqueue(invocation: actionInvocation("B", input: input, channel: "b"))
+    try await scheduler.schedule(.endWait, envelope: envelope)
+    try await scheduler.schedule(.pause(milliseconds: 1), envelope: envelope)
+    _ = try await scheduler.enqueue(invocation: actionInvocation("C", input: other, channel: "b"))
+    _ = try await scheduler.enqueue(invocation: actionInvocation("D", input: other, channel: "d"))
+    while !(await effects.values.contains("D")) { await Task.yield() }
+    #expect(await wakes.values.count == 1)
+    #expect(await effects.values == ["A", "D"])
+    await firstTimer.open()
+    while await wakes.values.count < 2 { await Task.yield() }
+    #expect(await effects.values == ["A", "D"])
+    await secondTimer.open()
+    while await wakes.values.count < 3 { await Task.yield() }
+    #expect(await effects.values == ["A", "D"])
+    await release.open()
+    try await scheduler.finish(scope: .input(other.id), source: .assistant)
+    #expect(await effects.values == ["A", "D", "B", "C"])
+    let finished = ActionTestLog()
+    let ending = Task {
+        try await scheduler.finish(scope: .input(input.id), source: .assistant)
+        await finished.append("settled")
     }
+    #expect(await finished.values.isEmpty)
+    await thirdTimer.open()
+    try await ending.value
+    await scheduler.shutdown()
+}
+
+@Test(.actionCatalog) func fullMainTrackStillAcceptsCloseAndJoinsWaitOnlyInterruption() async throws {
+    let scheduler = ChannelScheduler(registry: try testActionRegistry(handlers: [:]))
+    let input = AgentInput(id: "full", sessionID: "session", payload: .text("fixture"))
+    let envelope = boundary(.beginWait, input)
+    let owner = ExecutionOwner(endpoint: "assistant", incarnation: "first", sessionID: input.sessionID)
+    let timer = try ScheduledAction(
+        envelope: envelope, call: .init(actionPath: ScheduledAction.waitPath, parameters: ["time": "60"]),
+        channel: "Wait", owner: owner)
+    _ = try await scheduler.enqueue(invocation: timer)
+    _ = try await scheduler.enqueue(invocation: timer)
+    try await scheduler.schedule(.beginWait, envelope: envelope)
+    for _ in 0..<253 { try await scheduler.schedule(.pause(milliseconds: 1), envelope: envelope) }
+    await #expect(throws: ActionSchedulingError.inputCapacityExceeded) {
+        try await scheduler.schedule(.pause(milliseconds: 1), envelope: envelope)
+    }
+    try await scheduler.schedule(.endWait, envelope: envelope)
+    #expect(try await scheduler.stateSnapshot().runtime["pendingDirectives"] == .count(256))
+    #expect(await scheduler.cancel(endpoint: owner.endpoint, incarnation: owner.incarnation))
+    #expect(try await scheduler.stateSnapshot().runtime["inputs"] == .count(0))
+    await #expect(throws: CancellationError.self) { _ = try await scheduler.enqueue(invocation: timer) }
+    #expect(try await scheduler.stateSnapshot().runtime["pendingDirectives"] == .count(0))
+    await scheduler.shutdown()
+}
+
+@Test(.actionCatalog, .timeLimit(.minutes(1))) func interruptionFencesLateAdmissionWhilePreparationJoins() async throws
+{
+    let preparing = ActionTestGate()
+    let cancelled = ActionTestGate()
+    let release = ActionTestGate()
+    let effects = ActionTestLog()
+    let registry = try testActionRegistry(handlers: [sayPath: { _ in await effects.append("effect") }])
+    let backing = fixtureExecutionPort(actions: registry.bindings)
+    let scheduler = ChannelScheduler(
+        executor: .init(
+            catalog: backing.catalog,
+            prepare: { input, callProtocol in
+                let ticket = try await backing.prepare(input, callProtocol)
+                await preparing.open()
+                await withTaskCancellationHandler {
+                    await release.wait()
+                } onCancel: {
+                    Task { await cancelled.open() }
+                }
+                return ticket
+            }, execute: backing.execute, discard: backing.discard))
+    let input = AgentInput(id: "in-flight", sessionID: "s", payload: .text("fixture"))
+    let owner = ExecutionOwner(endpoint: "assistant", incarnation: "current", sessionID: input.sessionID)
+    let call = ActionCall(actionPath: sayPath, channel: "speech", parameters: ["text": "fixture"])
+    let envelope = OutputEnvelope(source: .assistant, context: input.context, output: .actionCall(call))
+    let first = try ScheduledAction(envelope: envelope, owner: owner)
+    let later = try ScheduledAction(envelope: envelope, owner: owner)
+    let admitting = Task { try await scheduler.enqueue(invocation: first) }
+    await preparing.wait()
+    let interrupt = Task { await scheduler.cancel(endpoint: owner.endpoint, incarnation: owner.incarnation) }
+    await cancelled.wait()
+    await #expect(throws: CancellationError.self) { _ = try await scheduler.enqueue(invocation: later) }
+    await release.open()
+    await #expect(throws: CancellationError.self) { _ = try await admitting.value }
+    #expect(await interrupt.value)
+    for stale in [first, later] {
+        await #expect(throws: CancellationError.self) { _ = try await scheduler.enqueue(invocation: stale) }
+    }
+    #expect(try await scheduler.stateSnapshot().runtime["inputs"] == .count(0))
+    #expect(await effects.values.isEmpty)
+    await scheduler.shutdown()
+}
+
+@Test(.actionCatalog, .timeLimit(.minutes(1))) func lateTimerWakeCannotReleaseAReplacementScope() async throws {
+    let armed = ActionTestGate()
+    let cancelling = ActionTestGate()
+    let wake = ActionTestGate()
+    let effects = ActionTestLog()
+    let registry = try testActionRegistry(handlers: [
+        sayPath: { invocation in
+            await effects.append(invocation.call.parameters["text"]!)
+        }
+    ])
+    let scheduler = ChannelScheduler(
+        executor: fixtureExecutionPort(actions: registry.bindings),
+        sleepUntil: { _ in
+            await armed.open()
+            await withTaskCancellationHandler {
+                await wake.wait()
+            } onCancel: {
+                Task { await cancelling.open() }
+            }
+        })
+    let input = AgentInput(id: "same-id", sessionID: "session", payload: .text("first"))
+    let envelope = boundary(.beginWait, input)
+    try await scheduler.schedule(.pause(milliseconds: 50), envelope: envelope)
+    _ = try await scheduler.enqueue(invocation: actionInvocation("held", input: input))
+    await armed.wait()
+    let interrupt = Task { await scheduler.cancel(scope: .input(input.id), source: .assistant) }
+    await cancelling.wait()
+    await #expect(throws: CancellationError.self) {
+        try await scheduler.schedule(.pause(milliseconds: 1), envelope: envelope)
+    }
+    let other = AgentInput(id: "other", sessionID: "session", payload: .text("independent"))
+    _ = try await scheduler.enqueue(invocation: actionInvocation("other", input: other))
+    try await scheduler.finish(scope: .input(other.id), source: .assistant)
+    #expect(await effects.values == ["other"])
+    await wake.open()
+    await interrupt.value
+    _ = try await scheduler.enqueue(invocation: actionInvocation("replacement", input: input))
+    try await scheduler.finish(scope: .input(input.id), source: .assistant)
+    #expect(await effects.values == ["other", "replacement"])
     await scheduler.shutdown()
 }

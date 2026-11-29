@@ -220,9 +220,6 @@ public final class ActionExecutionCoordinator: ActionExecutionHost {
         defer { endCall(key) }
         return try await direct.execute(input, owner: owner)
     }
-    public func requiredResources(for call: FunctionRequest) async throws -> Set<ResourceID> {
-        try await scheduler.requiredResources(for: call)
-    }
     public func finishRoundDelivery(_ roundID: String) async throws {
         try await scheduler.finishRoundDelivery(roundID)
     }

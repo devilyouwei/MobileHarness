@@ -1,4 +1,5 @@
 import Foundation
+import FunctionContracts
 
 /// Immutable Agent-local capability snapshot, shared by prompt exposure, resolution and validation.
 public struct CapabilityRegistry: Sendable {
@@ -81,28 +82,13 @@ public struct CapabilityRegistry: Sendable {
             parameters: parameters.filter { allowed.contains($0.key) })
     }
 
-    /// Longest single `<wait time/>` pause and the cumulative pause budget of one generation.
-    public static let maximumPauseMilliseconds = 60_000
-    public static let maximumTotalPauseMilliseconds = 120_000
-
-    /// Validates the registered `wait` self-closing form. `time` is decimal seconds, resolved to milliseconds.
+    /// Checks the Skill grant and decodes the shared decimal-seconds syntax.
     public func resolvePause(_ parameters: [String: String]) throws -> SchedulingDirective {
         guard supportsWait else { throw GenerationError.unknownCapability }
-        guard Set(parameters.keys) == ["time"], let text = parameters["time"], text.utf8.count <= 16,
-            let seconds = Self.decimal(text)
-        else { throw GenerationError.invalidParameters }
-        let milliseconds = (seconds * 1000).rounded()
-        guard milliseconds >= 1, milliseconds <= Double(Self.maximumPauseMilliseconds) else {
+        guard let milliseconds = ExecutionSchedulingDirective.pauseMilliseconds(for: parameters) else {
             throw GenerationError.invalidParameters
         }
-        return .pause(milliseconds: Int(milliseconds))
-    }
-
-    private static func decimal(_ text: String) -> Double? {
-        let parts = text.split(separator: ".", maxSplits: 1, omittingEmptySubsequences: false)
-        guard parts.count <= 2, parts.allSatisfy({ !$0.isEmpty && $0.utf8.allSatisfy { (48...57).contains($0) } })
-        else { return nil }
-        return Double(text)
+        return .pause(milliseconds: milliseconds)
     }
 
     public func isControl(_ alias: String) -> Bool { controls.contains { $0.alias == alias } }

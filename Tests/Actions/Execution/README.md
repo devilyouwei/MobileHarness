@@ -6,10 +6,10 @@ ActionsContainerTests exercises pure preparation, credentials, both call protoco
 
 ContainerContextTests also verifies that an explicitly encoded owner snapshot remains a JSON object through collection and that read failures propagate, rather than encoding Data as a base64 string.
 
-## 文件归属
+## Files
 
 - [ActionCompositionTests.swift](ActionCompositionTests.swift)
-- [ChannelSchedulerTests.swift](ChannelSchedulerTests.swift)：Actions Shell调度契约。
+- [ChannelSchedulerTests.swift](ChannelSchedulerTests.swift) covers Shell-wide Channel FIFO across owners, sessions and rounds, early admission behind a timer, consecutive and trailing timers, dormant wait phases, cancellation cleanup and independent Channel progress.
 - [ActionLifecycleTests.swift](ActionLifecycleTests.swift)
 - [ActionObservationTests.swift](ActionObservationTests.swift)
 - [ActionsContainerTests.swift](ActionsContainerTests.swift)

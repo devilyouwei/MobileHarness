@@ -26,11 +26,27 @@ flowchart LR
 
 [`Scheduling/`](Scheduling/) holds ChannelScheduler, its Channel lanes, diagnostics and the passive execution ledger.
 
-Bounded task-local FIFO/wait trees with separate resource arbitration. [ChannelScheduler](Scheduling/ChannelScheduler.swift) owns ordering, admission, finish, cancel and passive execution observation. Each task root contains phases and nested wait groups. A wait joins preceding parent work, executes ordinary per-Channel FIFO internally and releases its continuation only when closed and all children complete. Open active phases may execute received calls; dormant groups hold no resource locks. The caller selects this tree by sending an ActionCall and supplies the Channel on the scheduled request.
+The Shell maintains one FIFO per Channel across all callers, with scoped wait trees and separate resource arbitration. [ChannelScheduler](Scheduling/ChannelScheduler.swift) owns ordering, admission, finish, cancel and passive execution observation. Each task root contains phases and nested wait groups. A wait joins preceding parent work, executes ordinary per-Channel FIFO internally and releases its continuation only when closed and all children complete. Open active phases may execute received calls; dormant groups hold no resource locks. The caller selects this tree by sending an ActionCall and supplies the Channel on the scheduled request.
 
 The scheduler keys each root by producer and typed scheduling scope. The execution coordinator admits each round separately on the Action and Tool call lanes. It closes admission at each lane’s End and returns a settlement handle. Finishing or cancelling a round selects that root even when an input uses the same ID string. Session and endpoint cancellation continue to select all matching roots.
 
-`wait` is a scoped ActionCall handled on the Shell's main track. A Skill registers it (`callType: "scheduling"`, no Channel); the Shell converts its scoped ActionCall into internal `beginWait`, `endWait` and `pause(milliseconds:)` directives and owns no instructions or catalog text. Agent controls are never allowed inside a wait. A pause (`<wait time="seconds"/>`, decimal seconds on the call, converted to milliseconds by the Shell) is accepted for a tracked task after the producer's earlier events, holds only that task's main-track dispatch for the timer and never joins Actions already dispatched, so Channel lanes keep running. Each task may pause at most 120 seconds in total (`pauseLimitExceeded`); explicit cancellation, session cancellation or shutdown cancels the timer and the caller receives cancellation instead of a completed pause, and a pause holds no resource lock or Channel capacity.
+The main track is a logical FIFO per scope. A prepared job is stored once in its phase lane with a Shell-wide sequence number. The oldest pending timer marks the first unreleased position. The write stack can accept more jobs and nested opens and closes while this timer runs. A structural close records its sequence, so the execution cursor crosses it only after release and completion of the corresponding phase. Each scope runs at most one timer, even if several pauses have already been acknowledged. A timer starts when reached in token order, including in a dormant group. Expiry never waits for running jobs on other Channels.
+
+```mermaid
+flowchart LR
+    I["action.call"] --> W["Admit in token order"]
+    W -->|"job: reserve Channel position"| P["Phase lanes in the wait tree"]
+    W -->|"open / close: push / pop"| P
+    W -->|"timed marker"| T["One active timer per scope"]
+    T -->|"expiry releases later positions"| E["Eligible head of active phase"]
+    P --> E
+    E --> F["Earliest outstanding job on its Channel"]
+    F --> R["Resource permit and execution"]
+    U["tool.call"] --> D["Concurrent direct calls"]
+    D --> R
+```
+
+The Shell decodes authorized `wait` calls and acknowledges each admitted directive immediately. A timed marker occupies no business Channel. Ordinary Action calls reserve their Channel position even behind a timer. For example, given `A <wait> <wait time="2"/> B </wait>`, B waits for both the two-second timer and A. Those waits can overlap. Consecutive timers in the same scope run in sequence. Finish joins trailing timers even in a scope containing only waits. Interruption cancels the timer and joins queued credential disposal and running cleanup. The original wait receipt remains an admission receipt.
 
 | Boundary | Limit / policy |
 | --- | --- |
@@ -38,13 +54,15 @@ The scheduler keys each root by producer and typed scheduling scope. The executi
 | Live Channel names | 16 process-wide |
 | Unfinished Actions per Channel name | 32 across all tasks, including running/dormant |
 | Cumulative Actions / waits per task | 120 / 32; root additional, at most 65 phases |
+| Pending directives | 256 across scopes, including a reserved close per open group. Admission rejects overflow. |
+| Timed wait | 1–60,000 ms each, 120,000 ms cumulative per scope. |
 | Runtime wait depth | Eight; parser also bounds combined lexical depth |
 | Preparation admissions | 128 concurrent |
 | Finish | One terminal signal and one waiter; duplicate finish rejects |
 
-Active phase lane heads are collected in admission order. An optional neutral orderingScope adds same source/session/Channel FIFO across round trees, including earlier dormant jobs and running cleanup; Assistant supplies it, and unrelated producers and Channels stay independent. A cancelled job releases its lane after actual handler cleanup, never at the cancellation request. Overflow never evicts admitted work and offers no backpressure or retry queue: the Agents adapter records the failure and cancels the owning tree.
+The Shell assigns a sequence number on successful admission. An active phase can start its Channel head once all earlier admissions on that Channel have finished or been removed. This includes earlier jobs in dormant wait phases across all scope trees. Running jobs hold their Channel through cancellation cleanup. Other Channel heads can start independently. Caller identity identifies the result recipient and the work selected for control, cancellation and settlement. Overflow never evicts admitted work and offers no backpressure or retry queue: the Agents adapter records the failure and cancels the owning tree.
 
-Preparation reserves Channel capacity before the asynchronous prepare hop, validates matching envelope/context and registered endpoint scope, and rechecks scope and admission after actor hops. Rejection discards the credential; each accepted job retains the same report store. Caller cancellation and matching scope cancellation join preparation as well as queued/running work. The Shell executes under ResourceCoordinator's permit; action budgets apply during execution, not queue residence, and Channel/wait has no hidden overall timeout. finish seals a root and joins accepted work; unclosed waits fail invalidSchedule and cancel. A handler failure keeps its terminal report and advances later eligible work. Explicit cancellation removes dormant work and joins running handlers before advancing lanes or releasing resources. Executed effects are not rolled back.
+Preparation reserves Channel capacity before the asynchronous prepare hop, validates matching envelope/context and registered endpoint scope, and rechecks scope and admission after actor hops. Actions resolves required resources from the prepared ticket and selects the supplied lease or the current matching owner lease. Rejection discards the credential; each accepted job retains the same report store. Caller cancellation and matching scope cancellation join preparation as well as queued/running work. The Shell executes under ResourceCoordinator's permit; action budgets apply during execution, not queue residence, and Channel/wait has no hidden overall timeout. finish seals a root and joins accepted work; unclosed waits fail invalidSchedule and cancel. A handler failure keeps its terminal report and advances later eligible work. Explicit cancellation removes dormant work and joins running handlers before advancing lanes or releasing resources. Executed effects are not rolled back.
 
 ### Instance control
 

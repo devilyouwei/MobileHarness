@@ -132,7 +132,7 @@ func promptRenderingRejectsMalformedExpressions(body: String) throws {
     #expect(system.contains("AVAILABLE SKILLS") && system.contains("camera-and-vision"))
     #expect(system.contains(try AgentConfigurations.skillInstructions("basic-interaction")))
     #expect(!system.contains("{{functionToken}}"))
-    #expect(system.contains("the same Channel also stays ordered across those tasks"))
+    #expect(system.contains("in admission order across all callers, tasks and rounds"))
     #expect(system.contains("A resource conflict fails unless host policy permits takeover after cleanup"))
     #expect(!system.contains("registered serialization"))
     for role in ["VisionPerception", "Memory", "ApplicationControl"] {

@@ -141,7 +141,7 @@ public actor OutputGateway {
         let task: Task<ToolResponse?, any Error>
     }
     // Same bounded lifetime as admitted input transport; retire only at its terminal boundary.
-    private var outputScopes: Set<OutputScope> = []
+    private var outputScopes: [OutputScope: UUID] = [:]
     private var cancelledScopes: Set<OutputScope> = []
     private var cancellingProducers: [ProducerSession: ExecutionEnd.Reason] = [:]
     private var directExecutions: [String: DirectExecution] = [:]
@@ -491,7 +491,7 @@ public actor OutputGateway {
     }
 
     private func cancelDirectProducer(_ agent: AgentID) async {
-        cancelledScopes.formUnion(outputScopes.filter { $0.source == agent })
+        cancelledScopes.formUnion(outputScopes.keys.filter { $0.source == agent })
         let selected = directExecutions.values.filter { $0.scope.source == agent }
         for execution in selected { execution.task.cancel() }
         // A handler may retire its own producer. Its enclosing transport still owns the join.
@@ -501,7 +501,7 @@ public actor OutputGateway {
         {
             _ = await execution.task.result
         }
-        outputScopes = outputScopes.filter { $0.source != agent }
+        outputScopes = outputScopes.filter { $0.key.source != agent }
         cancelledScopes = cancelledScopes.filter { $0.source != agent }
     }
 
@@ -646,7 +646,7 @@ public actor OutputGateway {
         guard cancellingProducers[producer] == nil else { throw HarnessError.invalidTransition }
         let reason: ExecutionEnd.Reason = interruptionID == nil ? .cancelled : .interrupted
         cancellingProducers[producer] = reason
-        cancelledScopes.formUnion(outputScopes.filter { $0.source == id && $0.session == sessionID })
+        cancelledScopes.formUnion(outputScopes.keys.filter { $0.source == id && $0.session == sessionID })
         let owner = ExecutionOwner(agent: id, incarnation: incarnation, sessionID: sessionID)
         let rounds = openRounds.values.filter { $0.source == id && $0.sessionID == sessionID }
         let ending = endingRounds.filter { key, transition in
@@ -676,8 +676,7 @@ public actor OutputGateway {
         for envelope in rounds {
             guard let round = envelope.roundID else { continue }
             do {
-                try await closeRound(
-                    round, envelope: envelope, owner: owner, reason: reason, alreadyCancelled: true)
+                try await closeRound(round, envelope: envelope, owner: owner, reason: reason)
             } catch {
                 failure = String(describing: error)
             }
@@ -724,8 +723,7 @@ public actor OutputGateway {
     }
 
     private func closeRound(
-        _ id: String, envelope: OutputEnvelope, owner: ExecutionOwner, reason: ExecutionEnd.Reason,
-        alreadyCancelled: Bool = false
+        _ id: String, envelope: OutputEnvelope, owner: ExecutionOwner, reason: ExecutionEnd.Reason
     ) async throws {
         if let ending = endingRounds[id] {
             guard reason != .completed, ending.reason == .completed, openRounds[id] != nil else {
@@ -749,7 +747,8 @@ public actor OutputGateway {
                 failure = failure ?? branchOutcomes.compactMap { $0.1.failure }.first
                 cleanupConfirmed = branchOutcomes.allSatisfy { $0.1.cleanupConfirmed }
             } else {
-                if !alreadyCancelled { await actions.cancel(envelope) }
+                // Release the round boundary retained during endpoint/session interruption.
+                await actions.cancel(envelope)
                 do {
                     try await actions.executor.finishRoundDelivery(id)
                 } catch {
@@ -779,7 +778,7 @@ public actor OutputGateway {
     }
 
     public func cancel(sessionID: String) async {
-        cancelledScopes.formUnion(outputScopes.filter { $0.session == sessionID })
+        cancelledScopes.formUnion(outputScopes.keys.filter { $0.session == sessionID })
         let direct = directExecutions.values.filter { $0.scope.session == sessionID }
         for execution in direct { execution.task.cancel() }
         async let cancelled: Void = actions.cancel(sessionID: sessionID)
@@ -885,7 +884,7 @@ public actor OutputGateway {
         let terminal = Self.isTerminal(envelope.output)
         defer {
             if terminal {
-                outputScopes.remove(scope)
+                outputScopes[scope] = nil
                 cancelledScopes.remove(scope)
             }
         }
@@ -893,12 +892,20 @@ public actor OutputGateway {
             if !terminal {
                 guard !isCancelled(scope) || Self.isInterruption(envelope)
                 else { throw CancellationError() }
-                if envelope.roundID != nil {
-                    guard outputScopes.count < 128 || outputScopes.contains(scope) else { throw HarnessError.queueFull }
-                    outputScopes.insert(scope)
+                let tracksAction: Bool
+                if case .actionCall = envelope.output { tracksAction = true } else { tracksAction = false }
+                if envelope.roundID != nil || tracksAction {
+                    if outputScopes[scope] == nil {
+                        guard outputScopes.count < 128 else { throw HarnessError.queueFull }
+                        outputScopes[scope] = UUID()
+                    }
                 }
             }
+            let generation = outputScopes[scope]
             envelope.invocation = try await captureInvocation(envelope)
+            if case .actionCall = envelope.output {
+                guard generation == outputScopes[scope], !isCancelled(scope) else { throw CancellationError() }
+            }
             tool = try await dispatchOwned(envelope)
             failure = tool?.deliveryFailure
             code = failure == nil ? nil : .deliveryFailed
@@ -975,6 +982,10 @@ public actor OutputGateway {
                     try Task.checkCancellation()
                     roundFailures[roundID] = "Execution feedback failed: \(error)"
                 }
+            } else if case .actionCall(let call) = envelope.output, call.isWait, call.scope == nil,
+                code == .invalidArguments
+            {
+                // This directive has no call ID. Its rejection is retained in the output result.
             } else if case .rejectedCall = envelope.output {
                 // Parser-local rejections are already terminal observations in the Agent.
             } else {
@@ -1097,13 +1108,6 @@ public actor OutputGateway {
                 if let scope = envelope.taskScope {
                     try await manager.registerExecution(envelope.schedulingScope, scope: scope, agent: envelope.source)
                 }
-                let lease: ResourceLease?
-                if token.isWait {
-                    lease = nil
-                } else {
-                    let required = try await actions.executor.requiredResources(for: token)
-                    lease = await execution.lease(for: owner, resources: required)
-                }
                 try Task.checkCancellation()
                 guard !isCancelled(OutputScope(envelope)) else { throw CancellationError() }
                 if let round = envelope.roundID, descriptor.inputs.contains(.executionFeedback),
@@ -1119,10 +1123,15 @@ public actor OutputGateway {
                 } else {
                     feedback = .none
                 }
-                try await actions.dispatch(token, envelope: envelope, owner: owner, feedback: feedback, lease: lease)
+                try await actions.dispatch(token, envelope: envelope, owner: owner, feedback: feedback)
             } catch {
                 // Invocation/availability failures reject only this call. Lifecycle and
                 // structural scheduling failures still close the owning Action tree.
+                if let scheduling = error as? ActionSchedulingError,
+                    scheduling == .pauseLimitExceeded || scheduling == .invalidPause
+                {
+                    throw ActionExecutionFailure(code: .invalidArguments, message: String(describing: scheduling))
+                }
                 if error is ActionSchedulingError || Task.isCancelled || error is CommunicationError {
                     await actions.cancel(envelope)
                 }

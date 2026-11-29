@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 public enum CallScope: String, Codable, Sendable {
     case start, end
@@ -17,7 +18,6 @@ public struct ExecutionEnvelope: Sendable {
     public let sessionID: String
     public let inputID: String
     public let schedulingScope: ActionSchedulingScope
-    public let orderingScope: String?
     public let sequence: UInt64
     public let callID: String?
     public var roundID: String? {
@@ -29,11 +29,10 @@ public struct ExecutionEnvelope: Sendable {
     public init(
         source: String, sessionID: String, inputID: String, schedulingScope: ActionSchedulingScope,
         sequence: UInt64 = 0, callID: String? = nil,
-        context: ActionExecutionContext, correlation: (any Sendable)? = nil, orderingScope: String? = nil,
+        context: ActionExecutionContext, correlation: (any Sendable)? = nil,
         invocationSnapshot: ActionInvocationSnapshot? = nil
     ) {
         self.invocationSnapshot = invocationSnapshot
-        self.orderingScope = orderingScope
         self.source = source
         self.sessionID = sessionID
         self.inputID = inputID
@@ -49,6 +48,46 @@ public struct ExecutionEnvelope: Sendable {
 public enum ExecutionSchedulingDirective: Sendable, Equatable {
     case beginWait, endWait
     case pause(milliseconds: Int)
+
+    public static func pauseMilliseconds(for parameters: [String: String]) -> Int? {
+        guard parameters.count == 1, let text = parameters["time"], text.utf8.count <= 16 else { return nil }
+        let parts = text.split(separator: ".", maxSplits: 1, omittingEmptySubsequences: false)
+        guard parts.allSatisfy({ !$0.isEmpty && $0.utf8.allSatisfy { (48...57).contains($0) } }),
+            let seconds = Double(text)
+        else { return nil }
+        let milliseconds = (seconds * 1000).rounded()
+        return (1...60_000).contains(milliseconds) ? Int(milliseconds) : nil
+    }
+}
+
+/// Retained by copies of one Signal request. A delayed request cannot cross a scope retirement.
+public final class ActionAdmissionTicket: Sendable {
+    private enum State {
+        case pending
+        case admitted(UUID)
+        case revoked
+    }
+    private let state = Mutex(State.pending)
+
+    public init() {}
+    public func revoke() { state.withLock { $0 = .revoked } }
+
+    public func isRetry(in lifetime: UUID?) throws -> Bool {
+        try state.withLock {
+            switch $0 {
+            case .pending: return false
+            case .admitted(let id) where id == lifetime: return true
+            default: throw CancellationError()
+            }
+        }
+    }
+
+    public func admit(in lifetime: UUID) throws {
+        try state.withLock {
+            guard case .pending = $0 else { throw CancellationError() }
+            $0 = .admitted(lifetime)
+        }
+    }
 }
 
 /// Agent → Action invocation (internal Signal) admitted through the Actions execution engine.
@@ -65,18 +104,21 @@ public struct ScheduledAction: Sendable {
     public let owner: ExecutionOwner?
     public let feedback: ActionFeedback
     public let lease: ResourceLease?
+    public let admissionTicket: ActionAdmissionTicket
     public let prepared: PreparedAction?
     public init(
         envelope: ExecutionEnvelope, call: FunctionRequest, channel: String,
         executionID: String = UUID().uuidString, owner: ExecutionOwner? = nil,
         feedback: ActionFeedback = .none, lease: ResourceLease? = nil, prepared: PreparedAction? = nil,
-        results: (any FunctionReporting)? = nil, scope: CallScope? = nil
+        results: (any FunctionReporting)? = nil, scope: CallScope? = nil,
+        admissionTicket: ActionAdmissionTicket = .init()
     ) throws {
         guard ActionIdentifier.validName(channel),
             owner.map({ $0.endpoint == envelope.source && $0.sessionID == envelope.sessionID })
                 ?? (feedback == .none && lease == nil),
             lease.map({ $0.owner == owner }) ?? true
         else { throw ActionExecutionError.invalidInvocation }
+        self.admissionTicket = admissionTicket
         self.scope = scope
         self.channel = channel
         self.envelope = envelope
@@ -88,9 +130,11 @@ public struct ScheduledAction: Sendable {
             call: call, context: envelope.context, executionID: executionID, results: results ?? ActionReportStore(),
             executionOwner: owner)
     }
-    public func preparing(_ ticket: PreparedAction) throws -> Self {
+    public func preparing(_ ticket: PreparedAction, lease: ResourceLease? = nil) throws -> Self {
         try Self(
             envelope: envelope, call: call, channel: channel, executionID: executionID,
-            owner: owner, feedback: feedback, lease: lease, prepared: ticket, results: execution.results, scope: scope)
+            owner: owner, feedback: feedback, lease: lease ?? self.lease, prepared: ticket, results: execution.results,
+            scope: scope,
+            admissionTicket: admissionTicket)
     }
 }

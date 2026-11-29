@@ -945,12 +945,14 @@ Native Tool calls use their separate complete-call parser and do not acquire XML
 ```mermaid
 flowchart TB
     subgraph Channel["GATEWAY"]
-        G["Signal admission &amp; forwarding"]:::gateway
+        Request["Forward request to Actions"]:::gateway
+        Result["Deliver result to original endpoint"]:::gateway
     end
     style Channel fill:#fff2d9,stroke:#bf842c,color:#694511
     subgraph Shell["ACTIONS SHELL"]
-        Calls["Prepared invocations"]:::action
-        Queue["ActionCall · Channel FIFO /<br/>wait tree"]:::action
+        Calls["Actions endpoint"]:::action
+        Main["Per-scope main FIFO<br/>admit immediately · one active timer"]:::action
+        Queue["Released jobs in active wait phase<br/>Shell-wide FIFO per Channel"]:::action
         Direct["ToolCall · bounded direct<br/>work"]:::action
         Resources["Resource arbitration / live<br/>permit"]:::action
         Join["Join actual completion /<br/>cancellation"]:::action
@@ -961,31 +963,25 @@ flowchart TB
         X["Recheck conditions / execute<br/>/ native cleanup"]:::action
     end
     style Execution fill:#ffecef,stroke:#b86178,color:#6b2b3d
-    G ==>|"admitted invocation Signal"| Calls
-    Calls -->|"scheduled protocol"| Queue
-    Calls -->|"direct protocol"| Direct
+    Request ==>|"admitted invocation Signal"| Calls
+    Calls -->|"action.call"| Main
+    Main -->|"release in token order"| Queue
+    Calls -->|"tool.call"| Direct
     Queue -->|"eligible work"| Resources
     Direct --> Resources
     Resources ==>|"execute with authority"| X
     X -.->|"actual terminal<br/>evidence"| Join
     Join -->|"after joined work"| Release
-    Join -.->|"tool.call.result / action.call.result"| G
-    Role["Calling Agent instance"] -->|"tool.call / action.call"| G
-    G -.->|"deliver terminal to caller"| Role
+    Join -.->|"tool.call.result / action.call.result"| Result
+    Role["Calling Agent instance"] -->|"tool.call / action.call"| Request
+    Result -.->|"deliver terminal to caller"| Role
     classDef action fill:#ffecef,stroke:#b86178,color:#6b2b3d
     classDef gateway fill:#fff2d9,stroke:#bf842c,color:#694511
-    linkStyle 0 stroke:#bf842c,stroke-width:2.5px
-    linkStyle 1 stroke:#5078b8,stroke-width:1.5px
-    linkStyle 2 stroke:#5078b8,stroke-width:1.5px
-    linkStyle 3 stroke:#5078b8,stroke-width:1.5px
-    linkStyle 4 stroke:#5078b8,stroke-width:1.5px
-    linkStyle 5 stroke:#b86178,stroke-width:2.5px
-    linkStyle 6 stroke:#438463,stroke-width:1.5px,stroke-dasharray:2 3
-    linkStyle 7 stroke:#5078b8,stroke-width:1.5px
-    linkStyle 8 stroke:#438463,stroke-width:1.5px,stroke-dasharray:2 3
 ```
 
-The Actions Shell owns Channel FIFO, wait trees and resource arbitration, and Actions declares required resources and owns actual device operations. Agents selects role takeover policy and App injects opaque policy values and native stop callbacks. The Shell compares neutral endpoint identities without understanding role semantics.
+One Actions Shell serves the App scope. All admitted Action calls share a FIFO by Channel name across Agents, sessions and rounds. The Shell owns wait trees and resource arbitration, and Actions declares required resources and owns actual device operations. Agents selects role takeover policy and App injects opaque policy values and native stop callbacks. The Shell compares neutral endpoint identities without understanding role semantics.
+
+A timed wait acknowledges admission immediately. Subsequent calls enter the Shell and reserve their Channel positions while the timer holds dispatch in that scope. A trailing timer participates in round settlement. The return path uses the caller's dedicated result channel. [Shell scheduling algorithm](Actions/Support/Shell/README.md#scheduling)
 
 Different Channels may run concurrently subject to live resource permits. A wait group first joins preceding work in its parent phase, then runs its own Channel lanes. The parent continuation becomes eligible once the group is closed and all its work settles. Handler failures retain their outcomes and allow eligible work to advance. Decisions requiring real outcomes wait for feedback. Accepted ToolCalls enter bounded direct execution independently of the Action scheduler and share resource admission. The calling Agent can await each Tool before issuing the next, or submit independent calls concurrently and await their individual results. Actions schedules ActionCalls using its Channel FIFO, wait groups and resource permits.
 

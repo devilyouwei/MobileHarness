@@ -139,7 +139,6 @@ public protocol ActionExecutionManagement: Sendable {
     func cancel(sessionID: String) async
     /// Joins selected work and returns whether its native cleanup was confirmed.
     @discardableResult func cancel(endpoint: String, incarnation: String, sessionID: String?) async -> Bool
-    func requiredResources(for call: FunctionRequest) async throws -> Set<ResourceID>
     func finishRoundDelivery(_ roundID: String) async throws
     func executionSnapshot() async -> ActionExecutionSnapshot
     func lease(for owner: ExecutionOwner, resources: Set<ResourceID>) async -> ResourceLease?

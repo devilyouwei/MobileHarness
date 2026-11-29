@@ -2190,7 +2190,7 @@ func assistantToolLaneSealsWhileActionAdmissionIsSuspended() async throws {
     try await delivery.value
 }
 
-@Test(.timeLimit(.minutes(1)))
+@Test(.actionCatalog, .timeLimit(.minutes(1)))
 func toolResultsReturnBeforeRoundSealAndIndependentToolDoesNotBlockIt() async throws {
     let independent = DuplexActionGate()
     let roundTool = DuplexActionGate()

@@ -1,15 +1,15 @@
-# Generation — 增量解析与提示词模板
+# Generation — Incremental parsing and prompt templates
 
-## 职责与外部关系
+## Responsibilities and interfaces
 
-本目录只依赖中立 Core 值与 Foundation。解析自然文本／受限 XML、provider native Tool 完整调用及严格模板，不请求模型、不执行函数、不分配原生设备资源。
+Generation parses natural text, restricted XML, complete native Tool calls and strict templates using neutral Core values and Foundation. Callers own inference, execution and device resources.
 
 ```mermaid
 flowchart LR
- A["Agents／Chat：提供片段与映射策略"]:::agent
+ A["Agents / Chat: fragments and text mapping"]:::agent
  G["Generation"]:::host
- C["Core.Capability：解析别名与权限绑定"]:::host
- O["Core.Output：已解析调用／调度事件"]:::host
+ C["Core.Capability: alias resolution and authorization"]:::host
+ O["Core.Output: resolved calls and scheduling events"]:::host
  A --> G
  G <--> C
  G --> O
@@ -23,34 +23,34 @@ flowchart LR
  classDef host fill:#f1f5f9,stroke:#64748b,color:#334155
 ```
 
-## 文件与职责
+## Files
 
-| 文件 | 职责 |
+| File | Responsibility |
 | --- | --- |
-| [FunctionToken.swift](FunctionToken.swift) | 解析事件（含 Agent 控制事件）、CallRejection、GenerationError 与调度边界值 |
-| [FunctionTokenParser.swift](FunctionTokenParser.swift) | 增量 UTF-8／XML 词法、实体、资源限制及原始字节范围 |
-| [SentenceFunctionBuffer.swift](SentenceFunctionBuffer.swift) | 句子／安全词边界与首段／后续软长度分段 |
-| [AgentGenerator.swift](AgentGenerator.swift) | 文本映射、Action 目录解析及有序输出事件。可同时返回原始 UTF-8 范围 |
-| [ToolCallParser.swift](ToolCallParser.swift) | 完整 native 调用的字符串参数 JSON 校验与解析 |
-| [GenerationTrace.swift](GenerationTrace.swift) | 有界原始片段、解析错误位置和非执行事件证据 |
-| [PromptTemplates.swift](PromptTemplates.swift) | 模板解析、编译与单次变量替换 |
+| [FunctionToken.swift](FunctionToken.swift) | Parsed events including Agent controls, call rejections, errors and scheduling boundaries |
+| [FunctionTokenParser.swift](FunctionTokenParser.swift) | Incremental UTF-8/XML lexing, entities, limits and raw byte ranges |
+| [SentenceFunctionBuffer.swift](SentenceFunctionBuffer.swift) | Sentence and safe-word boundaries with separate first and later soft length limits |
+| [AgentGenerator.swift](AgentGenerator.swift) | Text mapping, catalog resolution and ordered events with optional original UTF-8 ranges |
+| [ToolCallParser.swift](ToolCallParser.swift) | Validates complete native calls with JSON string arguments |
+| [GenerationTrace.swift](GenerationTrace.swift) | Bounded raw fragments, error locations and parsed event evidence |
+| [PromptTemplates.swift](PromptTemplates.swift) | Template parsing, compilation and single-pass substitution |
 
-## 内部结构
+## Internal flow
 
 ```mermaid
 flowchart LR
  S["UTF-8 fragments"]:::host
  P["FunctionTokenParser"]:::host
  B["SentenceFunctionBuffer"]:::host
- R["AgentGenerator：映射／目录解析"]:::host
- N["ToolCallParser：native 参数 JSON"]:::host
- T["PromptTemplates：加载／校验／单次替换"]:::host
- TR["GenerationTrace：非执行证据"]:::host
+ R["AgentGenerator: mapping and catalog resolution"]:::host
+ N["ToolCallParser: native JSON arguments"]:::host
+ T["PromptTemplates: load, validate and render"]:::host
+ TR["GenerationTrace: event evidence"]:::host
  S --> P --> B --> R
  P --> R
  N --> R
  S --> TR
- T -->|"协议／目录模板"| R
+ T -->|"Protocol and catalog templates"| R
  classDef ui fill:#e0f2fe,stroke:#0284c7,color:#0c4a6e
  classDef platform fill:#dcfce7,stroke:#16a34a,color:#14532d
  classDef model fill:#f3e8ff,stroke:#9333ea,color:#581c87
@@ -111,14 +111,14 @@ Role assets are described by [shared Chat](../../Chat/README.md#templates-and-lo
 
 <a id="streaming-tts-latency"></a>
 
-## 协议教学与分段
+## Protocol guidance and segmentation
 
-调用方提供 XML Action、Channel 和 wait 的输出协议，以及独立的 Action 目录排版模板。原生 Tool 由实际模型请求携带结构化定义。Task 流程由拥有者 Agent 的 Controls.md 教学，设备流程见对应 Skill，语音与字幕呈现由角色指令说明。
+The caller supplies the XML Action, Channel and wait protocol and a separate Action catalog template. Native Tool definitions travel in the model request. The role’s Controls.md describes its task workflow, Skills describe device procedures and role instructions govern speech and captions.
 
-同一响应可为已确定的多步输出连续 wait，每组内不同 Channel 可并行；依赖结果才能选择的步骤必须等待真实反馈。同名 Channel 跨 Task 独立，资源约束另外校验；模板不授予执行权。
+Known multi-step output can include consecutive waits. Actions on different Channels can overlap within a group. Decisions that depend on results require actual feedback. All tasks share the Shell FIFO for each Channel. The generator validates the wait grant and single-tag syntax. The Shell maintains timers and cumulative duration.
 
-SentenceFunctionBuffer 支持首段软长度与后续长度，首段状态跨 XML／scope flush 保留；按句子／安全单词边界及显式长度 flush，无计时 flush。实际语音分段默认值由 Chat 调用者配置。
+SentenceFunctionBuffer preserves the first-segment state across XML and scope flushes. It flushes at sentence or safe word boundaries using explicit length limits. Chat configures speech segmentation.
 
-GenerationEvent.runtimeAction保留代码展开来源；AgentGenerator把TextMapping输出的Action标为runtimeAction，XML显式调用保持action。actionCall统一读取两类执行值，GenerationTrace与历史预览显示两者；共享Chat按来源决定结果是否能进入模型观察，不能按函数路径推断。
+AgentGenerator marks code-expanded text mappings as runtimeAction and explicit XML calls as action. The actionCall accessor reads both. GenerationTrace and history previews preserve their origin so shared Chat can select model observations.
 
 AgentGenerator resolves a self-closing tag against the registry's controls and actions. A control alias yields `GenerationEvent.control(ControlCall)`, never an ActionCall. The generator tracks wait depth and rejects a control written inside `<wait>` with `GenerationError.controlInsideWait`; scheduling events (`<wait>`, `</wait>`, `<wait time/>`) are emitted only when the registry `supportsWait`, otherwise each is a `wait` call rejection. Unknown aliases and invalid parameters are rejected as for Actions. Controls count toward the 120-call response limit and keep emission order; execution belongs to the owning Agent.

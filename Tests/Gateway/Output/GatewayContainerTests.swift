@@ -223,6 +223,66 @@ func actionTerminalReturnsThroughGatewayBeforeAgentsAdaptation() async throws {
     try await actions.stop()
 }
 
+@Test(.actionCatalog, .timeLimit(.minutes(1))) @MainActor
+func gatewayAdmitsCallsBehindTimerAndCancelsBeforeEffect() async throws {
+    let effects = GatewayCounter()
+    let harness = try await GatewayHarness { _ in await effects.increment() }
+    try await harness.root.start()
+    let action = try gatewayJob()
+    let owner = try #require(action.owner)
+    var generator = AgentGenerator(
+        capabilities: try CapabilityRegistry(
+            actions: [
+                .init(
+                    alias: "perform", path: .init(domain: "Fixture", module: "Execution", function: "perform"),
+                    defaultChannel: "main")
+            ], supportsWait: true))
+    let calls = try (generator.append("<wait time='60'/><perform/>") + generator.finish()).compactMap(\.actionCall)
+    try #require(calls.count == 2)
+    let input = AgentInput(id: action.envelope.inputID, sessionID: owner.sessionID, payload: .text("fixture"))
+    let round = UUID().uuidString
+    let stream = AsyncStream<OutputEnvelope>.makeStream(bufferingPolicy: .bufferingOldest(4))
+    for output in [.roundStarted(round)] + calls.map(AgentOutput.actionCall) + [.roundFinished(round)] {
+        stream.continuation.yield(
+            OutputEnvelope(source: .assistant, context: input.context, output: output, roundID: round))
+    }
+    stream.continuation.finish()
+    let execution = harness.execution
+    let dispatcher = ActionDispatcher(executor: execution)
+    try await AssistantGenerationTransport.consume(stream.stream, publicationChannels: [:]) { envelope in
+        switch envelope.output {
+        case .roundStarted:
+            for lane in [CallLane.action, .tool] {
+                _ = try await execution.roundBoundary(.init(roundID: round, scope: .start), lane: lane, owner: owner)
+            }
+        case .actionCall(let call):
+            try await dispatcher.dispatch(call, envelope: envelope, owner: owner, feedback: .none)
+        case .roundBranchSealed(let lane, _):
+            _ = try await execution.roundBoundary(.init(roundID: round, scope: .end), lane: lane, owner: owner)
+        case .roundFinished: break
+        default: throw GatewayTestError.cleanup
+        }
+    }
+    let queued = await harness.engine.executionSnapshot().records
+    let job = try #require(queued.first)
+    #expect(queued.count == 1 && job.phase == .queued)
+    #expect(await effects.count == 0)
+    #expect(try await harness.engine.scheduler.stateSnapshot().runtime["pausedScopes"] == .count(1))
+    let tool = ToolRequest(id: UUID().uuidString, toolPath: gatewayPath.description)
+    #expect(
+        try await harness.execution.execute(.init(tool: tool, context: action.envelope.context), owner: owner)
+            == .completed)
+    #expect(
+        await harness.execution.cancel(
+            endpoint: owner.endpoint, incarnation: owner.incarnation, sessionID: owner.sessionID))
+    #expect(await harness.engine.executionSnapshot().records.first { $0.id == job.id }?.phase == .cancelled)
+    let settlement = try #require(
+        try await execution.roundBoundary(.init(roundID: round, scope: .end), lane: .action, owner: owner))
+    await #expect(throws: CancellationError.self) { try await settlement.wait() }
+    #expect(await effects.count == 1)
+    try await harness.stop()
+}
+
 @Test(.actionCatalog) @MainActor func gatewayRoundBoundariesArePerCallLaneAndRejectLateActions() async throws {
     let entered = GatewayTestGate()
     let release = GatewayTestGate()
