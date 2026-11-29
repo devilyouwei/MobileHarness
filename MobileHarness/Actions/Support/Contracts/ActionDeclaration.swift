@@ -22,12 +22,41 @@ public struct ActionParameter: Codable, Sendable, Equatable {
     }
 }
 
+/// XML forms accepted by the canonical handler. Omitted metadata means single-call only.
+public enum ActionTagForm: String, Codable, Sendable {
+    case single, paired, both
+    public var acceptsPair: Bool { self != .single }
+}
+
+/// A handler sees its own phase and lexical owners. Direct invocations use the single-call defaults.
+public struct ActionTagRuntime: Sendable {
+    /// Empty is outside the grammar for a named business channel.
+    public static let sourceMain = ""
+    @TaskLocal public static var current = ActionTagRuntime()
+    public let boundary: CallScope?
+    public let owner: String?
+    public let ancestors: [String]
+
+    public init(
+        boundary: CallScope? = nil, owner: String? = nil, ancestors: [String] = []
+    ) {
+        self.boundary = boundary
+        self.owner = owner
+        self.ancestors = ancestors
+    }
+}
+
 /// Immutable projection of the owning @Action; Skills provide aliases and teaching examples.
 public struct ActionDeclaration: Codable, Sendable, Equatable {
     public let path: ActionIdentifier
     public let doc: String
+    public let tagForm: ActionTagForm?
     public let parameters: [ActionParameter]
-    public init(path: ActionIdentifier, doc: String, parameters: [ActionParameter] = []) {
+    public init(
+        path: ActionIdentifier, doc: String, parameters: [ActionParameter] = [],
+        tagForm: ActionTagForm? = nil
+    ) {
+        self.tagForm = tagForm
         self.path = path
         self.doc = doc
         self.parameters = parameters
@@ -101,6 +130,6 @@ extension ActionDeclaration {
                     parameter.name, type: parameter.valueType, required: parameter.required,
                     description: text?.description ?? parameter.description,
                     constraints: text?.constraints ?? parameter.constraints, values: parameter.values)
-            })
+            }, tagForm: tagForm)
     }
 }

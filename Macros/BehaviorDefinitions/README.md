@@ -13,7 +13,7 @@ flowchart LR
     Catalog --> Host[Host registration / protocol bindings]
 ```
 
-@Action generates factories accepting ActionHandler or ActionCompletionHandler with FunctionInput. Functions may return ordinary values that their catalog adapts to ActionCompletion.value. Metadata includes address, kind/completion, resources and constant/dynamic budgets.
+@Action generates factories accepting ActionHandler or ActionCompletionHandler with FunctionInput. Functions may return ordinary values that their catalog adapts to ActionCompletion.value. Metadata includes address, kind/completion, resources and constant/dynamic budgets. An optional `tagForm` declares single, paired or both XML forms. Macro expansion preserves the tag form in the localized declaration. Each handler owns its argument validation.
 
 ```swift
 @Action(domain: "UI", module: "Gaze", title: "moveEyes")
@@ -26,7 +26,7 @@ standard callable inputs use FunctionInput/FunctionContracts; common execution a
 
 ## Action-owned documentation and Skill instruction contract
 
-`@Action` 生成同名 Declaration 值与两个 Definition 工厂，二者使用同一声明。`@ActionCatalog` 读取被标注模块的现有函数工厂调用，生成 declarations；仅本地 AST 分析，无反射或全局自动注册。域组合仍由 CapabilityModules 显式完成。
+@Action generates the declaration and two definition factories that share it. @ActionCatalog reads the annotated module's factory calls using the local syntax tree. CapabilityModules explicitly composes domains.
 
 ## Channel-owned Action ordering
 
@@ -34,11 +34,11 @@ standard callable inputs use FunctionInput/FunctionContracts; common execution a
 
 ## Action timeout contract
 
-BehaviorDefinitionMacro 将 dynamicTimeout 与 timeout 传入 ActionFunction，动态预算优先级由运行时统一校验。
+BehaviorDefinitionMacro passes dynamicTimeout and timeout to ActionFunction. Runtime validates precedence for dynamic budgets.
 
-## 待实现
+## Acceptance scope
 
-- 宏生成代码与真实模型、原生 wire 协议交互的独立验收。
+- Real-model and native wire-protocol interaction require separate acceptance.
 
 ## Pure input preparation
 

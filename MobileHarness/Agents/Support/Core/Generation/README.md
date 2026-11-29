@@ -9,7 +9,7 @@ flowchart LR
  A["Agents / Chat: fragments and text mapping"]:::agent
  G["Generation"]:::host
  C["Core.Capability: alias resolution and authorization"]:::host
- O["Core.Output: resolved calls and scheduling events"]:::host
+ O["Core.Output: resolved calls and paired boundaries"]:::host
  A --> G
  G <--> C
  G --> O
@@ -63,7 +63,7 @@ flowchart LR
 
 ## Syntax and ordering
 
-Function Token protocol is natural text plus restricted XML without a document root. FunctionToken is a parsed event, not a model token/network fragment/character. Self-closing Action tags resolve aliases; paired `<wait>` scopes emit begin/end scheduling, and the self-closing `<wait time="…"/>` is parsed as an Action tag named `wait` that AgentGenerator resolves into a pause (the parser does not validate `time`). A paired wait opening can carry a single `time` attribute. The generator validates it and sends one scoped ActionCall with the duration. A timed opening counts toward the generated-call budget like its equivalent inner timer. An invalid or unauthorized timed opening stops interpretation before its body. Other scope attributes and crossing lexical scopes reject; `<wait/>` without a valid `time` becomes an `invalidParameters` call rejection.
+The function-token protocol combines text and restricted XML. The parser receives the registered paired aliases, preserves opening attributes and matches names on a bounded stack. The generator resolves the alias, arguments and requested form against the frozen catalog. Invalid structural input ends interpretation before the body runs. A self-closing call with invalid arguments produces a local call rejection. Lexical admission never waits for an effect.
 
 ```xml
 <express emotion="happy"/>
@@ -73,7 +73,7 @@ Hello.
 
 Literal `<` and `&` in natural text must be escaped. Quoted attributes support the five predefined XML entities and valid numeric character references; decoded markup is not parsed again. Duplicate attributes, comments, DOCTYPE, CDATA and processing instructions reject. Internal permissions never create XML aliases. Model tokens, received fragments, parsed FunctionTokens and emitted calls have independent boundaries.
 
-Examples illustrate syntax; aliases/parameters must be declared by the caller. Wait boundaries flush preceding text. Each Action and text mapping uses its registered Channel. No Channel has implicit blocking meaning. Wait preserves each Action's registered Channel and synchronizes its parent's preceding work and continuation. Already completed tags can emit before scope closure; XML completion is not effect completion.
+Each boundary flushes preceding text. Each Action and text mapping uses its Skill binding. A missing business channel selects the source main. The parser emits completed tags as fragments arrive. Actions owns execution ordering and completion.
 
 ## Bounds and errors
 
@@ -82,15 +82,15 @@ Examples illustrate syntax; aliases/parameters must be declared by the caller. W
 | Input per generation | 65536 UTF-8 bytes |
 | Single tag / tag count | 4096 UTF-8 bytes / 1024 |
 | Attributes / incomplete entity | 32 per tag / 16 characters |
-| Combined lexical depth / waits | 8 / 32 |
+| Lexical depth / paired groups | 8 / 32 |
 | Pending sentence text | 2000 UTF-8 bytes, independent of soft character limits |
 | Native argument JSON | No fixed byte ceiling; string values only |
 
-UTF-8 decoding handles arbitrary byte boundaries. Text segmentation uses sentence/safe-word boundaries and explicit soft limits of 1–2000 Characters; no timer flush exists. Text mapping returns at most eight ordered events per chunk; generation permits 120 calls. Wait count is 32 and wait nesting depth eight. Native Tool parsing is separate and creates no XML aliases or Channel/wait membership.
+UTF-8 decoding handles arbitrary byte boundaries. Text segmentation uses sentence/safe-word boundaries and explicit soft limits of 1–2000 Characters; no timer flush exists. Text mapping returns at most eight ordered events per chunk; generation permits 120 calls. A generation admits up to 32 paired groups nested at most eight deep. Native Tool parsing is separate and creates no XML aliases or Channel/wait membership.
 
-XML Action resolution discards undeclared attributes after raw input bounds validation; syntax parsing rejects duplicate attributes and enforces the limits above. Unknown aliases and invalid/missing required parameters produce ordered non-executable CallRejection and continue, counting toward the call bound. Malformed XML, resource limits and cancellation terminate parsing. Finish flushes only normal completion; failed/cancelled models do not finish partial syntax or replay emitted effects.
+XML Action resolution discards undeclared attributes after raw input bounds validation; syntax parsing rejects duplicate attributes and enforces the limits above. For self-closing calls, an unknown alias or invalid required argument produces a non-executable CallRejection and counts toward the call bound. Invalid openings and mismatched closes terminate generation. Malformed XML, resource limits and cancellation terminate parsing. Finish flushes only normal completion; failed/cancelled models do not finish partial syntax or replay emitted effects.
 
-GenerationTrace retains exact raw fragments up to 256 KiB/8192 fragments, including empties, without eviction. It retains the first parse error/location, stops interpretation and continues bounded raw collection. append throwing does not partially recover events. Trace retains ordered action/rejection/wait events and owns no worker, persistence or dispatch.
+GenerationTrace retains exact raw fragments up to 256 KiB/8192 fragments, including empties, without eviction. It retains the first parse error/location, stops interpretation and continues bounded raw collection. append throwing does not partially recover events. Trace retains ordered calls, including paired boundaries, and rejection events and owns no worker, persistence or dispatch.
 
 ## Prompt resources and rendering
 
@@ -115,10 +115,10 @@ Role assets are described by [shared Chat](../../Chat/README.md#templates-and-lo
 
 The caller supplies the XML Action, Channel and wait protocol and a separate Action catalog template. Native Tool definitions travel in the model request. The role’s Controls.md describes its task workflow, Skills describe device procedures and role instructions govern speech and captions.
 
-Known multi-step output can include consecutive waits. Actions on different Channels can overlap within a group. Decisions that depend on results require actual feedback. All tasks share the Shell FIFO for each Channel. The generator validates the wait grant and single-tag syntax. The Shell maintains timers and cumulative duration.
+Known multi-step output can include consecutive waits. Actions on different Channels can overlap within a group. Decisions that depend on results require actual feedback. All tasks share the Shell FIFO for each Channel. The generator validates the grant and tag form and forwards the declared arguments. The Wait handler validates the duration and sleeps when execution reaches it.
 
 SentenceFunctionBuffer preserves the first-segment state across XML and scope flushes. It flushes at sentence or safe word boundaries using explicit length limits. Chat configures speech segmentation.
 
 AgentGenerator marks code-expanded text mappings as runtimeAction and explicit XML calls as action. The actionCall accessor reads both. GenerationTrace and history previews preserve their origin so shared Chat can select model observations.
 
-AgentGenerator resolves a self-closing tag against the registry's controls and actions. A control alias yields `GenerationEvent.control(ControlCall)`, never an ActionCall. The generator tracks wait depth and rejects a control written inside `<wait>` with `GenerationError.controlInsideWait`. Scheduling requires the registry’s `supportsWait` grant. Without it, a bare boundary or self-closing timer produces a `wait` call rejection, and a timed opening stops generation before its body. Unknown aliases and invalid parameters are rejected as for Actions. Controls count toward the 120-call response limit and keep emission order; execution belongs to the owning Agent.
+AgentGenerator resolves self-closing tags against the authorized controls and Actions. A control yields a ControlCall. Controls inside any paired group produce the `controlInsideGroup` rejection code. Actions carry their registered lane and an optional start/end boundary. A closing tag has no arguments. The originating role tracks one logical call for a pair.

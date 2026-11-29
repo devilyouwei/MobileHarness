@@ -146,8 +146,8 @@ public protocol ActionExecutionManagement: Sendable {
         -> ResourceLease
     func renewLease(_ lease: ResourceLease, owner: ExecutionOwner, duration: Duration) async throws -> ResourceLease
     func releaseLease(_ lease: ResourceLease, owner: ExecutionOwner) async throws
-    func closeResources(endpoint: String, incarnation: String) async
-    func closeResources(sessionID: String) async
+    func closeResources(endpoint: String, incarnation: String) async throws
+    func closeResources(sessionID: String) async throws
 }
 
 /// Actions-owned execution and the corresponding caller port.
@@ -157,15 +157,36 @@ public protocol ActionExecutionEngine: ActionExecutionManagement {
     ) async throws -> CallRoundSettlement?
     func control(_ control: ActionControl, owner: ExecutionOwner) async throws -> ActionControlReceipt?
     func enqueue(invocation: ScheduledAction) async throws -> String
-    func schedule(_ directive: ExecutionSchedulingDirective, envelope: ExecutionEnvelope) async throws
-    func schedule(_ directive: ExecutionSchedulingDirective, envelope: ExecutionEnvelope, owner: ExecutionOwner)
-        async throws
     func execute(_ input: FunctionInvocation, owner: ExecutionOwner) async throws -> ActionCompletion
 }
 
 public protocol ActionExecutionHost: ActionExecutionEngine {
     /// Binds once; a second binding fails so one engine never serves two Signal roots.
     func bindSignals(_ binding: ActionSignalBinding) throws
+}
+
+extension ActionExecutionManagement {
+    /// Join execution and delivery even when unwinding a malformed scope or a failed closing phase.
+    public func settleActionRound(_ id: String, source: String) async throws {
+        do {
+            try await finish(scope: .round(id), source: source)
+        } catch let primary {
+            await cancel(scope: .round(id), source: source)
+            do { try await finishRoundDelivery(id) } catch let secondary {
+                // The ledger also records the scope's unconfirmed cleanup. Keep the original detail once.
+                let extra =
+                    (secondary as? NativeCleanupFailure)?.errors.filter {
+                        ($0 as? ActionSchedulingError) != .cleanupUnconfirmed || !(primary is NativeCleanupFailure)
+                    } ?? [secondary]
+                if !extra.isEmpty {
+                    throw NativeCleanupFailure(
+                        errors: ((primary as? NativeCleanupFailure)?.errors ?? [primary]) + extra)
+                }
+            }
+            throw primary
+        }
+        try await finishRoundDelivery(id)
+    }
 }
 
 extension ActionExecutionEngine {
@@ -176,35 +197,9 @@ extension ActionExecutionEngine {
         return CallRoundSettlement(
             task: Task {
                 if lane == .action {
-                    try await self.finish(scope: .round(boundary.roundID), source: owner.endpoint)
-                    try await self.finishRoundDelivery(boundary.roundID)
+                    try await self.settleActionRound(boundary.roundID, source: owner.endpoint)
                 }
             })
-    }
-
-    public func schedule(
-        _ directive: ExecutionSchedulingDirective, envelope: ExecutionEnvelope, owner: ExecutionOwner
-    ) async throws {
-        guard owner.endpoint == envelope.source, owner.sessionID == envelope.sessionID else {
-            throw ActionExecutionError.invalidInvocation
-        }
-        let scope: CallScope?
-        let parameters: [String: String]
-        switch directive {
-        case .beginWait:
-            scope = .start
-            parameters = [:]
-        case .endWait:
-            scope = .end
-            parameters = [:]
-        case .pause(let milliseconds):
-            scope = nil
-            parameters = ["time": String(Double(milliseconds) / 1000)]
-        }
-        _ = try await enqueue(
-            invocation: ScheduledAction(
-                envelope: envelope, call: .init(actionPath: ScheduledAction.waitPath, parameters: parameters),
-                channel: "Wait", owner: owner, scope: scope))
     }
 
     public func control(_ control: ActionControl, owner: ExecutionOwner) async throws -> ActionControlReceipt? {

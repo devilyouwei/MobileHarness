@@ -19,16 +19,17 @@ public struct AgentGenerator: Sendable {
     private var sentences: SentenceFunctionBuffer
     private var sentenceSources: [Range<Int>] = []
     private var calls = 0
-    private var waitDepth = 0
+    private var scopeDepth = 0
     private var closed = false
 
     public init(
         capabilities: CapabilityRegistry, textMapping: TextMapping? = nil,
         segmentation: TextSegmentationPolicy = .sentences,
-        scopedActions: Set<String> = ["wait"]
+        scopedActions: Set<String>? = nil
     ) {
         sentences = SentenceFunctionBuffer(policy: segmentation)
-        parser = FunctionTokenParser(scopedActions: scopedActions)
+        parser = FunctionTokenParser(
+            scopedActions: scopedActions ?? Set(capabilities.actions.filter { $0.tagForm.acceptsPair }.map(\.alias)))
         self.capabilities = capabilities
         self.mapTextCalls = textMapping
     }
@@ -84,51 +85,16 @@ public struct AgentGenerator: Sendable {
                 result += try mapText(sentences.append(text))
             case .scope(let alias, let boundary, let parameters):
                 result += try flush()
-                // A malformed opening cannot be skipped while allowing its body to execute.
-                if !parameters.isEmpty {
-                    try reserve(1)
-                    _ = try capabilities.resolvePause(parameters)
-                }
-                waitDepth += boundary == .start ? 1 : -1
-                do {
-                    if alias == "wait" {
-                        guard capabilities.supportsWait else { throw GenerationError.unknownCapability }
-                        result.append(
-                            .init(
-                                .action(
-                                    .init(
-                                        actionPath: ActionCall.waitPath, channel: "Wait", parameters: parameters,
-                                        scope: boundary))))
-                    } else {
-                        let call = try capabilities.resolveAction(alias, parameters: [:])
-                        result.append(
-                            .init(
-                                .action(
-                                    .init(
-                                        actionPath: call.actionPath, channel: call.channel, parameters: call.parameters,
-                                        scope: boundary))))
-                    }
-                } catch let error as GenerationError {
-                    result.append(.init(.rejected(.init(kind: .action, alias: alias, reason: error))))
-                }
+                if boundary == .start { try reserve(1) }
+                scopeDepth += boundary == .start ? 1 : -1
+                let call = try capabilities.resolveAction(alias, parameters: parameters, scope: boundary)
+                result.append(.init(.action(call)))
             case .action(let alias, let parameters):
                 result += try flush()
                 try reserve(1)
                 do {
-                    if alias == "wait" {
-                        guard case .pause(let milliseconds) = try capabilities.resolvePause(parameters) else {
-                            throw GenerationError.invalidParameters
-                        }
-                        result.append(
-                            .init(
-                                .action(
-                                    .init(
-                                        actionPath: ActionCall.waitPath, channel: "Wait",
-                                        parameters: ["time": String(Double(milliseconds) / 1000)]))))
-                        continue
-                    }
                     if capabilities.isControl(alias) {
-                        guard waitDepth == 0 else { throw GenerationError.controlInsideWait }
+                        guard scopeDepth == 0 else { throw GenerationError.controlInsideGroup }
                         result.append(.init(.control(try capabilities.resolveControl(alias, parameters: parameters))))
                     } else {
                         result.append(
@@ -137,7 +103,7 @@ public struct AgentGenerator: Sendable {
                                 source: located.source))
                     }
                 } catch let error as GenerationError
-                    where error == .unknownCapability || error == .invalidParameters || error == .controlInsideWait
+                    where error == .unknownCapability || error == .invalidParameters || error == .controlInsideGroup
                 {
                     result.append(
                         .init(

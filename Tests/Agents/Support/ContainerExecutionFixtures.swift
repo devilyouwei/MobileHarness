@@ -10,6 +10,16 @@ import Testing
 @testable import ExecutionRuntime
 @testable import Gateway
 
+extension ActionCall {
+    static let waitPath = ActionPath(domain: "Shell", module: "Scheduler", function: "wait")
+    var isWait: Bool { actionPath == Self.waitPath }
+}
+
+extension ActionRegistration {
+    static let fixtureWait = Self(
+        alias: "wait", path: ActionCall.waitPath, optionalParameters: ["time"], tagForm: .both)
+}
+
 private struct FixtureActionModule: ActionModule { let definitions: [ActionBinding] }
 private struct FixtureToolModule: ToolModule { let definitions: [ActionBinding] }
 
@@ -22,6 +32,11 @@ func fixtureDescriptor(_ binding: ActionBinding) -> ActionExecutionDescriptor {
 
 /// Legacy scenario fixtures use the actual module container; production has no registry-based Gateway API.
 func fixtureExecutionPort(actions: [ActionBinding], tools: [ActionBinding] = []) -> ActionsExecutionPort {
+    let actions =
+        actions
+        + ShellModule().definitions.filter { function in
+            !actions.contains { $0.path == function.path }
+        }.map { ActionBinding(function: $0) }
     let instance = Task { @MainActor in
         var definitions: [ActionIdentifier: ActionFunction] = [:]
         for binding in actions + tools where definitions[binding.path] == nil {
@@ -60,7 +75,7 @@ func fixtureExecutionPort(actions: [ActionBinding], tools: [ActionBinding] = [])
 
 extension ChannelScheduler {
     init(
-        registry: ActionRegistry, capacityPerChannel: Int = 32, maximumTrackedInputs: Int = 64,
+        registry: ActionRegistry, capacityPerChannel: Int = 32, maximumTrackedScopes: Int = 64,
         maximumChannels: Int = 16, diagnosticCapacity: Int = 256, resources: ResourceCoordinator? = nil,
         resultCapacity: Int = 512, resultDeliveryTimeout: Duration = .seconds(60), admission: ActionsAdmission? = nil,
         deliverResult: @escaping @Sendable (ActionResult) async -> ActionResultDelivery = { _ in .closed },
@@ -69,7 +84,7 @@ extension ChannelScheduler {
     ) {
         self.init(
             executor: fixtureExecutionPort(actions: registry.bindings), capacityPerChannel: capacityPerChannel,
-            maximumTrackedInputs: maximumTrackedInputs, maximumChannels: maximumChannels,
+            maximumTrackedScopes: maximumTrackedScopes, maximumChannels: maximumChannels,
             diagnosticCapacity: diagnosticCapacity, resources: resources, resultCapacity: resultCapacity,
             resultDeliveryTimeout: resultDeliveryTimeout,
             admission: admission, deliverResult: { await deliverResult($0.agentValue) },
@@ -99,11 +114,18 @@ private struct FixtureExecutionEngine: ActionExecutionEngine {
     let scheduler: ChannelScheduler
     let direct: DirectExecutionDispatcher
     let resources: ResourceCoordinator
+    func roundBoundary(_ boundary: CallRoundBoundary, lane: CallLane, owner: ExecutionOwner) async throws
+        -> CallRoundSettlement?
+    {
+        guard lane == .action else { return boundary.scope == .end ? .init(task: Task {}) : nil }
+        if boundary.scope == .start {
+            try await scheduler.openRound(boundary.roundID, owner: owner)
+            return nil
+        }
+        return .init(task: Task { try await settleActionRound(boundary.roundID, source: owner.endpoint) })
+    }
     func enqueue(invocation: ScheduledAction) async throws -> String {
         try await scheduler.enqueue(invocation: invocation)
-    }
-    func schedule(_ directive: ExecutionSchedulingDirective, envelope: ExecutionEnvelope) async throws {
-        try await scheduler.schedule(directive, envelope: envelope)
     }
     func finish(scope: ActionSchedulingScope, source: String) async throws {
         try await scheduler.finish(scope: scope, source: source)
@@ -134,10 +156,10 @@ private struct FixtureExecutionEngine: ActionExecutionEngine {
     func releaseLease(_ lease: ResourceLease, owner: ExecutionOwner) async throws {
         try await resources.release(lease, owner: owner)
     }
-    func closeResources(endpoint: String, incarnation: String) async {
-        await resources.close(endpoint: endpoint, incarnation: incarnation)
+    func closeResources(endpoint: String, incarnation: String) async throws {
+        try await resources.close(endpoint: endpoint, incarnation: incarnation)
     }
-    func closeResources(sessionID: String) async { await resources.close(sessionID: sessionID) }
+    func closeResources(sessionID: String) async throws { try await resources.close(sessionID: sessionID) }
     func bindSignals(_ binding: ActionSignalBinding) throws {}
 }
 

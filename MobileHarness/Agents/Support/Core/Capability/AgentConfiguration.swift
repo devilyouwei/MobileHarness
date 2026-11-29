@@ -1,4 +1,5 @@
 import Foundation
+import FunctionContracts
 
 public enum AgentConfigurationError: Error, Equatable, Sendable {
     case resourceMissing(String)
@@ -102,18 +103,25 @@ public struct AgentConfiguration: Sendable {
         guard CapabilityRegistry.validName(decoded.id) else {
             throw AgentConfigurationError.invalidField("id")
         }
+        var registrations = decoded.actions.keys.sorted().flatMap { channel in
+            decoded.actions[channel, default: []].map {
+                ActionRegistration(
+                    alias: $0.alias,
+                    path: ActionPath(domain: $0.path.domain, module: $0.path.module, function: $0.path.function),
+                    defaultChannel: channel,
+                    requiredParameters: Set($0.parameters.filter(\.required).map(\.name)),
+                    optionalParameters: Set($0.parameters.filter { !$0.required }.map(\.name)),
+                    tagForm: $0.tagForm ?? .single,
+                    documentation: $0.documentation)
+            }
+        }
+        // Import older role configurations into the ordinary Action grant list.
+        let legacyWait = ActionPath(domain: "Shell", module: "Scheduler", function: "wait")
+        if scheduling.contains("wait"), !registrations.contains(where: { $0.path == legacyWait }) {
+            registrations.append(.init(alias: "wait", path: legacyWait, optionalParameters: ["time"], tagForm: .both))
+        }
         capabilities = try CapabilityRegistry(
-            actions: decoded.actions.keys.sorted().flatMap { channel in
-                decoded.actions[channel, default: []].map {
-                    ActionRegistration(
-                        alias: $0.alias,
-                        path: ActionPath(domain: $0.path.domain, module: $0.path.module, function: $0.path.function),
-                        defaultChannel: channel,
-                        requiredParameters: Set($0.parameters.filter(\.required).map(\.name)),
-                        optionalParameters: Set($0.parameters.filter { !$0.required }.map(\.name)),
-                        documentation: $0.documentation)
-                }
-            },
+            actions: registrations,
             tools: try tools.map { raw in
                 let binding = try Self.dictionary(raw, keys: ["path", "definition"], field: "tools")
                 let address = try JSONDecoder().decode(
@@ -127,7 +135,7 @@ public struct AgentConfiguration: Sendable {
                     requiredParameters: Set(tool.function.parameters.required),
                     optionalParameters: Set(tool.function.parameters.properties.keys)
                         .subtracting(tool.function.parameters.required), definition: tool)
-            }, channels: Set(decoded.actions.keys), supportsWait: decoded.scheduling?.contains("wait") == true)
+            }, channels: Set(decoded.actions.keys.filter { !$0.isEmpty }))
         agentID = AgentID(rawValue: decoded.id)
     }
 
@@ -146,9 +154,9 @@ public struct AgentConfiguration: Sendable {
         let keys: Set<String> = [
             "alias", "path", "doc", "parameters",
         ]
-        guard raw is [String: Any] else { throw AgentConfigurationError.invalidField(field) }
+        guard let object = raw as? [String: Any] else { throw AgentConfigurationError.invalidField(field) }
         let value = try dictionary(
-            raw, keys: keys, field: field)
+            raw, keys: keys.union(object.keys.filter { $0 == "tagForm" }), field: field)
         try prose(value["doc"], field: "\(field).doc")
         guard let parameters = value["parameters"] as? [Any], parameters.count <= 32
         else { throw AgentConfigurationError.invalidField(field) }
@@ -217,11 +225,11 @@ public struct AgentConfiguration: Sendable {
         let id: String
         let category: AgentCategory
         let actions: [String: [Action]]
-        let scheduling: [String]?
         struct Action: Decodable {
             let alias: String
             let path: Path
             let doc: String
+            let tagForm: ActionTagForm?
             let parameters: [CapabilityDocumentation.Parameter]
             var documentation: CapabilityDocumentation {
                 CapabilityDocumentation(doc: doc, parameters: parameters)

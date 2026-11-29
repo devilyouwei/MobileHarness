@@ -166,7 +166,7 @@ func promptRenderingRejectsMalformedExpressions(body: String) throws {
     #expect(output.names == ["body"])
     #expect(
         catalog.names == [
-            "section", "channel", "action", "parameter",
+            "section", "alsoPaired", "pairedOnly", "channel", "action", "parameter",
         ])
     let skills = try AgentPrompts.skillCatalog()
     #expect(prompt.contains(try skills.render("availableHeading") + "\n" + AgentConfigurations.skillOverview()))
@@ -245,7 +245,7 @@ private func skillResponseExamples(_ id: String) throws -> [String] {
 private func controlGuide() throws -> String { try AssistantControls.guidance.text }
 
 @Test(.actionCatalog, arguments: ["en", "zh-Hans"])
-func bundledWaitExamplesPutTimersAndBarriersInExecutionOrder(language: String) throws {
+func bundledExpressionAndWaitExamplesEmitTheirRequestedScopes(language: String) throws {
     try AgentPrompts.$language.withValue(language) {
         let config = try AgentConfigurations.load(named: "Assistant")
         var skills = AgentTaskSkillState()
@@ -253,12 +253,11 @@ func bundledWaitExamplesPutTimersAndBarriersInExecutionOrder(language: String) t
             fixed: config.assistantFixed, baseSkills: AgentConfigurations.baseSkills(named: "Assistant"))
         let catalog = try skills.registry(fixed: config.assistantFixed)
         let examples = try skillResponseExamples("basic-interaction")
-        try #require(examples.count == 6)
-        let open = ActionCall(actionPath: ActionCall.waitPath, channel: "Wait", scope: .start)
-        let close = ActionCall(actionPath: ActionCall.waitPath, channel: "Wait", scope: .end)
-        let delay = ActionCall(actionPath: ActionCall.waitPath, channel: "Wait", parameters: ["time": "3.0"])
+        let open = ActionCall(actionPath: ActionCall.waitPath, scope: .start)
+        let close = ActionCall(actionPath: ActionCall.waitPath, scope: .end)
+        let delay = ActionCall(actionPath: ActionCall.waitPath, parameters: ["time": "3"])
         let delayedOpen = ActionCall(
-            actionPath: ActionCall.waitPath, channel: "Wait", parameters: ["time": "3"], scope: .start)
+            actionPath: ActionCall.waitPath, parameters: ["time": "3"], scope: .start)
         let think = try catalog.resolveAction("express", parameters: ["emotion": "thinking"])
         let smile = try catalog.resolveAction("express", parameters: ["emotion": "happy"])
         let eyesClosed = try catalog.resolveAction("setExpression", parameters: ["emotion": "closed"])
@@ -266,12 +265,26 @@ func bundledWaitExamplesPutTimersAndBarriersInExecutionOrder(language: String) t
             .compactMap(\.actionCall)
         let yes = try AssistantAgent.mapText(language == "en" ? "Yes." : "好。").compactMap(\.actionCall)
         let done = try AssistantAgent.mapText(language == "en" ? "Done." : "完成。").compactMap(\.actionCall)
+        let heart = try catalog.resolveAction("express", parameters: ["emotion": "love"], scope: .start)
+        let end = try catalog.resolveAction("express", parameters: [:], scope: .end)
+        let happyOpening = try catalog.resolveAction("express", parameters: ["emotion": "happy"], scope: .start)
+        let smiling = try catalog.resolveAction("express", parameters: ["emotion": "smile"])
+        let smileOpening = try catalog.resolveAction("express", parameters: ["emotion": "smile"], scope: .start)
+        let thinkOpening = try catalog.resolveAction("express", parameters: ["emotion": "thinking"], scope: .start)
+        let numbers = language == "en" ? ["One.", "Two.", "Three."] : ["一。", "二。", "三。"]
+        let countSegments = language == "en" ? ["One. ", "Two. ", "Three."] : numbers
+        let count = try countSegments.flatMap { try AssistantAgent.mapText($0).compactMap(\.actionCall) }
+        let spoken = try numbers.prefix(2).map { try AssistantAgent.mapText($0).compactMap(\.actionCall) }
         let expected = [
-            [open, think, open, smile] + yes + [close, close, eyesClosed],
+            [heart] + count + [end],
+            [think, open, happyOpening] + yes + [end, close, eyesClosed],
             greeting + [delay, smile],
             greeting + [delayedOpen, smile, close] + done,
             [think, delay, smile],
+            [smiling, think, smile],
+            [smileOpening] + spoken[0] + [end, thinkOpening] + spoken[1] + [end],
         ]
+        try #require(examples.count == expected.count)
         for (example, calls) in zip(examples, expected) {
             var trace = GenerationTrace(
                 capabilities: catalog, textMapping: AssistantAgent.mapText,
@@ -281,71 +294,6 @@ func bundledWaitExamplesPutTimersAndBarriersInExecutionOrder(language: String) t
             #expect(trace.parserError == nil)
             #expect(trace.events.count == calls.count)
             #expect(trace.calls == calls)
-        }
-    }
-}
-
-@Test(.actionCatalog) func expressionSequenceTeachingUsesSerialGroupsAndParallelSpeech() throws {
-    let config = try AgentConfigurations.load(named: "Assistant")
-    var skills = AgentTaskSkillState()
-    try skills.initialize(fixed: config.assistantFixed, baseSkills: AgentConfigurations.baseSkills(named: "Assistant"))
-    let catalog = try skills.registry(fixed: config.assistantFixed)
-    let prompt = try AssistantContextState.systemPrompt(catalog, skills: skills)
-    #expect(prompt.contains(try AgentConfigurations.skillInstructions("basic-interaction")))
-    #expect(prompt.contains("Emit every known step in ONE response"))
-    let allExamples = try skillResponseExamples("basic-interaction")
-    let examples = Array(allExamples.suffix(2))
-    let emotions = UIActions.Emotion.allCases.filter { $0 != .clear }.map(\.rawValue)
-    let labels = [
-        "Eyes closed", "Smiling", "Happy", "Laughing", "Thinking", "Surprised", "Sad", "Love", "Angry", "Scared",
-        "Playful",
-    ]
-    for (index, example) in examples.enumerated() {
-        var trace = GenerationTrace(
-            capabilities: catalog, textMapping: AssistantAgent.mapText,
-            segmentation: try AssistantAgent.textSegmentation)
-        for character in example { try trace.append(String(character)) }
-        trace.finish()
-        #expect(trace.parserError == nil)
-        var groups: [[ActionCall]] = []
-        var current: [ActionCall] = []
-        var inGroup = false
-        for event in trace.events {
-            switch event {
-            case .action(let call) where call.isWait && call.scope == .start:
-                #expect(!inGroup)
-                inGroup = true
-                current = []
-            case .action(let call) where call.isWait && call.scope == .end:
-                #expect(inGroup)
-                groups.append(current)
-                inGroup = false
-            case .action(let call), .runtimeAction(let call):
-                #expect(inGroup)
-                current.append(call)
-            default:
-                Issue.record("Unexpected event in expression sequence: \(event)")
-            }
-        }
-        let expectedEmotions = index == 0 ? ["smile", "thinking", "happy"] : emotions
-        #expect(!inGroup && groups.count == expectedEmotions.count)
-        #expect(
-            groups.flatMap { $0 }.filter { $0.actionPath.description == "UI.Expression.express" }
-                .compactMap { $0.parameters["emotion"] } == expectedEmotions)
-        for (step, group) in groups.enumerated() {
-            let expression = group.filter { $0.actionPath.description == "UI.Expression.express" }
-            #expect(expression.count == 1 && expression.first?.channel == "Expression")
-            let speech = group.filter { $0.channel == "Speech" }
-            let captions = group.filter {
-                $0.channel == "Caption"
-            }
-            if index == 0 {
-                #expect(group.count == 1 && speech.isEmpty && captions.isEmpty)
-            } else {
-                #expect(group.count == 3 && speech.count == 1 && captions.count == 1)
-                #expect(speech.first?.parameters["text"] == "\(labels[step]).")
-                #expect(captions.first?.parameters["text"] == speech.first?.parameters["text"])
-            }
         }
     }
 }
@@ -378,10 +326,10 @@ func bundledWaitExamplesPutTimersAndBarriersInExecutionOrder(language: String) t
             if example.contains("<wait>") {
                 let begin = try #require(
                     trace.events.lastIndex(
-                        of: .action(.init(actionPath: ActionCall.waitPath, channel: "Wait", scope: .start))))
+                        of: .action(.init(actionPath: ActionCall.waitPath, scope: .start))))
                 let end = try #require(
                     trace.events.lastIndex(
-                        of: .action(.init(actionPath: ActionCall.waitPath, channel: "Wait", scope: .end))))
+                        of: .action(.init(actionPath: ActionCall.waitPath, scope: .end))))
                 #expect(begin < end && speech.count == 1)
                 #expect(trace.calls.filter { $0.channel == "Caption" }.count == 1)
                 for (index, event) in trace.events.enumerated() {
@@ -785,9 +733,9 @@ func webSkillExamplesParseAgainstTheirEffectiveCatalogAndStayWithinBudget(skill:
             .control(
                 ControlCall(
                     path: start.path, destination: .own, parameters: ["name": "task", "value": "plan"])),
-            .action(.init(actionPath: ActionCall.waitPath, channel: "Wait", scope: .start)),
-            .rejected(CallRejection(kind: .control, alias: "send", reason: .controlInsideWait)),
-            .action(.init(actionPath: ActionCall.waitPath, channel: "Wait", scope: .end)),
+            .action(.init(actionPath: ActionCall.waitPath, scope: .start)),
+            .rejected(CallRejection(kind: .control, alias: "send", reason: .controlInsideGroup)),
+            .action(.init(actionPath: ActionCall.waitPath, scope: .end)),
         ])
     #expect(events.compactMap(\.actionCall).allSatisfy { $0.isWait })
     let send = try #require(basic.controls.first { $0.alias == "send" })
@@ -958,14 +906,36 @@ extension AgentConfiguration {
     }
 }
 
-@Test(.actionCatalog) func waitIsTaughtBySkillInsteadOfTheActionCatalog() throws {
+@Test(arguments: ["en", "zh-Hans"]) func catalogListsOnlyVisiblePairedAliases(language: String) throws {
+    try AgentPrompts.$language.withValue(language) {
+        let builder = try AgentPrompts.capabilityContext()
+        let single = ActionRegistration(alias: "snap", path: .init(domain: "Test", module: "Camera", function: "snap"))
+        let both = ActionRegistration(
+            alias: "hold", path: .init(domain: "Test", module: "Pose", function: "hold"), tagForm: .both)
+        let paired = ActionRegistration(
+            alias: "group", path: .init(domain: "Test", module: "Body", function: "group"), tagForm: .paired)
+        let singleCatalog = try builder.catalog(CapabilityRegistry(actions: [single]))
+        let mixedCatalog = try builder.catalog(CapabilityRegistry(actions: [single, both, paired]))
+        let optional = language == "en" ? "Also accept paired tags: " : "也可成对："
+        let required = language == "en" ? "Require paired tags: " : "必须成对："
+        #expect(singleCatalog == (language == "en" ? "Channel main\nAction snap:" : "通道 main\n操作 snap："))
+        #expect(try builder.catalog(CapabilityRegistry()).isEmpty)
+        let exceptions = mixedCatalog.components(separatedBy: "\n").filter {
+            $0.hasPrefix(optional) || $0.hasPrefix(required)
+        }
+        #expect(exceptions == [optional + "hold", required + "group"])
+        #expect(try builder.protocolRules().contains(language == "en" ? "self-closing tags by default" : "默认写成自闭标签"))
+    }
+}
+
+@Test(.actionCatalog) func waitSignatureIsListedAndItsSkillTeachesOrdering() throws {
     let config = try AgentConfigurations.load(named: "Assistant")
     let fixed = try AssistantAgent.runtimeCapabilities(config.capabilities)
     let registry = try AgentSkillLoader.registry(["basic-interaction"], fixed: fixed)
-    #expect(registry.supportsWait)
+    #expect(registry.actions.contains { $0.path == ActionCall.waitPath })
     let catalog = try AgentPrompts.capabilityContext().catalog(registry)
     // Actions expose declarations only; ordering instructions belong to the registering Skill.
-    #expect(!catalog.contains("Action wait") && !catalog.contains("paired tags"))
+    #expect(catalog.contains("Action wait") && catalog.contains("Also accept paired tags: express, wait"))
     let section = try AgentPrompts.capabilityContext().controlsSection(registry)
     let controls = try #require(section.range(of: "# AGENT CONTROLS"))
     let guide = try #require(section.range(of: try controlGuide()))
@@ -979,7 +949,8 @@ extension AgentConfiguration {
     try AgentPrompts.$language.withValue("zh-Hans") {
         let localized = try AgentSkillLoader.registry(["basic-interaction"], fixed: fixed)
         #expect(try #require(localized.controlGuidance).text.contains("控制"))
-        #expect(!(try AgentPrompts.capabilityContext().catalog(localized)).contains("操作 wait"))
+        let catalog = try AgentPrompts.capabilityContext().catalog(localized)
+        #expect(catalog.contains("操作 wait") && catalog.contains("也可成对：express, wait"))
         let zh = try AgentConfigurations.skillInstructions("basic-interaction")
         #expect(zh.contains("32 个成对组") && zh.contains("优先写整秒"))
     }

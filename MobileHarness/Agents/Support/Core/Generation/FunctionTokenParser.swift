@@ -25,7 +25,7 @@ public struct FunctionTokenParser: Sendable {
     private var closed = false
     private let scopedActions: Set<String>
 
-    public init(scopedActions: Set<String> = ["wait"]) {
+    public init(scopedActions: Set<String> = []) {
         self.scopedActions = scopedActions
     }
 
@@ -185,8 +185,7 @@ public struct FunctionTokenParser: Sendable {
             index += 1
         }
         if selfClosing { return .action(name: alias, parameters: params) }
-        guard scopedActions.contains(alias),
-            params.isEmpty || (alias == "wait" && params.count == 1 && params["time"] != nil)
+        guard scopedActions.contains(alias)
         else { throw GenerationError.malformedMarkup }
         guard scopeCount < 32, scopes.count < 8 else { throw GenerationError.limitExceeded }
         scopeCount += 1

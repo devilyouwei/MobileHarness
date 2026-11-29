@@ -223,7 +223,7 @@ private func preparedSpeech(
     var iterator = entered.stream.makeAsyncIterator()
     _ = await iterator.next()
     await store.cancel(sessionID: input.sessionID)
-    await responses.cancel(sessionID: input.sessionID)
+    try await responses.cancel(sessionID: input.sessionID)
     #expect(await probe.audio.isEmpty)
     await responses.shutdown()
     await synth.stop()

@@ -5,6 +5,7 @@ import FunctionContracts
 public macro Action(
     domain: String, module: String, title: String,
     doc: String = "", parameters: [ActionParameter] = [],
+    tagForm: ActionTagForm? = nil,
     kind: ActionFunction.Kind = .finite, completion: String = "Complete after joined execution.",
     resources: Set<ActionResource> = [], timeout: Duration? = nil,
     resolvingResources: (@Sendable (FunctionRequest) throws -> Set<ActionResource>)? = nil,

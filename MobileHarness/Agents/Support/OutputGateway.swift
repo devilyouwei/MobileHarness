@@ -107,16 +107,20 @@ public actor OutputGateway {
         case .rejectedCall(let rejection): title = rejection.alias
         default: title = "Output"
         }
-        if failures.count == 100 {
-            failures.removeFirst()
-            evictedFailures &+= 1
-        }
-        failures.append(
+        recordFailure(
             .init(
                 source: envelope.source, title: envelope.failure?.category.rawValue ?? title,
                 message: envelope.failure?.detail ?? message, failureCode: envelope.failure?.code ?? code?.rawValue,
                 inputID: envelope.inputID, diagnostic: envelope.failure,
                 sessionID: envelope.sessionID, roundID: envelope.roundID))
+    }
+
+    private func recordFailure(_ record: OutputFailureRecord) {
+        if failures.count == 100 {
+            failures.removeFirst()
+            evictedFailures &+= 1
+        }
+        failures.append(record)
         failureRevision &+= 1
         let snapshot = failureSnapshot()
         for observer in failureObservers.values { observer.yield(snapshot) }
@@ -483,11 +487,20 @@ public actor OutputGateway {
             await requests.retireEndpoint(agent, incarnation: incarnation)
             async let jobs = scheduler.cancel(agent: agent, incarnation: incarnation)
             async let direct: Void? = self?.cancelDirectProducer(agent)
-            await execution.closeResources(agent: agent, incarnation: incarnation)
+            do { try await execution.closeResources(agent: agent, incarnation: incarnation) } catch {
+                await self?.recordResourceFailure(error, source: agent)
+            }
             await direct
             _ = await jobs
         }
         lifecycleBound = true
+    }
+
+    private func recordResourceFailure(_ error: any Error, source: AgentID) {
+        recordFailure(
+            .init(
+                source: source, title: "Resource cleanup", message: String(describing: error),
+                failureCode: ActionReport.Entry.Code.cleanupUnconfirmed.rawValue))
     }
 
     private func cancelDirectProducer(_ agent: AgentID) async {
@@ -777,14 +790,15 @@ public actor OutputGateway {
         try await task.value
     }
 
-    public func cancel(sessionID: String) async {
+    public func cancel(sessionID: String) async throws {
         cancelledScopes.formUnion(outputScopes.keys.filter { $0.session == sessionID })
         let direct = directExecutions.values.filter { $0.scope.session == sessionID }
         for execution in direct { execution.task.cancel() }
         async let cancelled: Void = actions.cancel(sessionID: sessionID)
-        await execution.closeResources(sessionID: sessionID)
+        async let cleanup: Void = execution.closeResources(sessionID: sessionID)
         for execution in direct { _ = await execution.task.result }
         await cancelled
+        try await cleanup
     }
     func suspend() async {
         let direct = directExecutions.values.filter { !$0.interruption }
@@ -815,14 +829,16 @@ public actor OutputGateway {
         openRounds.removeAll()
         roundFailures.removeAll()
         branchSettlements.removeAll()
-        for observer in failureObservers.values { observer.finish() }
-        failureObservers.removeAll()
         for descriptor in await manager.descriptors() {
             if let identity = try? await manager.identity(descriptor.id) {
                 await actions.executor.cancel(agent: descriptor.id, incarnation: identity)
-                await execution.closeResources(agent: descriptor.id, incarnation: identity)
+                do { try await execution.closeResources(agent: descriptor.id, incarnation: identity) } catch {
+                    recordResourceFailure(error, source: descriptor.id)
+                }
             }
         }
+        for observer in failureObservers.values { observer.finish() }
+        failureObservers.removeAll()
         await requests.shutdown()
         await manager.removeStopObserver(lifecycleObserverID)
     }
@@ -982,10 +998,6 @@ public actor OutputGateway {
                     try Task.checkCancellation()
                     roundFailures[roundID] = "Execution feedback failed: \(error)"
                 }
-            } else if case .actionCall(let call) = envelope.output, call.isWait, call.scope == nil,
-                code == .invalidArguments
-            {
-                // This directive has no call ID. Its rejection is retained in the output result.
             } else if case .rejectedCall = envelope.output {
                 // Parser-local rejections are already terminal observations in the Agent.
             } else {
@@ -1127,13 +1139,9 @@ public actor OutputGateway {
             } catch {
                 // Invocation/availability failures reject only this call. Lifecycle and
                 // structural scheduling failures still close the owning Action tree.
-                if token.scope == nil, let scheduling = error as? ActionSchedulingError,
-                    scheduling == .pauseLimitExceeded || scheduling == .invalidPause
+                if token.scope != nil || error is ActionSchedulingError || Task.isCancelled
+                    || error is CommunicationError
                 {
-                    throw ActionExecutionFailure(code: .invalidArguments, message: String(describing: scheduling))
-                }
-                let timedOpening = token.isWait && token.scope == .start && !token.parameters.isEmpty
-                if timedOpening || error is ActionSchedulingError || Task.isCancelled || error is CommunicationError {
                     await actions.cancel(envelope)
                 }
                 throw error

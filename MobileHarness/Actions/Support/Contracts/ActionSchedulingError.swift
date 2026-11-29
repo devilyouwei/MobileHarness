@@ -13,8 +13,6 @@ public enum ActionSchedulingError: Error, Equatable, Sendable {
     case duplicateFinish
     case shutdown
     case invalidSchedule
-    case taskActionLimitExceeded
-    case waitGroupLimitExceeded
-    case invalidPause
-    case pauseLimitExceeded
+    case scopeActionLimitExceeded
+    case groupLimitExceeded
 }

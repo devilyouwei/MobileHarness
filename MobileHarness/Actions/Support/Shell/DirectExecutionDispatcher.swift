@@ -35,22 +35,24 @@ public actor DirectExecutionDispatcher {
         let resources = resources
         let admission = admission
         let validateScope = validateScope
-        let task = Task {
-            try await validateScope(input, owner)
-            let prepared = try await executor.prepare(input, .tool)
-            do {
-                try Task.checkCancellation()
-                try admission.check()
+        let task = ActionTagRuntime.$current.withValue(.init()) {
+            Task {
                 try await validateScope(input, owner)
-                let lease = await resources.lease(for: owner, resources: prepared.resources)
-                let value = try await resources.run(resources: prepared.resources, owner: owner, lease: lease) {
-                    try await executor.execute(prepared)
+                let prepared = try await executor.prepare(input, .tool)
+                do {
+                    try Task.checkCancellation()
+                    try admission.check()
+                    try await validateScope(input, owner)
+                    let lease = await resources.lease(for: owner, resources: prepared.resources)
+                    let value = try await resources.run(resources: prepared.resources, owner: owner, lease: lease) {
+                        try await executor.execute(prepared)
+                    }
+                    await executor.discard(prepared)
+                    return value
+                } catch {
+                    await executor.discard(prepared)
+                    throw error
                 }
-                await executor.discard(prepared)
-                return value
-            } catch {
-                await executor.discard(prepared)
-                throw error
             }
         }
         work[id] = task

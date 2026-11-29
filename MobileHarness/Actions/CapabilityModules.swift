@@ -5,6 +5,7 @@ public enum CapabilityModules {
     /// Module composition only; each module derives members from its own factory registrations.
     public static let declarations: [ActionDeclaration] = {
         let modules: [[ActionDeclaration]] = [
+            ShellModule.declarations,
             UIModule.declarations,
             NavigationModule.declarations,
             WindowModule.declarations,
@@ -49,6 +50,7 @@ public enum CapabilityModules {
         aim: @escaping @Sendable (Double, Double, any FunctionInput) async throws -> Void
     ) -> [any CapabilityModule] {
         var modules: [any CapabilityModule] = [
+            ShellModule(),
             UIModule(
                 expression: presentation, pose: pose, updates: presentation, history: historyPresentation,
                 feedback: feedback, loading: loading,

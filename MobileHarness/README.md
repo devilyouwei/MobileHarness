@@ -502,7 +502,7 @@ sequenceDiagram
     G->>X: forward invocation to Actions Shell
     X->>X: prepare with the submitted call protocol (ticket / resources / budget)
     alt ActionCall
-        X->>X: Channel FIFO / wait eligibility
+        X->>X: Channel FIFO / phase dependencies
     else ToolCall
         X->>X: bounded direct execution slot
     end
@@ -807,9 +807,9 @@ sequenceDiagram
         A->>A: resolve / authorize producer, Skill, Task and decision
         A->>G: canonical invocation / bound execution owner
         G->>G: check endpoint incarnations, channel grants and envelope
-        G->>X: forward invocation (ActionCall / wait / ToolCall)
+        G->>X: forward invocation (ActionCall / ToolCall)
         X->>X: prepare (validate input / resolve resources and budget)
-        X->>X: Shell: ActionCall FIFO / wait or ToolCall direct, acquire resources
+        X->>X: Shell: schedule ActionCall phases or run ToolCall directly, acquire resources
         X->>X: consume ticket / recheck permit and business conditions
         X->>X: execute / validate output / join cleanup
         X->>X: release resources / retain delivery evidence
@@ -830,7 +830,7 @@ The configuration phase is part of [executionBindings and root startup](#1-conta
 | App                                       | Scoped roots, constructor/configuration injection, readiness order, foreground transitions, reverse joined stop and failed-start rollback.                                          | Keeps required bindings and module lifetimes available through cleanup. Function registration stays inside Actions; Skill/Task permission stays inside Agents.                                                                                                                                                                                                                                           |
 | Agents                                    | Role instances, fixed and effective Skill catalogs, private Task/context, call resolution, communication policy, authorization revocation and cognitive interpretation of outcomes. | Checks actual producer/incarnation/session, allowed output/function, frozen decision capabilities and Task grants before submission. Parsing/alias checks use the exposed catalog; authoritative business decoding belongs to Actions. Coverage validation proves registered support, not permission for every future call.                                                                              |
 | Gateway                                   | Neutral endpoints, Signal envelopes, bounded transport admission and addressed delivery.                                                             | Checks live endpoint identities, channel bindings and grants, envelope structure and transport capacity. It does not resolve roles, schedule Channels, arbitrate resources, query Skills/Tasks or authorize business-function use.                                                                                                                                                                     |
-| ActionsContainer and its business library | Compiled canonical definitions, registry/catalog, execution Shell (Channel/wait, direct dispatch, resources, result retention), pure preparation, actual invocation and cleanup. | Rejects duplicate or invalid definitions and missing functions; validates arguments, budget/resource resolution and one-use root/catalog-bound preparation. Enforces injected resource policies, lease validity, live permits, current service/session/business preconditions and completion contracts. Functions and domain services implement their own business checks; the module root coordinates them without acquiring role policy. |
+| ActionsContainer and its business library | Compiled canonical definitions, registry/catalog, execution Shell (channel and group scheduling, direct dispatch, resources, result retention), pure preparation, actual invocation and cleanup. | Rejects duplicate or invalid definitions and missing functions; validates arguments, budget/resource resolution and one-use root/catalog-bound preparation. Enforces injected resource policies, lease validity, live permits, current service/session/business preconditions and completion contracts. Functions and domain services implement their own business checks; the module root coordinates them without acquiring role policy. |
 
 Registration, exposure and authorization are different facts. Actions registers an implementation; Agents selects the functions visible/available to a role or decision; only an authorized request is sent through Gateway. A valid authorization does not bypass capacity, ordering, resource conflicts or live business conditions. Required platform permissions remain enforced by the owning foundation APIs invoked by Actions.
 
@@ -855,7 +855,7 @@ flowchart TB
     subgraph Cognition["AGENTS"]
         P["Incremental Function Token<br/>parsing"]:::agent
         C["Frozen catalog / Action<br/>alias resolution"]:::agent
-        E["Ordered calls / Channel and<br/>wait events"]:::agent
+        E["Ordered calls with<br/>start / end boundaries"]:::agent
         N["Native Tool call parsing"]:::agent
     end
     style Cognition fill:#f0eaff,stroke:#8261b5,color:#463065
@@ -864,7 +864,7 @@ flowchart TB
     end
     style Coordination fill:#fff2d9,stroke:#bf842c,color:#694511
     subgraph Execution["ACTIONS"]
-        X["Execution Shell · Channel/wait,<br/>direct calls &amp; execution"]:::action
+        X["Execution Shell · channel and group scheduling,<br/>direct calls &amp; execution"]:::action
     end
     style Execution fill:#ffecef,stroke:#b86178,color:#6b2b3d
     M -->|"streamed text"| P
@@ -912,15 +912,15 @@ sequenceDiagram
     end
 ```
 
-Assistant sends resolved `ActionCall` messages, including scoped Wait calls, through `action.call.v1`. Action and Tool round boundaries travel on their respective call contracts. Assistant joins the two lane settlements. The typed Action reply confirms scheduler admission. Its business outcome arrives separately on `action.call.result`. For a Tool, the caller reserves a pending entry before sending. Actions waits for the original endpoint to accept the terminal on `tool.call.result` before acknowledging the request. The caller reads the matched outcome after that acknowledgment. Concurrent calls have independent entries keyed by owner, execution ID, input ID and round ID. VisionPerception and ApplicationControl use that result to advance the originating transaction locally. Only calls with a round ID participate in that round's settlement. Control commands address an `executionID` through `action.control.v1`, with independent control receipts. Actions sends execution lifecycle events through `action.execution.event.v1`. Agents projects those events and its own round and interruption settlements to the owning role locally. [Execution transport](Agents/Support/ActionExecutionTransport.swift) · [Execution endpoint](Actions/Support/Contracts/ActionExecutionEngine.swift)
+Assistant sends resolved `ActionCall` messages, including paired calls, through `action.call.v1`. Action and Tool round boundaries travel on their respective call contracts. Assistant joins the two lane settlements. The typed Action reply confirms scheduler admission. Its business outcome arrives separately on `action.call.result`. For a Tool, the caller reserves a pending entry before sending. Actions waits for the original endpoint to accept the terminal on `tool.call.result` before acknowledging the request. The caller reads the matched outcome after that acknowledgment. Concurrent calls have independent entries keyed by owner, execution ID, input ID and round ID. VisionPerception and ApplicationControl use that result to advance the originating transaction locally. Only calls with a round ID participate in that round's settlement. Control commands address an `executionID` through `action.control.v1`, with independent control receipts. Actions sends execution lifecycle events through `action.execution.event.v1`. Agents projects those events and its own round and interruption settlements to the owning role locally. [Execution transport](Agents/Support/ActionExecutionTransport.swift) · [Execution endpoint](Actions/Support/Contracts/ActionExecutionEngine.swift)
 
 | Boundary              | Contract                                                                                                                                                                                                                                                       |
 | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Function Token syntax | Natural text mixed with restricted XML, without a document root. Self-closing tags name catalog aliases, which resolve to an Action or to an Agent control; the paired `wait` scope and the self-closing `<wait time="seconds"/>` pause are scheduling events registered by a Skill (Basic Interaction) and executed by the Shell.                |
-| Agent control         | A self-closing tag that is a fixed capability of its owning Agent, not granted by Skills; the owner's `Controls.json` declares it and `Controls.md` teaches it (Assistant: `state.set`, `state.clear`, `state.get`, `skill.load`, `skill.unload` with destination `self`; `send` with destination `peer`). It resolves to a ControlCall with no Channel, never reaches Actions, runs in the owning Agent in emission order without waiting for Actions on other Channels, and is rejected inside `<wait>`. Actions (scheduled or direct tool calls) are the only functions that enter Actions through Gateway. |
-| FunctionToken         | An Agent-local parsed text, action, boundary or scheduling event. Its boundary is independent of provider tokenizer tokens and network fragments. Incremental parsing handles incomplete UTF-8 and markup across fragments.                                    |
+| Function Token syntax | Natural text and restricted XML. The Action declaration authorizes a self-closing call, a start/end pair or both. Controls use self-closing tags outside groups. |
+| Agent control         | A self-closing tag that is a fixed capability of its owning Agent, not granted by Skills; the owner's `Controls.json` declares it and `Controls.md` teaches it (Assistant: `state.set`, `state.clear`, `state.get`, `skill.load`, `skill.unload` with destination `self`; `send` with destination `peer`). It resolves to a ControlCall with no Channel, never reaches Actions, runs in the owning Agent in emission order without waiting for Actions on other Channels, and is rejected inside any paired Action. Actions (scheduled or direct tool calls) are the only functions that enter Actions through Gateway. |
+| FunctionToken         | An Agent-local text fragment, self-closing call or paired boundary. Its boundary is independent of provider tokenizer tokens and network fragments. Incremental parsing handles incomplete UTF-8 and markup across fragments.                                    |
 | ActionCall            | A resolved actionPath, channel and string parameter map. Agents resolves aliases and parameters against its effective catalog; text mapping, when configured, produces ordered calls through the same generation pipeline.                                     |
-| Scheduling events     | beginWait/endWait travel in order with calls. Each call uses its registered Channel. Dropping wait events changes execution semantics.                                           |
+| Paired Action boundaries | Start and end travel as ordered Action calls. The Shell matches instances, runs each phase on the selected lane, and delivers one logical terminal to the caller. |
 | Execution envelope    | OutputEnvelope supplies producer and processing correlation separately from ActionCall. Agents' Gateway adapter translates authorized intent into neutral execution requests; Gateway checks the endpoint and channel grants and forwards the request to the Actions Shell, which schedules execution. |
 
 For example, when the current catalog includes the BasicInteraction Skill's `express` alias, permits the Expression Channel and the role configures natural-text mapping:
@@ -932,13 +932,13 @@ For example, when the current catalog includes the BasicInteraction Skill's `exp
 Hello! How can I help you today?
 ```
 
-The XML requests a happy expression, and the following sentence is ordinary natural text. The parser emits beginWait, an action token for `express` with `emotion="happy"`, endWait, and text events. Catalog resolution turns the action token into an ActionCall with its canonical path, string parameters and registered Channel. The role's text mapping converts sentence chunks into its configured calls, such as speech or caption presentation; text is not an Action alias and does not execute by itself.
+The parser emits a `wait` opening, an `express` call, a `wait` closing and the following text. Agents resolves each tag against the current Skill catalog. The role's text mapping converts the sentence into its configured speech and caption calls.
 
-Gateway forwards the resolved calls together with the ordered wait events to the Actions Shell. The Shell's wait group joins the scheduled expression before the following mapped calls proceed; parsing `</wait>` itself does not mean the expression has finished. Wait is a protocol scope, not a business function; its `<wait time="seconds"/>` form only holds later dispatch on the same source main FIFO for the timer, without joining started Actions. The calling Agent supplies the Channel from its resolved Action binding. Exact aliases, parameters, permitted Channels and natural-text behavior come from the current decision catalog and role configuration.
+Gateway forwards the calls in emission order. The Shell runs the Wait opening on the source main and releases the expression to its business Channel. The Wait closing joins that expression before the Shell releases the speech and caption. A self-closing `<wait time="3"/>` starts its timer when it reaches the head of the source main. Earlier business calls may continue during those three seconds.
 
-A complete Action tag can emit a call before its enclosing scope closes. Parsing completion does not establish execution completion. Unknown aliases and invalid/missing required arguments produce ordered non-executable CallRejection events. Malformed syntax, capacity violations or cancellation terminate interpretation; failed generations do not flush incomplete syntax or replay already emitted effects. A later parse failure cannot undo an effect already executed.
+A complete opening can reach Actions while the model is still generating the body. Invalid self-closing calls can produce individual rejection events. An unauthorized opening, malformed nesting or incomplete pair fails generation. Interruption joins outstanding Actions and unwinds active groups. Effects already performed can survive interruption.
 
-Native Tool calls use their separate complete-call parser and do not acquire XML aliases or Channel/wait membership. Action/Tool call syntax and direct/scheduled execution policy remain distinct, as defined in the preceding execution-route section. The next section defines how resolved Channels and wait events govern ordering. Exact grammar, bounds and rejection rules belong in [Generation](Agents/Support/Core/Generation/README.md); call and correlation contracts belong in [Output](Agents/Support/Core/Output/README.md).
+Native Tools use their own complete-call parser and execute concurrently through Actions' direct dispatcher. [Generation grammar and limits](Agents/Support/Core/Generation/README.md) · [Call and correlation contracts](Agents/Support/Core/Output/README.md)
 
 ### 9. Channel ordering, wait and resource ownership
 
@@ -951,7 +951,7 @@ flowchart TB
     style Channel fill:#fff2d9,stroke:#bf842c,color:#694511
     subgraph Shell["ACTIONS SHELL"]
         Calls["Actions endpoint"]:::action
-        Main["Main FIFO per Agent incarnation<br/>wait at queue head"]:::action
+        Main["Main FIFO per Agent incarnation<br/>phase dependencies"]:::action
         Queue["Shared business FIFO per Channel<br/>enqueue on main release"]:::action
         Direct["ToolCall · bounded direct<br/>work"]:::action
         Resources["Resource arbitration / live<br/>permit"]:::action
@@ -965,6 +965,7 @@ flowchart TB
     style Execution fill:#ffecef,stroke:#b86178,color:#6b2b3d
     Request ==>|"admitted invocation Signal"| Calls
     Calls -->|"action.call"| Main
+    Main -->|"source-main execution"| Resources
     Main -->|"release in token order"| Queue
     Calls -->|"tool.call"| Direct
     Queue -->|"eligible work"| Resources
@@ -979,15 +980,15 @@ flowchart TB
     classDef gateway fill:#fff2d9,stroke:#bf842c,color:#694511
 ```
 
-One Actions Shell serves the App scope. Each source Agent incarnation has its own main FIFO and each configured business Channel has one shared FIFO across Agents, sessions and rounds. The Shell owns the wait stacks and resource arbitration, and Actions declares required resources and owns actual device operations. Agents selects role takeover policy and App injects opaque policy values and native stop callbacks. The Shell compares neutral endpoint identities without understanding role semantics.
+One Actions Shell serves the App scope. Each source Agent incarnation has its own main FIFO and each configured business Channel has one shared FIFO across Agents, sessions and rounds. The Shell owns the lexical scope stacks and resource arbitration, and Actions declares required resources and owns actual device operations. Agents selects role takeover policy and App injects opaque policy values and native stop callbacks. The Shell compares neutral endpoint identities without understanding role semantics.
 
-Admission reserves bounded capacity. A main queue transfers its released Action to the tail of the configured business Channel. A self-closing timed wait starts its clock at the main queue head and holds later tokens from that source. A paired opening with `time` first joins earlier releases and then runs its timer before dispatching the group. Other sources can enter the same business Channel first. A trailing timer participates in round settlement. The return path uses the caller's dedicated result channel. [Shell scheduling algorithm and timing examples](Actions/Support/Shell/README.md#scheduling)
+Admission reserves bounded capacity. A binding with no business channel executes on its source main. A named binding transfers to the tail of the global business FIFO on release. A business opening waits on its lane, releases it after start and admits its children. End joins its descendants before entering that lane again. A self-closing Wait sleeps when its handler starts on the main and holds later tokens from that source. A paired opening with `time` first joins earlier releases and then runs its timer before dispatching the group. Other sources can enter the same business Channel first. A trailing timer participates in round settlement. The return path uses the caller's dedicated result channel. [Shell scheduling algorithm and timing examples](Actions/Support/Shell/README.md#scheduling)
 
-Different Channels may run concurrently subject to live resource permits. An opening wait joins earlier released work from its main before the group starts. The closing wait joins work inside its group before later tokens advance. Handler failures retain their outcomes and allow eligible work to advance. Decisions requiring real outcomes wait for feedback. Accepted ToolCalls execute concurrently through the bounded direct dispatcher and share resource admission. A Tool has no scheduling Channel, even when a Skill supplies one. Gateway transports each request and result on its registered Signal channel. The calling Agent can await each Tool before issuing the next, or submit independent calls concurrently and await their individual results. Actions schedules ActionCalls using its Channel FIFO, wait groups and resource permits.
+Different Channels may run concurrently subject to live resource permits. An opening wait joins earlier released work from its main before the group starts. The closing wait joins work inside its group before later tokens advance. Handler failures retain their outcomes and allow eligible work to advance. A failed closing phase marks round cleanup unconfirmed under every feedback policy. Actions retains the round delivery outcome independently of the diagnostic history. Decisions requiring real outcomes wait for feedback. Accepted ToolCalls execute concurrently through the bounded direct dispatcher and share resource admission. A Tool has no scheduling Channel, even when a Skill supplies one. Gateway transports each request and result on its registered Signal channel. The calling Agent can await each Tool before issuing the next, or submit independent calls concurrently and await their individual results. Actions schedules ActionCalls using its Channel FIFOs, paired groups and resource permits.
 
 Here, a Channel is an Actions scheduling lane. Gateway Signal channels such as `action.call` carry messages. Functions that occupy the same surface, device or session can share a scheduling lane for mutual exclusion. Independent lanes allow work to overlap. Skill resources follow this: `Camera` (capture/recording session), `CameraCancel` (cancelCapture, which must not queue behind the countdown it cancels), `Vision`, `Window`, `Web`, `Device`, `ModelResources`, `History`, `Provider`, `Robot` and `ListeningControl`, alongside `Expression` for eye performances and base changes, `Caption` for reply-turn setup and subtitle printing, `Speech` and `Listening`. See [Skills](Agents/Resources/SkillAuthoring.md).
 
-Owners, leases and revocable permits fence writes. Unconfigured conflicts fail busy without an implicit resource queue. Configured takeover blocks new writes, stops and joins the old owner, then grants authority. A timeout is not completed cleanup; late cleanup cannot grant a revoked request or replay an effect. Occupancy does not become a replacement device-health state. See [Scheduling](Actions/Support/Shell/README.md#scheduling) and [Resources](Actions/Support/Shell/README.md#resources).
+Owners, leases and revocable permits fence writes. Closing a session or endpoint joins selected stops and returns their native cleanup errors through the Actions management port. Unconfigured conflicts fail busy without an implicit resource queue. Configured takeover blocks new writes, stops and joins the old owner, then grants authority. A timeout is not completed cleanup; late cleanup cannot grant a revoked request or replay an effect. Occupancy does not become a replacement device-health state. See [Scheduling](Actions/Support/Shell/README.md#scheduling) and [Resources](Actions/Support/Shell/README.md#resources).
 
 ### 10. ReACT continuation and execution feedback causality
 

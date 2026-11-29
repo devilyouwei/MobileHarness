@@ -129,7 +129,9 @@
                 acceptPresentation(invocation.context, update: .expression)
             else { throw CancellationError() }
             do {
-                try await expressions.perform(EyeExpression(emotion), owner: invocation.executionID)
+                try await expressions.perform(
+                    EyeExpression(emotion), owner: ActionTagRuntime.current.owner ?? invocation.executionID,
+                    ancestors: ActionTagRuntime.current.ancestors)
             } catch ConversationExpressionError.busy {
                 throw UIActions.ExpressionError.busy
             } catch ConversationExpressionError.rendererUnavailable {
@@ -139,7 +141,7 @@
         public func restoreExpression(invocation: any FunctionInput) async throws {
             do {
                 try await expressions.restore(
-                    owner: invocation.executionID,
+                    owner: ActionTagRuntime.current.owner ?? invocation.executionID,
                     accepts: acceptsSession(invocation.context.sessionID)
                         && conversationPresentation.isCurrent(invocation.context))
             } catch ConversationExpressionError.busy {

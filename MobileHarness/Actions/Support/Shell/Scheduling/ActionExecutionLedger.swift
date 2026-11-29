@@ -63,6 +63,8 @@ struct ActionExecutionLedger {
         return true
     }
 
+    func contains(_ id: String) -> Bool { records[id] != nil }
+
     func snapshot() -> ActionExecutionSnapshot {
         ActionExecutionSnapshot(
             revision: revision, records: order.compactMap { records[$0] }, evictedCount: evictedCount)

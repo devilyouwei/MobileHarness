@@ -57,6 +57,8 @@ public struct ActionDiagnostics: Sendable {
         }
     }
 
+    func contains(_ id: String) -> Bool { records.contains { $0.executionID == id } }
+
     public func snapshot() -> Snapshot {
         Snapshot(records: Array(records[next...]) + Array(records[..<next]), evictedCount: evictedCount)
     }

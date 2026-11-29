@@ -1,12 +1,12 @@
 {
   "version": 4,
   "id": "basic-interaction",
-  "revision": 6,
+  "revision": 10,
   "dependencies": [],
   "useActions": [
     {
-      "path": "Scheduling.Wait.wait",
-      "callType": "scheduling",
+      "path": "Shell.Scheduler.wait",
+      "callType": "action",
       "alias": "wait"
     },
     {

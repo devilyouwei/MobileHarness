@@ -291,7 +291,7 @@ import Testing
             ], toolModules: [])
         try assembly.actions.validate(capabilities: assistant.descriptor.capabilities)
         let scheduler = ChannelScheduler(
-            registry: assembly.actions, capacityPerChannel: 4, maximumTrackedInputs: 2,
+            registry: assembly.actions, capacityPerChannel: 4, maximumTrackedScopes: 2,
             resources: try nexArmTestResources()
         ) { await input.deliverActionResult($0) }
         let output = await OutputGateway(

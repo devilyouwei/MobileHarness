@@ -90,10 +90,10 @@ public struct ActionCall: Equatable, Sendable {
     public let channel: String
     public let parameters: [String: String]
     public let scope: CallScope?
-    public var isWait: Bool { actionPath == Self.waitPath }
-    public static let waitPath = ActionPath(domain: "Scheduling", module: "Wait", function: "wait")
-
-    public init(actionPath: ActionPath, channel: String, parameters: [String: String] = [:], scope: CallScope? = nil) {
+    public init(
+        actionPath: ActionPath, channel: String = ActionTagRuntime.sourceMain, parameters: [String: String] = [:],
+        scope: CallScope? = nil
+    ) {
         self.actionPath = actionPath
         self.channel = channel
         self.parameters = parameters

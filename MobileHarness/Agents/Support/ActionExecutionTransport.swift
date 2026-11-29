@@ -311,14 +311,6 @@ public final class ActionExecutionTransport: ActionExecutionEngine {
         return id
     }
 
-    public func schedule(_ directive: ExecutionSchedulingDirective, envelope: ExecutionEnvelope) async throws {
-        try admission.check()
-        let source = try await signals.endpoint(address: envelope.source)
-        let owner = ExecutionOwner(
-            endpoint: source.address, incarnation: source.incarnation, sessionID: envelope.sessionID)
-        try await schedule(directive, envelope: envelope, owner: owner)
-    }
-
     public func roundBoundary(
         _ boundary: CallRoundBoundary, lane: CallLane, owner: ExecutionOwner
     ) async throws -> CallRoundSettlement? {
@@ -412,10 +404,12 @@ public final class ActionExecutionTransport: ActionExecutionEngine {
     public func releaseLease(_ lease: ResourceLease, owner: ExecutionOwner) async throws {
         try await management.releaseLease(lease, owner: owner)
     }
-    public func closeResources(endpoint: String, incarnation: String) async {
-        await management.closeResources(endpoint: endpoint, incarnation: incarnation)
+    public func closeResources(endpoint: String, incarnation: String) async throws {
+        try await management.closeResources(endpoint: endpoint, incarnation: incarnation)
     }
-    public func closeResources(sessionID: String) async { await management.closeResources(sessionID: sessionID) }
+    public func closeResources(sessionID: String) async throws {
+        try await management.closeResources(sessionID: sessionID)
+    }
 }
 
 /// Stand-in for isolated observation scopes that have no Actions attached: every invocation is rejected.
@@ -424,7 +418,6 @@ public struct DetachedActionExecution: ActionExecutionHost {
     public func enqueue(invocation: ScheduledAction) async throws -> String {
         throw ActionExecutionError.missingHandler(invocation.call.actionPath)
     }
-    public func schedule(_ directive: ExecutionSchedulingDirective, envelope: ExecutionEnvelope) async throws {}
     public func finish(scope: ActionSchedulingScope, source: String) async throws {}
     public func cancel(scope: ActionSchedulingScope, source: String) async {}
     public func cancel(sessionID: String) async {}

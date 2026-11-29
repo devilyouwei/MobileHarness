@@ -230,7 +230,11 @@ public struct ActionComposition: Sendable {
             let stored = CompletionStore()
             do {
                 let completion = try await ActionDeadline.run(budget: executionBudget ?? .default) {
-                    let value = try await body()
+                    let parent = ActionTagRuntime.current
+                    var ancestry = parent.ancestors
+                    if let owner = parent.owner { ancestry.append(owner) }
+                    let child = ActionTagRuntime(owner: UUID().uuidString, ancestors: ancestry)
+                    let value = try await ActionTagRuntime.$current.withValue(child) { try await body() }
                     await stored.record(value)
                     return value
                 }

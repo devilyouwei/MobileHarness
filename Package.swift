@@ -580,6 +580,7 @@ let package = Package(
                 "NexArm/Support/README.md",
                 "NexArm/Tracking/README.md",
                 "README.md",
+                "Shell/README.md",
                 "Speech/Detection/README.md",
                 "Speech/Listening/README.md",
                 "Speech/README.md",

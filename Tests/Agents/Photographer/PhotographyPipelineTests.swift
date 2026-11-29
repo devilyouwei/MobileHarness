@@ -278,7 +278,7 @@ extension LiveRuntimeTests {
         await second.start()
         let input = InputGateway(manager: manager, policy: policy)
         let recorder = OverlayRecorder()
-        let actions = ChannelScheduler(registry: try testActionRegistry(handlers: [:]), maximumTrackedInputs: 1)
+        let actions = ChannelScheduler(registry: try testActionRegistry(handlers: [:]), maximumTrackedScopes: 1)
         let tools = ToolRegistry()
         try await tools.registerCompletion("UI.Gaze.moveEyes") { invocation in
             try await UIActions.moveEyes(invocation: invocation) { target, _ in

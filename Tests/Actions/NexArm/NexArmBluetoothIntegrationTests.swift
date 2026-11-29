@@ -2110,7 +2110,7 @@ extension LiveRuntimeTests {
             try await workflow.aim(base: 0.5, pitch: -0.3)
         }
         try await until { await link.liveCommands.count > stopped }
-        await resources.close(sessionID: visionPerception.sessionID)
+        try await resources.close(sessionID: visionPerception.sessionID)
         #expect(workflow.state.controlReady && workflow.state.error == nil && workflow.state.transportIssue == nil)
         #expect(await link.connects == 1)
         await scheduler.shutdown()
@@ -2232,7 +2232,7 @@ extension LiveRuntimeTests {
         }
         #expect(workflow.state.error == nil && workflow.state.controlReady)
         #expect(await link.connects == 1)
-        await output.cancel(sessionID: session)
+        try await output.cancel(sessionID: session)
         let stopped = await link.liveCommands.count
         try await Task.sleep(for: .milliseconds(100))
         #expect(await link.liveCommands.count == stopped)

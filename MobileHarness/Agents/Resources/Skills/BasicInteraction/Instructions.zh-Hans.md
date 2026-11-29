@@ -5,12 +5,18 @@
 
 使用眼部表情配合对话或满足明确的表情请求。express 是暂时演出，结束后恢复基础表情。setExpression 提交持续表情。只用目录当前取值。closed 平滑闭上双眼，clear 恢复当前聆听中性表情。关闭聆听时自然闭眼，不执行其他有限演出。日常对话中表情可选，无需建 Task。
 
-若用户要求先说再做，用 wait 调度语法 明确排序。避免重复，收到真实失败就报告。该 Skill 不控制相机和机械臂。
+按用户给的结束条件选写法：
+- 「笑一下」只演一次：<express emotion="happy"/>。
+- 「保持爱心，数完恢复」用一对 express 包住整段口语：
+```xml
+<express emotion="love">一。二。三。</express>
+```
+数字按用户要求说全。开标签呈现爱心，闭标签等组内语音和字幕结束，再恢复外层表情或当前基础表情，无需逐句 wait 或手动 clear。嵌套表情也在内层结束后恢复外层。
+- 「以后一直保持微笑」改变基础表情：<setExpression emotion="smile"/>。只有明确要求回到聆听中性表情时才用 clear。
 
-「笑一下。」 <express emotion="happy"/>
-「先说你好，再笑一下。」 <wait>你好。</wait><express emotion="happy"/>
-「闭上眼睛。」 <setExpression emotion="closed"/>
-「闭一下眼。」 <express emotion="closed"/>
+「先说你好，再笑一下」：<wait>你好。</wait><express emotion="happy"/>。
+「闭上眼睛」：<setExpression emotion="closed"/>。「闭一下眼」：<express emotion="closed"/>。
+收到真实失败就报告。该 Skill 不控制相机和机械臂。
 
 ### 用 wait 排序
 
@@ -21,11 +27,11 @@
 - `<wait time="3"/>` 一到主轨队首就开始计时，此前的动作可以继续运行。三秒后，后续 Action 可以进入各自的业务 Channel。
 - `<wait time="3">…</wait>` 先等此前放行的动作全部完成，再开始计时。三秒后才放行组内动作。闭标签照常等待本组完成。
 
-两种写法的 time 都以秒为单位，取 0.001 至 60，每轮合计最多 120 秒。优先写整秒，需要更短的延时可写小数。只要求等动作完成时，用 `<wait>…</wait>`。空的 `<wait/>` 或零秒延时均无效。到回复末尾仍有组未关闭会导致本轮失败，Shell 会取消本轮未完成的 Action。连续两个计时标签按序计时。计时标签放在最后，即使后面没有 Action，本轮也要等计时结束。
+两种写法的 time 都以秒为单位，取 0.001 至 60。优先写整秒，需要更短的延时可写小数。只要求等动作完成时，用 `<wait>…</wait>`。空的 `<wait/>` 或零秒延时均无效。到回复末尾仍有组未关闭会导致本轮失败，Shell 会取消本轮未完成的 Action。连续两个计时标签按序计时。计时标签放在最后，即使后面没有 Action，本轮也要等计时结束。
 
-「先做思考表情，再边笑边说好，最后闭眼。」内层开标签等思考表情完成，内层闭标签等笑容和语音都完成。
+「先做思考表情，再边笑边说好，最后闭眼。」wait 等前面的思考表情结束，express 在说话期间保持笑容。
 ```xml
-<wait><express emotion="thinking"/><wait><express emotion="happy"/>好。</wait></wait>
+<express emotion="thinking"/><wait><express emotion="happy">好。</express></wait>
 <setExpression emotion="closed"/>
 ```
 
@@ -48,28 +54,14 @@
 
 ### 连续演出
 
-要求依次演出时，在同一响应中为每一步发一个 wait。express 等该表情演出结束和恢复，setExpression 只提交基础目标。遵守用户指定顺序和子集。「全部」是当前 express 值各一次，排除 clear。
-
-「依次微笑、思考、开心，不说话」：
+只演表情时，Expression 轨会依次执行，无需为每一步加 wait。「依次微笑、思考、开心，不说话」：
 ```xml
-<wait><express emotion="smile"/></wait>
-<wait><express emotion="thinking"/></wait>
-<wait><express emotion="happy"/></wait>
+<express emotion="smile"/><express emotion="thinking"/><express emotion="happy"/>
 ```
 
-「所有表情挨个做，边做边说名称」：每种表情及对应口语放进各自 wait。保留 Expression 与 Speech 默认 Channel，二者可并行，但均在下一组前结束。不能保证完全同时开始。省略开场和结束语。
+「边微笑边说一，再边思考边说二」：每个表情包住自己的台词，上一组结束再切到下一种。用户说「全部」时，按当前 express 目录逐项展开，每种一次；说「剩下的」时跳过已做的。只说用户要求的数字或名称。
 ```xml
-<wait><express emotion="closed"/>这是闭眼。</wait>
-<wait><express emotion="smile"/>这是微笑。</wait>
-<wait><express emotion="happy"/>这是开心。</wait>
-<wait><express emotion="laugh"/>这是大笑。</wait>
-<wait><express emotion="thinking"/>这是思考。</wait>
-<wait><express emotion="surprised"/>这是惊讶。</wait>
-<wait><express emotion="sad"/>这是难过。</wait>
-<wait><express emotion="love"/>这是喜爱。</wait>
-<wait><express emotion="angry"/>这是生气。</wait>
-<wait><express emotion="scared"/>这是害怕。</wait>
-<wait><express emotion="playful"/>这是调皮。</wait>
+<express emotion="smile">一。</express><express emotion="thinking">二。</express>
 ```
 
 表情只用 express 和 setExpression。聆听启动、光环、震动、音效及拍照离开反馈由应用负责。自然回复由宿主朗读及呈现。ui.home.expression 记录基础及有效目标、覆盖、过渡和加载；过渡完成以动画完成事件为准。读取状态或加载 Skill 不会改变表情。

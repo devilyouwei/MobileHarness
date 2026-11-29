@@ -97,8 +97,10 @@ public enum AgentConfigurations {
         public let alias: String
         public let channel: String?
         init(path: String, callType: String, alias: String, channel: String?) {
-            self.path = path
-            self.callType = callType
+            let legacyWait = path == Self.schedulingWaitPath
+            self.path = legacyWait ? "Shell.Scheduler.wait" : path
+            self.callType =
+                legacyWait && callType == "scheduling" && alias == "wait" && channel == nil ? "action" : callType
             self.alias = alias
             self.channel = callType == "tool" ? nil : channel
         }
@@ -112,9 +114,9 @@ public enum AgentConfigurations {
                 channel: callType == "tool" ? nil : fields.decodeIfPresent(String.self, forKey: .channel))
         }
 
-        /// The only scheduling binding: Basic Interaction registers the Shell's main-track `wait`.
+        /// Previous canonical address accepted when decoding older Skill resources.
         public static let schedulingWaitPath = "Scheduling.Wait.wait"
-        public var isSchedulingWait: Bool { callType == "scheduling" }
+
     }
     public struct Skill: Codable, Sendable {
         public let version: Int
@@ -334,12 +336,10 @@ public enum AgentConfigurations {
         let value = try JSONDecoder().decode(Skill.self, from: data(path))
         guard value.id == id else { throw AgentConfigurationError.invalidFormat }
         let functions = try installedCatalog()
-        for binding in value.useActions where binding.isSchedulingWait {
-            guard binding.path == Binding.schedulingWaitPath, binding.alias == "wait", binding.channel == nil else {
-                throw AgentConfigurationError.invalidField("scheduling binding: " + binding.path)
-            }
-        }
-        for binding in value.useActions where !binding.isSchedulingWait {
+        for binding in value.useActions {
+            guard ["tool", "action"].contains(binding.callType),
+                binding.channel.map({ ActionIdentifier.validName($0) }) ?? true
+            else { throw AgentConfigurationError.invalidField(binding.path) }
             try functions.validateLocalTool(
                 path: binding.path, callType: binding.callType, owner: value.owner.map(AgentID.init(rawValue:)))
         }
@@ -420,14 +420,12 @@ public enum AgentConfigurations {
         if metadata.baseSkills.isEmpty {
             root["actions"] = [String: [[String: Any]]]()
             root["tools"] = []
-            root["scheduling"] = []
         } else {
             let owner = AgentID(rawValue: metadata.id)
             let expanded = try AgentSkillLoader.expand(metadata.baseSkills, owner: owner)
             let generated = try declaration(AgentSkillLoader.bindings(expanded, owner: owner), owner: owner)
             root["actions"] = generated.actions
             root["tools"] = generated.tools
-            root["scheduling"] = generated.scheduling
         }
         let configuration = try AgentConfiguration(
             contracts: AgentContracts.communication,
@@ -440,7 +438,6 @@ public enum AgentConfigurations {
         let d = try declaration(bindings, owner: owner, localize: true)
         let root: [String: Any] = [
             "version": 11, "id": "catalog", "category": "perception", "actions": d.actions, "tools": d.tools,
-            "scheduling": d.scheduling,
             "channels": [String: Any](),
         ]
         let configuration = try AgentConfiguration(data: JSONSerialization.data(withJSONObject: root))
@@ -449,7 +446,7 @@ public enum AgentConfigurations {
     private static func declaration(
         _ bindings: [Binding], owner: AgentID? = nil, localize: Bool = false
     ) throws -> (
-        actions: [String: [[String: Any]]], tools: [[String: Any]], scheduling: [String]
+        actions: [String: [[String: Any]]], tools: [[String: Any]]
     ) {
         guard bindings.count <= 128, Set(bindings.map(\.path)).count == bindings.count else {
             throw GenerationError.duplicateAlias
@@ -459,15 +456,9 @@ public enum AgentConfigurations {
         let containsActions = bindings.contains { $0.callType == "action" }
         var actions: [String: [[String: Any]]] = containsActions ? ["Speech": [], "Caption": []] : [:]
         var tools: [[String: Any]] = []
-        var scheduling: [String] = []
+
         let language = localize ? AgentPrompts.language : "en"
         for binding in bindings {
-            if binding.isSchedulingWait {
-                guard binding.path == Binding.schedulingWaitPath, binding.alias == "wait", binding.channel == nil
-                else { throw AgentConfigurationError.invalidField("scheduling binding: " + binding.path) }
-                scheduling.append("wait")
-                continue
-            }
             let selected = try functions.declaration(
                 path: binding.path, callType: binding.callType, owner: owner)
             guard let canonical = selected, ["action", "tool"].contains(binding.callType)
@@ -477,7 +468,7 @@ public enum AgentConfigurations {
             let declaration = try localized(canonical, language: language, in: functions)
             let definition = try declaration.actionObject(alias: binding.alias)
             if binding.callType == "action" {
-                guard let channel = binding.channel else { throw AgentConfigurationError.invalidField("channel") }
+                let channel = binding.channel ?? ActionTagRuntime.sourceMain
                 actions[channel, default: []].append(definition)
             } else {
                 tools.append([
@@ -492,7 +483,7 @@ public enum AgentConfigurations {
                 ])
             }
         }
-        return (actions, tools, scheduling)
+        return (actions, tools)
     }
 
     /// Action text comes from the injected catalog; Agent-owned local tools carry their translations as resources.

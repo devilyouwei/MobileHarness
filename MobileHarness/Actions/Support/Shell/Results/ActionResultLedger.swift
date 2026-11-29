@@ -35,7 +35,6 @@ struct ActionResultLedger {
     private var entries: [String: Entry] = [:]
     private var history: [Record] = []
     private var order: UInt64 = 0
-    private(set) var evictedHistory: UInt64 = 0
     private(set) var expiredResults: UInt64 = 0
     let capacity: Int
     let deliveryTimeout: Duration
@@ -46,24 +45,101 @@ struct ActionResultLedger {
         self.deliveryTimeout = deliveryTimeout
     }
 
-    func checkCapacity(_ invocation: ScheduledAction) throws {
-        guard invocation.feedback != .none else { return }
-        guard invocation.owner != nil else { throw ActionExecutionError.invalidInvocation }
-        let snapshot = try ActionInvocationSnapshot(invocation.call)
-        let retained = entries.values.reduce(0) { sum, entry in
-            sum + entry.invocation.call.parameters.reduce(0) { $0 + $1.key.utf8.count + $1.value.utf8.count }
-        }
-        guard retained + snapshot.retainedBytes <= 32 * 1024 * 1024 else {
-            throw ActionSchedulingError.resultCapacityExceeded
-        }
-        guard entries.count < capacity else { throw ActionSchedulingError.resultCapacityExceeded }
+    // Settlement has its own lifetime. Diagnostic history may evict a terminal before its owner seals the round.
+    private struct Round {
+        let source: String
+        let session: String
+        let incarnation: String?
+        var pending = 0
+        var retired = false
+        var cleanupFailed = false
+        var deliveryFailure: ActionSchedulingError?
+    }
+    private var rounds: [String: Round] = [:]
+    private var collectedRounds: [String] = []
+
+    mutating func openRound(_ id: String, owner: ExecutionOwner) throws {
+        guard rounds[id] == nil else { throw ActionSchedulingError.invalidSchedule }
+        try checkRoundCapacity()
+        rounds[id] = Round(source: owner.endpoint, session: owner.sessionID, incarnation: owner.incarnation)
     }
 
-    mutating func reserve(_ invocation: ScheduledAction) throws {
-        guard invocation.feedback != .none else { return }
+    private func checkRoundCapacity() throws {
+        guard rounds.count - collectedRounds.count < 1024 else { throw ActionSchedulingError.resultCapacityExceeded }
+    }
+
+    mutating func retireRounds(where matches: (String, String, String, String?) -> Bool) {
+        let selected = rounds.filter { matches($0.key, $0.value.source, $0.value.session, $0.value.incarnation) }
+        for (id, round) in selected {
+            rounds[id]?.retired = true
+            if round.pending == 0 { rememberCollected(id) }
+        }
+    }
+
+    private mutating func settledOne(in id: String) {
+        rounds[id]?.pending -= 1
+        if let round = rounds[id], round.retired && round.pending == 0 { rememberCollected(id) }
+    }
+
+    private mutating func rememberCollected(_ id: String) {
+        guard rounds[id] != nil, !collectedRounds.contains(id) else { return }
+        if collectedRounds.count == 256 { rounds[collectedRounds.removeFirst()] = nil }
+        collectedRounds.append(id)
+    }
+
+    mutating func roundDelivered(_ id: String) throws -> Bool {
+        guard let round = rounds[id] else { throw ActionSchedulingError.invalidSchedule }
+        guard round.pending == 0 else { return false }
+        rememberCollected(id)
+        if round.cleanupFailed {
+            var errors: [any Error] = [ActionSchedulingError.cleanupUnconfirmed]
+            if let failure = round.deliveryFailure { errors.append(failure) }
+            throw NativeCleanupFailure(errors: errors)
+        }
+        if let failure = round.deliveryFailure { throw failure }
+        return true
+    }
+
+    func retainsExecution(_ id: String) -> Bool {
+        entries[id] != nil || history.contains { $0.executionID == id }
+            || rounds.values.contains {
+                if case .resultDeliveryFailed(let executionID, _, _) = $0.deliveryFailure { return executionID == id }
+                return false
+            }
+    }
+
+    func checkCapacity(_ invocation: ScheduledAction) throws -> ActionInvocationSnapshot? {
+        if let id = invocation.envelope.roundID {
+            if let round = rounds[id] {
+                guard round.source == invocation.envelope.source, round.session == invocation.envelope.sessionID,
+                    round.incarnation == invocation.owner?.incarnation, !round.retired, !collectedRounds.contains(id)
+                else { throw ActionSchedulingError.invalidSchedule }
+            } else {
+                try checkRoundCapacity()
+            }
+        }
+        guard invocation.feedback != .none else { return nil }
+        guard invocation.owner != nil else { throw ActionExecutionError.invalidInvocation }
+        let snapshot = try ActionInvocationSnapshot(invocation.call)
+        let retained = entries.values.reduce(0) { $0 + $1.snapshot.retainedBytes }
+        guard retained + snapshot.retainedBytes <= 32 * 1024 * 1024, entries.count < capacity else {
+            throw ActionSchedulingError.resultCapacityExceeded
+        }
+        return snapshot
+    }
+
+    mutating func reserve(_ invocation: ScheduledAction, snapshot: ActionInvocationSnapshot?) {
+        if let round = invocation.envelope.roundID {
+            rounds[
+                round,
+                default: Round(
+                    source: invocation.envelope.source, session: invocation.envelope.sessionID,
+                    incarnation: invocation.owner?.incarnation)
+            ].pending += 1
+        }
+        guard let snapshot else { return }
         order &+= 1
-        entries[invocation.executionID] = Entry(
-            invocation: invocation, order: order, snapshot: try ActionInvocationSnapshot(invocation.call))
+        entries[invocation.executionID] = Entry(invocation: invocation, order: order, snapshot: snapshot)
     }
 
     mutating func started(_ invocation: ScheduledAction) {
@@ -77,9 +153,16 @@ struct ActionResultLedger {
         _ invocation: ScheduledAction, status: ExecutionResult.Status, effect: ExecutionResult.Effect,
         completion: ActionCompletion? = nil, failure: ExecutionResult.Failure? = nil
     ) {
+        let round = invocation.envelope.roundID
+        if let round, completion?.cleanupConfirmed == false { rounds[round]?.cleanupFailed = true }
+        if invocation.feedback == .none {
+            if let round { settledOne(in: round) }
+            return
+        }
         guard var entry = entries[invocation.executionID], let owner = invocation.owner else { return }
         if invocation.feedback == .failuresOnly && status == .succeeded {
             entries[invocation.executionID] = nil
+            if let round { settledOne(in: round) }
             return
         }
         entry.result = ExecutionResult(
@@ -160,16 +243,21 @@ struct ActionResultLedger {
 
     private mutating func finish(_ id: String, state: DeliveryState) {
         guard let entry = entries.removeValue(forKey: id) else { return }
+        if let round = entry.invocation.envelope.roundID {
+            if state == .closed || state == .expired, rounds[round]?.deliveryFailure == nil {
+                rounds[round]?.deliveryFailure = .resultDeliveryFailed(
+                    executionID: id, path: entry.invocation.call.actionPath.description, state: state.rawValue)
+            }
+            settledOne(in: round)
+        }
         if history.count == 256 {
             history.removeFirst()
-            evictedHistory &+= 1
         }
         history.append(
             Record(
                 executionID: id, roundID: entry.invocation.envelope.roundID, result: entry.result, state: state))
         while history.reduce(0, { $0 + ($1.result?.invocation?.retainedBytes ?? 0) }) > 32 * 1024 * 1024 {
             history.removeFirst()
-            evictedHistory &+= 1
         }
     }
 }

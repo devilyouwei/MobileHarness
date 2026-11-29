@@ -254,7 +254,7 @@ public final class ConversationExpressionPresentation: ExpressionPresenting {
         else { return .superseded }
         if enabled, expressionOwner != nil {
             finishExpressionTransition(id: expressionWaitID, completed: false)
-            expressionOwner = nil
+            overlays.removeAll()
             state.expressionEmphasized = false
             state.expression = baseExpression
         }
@@ -262,7 +262,8 @@ public final class ConversationExpressionPresentation: ExpressionPresenting {
         return .applied
     }
     private var baseExpression: EyeExpression?
-    private var expressionOwner: String?
+    private var overlays: [(owner: String, expression: EyeExpression)] = []
+    private var expressionOwner: String? { overlays.last?.owner }
     private var expressionWaiter: CheckedContinuation<Void, Error>?
     private var expressionWaitID: String?
     /// Explicit expression facts; effective is a display target, not a pixel receipt.
@@ -286,7 +287,7 @@ public final class ConversationExpressionPresentation: ExpressionPresenting {
         baseExpression = expression
         if expressionOwner == nil { state.expression = expression }
     }
-    public func perform(_ expression: EyeExpression, owner: String) async throws {
+    public func perform(_ expression: EyeExpression, owner: String, ancestors: [String] = []) async throws {
         try presentationAdmission?.requireLive()
         guard !(state.loadingExpression && state.modelPreparation.isLoading && !state.hasActiveInteraction) else {
             throw ConversationExpressionError.busy
@@ -294,27 +295,27 @@ public final class ConversationExpressionPresentation: ExpressionPresenting {
         guard state.isVoiceActive || expression == .closed else {
             throw ConversationExpressionError.rendererUnavailable
         }
-        guard expressionOwner == nil else { throw ConversationExpressionError.busy }
-        expressionOwner = owner
+        guard expressionWaiter == nil, overlays.count < 9,
+            expressionOwner.map(ancestors.contains) ?? true
+        else { throw ConversationExpressionError.busy }
+        overlays.append((owner, expression))
         try await transitionExpression(to: expression, emphasized: true)
     }
     public func restore(owner: String, accepts: Bool) async throws {
         guard expressionOwner == owner else { return }
-        if Task.isCancelled || !state.expressionRendererAvailable || !accepts {
-            finishExpressionTransition(id: expressionWaitID, completed: false)
-            expressionOwner = nil
-            state.expressionEmphasized = false
-            state.expression = baseExpression
-            return
-        }
+        let parent = overlays.dropLast().last
         defer {
             if expressionOwner == owner {
-                expressionOwner = nil
-                state.expressionEmphasized = false
-                state.expression = baseExpression
+                overlays.removeLast()
+                state.expressionEmphasized = parent != nil
+                state.expression = parent?.expression ?? baseExpression
             }
         }
-        try await transitionExpression(to: baseExpression)
+        if Task.isCancelled || !state.expressionRendererAvailable || !accepts {
+            finishExpressionTransition(id: expressionWaitID, completed: false)
+            return
+        }
+        try await transitionExpression(to: parent?.expression ?? baseExpression, emphasized: parent != nil)
     }
     private func transitionExpression(to target: EyeExpression?, emphasized: Bool = false) async throws {
         try Task.checkCancellation()
@@ -352,7 +353,7 @@ public final class ConversationExpressionPresentation: ExpressionPresenting {
         state.loadingExpression = false
         state.replyWaitingRequest = nil
         finishExpressionTransition(id: expressionWaitID, completed: false)
-        expressionOwner = nil
+        overlays.removeAll()
         baseExpression = nil
         state.expressionEmphasized = false
         state.expression = nil
@@ -426,9 +427,15 @@ extension ConversationPresenting {
 public protocol ExpressionPresenting: AnyObject, Sendable {
     @discardableResult func setLoading(_ enabled: Bool, revision: UInt64) -> LoadingExpressionUpdate
     func setBase(_ expression: EyeExpression?)
-    func perform(_ expression: EyeExpression, owner: String) async throws
+    func perform(_ expression: EyeExpression, owner: String, ancestors: [String]) async throws
     func restore(owner: String, accepts: Bool) async throws
     func resetExpression()
+}
+
+extension ExpressionPresenting {
+    public func perform(_ expression: EyeExpression, owner: String) async throws {
+        try await perform(expression, owner: owner, ancestors: [])
+    }
 }
 
 extension ConversationState: BluetoothConnectionPresenting {}

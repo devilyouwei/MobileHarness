@@ -571,7 +571,7 @@ if 'ToolHandler' in macro_implementation or 'ToolCompletionHandler' in macro_imp
     errors.append('@Action factories must bind canonical handlers only')
 if (actions_root / 'ToolMacro.swift').exists():
     errors.append('Retired @Tool macro must not be recreated')
-expected_domains = {'UI', 'Speech', 'Camera', 'History', 'System', 'NexArm', 'Web', 'Artifacts'}
+expected_domains = {'Shell', 'UI', 'Speech', 'Camera', 'History', 'System', 'NexArm', 'Web', 'Artifacts'}
 domains = {p.name for p in actions_root.iterdir() if p.is_dir()} - {'Support', 'Composition', 'Resources'}
 if domains != expected_domains:
     errors.append(f'Executable business domains must be classified explicitly: {domains}')
@@ -1228,14 +1228,11 @@ for group, version in [('agents', 15), ('skills', 4)]:
         if len(paths) != len(set(paths)) or len(aliases) != len(set(aliases)):
             errors.append(f'Duplicate function registration: {relative}')
         for function in functions:
-            if function['callType'] == 'scheduling':
-                if (function['path'], function['alias'], function.get('channel')) != ('Scheduling.Wait.wait', 'wait', None):
-                    errors.append(f'Invalid scheduling binding: {relative}')
-                continue
             if len(function['path'].split('.')) != 3 or function['callType'] not in ('action', 'tool'):
                 errors.append(f'Invalid function binding: {relative}')
-            if function['callType'] == 'action' and not function.get('channel'):
-                errors.append(f'Action Skill bindings require an explicit Channel: {relative}')
+            if function['callType'] == 'action' and 'channel' in function and not re.fullmatch(
+                    r'[A-Za-z_][A-Za-z0-9_.-]{0,63}', function['channel'] or ''):
+                errors.append(f'Invalid business Channel: {relative}')
             if function['path'].startswith('Agent.Communication.'):
                 errors.append(f'Retired send Action: {relative}')
             if function['path'].startswith(('Agent.Task.', 'Agent.State.', 'Agent.Skill.', 'Agent.Message.')):

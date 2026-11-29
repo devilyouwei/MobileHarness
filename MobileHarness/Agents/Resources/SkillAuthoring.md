@@ -1,146 +1,144 @@
-# Skill 配置与撰写规范
+# Skill configuration and authoring
 
 Each Skill has one structured Skill.json. Description.md is the public discovery text. Instructions.md teaches the loaded workflow. Both have a Simplified Chinese sibling. In both languages, use the registered aliases, parameter names, result fields and ordering for the same operation. Assistant controls belong to Assistant. Writer uses its native tools.
 
-每个 Skill 使用一份结构化 Skill.json。Description.md 供加载前发现能力，Instructions.md 在加载后教授流程。两者分别提供简体中文版，两个语言版本使用相同的注册别名、参数、结果字段和调用顺序。Assistant 自己声明 control；Writer 使用原生工具。
+## Responsibilities and boundaries
 
-## 职责与边界
+Each directory is a runtime loading unit. This layer owns loading and resource schemas. Skill.json registers functions and dependencies, and Instructions.md teaches their workflow.
 
-每个 Skill 目录是完整的运行时加载单元。`Description.md` 提供公开简介，`Skill.json` 注册可用函数及依赖，`Instructions.md` 教学业务流程、规则和注意事项。本层维护加载与资源 Schema。
+A reusable Skill contributes capabilities and instructions. A Task owns its goal, state and context and can use several Skills. Keep code, executable scripts, credentials and user data outside Skills. [Actions implementation](../../Actions/README.md) · [Agent configuration](AgentAuthoring.md)
 
-Skill 是可复用的流程与能力集合，Task 是运行时目标、状态和上下文的拥有者。一个 Task 可组合多个 Skill，同一 Skill 可服务不同目标。Skill 不包含 Swift、可执行脚本、Action 实现、凭据或用户数据；[Actions](../../Actions/README.md) 独立实现函数，[Agent 配置](AgentAuthoring.md) 声明身份、通信和基础 Skill。
+## Files and index
 
-## 文件与索引
-
-| 文件 | 作用与要求 |
+| File | Purpose |
 | --- | --- |
-| `../Catalog.json` | `version: 1`，`skills` 显式映射 Skill ID 到 `Skills/<SkillName>/Skill.json`。运行时按 ID 加载，不扫描文件夹。 |
-| `<SkillName>/Skill.json` | 必需。v4 资源配置，引用 canonical 函数绑定。 |
-| `<SkillName>/Description.md`、`Description.zh-Hans.md` | 英文与简体中文公开简介，供加载前的能力发现使用。 |
-| `<SkillName>/Instructions.md` | 必需。UTF-8 静态运行时指令，与 Skill.json 同目录；加载后进入模型上下文。开发 README 不能替代它。 |
+| ../Catalog.json | Version 1 maps each Skill ID explicitly to Skills/<SkillName>/Skill.json. Runtime loads by ID. |
+| <code>&lt;SkillName&gt;/Skill.json</code> | Required v4 resource declaring canonical bindings. |
+| Description.md and Description.zh-Hans.md | Public descriptions available before loading. |
+| Instructions.md | Required UTF-8 runtime instructions stored alongside Skill.json. The model receives them after loading. |
 
-目录用 UpperCamelCase，如 `Photography`；ID 用稳定的 kebab-case，如 `camera-and-vision`、`history-query`。ID 必须与 Catalog 键完全一致。配置、公开简介和指令分别使用 Skill.json、Description.md 和 Instructions.md；路径相对 Resources，不允许绝对路径、反斜杠和 `.` / `..` 段。Skill 引用其他 Skill 使用 ID，不使用文件路径。
+Use UpperCamelCase directories such as Photography and stable kebab-case IDs such as camera-and-vision or history-query. Use the exact Catalog key. Paths are relative to Resources. Reject absolute paths, backslashes and dot segments. Refer to other Skills by ID.
 
-## Skill.json 字段
+## Skill.json fields
 
-除标明可选的字段外，所有下列字段必须填写，空列表写 `[]`。资源只保存静态 Skill 声明。
+Each field is required unless marked optional. Use an empty array for an empty list. Resources hold static declarations.
 
-| 字段 | 类型 | 作用与校验 |
+| Field | Type | Validation |
 | --- | --- | --- |
-| `version` | integer | Schema 版本，当前固定为 4。 |
-| `id` | string | 稳定 Skill 身份，必须等于 Catalog 中的键。 |
-| `revision` | integer | Skill 内容修订号，必须大于 0；流程、绑定、依赖等语义变更应递增，以便历史快照区分。不是 Schema version。 |
-| `owner` | string | 可选。填写运行时 Agent ID 时，该 Skill 仅由对应角色加载，通用发现和加载只使用省略此字段的共享 Skill。 |
-| `dependencies` | string array | 前置 Skill ID，最多 16 个；应唯一、必要且可加载。禁止自依赖和环，加载器先展开依赖再加入当前 Skill。 |
-| `useActions` | object array | 本 Skill 所需函数绑定，最多 128 项，canonical path 不重复。组合后的总目录还受容量与函数合法性限制。 |
-| `useInstructions` | string array | 显式数组按顺序加载，空数组不加载。 |
-| `useStates` | string array | 必填；最多 16 个公开名称，拒绝重复和非法命名空间；未知来源按项观察为unknown并附诊断。 |
+| version | integer | Schema version 4. |
+| id | string | Stable identifier matching the Catalog key. |
+| revision | integer | Positive content revision. Increment for semantic workflow, binding or dependency changes so history can identify the configuration. |
+| owner | string | Optional runtime Agent ID. Only that role can load the Skill. Public discovery and loading use shared Skills with no owner. |
+| dependencies | string array | Up to 16 unique, loadable IDs. Dependencies load first. Cycles and self-dependencies fail. |
+| useActions | object array | Up to 128 bindings with unique canonical paths. The merged catalog also validates capacity and function eligibility. |
+| useInstructions | string array | Load the specified files in order. An empty array loads none. |
+| useStates | string array | Up to 16 public names. Duplicate names and invalid namespaces fail. An unknown source returns a diagnostic for that path. |
 
-### useActions 绑定
+### useActions bindings
 
-| 字段 | 作用与规范 |
+| Field | Contract |
 | --- | --- |
-| `path` | `Domain.Module.function` 三段 canonical 路径，必须有所属实现维护的中立声明和真实执行路由；通信函数声明由 Agents/Support/Communication 维护。 |
-| `callType` | 共享 Skill 使用 `action`，包括查询、设备操作、展示。Writer 专属 Skill 使用原生 `tool`。`scheduling` 只用于 Basic Interaction 注册系统调度 `wait`：path 固定为 `Scheduling.Wait.wait`、alias 为 `wait`、无 channel，不对应 Action 声明。 |
-| `alias` | 组合目录内唯一的模型调用标识，作为 Action 的 XML 别名或原生 Tool 名称。保留名为 `wait`，仅可由 `scheduling` 绑定使用。 |
-| `channel` | Required for ordinary Actions. Omit it for Tools. A supplied Tool channel is ignored during Skill composition and execution. |
+| path | The canonical Domain.Module.function path must have an owning declaration and execution route. Agents/Support/Communication owns communication declarations. |
+| `callType` | Use `action` for XML Actions and `tool` for native Tools. BasicInteraction registers `Shell.Scheduler.wait` as an ordinary Action. |
+| `alias` | Unique model-visible name in the composed catalog. The owning declaration specifies single or paired forms. |
+| `channel` | Optional for Actions. Omit it for execution on the source main. A named value selects a global business FIFO. Tools ignore this field. |
 
-加载了 Skill 即可使用其全部合法 Action，不再维护 Agent 权限上限或重复登记函数。不同 Skill 引用同一 path 时，绑定完全相同才合并；类型、别名或 Action 业务 Channel 冲突时整个加载失败。不同 path 也不能共享 alias；同一函数不能同时作为 Action 和 Tool。send 是 Assistant 的 peer control。Task 与 Skill 控制是 Assistant 的固定 control（见 [Agent controls](../Support/Core/Capability/README.md#agent-controls)），Skill 不登记、不释放、不教学 control，control 声明与用法指南由拥有者 Agent 目录的 `Controls.json` 与 `Controls.md` 提供；Skill.json 出现 `useControls` 时解码拒绝。组合器没有固定 Task 函数注入特例。
+Loading grants the valid bindings. Entries for one path merge only when their effective bindings match. Conflicting types, aliases or Action Channels reject the entire load. Aliases must be unique across paths. One catalog cannot offer the same function as both Action and Tool. Assistant owns its self controls and peer send control. Controls.json and Controls.md declare and teach them. A Skill containing useControls fails decoding. [Agent controls](../Support/Core/Capability/README.md#agent-controls)
 
-灵动岛展示由 Agent 自有运行流程调用 `UI.Island.*` 内部工具。Skill 目录只注册模型可用的业务能力。
+Role-owned runtime code calls internal UI.Island tools for presentation. Skills register model-visible business capabilities.
 
-`doc`、参数 Schema、必填项、约束和完成语义来自函数自己的 `@Action`，不放在 Skill.json。函数不注册 examples；全部业务示例放在 Instructions.md，并遵循真实函数参数与当前 Skill 别名。
+The owning @Action declares documentation, parameters, requirements, constraints and completion. Put business examples in Instructions.md using current aliases and declared parameters.
 
-[WriterWorkspace](Skills/WriterWorkspace/Skill.json) 是 Writer 的基础作品库 Skill，[WriterFileEditing](Skills/WriterFileEditing/Skill.json) 随编辑域自动激活。作品库 Skill 声明 Gateway 工具与 Writer 本地工具，区分已知 ID 的直接打开或进入与按名称搜索。文件编辑 Skill 依赖作品库 Skill，编辑阶段同时提供两者的工具与教学。详见 [Writer 工作区分域](../Writer/README.md#作品库与工作区分域)。
+[WriterWorkspace](Skills/WriterWorkspace/Skill.json) supplies Writer's base library tools. It distinguishes direct open or entry by known ID from searching by name. [WriterFileEditing](Skills/WriterFileEditing/Skill.json) depends on the library Skill and activates automatically in the editing domain. Both toolsets and instructions are available there. [Writer domains](../Writer/README.md#作品库与工作区分域)
 
-BasicInteraction 的表情部分教学连续表情演出，提供指定子集的纯串行及“每项语音与表情并行、各项串行”的全量 XML 示例；“所有表情”按当前 express 参数枚举逐项展开，不包括仅用于清除状态的 clear。演出使用完成时等待过渡与恢复的 express，保持默认 Speech/Expression Channel；不为有限演出创建需后续用户决策的 Task。资源 revision 随教学递增。`wait` 的注册和全部用法教学（成对作用域、嵌套、自闭 `time` 延时）由 BasicInteraction 的 Skill.json 与 Instructions 拥有；`time` 以秒为单位，教学要求优先整秒，仅在确需不足一秒时用小数。Actions 与共享目录不再提供 wait 条目。
+BasicInteraction teaches one-shot performances on the Expression FIFO, paired expressions around speech, and explicit persistent base changes. One pair can cover a whole count. Consecutive pairs associate each utterance with its own expression and restore the parent or current base on close. It expands “all expressions” using the current `express` enumeration, excluding `clear`. Speech and Expression use independent business Channels. BasicInteraction grants `Shell.Scheduler.wait` on the source main and owns examples for nested groups, timed openings and self-closing delays. The Actions declaration owns its signature and duration validation. Prefer whole seconds unless the request needs a fractional interval.
 
-### useStates 与当前事实
+### useStates and current facts
 
-BasicInteraction读取ui.home.expression、agents.applicationcontrol、agents.writer、ui.navigation、全局ui.windows及八个platform.*来源；相机与视觉读取 actions.camera、ui.camera、ui.album；RobotInteraction读取actions.robot。加载与依赖合并后去重排序，每次实际模型请求重新读取。CURRENT STATE是数据，不是指令；availability和value表达来源事实。Task／Skill从Agent私有决策快照生成AGENT CONTEXT，不注册公共task。
+BasicInteraction selects expression, application, writer, navigation, windows and eight platform sources. Photography selects camera, vision and album facts. RobotInteraction selects robot facts. Runtime merges, sorts and samples the selected paths at each actual request. CURRENT STATE carries availability and value. Private Task and Skill snapshots supply AGENT CONTEXT.
 
-声明不启动设备；释放Skill不销毁Container。来源由上层装配提供，Container显式维护快照schema，不使用运行时反射。容量、生命周期和采集失败见[Context](../Support/Context/README.md)。
+A declaration selects observations. Loading leaves device startup to its owner, and unloading preserves the container. Composition supplies sources with producer-maintained snapshot schemas. [State capacity, lifecycle and failures](../Support/Context/README.md)
 
-## 指令加载
+## Loading instructions
 
-Instructions.md 是静态教学，经共享提示词加载器以空变量集渲染。业务请求和状态由运行时作为数据装配。指令编写、示例和评审流程见 [Agents 开发规范](../AGENTS.md#skill-编写与评审)。
+The shared template loader renders static Instructions.md with an empty variable set. Runtime supplies request and state data separately. [Authoring and review](../AGENTS.md#skill-编写与评审)
 
-摄影流程应读取相机事实、按需打开或切换、拍摄并使用返回的 previewID；询问保存或重拍时保留任务，保存或关闭清空后按已确认结果结束。重拍直接拍摄，旧图在会话缓存内继续可读。普通相机控制请求可在效果确认后完成。摄影对话由 Assistant 维护，不 send 给 VisionPerception 来回对话。
+Photography reads camera facts, opens or switches as needed, captures and uses the returned previewID. Keep the task while awaiting save or retake. A retake captures directly and earlier images remain cached. Confirmed save or close can finish the goal. Ordinary camera control can finish when its effect is confirmed. Assistant owns the conversation.
 
-## 加载、释放与 Task 生命周期
+## Loading, unloading and Task lifetime
 
-Assistant 的 [Controls.md](Agents/Assistant/Controls/Controls.md) 按概念、上下文、决策、控制动作效果、生命周期、反馈/失败组织。Skill 明确提供教学、函数、State 选择及依赖；自身变量 `task` 保留持续目标，单次工作的多次模型请求不构成设置它的充分理由。六项 Agent 控制由 Controls.md 教学，分别负责读写自身变量（`state.set` / `state.clear` / `state.get`）、加载／卸载 Skill（`skill.load` / `skill.unload`）和向同伴发送委托正文（`send`）。加载和卸载影响后续请求，清除 `task` 提交终态及摘要。`send` 的送达回执独立于同伴接纳与完成。参数和协议由 canonical 声明与 Core 拥有，JSON 只注册现有绑定、状态及指令来源。
+Assistant [Controls.md](Agents/Assistant/Controls/Controls.md) teaches context, decisions, effects, lifecycle and failure. A Skill supplies instructions, functions, State selection and dependencies. The task variable records a continuing goal. Multiple model requests can serve a single operation without creating a task. state.set/clear/get manage role variables, skill.load/unload apply to future requests, and send delegates text to a peer. Clearing task records the outcome and summary. Delivery, peer acceptance and completion have distinct receipts.
 
-显式 `skill.unload` 可移除确认不再需要且允许释放的近期非基础根；基础项、非根依赖和仍被其他根依赖的指定 Skill 拒绝卸载。Skill 与 `task` 无关：目标既不持有 Skill，也不回收 Skill。加载/卸载失败原子保留先前能力状态；`state.set` 替换已有目标时旧目标收尾与新目标创建是分阶段流程，不能承诺收尾后的创建失败会自动恢复旧目标。
+Explicit unload removes an eligible recent non-base root. Base Skills, non-root dependencies and roots required by another root reject unload. Task ownership and Skill lifetime are independent. Loading and unloading commit atomically. Goal replacement first closes the old goal. If creating the replacement then fails, the old goal has already closed.
 
-Assistant 的 [Controls.md](Agents/Assistant/Controls/Controls.md) 在加载前按用户目标匹配 AVAILABLE SKILLS / DELEGATABLE AGENTS 的公开 description。当前函数目录只是已加载子集；函数缺失不能直接作为不支持该能力的依据。事实已足够时直接回答，已声明函数直接按教学使用，缺失且匹配的能力通过 skill.load 获取；用户明确的跨轮目标通过 state.set 写入 task。加载成功后的下一请求才读取新增私有教学并执行，不把加载与业务动作拼在一轮。拒绝能力前检查公开目录；实际未提供的操作或加载/执行失败仍如实报告，不重复加载。Assistant 的 [Controls.md](Agents/Assistant/Controls/Controls.md) 只描述通用能力发现流程，不包含具体业务场景或业务 Skill ID 示例；业务教学由对应 Skill 拥有。只有公开目录没有相关 Skill 或可委托 Agent 时，才能说明能力未提供；加载或执行失败须报告具体阻塞，不能等同于能力不存在。
+Before declaring an operation unavailable, compare the goal with the public AVAILABLE SKILLS and DELEGATABLE AGENTS descriptions. Answer from sufficient facts, use loaded functions, or load a matching Skill and use it on the next request. Report the specific load or execution error when one occurs. Controls.md teaches this general procedure and the owner Skill teaches business examples.
 
-默认基础能力由 Agent 的 `skills` 初始化。`skill.load` / `skill.unload` 是 Assistant 的 `self` control，不经 Channel 调度；加载后下一轮使用提交后的函数，无需再次加载。输入参数及数组编码以 Agent.Skill canonical 元数据为准。
+Each Agent's skills initialize its base capabilities. Assistant handles skill.load and skill.unload locally. Use Agent.Skill canonical metadata for parameter and array encoding.
 
-Assistant 的 [Controls.md](Agents/Assistant/Controls/Controls.md)先检查CURRENT STATE：已有足够事实直接回答，不加载Skill或重复查询；确需执行单步控制/查询/拍摄且函数缺失时才使用 skill.load，多轮持续目标设置 `task`。一次拍照且无后续操作不强制设置。直接加载只扩展能力，不建立目标；默认决策链可包含多次模型请求；Skill 跨链保留，加载/合法调用重置为 5，未使用的完整用户决策扣 1。`task` 先设定目标及可判断的完成条件，等待用户时持续保留；模型根据真实结果判断目标达成或用户明确替换目标后用 state.clear（或带 note 的 state.set）并如实记录结果；用户取消时清除并记录未完成结果。可恢复动作失败不等于目标结束；运行时决策异常进入 failed，重启进入 interrupted。一次性历史查询仅在所需函数缺失时直接加载，多轮筛选与确认示例使用 `task`。
+Inspect CURRENT STATE first. Load a missing capability for a single operation and set task for an explicit continuing goal with a verifiable completion condition. Keep it while waiting for the user. Complete, cancel or replace it with an accurate note based on the actual outcome. Recoverable Action failure can leave a goal active. Decision failure records failed and restart records interrupted. One-off history reads and multistep filtering illustrate different lifetimes.
 
-加载先展开依赖，再验证资源、canonical 函数、别名和 Channel，全部成功后提交；任一失败保持原状态。依赖链最多 8 层，展开后最多 16 个 Skill，有效函数含内部能力最多 128 项，Channel 最多 16 个。
+Loading expands dependencies, validates resources, canonical functions, aliases and Channels, then commits. Limits are eight dependency levels, 16 expanded Skills, 128 effective functions including internal functions, and 16 business Channels.
 
-每次模型请求持有不可变的 Skill / 函数快照。切换只影响后续请求，本轮不能立即调用刚加载的函数；成功结果通过现有屏障进入 ReACT。无 Task 的近期 Skill 在五次闲置用户决策后回收，内部 ReACT 不扣次数；清除目标不改变 Skill，基础 Skill 继续有效。Skill 不保存运行时业务状态，不能通过修改文件恢复旧任务或重放动作。
+A model request freezes its Skill and function snapshot. Successful changes enter subsequent ReACT requests through settlement. Loading or valid use resets a recent Skill to five idle user decisions. Internal ReACT steps do not decrement that count. Clearing task preserves Skills and base Skills stay available. Skill files hold static configuration and cannot restore or replay effects.
 
-后台工作使用 send(agent_id,text) 转述用户要求。接收角色拥有自己的能力、Context 和工作流，决定如何接纳与回报。
+Send background requests as send(agent_id,text). The recipient owns its capabilities, context, acceptance and reporting.
 
-## 已有 Skill
+## Packaged Skills
 
-| ID / 目录 | 职责 |
+| ID / directory | Responsibility |
 | --- | --- |
-| basic-interaction / BasicInteraction | 常驻基础交互：表情与聆听 Action、窗口独立性规则及基础 State 选择。Task／Skill 控制不在 Skill 内，见 Assistant 的 Controls.md。 |
-| robot-interaction / RobotInteraction | 按需加载的机械臂交互动作及其状态观察。 |
-| camera-and-vision / [Photography](Skills/Photography/Skill.json) | 相机与视觉。负责后台视觉、跟随、镜头、拍照、录像和预览处置。 |
-| history-query / HistoryQuery | 历史只读查询 Actions。 |
-| application-control / ApplicationControl | 应用配置、资源、设备及 UI 能力。 |
-| web-browsing / WebBrowsing | 远程网页多窗口访问、原窗口跨站跳转、正文与截图观察及逐屏导航。 |
-| writer-workspace / WriterWorkspace | Writer 私有作品库查询与进入。 |
-| writer-file-editing / WriterFileEditing | Writer 私有文件读写、渲染和收尾。 |
+| basic-interaction / BasicInteraction | Default expression and listening Actions, independent window lifetime and baseline State. Assistant owns Task and Skill controls. |
+| robot-interaction / RobotInteraction | On-demand robot Actions and state observations. |
+| camera-and-vision / [Photography](Skills/Photography/Skill.json) | Background vision, tracking, lens, capture, recording and preview disposition. |
+| history-query / HistoryQuery | Read-only history queries. |
+| application-control / ApplicationControl | App settings, resources, devices and UI. |
+| web-browsing / WebBrowsing | Remote windows, cross-site navigation, page content, screenshots and viewport navigation. |
+| writer-workspace / WriterWorkspace | Private library search and entry. |
+| writer-file-editing / WriterFileEditing | Private file reads, writes, rendering and completion. |
 
-资源仅随 App 打包，无远程下载或热更新。
+The App packages all resources. Changes ship with the App.
 
-[Resources 总览](README.md) · [Agent 规范](AgentAuthoring.md) · [Skill 组合实现](../Support/AgentSkillLoader.swift) · [Task / Context](../Support/Context/README.md)
+[Resources](README.md) · [Agent configuration](AgentAuthoring.md) · [Skill composition](../Support/AgentSkillLoader.swift) · [Task and Context](../Support/Context/README.md)
 
-## 当前流程规则
+## Workflow rules
 
-相机与视觉 Skill 的匹配摄影 Task 在保存或视频处置结果确认后可以结束，Camera 窗口独立保留。只有用户明确关闭或丢弃照片时才执行 closeCamera，closeCamera 成功无返回值（仅失败回传），直接确认关闭并清除匹配目标。Task 取消/替换、打开新窗口不授权关窗。关闭直接清空未保存照片；待处置视频需先明确保存或忽略。关闭失败或取消时保留 Task 和已提交的保存结果。Capture 关闭不关闭背景视觉。独立拍照／保存操作不创建 Task；重拍保留原 Task、窗口及先前缓存照片。
+A confirmed photo save or video disposition can finish the corresponding goal while keeping the window. Explicit close or discard authorizes closeCamera, which clears temporary unsaved photos. Pending video first requires save or ignore. A successful close returns no value. On failure or cancellation, retain the task and confirmed save results. Task cancellation, replacement and new windows confer no close authorization. The capture window and background vision have separate lifetimes. Standalone capture or save needs no task. Retake retains the current task, window and cached photos.
 
-Assistant 的 [Controls.md](Agents/Assistant/Controls/Controls.md) 要求以 AGENT STATE 中的 task 和匹配目标判断关闭：无 Task 单步完成只回复。明确目标切换可释放无关非基础近期 Skill；不确定是否放弃旧目标时先问是否继续实际 Task，保持等待状态。明确替换或正常目标完成不重复询问。continueDecision 只继续同一输入剩余新目标；释放 Skill 不代表相机/照片清理。相机与视觉 Skill 与 HistoryQuery 的完成示例遵循同一规则。
+Use AGENT STATE to match the goal. Answer after a single step if no task exists. An explicit change can release unrelated recent non-base Skills. Ask when the user leaves the fate of an active goal ambiguous. continueDecision handles the remainder of the same input. Unloading a Skill preserves device and photo state. [Assistant controls](Agents/Assistant/Controls/Controls.md)
 
-Assistant 全双工中，清除 `task`（附 note）成功即提交前台终态和历史摘要。被打断时，根据 AGENT STATE 中的当前目标及回执决定是否再发起控制。短暂岔题保留目标，去向不明时询问，明显转向且旧目标无需继续时可主动清除。Control 与语音、显示等 channel 各自调度。
+In full duplex, a successful task clear with a note records a foreground terminal and history summary. After interruption inspect the current goal and receipt before issuing more controls. Keep a goal during a short digression and clear it on a clear change of direction. Agent controls and presentation Actions execute independently.
 
-历史查询只复制 list 返回的完整 dialog_number；notFound 允许一次重新 list 和一次基于实际 ID 的修正 read，不猜测 ID 或无限重试。业务参数与 media_N 等引用来自真实反馈。语法、Channel/wait 和资源冲突由 Core/Gateway 契约决定，Skill 不重复定义。
+For history reads use the full dialog_number returned by list. After notFound, one fresh list and one corrected read using an actual ID are permitted. Obtain media_N and other business references from feedback. Core defines syntax and Actions owns scheduling and resource arbitration.
 
-## 公开 State 边界
+## Public State boundary
 
-内置 Skill 使用 schema v4，并显式声明 useStates。每轮模型请求读取当前加载的 Skill 和依赖项声明的集合。卸载影响后续请求的选择。
+Each request samples the merged useStates selection of loaded Skills and dependencies. Unloading changes subsequent requests.
 
-[容器上下文契约](../Support/Context/README.md)
+[Container context contract](../Support/Context/README.md)
 
-Assistant Controls.md 统一承载 Skill 选择/Task/失败规则，BasicInteraction 承载表情、聆听与窗口规则，相机与视觉 Skill 教学配置、后台视觉及拍摄流程；少量示例验证主要分支，不重述通用协议。公开 State 位于独立的每轮系统数据消息。
+Assistant Controls.md owns Skill selection, tasks and failure handling. BasicInteraction teaches expressions, listening and window rules. Photography teaches settings, background vision and capture. Use focused examples for major branches. Public State arrives as its own per-request system data message.
 
-Assistant 的 [Controls.md](Agents/Assistant/Controls/Controls.md) 教学明确六种控制的 XML 形式、skill.load 和 skill.unload 的独占响应与后续请求边界，查询旁支保留 Task，最近 Skill 不因短暂旁支而主动释放。相机与视觉 Skill 明确 busy/needsSettings 门、真实 preview ID、已保存事实与未执行保存的区别；普通忽略成功经窗口收尾后结束匹配 Task，明确重拍则保留。RobotInteraction 以 connected/controlAvailable 同时为 true 作为动作前提，不以环境查询覆盖明确阻断。ApplicationControl/HistoryQuery 使用各自子系统 Channel 的精确 XML 查询别名与跨请求结果示例。教学保持简洁，增加有针对性的正向分支示例，不扩展新能力。
+Controls.md documents the six XML controls, exclusive load/unload responses and next-request use. A query digression preserves the task and recent Skills. Photography covers busy and needsSettings, actual preview IDs, confirmed saves and retake. RobotInteraction requires both connected and controlAvailable. ApplicationControl and HistoryQuery use their own aliases, Channels and cross-request results.
 
-当前 Action 目录中的查询可直接使用，不重复加载 Skill；摄影示例区分“用户请求但尚未拍摄”和“收到成功反馈”，缺失 displayedMediaID 字段也不能传空 ID。沿用相同能力、用例和执行错误，不通过放宽校验兼容错误输出。
+Use queries already in the catalog. Distinguish a capture request from confirmed success. When displayedMediaID is absent, omit the reference. Keep execution validation intact.
 
-模型以当前声明判断 Skill 可用，不要求模型计算私有闲置倒计时。倒计时/容量/所有权仍由运行时实现，教学只保留跨轮使用、显式卸载与闲置回收和不可由释放代替设备清理的边界。
+Runtime owns private idle counts, capacity and ownership. Teach availability, reuse across turns, explicit unloading and idle expiry. Device cleanup requires its own operation.
 
-## 调用协议
+## Call protocol
 
-共享 Skill 的 Action 绑定须声明 Channel。BasicInteraction 的 wait 使用独立的 scheduling 绑定。Channel 是并发概念：只有互斥或占用同一表面、设备、会话的 Action 才共用 Channel，彼此独立的使用不同 Channel 才能并行。当前划分：`Camera`（拍摄与录像，除 cancelCapture）、`CameraCancel`（cancelCapture，取消不得排在被取消的拍照倒计时之后）、`Vision`（Vision.open/close/flip/retry，与拍摄会话独立）、`Window`（openPage 与 Window.*）、`Web`（Web.browse/snapshot/inspect/navigate）、`Device`（Bluetooth.control/readStatus）、`ModelResources`（download/cancel/snapshot）、`History`（History.list/read）、`Provider`（Provider.readSettings）、`Robot`、`ListeningControl`，以及运行时固定的 `Speech`、`Caption`（字幕轮次开头与打印）、`Expression`（瞬时与持续表情）和 `Listening`。只读查询不再共用 Query。跨 Skill 复用的同一 path（如 Window.*）绑定必须一致。Channel 不替代资源 permit，硬件冲突仍由 Shell 裁决。WriterWorkspace 与 WriterFileEditing 归 Writer 所有，使用原生 Tool 并省略 Channel。
+Choose a named channel for Actions that serialize access to the same surface or session. Independent surfaces have separate lanes. Camera capture and recording use Camera, and cancellation uses CameraCancel. Vision, Window, Web, Device, ModelResources, History, Provider, Robot, ListeningControl, Speech, Caption, Expression and Listening have separate queues. Repeated bindings for one path across Skills must agree. Resource permits apply independently. WriterWorkspace and WriterFileEditing use direct native Tools.
 
-## 基础相册实施契约
+## App album contract
 
-相机与视觉 Skill 将媒体保存至 App 相册。系统导出与删除由相册界面处理。
+Photography saves media to the App album. The album interface handles system export and deletion.
 
-## 对话打开相册
+## Opening the album from conversation
 
-application-control增加App相册导航示例，并推进Skill revision；只开放页面导航，不增加相册读取、删除或系统导出能力。
+The application-control Skill can navigate to the App album. This grants page navigation only.
 
-## Container 上下文
+## Container context
 
-schema v4统一声明useActions/useStates/useInstructions；Action绑定保持原授权与执行语义。useInstructions 声明要加载的指令文件，空数组不加载文档，显式列表按顺序加载；路径必须是Skill目录内Markdown。未知已选择来源按项返回unknown及路径诊断，Skill声明不会创建来源或启动设备。
+Schema v4 declares useActions, useStates and useInstructions. Instruction paths must point to Markdown inside the Skill directory. The loader follows explicit list order. An empty list loads no instructions. An unknown selected source produces a per-path diagnostic. The source owner creates and starts the actual capability.
 
 ## Basic native State selection
 
@@ -158,22 +156,22 @@ useStates declares exact canonical paths.
 
 | Skill | `useStates` |
 | --- | --- |
-| BasicInteraction | agents.applicationcontrol、agents.writer、ui.navigation、ui.windows、ui.home.expression，以及上节八个 platform.system.* |
-| RobotInteraction | actions.robot、actions.robot.motion |
-| Camera and Vision | actions.camera、actions.camera.preview、ui.camera、ui.album、ui.windows、platform.vision.camera |
+| BasicInteraction | agents.applicationcontrol, agents.writer, ui.navigation, ui.windows, ui.home.expression and the eight platform.system.* paths above |
+| RobotInteraction | actions.robot, actions.robot.motion |
+| Camera and Vision | actions.camera, actions.camera.preview, ui.camera, ui.album, ui.windows, platform.vision.camera |
 | ApplicationControl | ui.windows |
-| WebBrowsing | ui.web、ui.windows、actions.web.screenshot |
-| HistoryQuery、WriterWorkspace、WriterFileEditing | 空 |
+| WebBrowsing | ui.web, ui.windows, actions.web.screenshot |
+| HistoryQuery, WriterWorkspace, WriterFileEditing | Empty |
 
 Each actual request samples only those nodes and uses the producer-owned complete Business dictionary. Child indices are not recursively expanded or injected. Runtime, health/issues and diagnostic history stay outside Assistant State. Internal engineering callers can explicitly inspect a tree independently of Skills. Loading/release changes future disclosure only; no loadState, automatic wakeup, device action or changed execution authority is introduced.
 
-BasicInteraction 常驻提供 `Speech.Listening.startListening` / `stopListening`，别名同函数名，使用独立 ListeningControl Channel。退出语音意图仅输出 stopListening，不在关闭后追加语音或自动重开，不隐式改变业务 Task；启动只响应明确用户意图。参数和真实完成语义由 [Listening Actions](../../Actions/Speech/Listening/README.md) 拥有。
+BasicInteraction grants Speech.Listening.startListening and stopListening on ListeningControl using their canonical function names as aliases. For a request to stop, emit stopListening alone. Starting requires explicit user intent. A listening change preserves the business task. [Listening Actions](../../Actions/Speech/Listening/README.md)
 
 The Camera and Vision and ApplicationControl Skills share six Window.* aliases and select ui.windows. BasicInteraction selects the window summary. Camera.Capture.open creates the photo window. Camera and Vision instructions emit known open/settings/capture steps in one response; result-dependent disposition remains a later request within the existing prompt budget.
 
 Camera and Vision binds Vision.open/close/flip/retry to Camera.Perception on the Vision Channel. Capture and recording use their own Camera Channel. The Skill reads platform.vision.camera for native facts and actions.camera for the active lensOwner. Only the applicable visible owner can switch the lens. Minimizing the capture window retains capture and hands lens authority to visible enabled background vision.
 
-`camera-and-vision` 通过 Vision.open 处理后台视觉、跟踪和人物跟随，通过 Capture Actions 处理拍摄。两个工作流保持独立，明确的组合请求分别启用。ApplicationControl 的 openPage vision 打开视觉设置页。
+camera-and-vision uses Vision.open for background vision, tracking and following, and Capture Actions for photography. An explicit combined request can enable both. ApplicationControl openPage vision opens vision settings.
 
 ## Photo/video workflow
 
@@ -181,11 +179,11 @@ Camera and Vision exposes Capture.configure/cancelCapture plus Video.startRecord
 
 ## Web skills
 
-Assistant 的 [Controls.md](Agents/Assistant/Controls/Controls.md) 公开 Assistant 自身变量 state.set/clear/get、Skill 加载 skill.load/unload 和后台消息 send(agent_id,text)。后台目标、补充和停止都使用正文。接收 Agent 自行决定如何处理，公开目录提供角色职责。Writer 私有工具与作品业务由 Writer 拥有。
+Assistant exposes state.set/clear/get, skill.load/unload and send(agent_id,text). Delegate goals, supplements and stop requests in the message body. The recipient decides what to do. The public catalog describes each role, and Writer owns its private tools and artifact workflow. [Controls](Agents/Assistant/Controls/Controls.md)
 
-Assistant 的 [Controls.md](Agents/Assistant/Controls/Controls.md) 要求将同伴报告视为证据，不由通知重委托；运行时拥有播放排空后的启听衔接，不靠模型生成startListening。
+Treat peer reports as evidence. Runtime resumes listening after playback drains. [Assistant controls](Agents/Assistant/Controls/Controls.md)
 
-Skill description是未加载时的能力发现索引，说明触发场景与职责边界。BasicInteraction默认观察全窗口摘要；web-browsing提供远程页面观察、定向截图和导航；application-control 提供通用窗口控制；跨边界目标根据拥有者公开 description 路由，不在其他 Skill 重复角色用途。没有加载Skill不等于不存在可加载能力；指令要求根据可用目录加载后再判断可见性，State摘要与实际正文/截图证据明确区分。
+Public descriptions let the model discover Skills before loading. BasicInteraction observes window summaries, web-browsing provides remote content, screenshots and navigation, and application-control provides general window controls. Route cross-domain goals using the owner descriptions. Distinguish summary data from page or screenshot evidence.
 
 Camera and Vision selects actions.camera.preview and exposes loadPreviewImage/unloadPreviewImage. Teaching distinguishes temporary previewID from persistent mediaID, default latest from explicit selections, and actual image attachments from metadata. Skill absence stops transmission without disposing of cached photos.
 
@@ -193,8 +191,8 @@ Camera and Vision teaches actual numeric preview_N references and system-State a
 
 Camera and Vision describes the20-image FIFO window session, stable local preview_N labels, retained pending/saved entries, reload and close expiry. A single load appends a selection. A batch load sets up to five explicit photos, with the latest photo filling a free slot. saveAllPhotos saves all pending photos, and closing clears temporary previews without a photo prompt.
 
-BasicInteraction 的 Lifetime and completion 独占通用窗口生命周期教学：窗口独立于 Task/Skill，操作一个窗口不隐式关闭其他窗口，关闭/丢弃需要明确意图。Assistant 身份不承载窗口流程；相机与视觉、ApplicationControl、WebBrowsing 只说明各自操作与完成语义，不复制通用规则或嵌入跨业务场景。资源 revision 随教学更新。
+BasicInteraction owns general window lifetime teaching. Windows survive Task or Skill transitions. Operating one window leaves others alone. Closing or discarding requires explicit intent. Photography, ApplicationControl and WebBrowsing teach only their own operations and completion. Increment the content revision when changing instructions.
 
-Assistant 的 Controls.md 教授前台 Task、委派、补充输入、取消、Skill 生命周期和执行反馈；BasicInteraction 教授 `wait` 排序与延时、表情、聆听控制、窗口独立性和基础 State 的读法。`wait` 的排序规则见 BasicInteraction 的 Instructions，通用 XML 与 Channel 规则见 [共享输出协议](Agents/Shared/OutputProtocol.md)，语音与字幕呈现见 [Assistant 角色指令](Agents/Assistant/Instructions.md)。
+Assistant Controls.md teaches foreground tasks, delegation, supplementary input, cancellation, Skill lifetime and feedback. BasicInteraction teaches Wait ordering and delays, expressions, listening, window independence and baseline State. [Shared output protocol](Agents/Shared/OutputProtocol.md) · [Assistant presentation](Agents/Assistant/Instructions.md)
 
-WebBrowsing 的 useStates 同时选择 actions.web.screenshot、ui.web 与 ui.windows。图片是单张当前视口 State；Instructions 说明替换/失效及无历史选择，Action 回执 screenshotID 只作当次证据，不用于历史图片加载。
+WebBrowsing selects actions.web.screenshot, ui.web and ui.windows. Instructions cover replacement and invalidation of the one current viewport image. A returned screenshotID is evidence for that call.

@@ -419,6 +419,9 @@ func callerSelectsChannelOrderingOrConcurrentDirectExecutionForTheSameFunction()
     let calls = ContainerCounter()
     let harness = try EngineHarness { invocation in
         let value = try ActionArguments(invocation.call.parameters).requiredInt("value", range: 1...4)
+        if value == 4 {
+            #expect(ActionTagRuntime.current.boundary == nil && ActionTagRuntime.current.ancestors.isEmpty)
+        }
         await calls.record(value)
         if value == 1 {
             await firstActionStarted.release()
@@ -450,7 +453,10 @@ func callerSelectsChannelOrderingOrConcurrentDirectExecutionForTheSameFunction()
     }
     let pending = Task { try await harness.engine.execute(tool("3"), owner: owner) }
     await firstToolStarted.wait()
-    #expect(try await harness.engine.execute(tool("4"), owner: owner) == .completed)
+    let fourth = try await ActionTagRuntime.$current.withValue(.init(boundary: .end, ancestors: ["outer"])) {
+        try await harness.engine.execute(tool("4"), owner: owner)
+    }
+    #expect(fourth == .completed)
     #expect(await calls.values == [1, 3, 4])
     await releaseAction.release()
     await releaseTool.release()

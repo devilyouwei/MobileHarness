@@ -374,3 +374,30 @@ import Testing
     #expect(state.liveTranscript.isEmpty && !state.transcriptFinalized && state.assistantReply.isEmpty)
     await root.stop()
 }
+
+@Test @MainActor func nestedExpressionsRestoreParentAndLatestBaseAndRejectUnrelatedOwners() async throws {
+    let root = UIContainer()
+    try root.start()
+    try root.setForeground(true)
+    let port = root.home.expressions
+    let state = root.home.conversation
+    state.isVoiceActive = true
+    state.expressionRendererAvailable = true
+    func acknowledge(_ task: Task<Void, Error>) async throws {
+        while state.expressionTransitionID == nil { await Task.yield() }
+        state.expressionAnimationCompletion?(try #require(state.expressionTransitionID), true)
+        try await task.value
+    }
+    try await acknowledge(Task { try await port.perform(.smile, owner: "outer") })
+    await #expect(throws: ConversationExpressionError.busy) { try await port.perform(.sad, owner: "peer") }
+    try await acknowledge(Task { try await port.perform(.happy, owner: "inner", ancestors: ["outer"]) })
+    port.setBase(.thinking)
+    #expect(state.expression == .happy)
+    try await acknowledge(Task { try await port.restore(owner: "inner", accepts: true) })
+    #expect(state.expression == .smile)
+    try await port.restore(owner: "inner", accepts: true)
+    #expect(state.expression == .smile)
+    try await acknowledge(Task { try await port.restore(owner: "outer", accepts: true) })
+    #expect(state.expression == .thinking)
+    await root.stop()
+}

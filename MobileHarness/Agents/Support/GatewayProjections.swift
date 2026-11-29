@@ -95,23 +95,8 @@ extension ActionExecutionEngine {
     @discardableResult public func cancel(agent: AgentID, incarnation: String, sessionID: String? = nil) async -> Bool {
         await cancel(endpoint: agent.rawValue, incarnation: incarnation, sessionID: sessionID)
     }
-    public func schedule(
-        _ directive: SchedulingDirective, envelope: OutputEnvelope, owner: ExecutionOwner? = nil
-    ) async throws {
-        let projected: ExecutionSchedulingDirective =
-            switch directive {
-            case .beginWait: .beginWait
-            case .endWait: .endWait
-            case .pause(let milliseconds): .pause(milliseconds: milliseconds)
-            }
-        if let owner {
-            try await schedule(projected, envelope: envelope.schedulingEnvelope, owner: owner)
-        } else {
-            try await schedule(projected, envelope: envelope.schedulingEnvelope)
-        }
-    }
-    public func closeResources(agent: AgentID, incarnation: String) async {
-        await closeResources(endpoint: agent.rawValue, incarnation: incarnation)
+    public func closeResources(agent: AgentID, incarnation: String) async throws {
+        try await closeResources(endpoint: agent.rawValue, incarnation: incarnation)
     }
 }
 extension ResourceDefinition {

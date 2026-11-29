@@ -227,3 +227,19 @@ func compositionTypedResultPreservesPayloadAndFailureEvidence(_ fail: Bool) asyn
         #expect(report.entries.map(\.status) == [.succeeded, .succeeded])
     }
 }
+
+@Test func composedLeafUsesItsOwnSinglePhaseAndRetainsLexicalAncestry() async throws {
+    let composition = try ActionComposition(
+        .action("leaf", []) {
+            #expect(ActionTagRuntime.current.boundary == nil)
+            #expect(ActionTagRuntime.current.owner != "parent")
+            #expect(ActionTagRuntime.current.ancestors == ["outer", "parent"])
+            return .completed
+        })
+    let report = try await ActionTagRuntime.$current.withValue(
+        .init(boundary: .start, owner: "parent", ancestors: ["outer"])
+    ) {
+        try await composition.run()
+    }
+    #expect(!report.hasFailures)
+}

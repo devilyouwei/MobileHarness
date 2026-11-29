@@ -1,7 +1,7 @@
 import Foundation
 import FunctionContracts
 
-/// Protocol-level events for natural text, self-closing XML Actions and wait boundaries.
+/// Protocol-level events for natural text, self-closing XML Actions and paired boundaries.
 /// Not model tokenizer tokens; text events may contain one or many characters.
 /// Events remain inside the Agent; routing belongs to registered capabilities.
 public enum FunctionToken: Equatable, Sendable {
@@ -13,15 +13,8 @@ public enum FunctionToken: Equatable, Sendable {
 public enum GenerationError: Error, Equatable, Sendable {
     case malformedMarkup, invalidUTF8, invalidEntity, incompleteDocument, closed, limitExceeded
     case unknownCapability, duplicateAlias, invalidParameters
-    /// Control functions are sequential Agent decisions, so they cannot join a wait scope.
-    case controlInsideWait
-}
-
-/// Structured execution boundaries, scoped to the trusted envelope's Agent/session/input.
-public enum SchedulingDirective: Equatable, Sendable {
-    case beginWait, endWait
-    /// Self-closing `<wait time="seconds"/>`: pauses main-track dispatch; already dispatched Actions keep running.
-    case pause(milliseconds: Int)
+    /// Control functions are sequential Agent decisions, so they cannot join an Action scope.
+    case controlInsideGroup
 }
 
 /// A rejected model invocation carries no executable path or arguments.

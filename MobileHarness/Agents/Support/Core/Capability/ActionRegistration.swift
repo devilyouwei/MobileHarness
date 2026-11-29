@@ -1,16 +1,20 @@
+import FunctionContracts
+
 public struct ActionRegistration: Sendable {
     public let documentation: CapabilityDocumentation?
     public let alias: String
     public let path: ActionPath
+    public let tagForm: ActionTagForm
     public let defaultChannel: String
     public let requiredParameters: Set<String>
     public let optionalParameters: Set<String>
 
     public init(
-        alias: String, path: ActionPath, defaultChannel: String,
+        alias: String, path: ActionPath, defaultChannel: String = ActionTagRuntime.sourceMain,
         requiredParameters: Set<String> = [], optionalParameters: Set<String> = [],
-        documentation: CapabilityDocumentation? = nil
+        tagForm: ActionTagForm = .single, documentation: CapabilityDocumentation? = nil
     ) {
+        self.tagForm = tagForm
         self.documentation = documentation
         self.alias = alias
         self.path = path

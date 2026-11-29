@@ -111,8 +111,7 @@ struct FixtureNativeChatState: AssistantChatState {
         let native = try CapabilityRegistry(
             actions: fixture.actions, tools: fixture.tools + [fixtureRuntimeTool()],
             channels: fixture.channels,
-            internalActions: fixture.internalActions, internalTools: fixture.internalTools,
-            supportsWait: fixture.supportsWait)
+            internalActions: fixture.internalActions, internalTools: fixture.internalTools)
         return try AssistantAgent.runtimeCapabilities(native)
     }
     static func preprocess(_ input: AgentInput, state: Self) throws -> SignalDisposition {

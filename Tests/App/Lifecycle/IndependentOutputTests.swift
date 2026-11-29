@@ -167,7 +167,11 @@ private actor ProtocolDispatchGate {
                 sequence: sequence, roundID: round, taskScope: input.taskScope))
     }
     for (sequence, output) in [
-        (UInt64(6), AgentOutput.actionCall(.init(actionPath: ActionCall.waitPath, channel: "Wait", scope: .start))),
+        (
+            UInt64(6),
+            AgentOutput.actionCall(
+                .init(actionPath: .init(domain: "Shell", module: "Scheduler", function: "wait"), scope: .start))
+        ),
         (
             7,
             .actionCall(
@@ -175,7 +179,7 @@ private actor ProtocolDispatchGate {
                     actionPath: .init(domain: "UI", module: "Expression", function: "express"), channel: "Expression")
             )
         ),
-        (8, .actionCall(.init(actionPath: ActionCall.waitPath, channel: "Wait", scope: .end))),
+        (8, .actionCall(.init(actionPath: .init(domain: "Shell", module: "Scheduler", function: "wait"), scope: .end))),
         (9, .roundFinished(round)),
         (10, .control("agent.finished")),
     ] {

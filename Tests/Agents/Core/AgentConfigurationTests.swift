@@ -101,6 +101,7 @@ func agentConfigurationRejectsInvalidDocuments(_ mutation: String) throws {
     case "missingKey": root.removeValue(forKey: "actions")
     case "unknownNestedKey": action["descripton"] = "typo"
     case "duplicateAlias":
+        root["scheduling"] = ["wait"]
         action["alias"] = "wait"
     case "duplicateParameter": action["parameters"] = [parameter, parameter]
     case "overlap":
@@ -270,7 +271,7 @@ func agentConfigurationRejectsInvalidDocuments(_ mutation: String) throws {
     #expect(
         prompt.contains(
             "# AGENT CONTROLS\nFunctions this Agent runs itself, in the order emitted. They are not Actions: no Channel,"
-                + " never scheduled, never inside <wait>."))
+                + " never scheduled, always outside paired Actions."))
     #expect(!prompt.contains("Channel Control"))
     #expect(prompt.contains("Action express:"))
     #expect(prompt.contains("Each Action uses its registered Channel, shown in the current Action catalog."))
@@ -291,8 +292,8 @@ func agentConfigurationRejectsInvalidDocuments(_ mutation: String) throws {
         events.compactMap(\.actionCall).filter { !$0.isWait }.map(\.actionPath.function) == [
             "speak", "print", "express",
         ])
-    #expect(events[0] == .action(.init(actionPath: ActionCall.waitPath, channel: "Wait", scope: .start)))
-    #expect(events[3] == .action(.init(actionPath: ActionCall.waitPath, channel: "Wait", scope: .end)))
+    #expect(events[0] == .action(.init(actionPath: ActionCall.waitPath, scope: .start)))
+    #expect(events[3] == .action(.init(actionPath: ActionCall.waitPath, scope: .end)))
 }
 
 private func nativeTool() -> [String: Any] {

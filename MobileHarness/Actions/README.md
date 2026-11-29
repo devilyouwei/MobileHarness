@@ -1,6 +1,6 @@
 # Actions — Business execution and module lifetime
 
-[开发规范](AGENTS.md)
+[Development guide](AGENTS.md)
 
 ## Responsibilities and boundaries
 
@@ -8,7 +8,7 @@ Built-in camera, device, voice and settings notices carry English source copy th
 
 ActionsContainer is the single App-scoped execution root. It owns compiled function registration, immutable catalog metadata, effect-free input preparation, budgets/resources, actual execution, output validation and joined business/native cleanup. It also owns the [execution Shell](Support/Shell/README.md): Action main and business FIFO scheduling, independent concurrent Tool calls, resource arbitration and the result ledger. App constructs and manages it; App connects the Actions execution endpoint and Agents adapters through Gateway. The endpoint dispatches Action, Tool, and Control calls to the Shell. Agents owns authorization and supplies cognitive host callbacks through App-bound neutral interfaces.
 
-Domains, modules and individual actions remain extensible declarations and function composition. Stateful execution services are retained by the module root and composed through narrow interfaces. Actions registers the implementation, and Agents authorizes access and owns model prompts and Skill teaching, including Basic Interaction's scheduling `wait`. Default-language function contracts live in `@Action`, and `ActionLocalization` validates [Actions/Resources](Resources/README.md) translations against the declarations. App passes both to Agents. Missing translations retain the `@Action` text. Actions imports neither AgentCore, Agents, Gateway nor App.
+Domains, modules and individual actions remain extensible declarations and function composition. Stateful execution services are retained by the module root and composed through narrow interfaces. Actions registers the implementation, and Agents authorizes access and owns model prompts and Skill teaching, including Basic Interaction’s [Wait action](Shell/Scheduler/SchedulerActions.swift). Default-language function contracts live in `@Action`, and `ActionLocalization` validates [Actions/Resources](Resources/README.md) translations against the declarations. App passes both to Agents. Missing translations retain the `@Action` text. Actions imports neither AgentCore, Agents, Gateway nor App.
 
 ## Direct relationships
 
@@ -42,6 +42,7 @@ The module root keeps the execution root (ActionsContainer, ActionsFailure), the
 | [Camera](Camera/README.md) | Capture, camera control and private photo/album operations. |
 | [History](History/README.md) | Queries, full reads, mutations, title jobs and history presentation. |
 | [NexArm](NexArm/README.md) | Connection recovery, finite motion, manual/tracking execution and actual feedback. |
+| [Shell](Shell/README.md) | Scheduler Actions such as Wait define their own effects. The [execution Shell](Support/Shell/README.md) owns ordering, cancellation and settlement for all Actions. |
 | [Speech](Speech/README.md) | Playback, listening, detection and native voice sessions. |
 | [System](System/README.md) | Provider, artifacts, device, Task host operations and diagnostics. |
 | [UI](UI/README.md) | Callable presentation and interaction facades using UI-owned protocols. Passive Agent activity interpretation remains with Agents. |
@@ -70,9 +71,9 @@ flowchart TB
 
 Macros emit canonical declarations and factories. CapabilityModules explicitly binds compiled business functions; there is no hot discovery/update. BehaviorAssembly validates definitions and canonical address uniqueness and projects every installed function into both Action and Tool registries. Both routes use the same implementation and catalog capacity of 256 functions. Missing required bindings, duplicate definitions, invalid metadata and capacity excess prevent configuration. Optional Task capability is absent from the catalog when unbound. Catalog readers receive descriptors only, without handlers or mutation access. Registration is implementation availability; Agents owns exposure and authorization, Gateway owns Signal transport, and this module owns scheduling, resources and business validity. The [overall lifecycle matrix](../README.md#action-lifecycle-responsibilities) describes their complete interaction.
 
-`prepare` resolves the call view, validates argument shape and pure domain decoding, resolves dynamic resources and budget, and retains the invocation behind a single-use PreparedAction. The credential is bound to the root's catalog revision. The [execution Shell](Support/Shell/README.md) owns Channel/wait/resource arbitration and supplies the resource execution context. `execute` consumes the credential, verifies a live permit for declared resources and rechecks current business conditions through the actual handler. The same FunctionExecutor validates inputs, deadlines, completion/report/value output and cancellation for both call protocols.
+`prepare` resolves the call view, validates argument shape and pure domain decoding, resolves dynamic resources and budget, and retains the invocation behind a single-use PreparedAction. The credential is bound to the root's catalog revision. The [execution Shell](Support/Shell/README.md) owns Channel ordering, paired-phase dependencies and resource arbitration and supplies the resource execution context. `execute` consumes the credential, verifies a live permit for declared resources and rechecks current business conditions through the actual handler. The same FunctionExecutor validates inputs, deadlines, completion/report/value output and cancellation for both call protocols.
 
-The call type selects the execution route. ActionCall enters its source incarnation’s main FIFO in ChannelScheduler. On release, the configured business Channel orders the Action with calls released by other Agents. Each admitted ToolCall starts directly and may overlap other calls, subject to shared resource admission. A caller can await each Tool result before submitting the next.
+The call type selects the execution route. ActionCall enters its source incarnation’s main FIFO in ChannelScheduler. An omitted business channel selects the source main. Paired Actions release their lane after start and return to it for end after the group settles. On release, the configured business Channel orders the Action with calls released by other Agents. Each admitted ToolCall starts directly and may overlap other calls, subject to shared resource admission. A caller can await each Tool result before submitting the next.
 
 Agents alone checks roles, Skills, Tasks and decision snapshots. Actions checks service availability, current session/generation, media/native ownership, business preconditions and permits; it does not authorize role names. Already-admitted work never re-queries Skill permissions.
 
@@ -94,7 +95,7 @@ Business snapshot readers and explicit detail queries share their owning service
 
 NexArm action validation and planners reference PlatformKit device ranges, motion-parameter envelopes and update cadence. Actions owns gesture geometry, resource lifetime and execution-result interpretation; the native SDK owns generic position observation, packet validation and connection-wide pacing/backpressure.
 
-NexArm通用设备参数、允许误差、位置反馈观察、经验行程估算与原生恢复分类/预算由 PlatformKit 拥有；Actions 仅消费这些能力并拥有动作目标、资源、执行报告、设备选择及业务生命周期协调。硬件错误保持SDK类型，上层仅适配展示与动作结果，基础模块不依赖业务模块。
+PlatformKit owns NexArm device parameters, tolerances, position observations, travel estimates and native recovery classification and budgets. Actions owns effect targets, resources, execution reporting, device selection and business lifecycle. SDK hardware errors keep their native types for presentation and Action results.
 
 ## Reflexive state reads
 
@@ -108,7 +109,7 @@ ActionsContainer owns camera/device scene invalidation and joined native suspens
 
 ActionsContainer.makeBusiness receives ActionsDependencies, creates the private ActionsBusinessAssembly, Bluetooth workflow and photo store, and returns the root plus ActionsHostCapabilities. Public camera/device protocols and UI facades expose only host operations. The root owns cleanup immediately, including stop before catalog configuration. configureBusiness(request:) consumes the internally owned assembly after foundations are ready; App cannot construct or access it.
 
-Speech 的公开聆听启停由 BasicInteraction 经 Gateway 调用。Actions 通过中立感知端口取得权威策略 revision 后直接应用并加入原生清理，不将模型输入当作内部策略快照。关闭 Action 不取消并等待其所属回复；生命周期与手势停机仍沿用回复取消契约。详见 [聆听设计](Speech/Listening/README.md)。
+BasicInteraction calls the public listening Actions through Gateway. Actions obtains the authoritative policy revision from the perception port, applies it and joins native cleanup. A listening stop Action can finish within its own reply. Gesture and lifecycle stops use reply cancellation. [Listening design](Speech/Listening/README.md)
 
 The Window module binds six generic presentation controls in the standard catalog with scheduled Actions and direct/returning Tools. WindowExecutionService delegates business lifecycle through WindowContentLifecycle; CameraCoordinator supplies the first implementation. The same UI state and finite receipts are used for model and button requests.
 
@@ -118,31 +119,31 @@ Camera coordinates independent photo and background visual demand over one Platf
 
 ActionsBusinessAssembly connects CameraCoordinator's recording audio hold to the active VoiceSessionCoordinator and injects joined image/video export through PlatformKit.Vision. CameraRecordingSession owns recording completion and pending media independently of window mounting; speech owns listening generation/restoration. Camera, UI, PlatformKit and Storage keep separate facts and completion contracts. The fixed Capture/Video/Perception entry points remain domain-owned @Actions; scheduled Action and direct Tool projections are shared by all three Camera modules. See [Camera](Camera/README.md) and [Listening](Speech/Listening/README.md).
 
-IslandModule 通过直达 Tool 提供双端内容发布、更新、结束和 compact/expanded 请求；UI拥有身份账本、布局、动画和系统提交。ActionsBusinessAssembly构造唯一执行服务，各Agent用自身身份调用。播放频谱跟随实际播放器经专用UI端口更新，不逐帧提交Action；角色停止清理自己的活动和发布任务。
+IslandModule provides direct Tools for publishing, updating and ending activities and requesting compact or expanded presentation. UI owns identities, layout, animation and system submission. ActionsBusinessAssembly builds a single service. Roles call with their own identity and clean up their own activities and tasks. Playback spectrum follows the actual player through a dedicated UI port.
 
-setSceneActive只调用原生场景服务的失活/加入端口，不暂停Actions根或取消其他已接纳Action；Camera与Bluetooth所属服务保持既有前台门。完整setForeground(false)/invalidate/stop仍执行全部取消。语音会话的半双工准入与持续采集见Speech/Listening。
+setSceneActive joins native scene service invalidation. The Actions root and unrelated accepted work remain active. Camera and Bluetooth enforce their own foreground requirements. setForeground(false), invalidate and stop cancel all work. Speech/Listening owns half-duplex admission and continuous capture.
 
 ## Web operations
 
 [Web](Web/README.md) owns remote browsing, inspection, navigation and screenshot execution. [Artifacts](Artifacts/README.md) owns current workspace files, streaming edit transactions, render evidence and multi-window presentation. ActionsBusinessAssembly injects foundation ports and returns a task-bound streaming continuation; short literal patches validate fresh read ownership and unique matches before atomic replacement; no development model runs inside Actions. Writer reaches keyword workspace search and existing-work presentation through native tools. Assistant delegates the goal. Explicit creation or entry prepares the editing session before file operations. Writer selects explicit rendering or per-edit streaming previews. Artifacts performs bounded native file operations and reports render evidence. Actions owns and joins scene preview restoration separately from scene admission, and a failed restoration is reported at its window.
 
-Camera与Web在创建UI窗口时显式提供各自图标。Actions只选择显示身份，UI.Window拥有图标接纳、最小化尺寸和原生渲染；不新增函数参数或资源访问链路。
+Camera and Web provide their icons when creating UI windows. UI.Window owns icon admission, minimized size and native rendering.
 
-生产 BehaviorAssembly 将公开 Action 投影为 scheduled 执行，Tool 投影保留 direct；同一函数可有两种协议适配，业务实现及资源检查仍共享。Assistant 所有 Skill 函数采用 XML Action；Writer 使用独立 Tool 目录。显式测试/宿主注入的注册策略不被生产投影重写。
+Production BehaviorAssembly projects Action calls to the scheduler and Tools to direct execution. Both adapters can share a function and resource checks. Assistant Skills use XML Actions. Writer uses its own Tool catalog. Explicit host and test registration retain their supplied policies.
 
-UI.Island工具执行生产者自己决定的语义内容。Writer与Assistant管理自身任务，Assistant另管理推理等待；SpeechPerception管理聆听/识别，Assistant的语音子能力管理合成/真实播放，VisionPerception和ApplicationControl管理摄影与连接展示。Actions不从UI状态或任务日志推断角色展示。
+UI.Island Tools execute producer-supplied content. Assistant and Writer manage their own tasks. Assistant manages inference waiting and speech synthesis and playback. SpeechPerception manages listening and recognition. VisionPerception and ApplicationControl manage photography and connection presentation.
 
 Writer workspace commands, including preview/describe, enter through Gateway direct tools. The admitted edit returns a stream identity and structured file facts for Writer's content request. Source append/complete/abort use the host-bound ArtifactStreaming continuation with delegate/stream validation and caller backpressure. Revoke closes ordinary continuation admission. Release joins actual work before retiring the editor, and Actions root shutdown provides final cleanup. Tool completion, file completion and Writer task completion are separate boundaries. Source intake checkpoints the draft independently of safe previews. Explicit render joins pending previews and executes complete scripts. Finish requires current render evidence and publishes once. See [Artifacts](Artifacts/README.md#执行与续写生命周期).
 
-Web页面读取/截图/导航可按windowID选择既有Writer会话，仍经业务执行与原生验证；作品编辑授权保持Writer域。装配只注入UI根会话查询。
+Web can select an existing Writer session by windowID for reads, screenshots and navigation through business and native validation. Writer retains edit authorization. Composition supplies UI's root session lookup.
 
-Writer新模型选择读取独立writerThinking，默认minimum；显式开启时enabled。Assistant配置策略不变，当前执行保持配置快照。
+Writer model selection reads writerThinking, defaulting to minimum. An explicit enable selects enabled. Running executions retain their configuration snapshot. Assistant owns its separate policy.
 
 Island business execution has one typed entry, IslandActions.execute. Each role calls registered internal tools through its own Gateway identity. The shared execution service validates commands and returns actual receipts; it owns no business-phase observer. Playback spectra and UI gestures/layout/lifecycle retain their specialized interfaces. See [Runtime](UI/Runtime/README.md).
 
 Caption execution gives recognition and replies independent slots. SpeechPerception opens and closes the recognition slot with setTranscript/finishTranscript. A reply owner replaces the reply slot at beginReplyTurn. Presentation guards reject stale updates, and UI retains text through playback and listening transitions. See [Conversation execution](UI/Conversation/README.md).
 
-Artifacts拥有作品窗口的简洁标题/操作副标题、每项目最新快照和场景恢复。Writer通过Gateway提交命名/步骤；Actions内部直接更新UI，不重新通信。场景隐藏时保留文件与业务执行，渲染返回deferred；恢复不重开用户关闭或最小化的窗口。详见[Artifacts](Artifacts/README.md)。
+Artifacts owns titles, action subtitles, the latest snapshot per project and scene restoration. Writer submits names and steps through Gateway. Actions updates UI locally. Scene hiding preserves files and business execution and defers rendering. Restoration respects closed or minimized windows. [Artifacts](Artifacts/README.md)
 
 Artifacts receives a neutral WorkspaceRepository through ActionsDependencies. StorageDatabase.WorkspaceStore coordinates current file publication and its SQL index. Actions owns editing, format validation and rendering.
 
@@ -152,27 +153,27 @@ History validates recorded attachment identity and reads logged request bytes on
 
 Camera uses memory-only preview_N references within one window lifetime, independently of saved media_N. Private resource bindings fence reused labels. Saving retains marked cache entries; window close clears them, while minimization/background only suspends model delivery.
 
-History.Conversation.clearLogs为用户日志管理提供内部业务函数：按request_N或共享全库物理删除可选日志。Memory拥有调用与结果处理，Storage保留对话、消息和业务请求记录，UI仅刷新Prompts可用性。
+History.Conversation.clearLogs physically deletes optional logs for one request_N or the shared database. Memory invokes the function and handles its result. Storage retains conversations, messages and business request records. UI refreshes prompt availability.
 
 Assistant owns the foreground goal controls state.set and state.clear. Its peer control send requires agent_id and text to relay a message to a peer Agent; the receiving Agent owns task admission, workspace selection and completion. History reads role-owned messages and shared log details. Prompt images decode only logged request bytes; no history-to-camera-cache or history-to-album fallback port is assembled.
 
-历史 UI facade 只注入真实读取、分页、摘要、删除及日志清理端口；不注入对旧回复重新解析的 execution preview formatter。
+The history UI facade receives read, pagination, summary, deletion and log-cleanup ports. Archived replies are displayed from recorded evidence.
 
-原生采集故障由 Speech/Listening 局部退役与有限恢复，不取消业务回复。显式用户停止与生命周期关闭保留全会话取消；失败和清理证据仍沿既有结果/容器通道上报，普通 Action 失败不触发全局聆听退出。
+Speech/Listening retires failed native capture locally and bounds recovery. Explicit user stop and lifecycle shutdown cancel the session. Failures and cleanup evidence use existing result and container interfaces. A business Action failure leaves listening active.
 
-ActionsBusinessBindings 为每次 Decision 分类提供一份已提交的配置，包含本地模式与可选云端工厂。工厂通过该快照中的 Decision Provider ID、模型和共享凭据构建模型句柄。只读事实适配将分类路径和队列数量投影到 UI，输入分类与取消政策由 Agents 持有。
+ActionsBusinessBindings supplies committed configuration for each Decision classification, including the local mode and optional cloud factory. The factory uses the snapshot's provider ID, model and shared credentials. UI receives read-only classification path and queue counts. Agents owns classification and cancellation policy.
 
-Decision 瞬时反馈由 Assistant 通过已有 UI.Island 工具发布。Actions 只执行通用活动发布及结束。
+Assistant publishes transient Decision feedback through UI.Island Tools. Actions executes activity publication and completion.
 
-WebExecutionService 拥有单槽当前网页截图，经 ActionsBusinessBindings.readWebScreenshot 对外提供 scope 隔离的多模态快照。App 透传至 Agents；Actions 不依赖 Agent 或 Resources。截图不写入 MediaStore，Actions 树中的 actions.web.screenshot 只投影元数据，详细生命周期见 [Web](Web/README.md)。
+WebExecutionService retains one current viewport screenshot. ActionsBusinessBindings.readWebScreenshot exposes a scope-isolated multimodal snapshot through App to Agents. actions.web.screenshot projects metadata. The image stays outside MediaStore. [Web](Web/README.md)
 
-Provider 设置事务按制品身份校验新增本地模型选择，分别保存 Writer 本地模式与 Decision 的独占选择。组合端只暴露所选 Decision 模型的工厂，不提供本地失败后的云端备用。详见 [Provider](System/Provider/README.md)。
+Provider settings validate new local selections by artifact identity and store Writer's local mode separately from Decision's exclusive selection. Composition exposes the selected Decision factory. A local failure is returned to the caller. [Provider](System/Provider/README.md)
 
 Speech detection preferences are persisted by System/ModelResources and exposed through an injected read-only composition port; Actions does not implement VAD segmentation. See [ModelResources](System/ModelResources/README.md).
 
 Model resource preferences include independent speech denoising enablement. Actions owns installed-resource validation, persistence and settings transactions, and exposes a read-only preference to Agents through App. PCM remains inside SpeechPerception and ModelKit.
 
-Speech 经 ActionsBusinessBindings 在调度 PCM 前向宿主登记 audioID，再回报播放状态和原生单调时刻。Actions 等待原生结束并纳入执行清理回报。Agents 使用实际播放区间调整语音识别起声门槛，并用独立的轮次与打断范围终态管理旧执行。
+Speech registers audioID with the host through ActionsBusinessBindings before scheduling PCM and reports native playback status and monotonic timestamps. Actions joins native completion into cleanup. Agents applies actual playback intervals to speech onset criteria and uses round and interruption settlements to retire old executions.
 
 The execution Shell exposes separate start and terminal facts for feedback-enabled calls. The terminal retains the result, effect and failure evidence. Session cancellation closes matching admissions, joins all selected work and reports whether native cleanup was confirmed. Agents owns model-round and interruption-scope feedback. See [execution feedback](Support/Shell/README.md#results-and-feedback).
 

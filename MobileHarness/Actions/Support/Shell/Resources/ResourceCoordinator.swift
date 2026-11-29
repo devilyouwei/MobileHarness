@@ -35,7 +35,7 @@ public actor ResourceCoordinator {
         var nextOwner: ExecutionOwner?
         var waiting = true
         var finished = false
-        var observers: [String: AsyncStream<CleanupResult>.Continuation] = [:]
+        var observers = 0
         let task: Task<CleanupResult, Never>
     }
     private enum CleanupResult: Sendable {
@@ -96,14 +96,6 @@ public actor ResourceCoordinator {
         guard let holding = holdings[resource] else { return true }
         guard case .lease(let token) = holding.kind, let record = leases[token] else { return false }
         return record.scope.allSatisfy { holdings[$0]?.kind == .lease(token) }
-    }
-    public func acquire(
-        resources: Set<ResourceID>, owner: ExecutionOwner, duration: Duration,
-        cancelling scheduler: ChannelScheduler
-    ) async throws -> ResourceLease {
-        try await acquire(resources: resources, owner: owner, duration: duration) { resources in
-            await scheduler.cancel(resources: resources)
-        }
     }
     public func runInCurrentContext<Value: Sendable>(
         resources: Set<ResourceID>,
@@ -345,24 +337,60 @@ public actor ResourceCoordinator {
         for id in resources { if case .handoff = holdings[id]?.kind { throw ResourceError.busy } }
     }
 
-    public func close(endpoint: String, incarnation: String) async {
-        let selected = leases.values.filter {
-            $0.lease.owner.endpoint == endpoint && $0.lease.owner.incarnation == incarnation
-        }
-        for record in selected { do { try await release(record.lease, owner: record.lease.owner) } catch {} }
-        let selectedUses = uses.values.filter { $0.owner?.endpoint == endpoint && $0.owner?.incarnation == incarnation }
-        let owned = Set(
-            holdings.compactMap { id, holding in
-                holding.owner?.endpoint == endpoint && holding.owner?.incarnation == incarnation ? id : nil
-            })
-        await stopUses(selectedUses, owned: owned)
+    public func close(endpoint: String, incarnation: String) async throws {
+        try await close { $0.endpoint == endpoint && $0.incarnation == incarnation }
     }
 
-    public func close(sessionID: String) async {
-        let selected = leases.values.filter { $0.lease.owner.sessionID == sessionID }
-        for record in selected { do { try await release(record.lease, owner: record.lease.owner) } catch {} }
-        let owned = Set(holdings.compactMap { id, holding in holding.owner?.sessionID == sessionID ? id : nil })
-        await stopUses(uses.values.filter { $0.owner?.sessionID == sessionID }, owned: owned)
+    public func close(sessionID: String) async throws {
+        try await close { $0.sessionID == sessionID }
+    }
+
+    private func close(where matches: (ExecutionOwner) -> Bool) async throws {
+        let owned = Set(holdings.compactMap { id, holding in holding.owner.map(matches) == true ? id : nil })
+        let scope = cleanupScope(owned)
+        let handoffs = Set(
+            scope.compactMap { id -> String? in
+                if case .handoff(let token) = holdings[id]?.kind { return token }
+                return nil
+            })
+        var errors: [any Error] = []
+        var joins: [(String, Task<CleanupResult, Never>)] = []
+        for token in handoffs {
+            guard let cleanup = cleanups[token] else { continue }
+            guard cleanup.observers < 8 else {
+                errors.append(ResourceError.capacityExceeded)
+                continue
+            }
+            cleanups[token]?.observers += 1
+            joins.append((token, cleanup.task))
+        }
+        let remaining = scope.filter {
+            if case .handoff = holdings[$0]?.kind { return false }
+            return true
+        }
+        if !remaining.isEmpty {
+            do {
+                guard cleanups.count < 32 else { throw ResourceError.capacityExceeded }
+                let selected = leases.values.filter { !$0.scope.isDisjoint(with: remaining) }
+                for record in selected { leases[record.lease.id] = nil }
+                if !selected.isEmpty { scheduleExpiry() }
+                let token = try await clean(remaining, nextOwner: nil) { _ in
+                    await withTaskGroup(of: Void.self) { group in
+                        for record in selected { group.addTask { await record.revoke(record.scope) } }
+                    }
+                }
+                finishHandoff(token)
+            } catch { errors.append(error) }
+        }
+        for (token, task) in joins {
+            if case .failure(let error) = await task.value { errors.append(error) }
+            cleanups[token]?.observers -= 1
+        }
+        if !errors.isEmpty {
+            let failure = NativeCleanupFailure(errors: errors.flatMap { ($0 as? NativeCleanupFailure)?.errors ?? [$0] })
+            cleanupFailure = cleanupFailure ?? failure
+            throw failure
+        }
     }
 
     /// Container lifecycle joins real cleanup and preserves native stop errors.
@@ -402,8 +430,10 @@ public actor ResourceCoordinator {
         }
         for use in active { await use.join() }
         await expiring?.value
-        if let primary = errors.first {
-            cleanupFailure = NativeCleanupFailure(errors: errors)
+        if !errors.isEmpty {
+            let failure = NativeCleanupFailure(errors: (cleanupFailure?.errors ?? []) + errors)
+            cleanupFailure = cleanupFailure ?? failure
+            throw failure
         }
         if let cleanupFailure { throw cleanupFailure }
     }
@@ -415,29 +445,6 @@ public actor ResourceCoordinator {
                 cleanupFailure = NativeCleanupFailure(errors: [error])
             }
         }
-    }
-
-    private func stopUses(_ selected: [Use], owned: Set<ResourceID>) async {
-        let scope = cleanupScope(selected.reduce(into: owned) { $0.formUnion($1.scope) })
-        guard !scope.isEmpty else { return }
-        let existing = Set(
-            scope.compactMap { id -> String? in
-                if case .handoff(let token) = holdings[id]?.kind { return token }
-                return nil
-            })
-        let remaining = scope.filter { id in
-            if case .handoff = holdings[id]?.kind { return false }
-            return true
-        }
-        if !remaining.isEmpty {
-            do {
-                let token = try await clean(remaining, nextOwner: nil, revoke: { _ in })
-                finishHandoff(token)
-            } catch {}
-        }
-        // Lifecycle closure joins already-owned cleanup without cancelling a new request
-        // or creating another stop operation against its future owner.
-        for token in existing { do { try await observeHandoff(token) } catch {} }
     }
 
     private func validateDuration(_ duration: Duration) throws {
@@ -460,13 +467,14 @@ public actor ResourceCoordinator {
         expiry = nil
         for record in leases.values.filter({ $0.lease.deadline <= .now }) {
             guard leases[record.lease.id]?.lease.deadline == record.lease.deadline else { continue }
-            do { try await release(record.lease, owner: record.lease.owner) } catch {}
+            do { try await release(record.lease, owner: record.lease.owner) } catch {
+                cleanupFailure = cleanupFailure ?? NativeCleanupFailure(errors: [error])
+            }
         }
         scheduleExpiry()
     }
 
-    /// Returns a completed handoff still reserved for the caller. Failure/timeout abandons the
-    /// reservation; retained work releases itself when its actual stop/join later finishes.
+    /// Joins revocation, native stops and prior uses. Success leaves the handoff reserved for the caller.
     private func clean(
         _ resources: Set<ResourceID>, nextOwner: ExecutionOwner?,
         revoke: @escaping @Sendable (Set<ResourceID>) async -> Void
@@ -548,35 +556,8 @@ public actor ResourceCoordinator {
         // these exact identities now so lifecycle closure cannot mistake them for a new owner.
         for use in cleanup.retiredUses { finishUse(use) }
         cleanup.finished = true
-        for observer in cleanup.observers.values {
-            observer.yield(result)
-            observer.finish()
-        }
-        cleanup.observers.removeAll()
         cleanups[id] = cleanup
         if !cleanup.waiting { finishHandoff(id) }
-    }
-
-    private func observeHandoff(_ id: String) async throws {
-        guard var cleanup = cleanups[id], !cleanup.finished else { return }
-        guard cleanup.observers.count < 8 else { throw ResourceError.capacityExceeded }
-        let observerID = UUID().uuidString
-        let pair = AsyncStream<CleanupResult>.makeStream(bufferingPolicy: .bufferingOldest(1))
-        cleanup.observers[observerID] = pair.continuation
-        cleanups[id] = cleanup
-        defer {
-            cleanups[id]?.observers[observerID] = nil
-            pair.continuation.finish()
-        }
-        let acknowledgment = Task {
-            var iterator = pair.stream.makeAsyncIterator()
-            return await iterator.next()
-        }
-        switch await acknowledgment.value {
-        case .success: return
-        case .failure(let error): throw error
-        case nil: throw CancellationError()
-        }
     }
 
     private func finishHandoff(_ id: String) {

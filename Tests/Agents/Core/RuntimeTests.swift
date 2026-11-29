@@ -74,7 +74,7 @@ import Testing
             descriptor: descriptor)
     }
     try OutputValidator.validate(
-        .actionCall(.init(actionPath: ActionCall.waitPath, channel: "Wait", scope: .start)), descriptor: descriptor)
+        .actionCall(.init(actionPath: ActionCall.waitPath, scope: .start)), descriptor: descriptor)
     let restricted = AgentDescriptor(
         category: .cognition, id: .assistant, name: "restricted", inputs: [.text], outputs: [])
     #expect(throws: HarnessError.forbiddenOutput) {
@@ -82,7 +82,7 @@ import Testing
     }
     #expect(throws: HarnessError.forbiddenOutput) {
         try OutputValidator.validate(
-            .actionCall(.init(actionPath: ActionCall.waitPath, channel: "Wait", scope: .start)), descriptor: restricted)
+            .actionCall(.init(actionPath: ActionCall.waitPath, scope: .start)), descriptor: restricted)
     }
 }
 
@@ -349,7 +349,7 @@ private struct StatusRoundTripChat: ChatCapability {
         try await gateway.dispatch(
             OutputEnvelope(
                 source: .assistant, context: input.context,
-                output: .actionCall(.init(actionPath: ActionCall.waitPath, channel: "Wait", scope: .start)),
+                output: .actionCall(.init(actionPath: ActionCall.waitPath, scope: .start)),
                 taskScope: input.taskScope)
         )
         try await gateway.dispatch(
@@ -367,7 +367,7 @@ private struct StatusRoundTripChat: ChatCapability {
         try await gateway.dispatch(
             OutputEnvelope(
                 source: .assistant, context: input.context,
-                output: .actionCall(.init(actionPath: ActionCall.waitPath, channel: "Wait", scope: .end)),
+                output: .actionCall(.init(actionPath: ActionCall.waitPath, scope: .end)),
                 taskScope: input.taskScope))
     }
     try await gateway.dispatch(
@@ -379,7 +379,7 @@ private struct StatusRoundTripChat: ChatCapability {
     try await gateway.dispatch(
         OutputEnvelope(
             source: .assistant, context: malformed.context,
-            output: .actionCall(.init(actionPath: ActionCall.waitPath, channel: "Wait", scope: .start)),
+            output: .actionCall(.init(actionPath: ActionCall.waitPath, scope: .start)),
             taskScope: malformed.taskScope))
     await #expect(throws: ActionSchedulingError.invalidSchedule) {
         try await gateway.dispatch(

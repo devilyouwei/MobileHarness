@@ -148,7 +148,11 @@ public actor VisionPerceptionExecutionSession {
         let worker = trackingWorker
         worker?.cancel()
         await worker?.value
-        await output.cancel(sessionID: sessionID)
+        do { try await output.cancel(sessionID: sessionID) } catch {
+            cleanupFailure = AgentFailure(
+                component: "visionPerception", operation: "detachTracking", underlying: error, code: .cleanupFailed)
+            await report("Tracking cleanup failed: \(error)")
+        }
     }
     private func removeRegistration() async {
         guard registeredForCleanup else { return }

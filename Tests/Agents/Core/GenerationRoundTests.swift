@@ -43,7 +43,7 @@ func compactRoundObservationsKeepSameAliasCallsDistinctAndPreserveNativeAndJourn
     let record = try #require(try await harness.store.snapshot().current.turns.first)
     let journal = try #require(record.generationRounds?.first?.resultsJSON)
     let records = try #require(JSONSerialization.jsonObject(with: Data(journal.utf8)) as? [[String: Any]])
-    #expect(records.count == 3 && records.allSatisfy { $0["callID"] as? String != nil })
+    #expect(records.count == 5 && records.allSatisfy { $0["callID"] as? String != nil })
     #expect(records.filter { $0["protocol"] as? String == "action" }.allSatisfy { $0["executionID"] != nil })
     #expect(records.first { $0["protocol"] as? String == "tool" }?["providerID"] as? String == "native-0")
     #expect(record.generationRounds?.first?.resultsJSON.contains("\\\"mediaID\\\"") == true)
@@ -55,6 +55,7 @@ private actor RoundModel: ChatCapability {
     let supportsToolCalls: Bool
     let action: Bool
     let actionCount: Int
+    let actionMarkup: String?
     let toolCount: Int
     let requestRounds: Int
     let speakBeforeAction: Bool
@@ -64,11 +65,12 @@ private actor RoundModel: ChatCapability {
     private(set) var requests: [ChatRequest] = []
     init(
         action: Bool, toolCount: Int, photo: Bool = false, supportsImages: Bool = false, photoCommand: String? = nil,
-        requestRounds: Int = 1, actionCount: Int = 1, speakBeforeAction: Bool = false
+        requestRounds: Int = 1, actionCount: Int = 1, actionMarkup: String? = nil, speakBeforeAction: Bool = false
     ) {
         self.speakBeforeAction = speakBeforeAction
         self.photoCommand = photoCommand
         self.action = action
+        self.actionMarkup = actionMarkup
         self.actionCount = actionCount
         self.photo = photo
         self.supportsImages = supportsImages
@@ -92,7 +94,7 @@ private actor RoundModel: ChatCapability {
             }
             if let photoCommand { try text("<" + photoCommand + "/>") }
             if action {
-                for _ in 0..<actionCount { try text("<wait><express emotion=\"happy\"/></wait>") }
+                for _ in 0..<actionCount { try text(actionMarkup ?? "<wait><express emotion=\"happy\"/></wait>") }
             }
             for index in 0..<toolCount {
                 request.timing?.recordToolArguments("{}")
@@ -249,20 +251,20 @@ private func roundHarness(
     deviceStatus: Bool = false, playbackDelay: Duration = .zero, requestRounds: Int = 1, actionCount: Int = 1,
     photoObservation: (@Sendable (String, AgentInput) async throws -> ChatImage)? = nil,
     camera: (any CameraControlCapability)? = nil,
-    speakBeforeAction: Bool = false, runtimeHandler: ActionCompletionHandler? = nil,
+    speakBeforeAction: Bool = false, actionMarkup: String? = nil, runtimeHandler: ActionCompletionHandler? = nil,
     handler: @escaping ActionCompletionHandler
 ) async throws -> RoundHarness {
     let model = RoundModel(
         action: action, toolCount: toolCount, photo: photo, supportsImages: supportsImages,
         photoCommand: deviceStatus ? "Bluetooth.readStatus" : photoCommand, requestRounds: requestRounds,
-        actionCount: actionCount, speakBeforeAction: speakBeforeAction)
+        actionCount: actionCount, actionMarkup: actionMarkup, speakBeforeAction: speakBeforeAction)
     let store = AssistantHistoryStore()
     let agent: any Agent
     if photo || photoCommand != nil || deviceStatus {
         let declared = try AgentConfigurations.registry(
             AgentConfigurations.skill(deviceStatus ? "application-control" : "camera-and-vision").useActions)
         let capabilities = try CapabilityRegistry(
-            actions: declared.actions, channels: declared.channels, supportsWait: true)
+            actions: declared.actions + [.fixtureWait], channels: declared.channels)
         agent = try FixtureNativeAgent(
             inputDecision: decision, fullDuplex: fullDuplex, chat: model, conversations: store,
             observations: { values, input, chat in
@@ -321,6 +323,9 @@ private func roundHarness(
         "System.Device.readStatus",
     ]
     var definitions = paths.map { path -> ActionBinding in
+        if path == "UI.Expression.express" {
+            return ActionBinding(function: UIActions.expressDefinition(completing: handler))
+        }
         let parts = path.split(separator: ".").map(String.init)
         return ActionBinding(
             path: .init(domain: parts[0], module: parts[1], function: parts[2]),
@@ -328,7 +333,7 @@ private func roundHarness(
             completing: { invocation in
                 if path == "Speech.Playback.speak" { try await Task.sleep(for: playbackDelay) }
                 if path == "Camera.Capture.open" { return .completed }
-                if path == "UI.Expression.express" || path.hasPrefix("Camera.Capture.")
+                if path.hasPrefix("Camera.Capture.")
                     || path == "System.Device.readStatus"
                 {
                     return try await handler(invocation)
@@ -554,8 +559,12 @@ func generationRoundToolBypassesWaitButContinuationJoinsEveryAction()
     #expect(requests[1].messages.last?.content.contains("action-observation") == true)
     let first = try #require(try await harness.store.snapshot().current.turns.first?.generationRounds?.first)
     let outcomes = try #require(JSONSerialization.jsonObject(with: Data(first.resultsJSON.utf8)) as? [[String: Any]])
-    #expect(outcomes.count == 2)
-    #expect(outcomes.first { $0["protocol"] as? String == "action" }?["result"] as? String == "action-observation")
+    #expect(outcomes.count == 3)
+    let wait = try #require(outcomes.first { $0["path"] as? String == "Shell.Scheduler.wait" })
+    #expect(wait["requiresReasoning"] as? Bool == false)
+    #expect(
+        outcomes.first { $0["path"] as? String == "UI.Expression.express" }?["result"] as? String
+            == "action-observation")
     #expect(outcomes.first { $0["protocol"] as? String == "tool" }?["result"] as? String == "tool-observation")
     await harness.close()
 }
@@ -2127,7 +2136,7 @@ func assistantGatewayActionControlAdvancesWhileActionCallsRemainFIFO() async thr
     let call = ActionCall(actionPath: .init(domain: "Fixture", module: "Control", function: "step"), channel: "fixture")
     for (sequence, output) in [
         (UInt64(1), AgentOutput.actionCall(call)),
-        (2, .actionCall(.init(actionPath: ActionCall.waitPath, channel: "Wait", scope: .end))),
+        (2, .actionCall(.init(actionPath: ActionCall.waitPath, scope: .end))),
         (3, .actionControl(.init(executionID: "execution", controlSequence: 1, command: .pause))),
     ] {
         outputs.continuation.yield(
@@ -2443,5 +2452,27 @@ func sameRoundCameraOpenFailureReportsReadinessFailureWithoutCapturingOrRetrying
     let requests = await harness.model.requests
     let observations = try #require(requests.last).messages.map(\.content).joined()
     #expect(observations.contains("permissionDenied") && observations.contains("disabled"))
+    await harness.close()
+}
+
+@Test(.actionCatalog, .timeLimit(.minutes(1))) func pairedExpressionAndWaitProduceOneTerminalEachAfterSpeechAndCaption()
+    async throws
+{
+    let harness = try await roundHarness(
+        action: true, toolCount: 0,
+        actionMarkup: "<express emotion='smile'><wait time='0.001'>Hello.</wait></express>"
+    ) { _ in .completed }
+    let pump = try await harness.start(
+        .init(id: UUID().uuidString, sessionID: UUID().uuidString, payload: .text("hold a smile")))
+    try await pump.value
+    let first = try #require(try await harness.store.snapshot().current.turns.first?.generationRounds?.first)
+    let outcomes = try #require(JSONSerialization.jsonObject(with: Data(first.resultsJSON.utf8)) as? [[String: Any]])
+    for path in ["UI.Expression.express", "Shell.Scheduler.wait", "Speech.Playback.speak", "UI.Caption.print"] {
+        let matches = outcomes.filter { $0["path"] as? String == path }
+        #expect(matches.count == 1)
+        #expect(matches.first?["status"] as? String == "succeeded")
+        #expect(matches.first?["executionID"] as? String != nil)
+    }
+    #expect(await harness.model.requests.count == 1)
     await harness.close()
 }

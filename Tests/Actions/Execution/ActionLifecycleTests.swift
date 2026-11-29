@@ -215,8 +215,8 @@ func cancelledResourceOwnerCleanupWaitsForAcknowledgmentAndAllowsAssistant(scope
     let closing = Task {
         withUnsafeCurrentTask { $0?.cancel() }
         switch scope {
-        case "agent": await resources.close(endpoint: owner.endpoint, incarnation: owner.incarnation)
-        case "session": await resources.close(sessionID: owner.sessionID)
+        case "agent": try await resources.close(endpoint: owner.endpoint, incarnation: owner.incarnation)
+        case "session": try await resources.close(sessionID: owner.sessionID)
         default: await resources.shutdown()
         }
         await completed.increment()
@@ -225,7 +225,7 @@ func cancelledResourceOwnerCleanupWaitsForAcknowledgmentAndAllowsAssistant(scope
     #expect(await completed.value == 0)
     #expect(await resources.snapshot()[armResource] == .locked(owner))
     await finishStop.release()
-    await closing.value
+    try await closing.value
     _ = await use.result
     #expect(await resources.snapshot()[armResource] == .unlocked)
     if scope != "shutdown" {
@@ -359,7 +359,7 @@ func cancelledLeaseCleanupPreservesAcknowledgedUnlock(operation: String) async t
     await started.wait()
     let closing = Task {
         withUnsafeCurrentTask { $0?.cancel() }
-        await resources.close(sessionID: owner.sessionID)
+        try await resources.close(sessionID: owner.sessionID)
     }
     await stopStarted.wait()
     #expect(await resources.snapshot()[armResource] == .locked(owner))
@@ -368,7 +368,7 @@ func cancelledLeaseCleanupPreservesAcknowledgedUnlock(operation: String) async t
         try await resources.run(resources: [armResource], owner: lifecycleOwner(), lease: nil) {}
     }
     await finishStop.release()
-    await closing.value
+    try await closing.value
     _ = await tracking.result
     for _ in 0..<10000 {
         if await resources.activeCleanupCount() == 0 { break }
@@ -864,7 +864,7 @@ private actor RevocationDevice {
     let owner = lifecycleOwner()
     try await scheduler.enqueue(invocation: lifecycleInvocation(owner: owner, feedback: .none))
     await device.running.wait()
-    await output.cancel(sessionID: owner.sessionID)
+    try await output.cancel(sessionID: owner.sessionID)
     #expect(await resources.snapshot()[armResource] == .unlocked)
     #expect(await scheduler.diagnosticSnapshot().records.last?.phase == .cancelled)
 }
@@ -1100,4 +1100,230 @@ func hostProducerCancellationPreservesOtherSessionAndOtherAgent() async throws {
     try await work.value
     #expect(await resources.isSettled(armResource))
     await resources.shutdown()
+}
+
+private struct RoundSettlementFixture {
+    let owner = lifecycleOwner()
+    let scheduler: ChannelScheduler
+    let port: ActionsExecutionPort
+    init(failEnd: Bool = false) {
+        let descriptor = ActionExecutionDescriptor(
+            path: lifecyclePath.executionIdentifier,
+            declaration: .init(path: lifecyclePath.executionIdentifier, doc: "Fixture", tagForm: .both),
+            displayName: "Effect", kind: .finite, protocols: [.action], executionPolicy: .scheduled(channel: "Track"),
+            directResultPolicy: .completionOnly)
+        port = ActionsExecutionPort(
+            catalog: { .init(revision: UUID(), entries: [descriptor]) },
+            prepare: { _, _ in
+                .init(id: UUID(), revision: UUID(), descriptor: descriptor, resources: [], budget: .default)
+            },
+            execute: { _ in
+                if failEnd && ActionTagRuntime.current.boundary == .end { throw ActionExecutionError.invalidInvocation }
+                return .completed
+            }, discard: { _ in })
+        scheduler = ChannelScheduler(
+            executor: port, deliverResult: { $0.executionID == "closed" ? .closed : .accepted })
+    }
+    func request(
+        _ round: String, id: String = UUID().uuidString, phase: CallScope? = nil, feedback: ActionFeedback = .terminal
+    ) throws -> ScheduledAction {
+        let context = ActionExecutionContext(source: owner.endpoint, sessionID: owner.sessionID, inputID: round)
+        return try ScheduledAction(
+            envelope: .init(
+                source: owner.endpoint, sessionID: owner.sessionID, inputID: round, schedulingScope: .round(round),
+                context: context),
+            call: .init(actionPath: lifecyclePath.executionIdentifier), channel: "Track", executionID: id, owner: owner,
+            feedback: feedback, scope: phase)
+    }
+}
+
+@Test func roundFailureSurvivesResultHistoryEviction() async throws {
+    let fixture = RoundSettlementFixture()
+    let scheduler = fixture.scheduler
+    try await scheduler.enqueue(invocation: fixture.request("A", id: "closed"))
+    try await scheduler.finish(scope: .round("A"), source: fixture.owner.endpoint)
+    for index in 0..<256 {
+        let round = "B-\(index)"
+        try await scheduler.enqueue(invocation: fixture.request(round))
+        try await scheduler.finish(scope: .round(round), source: fixture.owner.endpoint)
+        try await scheduler.finishRoundDelivery(round)
+    }
+    #expect(!(await scheduler.resultSnapshot()).contains { $0.executionID == "closed" })
+    for _ in 0..<2 {
+        await #expect(
+            throws: ActionSchedulingError.resultDeliveryFailed(
+                executionID: "closed", path: lifecyclePath.description, state: "closed")
+        ) {
+            try await scheduler.finishRoundDelivery("A")
+        }
+    }
+    await scheduler.shutdown()
+}
+
+@Test(arguments: [ActionFeedback.none, .failuresOnly, .terminal]) func failedEndIsVisibleDuringSettlement(
+    _ feedback: ActionFeedback
+)
+    async throws
+{
+    let fixture = RoundSettlementFixture(failEnd: true)
+    let scheduler = fixture.scheduler
+    try await scheduler.enqueue(invocation: fixture.request("C", phase: .start, feedback: feedback))
+    try await scheduler.enqueue(invocation: fixture.request("C", phase: .end, feedback: feedback))
+    try await scheduler.enqueue(invocation: fixture.request("C", id: "sibling", feedback: feedback))
+    await #expect(throws: NativeCleanupFailure.self) {
+        try await scheduler.finish(scope: .round("C"), source: fixture.owner.endpoint)
+    }
+    await #expect(throws: NativeCleanupFailure.self) { try await scheduler.finishRoundDelivery("C") }
+    #expect(await scheduler.executionSnapshot().records.first { $0.id == "sibling" }?.phase == .succeeded)
+    await scheduler.shutdown()
+}
+
+@Test func conflictingExecutionIdentityIsRejectedAcrossScopes() async throws {
+    let fixture = RoundSettlementFixture()
+    let scheduler = fixture.scheduler
+    let first = try fixture.request("D", id: "reused")
+    try await scheduler.enqueue(invocation: first)
+    try await scheduler.enqueue(invocation: first)
+    let conflict = try fixture.request("E", id: first.executionID)
+    await #expect(throws: ActionExecutionError.invalidInvocation) { try await scheduler.enqueue(invocation: conflict) }
+    try await scheduler.finish(scope: .round("D"), source: fixture.owner.endpoint)
+    try await scheduler.finishRoundDelivery("D")
+    await #expect(throws: ActionExecutionError.invalidInvocation) { try await scheduler.enqueue(invocation: conflict) }
+    #expect(await scheduler.executionSnapshot().records.map(\.inputID) == ["D"])
+    await scheduler.shutdown()
+}
+
+@Test(arguments: [true, false]) func scopedResourceClosePreservesStopFailure(_ bySession: Bool) async throws {
+    let owner = lifecycleOwner()
+    let calls = LifecycleCounter()
+    let resources = try lifecycleResources(stop: {
+        await calls.increment()
+        if await calls.value > 1 { throw ActionExecutionError.invalidInvocation }
+    })
+    _ = try await resources.acquire(resources: [armResource], owner: owner, duration: .seconds(60), revoke: { _ in })
+    await #expect(throws: NativeCleanupFailure.self) {
+        if bySession {
+            try await resources.close(sessionID: owner.sessionID)
+        } else {
+            try await resources.close(endpoint: owner.endpoint, incarnation: owner.incarnation)
+        }
+    }
+    let failure = await resources.cleanupFailure
+    #expect(failure?.errors.first as? ActionExecutionError == .invalidInvocation)
+    #expect(await resources.snapshot()[armResource] == .unlocked)
+}
+
+@Test func emptyRoundsAndExpiredSettlementHaveDistinctOutcomes() async throws {
+    let fixture = RoundSettlementFixture()
+    let scheduler = fixture.scheduler
+    try await scheduler.enqueue(invocation: fixture.request("A", id: "closed"))
+    try await scheduler.finish(scope: .round("A"), source: fixture.owner.endpoint)
+    await #expect(
+        throws: ActionSchedulingError.resultDeliveryFailed(
+            executionID: "closed", path: lifecyclePath.description, state: "closed")
+    ) {
+        try await scheduler.finishRoundDelivery("A")
+    }
+    for index in 0..<256 {
+        let id = "empty-\(index)"
+        try await scheduler.openRound(id, owner: fixture.owner)
+        try await scheduler.finish(scope: .round(id), source: fixture.owner.endpoint)
+        try await scheduler.finishRoundDelivery(id)
+    }
+    try await scheduler.finish(scope: .round("A"), source: fixture.owner.endpoint)
+    await scheduler.cancel(scope: .round("A"), source: fixture.owner.endpoint)
+    await #expect(throws: ActionSchedulingError.invalidSchedule) { try await scheduler.finishRoundDelivery("A") }
+    await scheduler.shutdown()
+}
+
+@Test func competingAdmissionsKeepOneExecutionIdentity() async throws {
+    let fixture = RoundSettlementFixture()
+    let scheduler = fixture.scheduler
+    let requests = try ["A", "B"].map { try fixture.request($0, id: "shared") }
+    let admitted = try await withThrowingTaskGroup(of: Bool.self) { group in
+        for request in requests {
+            group.addTask {
+                do {
+                    _ = try await scheduler.enqueue(invocation: request)
+                    return true
+                } catch ActionExecutionError.invalidInvocation { return false }
+            }
+        }
+        var count = 0
+        for try await accepted in group where accepted { count += 1 }
+        return count
+    }
+    #expect(admitted == 1)
+    let records = await scheduler.executionSnapshot().records
+    #expect(records.count == 1)
+    let winner = try #require(records.first?.inputID)
+    try await scheduler.finish(scope: .round(winner), source: fixture.owner.endpoint)
+    try await scheduler.finishRoundDelivery(winner)
+    await scheduler.shutdown()
+}
+
+@Test func scopedResourceCloseJoinsEveryStopBeforeReportingErrors() async throws {
+    let owner = lifecycleOwner()
+    let entered = LifecycleGate()
+    let stopping = LifecycleGate()
+    let resume = LifecycleGate()
+    let resources = try ResourceCoordinator(definitions: [
+        ResourceDefinition(id: armResource, allowedOwners: [owner.endpoint]) {
+            throw ActionExecutionError.invalidInvocation
+        },
+        ResourceDefinition(id: secondResource, allowedOwners: [owner.endpoint]) {
+            await stopping.release()
+            await resume.wait()
+            throw ResourceError.staleUse
+        },
+    ])
+    let use = Task {
+        try await resources.run(resources: [armResource, secondResource], owner: owner, lease: nil) {
+            await entered.release()
+            try await Task.sleep(for: .seconds(60))
+        }
+    }
+    await entered.wait()
+    let closing = Task { try await resources.close(sessionID: owner.sessionID) }
+    await stopping.wait()
+    #expect(await resources.snapshot()[secondResource] == .locked(owner))
+    await resume.release()
+    do {
+        try await closing.value
+        Issue.record("Both stop failures must reach the session owner")
+    } catch let failure as NativeCleanupFailure {
+        #expect(failure.errors.count == 2)
+        #expect(failure.errors.contains { ($0 as? ResourceError) == .staleUse })
+        #expect(failure.errors.contains { ($0 as? ActionExecutionError) == .invalidInvocation })
+    }
+    _ = await use.result
+    #expect(await resources.snapshot().values.allSatisfy { $0 == .unlocked })
+}
+
+@Test func sealedRoundReplaysBothEndAndDeliveryFailures() async throws {
+    let fixture = RoundSettlementFixture(failEnd: true)
+    let engine = try ActionExecutionCoordinator(executor: fixture.port, resources: [])
+    engine.open()
+    let id = UUID().uuidString
+    _ = try await engine.roundBoundary(.init(roundID: id, scope: .start), lane: .action, owner: fixture.owner)
+    _ = try await engine.enqueue(invocation: fixture.request(id, id: "closed", phase: .start))
+    _ = try await engine.enqueue(invocation: fixture.request(id, phase: .end))
+    for _ in 0..<2 {
+        let seal = try await engine.roundBoundary(.init(roundID: id, scope: .end), lane: .action, owner: fixture.owner)
+        let settlement = try #require(seal)
+        do {
+            try await settlement.wait()
+            Issue.record("A failed end and a closed result receiver must fail the seal")
+        } catch let failure as NativeCleanupFailure {
+            #expect(failure.errors.count == 2)
+            #expect(failure.errors.contains { ($0 as? ActionReportedError)?.actionReport.cleanupConfirmed == false })
+            #expect(
+                failure.errors.contains {
+                    ($0 as? ActionSchedulingError)
+                        == .resultDeliveryFailed(
+                            executionID: "closed", path: lifecyclePath.description, state: "closed")
+                })
+        }
+    }
+    try await engine.shutdown()
 }

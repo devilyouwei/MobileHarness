@@ -11,13 +11,10 @@ public struct CapabilityRegistry: Sendable {
     /// Usage guide of the owner's controls; present only together with controls.
     public let controlGuidance: ControlGuidance?
     public let channels: Set<String>
-    /// True when a loaded Skill registers the scheduling `wait` (paired scopes and self-closing `time`).
-    public let supportsWait: Bool
-
     public init(
         actions: [ActionRegistration] = [], tools: [ToolRegistration] = [], channels: Set<String> = [],
         internalActions: [InternalAction] = [], internalTools: [InternalTool] = [],
-        controls: [ControlRegistration] = [], controlGuidance: ControlGuidance? = nil, supportsWait: Bool = false
+        controls: [ControlRegistration] = [], controlGuidance: ControlGuidance? = nil
     )
         throws
     {
@@ -30,10 +27,10 @@ public struct CapabilityRegistry: Sendable {
         guard Set(paths).count == paths.count else { throw GenerationError.duplicateAlias }
         let aliases = actions.map(\.alias) + tools.map(\.alias) + controls.map(\.alias)
         guard Set(aliases).count == aliases.count else { throw GenerationError.duplicateAlias }
-        guard aliases.allSatisfy({ Self.validName($0) && $0 != "wait" }),
+        guard aliases.allSatisfy({ Self.validName($0) }),
             channels.allSatisfy(Self.validName),
             actions.allSatisfy({
-                Self.validName($0.defaultChannel) && $0.path.isValid
+                ($0.defaultChannel.isEmpty || Self.validName($0.defaultChannel)) && $0.path.isValid
             }),
             controls.allSatisfy({ $0.path.isValid }),
             tools.allSatisfy({ Self.validPath($0.path) })
@@ -64,31 +61,27 @@ public struct CapabilityRegistry: Sendable {
         self.tools = tools
         self.controls = controls
         self.controlGuidance = controlGuidance
-        self.supportsWait = supportsWait
-        self.channels = channels.union(actions.map(\.defaultChannel)).union(internalActions.map(\.channel))
+        self.channels = channels.union(actions.map(\.defaultChannel)).union(internalActions.map(\.channel)).subtracting(
+            [ActionTagRuntime.sourceMain])
         guard self.channels.count <= 16 else { throw GenerationError.limitExceeded }
     }
 
-    public func resolveAction(_ alias: String, parameters: [String: String]) throws
+    public func resolveAction(_ alias: String, parameters: [String: String], scope: CallScope? = nil) throws
         -> ActionCall
     {
         guard let action = actions.first(where: { $0.alias == alias }) else { throw GenerationError.unknownCapability }
-        try Self.validate(
-            parameters, required: action.requiredParameters, optional: action.optionalParameters,
-            ignoringUnknownKeys: true)
-        let allowed = action.requiredParameters.union(action.optionalParameters)
-        return ActionCall(
-            actionPath: action.path, channel: action.defaultChannel,
-            parameters: parameters.filter { allowed.contains($0.key) })
-    }
-
-    /// Checks the Skill grant and decodes the shared decimal-seconds syntax.
-    public func resolvePause(_ parameters: [String: String]) throws -> SchedulingDirective {
-        guard supportsWait else { throw GenerationError.unknownCapability }
-        guard let milliseconds = ExecutionSchedulingDirective.pauseMilliseconds(for: parameters) else {
+        guard scope == nil ? action.tagForm != .paired : action.tagForm.acceptsPair else {
             throw GenerationError.invalidParameters
         }
-        return .pause(milliseconds: milliseconds)
+        if scope == .end {
+            guard parameters.isEmpty else { throw GenerationError.invalidParameters }
+        } else {
+            try Self.validate(
+                parameters, required: action.requiredParameters, optional: action.optionalParameters,
+                ignoringUnknownKeys: scope == nil)
+        }
+        let values = parameters.filter { action.requiredParameters.union(action.optionalParameters).contains($0.key) }
+        return ActionCall(actionPath: action.path, channel: action.defaultChannel, parameters: values, scope: scope)
     }
 
     public func isControl(_ alias: String) -> Bool { controls.contains { $0.alias == alias } }
@@ -123,20 +116,18 @@ public struct CapabilityRegistry: Sendable {
         try Self(
             actions: actions, tools: tools, channels: channels,
             internalActions: self.internalActions + internalActions, internalTools: self.internalTools + internalTools,
-            controls: self.controls + controls, controlGuidance: controlGuidance ?? self.controlGuidance,
-            supportsWait: supportsWait)
+            controls: self.controls + controls, controlGuidance: controlGuidance ?? self.controlGuidance)
     }
 
     public func permits(_ call: ActionCall) -> Bool {
-        guard channels.contains(call.channel) else { return false }
         return actions.contains {
-            $0.path == call.actionPath && $0.defaultChannel == call.channel
-                && (try? Self.validate(
-                    call.parameters,
-                    required: $0.requiredParameters, optional: $0.optionalParameters)) != nil
+            guard $0.path == call.actionPath, $0.defaultChannel == call.channel,
+                let resolved = try? resolveAction($0.alias, parameters: call.parameters, scope: call.scope)
+            else { return false }
+            return Set(resolved.parameters.keys) == Set(call.parameters.keys)
         }
             || internalActions.contains {
-                $0.path == call.actionPath && $0.channel == call.channel
+                call.scope == nil && $0.path == call.actionPath && $0.channel == call.channel
                     && (try? Self.validate(
                         call.parameters,
                         required: $0.requiredParameters, optional: $0.optionalParameters)) != nil

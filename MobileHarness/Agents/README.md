@@ -182,7 +182,7 @@ Each role owns its public description in [Resources/Agents/<Role>/Description.md
 
 A delegation identifies a Writer run. Its workspace is an optional edit target. Preliminary and workspace messages share a request chain, and the UI queries them separately.
 
-Generation resolves Action and text-mapped output to registration-owned Channels. Each complete Action or wait goes to Actions in order. The admission receipt lets the sender advance while the Shell owns timers, queued calls and dispatch. Camera UI inputs expose capture, saving and window controls; closing releases the photo session.
+Generation resolves Action and text-mapped output to registration-owned Channels. Each complete action token goes to Actions in order, including the start and end of catalog-authorized pairs. The Agent correlates a pair with a single terminal. The admission receipt lets the sender advance while the Shell owns timers, queued calls and dispatch. Camera UI inputs expose capture, saving and window controls; closing releases the photo session.
 
 Assistant routes final speech and user input through its short-context Decision into the input queue. Authenticated peer input, Action business values and errors can enter directly. Input continues to accumulate after generation closes. Once the round’s execution and result delivery settle, Assistant freezes pending inputs for that session and supplies their identities, sources and times to the model. Actions admits tokens on the source Agent’s main FIFO and orders released jobs on shared business Channels across sessions and producers. Each Agent manages its own tasks.
 

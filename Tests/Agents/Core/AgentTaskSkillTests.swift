@@ -1324,7 +1324,9 @@ func legacyBackgroundStartIsRejectedWithoutChangingForegroundOrInvokingChat()
     let expression = try AgentSkillLoader.registry(["basic-interaction"], fixed: assistant.capabilities)
     #expect(expression.tools.isEmpty)
     #expect(
-        expression.actions.map(\.alias).sorted() == ["express", "setExpression", "startListening", "stopListening"])
+        expression.actions.map(\.alias).sorted() == [
+            "express", "setExpression", "startListening", "stopListening", "wait",
+        ])
     #expect(!expression.actions.contains { $0.alias == "send" || $0.alias == "readEnvironment" })
     let basic = try AgentSkillLoader.registry(["basic-interaction"], fixed: assistant.assistantFixed)
     #expect(basic.tools.isEmpty)
@@ -1480,11 +1482,19 @@ func assistantCapturesWithoutTaskWhenNoFollowUpIsRequested(supportsImages: Bool)
     try await photographyAcceptance(live: false, replaceForeground: true)
 }
 
+@Test(arguments: ["action", "scheduling"])
+func legacyWaitSkillBindingResolvesToShellScheduler(_ callType: String) throws {
+    let json = #"{"path":"Scheduling.Wait.wait","callType":"\#(callType)","alias":"wait"}"#
+    let binding = try JSONDecoder().decode(AgentConfigurations.Binding.self, from: Data(json.utf8))
+    #expect(binding.path == "Shell.Scheduler.wait")
+    #expect(binding.callType == "action" && binding.alias == "wait" && binding.channel == nil)
+}
+
 @Test(.actionCatalog) func bundledSkillsKeepPresentationAndDeviceProceduresSeparate() throws {
     let expression = try AgentConfigurations.skill("basic-interaction")
     #expect(
         Set(expression.useActions.map(\.path)) == [
-            "Scheduling.Wait.wait", "UI.Expression.express", "UI.Expression.setExpression",
+            "Shell.Scheduler.wait", "UI.Expression.express", "UI.Expression.setExpression",
             "Speech.Listening.startListening", "Speech.Listening.stopListening",
         ])
     let application = try AgentConfigurations.skill("application-control")

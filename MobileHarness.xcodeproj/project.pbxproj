@@ -250,6 +250,7 @@
 		30452BE4C73BD40A73AF88EB /* MobileHarness/ModelKit/Vision/README.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = MobileHarness/ModelKit/Vision/README.md; sourceTree = SOURCE_ROOT; };
 		3049AD3CC47D1D743641DBFE /* MobileHarness/Actions/UI/Runtime/IslandActions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/Actions/UI/Runtime/IslandActions.swift; sourceTree = SOURCE_ROOT; };
 		30B06D68BD46720A60635D82 /* MobileHarness/Actions/Support/Shell/Results/ActionResultLedger.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/Actions/Support/Shell/Results/ActionResultLedger.swift; sourceTree = SOURCE_ROOT; };
+		5EDFB0D11E234DA390E411D1 /* MobileHarness/Actions/Support/Shell/Results/ScheduledResultDelivery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/Actions/Support/Shell/Results/ScheduledResultDelivery.swift; sourceTree = SOURCE_ROOT; };
 		30B7C3B8767117C59961D885 /* MobileHarness/Agents/Support/Core/Runtime/ActionResultInbox.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/Agents/Support/Core/Runtime/ActionResultInbox.swift; sourceTree = SOURCE_ROOT; };
 		30C2B5A7A1F14E4C8E3BF999 /* MobileHarness/Agents/Assistant/Input/AssistantInputBatch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/Agents/Assistant/Input/AssistantInputBatch.swift; sourceTree = SOURCE_ROOT; };
 		30C9AEBEDB3A30A3FABE1AB9 /* MobileHarness/ModelKit/Support/Management/ChatDefaults.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/ModelKit/Support/Management/ChatDefaults.swift; sourceTree = SOURCE_ROOT; };
@@ -534,7 +535,6 @@
 		99A07E8872A5D2814C35C43A /* MobileHarness/Actions/System/Provider/ProviderDiscovery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/Actions/System/Provider/ProviderDiscovery.swift; sourceTree = SOURCE_ROOT; };
 		99C0A98ED0415AA9499D5A03 /* MobileHarness/Actions/Support/Contracts/ActionNamespaces.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/Actions/Support/Contracts/ActionNamespaces.swift; sourceTree = SOURCE_ROOT; };
 		99C81E6E87729700A3B5FD6F /* MobileHarness/PlatformKit/Vision/CameraVisionRestartWorkflow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/PlatformKit/Vision/CameraVisionRestartWorkflow.swift; sourceTree = SOURCE_ROOT; };
-		99EAAB2154D5C07D493D0805 /* MobileHarness/Actions/Support/Shell/Scheduling/ExecutionChannel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/Actions/Support/Shell/Scheduling/ExecutionChannel.swift; sourceTree = SOURCE_ROOT; };
 		9A089CA6EA81D28A7E46C35B /* MobileHarness/UI/Conversation/README.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = MobileHarness/UI/Conversation/README.md; sourceTree = SOURCE_ROOT; };
 		9BDD929B1E21D2C0BD5659E8 /* Tests/ModelKit/Core/SessionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Tests/ModelKit/Core/SessionTests.swift; sourceTree = SOURCE_ROOT; };
 		9C3DDE07040C201AD9838124 /* MobileHarness/Agents/AgentHostBindings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/Agents/AgentHostBindings.swift; sourceTree = SOURCE_ROOT; };
@@ -757,6 +757,10 @@
 		DA65BD180BFFAD57509C09AA /* MobileHarness/Agents/Support/Context/AgentStateBindings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/Agents/Support/Context/AgentStateBindings.swift; sourceTree = SOURCE_ROOT; };
 		DA8B74AB2F3297D855E5B240 /* Tests/Actions/Support/ActionTestRegistry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Tests/Actions/Support/ActionTestRegistry.swift; sourceTree = SOURCE_ROOT; };
 		DAC416AF0E3F028415A2CA87 /* MobileHarness/Actions/CapabilityModules.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/Actions/CapabilityModules.swift; sourceTree = SOURCE_ROOT; };
+		BB2CD125784B48EC8CAE1DCD /* MobileHarness/Actions/Shell/ShellActions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/Actions/Shell/ShellActions.swift; sourceTree = SOURCE_ROOT; };
+		D1A1C811146F4F3DA083E5C7 /* MobileHarness/Actions/Shell/ShellModule.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/Actions/Shell/ShellModule.swift; sourceTree = SOURCE_ROOT; };
+		111E437B6762425DA434DAC0 /* MobileHarness/Actions/Shell/README.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = MobileHarness/Actions/Shell/README.md; sourceTree = SOURCE_ROOT; };
+		B4D4E405CFC14BABA7B38109 /* MobileHarness/Actions/Shell/Scheduler/SchedulerActions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/Actions/Shell/Scheduler/SchedulerActions.swift; sourceTree = SOURCE_ROOT; };
 		DB0608EA9C99D9FE056E4677 /* MobileHarness/Actions/UI/Navigation/NavigationActions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/Actions/UI/Navigation/NavigationActions.swift; sourceTree = SOURCE_ROOT; };
 		DB2FEA7EAB1D3742E018D9B9 /* MobileHarness/Agents/Memory/README.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = MobileHarness/Agents/Memory/README.md; sourceTree = SOURCE_ROOT; };
 		DB5F80463AC52A7B66E80676 /* MobileHarness/Actions/System/README.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = MobileHarness/Actions/System/README.md; sourceTree = SOURCE_ROOT; };
@@ -1414,6 +1418,7 @@
 		D3230BDE614D56ABE5CB6FBF /* MobileHarness/Actions/Resources/Localization/System/Device.zh-Hans.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = MobileHarness/Actions/Resources/Localization/System/Device.zh-Hans.json; sourceTree = SOURCE_ROOT; };
 		1CB0F1B1DA96C44821B0B835 /* MobileHarness/Actions/Resources/Localization/System/ModelResources.zh-Hans.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = MobileHarness/Actions/Resources/Localization/System/ModelResources.zh-Hans.json; sourceTree = SOURCE_ROOT; };
 		AD068E1BBE1D3229352782A8 /* MobileHarness/Actions/Resources/Localization/System/Provider.zh-Hans.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = MobileHarness/Actions/Resources/Localization/System/Provider.zh-Hans.json; sourceTree = SOURCE_ROOT; };
+		00F4D32E1B2447DC94B8B59D /* MobileHarness/Actions/Resources/Localization/Shell/Scheduler.zh-Hans.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = MobileHarness/Actions/Resources/Localization/Shell/Scheduler.zh-Hans.json; sourceTree = SOURCE_ROOT; };
 		CE7E4FAA723ECD3451B06EC7 /* MobileHarness/Actions/Resources/Localization/UI/Expression.zh-Hans.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = MobileHarness/Actions/Resources/Localization/UI/Expression.zh-Hans.json; sourceTree = SOURCE_ROOT; };
 		A21101B874A6D1CA0485DD00 /* MobileHarness/Actions/Resources/Localization/UI/Island.zh-Hans.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = MobileHarness/Actions/Resources/Localization/UI/Island.zh-Hans.json; sourceTree = SOURCE_ROOT; };
 		C91358F98B3496E02E22951C /* MobileHarness/Actions/Resources/Localization/UI/Navigation.zh-Hans.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = MobileHarness/Actions/Resources/Localization/UI/Navigation.zh-Hans.json; sourceTree = SOURCE_ROOT; };
@@ -1706,6 +1711,7 @@
 					isa = PBXGroup;
 					children = (
 					30B06D68BD46720A60635D82 /* MobileHarness/Actions/Support/Shell/Results/ActionResultLedger.swift */,
+					5EDFB0D11E234DA390E411D1 /* MobileHarness/Actions/Support/Shell/Results/ScheduledResultDelivery.swift */,
 					);
 					name = Results;
 					sourceTree = "<group>";
@@ -1717,7 +1723,6 @@
 					0E21DCC3CDC66BE07A45BFE2 /* MobileHarness/Actions/Support/Shell/Scheduling/ActionControlRuntime.swift */,
 					32EAA1A798BA523C78A0E871 /* MobileHarness/Actions/Support/Shell/Scheduling/ActionExecutionLedger.swift */,
 					08636EA24BA78B9745FD27D5 /* MobileHarness/Actions/Support/Shell/Scheduling/ChannelScheduler.swift */,
-					99EAAB2154D5C07D493D0805 /* MobileHarness/Actions/Support/Shell/Scheduling/ExecutionChannel.swift */,
 					);
 					name = Scheduling;
 					sourceTree = "<group>";
@@ -3096,6 +3101,25 @@
 			name = UI;
 			sourceTree = "<group>";
 		};
+		D14C86865CA1404CB26CF176 /* Shell */ = {
+			isa = PBXGroup;
+			children = (
+				1001448684414335A024ADFE /* Scheduler */,
+				BB2CD125784B48EC8CAE1DCD /* MobileHarness/Actions/Shell/ShellActions.swift */,
+				D1A1C811146F4F3DA083E5C7 /* MobileHarness/Actions/Shell/ShellModule.swift */,
+				111E437B6762425DA434DAC0 /* MobileHarness/Actions/Shell/README.md */,
+			);
+			name = Shell;
+			sourceTree = "<group>";
+		};
+		1001448684414335A024ADFE /* Scheduler */ = {
+			isa = PBXGroup;
+			children = (
+				B4D4E405CFC14BABA7B38109 /* MobileHarness/Actions/Shell/Scheduler/SchedulerActions.swift */,
+			);
+			name = Scheduler;
+			sourceTree = "<group>";
+		};
 		F208CFAE3553F14CF126E3D0 /* Actions */ = {
 			isa = PBXGroup;
 			children = (
@@ -3111,6 +3135,7 @@
 				DA18F0E9766FEA1E03AF48C8 /* MobileHarness/Actions/ActionsContainer.swift */,
 				79CC1B410F719AEEF2819A5F /* MobileHarness/Actions/ActionsFailure.swift */,
 				DAC416AF0E3F028415A2CA87 /* MobileHarness/Actions/CapabilityModules.swift */,
+				D14C86865CA1404CB26CF176 /* Shell */,
 				D425376358A46CEF1A29D520 /* MobileHarness/Actions/README.md */,
 				D251E887194A5FF79D559864 /* MobileHarness/Actions/AGENTS.md */,
 				6DBF0BE64C37EACDCB58FBE6 /* Artifacts */,
@@ -4828,6 +4853,14 @@
 			name = NexArm;
 			sourceTree = "<group>";
 		};
+		980743AB3796452FB2E48A87 /* Shell */ = {
+			isa = PBXGroup;
+			children = (
+				00F4D32E1B2447DC94B8B59D /* MobileHarness/Actions/Resources/Localization/Shell/Scheduler.zh-Hans.json */,
+			);
+			name = Shell;
+			sourceTree = "<group>";
+		};
 		9BC49C559BAC4326D4EECB6F /* Speech */ = {
 			isa = PBXGroup;
 			children = (
@@ -4873,6 +4906,7 @@
 				B46B86007D57112AA501D5EC /* Camera */,
 				CC504DCE0434B0EE34280A9B /* History */,
 				B88554EB5F093E67353F975A /* NexArm */,
+				980743AB3796452FB2E48A87 /* Shell */,
 				9BC49C559BAC4326D4EECB6F /* Speech */,
 				22DF71A5DAD8E1A7B1E71CE1 /* System */,
 				06DE9B01E34885EA782A9DFA /* UI */,

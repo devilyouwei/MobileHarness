@@ -67,6 +67,7 @@ import Foundation
     private struct Preparation {
         let invocation: FunctionInvocation
         let definition: ActionFunction
+        let closing: Bool
         let resources: Set<ResourceID>
     }
     var businessOwner: AnyObject?
@@ -74,6 +75,7 @@ import Foundation
     private var snapshot: ActionCatalogSnapshot?
     private var prepared: [UUID: Preparation] = [:]
     private var active: [UUID: Task<ActionCompletion, any Error>] = [:]
+    private var closingExecutions: Set<UUID> = []
     private var cleanup: [@MainActor @Sendable () async throws -> Void] = []
     private var workers: [@Sendable () async -> Void] = []
     private var runningWorkers: [Task<Void, Never>] = []
@@ -197,7 +199,9 @@ import Foundation
             try binding.requiredResources(for: invocation.call).map { ResourceID(rawValue: $0.rawValue) })
         let budget = try binding.function.executionBudget(for: invocation.call)
         let id = UUID()
-        prepared[id] = Preparation(invocation: invocation, definition: binding.function, resources: resources)
+        prepared[id] = Preparation(
+            invocation: invocation, definition: binding.function, closing: ActionTagRuntime.current.boundary == .end,
+            resources: resources)
         return PreparedAction(
             id: id, revision: snapshot.revision, descriptor: Self.descriptor(binding), resources: resources,
             budget: budget)
@@ -208,7 +212,7 @@ import Foundation
     }
     private func execute(_ ticket: PreparedAction) async throws -> ActionCompletion {
         try Task.checkCancellation()
-        guard state == .running else { throw ActionsContainerError.unavailable }
+        guard state == .running || prepared[ticket.id]?.closing == true else { throw ActionsContainerError.unavailable }
         guard ticket.revision == snapshot?.revision, let pending = prepared.removeValue(forKey: ticket.id) else {
             throw ActionsContainerError.invalidPreparation
         }
@@ -219,11 +223,15 @@ import Foundation
                 try await permit.validate(pending.resources)
             }
             try Task.checkCancellation()
-            guard self.state == .running else { throw ActionsContainerError.unavailable }
+            guard self.state == .running || pending.closing else { throw ActionsContainerError.unavailable }
             return try await FunctionExecutor.perform(pending.invocation, definition: pending.definition)
         }
         active[ticket.id] = task
-        defer { active[ticket.id] = nil }
+        if pending.closing { closingExecutions.insert(ticket.id) }
+        defer {
+            active[ticket.id] = nil
+            closingExecutions.remove(ticket.id)
+        }
         return try await withTaskCancellationHandler {
             try await task.value
         } onCancel: {
@@ -236,8 +244,8 @@ import Foundation
         executionEngine?.closeAdmission()
         invalidateNative()
         revision &+= 1
-        prepared.removeAll()
-        let selected = Array(active.values)
+        prepared = prepared.filter { $0.value.closing }
+        let selected = active.filter { !closingExecutions.contains($0.key) }.map(\.value)
         for task in selected { task.cancel() }
         if suspension == nil {
             let nativeForeground = nativeForeground
@@ -280,8 +288,8 @@ import Foundation
         state = .stopping
         revision &+= 1
         executionEngine?.closeAdmission()
-        prepared.removeAll()
-        let selected = Array(active.values)
+        prepared = prepared.filter { $0.value.closing }
+        let selected = active.filter { !closingExecutions.contains($0.key) }.map(\.value)
         for task in selected { task.cancel() }
         invalidateNative()
         let nativeWorkers = runningWorkers

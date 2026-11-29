@@ -1,3 +1,5 @@
+import FunctionContracts
+
 /// Renders protocol guidance and visible Action metadata, independently of role policy.
 public struct CapabilityContextBuilder: Sendable {
     private let outputProtocol: PromptTemplates
@@ -39,10 +41,17 @@ public struct CapabilityContextBuilder: Sendable {
     }
     public func catalog(_ registry: CapabilityRegistry) throws -> String {
         var lines: [String] = []
-        for channel in registry.channels.sorted() {
+        for (form, template) in [(ActionTagForm.both, "alsoPaired"), (.paired, "pairedOnly")] {
+            let aliases = registry.actions.filter { $0.tagForm == form }.map(\.alias).sorted()
+            if !aliases.isEmpty {
+                let names = aliases.joined(separator: ", ")
+                lines.append(try actionCatalog.render(template, variables: ["aliases": names]))
+            }
+        }
+        for channel in Set(registry.actions.map(\.defaultChannel)).sorted() {
             let actions = registry.actions.filter { $0.defaultChannel == channel }
             guard !actions.isEmpty else { continue }
-            lines.append(try actionCatalog.render("channel", variables: ["name": channel]))
+            lines.append(try actionCatalog.render("channel", variables: ["name": channel.isEmpty ? "main" : channel]))
             for action in actions {
                 lines += try entry(
                     actionCatalog, "action", alias: action.alias, documentation: action.documentation,

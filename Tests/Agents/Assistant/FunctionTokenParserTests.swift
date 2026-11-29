@@ -99,7 +99,7 @@ private func generator() throws -> AgentGenerator {
     #expect(try parser.append("<wa").isEmpty)
     #expect(
         try parser.append("it><express emotion='smile'") == [
-            .action(.init(actionPath: ActionCall.waitPath, channel: "Wait", scope: .start))
+            .action(.init(actionPath: ActionCall.waitPath, scope: .start))
         ])
     let early = try parser.append("/>")
     #expect(early.count == 1)
@@ -128,7 +128,7 @@ func functionTokenParserRejectsMalformedXMLAndNeverReusesFailedParser(_ source: 
 
 @Test(.actionCatalog, arguments: ["<express", "<say text='unfinished", "&amp", "<wait>text"])
 func functionTokenParserRejectsTruncatedCompletion(_ source: String) throws {
-    var parser = FunctionTokenParser()
+    var parser = FunctionTokenParser(scopedActions: ["wait"])
     _ = try parser.append(source)
     #expect(throws: GenerationError.incompleteDocument) { try parser.finish() }
 }
@@ -139,7 +139,7 @@ func functionTokenParserRejectsTruncatedCompletion(_ source: String) throws {
     var partial = FunctionTokenParser()
     _ = try partial.append(Data([0xF0, 0x9F]))
     #expect(throws: GenerationError.incompleteDocument) { try partial.finish() }
-    var depth = FunctionTokenParser()
+    var depth = FunctionTokenParser(scopedActions: ["wait"])
     #expect(throws: GenerationError.limitExceeded) { try depth.append(String(repeating: "<wait>", count: 9)) }
     var tag = FunctionTokenParser()
     #expect(throws: GenerationError.limitExceeded) {
@@ -373,11 +373,11 @@ private func generationTrace() throws -> GenerationTrace {
         ])
     #expect(
         expected.filter { $0.actionCall?.isWait == true } == [
-            .action(.init(actionPath: ActionCall.waitPath, channel: "Wait", scope: .start)),
+            .action(.init(actionPath: ActionCall.waitPath, scope: .start)),
             .action(
-                .init(actionPath: ActionCall.waitPath, channel: "Wait", parameters: ["time": "0.125"], scope: .start)),
-            .action(.init(actionPath: ActionCall.waitPath, channel: "Wait", scope: .end)),
-            .action(.init(actionPath: ActionCall.waitPath, channel: "Wait", scope: .end)),
+                .init(actionPath: ActionCall.waitPath, parameters: ["time": "0.125"], scope: .start)),
+            .action(.init(actionPath: ActionCall.waitPath, scope: .end)),
+            .action(.init(actionPath: ActionCall.waitPath, scope: .end)),
         ])
     let calls = expected.compactMap(\.actionCall).filter { $0.actionPath.module != "Caption" && !$0.isWait }
     #expect(
@@ -402,7 +402,7 @@ private func generationTrace() throws -> GenerationTrace {
 @Test(
     .actionCatalog,
     arguments: [
-        "<wait x='1'>", "</wait>", "<wait><channel.Speech></wait></channel.Speech>",
+        "</wait>", "<wait><channel.Speech></wait></channel.Speech>",
         "<channel.Speech><wait></channel.Speech></wait>",
     ])
 func invalidWaitSyntaxIsRejected(_ source: String) throws {
@@ -422,90 +422,56 @@ func invalidWaitSyntaxIsRejected(_ source: String) throws {
     #expect(throws: GenerationError.malformedMarkup) { _ = try mismatch.append("<fixture></wait>") }
 }
 
-@Test(.actionCatalog, arguments: ["0", "-1", "0.0001", "60.001", "bad"])
-func invalidOpeningDelayStopsBeforeTheGroupBody(_ value: String) throws {
+@Test(.actionCatalog, arguments: ["2", "0.001", "bad", "60.001"])
+func waitArgumentsReachTheActionUnmodified(_ value: String) throws {
     var interpreter = try generator()
-    #expect(throws: GenerationError.invalidParameters) {
-        try interpreter.append("<wait time='\(value)'><express emotion='happy'/></wait>")
-    }
-    #expect(throws: GenerationError.closed) { try interpreter.finish() }
-}
-
-@Test(.actionCatalog) func timedWaitResolvesDecimalSecondsAndRejectsInvalidForms() throws {
-    var timed = try generator()
-    let events =
-        try timed.append("<express emotion='happy'/><wait time='1.5'/><wait time='2'/><wait time='0.001'/>")
-        + timed.finish()
-    #expect(
-        events.filter { $0.actionCall?.isWait == true } == [
-            .action(.init(actionPath: ActionCall.waitPath, channel: "Wait", parameters: ["time": "1.5"])),
-            .action(.init(actionPath: ActionCall.waitPath, channel: "Wait", parameters: ["time": "2.0"])),
-            .action(.init(actionPath: ActionCall.waitPath, channel: "Wait", parameters: ["time": "0.001"])),
-        ])
-    // A pause is not a scope: it neither nests nor requires a closing tag.
-    var parser = FunctionTokenParser()
-    _ = try parser.append("<wait time='1'/>")
-    #expect(try parser.finish().isEmpty)
-    for source in [
-        "<wait/>", "<wait time='0'/>", "<wait time='-1'/>", "<wait time='60.001'/>", "<wait time='abc'/>",
-        "<wait time='1e1'/>", "<wait time='.5'/>", "<wait time=''/>", "<wait time='1' x='2'/>", "<wait x='1'/>",
-    ] {
-        var invalid = try generator()
-        #expect(
-            try invalid.append(source) + invalid.finish() == [
-                .rejected(CallRejection(kind: .action, alias: "wait", reason: .invalidParameters))
-            ], "\(source)")
-    }
-    var budget = try generator()
-    #expect(
-        try budget.append("<wait time='60'/><wait time='60'/><wait time='1'/>") + budget.finish() == [
-            .action(.init(actionPath: ActionCall.waitPath, channel: "Wait", parameters: ["time": "60.0"])),
-            .action(.init(actionPath: ActionCall.waitPath, channel: "Wait", parameters: ["time": "60.0"])),
-            .action(.init(actionPath: ActionCall.waitPath, channel: "Wait", parameters: ["time": "1.0"])),
-        ])
+    let calls = try (interpreter.append("<wait time='\(value)'/><wait time='\(value)'></wait>") + interpreter.finish())
+        .compactMap(\.actionCall)
+    #expect(calls.map(\.scope) == [nil, .start, .end])
+    #expect(calls.map(\.parameters) == [["time": value], ["time": value], [:]])
 }
 
 @Test(.actionCatalog) func waitRequiresSkillRegistration() throws {
     var plain = AgentGenerator(capabilities: try CapabilityRegistry())
+    #expect(throws: GenerationError.malformedMarkup) { try plain.append("<wait>") }
+    var unauthorized = AgentGenerator(capabilities: try CapabilityRegistry())
     #expect(
-        try plain.append("<wait></wait><wait time='1'/>") + plain.finish() == [
-            .rejected(CallRejection(kind: .action, alias: "wait", reason: .unknownCapability)),
-            .rejected(CallRejection(kind: .action, alias: "wait", reason: .unknownCapability)),
-            .rejected(CallRejection(kind: .action, alias: "wait", reason: .unknownCapability)),
+        try unauthorized.append("<wait time='1'/>") == [
+            .rejected(CallRejection(kind: .action, alias: "wait", reason: .unknownCapability))
         ])
+    var invalid = try generator()
+    #expect(throws: GenerationError.invalidParameters) { try invalid.append("<wait x='1'>") }
     let registered = try AgentSkillLoader.registry(
         ["basic-interaction"], fixed: AgentConfigurations.load(named: "Assistant").capabilities)
-    #expect(registered.supportsWait && !registered.actions.contains { $0.alias == "wait" })
+    #expect(registered.actions.contains { $0.alias == "wait" })
     let application = try AgentSkillLoader.registry(
         ["application-control"], fixed: AgentConfigurations.load(named: "Assistant").capabilities)
-    #expect(!application.supportsWait)
+    #expect(!application.actions.contains { $0.path == ActionCall.waitPath })
 }
 
 @Test(.actionCatalog) func waitLimitsEmptyScopesAndReservedAlias() throws {
     var empty = try generator()
     #expect(
         try empty.append("<wait></wait>") == [
-            .action(.init(actionPath: ActionCall.waitPath, channel: "Wait", scope: .start)),
-            .action(.init(actionPath: ActionCall.waitPath, channel: "Wait", scope: .end)),
+            .action(.init(actionPath: ActionCall.waitPath, scope: .start)),
+            .action(.init(actionPath: ActionCall.waitPath, scope: .end)),
         ])
     #expect(try empty.finish().isEmpty)
-    var depth = FunctionTokenParser()
+    var depth = FunctionTokenParser(scopedActions: ["wait"])
     #expect(throws: GenerationError.limitExceeded) {
         try depth.append(String(repeating: "<wait>", count: 9))
     }
-    var groups = FunctionTokenParser()
+    var groups = FunctionTokenParser(scopedActions: ["wait"])
     _ = try groups.append(String(repeating: "<wait></wait>", count: 32))
     #expect(throws: GenerationError.limitExceeded) { try groups.append("<wait>") }
-    var unfinished = FunctionTokenParser()
+    var unfinished = FunctionTokenParser(scopedActions: ["wait"])
     _ = try unfinished.append("<wait>")
     #expect(throws: GenerationError.incompleteDocument) { try unfinished.finish() }
-    #expect(throws: GenerationError.invalidParameters) {
-        try CapabilityRegistry(actions: [
-            ActionRegistration(
-                alias: "wait", path: .init(domain: "UI", module: "Control", function: "wait"), defaultChannel: "Display"
-            )
-        ])
-    }
+    let aliased = try CapabilityRegistry(actions: [
+        ActionRegistration(
+            alias: "wait", path: .init(domain: "UI", module: "Control", function: "hold"), defaultChannel: "Display")
+    ])
+    #expect(try aliased.resolveAction("wait", parameters: [:]).actionPath.function == "hold")
     #expect(!((try AgentConfigurations.load(named: "Assistant")).capabilities.channels.contains("main")))
 }
 
@@ -527,13 +493,13 @@ func invalidOpeningDelayStopsBeforeTheGroupBody(_ value: String) throws {
     }
     #expect(
         received == [
-            .actionCall(.init(actionPath: ActionCall.waitPath, channel: "Wait", scope: .start)),
+            .actionCall(.init(actionPath: ActionCall.waitPath, scope: .start)),
             .actionCall(expectedActionCall(name: "say", parameters: ["text": "你好。"])),
             expectedPrint("你好。"),
-            .actionCall(.init(actionPath: ActionCall.waitPath, channel: "Wait", scope: .end)),
-            .actionCall(.init(actionPath: ActionCall.waitPath, channel: "Wait", scope: .start)),
+            .actionCall(.init(actionPath: ActionCall.waitPath, scope: .end)),
+            .actionCall(.init(actionPath: ActionCall.waitPath, scope: .start)),
             .actionCall(expectedActionCall(name: "express", parameters: ["emotion": "smile"])),
-            .actionCall(.init(actionPath: ActionCall.waitPath, channel: "Wait", scope: .end)),
+            .actionCall(.init(actionPath: ActionCall.waitPath, scope: .end)),
             .control("agent.finished"),
         ])
     await agent.stop()
@@ -546,8 +512,8 @@ func invalidOpeningDelayStopsBeforeTheGroupBody(_ value: String) throws {
             "<wait><express emotion='smile'/><unknown/><express/><express emotion='sad'/></wait>")
         + parser.finish()
     #expect(events.count == 6)
-    #expect(events.first == .action(.init(actionPath: ActionCall.waitPath, channel: "Wait", scope: .start)))
-    #expect(events.last == .action(.init(actionPath: ActionCall.waitPath, channel: "Wait", scope: .end)))
+    #expect(events.first == .action(.init(actionPath: ActionCall.waitPath, scope: .start)))
+    #expect(events.last == .action(.init(actionPath: ActionCall.waitPath, scope: .end)))
     #expect(events.compactMap(\.actionCall).filter { !$0.isWait }.count == 2)
     #expect(events[2] == .rejected(CallRejection(kind: .action, alias: "unknown", reason: .unknownCapability)))
     #expect(events[3] == .rejected(CallRejection(kind: .action, alias: "express", reason: .invalidParameters)))

@@ -67,11 +67,12 @@ private func bundledExecutionPolicy() throws -> CommunicationPolicy {
         let actions = ActionsContainer()
         try actions.configure(
             BehaviorAssembly(capabilityModules: [
+                ShellModule(),
                 GatewayFixtureModule(definitions: [
                     .init(
                         path: gatewayPath, displayName: "Fixture", kind: .finite, completion: "Joined.",
                         handler: handler)
-                ])
+                ]),
             ]))
         let engine = try actions.configureExecution(resources: resources)
         try actions.start()
@@ -243,8 +244,8 @@ func gatewayAdmitsCallsBehindTimerAndCancelsBeforeEffect(timedOpening: Bool) asy
             actions: [
                 .init(
                     alias: "perform", path: .init(domain: "Fixture", module: "Execution", function: "perform"),
-                    defaultChannel: "main")
-            ], supportsWait: true))
+                    defaultChannel: "main"), .fixtureWait,
+            ]))
     let xml = timedOpening ? "<wait time='60'><perform/></wait>" : "<wait time='60'/><perform/>"
     let calls = try (generator.append(xml) + generator.finish()).compactMap(\.actionCall)
     try #require(calls.count == (timedOpening ? 3 : 2))
@@ -273,10 +274,13 @@ func gatewayAdmitsCallsBehindTimerAndCancelsBeforeEffect(timedOpening: Bool) asy
         }
     }
     let queued = await harness.engine.executionSnapshot().records
-    let job = try #require(queued.first)
-    #expect(queued.count == 1 && job.phase == .queued)
+    let job = try #require(queued.first { $0.path == gatewayPath })
+    #expect(queued.count == 2 && job.phase == .queued)
     #expect(await effects.count == 0)
-    #expect(try await harness.engine.scheduler.stateSnapshot().runtime["pausedScopes"] == .count(1))
+    #expect(
+        await harness.engine.executionSnapshot().records.contains {
+            $0.path.description == "Shell.Scheduler.wait" && $0.phase == .running
+        })
     let first = ToolRequest(id: UUID().uuidString, toolPath: gatewayPath.description)
     let second = ToolRequest(id: UUID().uuidString, toolPath: gatewayPath.description)
     async let firstResult = execution.execute(.init(tool: first, context: action.envelope.context), owner: owner)
@@ -285,7 +289,10 @@ func gatewayAdmitsCallsBehindTimerAndCancelsBeforeEffect(timedOpening: Bool) asy
     await finishFirst.release()
     let joinedFirst = try await firstResult
     #expect(secondResult == .completed && joinedFirst == .completed)
-    #expect(try await harness.engine.scheduler.stateSnapshot().runtime["pausedScopes"] == .count(1))
+    #expect(
+        await harness.engine.executionSnapshot().records.contains {
+            $0.path.description == "Shell.Scheduler.wait" && $0.phase == .running
+        })
     #expect(
         await harness.execution.cancel(
             endpoint: owner.endpoint, incarnation: owner.incarnation, sessionID: owner.sessionID))

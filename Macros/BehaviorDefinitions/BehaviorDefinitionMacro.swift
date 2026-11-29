@@ -49,7 +49,8 @@ public struct BehaviorDefinitionMacro: PeerMacro {
                 stringLiteral: """
                     public static var \(name)Declaration: ActionDeclaration {
                         ActionDeclaration(path: ActionIdentifier(domain: \(domain), module: \(module), function: "\(name)"),
-                            doc: \(values["doc"] ?? values["title"] ?? "\"\(name)\""), parameters: \(values["parameters"] ?? "[]"))
+                            doc: \(values["doc"] ?? values["title"] ?? "\"\(name)\""), parameters: \(values["parameters"] ?? "[]"),
+                            tagForm: \(values["tagForm"] ?? "nil"))
                     }
                     """),
             DeclSyntax(

@@ -78,6 +78,8 @@ AgentGatewayAssembly receives SignalTransport and GatewayAdmission and prepares 
 
 ## Lifetime, capacity and failures
 
+OutputGateway propagates resource cleanup failure to the caller of session cancellation after all scheduled and direct work joins. Endpoint retirement and shutdown publish resource failures through the output failure observer.
+
 AgentContainerLifecycle retains at most one startup, transition, cleanup and shutdown worker. Concurrent calls coalesce; failed/cancelled startup joins cleanup. Admission closes before invalidation transitions, revisions fence stale foreground reopening and transition/cleanup failure remains observable on later stop.
 
 consumeUI defaults to one ordinary worker, supports at most four explicitly selected concurrent workers, and retains one separate control worker/slot. Requests carry cancellation handles and a 120-second deadline. Shutdown cancels/joins every child and closes only the matching consumer token. AgentUIExecution bounds active requests and retained outputs per request to 64 each; outputs belong to their transaction or stream, never both.

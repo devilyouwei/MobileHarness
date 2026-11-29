@@ -26,13 +26,13 @@
     <path d="M459 115 C500 115 500 136 544 136"/>
     <path d="M459 126 C503 126 496 190 544 190"/>
   </g>
-  <g fill="#132b3b" text-anchor="middle" dominant-baseline="middle" xml:lang="zh">
-    <text x="120" y="61">Assistant 主轨 · wait</text>
-    <text x="120" y="156">Writer 主轨 · wait</text>
-    <text x="377" y="110">Shell 按配置分流</text>
-    <text x="639" y="28">Speech 子轨</text>
-    <text x="639" y="82">Caption 子轨</text>
-    <text x="639" y="136">Expression 子轨</text>
-    <text x="639" y="190">Camera 子轨</text>
+  <g fill="#132b3b" text-anchor="middle" dominant-baseline="middle" xml:lang="en">
+    <text x="120" y="61">Assistant main</text>
+    <text x="120" y="156">Writer main</text>
+    <text x="377" y="110">Release to channel</text>
+    <text x="639" y="28">Speech FIFO</text>
+    <text x="639" y="82">Caption FIFO</text>
+    <text x="639" y="136">Expression FIFO</text>
+    <text x="639" y="190">Camera FIFO</text>
   </g>
 </svg>

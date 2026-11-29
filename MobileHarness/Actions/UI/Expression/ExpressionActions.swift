@@ -27,7 +27,7 @@ extension UIActions {
     @Action(
         domain: "UI", module: "Expression", title: "Perform expression",
         doc:
-            "Perform one eye expression, awaiting its transition and return to the current base expression. Each call is a fresh performance. Does not change captions or speech.",
+            "Perform one eye expression. A single call awaits transition and restoration. A paired call holds the expression through its body, then restores the parent or current base.",
         parameters: [
             .init(
                 "emotion", type: .string, required: true,
@@ -36,7 +36,7 @@ extension UIActions {
                 constraints:
                     "Exactly one of: closed, smile, happy, laugh, thinking, surprised, sad, love, angry, scared, playful. clear is invalid; use setExpression for persistent state or clearing."
             )
-        ], kind: .finite,
+        ], tagForm: .both, kind: .finite,
         completion: "One expression transition and restoration finish; cancellation joins override cleanup.",
         timeout: .seconds(5))
     public static func express(
@@ -47,6 +47,14 @@ extension UIActions {
         try Task.checkCancellation()
         let emotion = try decode(invocation)
         guard emotion != .clear else { throw ExpressionError.invalidEmotion }
+        if ActionTagRuntime.current.boundary == .end {
+            try await restore(invocation)
+            return
+        }
+        if ActionTagRuntime.current.boundary == .start {
+            try await present(emotion, invocation)
+            return
+        }
         do {
             try await present(emotion, invocation)
             try Task.checkCancellation()

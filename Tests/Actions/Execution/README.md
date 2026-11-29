@@ -6,10 +6,12 @@ ActionsContainerTests exercises pure preparation, credentials, both call protoco
 
 ContainerContextTests also verifies that an explicitly encoded owner snapshot remains a JSON object through collection and that read failures propagate, rather than encoding Data as a base64 string.
 
+ActionLifecycleTests covers failed delivery after diagnostic eviction, replay and expiry, genuine empty rounds, failed paired ends under all three feedback policies, multiple native stop errors in one scoped close, and sequential and concurrent execution-ID conflicts across scopes.
+
 ## Files
 
 - [ActionCompositionTests.swift](ActionCompositionTests.swift)
-- [ChannelSchedulerTests.swift](ChannelSchedulerTests.swift) covers source main FIFOs, business FIFO order at release, timed and paired waits with a controlled clock, consecutive and trailing timers, scoped cancellation cleanup and independent Agent progress. A held expression allows reply-turn setup and printing to finish on Caption in source order.
+- [ChannelSchedulerTests.swift](ChannelSchedulerTests.swift) covers source main FIFOs, business FIFO order at release, timed and paired waits with a clock injected into the Wait handler, direct Wait execution without a scheduler, ordinary call capacity, consecutive and trailing timers, scoped cancellation cleanup and independent Agent progress. A held expression allows reply-turn setup and printing to finish on Caption in source order.
 - [ActionLifecycleTests.swift](ActionLifecycleTests.swift)
 - [ActionObservationTests.swift](ActionObservationTests.swift)
 - [ActionsContainerTests.swift](ActionsContainerTests.swift)

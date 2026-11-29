@@ -310,7 +310,7 @@ extension AssistantChatWorker {
             ? try AgentPrompts.text("Shared/ExecutionFeedback", "unknownAlias")
             : try AgentPrompts.text(
                 "Shared/ExecutionFeedback",
-                rejection.reason == .controlInsideWait ? "controlInsideWait" : "invalidArguments")
+                rejection.reason == .controlInsideGroup ? "controlInsideGroup" : "invalidArguments")
         let loading =
             usesSkills
             ? try AgentPrompts.text("Shared/ExecutionFeedback", "loadSkill")
@@ -388,7 +388,7 @@ extension AssistantChatWorker {
             let call = original
             try Task.checkCancellation()
             guard lifecycle == .running || lifecycle == .paused else { throw HarnessError.notRunning }
-            if call.isWait {
+            if call.scope == .end {
                 guard emit(.actionCall(call), for: input) else { throw HarnessError.queueFull }
                 continue
             }

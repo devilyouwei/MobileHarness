@@ -51,6 +51,7 @@ public final class ActionExecutionCoordinator: ActionExecutionHost {
     }
 
     private enum RoundState {
+        case opening(Task<Void, any Error>)
         case open(active: Int)
         case sealed(CallRoundSettlement)
         case settled(CallRoundSettlement)
@@ -65,8 +66,12 @@ public final class ActionExecutionCoordinator: ActionExecutionHost {
         try admission.check()
         guard UUID(uuidString: boundary.roundID) != nil else { throw ActionExecutionError.invalidInvocation }
         let key = RoundKey(id: boundary.roundID, lane: lane, owner: owner)
-        return try rounds.withLock { states -> CallRoundSettlement? in
+        var opening: Task<Void, any Error>?
+        let result = try rounds.withLock { states -> CallRoundSettlement? in
             switch (boundary.scope, states[key]) {
+            case (.start, .opening(let task)):
+                opening = task
+                return nil
             case (.start, .open), (.start, .sealed), (.start, .settled):
                 return nil
             case (.start, nil):
@@ -77,12 +82,34 @@ public final class ActionExecutionCoordinator: ActionExecutionHost {
                     states = states.filter { _, state in
                         switch state {
                         case .settled, .cancelled: false
-                        case .open, .sealed: true
+                        case .opening, .open, .sealed: true
                         }
                     }
                 }
                 guard states.count < 256 else { throw ActionSchedulingError.inputCapacityExceeded }
-                states[key] = .open(active: 0)
+                if lane == .action {
+                    let task = Task {
+                        do {
+                            try await scheduler.openRound(key.id, owner: owner)
+                        } catch {
+                            rounds.withLock { if !Task.isCancelled, case .opening = $0[key] { $0[key] = nil } }
+                            throw error
+                        }
+                        let opened = rounds.withLock {
+                            guard !Task.isCancelled, case .opening = $0[key] else { return false }
+                            $0[key] = .open(active: 0)
+                            return true
+                        }
+                        if !opened {
+                            await scheduler.cancel(scope: .round(key.id), source: owner.endpoint)
+                            throw CancellationError()
+                        }
+                    }
+                    states[key] = .opening(task)
+                    opening = task
+                } else {
+                    states[key] = .open(active: 0)
+                }
                 return nil
             case (.end, .open(active: 0)):
                 let task = Task {
@@ -92,13 +119,7 @@ public final class ActionExecutionCoordinator: ActionExecutionHost {
                         }
                     }
                     if lane == .action {
-                        do {
-                            try await scheduler.finish(scope: .round(boundary.roundID), source: owner.endpoint)
-                        } catch {
-                            await scheduler.cancel(scope: .round(boundary.roundID), source: owner.endpoint)
-                            throw error
-                        }
-                        try await scheduler.finishRoundDelivery(boundary.roundID)
+                        try await self.settleActionRound(key.id, source: owner.endpoint)
                     }
                 }
                 let settlement = CallRoundSettlement(task: task)
@@ -110,6 +131,8 @@ public final class ActionExecutionCoordinator: ActionExecutionHost {
                 throw ActionSchedulingError.invalidSchedule
             }
         }
+        try await opening?.value
+        return result
     }
 
     private func beginCall(roundID: String?, lane: CallLane, owner: ExecutionOwner?) throws -> RoundKey? {
@@ -130,12 +153,22 @@ public final class ActionExecutionCoordinator: ActionExecutionHost {
         }
     }
 
-    private func cancelRounds(where predicate: (RoundKey) -> Bool) {
-        rounds.withLock { states in
+    private func cancelRounds(where predicate: (RoundKey) -> Bool) async {
+        let openings = rounds.withLock { states in
+            var openings: [Task<Void, any Error>] = []
             for key in states.keys.filter(predicate) {
-                if case .open = states[key] { states[key] = .cancelled }
+                switch states[key] {
+                case .opening(let task):
+                    task.cancel()
+                    openings.append(task)
+                    states[key] = .cancelled
+                case .open: states[key] = .cancelled
+                default: break
+                }
             }
+            return openings
         }
+        for task in openings { _ = await task.result }
     }
 
     public init(
@@ -164,7 +197,7 @@ public final class ActionExecutionCoordinator: ActionExecutionHost {
 
     /// Cancels and joins ordinary work and releases leases; the engine can reopen afterwards.
     public func suspend() async throws {
-        cancelRounds { _ in true }
+        await cancelRounds { _ in true }
         async let scheduled: Void = scheduler.suspend()
         async let directWork: Void = direct.suspend()
         var failure: (any Error)?
@@ -194,22 +227,19 @@ public final class ActionExecutionCoordinator: ActionExecutionHost {
         defer { endCall(key) }
         return try await scheduler.enqueue(invocation: invocation)
     }
-    public func schedule(_ directive: ExecutionSchedulingDirective, envelope: ExecutionEnvelope) async throws {
-        try await scheduler.schedule(directive, envelope: envelope)
-    }
     public func finish(scope: ActionSchedulingScope, source: String) async throws {
         try await scheduler.finish(scope: scope, source: source)
     }
     public func cancel(scope: ActionSchedulingScope, source: String) async {
-        if case .round(let id) = scope { cancelRounds { $0.id == id && $0.owner.endpoint == source } }
+        if case .round(let id) = scope { await cancelRounds { $0.id == id && $0.owner.endpoint == source } }
         await scheduler.cancel(scope: scope, source: source)
     }
     public func cancel(sessionID: String) async {
-        cancelRounds { $0.owner.sessionID == sessionID }
+        await cancelRounds { $0.owner.sessionID == sessionID }
         await scheduler.cancel(sessionID: sessionID)
     }
     @discardableResult public func cancel(endpoint: String, incarnation: String, sessionID: String?) async -> Bool {
-        cancelRounds {
+        await cancelRounds {
             $0.owner.endpoint == endpoint && $0.owner.incarnation == incarnation
                 && (sessionID == nil || $0.owner.sessionID == sessionID)
         }
@@ -241,8 +271,20 @@ public final class ActionExecutionCoordinator: ActionExecutionHost {
     public func releaseLease(_ lease: ResourceLease, owner: ExecutionOwner) async throws {
         try await resources.release(lease, owner: owner)
     }
-    public func closeResources(endpoint: String, incarnation: String) async {
-        await resources.close(endpoint: endpoint, incarnation: incarnation)
+    public func closeResources(endpoint: String, incarnation: String) async throws {
+        try await resources.close(endpoint: endpoint, incarnation: incarnation)
     }
-    public func closeResources(sessionID: String) async { await resources.close(sessionID: sessionID) }
+    public func closeResources(sessionID: String) async throws { try await resources.close(sessionID: sessionID) }
+}
+
+// The Shell wires resource revocation to scheduled cancellation at its composition boundary.
+extension ResourceCoordinator {
+    public func acquire(
+        resources: Set<ResourceID>, owner: ExecutionOwner, duration: Duration,
+        cancelling scheduler: ChannelScheduler
+    ) async throws -> ResourceLease {
+        try await acquire(resources: resources, owner: owner, duration: duration) { resources in
+            await scheduler.cancel(resources: resources)
+        }
+    }
 }

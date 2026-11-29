@@ -197,7 +197,7 @@ actor QwenEffects {
             nextWait = 0
         }
         switch output.output {
-        case .actionCall(let call) where call.isWait:
+        case .actionCall(let call) where call.actionPath.description == "Shell.Scheduler.wait":
             if call.scope == .start {
                 nextWait += 1
                 waitPath.append(nextWait)

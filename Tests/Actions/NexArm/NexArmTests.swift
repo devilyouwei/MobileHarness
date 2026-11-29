@@ -384,7 +384,7 @@ private func runNexArmAssistantMarkup(
         toolModules: [])
     try assembly.actions.validate(capabilities: assistant.descriptor.capabilities)
     let scheduler = ChannelScheduler(
-        registry: assembly.actions, capacityPerChannel: 1, maximumTrackedInputs: 1, resources: try nexArmTestResources()
+        registry: assembly.actions, capacityPerChannel: 1, maximumTrackedScopes: 1, resources: try nexArmTestResources()
     ) {
         await input.deliverActionResult($0)
     }

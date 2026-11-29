@@ -1,21 +1,21 @@
 import Foundation
 import FunctionContracts
 
-/// Shell-wide Channel FIFO with scoped wait groups and independent resource arbitration.
+/// Source-ordered Action phases, shared business FIFOs and independent resource arbitration.
 public actor ChannelScheduler {
-    struct SchedulingKey: Hashable {
+    private struct SchedulingKey: Hashable {
         let source: String
         let scope: ActionSchedulingScope
     }
     private enum CancellationScope: Hashable {
-        case input(SchedulingKey)
+        case scope(SchedulingKey)
         case session(String)
         case endpoint(String, incarnation: String, session: String?)
         case all
 
         func matches(_ key: SchedulingKey, session: String, incarnation: String?) -> Bool {
             switch self {
-            case .input(let selected): key == selected
+            case .scope(let selected): key == selected
             case .session(let selected): session == selected
             case .endpoint(let endpoint, let identity, let selected):
                 key.source == endpoint && incarnation == identity && (selected == nil || session == selected)
@@ -26,65 +26,82 @@ public actor ChannelScheduler {
     enum Outcome: Sendable {
         case success(ActionCompletion)
         case failure(any Error)
+        var failed: Bool {
+            switch self {
+            case .failure: true
+            case .success(.report(let report)): report.status != .succeeded
+            case .success: false
+            }
+        }
+        var report: ActionReport {
+            switch self {
+            case .failure(let error): .failureReport(for: error)
+            case .success(.report(let report)): report
+            case .success: .empty
+            }
+        }
         func get() throws { if case .failure(let error) = self { throw error } }
     }
-    struct Job: Sendable {
+    private struct Job: Sendable {
         var id: String { invocation.executionID }
+        let nodeID: UUID
+        let lane: String
+        let boundary: CallScope?
+        let ancestors: [String]
+        let markerCost: Int
         let kind: ActionFunction.Kind
         let resources: Set<ResourceID>
         let invocation: ScheduledAction
-        var inputKey: SchedulingKey {
+        var scopeKey: SchedulingKey {
             SchedulingKey(source: invocation.envelope.source, scope: invocation.envelope.schedulingScope)
         }
     }
-    struct Running {
+    private struct Running {
         let job: Job
         let task: Task<Void, Never>
+    }
+    private struct Channel {
+        var queued: [Job] = []
+        var running: Running?
+        var count: Int { queued.count + (running == nil ? 0 : 1) }
     }
     private struct MainKey: Hashable {
         let source: String
         let incarnation: String?
     }
-    private enum MainEntry {
-        case action(Job)
-        case directive(SchedulingKey, ExecutionSchedulingDirective)
-
-        var key: SchedulingKey {
-            switch self {
-            case .action(let job): job.inputKey
-            case .directive(let key, _): key
-            }
-        }
-    }
     private final class MainChannel {
-        var queue: [MainEntry] = []
-        var released = 0
+        let lane = "#" + UUID().uuidString
+        var queue: [Job] = []
+        var unfinished: [UUID: Job] = [:]
+        var dependencies: [UUID: Set<UUID>] = [:]
+    }
+    private struct Group {
+        let close: Job
+        var opened = false
+        var openingFailure: Outcome?
     }
     /// Reference state is owned exclusively by this actor; it never crosses an executor boundary.
-    private final class InputState {
+    private final class ScopeState {
         let lifetime = UUID()
         let sessionID: String
         let completion: Task<Outcome, Never>
         let signal: AsyncStream<Outcome>.Continuation
         let mainKey: MainKey
-        // Admission can read a closing tag before the main FIFO has executed its opening.
-        var admittedDepth = 0
+        var stack: [Job] = []
+        var groups: [String: Group] = [:]
+        var failedGroups: Set<String> = []
         var admittedGroups = 0
-        var pendingDirectives = 0
-        // The root and each entered wait track their unfinished business actions.
-        var outstanding = [0]
+        var pendingMainAndGroupPhases = 0
         var acceptedActions = 0
         var pending = 0
         var failure: (any Error)?
-        var cleanupConfirmed = true
+        var cleanupErrors: [any Error] = []
         var finishing = false
         var cancelling = false
         var retainCancelledBoundary = false
-        var timer: Task<Void, Never>?
-        var acceptedIDs: Set<String> = []
-        var pausedMilliseconds = 0
+        var admissionTickets: [String: ActionAdmissionTicket] = [:]
         var producerIncarnation: String?
-        // Failed tasks remain fenced until their producer finishes or explicit cancellation joins them.
+        // Failed scopes remain fenced until their producer finishes or explicit cancellation joins them.
         var settled = false
 
         init(sessionID: String, mainKey: MainKey) {
@@ -99,8 +116,6 @@ public actor ChannelScheduler {
         }
         deinit { signal.finish() }
     }
-    private let now: @Sendable () -> ContinuousClock.Instant
-    private let sleepUntil: @Sendable (ContinuousClock.Instant) async throws -> Void
     private let admission: ActionsAdmission?
     private let validateScope: @Sendable (FunctionInvocation, ExecutionOwner?) async throws -> Void
     private var preparingChannels: [String: Int] = [:]
@@ -109,11 +124,11 @@ public actor ChannelScheduler {
     private let executor: ActionsExecutionPort
     private let capacityPerChannel: Int
     private let maximumChannels: Int
-    private let maximumTrackedInputs: Int
-    private var inputs: [SchedulingKey: InputState] = [:]
+    private let maximumTrackedScopes: Int
+    private var scopes: [SchedulingKey: ScopeState] = [:]
     private var closingScopes: [CancellationScope: Int] = [:]
     private var channelCounts: [String: Int] = [:]
-    private var isShutdown = false
+    private(set) var isShutdown = false
     private var mains: [MainKey: MainChannel] = [:]
     private var lanes: [String: Channel] = [:]
     private var discards: [String: Task<Void, Never>] = [:]
@@ -160,42 +175,12 @@ public actor ChannelScheduler {
 
     private var diagnostics: ActionDiagnostics
     private let resources: ResourceCoordinator?
-    private var resultLedger: ActionResultLedger
-    private let deliverResult: @Sendable (ExecutionResult) async -> ActionResultDelivery
+    var resultLedger: ActionResultLedger
+    var resultDelivery: ResultDelivery
     private var controlRuntimes: [String: ActionControlRuntime] = [:]
     private var closingControls: [String: Task<Void, Never>] = [:]
     private var finishedControlOwners: [(executionID: String, owner: ExecutionOwner)] = []
     private let deliverControl: @Sendable (ActionControlFeedback) async -> ActionResultDelivery
-    private let deliverStart: @Sendable (ExecutionStart) async -> ActionResultDelivery
-    private var deliveryWorker: Task<Void, Never>?
-    private var deliveryAttempt: Task<Void, Never>?
-    private var deliveryAttemptID: String?
-
-    public func finishRoundDelivery(_ roundID: String) async throws {
-        while true {
-            try Task.checkCancellation()
-            let records = resultLedger.snapshot().filter { $0.roundID == roundID }
-            if records.contains(where: { $0.state == .pending || $0.state == .reserved }) {
-                try await Task.sleep(for: .milliseconds(10))
-                continue
-            }
-            if records.contains(where: { $0.result?.completion?.cleanupConfirmed == false }) {
-                throw NativeCleanupFailure(errors: [ActionSchedulingError.cleanupUnconfirmed])
-            }
-            if let failed = records.first(where: { $0.state == .closed || $0.state == .expired }) {
-                throw ActionSchedulingError.resultDeliveryFailed(
-                    executionID: failed.executionID,
-                    path: failed.result?.path.description ?? "unknown", state: failed.state.rawValue)
-            }
-            return
-        }
-    }
-
-    public func finishResultDelivery() async { await deliveryWorker?.value }
-
-    public func resultSnapshot() -> [(executionID: String, result: ExecutionResult?, delivery: String)] {
-        resultLedger.snapshot().map { ($0.executionID, $0.result, $0.state.rawValue) }
-    }
 
     public nonisolated var resourceCoordinator: ResourceCoordinator? { resources }
 
@@ -204,10 +189,9 @@ public actor ChannelScheduler {
         return ExecutionRuntimeFacts(
             path: "actions.scheduler",
             runtime: [
-                "inputs": .count(inputs.count), "channels": .count(channelCounts.count),
+                "inputs": .count(scopes.count), "channels": .count(channelCounts.count),
                 "preparing": .count(preparationCount), "trackedResults": .count(resultLedger.snapshot().count),
-                "pausedScopes": .count(inputs.values.filter { $0.timer != nil }.count),
-                "pendingDirectives": .count(inputs.values.reduce(0) { $0 + $1.pendingDirectives }),
+                "pendingMainAndGroupPhases": .count(scopes.values.reduce(0) { $0 + $1.pendingMainAndGroupPhases }),
                 "expiredResults": .count(Int(clamping: resultLedger.expiredResults)),
                 "closed": .flag(isShutdown),
             ])
@@ -215,38 +199,31 @@ public actor ChannelScheduler {
     public func diagnosticSnapshot() -> ActionDiagnostics.Snapshot { diagnostics.snapshot() }
 
     public init(
-        executor: ActionsExecutionPort, capacityPerChannel: Int = 32, maximumTrackedInputs: Int = 64,
+        executor: ActionsExecutionPort, capacityPerChannel: Int = 32, maximumTrackedScopes: Int = 64,
         maximumChannels: Int = 16, diagnosticCapacity: Int = 256,
         resources: ResourceCoordinator? = nil, resultCapacity: Int = 512,
         resultDeliveryTimeout: Duration = .seconds(60), admission: ActionsAdmission? = nil,
-        now: @escaping @Sendable () -> ContinuousClock.Instant = { .now },
-        sleepUntil: @escaping @Sendable (ContinuousClock.Instant) async throws -> Void = {
-            try await Task.sleep(until: $0, clock: .continuous)
-        },
         validateScope: @escaping @Sendable (FunctionInvocation, ExecutionOwner?) async throws -> Void = { _, _ in },
         deliverResult: @escaping @Sendable (ExecutionResult) async -> ActionResultDelivery = { _ in .closed },
         onExecutionSnapshot: (@Sendable (ActionExecutionSnapshot) -> Void)? = nil,
         deliverStart: @escaping @Sendable (ExecutionStart) async -> ActionResultDelivery = { _ in .accepted },
         deliverControl: @escaping @Sendable (ActionControlFeedback) async -> ActionResultDelivery = { _ in .closed }
     ) {
-        precondition(capacityPerChannel > 0 && maximumTrackedInputs > 0 && maximumChannels > 0)
+        precondition(capacityPerChannel > 0 && maximumTrackedScopes > 0 && maximumChannels > 0)
         self.admission = admission
-        self.now = now
-        self.sleepUntil = sleepUntil
         self.validateScope = validateScope
         self.executor = executor
         self.resources = resources
         self.resultLedger = ActionResultLedger(capacity: resultCapacity, deliveryTimeout: resultDeliveryTimeout)
-        self.deliverResult = deliverResult
-        self.deliverStart = deliverStart
+        self.resultDelivery = ResultDelivery(deliverStart: deliverStart, deliverResult: deliverResult)
         self.deliverControl = deliverControl
         self.onExecutionSnapshot = onExecutionSnapshot
         self.diagnostics = ActionDiagnostics(capacity: diagnosticCapacity)
         self.capacityPerChannel = capacityPerChannel
-        self.maximumTrackedInputs = maximumTrackedInputs
+        self.maximumTrackedScopes = maximumTrackedScopes
         self.maximumChannels = maximumChannels
     }
-    private func state(for envelope: ExecutionEnvelope, owner: ExecutionOwner? = nil) throws -> InputState {
+    private func state(for envelope: ExecutionEnvelope, owner: ExecutionOwner? = nil) throws -> ScopeState {
         try Task.checkCancellation()
         guard !isShutdown else { throw ActionSchedulingError.shutdown }
         try admission?.check()
@@ -256,7 +233,7 @@ public actor ChannelScheduler {
                 $0.matches(key, session: envelope.sessionID, incarnation: owner?.incarnation)
             })
         else { throw CancellationError() }
-        if let state = inputs[key] {
+        if let state = scopes[key] {
             guard state.sessionID == envelope.sessionID else { throw ActionSchedulingError.inputSessionMismatch }
             if let error = state.failure { throw error }
             guard !state.finishing && !state.cancelling else { throw ActionSchedulingError.inputClosing }
@@ -268,8 +245,8 @@ public actor ChannelScheduler {
             }
             return state
         }
-        guard inputs.count < maximumTrackedInputs else { throw ActionSchedulingError.inputCapacityExceeded }
-        let state = InputState(
+        guard scopes.count < maximumTrackedScopes else { throw ActionSchedulingError.inputCapacityExceeded }
+        let state = ScopeState(
             sessionID: envelope.sessionID, mainKey: MainKey(source: envelope.source, incarnation: owner?.incarnation))
         state.producerIncarnation = owner?.incarnation
         return state
@@ -299,15 +276,20 @@ public actor ChannelScheduler {
         }
     }
     private func acknowledged(_ request: ScheduledAction, key: SchedulingKey) throws -> Bool {
-        let state = inputs[key]
+        let state = scopes[key]
         if try request.admissionTicket.isRetry(in: state?.lifetime) {
-            guard state?.acceptedIDs.contains(request.executionID) == true else {
+            guard state?.admissionTickets[request.executionID] === request.admissionTicket else {
                 throw ActionExecutionError.invalidInvocation
             }
             _ = try self.state(for: request.envelope, owner: request.owner)
             return true
         }
-        guard state?.acceptedIDs.contains(request.executionID) != true else {
+        let id = request.executionID
+        guard !scopes.values.contains(where: { $0.admissionTickets[id] != nil }),
+            !executionLedger.contains(id), !resultLedger.retainsExecution(id),
+            resultDelivery.deliveryAttemptID != id, !finishedControlOwners.contains(where: { $0.executionID == id }),
+            !diagnostics.contains(id)
+        else {
             throw ActionExecutionError.invalidInvocation
         }
         return false
@@ -328,36 +310,21 @@ public actor ChannelScheduler {
         try Task.checkCancellation()
         let key = SchedulingKey(source: submitted.envelope.source, scope: submitted.envelope.schedulingScope)
         if try acknowledged(submitted, key: key) { return submitted.executionID }
-        if submitted.isWait {
-            let parameters = submitted.call.parameters
-            let delay = ExecutionSchedulingDirective.pauseMilliseconds(for: parameters)
-            let directive: ExecutionSchedulingDirective
-            switch submitted.scope {
-            case .start:
-                guard parameters.isEmpty || delay != nil else { throw ActionSchedulingError.invalidSchedule }
-                directive = .beginWait
-            case .end:
-                guard parameters.isEmpty else { throw ActionSchedulingError.invalidSchedule }
-                directive = .endWait
-            case nil:
-                guard let delay else { throw ActionSchedulingError.invalidPause }
-                directive = .pause(milliseconds: delay)
-            }
-            try admitDirective(
-                directive, openingDelay: submitted.scope == .start ? delay : nil,
-                envelope: submitted.envelope, owner: submitted.owner, request: submitted)
+        if submitted.scope == .end {
+            try close(submitted, key: key)
             return submitted.executionID
         }
-        guard submitted.scope == nil else { throw ActionSchedulingError.invalidSchedule }
-
         guard preparationCount < 128 else { throw ActionSchedulingError.inputCapacityExceeded }
         let channel = submitted.channel
-        guard channelCounts[channel, default: 0] + preparingChannels[channel, default: 0] < capacityPerChannel else {
+        guard
+            channel.isEmpty
+                || channelCounts[channel, default: 0] + preparingChannels[channel, default: 0] < capacityPerChannel
+        else {
             throw ActionSchedulingError.channelCapacityExceeded(channel)
         }
         guard
-            Set(channelCounts.keys).union(preparingChannels.keys).contains(channel)
-                || Set(channelCounts.keys).union(preparingChannels.keys).count < maximumChannels
+            channel.isEmpty || Set(channelCounts.keys).union(preparingChannels.keys).contains(channel)
+                || Set(channelCounts.keys).union(preparingChannels.keys).subtracting([""]).count < maximumChannels
         else {
             throw ActionSchedulingError.channelCountExceeded
         }
@@ -371,8 +338,21 @@ public actor ChannelScheduler {
                 preparingChannels[channel, default: 0] -= 1
             }
         }
-        let ticket = try await executor.prepare(submitted.execution, .action)
+        let ticket = try await ActionTagRuntime.$current.withValue(.init(boundary: submitted.scope)) {
+            try await executor.prepare(submitted.execution, .action)
+        }
+        var closingTicket: PreparedAction?
         do {
+            let declaration = ticket.descriptor.declaration
+            let form = declaration?.tagForm ?? .single
+            guard submitted.scope == .start ? form.acceptsPair : form != .paired else {
+                throw ActionSchedulingError.invalidSchedule
+            }
+            if submitted.scope == .start {
+                closingTicket = try await ActionTagRuntime.$current.withValue(.init(boundary: .end)) {
+                    try await executor.prepare(submitted.execution, .action)
+                }
+            }
             var lease = submitted.lease
             let definition = ticket.descriptor
             let required = ticket.resources
@@ -393,26 +373,45 @@ public actor ChannelScheduler {
             let channel = invocation.channel
             if try acknowledged(invocation, key: key) {
                 await executor.discard(ticket)
+                if let closingTicket { await executor.discard(closingTicket) }
                 return invocation.executionID
             }
-            try resultLedger.checkCapacity(invocation)
-            guard channelCounts[channel] != nil || channelCounts.count < maximumChannels else {
+            let snapshot = try resultLedger.checkCapacity(invocation)
+            guard channel.isEmpty || channelCounts[channel] != nil || channelCounts.count < maximumChannels else {
                 throw ActionSchedulingError.channelCountExceeded
             }
-            guard channelCounts[channel, default: 0] < capacityPerChannel else {
+            guard channel.isEmpty || channelCounts[channel, default: 0] < capacityPerChannel else {
                 throw ActionSchedulingError.channelCapacityExceeded(channel)
             }
             let state = try state(for: invocation.envelope, owner: invocation.owner)
-            guard state.acceptedActions < 120 else { throw ActionSchedulingError.taskActionLimitExceeded }
+            let isOpening = invocation.scope == .start
+            let cost = isOpening || channel.isEmpty ? 1 : 0
+            try validateCapacity(state, opening: isOpening, cost: cost)
+            if state.acceptedActions >= 120 { throw ActionSchedulingError.scopeActionLimitExceeded }
             try invocation.admissionTicket.admit(in: state.lifetime)
-            try resultLedger.reserve(invocation)
-            inputs[key] = state
-            state.acceptedIDs.insert(invocation.executionID)
+            resultLedger.reserve(invocation, snapshot: snapshot)
+            scopes[key] = state
+            let main = mains[state.mainKey] ?? MainChannel()
+            mains[state.mainKey] = main
+            let lane = channel.isEmpty ? main.lane : channel
+            let job = Job(
+                nodeID: UUID(), lane: lane, boundary: invocation.scope, ancestors: state.stack.map(\.id),
+                markerCost: cost, kind: definition.kind, resources: required, invocation: invocation)
+            if let closingTicket {
+                let close = Job(
+                    nodeID: UUID(), lane: lane, boundary: .end, ancestors: state.stack.map(\.id),
+                    markerCost: 1, kind: definition.kind, resources: required,
+                    invocation: try submitted.preparing(closingTicket, lease: lease))
+                state.groups[job.id] = Group(close: close)
+                state.stack.append(job)
+                state.admittedGroups += 1
+            }
+            state.admissionTickets[invocation.executionID] = invocation.admissionTicket
+            state.pendingMainAndGroupPhases += cost
             state.acceptedActions += 1
             state.pending += 1
-            channelCounts[channel, default: 0] += 1
-            let job = Job(kind: definition.kind, resources: required, invocation: invocation)
-            append(.action(job), to: state.mainKey)
+            if !channel.isEmpty { channelCounts[channel, default: 0] += 1 }
+            append(job, to: main)
             executionLedger.admit(invocation, kind: definition.kind)
             publishExecutions()
             diagnostics.record(invocation, kind: definition.kind, phase: .admitted, effect: .notStarted)
@@ -420,140 +419,93 @@ public actor ChannelScheduler {
             return invocation.executionID
         } catch {
             await executor.discard(ticket)
+            if let closingTicket { await executor.discard(closingTicket) }
             throw error
         }
     }
 
-    public static let maximumPauseMilliseconds = 120_000
-
-    public func schedule(_ directive: ExecutionSchedulingDirective, envelope: ExecutionEnvelope) async throws {
-        try admission?.check()
-        try admitDirective(directive, envelope: envelope, owner: nil, request: nil)
+    private func validateCapacity(_ state: ScopeState, opening: Bool, cost: Int) throws {
+        let used = scopes.values.reduce(0) { total, scope in
+            total + scope.pendingMainAndGroupPhases + scope.stack.filter { !scope.failedGroups.contains($0.id) }.count
+        }
+        guard used + cost + (opening ? 1 : 0) <= 256 else { throw ActionSchedulingError.inputCapacityExceeded }
+        guard !opening || (state.admittedGroups < 32 && state.stack.count < 8) else {
+            throw ActionSchedulingError.groupLimitExceeded
+        }
     }
 
-    private func admitDirective(
-        _ directive: ExecutionSchedulingDirective, openingDelay: Int? = nil, envelope: ExecutionEnvelope,
-        owner: ExecutionOwner?,
-        request: ScheduledAction?
-    ) throws {
-        try Task.checkCancellation()
-        let key = SchedulingKey(source: envelope.source, scope: envelope.schedulingScope)
-        if case .pause(let milliseconds) = directive, !(1...60_000).contains(milliseconds) {
-            throw ActionSchedulingError.pauseLimitExceeded
+    private func close(_ request: ScheduledAction, key: SchedulingKey) throws {
+        let state = try state(for: request.envelope, owner: request.owner)
+        guard request.call.parameters.isEmpty, let opening = state.stack.last,
+            opening.invocation.call.actionPath == request.call.actionPath,
+            opening.invocation.channel == request.channel
+        else { throw ActionSchedulingError.invalidSchedule }
+        try request.admissionTicket.admit(in: state.lifetime)
+        state.admissionTickets[request.executionID] = request.admissionTicket
+        state.stack.removeLast()
+        if !state.failedGroups.contains(opening.id), let group = state.groups[opening.id],
+            let main = mains[state.mainKey]
+        {
+            state.pendingMainAndGroupPhases += 1
+            append(group.close, to: main)
+            advance(state.mainKey)
         }
-        if directive == .endWait, inputs[key] == nil { throw ActionSchedulingError.invalidSchedule }
-
-        // A paired close consumes the slot reserved at open, including under full timer pressure.
-        let markerCount = openingDelay == nil ? 1 : 2
-        let reserves = markerCount + (directive == .beginWait ? 1 : 0)
-        if directive != .endWait {
-            let used = inputs.values.reduce(0) { $0 + $1.pendingDirectives + $1.admittedDepth }
-            guard used + reserves <= 256 else { throw ActionSchedulingError.inputCapacityExceeded }
-        }
-        let state = try state(for: envelope, owner: owner)
-        let delay: Int
-        if case .pause(let milliseconds) = directive { delay = milliseconds } else { delay = openingDelay ?? 0 }
-        guard state.pausedMilliseconds + delay <= Self.maximumPauseMilliseconds else {
-            throw ActionSchedulingError.pauseLimitExceeded
-        }
-        switch directive {
-        case .beginWait where state.admittedGroups >= 32 || state.admittedDepth >= 8:
-            throw ActionSchedulingError.waitGroupLimitExceeded
-        case .endWait where state.admittedDepth == 0: throw ActionSchedulingError.invalidSchedule
-        default: break
-        }
-        try request?.admissionTicket.admit(in: state.lifetime)
-        inputs[key] = state
-        switch directive {
-        case .beginWait:
-            state.admittedGroups += 1
-            state.admittedDepth += 1
-        case .endWait:
-            state.admittedDepth -= 1
-        case .pause: break
-        }
-        state.pausedMilliseconds += delay
-        state.pendingDirectives += markerCount
-        if let request { state.acceptedIDs.insert(request.executionID) }
-        append(.directive(key, directive), to: state.mainKey)
-        if let openingDelay { append(.directive(key, .pause(milliseconds: openingDelay)), to: state.mainKey) }
-        advance(state.mainKey)
     }
 
-    private func append(_ entry: MainEntry, to key: MainKey) {
-        let main = mains[key] ?? MainChannel()
-        main.queue.append(entry)
-        mains[key] = main
+    /// Snapshot only preceding unfinished phases. An open group has no pending end until its close arrives.
+    private func append(_ job: Job, to main: MainChannel) {
+        let dependencies = main.unfinished.values.filter { earlier in
+            if earlier.scopeKey != job.scopeKey && scopes[earlier.scopeKey]?.failure != nil { return false }
+            if earlier.invocation.channel.isEmpty { return true }
+            if job.invocation.channel.isEmpty && job.boundary == .start { return true }
+            if earlier.boundary == .start && job.ancestors.contains(earlier.id) { return true }
+            return job.boundary == .end && (earlier.id == job.id || earlier.ancestors.contains(job.id))
+        }
+        main.dependencies[job.nodeID] = Set(dependencies.map(\.nodeID))
+        main.unfinished[job.nodeID] = job
+        main.queue.append(job)
     }
 
-    /// Transfer each released job directly to its shared business FIFO on this actor.
+    /// Scan in admission order. A blocked business lane holds only that lane and its lexical descendants.
     private func advance(_ mainKey: MainKey) {
         guard let main = mains[mainKey] else { return }
-        defer {
-            if main.queue.isEmpty && main.released == 0 { mains[mainKey] = nil }
-        }
-        while let head = main.queue.first, let state = inputs[head.key] {
-            switch head {
-            case .action(let job):
-                main.queue.removeFirst()
-                main.released += 1
-                state.outstanding[state.outstanding.count - 1] += 1
-                let channel = job.invocation.channel
-                lanes[channel, default: Channel()].queued.append(job)
-                startChannel(channel)
-            case .directive(let key, let directive):
-                switch directive {
-                case .beginWait:
-                    guard main.released == 0 else { return }
-                    state.outstanding.append(0)
-                case .endWait:
-                    guard state.outstanding.last == 0 else { return }
-                    state.outstanding.removeLast()
-                case .pause(let milliseconds):
-                    if state.timer == nil { armTimer(milliseconds, state: state, key: key) }
-                    return
-                }
-                main.queue.removeFirst()
-                state.pendingDirectives -= 1
-                finalizeIfReady(key)
+        var held: Set<String> = []
+        var retained: [Job] = []
+        for job in main.queue {
+            guard let state = scopes[job.scopeKey] else { continue }
+            if job.ancestors.contains(where: state.failedGroups.contains) {
+                discard(job)
+            } else if held.contains(job.lane)
+                || !(main.dependencies[job.nodeID] ?? []).isDisjoint(with: main.unfinished.keys)
+            {
+                held.insert(job.lane)
+                retained.append(job)
+            } else {
+                lanes[job.lane, default: Channel()].queued.append(job)
+                startChannel(job.lane)
             }
+        }
+        main.queue = retained
+        if main.unfinished.isEmpty && !scopes.values.contains(where: { $0.mainKey == mainKey && !$0.groups.isEmpty }) {
+            mains[mainKey] = nil
         }
     }
 
-    private func armTimer(_ milliseconds: Int, state: InputState, key: SchedulingKey) {
-        let deadline = now().advanced(by: .milliseconds(milliseconds))
-        state.timer = Task {
-            let failure: (any Error)?
-            do {
-                try await sleepUntil(deadline)
-                failure = nil
-            } catch { failure = error }
-            guard inputs[key] === state else { return }
-            state.timer = nil
-            // Cancellation already removed this marker and may have advanced a different scope.
-            if state.failure == nil {
-                if let failure {
-                    state.failure = failure
-                    cancelJobs(key: key)
-                } else {
-                    mains[state.mainKey]?.queue.removeFirst()
-                    state.pendingDirectives -= 1
-                }
-            }
-            advance(state.mainKey)
-            finalizeIfReady(key)
-        }
+    private func retirePhase(_ job: Job, state: ScopeState) {
+        mains[state.mainKey]?.unfinished[job.nodeID] = nil
+        mains[state.mainKey]?.dependencies[job.nodeID] = nil
+        state.pendingMainAndGroupPhases -= job.markerCost
     }
     /// Seals the root group and joins all accepted work. Only one finish waiter is admitted.
     public func finish(scope: ActionSchedulingScope, source: String) async throws {
         let key = SchedulingKey(source: source, scope: scope)
-        guard let state = inputs[key] else {
+        guard let state = scopes[key] else {
             try Task.checkCancellation()
             return
         }
         guard !state.finishing else { throw ActionSchedulingError.duplicateFinish }
         state.finishing = true
-        if state.admittedDepth != 0 {
+        if !state.stack.isEmpty {
             state.failure = state.failure ?? ActionSchedulingError.invalidSchedule
             cancelJobs(key: key)
         }
@@ -569,27 +521,28 @@ public actor ChannelScheduler {
     }
     public func cancel(scope: ActionSchedulingScope, source: String) async {
         let key = SchedulingKey(source: source, scope: scope)
-        await cancelSelected(.input(key))
+        await cancelSelected(.scope(key))
+        if case .round(let id) = scope {
+            resultLedger.retireRounds { round, endpoint, _, _ in round == id && endpoint == source }
+        }
     }
     public func cancel(sessionID: String) async {
         await cancelSelected(.session(sessionID))
         resultLedger.close(sessionID: sessionID)
+        resultLedger.retireRounds { _, _, session, _ in session == sessionID }
     }
     func suspend() async {
         await cancelSelected(.all)
+        resultLedger.retireRounds { _, _, _, _ in true }
         // Pending retry evidence remains bounded and may be delivered after resume.
-        await deliveryAttempt?.value
+        await joinDeliveryAttempt()
     }
 
     public func shutdown() async {
         isShutdown = true
         await cancelSelected(.all)
         for discard in Array(discards.values) { await discard.value }
-        resultLedger.close()
-        deliveryWorker?.cancel()
-        deliveryAttempt?.cancel()
-        await deliveryAttempt?.value
-        await deliveryWorker?.value
+        await shutdownResultDelivery()
         for observer in executionObservers.values { observer.finish() }
         executionObservers.removeAll()
     }
@@ -597,14 +550,18 @@ public actor ChannelScheduler {
     @discardableResult public func cancel(endpoint: String, incarnation: String, sessionID: String? = nil)
         async -> Bool
     {
-        await cancelSelected(
+        let confirmed = await cancelSelected(
             .endpoint(endpoint, incarnation: incarnation, session: sessionID),
             retainBoundary: sessionID != nil)
+        if sessionID == nil {
+            resultLedger.retireRounds { _, source, _, identity in source == endpoint && identity == incarnation }
+        }
+        return confirmed
     }
 
     @discardableResult
     private func cancelSelected(_ selection: CancellationScope, retainBoundary: Bool = false) async -> Bool {
-        let selected = inputs.filter {
+        let selected = scopes.filter {
             selection.matches(
                 $0.key, session: $0.value.sessionID,
                 incarnation: $0.value.producerIncarnation)
@@ -630,21 +587,21 @@ public actor ChannelScheduler {
         for mainKey in Set(selected.values.map(\.mainKey)) { advance(mainKey) }
         for (_, task) in preparations { _ = await task.result }
         for state in selected.values { _ = await state.completion.value }
-        return selected.values.allSatisfy(\.cleanupConfirmed)
+        return selected.values.allSatisfy { $0.cleanupErrors.isEmpty }
     }
 
     public func cancel(resources revoked: Set<ResourceID>) async {
         var keys: Set<SchedulingKey> = []
         for main in mains.values {
-            for case .action(let job) in main.queue where !job.resources.isDisjoint(with: revoked) {
-                keys.insert(job.inputKey)
+            for job in main.unfinished.values where !job.resources.isDisjoint(with: revoked) {
+                keys.insert(job.scopeKey)
             }
         }
-        for lane in lanes.values {
-            for job in lane.queued where !job.resources.isDisjoint(with: revoked) { keys.insert(job.inputKey) }
-            if let job = lane.running?.job, !job.resources.isDisjoint(with: revoked) { keys.insert(job.inputKey) }
+        for (key, state) in scopes
+        where state.groups.values.contains(where: { !$0.close.resources.isDisjoint(with: revoked) }) {
+            keys.insert(key)
         }
-        let selected = inputs.filter { keys.contains($0.key) }
+        let selected = scopes.filter { keys.contains($0.key) }
         for key in selected.keys { beginCancellation(key) }
         for mainKey in Set(selected.values.map(\.mainKey)) { advance(mainKey) }
         for state in selected.values { _ = await state.completion.value }
@@ -673,7 +630,7 @@ public actor ChannelScheduler {
     }
 
     private func cancelExecution(_ job: Job) {
-        guard let running = lanes[job.invocation.channel]?.running,
+        guard let running = lanes[job.lane]?.running,
             running.job.id == job.id
         else { return }
         executionTransition(job.id, to: .cancelling)
@@ -681,8 +638,8 @@ public actor ChannelScheduler {
     }
 
     private func startChannel(_ channel: String) {
-        guard admission?.isOpen != false, lanes[channel]?.running == nil,
-            let job = lanes[channel]?.queued.first
+        guard lanes[channel]?.running == nil,
+            let job = lanes[channel]?.queued.first, admission?.isOpen != false || job.boundary == .end
         else { return }
         lanes[channel]?.queued.removeFirst()
         let capabilities = job.invocation.prepared?.descriptor.controlCapabilities ?? []
@@ -697,6 +654,11 @@ public actor ChannelScheduler {
         let needsPauseRegistration =
             capabilities.contains(ActionControl.Command.pause.rawValue)
             || capabilities.contains(ActionControl.Command.resume.rawValue)
+        guard let state = scopes[job.scopeKey] else { return }
+        let prefix = state.lifetime.uuidString + "/"
+        let phase = ActionTagRuntime(
+            boundary: job.boundary, owner: prefix + job.id,
+            ancestors: job.ancestors.map { prefix + $0 })
         let task = Task {
             var outcome: Outcome
             var started = false
@@ -704,8 +666,10 @@ public actor ChannelScheduler {
                 try Task.checkCancellation()
                 started = true
                 self.executionTransition(job.id, to: .running)
-                self.diagnostics.record(job.invocation, kind: job.kind, phase: .started, effect: .unknown)
-                if !needsPauseRegistration || controlRuntime == nil {
+                if job.boundary != .end {
+                    self.diagnostics.record(job.invocation, kind: job.kind, phase: .started, effect: .unknown)
+                }
+                if job.boundary != .end && (!needsPauseRegistration || controlRuntime == nil) {
                     self.resultLedger.started(job.invocation)
                     self.startResultDelivery()
                 }
@@ -718,13 +682,16 @@ public actor ChannelScheduler {
                 } else {
                     registration = nil
                 }
-                completion = try await ActionControlRegistration.$register.withValue(registration) {
-                    if !job.resources.isEmpty, let resources {
-                        return try await resources.run(
-                            resources: job.resources, owner: job.invocation.owner, lease: job.invocation.lease
-                        ) { try await executor.execute(ticket) }
+                completion = try await ActionTagRuntime.$current.withValue(phase) {
+                    try await ActionControlRegistration.$register.withValue(registration) {
+                        if !job.resources.isEmpty, let resources {
+                            return try await resources.run(
+                                resources: job.resources, owner: job.invocation.owner,
+                                lease: job.invocation.lease
+                            ) { try await executor.execute(ticket) }
+                        }
+                        return try await executor.execute(ticket)
                     }
-                    return try await executor.execute(ticket)
                 }
                 if !completion.hasExecutionFailure { try Task.checkCancellation() }
                 outcome = .success(completion)
@@ -763,16 +730,51 @@ public actor ChannelScheduler {
         lanes[channel]?.running = Running(job: job, task: task)
     }
     private func completed(_ job: Job, outcome: Outcome, started: Bool) {
-        guard let state = inputs[job.inputKey],
-            lanes[job.invocation.channel]?.running?.job.id == job.id
+        guard let state = scopes[job.scopeKey],
+            lanes[job.lane]?.running?.job.id == job.id
         else { return }
-        lanes[job.invocation.channel]?.running = nil
-        finishReleased(state)
+        lanes[job.lane]?.running = nil
+        retirePhase(job, state: state)
+        var terminal = outcome
+        if job.boundary == .start, var group = state.groups[job.id] {
+            // A cancelled start may already have installed its effect. End owns idempotent cleanup.
+            group.opened = true
+            if outcome.failed {
+                state.failedGroups.insert(job.id)
+                group.openingFailure = outcome
+                if state.failure == nil, let main = mains[state.mainKey], main.unfinished[group.close.nodeID] == nil {
+                    state.pendingMainAndGroupPhases += 1
+                    append(group.close, to: main)
+                }
+            }
+            state.groups[job.id] = group
+            pump(after: job, state: state)
+            return
+        }
+        if job.boundary == .end {
+            let openingFailure = state.groups.removeValue(forKey: job.id)?.openingFailure
+            if outcome.failed {
+                let cleanup = outcome.report
+                let primary = openingFailure?.report
+                terminal = .success(
+                    .report(
+                        (primary ?? cleanup).withExecutionFailure(
+                            .cleanupUnconfirmed,
+                            description: [primary?.failureDescription, cleanup.failureDescription].compactMap { $0 }
+                                .joined(separator: " / "))))
+            } else if let openingFailure {
+                terminal = openingFailure
+            } else if state.failure != nil {
+                terminal = .failure(CancellationError())
+            }
+        }
         releaseCapacity(on: job.invocation.channel)
         state.pending -= 1
-        switch outcome {
+        switch terminal {
         case .success(let completion):
-            if !completion.cleanupConfirmed { state.cleanupConfirmed = false }
+            if case .report(let report) = completion, !report.cleanupConfirmed {
+                state.cleanupErrors.append(ActionReportedError(report))
+            }
             let report: ActionReport?
             if case .report(let value) = completion { report = value } else { report = nil }
             let status = report?.status ?? .succeeded
@@ -798,7 +800,7 @@ public actor ChannelScheduler {
                 effect: status == .succeeded ? .contractCompleted : .unknown)
         case .failure(let error):
             let report = ActionReport.failureReport(for: error)
-            if !report.cleanupConfirmed { state.cleanupConfirmed = false }
+            if !report.cleanupConfirmed { state.cleanupErrors.append(error) }
             let cancelled = report.isCancellationOnly
             executionTransition(
                 job.id, to: cancelled ? .cancelled : .failed, completion: .report(report),
@@ -818,14 +820,19 @@ public actor ChannelScheduler {
                 job.invocation, kind: job.kind, phase: cancelled ? .cancelled : .failed,
                 effect: started ? .unknown : .notStarted)
         }
-        if lanes[job.invocation.channel]?.count == 0 { lanes[job.invocation.channel] = nil }
-        startChannel(job.invocation.channel)
+        pump(after: job, state: state)
+    }
+
+    private func pump(after job: Job, state: ScopeState) {
+        if lanes[job.lane]?.count == 0 { lanes[job.lane] = nil }
+        startChannel(job.lane)
+        if state.failure != nil { unwind(job.scopeKey) }
         advance(state.mainKey)
-        finalizeIfReady(job.inputKey)
+        finalizeIfReady(job.scopeKey)
         startResultDelivery()
     }
     private func beginCancellation(_ key: SchedulingKey, retainBoundary: Bool = false) {
-        guard let state = inputs[key] else { return }
+        guard let state = scopes[key] else { return }
         state.retainCancelledBoundary = retainBoundary
         state.cancelling = true
         state.failure = state.failure ?? CancellationError()
@@ -833,113 +840,117 @@ public actor ChannelScheduler {
         finalizeIfReady(key)
     }
     private func releaseCapacity(on name: String) {
+        guard !name.isEmpty else { return }
         let remaining = channelCounts[name, default: 0] - 1
         if remaining == 0 { channelCounts.removeValue(forKey: name) } else { channelCounts[name] = remaining }
     }
-    private func finishReleased(_ state: InputState) {
-        mains[state.mainKey]?.released -= 1
-        state.outstanding[state.outstanding.count - 1] -= 1
-    }
     private func cancelJobs(key: SchedulingKey) {
-        guard let state = inputs[key] else { return }
-        state.timer?.cancel()
-        state.pendingDirectives = 0
-        state.admittedDepth = 0
-        var retired: [(job: Job, released: Bool)] = []
-        mains[state.mainKey]?.queue.removeAll { entry in
-            guard entry.key == key else { return false }
-            if case .action(let job) = entry { retired.append((job, false)) }
-            return true
+        guard let state = scopes[key] else { return }
+        state.stack.removeAll()
+        if let main = mains[state.mainKey] {
+            let cancelled = Set(main.unfinished.values.filter { $0.scopeKey == key }.map(\.nodeID))
+            for survivor in main.queue where survivor.scopeKey != key {
+                main.dependencies[survivor.nodeID]?.subtract(cancelled)
+            }
+        }
+        var retired: [Job] = []
+        mains[state.mainKey]?.queue.removeAll { job in
+            if job.scopeKey == key {
+                retired.append(job)
+                return true
+            }
+            return false
         }
         for name in Array(lanes.keys) {
             lanes[name]?.queued.removeAll { job in
-                guard job.inputKey == key else { return false }
-                retired.append((job, true))
-                return true
+                if job.scopeKey == key {
+                    retired.append(job)
+                    return true
+                }
+                return false
             }
-            if let running = lanes[name]?.running, running.job.inputKey == key {
+            if let running = lanes[name]?.running, running.job.scopeKey == key, running.job.boundary != .end {
                 executionTransition(running.job.id, to: .cancelling)
                 if let runtime = controlRuntimes[running.job.id], closingControls[running.job.id] == nil {
                     closingControls[running.job.id] = Task { await runtime.close() }
                 }
                 running.task.cancel()
             }
-            if lanes[name]?.count == 0 { lanes[name] = nil }
+            if lanes[name]?.count == 0 { lanes[name] = nil } else { startChannel(name) }
         }
-        for (job, released) in retired {
-            releaseCapacity(on: job.invocation.channel)
-            let executor = self.executor
-            discards[job.id] = Task {
-                if let ticket = job.invocation.prepared { await executor.discard(ticket) }
-                self.discardFinished(job, released: released)
-            }
+        for job in retired {
+            if job.boundary == .end { retirePhase(job, state: state) } else { discard(job) }
         }
-        startResultDelivery()
-    }
-    private func discardFinished(_ job: Job, released: Bool) {
-        discards[job.id] = nil
-        guard let state = inputs[job.inputKey] else { return }
-        if released { finishReleased(state) }
-        state.pending -= 1
-        executionTransition(job.id, to: .cancelled)
-        resultLedger.complete(job.invocation, status: .cancelled, effect: .notStarted, failure: .cancelled)
-        diagnostics.record(job.invocation, kind: job.kind, phase: .cancelled, effect: .notStarted)
-        advance(state.mainKey)
-        finalizeIfReady(job.inputKey)
+        unwind(key)
         startResultDelivery()
     }
 
+    /// Cleanup receives the reserved end credential, including when the model never emitted a close.
+    private func unwind(_ key: SchedulingKey) {
+        guard let state = scopes[key], let main = mains[state.mainKey],
+            !main.unfinished.values.contains(where: { $0.scopeKey == key }),
+            let group = state.groups.values.filter(\.opened).max(by: {
+                $0.close.ancestors.count < $1.close.ancestors.count
+            })
+        else { return }
+        state.pendingMainAndGroupPhases += 1
+        main.unfinished[group.close.nodeID] = group.close
+        lanes[group.close.lane, default: Channel()].queued.append(group.close)
+        startChannel(group.close.lane)
+    }
+
+    private func discardClosingTicket(_ close: Job, state: ScopeState) {
+        if mains[state.mainKey]?.unfinished[close.nodeID] != nil {
+            mains[state.mainKey]?.queue.removeAll { $0.nodeID == close.nodeID }
+            retirePhase(close, state: state)
+        }
+        state.groups[close.id] = nil
+        guard let ticket = close.invocation.prepared else { return }
+        state.pending += 1
+        Task {
+            await executor.discard(ticket)
+            state.pending -= 1
+            finalizeIfReady(close.scopeKey)
+        }
+    }
+
+    private func discard(_ job: Job) {
+        guard job.boundary != .end, discards[job.id] == nil else { return }
+        releaseCapacity(on: job.invocation.channel)
+        discards[job.id] = Task {
+            if let ticket = job.invocation.prepared { await executor.discard(ticket) }
+            guard let state = scopes[job.scopeKey] else { return }
+            discards[job.id] = nil
+            retirePhase(job, state: state)
+            if job.boundary == .start, let group = state.groups[job.id] {
+                state.failedGroups.insert(job.id)
+                discardClosingTicket(group.close, state: state)
+            }
+            state.pending -= 1
+            executionTransition(job.id, to: .cancelled)
+            resultLedger.complete(job.invocation, status: .cancelled, effect: .notStarted, failure: .cancelled)
+            diagnostics.record(job.invocation, kind: job.kind, phase: .cancelled, effect: .notStarted)
+            if state.failure != nil { unwind(job.scopeKey) }
+            advance(state.mainKey)
+            finalizeIfReady(job.scopeKey)
+            startResultDelivery()
+        }
+    }
+
     private func finalizeIfReady(_ key: SchedulingKey) {
-        guard let state = inputs[key], state.pending == 0, state.pendingDirectives == 0, state.timer == nil,
+        guard let state = scopes[key], state.pending == 0, state.pendingMainAndGroupPhases == 0,
             state.finishing || state.cancelling || state.failure != nil
         else { return }
         if !state.settled {
             state.settled = true
-            state.signal.yield(state.failure.map { .failure($0) } ?? .success(.completed))
+            if state.cleanupErrors.isEmpty {
+                state.signal.yield(state.failure.map { .failure($0) } ?? .success(.completed))
+            } else {
+                let primary = state.failure.map { [$0] } ?? []
+                state.signal.yield(.failure(NativeCleanupFailure(errors: primary + state.cleanupErrors)))
+            }
             state.signal.finish()
         }
-        if state.finishing || (state.cancelling && !state.retainCancelledBoundary) { inputs.removeValue(forKey: key) }
-    }
-}
-
-extension ChannelScheduler {
-    private func startResultDelivery() {
-        guard !isShutdown, deliveryWorker == nil, resultLedger.hasPending else { return }
-        deliveryWorker = Task { await self.deliverResults() }
-    }
-
-    private func deliverResults() async {
-        defer { deliveryWorker = nil }
-        while !Task.isCancelled, !isShutdown, resultLedger.hasPending {
-            let next = resultLedger.ready()
-            if let result = next, deliveryAttempt == nil {
-                let pair = AsyncStream<ActionResultDelivery>.makeStream(bufferingPolicy: .bufferingOldest(1))
-                let attemptID = UUID().uuidString
-                deliveryAttemptID = attemptID
-                deliveryAttempt = Task {
-                    let outcome =
-                        switch result {
-                        case .started(let started): await deliverStart(started)
-                        case .finished(let finished): await deliverResult(finished)
-                        }
-                    pair.continuation.yield(outcome)
-                    pair.continuation.finish()
-                    self.finishDeliveryAttempt(attemptID)
-                }
-                var iterator = pair.stream.makeAsyncIterator()
-                let outcome = await iterator.next() ?? .closed
-                resultLedger.delivered(result, outcome: outcome)
-                if deliveryAttemptID == attemptID { deliveryAttempt?.cancel() }
-            } else {
-                do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
-            }
-        }
-    }
-
-    private func finishDeliveryAttempt(_ id: String) {
-        guard deliveryAttemptID == id else { return }
-        deliveryAttempt = nil
-        deliveryAttemptID = nil
-        startResultDelivery()
+        if state.finishing || (state.cancelling && !state.retainCancelledBoundary) { scopes.removeValue(forKey: key) }
     }
 }

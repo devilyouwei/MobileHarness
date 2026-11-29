@@ -40,9 +40,9 @@ Budget resolution validates the definition and uses dynamicTimeout before static
 
 ## Completion, failure and ownership
 
-An Action request carries its Channel name and a scheduling scope for wait groups, settlement and cancellation. The Shell buffers tokens by source incarnation and appends each released Action to the shared FIFO named by its registered Channel. ToolRequest carries an ID, path and arguments. It has no scheduling Channel. Each Tool request enters direct execution, independently of Action main queues and business FIFOs. Both preserve owner identity for terminal delivery.
+ScheduledAction carries its configured business channel or the source main, its scheduling scope and an optional start/end boundary. The declaration supplies the accepted tag forms. Start and end execute under one logical invocation with distinct one-use credentials. Lexical ancestor IDs identify which instance may temporarily override its parent. A ToolRequest carries an ID, path and arguments and enters direct execution. Both paths preserve owner identity for terminal delivery.
 
-`ActionSchedulingScope` identifies the group for execution, sealing and cancellation. Model rounds, Tasks and inputs remain distinct even if their ID strings match. The execution envelope derives its round ID from the round scope and carries the individual call ID separately. `ScheduledAction` reads its execution ID from the contained `FunctionInvocation`.
+`ActionSchedulingScope` identifies the group for execution, sealing and cancellation. Model rounds, Tasks and inputs remain distinct even if their ID strings match. Each scope admits up to 120 logical Action calls. Further calls fail with `scopeActionLimitExceeded`. The execution envelope derives its round ID from the round scope and carries the individual call ID separately. `ScheduledAction` reads its execution ID from the contained `FunctionInvocation`.
 
 `CallResultSignal` carries an `ExecutionResult` from the scheduled ledger or a `ToolExecutionResult` with the actual value or execution error. Both retain the execution ID and owner. Result delivery acknowledgment and execution status are separate. `ActionExecutionEventSignal` carries starts and instance control events through a separate contract.
 
@@ -50,7 +50,7 @@ ActionReport holds at most 256 entries. Paths are nonempty up to 128 bytes; deta
 
 A dependencyFailed leaf is notStarted because an earlier prerequisite failed; the earlier failure retains its original code and details. Successful stored child evidence does not replace a finite value receipt; failed/cancelled evidence takes precedence.
 
-Failure classification prefers actual producer/report failure over pure cancellation. Real failures with successes are partialFailure; real failure without success is failed; cancellation-only is cancelled. ExecutionFailurePreserving prevents resource/scheduling cancellation checks from replacing a real failed report. NativeCleanupFailure retains original errors. Execution reports preserve unconfirmed cleanup, and owner-scoped cancel returns whether its selected work finished native cleanup.
+Failure classification prefers actual producer/report failure over pure cancellation. Real failures with successes are partialFailure; real failure without success is failed; cancellation-only is cancelled. ExecutionFailurePreserving prevents resource/scheduling cancellation checks from replacing a real failed report. NativeCleanupFailure retains original errors. Both scoped closeResources methods throw after joining their selected cleanup. Action round settlement joins both scheduled work and terminal delivery, including when end fails or the caller requests silent feedback. Execution reports preserve unconfirmed cleanup, and owner-scoped cancel returns whether its selected work finished native cleanup.
 
 ActionRequestSlot admits only matching request/session once. Completion is rejected before admission, after closure or after a prior result. take consumes the result/failure and closes; close releases retained content. Role permission is checked before Gateway, independently of this attachment's business scope.
 

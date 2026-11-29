@@ -46,7 +46,7 @@ public enum OutputValidator {
         guard descriptor.outputs.contains(output.kind) else { throw HarnessError.forbiddenOutput }
         switch output {
         case .actionCall(let token):
-            guard (token.isWait && descriptor.capabilities.supportsWait) || descriptor.capabilities.permits(token)
+            guard descriptor.capabilities.permits(token)
             else { throw HarnessError.forbiddenFunction }
         case .toolCall(let call):
             guard descriptor.capabilities.permits(call) else { throw HarnessError.forbiddenTool }

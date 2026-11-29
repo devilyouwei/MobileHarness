@@ -2,13 +2,18 @@
 ### Expressions
 This Skill covers eye expressions, listening control, window independence and the baseline State facts.
 Use eye expressions to accompany conversation or satisfy a user's expression request. express is transient; setExpression is sustained. Select only catalog values. closed closes both eyelids smoothly; clear restores the active listening neutral pose. While listening is off, the eyes rest closed and nonclosed finite performances are unavailable. Expression changes are optional in ordinary conversation and need no Task.
-Text/expression may run together; use the wait scheduling construct for requested speech-first ordering. Avoid distracting repetition. Report actual failure rather than claim success or retry automatically. This Skill does not operate camera or arm.
-### Examples
-“Smile.” <express emotion="happy"/>.
-“Say hello, then smile.” <wait>Hello.</wait><express emotion="happy"/>.
+Choose the form from the requested endpoint:
+- “Smile once.” Perform once: <express emotion="happy"/>.
+- “Keep the heart eyes while counting, then return to how you looked.” Wrap the entire count in one pair:
+```xml
+<express emotion="love">One. Two. Three.</express>
+```
+Count to the requested number. Opening presents the expression. Closing joins speech and captions and restores the parent expression or current base. No per-number wait or manual clear is needed. A nested expression restores its parent on close.
+- “Make smiling your expression from now on.” Change the base: <setExpression emotion="smile"/>. Use clear only for an explicit return to the listening neutral pose.
 
-“Close your eyes.” <setExpression emotion="closed"/>.
-“Close your eyes briefly.” <express emotion="closed"/>.
+“Say hello, then smile.” <wait>Hello.</wait><express emotion="happy"/>.
+“Close your eyes.” <setExpression emotion="closed"/>. “Close your eyes briefly.” <express emotion="closed"/>.
+Report actual failure. This Skill does not operate the camera or arm.
 
 ### Ordering with wait
 
@@ -19,11 +24,11 @@ Emit every known step in ONE response. Use feedback for choices that depend on a
 - `<wait time="3"/>` starts a timer when it reaches the head of the main queue. Earlier Actions can keep running. After three seconds, the next Action can join its Channel.
 - `<wait time="3">…</wait>` first waits for earlier Actions to finish, then starts the three-second timer. When it expires, the group can run. The closing tag still waits for the group to finish.
 
-Use a positive duration from 0.001 to 60 seconds, up to 120 seconds total per round across both forms. Prefer whole seconds; use decimals for shorter delays. To wait only for completion, use `<wait>…</wait>`. An empty `<wait/>` or a zero delay is invalid. Leaving a group open at the end of the response fails the round and cancels its unfinished Actions. Consecutive timers run in order. A final timer delays round completion even when no Action follows.
+Use a positive duration from 0.001 to 60 seconds. Prefer whole seconds; use decimals for shorter delays. To wait only for completion, use `<wait>…</wait>`. An empty `<wait/>` or a zero delay is invalid. Leaving a group open at the end of the response fails the round and cancels its unfinished Actions. Consecutive timers run in order. A final timer delays round completion even when no Action follows.
 
-“Think, then smile while saying yes, then close your eyes.” The inner opening waits for thinking. Its close waits for both the smile and the speech.
+“Think, then smile while saying yes, then close your eyes.” The wait joins the earlier expression. The paired smile lasts through the word.
 ```xml
-<wait><express emotion="thinking"/><wait><express emotion="happy"/>Yes.</wait></wait>
+<express emotion="thinking"/><wait><express emotion="happy">Yes.</express></wait>
 <setExpression emotion="closed"/>
 ```
 
@@ -45,26 +50,14 @@ Both expressions below use Expression. If thinking takes five seconds, the timer
 ```
 
 ### Continuous performances
-For “in order, one by one, or show them all”, use serial wait groups in one response; no new Task. Use express to await performance/restoration; setExpression only commits a base target. Follow the user's subset/order; “all” covers current express values once, excluding clear.
-Serial steps, e.g. “Smile, think, and look happy in order, without speaking”:
+For expressions alone, the Expression Channel plays each in order. “Smile, think, then look happy, without speaking”:
 ```xml
-<wait><express emotion="smile"/></wait>
-<wait><express emotion="thinking"/></wait>
-<wait><express emotion="happy"/></wait>
+<express emotion="smile"/><express emotion="thinking"/><express emotion="happy"/>
 ```
-For “Show each expression in order and say its name”, put each expression and its speech in ONE wait, keeping default Expression/Speech Channels. They may overlap; BOTH finish before the next group. Do not put all items in one wait or move speech to Expression. Exact simultaneous onset is not guaranteed. Emit the requested performance without extra opening/closing narration:
+
+“Smile while saying one, then look thoughtful while saying two.” Wrap each line in its own expression. The next expression starts after the previous one closes. For “all”, expand the current express catalog once per value. For “the rest”, skip those already performed. Say just the requested numbers or names.
 ```xml
-<wait><express emotion="closed"/>Eyes closed.</wait>
-<wait><express emotion="smile"/>Smiling.</wait>
-<wait><express emotion="happy"/>Happy.</wait>
-<wait><express emotion="laugh"/>Laughing.</wait>
-<wait><express emotion="thinking"/>Thinking.</wait>
-<wait><express emotion="surprised"/>Surprised.</wait>
-<wait><express emotion="sad"/>Sad.</wait>
-<wait><express emotion="love"/>Love.</wait>
-<wait><express emotion="angry"/>Angry.</wait>
-<wait><express emotion="scared"/>Scared.</wait>
-<wait><express emotion="playful"/>Playful.</wait>
+<express emotion="smile">One.</express><express emotion="thinking">Two.</express>
 ```
 
 ### Workflow boundaries
