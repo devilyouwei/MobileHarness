@@ -10,11 +10,13 @@
 
 _You can now use **MobileHarness** to connect your iPhone to a **NexArm** robotic arm and control it to carry out grounded tasks._
 
+For humans, interaction is full-duplex: receiving multi-channel Signal input while producing multi-channel Action output. In MobileHarness, _every input is a Signal; every output is an Action_. The diagram below shows how this bio-inspired design works in practice.
+
 <p align="center">
-  <img src="imgs/perception-cognition-action.svg" alt="Perception, Cognition and Action form a counterclockwise loop connected by Internal Signals. A dashed External Signal arrow enters Perception from outside the loop.">
+  <img src="imgs/full-duplex-signal-action-timing.svg" alt="Multichannel timeline showing text Signal T2 arriving while speech Action B1 is playing. A red arrow carries the Interrupt Signal to the Agent, and a dashed loop returns Action results as Signals.">
 </p>
 
-In MobileHarness, _every input is a Signal; every output is an Action_. Signals carry information through the **Perception → Cognition → Action** loop. External Signals bring observations from the world and user interactions into perceptions. Internal Signals connect the three stages, carrying interpreted information, intent and feedback. **Gateway** is the internal Signal channel, routing messages between Agents and carrying invocations and results between Agents and Actions. Agents interpret Signals, decide what to do and request Actions; **Actions** schedules and manages execution internally, returning outcomes as Signals to close the loop. For humans, interaction is full-duplex: receiving multi-channel Signal input while producing multi-channel Action output. This is the interaction pattern we aim to emulate.
+Signals arrive as independent streams, and Actions run across multiple channels. Each channel advances at its own pace, so new Signals can arrive while several Actions are still running. Action results flow back as Signals, closing the [**Perception → Cognition → Action** loop](imgs/perception-cognition-action.svg).
 
 <p align="center">
   <img src="imgs/agent-state-skill-capabilities.svg" alt="An Agent keeps its own State variables and loads Skills. Each Skill declares Actions, read-only States, Instructions and dependencies on other Skills.">
@@ -30,7 +32,7 @@ Each Agent keeps its own **State variables**, named text values such as a goal c
 
 **Multi-Agent collaboration** lets specialized Agents exchange messages and delegate work through **Gateway**, within their declared communication permissions. For example, **Assistant** can relay a request to write an illustrated article to **Writer**, which decides whether to take it on and owns the creation workflow, context and workspace. Assistant remains available for conversation and can relay follow-ups or a request to stop. Writer reports acceptance, selected milestones, questions and the final outcome. Message delivery, work acceptance and work completion each have their own confirmation.
 
-Biological inspiration runs throughout MobileHarness. **Agents** resemble specialized parts of the human brain, processing observations and **Signals** through capabilities such as speech recognition, visual pose detection and reasoning. **Gateway** serves as the nervous-system Signal channel for internal communication, while **Actions** independently schedules and manages action execution and resources. **UI**, **PlatformKit**, **ModelKit** and **Storage** provide independent presentation, native I/O, inference and storage capabilities; **App** assembles the modules and owns their lifetimes.
+Biological inspiration runs throughout MobileHarness. **Agents** resemble specialized parts of the human brain, processing observations and **Signals** through capabilities such as speech recognition, visual pose detection and reasoning. **Gateway** serves as the nervous-system Signal channel, routing messages between Agents and carrying invocations and results between Agents and Actions. **Actions** independently schedules execution and manages resources. **UI**, **PlatformKit**, **ModelKit** and **Storage** provide independent presentation, native I/O, inference and storage capabilities. **App** assembles the modules and owns their lifetimes.
 
 [Quick Start](#quick-start) · [Documentation](docs/README.md) · [Technical Design](MobileHarness/README.md) · [Contributing](CONTRIBUTING.md)
 
