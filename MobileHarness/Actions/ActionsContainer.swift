@@ -154,7 +154,9 @@ import Foundation
                 }
                 grouped[binding.path, default: []].append(binding)
             }
-            guard grouped.count <= 256 else { throw ActionsContainerError.capacityExceeded }
+            guard grouped.count <= FunctionContractLimits.catalogFunctions else {
+                throw ActionsContainerError.capacityExceeded
+            }
             definitions = grouped
             snapshot = ActionCatalogSnapshot(
                 revision: UUID(), entries: grouped.values.flatMap { $0.map(Self.descriptor) })

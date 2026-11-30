@@ -25,7 +25,9 @@ public enum CooperativeExecution {
         body: @escaping @Sendable () async throws -> Value
     ) async throws -> Outcome<Value> {
         try Task.checkCancellation()
-        guard timeout > .zero && timeout <= .seconds(86_400) else { throw ConfigurationError.invalidTimeout }
+        guard timeout > .zero && timeout <= FunctionContractLimits.maximumExecutionTimeout else {
+            throw ConfigurationError.invalidTimeout
+        }
         return try await withThrowingTaskGroup(of: Event<Value>.self) { group in
             group.addTask {
                 do { return .completed(.success(try await body())) } catch { return .completed(.failure(error)) }

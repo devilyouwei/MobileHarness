@@ -1365,3 +1365,41 @@ private actor OwnedEventSubscription {
     #expect(try await restarted.stateSnapshot().runtime["channels"] == .count(0))
     await restarted.shutdown()
 }
+
+@Test func gatewayAddressedAndEventChannelBoundsUseSeparateUTF8Limits() async throws {
+    let transport = SignalTransport()
+    let maximumAddressedChannel = String(repeating: "é", count: 128)
+    let oversizedAddressedChannel = maximumAddressedChannel + "a"
+    try await transport.registerChannel(maximumAddressedChannel, kind: .send)
+    await #expect(throws: SignalTransportError.channelUnavailable(oversizedAddressedChannel)) {
+        try await transport.registerChannel(oversizedAddressedChannel, kind: .send)
+    }
+    try await transport.validateEnvelope(
+        .init(
+            id: "message", sessionID: "session", contract: "test.v1", channel: maximumAddressedChannel, payloadBytes: 0)
+    )
+    await #expect(throws: SignalTransportError.invalidEnvelope) {
+        try await transport.validateEnvelope(
+            .init(
+                id: "message", sessionID: "session", contract: "test.v1", channel: oversizedAddressedChannel,
+                payloadBytes: 0))
+    }
+    let maximumEventChannel = "test." + String(repeating: "a", count: 59)
+    _ = try EventChannel(maximumEventChannel)
+    #expect(throws: SignalTransportError.invalidEnvelope) { try EventChannel(maximumEventChannel + "a") }
+}
+
+@Test func invocationSnapshotChecksEncodedBytesIncludingEscapes() throws {
+    let limit = 4 * 1024 * 1024
+    let escapedText = String(repeating: "\"", count: 64)
+    let base = try ActionInvocationSnapshot(.init(actionPath: gatewayPath, parameters: ["text": escapedText]))
+    let exact = escapedText + String(repeating: "a", count: limit - base.encodedBytes)
+    let snapshot = try ActionInvocationSnapshot(.init(actionPath: gatewayPath, parameters: ["text": exact]))
+    #expect(snapshot.encodedBytes == limit)
+
+    let oversized = exact + "a"
+    #expect(oversized.utf8.count + "text".utf8.count + gatewayPath.description.utf8.count < limit)
+    #expect(throws: ActionInvocationSnapshot.InvalidSnapshot.capacityExceeded) {
+        try ActionInvocationSnapshot(.init(actionPath: gatewayPath, parameters: ["text": oversized]))
+    }
+}

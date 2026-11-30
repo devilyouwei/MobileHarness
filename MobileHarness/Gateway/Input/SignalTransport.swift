@@ -101,29 +101,39 @@ public actor SignalTransport {
         receive: @escaping @Sendable (GatewaySignal) async throws -> Void
     ) throws {
         try validateRequestEndpoint(endpoint)
-        guard !contract.isEmpty, contract.utf8.count <= 128 else { throw SignalTransportError.invalidEnvelope }
+        guard !contract.isEmpty, contract.utf8.count <= GatewayLimits.Envelope.contractBytes else {
+            throw SignalTransportError.invalidEnvelope
+        }
         let binding = ChannelProtocol(channel: channel, contract: contract)
         guard receivers[endpoint]?[binding] == nil else { return }
-        guard (receivers[endpoint]?.count ?? 0) < 128 else { throw SignalTransportError.capacityExceeded }
+        guard (receivers[endpoint]?.count ?? 0) < GatewayLimits.Addressed.receiverBindings else {
+            throw SignalTransportError.capacityExceeded
+        }
         try declareChannel(channel, kind: .send, endpoint: endpoint)
         receivers[endpoint, default: [:]][binding] = receive
     }
 
     public func registerSender(_ endpoint: SignalEndpoint, channel: String, contract: String) throws {
         try validateRequestEndpoint(endpoint)
-        guard !contract.isEmpty, contract.utf8.count <= 128 else { throw SignalTransportError.invalidEnvelope }
+        guard !contract.isEmpty, contract.utf8.count <= GatewayLimits.Envelope.contractBytes else {
+            throw SignalTransportError.invalidEnvelope
+        }
         let grant = ChannelProtocol(channel: channel, contract: contract)
         guard outbound[endpoint]?.contains(grant) != true else { return }
-        guard (outbound[endpoint]?.count ?? 0) < 128 else { throw SignalTransportError.capacityExceeded }
+        guard (outbound[endpoint]?.count ?? 0) < GatewayLimits.Addressed.senderBindings else {
+            throw SignalTransportError.capacityExceeded
+        }
         try registerChannel(channel, kind: .send)
         outbound[endpoint, default: []].insert(grant)
     }
 
     private func validateChannel(_ name: String, kind: SignalChannelKind) throws {
-        guard !name.isEmpty, name.utf8.count <= 256,
+        guard !name.isEmpty, name.utf8.count <= GatewayLimits.Envelope.channelBytes,
             definitions[name].map({ $0 == kind }) ?? true
         else { throw SignalTransportError.channelUnavailable(name) }
-        guard definitions[name] != nil || definitions.count < 256 else { throw SignalTransportError.capacityExceeded }
+        guard definitions[name] != nil || definitions.count < GatewayLimits.Addressed.channels else {
+            throw SignalTransportError.capacityExceeded
+        }
     }
 
     /// Declaring a channel selects its transport. Only a receiver or producer binding admits delivery.
@@ -170,12 +180,18 @@ public actor SignalTransport {
         receive: @escaping @Sendable (GatewaySignal) async throws -> Void
     ) async throws -> SignalEndpoint {
         guard !closed else { throw SignalTransportError.closed }
-        guard !address.isEmpty, address.utf8.count <= 64, !incarnation.isEmpty, incarnation.utf8.count <= 128 else {
+        guard !address.isEmpty, address.utf8.count <= GatewayLimits.Envelope.endpointAddressBytes, !incarnation.isEmpty,
+            incarnation.utf8.count <= GatewayLimits.Envelope.endpointIncarnationBytes
+        else {
             throw SignalTransportError.invalidEnvelope
         }
-        guard endpoints[address] != nil || endpoints.count < 128 else { throw SignalTransportError.capacityExceeded }
+        guard endpoints[address] != nil || endpoints.count < GatewayLimits.Addressed.endpoints else {
+            throw SignalTransportError.capacityExceeded
+        }
         guard replaceExisting || endpoints[address] == nil else { throw SignalTransportError.duplicateEndpoint }
-        guard Set(definitions.keys).union(declared).count <= 256 else { throw SignalTransportError.capacityExceeded }
+        guard Set(definitions.keys).union(declared).count <= GatewayLimits.Addressed.channels else {
+            throw SignalTransportError.capacityExceeded
+        }
         for name in declared { try validateChannel(name, kind: .send) }
         for name in declared { definitions[name] = .send }
         if let existing = endpoints[address], existing.port.incarnation == incarnation {
@@ -228,9 +244,11 @@ public actor SignalTransport {
     /// Directed delivery acknowledges the receiver's return and bounds the whole request.
     public func send(
         source: SignalEndpoint, target: SignalEndpoint, envelope: SignalEnvelope,
-        payload: any Sendable, timeout: Duration = .seconds(30)
+        payload: any Sendable, timeout: Duration = GatewayLimits.defaultAddressedTimeout
     ) async throws {
-        guard timeout > .zero, timeout <= .seconds(120) else { throw SignalTransportError.invalidEnvelope }
+        guard timeout > .zero, timeout <= GatewayLimits.Addressed.maximumTimeout else {
+            throw SignalTransportError.invalidEnvelope
+        }
         try validateEnvelope(envelope)
         try validateEndpoint(source, target: target)
         try validateSendChannel(envelope.channel, target: target)
@@ -269,8 +287,12 @@ public actor SignalTransport {
             throw SignalTransportError.staleEndpoint
         }
         // Ordinary traffic cannot consume the reserve needed for trusted cleanup delivery.
-        let slotLimit = envelope.cleanup || envelope.control ? 256 : 240
-        let byteLimit = envelope.cleanup || envelope.control ? 8 * 1024 * 1024 : 8 * 1024 * 1024 - 256 * 1024
+        let slotLimit =
+            envelope.cleanup || envelope.control
+            ? GatewayLimits.Addressed.deliverySlots : GatewayLimits.Addressed.ordinarySlots
+        let byteLimit =
+            envelope.cleanup || envelope.control
+            ? GatewayLimits.Addressed.deliveryBytes : GatewayLimits.Addressed.ordinaryBytes
         guard active < slotLimit, envelope.payloadBytes <= byteLimit - bytes else {
             throw SignalTransportError.capacityExceeded
         }
@@ -352,12 +374,12 @@ public actor SignalTransport {
     func validateEnvelope(_ envelope: SignalEnvelope) throws {
         guard !closed else { throw SignalTransportError.closed }
         if !envelope.cleanup { try admission?.check() }
-        guard envelope.version == 1, (0...8).contains(envelope.hops),
-            !envelope.id.isEmpty, envelope.id.utf8.count <= 128,
-            !envelope.sessionID.isEmpty, envelope.sessionID.utf8.count <= 128,
-            !envelope.contract.isEmpty, envelope.contract.utf8.count <= 128,
-            !envelope.channel.isEmpty, envelope.channel.utf8.count <= 256,
-            envelope.payloadBytes >= 0, envelope.payloadBytes <= 8 * 1024 * 1024
+        guard envelope.version == 1, (0...GatewayLimits.Envelope.maximumHops).contains(envelope.hops),
+            !envelope.id.isEmpty, envelope.id.utf8.count <= GatewayLimits.Envelope.messageIDBytes,
+            !envelope.sessionID.isEmpty, envelope.sessionID.utf8.count <= GatewayLimits.Envelope.sessionIDBytes,
+            !envelope.contract.isEmpty, envelope.contract.utf8.count <= GatewayLimits.Envelope.contractBytes,
+            !envelope.channel.isEmpty, envelope.channel.utf8.count <= GatewayLimits.Envelope.channelBytes,
+            envelope.payloadBytes >= 0, envelope.payloadBytes <= GatewayLimits.Addressed.deliveryBytes
         else { throw SignalTransportError.invalidEnvelope }
         if let expiry = envelope.expiresAt, expiry <= .now { throw SignalTransportError.expired }
     }
@@ -395,7 +417,10 @@ public struct SignalChannelDispatcher<Value: Sendable>: Sendable {
 
     public init(channels: Set<String>, capacities: [String: Int] = [:]) {
         let entries = channels.sorted().map { channel in
-            let capacity = min(max(capacities[channel] ?? 16, 1), 256)
+            let range = GatewayLimits.Dispatch.orderedCapacity
+            let capacity = min(
+                max(capacities[channel] ?? GatewayLimits.Dispatch.defaultOrderedCapacity, range.lowerBound),
+                range.upperBound)
             return (channel, AsyncStream<Value>.makeStream(bufferingPolicy: .bufferingOldest(capacity)))
         }
         queues = Dictionary(uniqueKeysWithValues: entries.map { ($0.0, $0.1.continuation) })
@@ -441,7 +466,7 @@ public actor SignalWorkPool {
         _ operation: @escaping @Sendable () async throws -> Void
     ) throws -> Task<Void, any Error> {
         try Task.checkCancellation()
-        guard inFlight < 128 else { throw SignalTransportError.capacityExceeded }
+        guard inFlight < GatewayLimits.Dispatch.runningWork else { throw SignalTransportError.capacityExceeded }
         inFlight += 1
         return Task {
             defer { inFlight -= 1 }

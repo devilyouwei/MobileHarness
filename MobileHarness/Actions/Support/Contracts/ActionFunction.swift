@@ -21,7 +21,9 @@ public struct ActionFunction: Sendable {
     private let resourceResolver: (@Sendable (FunctionRequest) throws -> Set<ActionResource>)?
     public func requiredResources(for call: FunctionRequest) throws -> Set<ActionResource> {
         let resolved = try resourceResolver?(call) ?? resources
-        guard resolved.count <= 8 else { throw ActionExecutionError.invalidDefinition(path) }
+        guard resolved.count <= FunctionContractLimits.resourcesPerInvocation else {
+            throw ActionExecutionError.invalidDefinition(path)
+        }
         return resolved
     }
 
@@ -74,8 +76,8 @@ public struct ActionFunction: Sendable {
     /// Canonical wire-level checks. Domain decoders enforce their tighter constraints before effects.
     public func validateInput(_ call: FunctionRequest) throws {
         guard call.actionPath == path else { throw ActionExecutionError.invalidInvocation }
-        guard call.parameters.count <= 32,
-            call.parameters.allSatisfy({ $0.key.utf8.count <= 64 })
+        guard call.parameters.count <= FunctionContractLimits.parameters,
+            call.parameters.allSatisfy({ $0.key.utf8.count <= FunctionContractLimits.parameterKeyBytes })
         else { throw ActionArguments.ValidationError.invalidKeys }
         guard let declaration, !declaration.parameters.isEmpty else { return }
         let arguments = ActionArguments(call.parameters)
@@ -120,10 +122,13 @@ public struct ActionFunction: Sendable {
             throw ActionExecutionError.invalidDefinition(path)
         }
         guard path.isValid,
-            !displayName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, displayName.utf8.count <= 256,
-            !completion.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, completion.utf8.count <= 512,
-            resources.count <= 8, resources.allSatisfy({ ActionIdentifier.validName($0.rawValue) }),
-            timeout > .zero, timeout <= .seconds(86_400)
+            !displayName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+            displayName.utf8.count <= FunctionContractLimits.displayNameBytes,
+            !completion.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+            completion.utf8.count <= FunctionContractLimits.completionTextBytes,
+            resources.count <= FunctionContractLimits.resourcesPerInvocation,
+            resources.allSatisfy({ ActionIdentifier.validName($0.rawValue) }),
+            timeout > .zero, timeout <= FunctionContractLimits.maximumExecutionTimeout
         else { throw ActionExecutionError.invalidDefinition(path) }
     }
 

@@ -30,6 +30,8 @@ Action/Tool requests and response encoding are protocol-neutral values. ActionNa
 
 ## Validation and bounds
 
+[Config.swift](Config.swift) defines the shared limits. ActionInvocationSnapshot checks its own argument count and the encoded JSON dictionary plus the function path. The inline snapshot threshold controls archival, independently of function argument validation.
+
 Address segments are ASCII identifiers, at most 64 UTF-8 bytes; first character is a letter/underscore, later characters may include digits, underscore and hyphen. Resource names may include dots. Construction alone does not mean validation has occurred.
 
 Declarations require a valid address, nonempty description up to 2,048 bytes, at most 32 distinct parameters and bounded descriptions/constraints. Enum lists have at most 32 unique entries. Native schemas encode transport arguments as strings while retaining required/enumerated constraints; semantic integer/number/boolean parsing remains explicit. Function display name is nonempty up to 256 bytes, completion description up to 512 bytes, resource sets at most eight and timeout in (0, 86,400] seconds. CapabilityCatalog accepts at most 32 modules and 256 canonical functions and rejects duplicates.

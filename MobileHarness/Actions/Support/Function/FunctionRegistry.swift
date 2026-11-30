@@ -5,7 +5,9 @@ public struct FunctionRegistry: Sendable {
     private let definitions: [ActionIdentifier: ActionFunction]
     public init() { definitions = [:] }
     public init(definitions: [ActionFunction]) throws {
-        guard definitions.count <= 256 else { throw ActionExecutionError.definitionCapacityExceeded }
+        guard definitions.count <= FunctionContractLimits.catalogFunctions else {
+            throw ActionExecutionError.definitionCapacityExceeded
+        }
         var entries: [ActionIdentifier: ActionFunction] = [:]
         for function in definitions {
             try function.validate()

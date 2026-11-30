@@ -15,7 +15,9 @@ public struct ToolModuleProjection: ToolModule { public let definitions: [Action
 public struct ActionBindingCatalog: ActionBindingModule {
     public let definitions: [ActionBinding]
     public init(definitions: [ActionBinding]) throws {
-        guard definitions.count <= 256 else { throw ActionExecutionError.definitionCapacityExceeded }
+        guard definitions.count <= FunctionContractLimits.catalogFunctions else {
+            throw ActionExecutionError.definitionCapacityExceeded
+        }
         var paths: Set<ActionIdentifier> = []
         for binding in definitions {
             try binding.validate()

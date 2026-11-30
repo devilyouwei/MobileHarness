@@ -11,7 +11,9 @@ public struct EventChannel: Sendable, Hashable {
 private enum SignalEventNames {
     static func channel(_ value: String) -> Bool {
         let parts = value.split(separator: ".", omittingEmptySubsequences: false)
-        guard value.utf8.count <= 64, (2...5).contains(parts.count) else { return false }
+        guard value.utf8.count <= GatewayLimits.Events.channelBytes,
+            GatewayLimits.Events.channelSegments.contains(parts.count)
+        else { return false }
         return parts.allSatisfy { part in
             guard let first = part.utf8.first, (97...122).contains(first) else { return false }
             return part.utf8.allSatisfy { (97...122).contains($0) || (48...57).contains($0) }
@@ -24,7 +26,8 @@ private enum SignalEventNames {
         guard let version = parts.last, version.first == "v", version.dropFirst().first != "0",
             !version.dropFirst().isEmpty, version.dropFirst().utf8.allSatisfy({ (48...57).contains($0) })
         else { return false }
-        return value.utf8.count <= 64 && channel(parts.dropLast().joined(separator: "."))
+        return value.utf8.count <= GatewayLimits.Events.protocolIDBytes
+            && channel(parts.dropLast().joined(separator: "."))
     }
 }
 public struct SignalEventProtocol<Event: Sendable>: Sendable {
@@ -38,8 +41,9 @@ public struct SignalEventProtocol<Event: Sendable>: Sendable {
         measure: @escaping @Sendable (Event) throws -> Int,
         variant: @escaping @Sendable (Event) -> String? = { _ in nil }
     ) throws {
-        guard SignalEventNames.protocolID(id), (1...4_194_304).contains(maximumBytes), variants.count <= 32,
-            variants.allSatisfy({ !$0.isEmpty && $0.utf8.count <= 64 })
+        guard SignalEventNames.protocolID(id), GatewayLimits.Events.payloadBytes.contains(maximumBytes),
+            variants.count <= GatewayLimits.Events.variants,
+            variants.allSatisfy({ !$0.isEmpty && $0.utf8.count <= GatewayLimits.Events.variantBytes })
         else { throw SignalTransportError.invalidEnvelope }
         self.id = id
         self.variants = variants
@@ -57,8 +61,10 @@ public struct SignalEventConfiguration: Sendable {
     public let controlBytes: Int
     public let observers: Int
     public static let standard = Self(
-        publications: 128, branches: 256, bytes: 8 * 1024 * 1024,
-        branchCapacity: 16, controlSlots: 16, controlBytes: 256 * 1024, observers: 8, validated: true)
+        publications: GatewayLimits.Events.defaultPublications, branches: GatewayLimits.Events.defaultBranches,
+        bytes: GatewayLimits.Events.defaultBytes, branchCapacity: GatewayLimits.Events.defaultBranchCapacity,
+        controlSlots: GatewayLimits.Events.defaultControlSlots, controlBytes: GatewayLimits.Events.defaultControlBytes,
+        observers: GatewayLimits.Events.defaultObservers, validated: true)
     private init(
         publications: Int, branches: Int, bytes: Int, branchCapacity: Int, controlSlots: Int, controlBytes: Int,
         observers: Int, validated: Bool
@@ -75,9 +81,11 @@ public struct SignalEventConfiguration: Sendable {
         publications: Int, branches: Int, bytes: Int, branchCapacity: Int, controlSlots: Int, controlBytes: Int,
         observers: Int
     ) throws {
-        guard (1...1024).contains(publications), (1...4096).contains(branches), (1024...67_108_864).contains(bytes),
-            (1...256).contains(branchCapacity), (0..<min(publications, branches)).contains(controlSlots),
-            (0..<bytes).contains(controlBytes), (0...16).contains(observers)
+        guard GatewayLimits.Events.publicationRange.contains(publications),
+            GatewayLimits.Events.branchRange.contains(branches), GatewayLimits.Events.byteRange.contains(bytes),
+            GatewayLimits.Events.branchCapacityRange.contains(branchCapacity),
+            (0..<min(publications, branches)).contains(controlSlots),
+            (0..<bytes).contains(controlBytes), GatewayLimits.Events.observerRange.contains(observers)
         else { throw SignalTransportError.invalidEnvelope }
         self.init(
             publications: publications, branches: branches, bytes: bytes, branchCapacity: branchCapacity,
@@ -162,7 +170,7 @@ public actor SignalEventTransport {
         if let existing = definitions[channel] {
             guard existing == definition else { throw SignalTransportError.schemaMismatch }
         } else {
-            guard definitions.count < 64 else { throw SignalTransportError.capacityExceeded }
+            guard definitions.count < GatewayLimits.Events.channels else { throw SignalTransportError.capacityExceeded }
             definitions[channel] = definition
         }
         return definition
@@ -177,7 +185,7 @@ public actor SignalEventTransport {
         if let existing = producers.first(where: { $0.value.endpoint == endpoint && $0.value.channel == channel }) {
             return .init(id: existing.key, endpoint: endpoint, channel: channel, protocolID: descriptor.id)
         }
-        guard producers.count < 256 else { throw SignalTransportError.capacityExceeded }
+        guard producers.count < GatewayLimits.Events.producers else { throw SignalTransportError.capacityExceeded }
         let id = UUID()
         producers[id] = Producer(
             endpoint: endpoint, channel: channel, definition: definition,
@@ -192,10 +200,11 @@ public actor SignalEventTransport {
         sources: Set<String>, variants: Set<String>? = nil, scope: String? = nil, sessionID: String? = nil
     ) async throws -> SignalEventSubscription {
         guard let transport else { throw SignalTransportError.closed }
-        guard !sources.isEmpty, sources.count <= 16, sources.allSatisfy({ !$0.isEmpty && $0.utf8.count <= 64 }),
+        guard !sources.isEmpty, sources.count <= GatewayLimits.Events.sourcesPerSubscription,
+            sources.allSatisfy({ !$0.isEmpty && $0.utf8.count <= GatewayLimits.Envelope.endpointAddressBytes }),
             variants.map({ !$0.isEmpty && $0.isSubset(of: descriptor.variants) }) ?? true,
-            scope.map({ !$0.isEmpty && $0.utf8.count <= 128 }) ?? true,
-            sessionID.map({ !$0.isEmpty && $0.utf8.count <= 128 }) ?? true
+            scope.map({ !$0.isEmpty && $0.utf8.count <= GatewayLimits.Events.scopeIDBytes }) ?? true,
+            sessionID.map({ !$0.isEmpty && $0.utf8.count <= GatewayLimits.Envelope.sessionIDBytes }) ?? true
         else { throw SignalTransportError.invalidEnvelope }
         try await transport.declareChannel(channel.id, kind: .pubSub, endpoint: endpoint)
         let definition = try bind(channel, descriptor: descriptor)
@@ -208,8 +217,9 @@ public actor SignalEventTransport {
         }) {
             return .init(id: existing.key)
         }
-        guard subscribers.count < 512,
-            subscribers.values.filter({ $0.channel == channel && $0.scope == scope }).count < 16
+        guard subscribers.count < GatewayLimits.Events.subscribers,
+            subscribers.values.filter({ $0.channel == channel && $0.scope == scope }).count
+                < GatewayLimits.Events.subscribersPerChannelScope
         else {
             throw SignalTransportError.capacityExceeded
         }
@@ -251,7 +261,7 @@ public actor SignalEventTransport {
         guard let producer = producers[publisher.id], producer.endpoint == publisher.endpoint,
             producer.channel == publisher.channel, producer.definition.protocolID == envelope.contract,
             let definition = definitions[producer.channel], definition.type == ObjectIdentifier(Event.self),
-            scope.map({ !$0.isEmpty && $0.utf8.count <= 128 }) ?? true
+            scope.map({ !$0.isEmpty && $0.utf8.count <= GatewayLimits.Events.scopeIDBytes }) ?? true
         else { throw SignalTransportError.staleEndpoint }
         if let name = envelope.explicitChannel, name != producer.channel.id {
             throw SignalTransportError.channelUnavailable(name)
@@ -368,7 +378,7 @@ public actor SignalEventTransport {
                 bytes -= retained
                 if useObserver { observers -= 1 }
                 history.append((id, results))
-                if history.count > 128 { history.removeFirst() }
+                if history.count > GatewayLimits.Events.settledPublications { history.removeFirst() }
                 await settled(results)
                 publications[id] = nil
                 return results

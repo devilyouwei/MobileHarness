@@ -4,7 +4,6 @@ import FunctionContracts
 
 /// Direct-protocol projection over canonical executable definitions.
 public actor ToolRegistry {
-    private static let definitionCapacity = 256
     private var functions = FunctionRegistry()
     private var definitions: [String: ActionBinding] = [:]
     public init() {}
@@ -20,10 +19,10 @@ public actor ToolRegistry {
     }
 
     public init(modules: [any ToolModule], functions: FunctionRegistry? = nil) throws {
-        guard modules.count <= 32 else { throw ToolRegistryError.queueFull }
+        guard modules.count <= FunctionContractLimits.catalogModules else { throw ToolRegistryError.queueFull }
         var entries: [String: ActionBinding] = [:]
         for module in modules {
-            guard module.definitions.count <= Self.definitionCapacity - entries.count else {
+            guard module.definitions.count <= FunctionContractLimits.catalogFunctions - entries.count else {
                 throw ToolRegistryError.queueFull
             }
             for definition in module.definitions {
@@ -53,7 +52,7 @@ public actor ToolRegistry {
         try Self.validate(definition)
         let path = definition.path.description
         guard definitions[path] == nil else { throw ToolRegistryError.duplicateHandler }
-        guard definitions.count < Self.definitionCapacity else { throw ToolRegistryError.queueFull }
+        guard definitions.count < FunctionContractLimits.catalogFunctions else { throw ToolRegistryError.queueFull }
         functions = try functions.registering(definition.function)
         definitions[path] = definition
     }

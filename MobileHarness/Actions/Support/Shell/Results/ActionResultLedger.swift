@@ -38,8 +38,8 @@ struct ActionResultLedger {
     let capacity: Int
     let deliveryTimeout: Duration
 
-    init(capacity: Int, deliveryTimeout: Duration = .seconds(60)) {
-        precondition((1...1024).contains(capacity) && deliveryTimeout > .zero)
+    init(capacity: Int, deliveryTimeout: Duration = ExecutionLimits.defaultResultDeliveryTimeout) {
+        precondition(ExecutionLimits.Results.capacityRange.contains(capacity) && deliveryTimeout > .zero)
         self.capacity = capacity
         self.deliveryTimeout = deliveryTimeout
     }
@@ -74,7 +74,9 @@ struct ActionResultLedger {
     }
 
     private func checkBatchCapacity() throws {
-        guard batches.count - collectedBatches.count < 1024 else { throw ActionSchedulingError.resultCapacityExceeded }
+        guard batches.count - collectedBatches.count < ExecutionLimits.Results.unsettledOrUncollectedBatches else {
+            throw ActionSchedulingError.resultCapacityExceeded
+        }
     }
 
     mutating func retireBatches(where matches: (BatchKey) -> Bool) {
@@ -92,7 +94,9 @@ struct ActionResultLedger {
 
     private mutating func rememberCollected(_ id: BatchKey) {
         guard batches[id] != nil, !collectedBatches.contains(id) else { return }
-        if collectedBatches.count == 256 { batches[collectedBatches.removeFirst()] = nil }
+        if collectedBatches.count == ExecutionLimits.Results.collectedBatchHistory {
+            batches[collectedBatches.removeFirst()] = nil
+        }
         collectedBatches.append(id)
     }
 
@@ -131,7 +135,9 @@ struct ActionResultLedger {
         guard invocation.owner != nil else { throw ActionExecutionError.invalidInvocation }
         let snapshot = try ActionInvocationSnapshot(invocation.call)
         let retained = entries.values.reduce(0) { $0 + $1.snapshot.retainedBytes }
-        guard retained + snapshot.retainedBytes <= 32 * 1024 * 1024, entries.count < capacity else {
+        guard retained + snapshot.retainedBytes <= ExecutionLimits.Results.pendingInvocationBytes,
+            entries.count < capacity
+        else {
             throw ActionSchedulingError.resultCapacityExceeded
         }
         return snapshot
@@ -226,8 +232,9 @@ struct ActionResultLedger {
     }
 
     private func deferRetry(_ entry: inout Entry) {
-        entry.attempts = min(entry.attempts + 1, 10)
-        entry.nextAttempt = .now.advanced(by: .milliseconds(100 * entry.attempts))
+        entry.attempts = min(entry.attempts + 1, ExecutionLimits.Results.maximumRetrySteps)
+        entry.nextAttempt = .now.advanced(
+            by: .milliseconds(ExecutionLimits.Results.retryStepMilliseconds * entry.attempts))
     }
 
     mutating func close(sessionID: String? = nil) {
@@ -254,13 +261,15 @@ struct ActionResultLedger {
             }
             settledOne(in: batch)
         }
-        if history.count == 256 {
+        if history.count == ExecutionLimits.Results.settledResultHistory {
             history.removeFirst()
         }
         history.append(
             Record(
                 executionID: id, result: entry.result, state: state))
-        while history.reduce(0, { $0 + ($1.result?.invocation?.retainedBytes ?? 0) }) > 32 * 1024 * 1024 {
+        while history.reduce(0, { $0 + ($1.result?.invocation?.retainedBytes ?? 0) })
+            > ExecutionLimits.Results.historicalInvocationBytes
+        {
             history.removeFirst()
         }
     }

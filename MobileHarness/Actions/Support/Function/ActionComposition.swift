@@ -37,7 +37,9 @@ public struct ActionComposition: Sendable {
     public let resources: Set<ActionResource>
     public init(_ root: Node) throws {
         let validated = try Self.validate(root, depth: 0)
-        guard validated.count <= 256, validated.resources.count <= 8 else { throw ConfigurationError.limit }
+        guard validated.count <= 256, validated.resources.count <= FunctionContractLimits.resourcesPerInvocation else {
+            throw ConfigurationError.limit
+        }
         _ = try Self.budget(root)
         self.root = root
         resources = validated.resources

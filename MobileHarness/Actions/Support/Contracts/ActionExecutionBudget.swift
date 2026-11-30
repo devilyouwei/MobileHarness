@@ -3,7 +3,7 @@ import Foundation
 /// Estimates are metadata; only the upper bound cancels execution, never a minimum wait.
 public struct ActionExecutionBudget: Sendable, Equatable {
     /// Shared intrinsic fallback, including anonymous composition leaves.
-    public static let defaultTimeout: Duration = .seconds(30)
+    public static let defaultTimeout = FunctionContractLimits.defaultExecutionTimeout
     public static let `default` = Self(expected: .zero, validatedTimeout: defaultTimeout)
     private init(expected: Duration, validatedTimeout: Duration) {
         self.expected = expected
@@ -13,7 +13,9 @@ public struct ActionExecutionBudget: Sendable, Equatable {
     public let timeout: Duration
     public enum InvalidBudget: Error { case outOfRange }
     public init(expected: Duration, timeout: Duration) throws {
-        guard expected >= .zero, timeout > .zero, timeout >= expected, timeout <= .seconds(86_400) else {
+        guard expected >= .zero, timeout > .zero, timeout >= expected,
+            timeout <= FunctionContractLimits.maximumExecutionTimeout
+        else {
             throw InvalidBudget.outOfRange
         }
         self.expected = expected

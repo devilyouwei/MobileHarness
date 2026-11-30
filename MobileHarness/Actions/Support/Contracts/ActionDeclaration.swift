@@ -68,12 +68,15 @@ public struct ActionDeclaration: Codable, Sendable, Equatable {
     }
     public func validate() throws {
         guard path.isValid, !doc.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-            doc.utf8.count <= 2048, parameters.count <= 32,
+            doc.utf8.count <= FunctionContractLimits.declarationTextBytes,
+            parameters.count <= FunctionContractLimits.parameters,
             Set(parameters.map(\.name)).count == parameters.count,
             parameters.allSatisfy({
                 ActionIdentifier.validName($0.name)
-                    && !$0.description.isEmpty && $0.description.utf8.count <= 2048
-                    && $0.constraints.utf8.count <= 2048 && $0.values.count <= 32
+                    && !$0.description.isEmpty
+                    && $0.description.utf8.count <= FunctionContractLimits.declarationTextBytes
+                    && $0.constraints.utf8.count <= FunctionContractLimits.declarationTextBytes
+                    && $0.values.count <= FunctionContractLimits.parameterChoices
                     && Set($0.values).count == $0.values.count
             })
         else { throw ActionExecutionError.invalidDefinition(path) }

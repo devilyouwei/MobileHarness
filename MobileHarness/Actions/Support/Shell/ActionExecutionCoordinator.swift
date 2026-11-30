@@ -64,7 +64,9 @@ public final class ActionExecutionCoordinator: ActionExecutionHost {
         _ boundary: ExecutionBoundary, lane: CallLane, owner: ExecutionOwner
     ) async throws -> ExecutionSettlement? {
         try admission.check()
-        guard (1...128).contains(boundary.batchID.utf8.count) else { throw ActionExecutionError.invalidInvocation }
+        guard (1...ExecutionLimits.Scheduling.batchIDBytes).contains(boundary.batchID.utf8.count) else {
+            throw ActionExecutionError.invalidInvocation
+        }
         let key = BatchKey(id: boundary.batchID, lane: lane, owner: owner)
         var opening: Task<Void, any Error>?
         let result = try batches.withLock { states -> ExecutionSettlement? in
@@ -75,7 +77,7 @@ public final class ActionExecutionCoordinator: ActionExecutionHost {
             case (.start, .open), (.start, .sealed), (.start, .settled):
                 return nil
             case (.start, nil):
-                if states.count >= 256 {
+                if states.count >= ExecutionLimits.Scheduling.batchBoundaryRecords {
                     states = states.filter { _, state in
                         switch state {
                         case .settled, .cancelled: false
@@ -83,7 +85,9 @@ public final class ActionExecutionCoordinator: ActionExecutionHost {
                         }
                     }
                 }
-                guard states.count < 256 else { throw ActionSchedulingError.inputCapacityExceeded }
+                guard states.count < ExecutionLimits.Scheduling.batchBoundaryRecords else {
+                    throw ActionSchedulingError.inputCapacityExceeded
+                }
                 if lane == .action {
                     let task = Task {
                         do {
@@ -170,7 +174,7 @@ public final class ActionExecutionCoordinator: ActionExecutionHost {
 
     public init(
         executor: ActionsExecutionPort, resources definitions: [ResourceDefinition],
-        resultDeliveryTimeout: Duration = .seconds(60),
+        resultDeliveryTimeout: Duration = ExecutionLimits.defaultResultDeliveryTimeout,
         onExecutionSnapshot: (@Sendable (ActionExecutionSnapshot) -> Void)? = nil
     ) throws {
         let admission = ActionsAdmission()

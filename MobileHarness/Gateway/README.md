@@ -1,6 +1,6 @@
 # Gateway — Internal Signal communication
 
-[开发规范](AGENTS.md)
+[Development guide](AGENTS.md)
 
 ## Ownership and interfaces
 
@@ -44,6 +44,10 @@ Addressed Send and Request can run concurrently on the same channel and target w
 Construction creates stable transport and admission ports. App configures the root once, opens it after its dependencies start and closes it before releasing endpoint owners. Suspend closes ordinary admission and joins outstanding ordinary deliveries. Trusted cleanup retains reserved capacity while draining. Stop closes the main transport and any observation scope and joins their work. An isolated observation scope owns independent transport and cleanup under the root's admission fence. Root observation scope capacity is one.
 
 SignalTransport bounds endpoints to 128, active deliveries to 256 and reserved bytes to 8 MiB. Overflow rejects admission. Request descriptors may reserve a byte budget for replies. In-process value replies can reuse the caller's bounded request lifetime without reserving serialized reply bytes. Receiver validation, expiry and endpoint replacement still apply.
+
+## Limits and defaults
+
+[Config.swift](Config.swift) owns envelope fields, addressed admission and cleanup reserves, event schema and binding limits, and ordered dispatcher capacity. [SignalEventConfiguration](Input/SignalEvents.swift) validates per-transport event overrides and builds its standard instance from those defaults. GatewayContainer admits one isolated observation scope at a time.
 
 ## Reflexive state reads
 

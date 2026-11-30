@@ -26,7 +26,9 @@ public actor DirectExecutionDispatcher {
     public func execute(_ request: FunctionInvocation, owner: ExecutionOwner) async throws -> ActionCompletion {
         guard !closed else { throw ActionSchedulingError.shutdown }
         try admission.check()
-        guard work.count < 128 else { throw ActionSchedulingError.directCapacityExceeded }
+        guard work.count < ExecutionLimits.Scheduling.concurrentDirectCalls else {
+            throw ActionSchedulingError.directCapacityExceeded
+        }
         let input = FunctionInvocation(
             call: request.call, context: request.context, executionID: request.executionID, results: request.results,
             attachment: request.attachment, executionOwner: owner, batchID: request.batchID)

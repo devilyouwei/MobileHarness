@@ -147,7 +147,9 @@ public actor ChannelScheduler {
 
     /// Full snapshots coalesce safely: a slow observer never blocks execution or needs delta replay.
     public func observeExecutions() throws -> AsyncStream<ActionExecutionSnapshot> {
-        guard executionObservers.count < 8 else { throw ObservationError.capacityExceeded }
+        guard executionObservers.count < ExecutionLimits.Observation.executionObservers else {
+            throw ObservationError.capacityExceeded
+        }
         let id = UUID().uuidString
         let pair = AsyncStream<ActionExecutionSnapshot>.makeStream(bufferingPolicy: .bufferingNewest(1))
         pair.continuation.yield(executionLedger.snapshot())
@@ -207,10 +209,13 @@ public actor ChannelScheduler {
     public func diagnosticSnapshot() -> ActionDiagnostics.Snapshot { diagnostics.snapshot() }
 
     public init(
-        executor: ActionsExecutionPort, capacityPerChannel: Int = 32, maximumTrackedScopes: Int = 64,
-        maximumChannels: Int = 16, diagnosticCapacity: Int = 256,
-        resources: ResourceCoordinator? = nil, resultCapacity: Int = 512,
-        resultDeliveryTimeout: Duration = .seconds(60), admission: ActionsAdmission? = nil,
+        executor: ActionsExecutionPort, capacityPerChannel: Int = ExecutionLimits.defaultPendingCallsPerChannel,
+        maximumTrackedScopes: Int = ExecutionLimits.defaultTrackedScopes,
+        maximumChannels: Int = ExecutionLimits.defaultNamedChannels,
+        diagnosticCapacity: Int = ExecutionLimits.defaultDiagnosticCapacity,
+        resources: ResourceCoordinator? = nil, resultCapacity: Int = ExecutionLimits.defaultResultCapacity,
+        resultDeliveryTimeout: Duration = ExecutionLimits.defaultResultDeliveryTimeout,
+        admission: ActionsAdmission? = nil,
         validateScope: @escaping @Sendable (FunctionInvocation, ExecutionOwner?) async throws -> Void = { _, _ in },
         deliverResult: @escaping @Sendable (ExecutionResult) async -> ActionResultDelivery = { _ in .closed },
         onExecutionSnapshot: (@Sendable (ActionExecutionSnapshot) -> Void)? = nil,
@@ -264,7 +269,9 @@ public actor ChannelScheduler {
             submitted.admissionTicket.revoke()
             throw CancellationError()
         }
-        guard admissionWork.count < 128 else { throw ActionSchedulingError.inputCapacityExceeded }
+        guard admissionWork.count < ExecutionLimits.Scheduling.concurrentAdmissions else {
+            throw ActionSchedulingError.inputCapacityExceeded
+        }
         let id = UUID()
         let task = Task { try await self.admit(submitted) }
         admissionWork[id] = (submitted, task)
@@ -299,7 +306,9 @@ public actor ChannelScheduler {
         try Task.checkCancellation()
         guard !isShutdown else { throw ActionSchedulingError.shutdown }
         try admission?.check()
-        guard !submitted.executionID.isEmpty, submitted.executionID.utf8.count <= 128 else {
+        guard !submitted.executionID.isEmpty,
+            submitted.executionID.utf8.count <= ExecutionLimits.Scheduling.executionIDBytes
+        else {
             throw ActionExecutionError.invalidInvocation
         }
         try await validateScope(submitted.execution, submitted.owner)
@@ -310,7 +319,9 @@ public actor ChannelScheduler {
             try close(submitted, key: key)
             return submitted.executionID
         }
-        guard preparationCount < 128 else { throw ActionSchedulingError.inputCapacityExceeded }
+        guard preparationCount < ExecutionLimits.Scheduling.concurrentPreparations else {
+            throw ActionSchedulingError.inputCapacityExceeded
+        }
         let channel = submitted.channel
         guard
             channel.isEmpty
@@ -383,7 +394,9 @@ public actor ChannelScheduler {
             let isOpening = invocation.scope == .start
             let cost = isOpening || channel.isEmpty ? 1 : 0
             try validateCapacity(state, opening: isOpening, cost: cost)
-            if state.acceptedActions >= 120 { throw ActionSchedulingError.scopeActionLimitExceeded }
+            if state.acceptedActions >= ExecutionLimits.Scheduling.callsPerScope {
+                throw ActionSchedulingError.scopeActionLimitExceeded
+            }
             try invocation.admissionTicket.admit(in: state.lifetime)
             resultLedger.reserve(invocation, snapshot: snapshot)
             scopes[key] = state
@@ -424,8 +437,14 @@ public actor ChannelScheduler {
         let used = scopes.values.reduce(0) { total, scope in
             total + scope.pendingMainAndGroupPhases + scope.stack.filter { !scope.failedGroups.contains($0.id) }.count
         }
-        guard used + cost + (opening ? 1 : 0) <= 256 else { throw ActionSchedulingError.inputCapacityExceeded }
-        guard !opening || (state.admittedGroups < 32 && state.stack.count < 8) else {
+        guard used + cost + (opening ? 1 : 0) <= ExecutionLimits.Scheduling.bufferedMainAndGroupPhases else {
+            throw ActionSchedulingError.inputCapacityExceeded
+        }
+        guard
+            !opening
+                || (state.admittedGroups < ExecutionLimits.Scheduling.pairedGroupsPerScope
+                    && state.stack.count < ExecutionLimits.Scheduling.pairedGroupDepth)
+        else {
             throw ActionSchedulingError.groupLimitExceeded
         }
     }
@@ -723,7 +742,9 @@ public actor ChannelScheduler {
                 await controlRuntime.finish()
                 self.closingControls[job.id] = nil
                 self.controlRuntimes[job.id] = nil
-                if self.finishedControlOwners.count == 256 { self.finishedControlOwners.removeFirst() }
+                if self.finishedControlOwners.count == ExecutionLimits.Scheduling.finishedControlOwners {
+                    self.finishedControlOwners.removeFirst()
+                }
                 self.finishedControlOwners.append((job.id, controlRuntime.owner))
             }
             self.completed(job, outcome: outcome, started: started)

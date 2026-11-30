@@ -10,8 +10,8 @@ struct ActionExecutionLedger {
     private var evictedCount: UInt64 = 0
     let terminalCapacity: Int
 
-    init(terminalCapacity: Int = 100) {
-        precondition((1...1000).contains(terminalCapacity))
+    init(terminalCapacity: Int = ExecutionLimits.Observation.defaultTerminalHistory) {
+        precondition(ExecutionLimits.Observation.terminalHistoryRange.contains(terminalCapacity))
         self.terminalCapacity = terminalCapacity
     }
 

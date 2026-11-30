@@ -65,16 +65,22 @@ public actor ResourceCoordinator {
     }
     public init(definitions: [ResourceDefinition], admission: ActionsAdmission? = nil) throws {
         self.admission = admission
-        guard definitions.count <= 64 else {
+        guard definitions.count <= ExecutionLimits.Resources.definitions else {
             throw ResourceError.invalidDefinition
         }
         var catalog: [ResourceID: ResourceDefinition] = [:]
         for definition in definitions {
-            guard !definition.id.rawValue.isEmpty, definition.id.rawValue.utf8.count <= 64,
-                definition.allowedOwners.count <= 128, catalog[definition.id] == nil,
-                definition.executionGroup.map({ !$0.rawValue.isEmpty && $0.rawValue.utf8.count <= 64 }) ?? true,
-                definition.preempts.count <= 128,
-                definition.preempts.allSatisfy({ $0.value.count <= 128 && !$0.value.contains($0.key) })
+            guard !definition.id.rawValue.isEmpty,
+                definition.id.rawValue.utf8.count <= ExecutionLimits.Resources.resourceIDBytes,
+                definition.allowedOwners.count <= ExecutionLimits.Resources.ownerBindingsPerDefinition,
+                catalog[definition.id] == nil,
+                definition.executionGroup.map({
+                    !$0.rawValue.isEmpty && $0.rawValue.utf8.count <= ExecutionLimits.Resources.executionGroupIDBytes
+                }) ?? true,
+                definition.preempts.count <= ExecutionLimits.Resources.preemptingOwnersPerDefinition,
+                definition.preempts.allSatisfy({
+                    $0.value.count <= ExecutionLimits.Resources.preemptedOwnersPerBinding && !$0.value.contains($0.key)
+                })
             else { throw ResourceError.invalidDefinition }
             catalog[definition.id] = definition
         }
@@ -121,7 +127,9 @@ public actor ResourceCoordinator {
     ) throws {
         guard !closed else { throw ResourceError.shutdown }
         try admission?.check()
-        guard resources.count <= 8 else { throw ResourceError.capacityExceeded }
+        guard resources.count <= FunctionContractLimits.resourcesPerInvocation else {
+            throw ResourceError.capacityExceeded
+        }
         for id in resources {
             guard let definition = definitions[id] else { throw ResourceError.unknownResource }
             if definition.requiresLease && lease == nil { throw ResourceError.staleLease }
@@ -167,7 +175,9 @@ public actor ResourceCoordinator {
         guard !closed else { throw ResourceError.shutdown }
         try admission?.check()
         try validateDuration(duration)
-        guard !requested.isEmpty, requested.count <= 8 else { throw ResourceError.capacityExceeded }
+        guard !requested.isEmpty, requested.count <= FunctionContractLimits.resourcesPerInvocation else {
+            throw ResourceError.capacityExceeded
+        }
         for id in requested {
             guard let definition = definitions[id] else { throw ResourceError.unknownResource }
             guard definition.allowedOwners.contains(owner.endpoint) else { throw ResourceError.unauthorized }
@@ -175,7 +185,9 @@ public actor ResourceCoordinator {
         let affected = cleanupScope(executionScope(requested))
         try checkNoHandoff(affected)
         let victims = leases.values.filter { !$0.scope.isDisjoint(with: affected) }
-        guard leases.count - victims.count < 32, cleanups.count < 32 else { throw ResourceError.capacityExceeded }
+        guard leases.count - victims.count < ExecutionLimits.Resources.activeLeases,
+            cleanups.count < ExecutionLimits.Resources.retainedCleanupAttempts
+        else { throw ResourceError.capacityExceeded }
         for victim in victims { leases[victim.lease.id] = nil }
         scheduleExpiry()
         let token = try await clean(affected, nextOwner: owner) { ids in
@@ -221,7 +233,9 @@ public actor ResourceCoordinator {
         else { throw ResourceError.staleLease }
         let scope = cleanupScope(record.scope)
         try checkNoHandoff(scope)
-        guard cleanups.count < 32 else { throw ResourceError.capacityExceeded }
+        guard cleanups.count < ExecutionLimits.Resources.retainedCleanupAttempts else {
+            throw ResourceError.capacityExceeded
+        }
         leases[lease.id] = nil
         scheduleExpiry()
         let token = try await clean(scope, nextOwner: nil, revoke: record.revoke)
@@ -234,7 +248,7 @@ public actor ResourceCoordinator {
     ) async throws -> Value {
         try Task.checkCancellation()
         try validate(resources: resources, owner: owner, lease: lease)
-        guard uses.count < 256 else { throw ResourceError.capacityExceeded }
+        guard uses.count < ExecutionLimits.Resources.activeUses else { throw ResourceError.capacityExceeded }
         let scope = executionScope(resources)
         let victims = uses.values.filter { !$0.scope.isDisjoint(with: scope) }
         if !victims.isEmpty {
@@ -357,7 +371,7 @@ public actor ResourceCoordinator {
         var joins: [(String, Task<CleanupResult, Never>)] = []
         for token in handoffs {
             guard let cleanup = cleanups[token] else { continue }
-            guard cleanup.observers < 8 else {
+            guard cleanup.observers < ExecutionLimits.Resources.cleanupObservers else {
                 errors.append(ResourceError.capacityExceeded)
                 continue
             }
@@ -370,7 +384,9 @@ public actor ResourceCoordinator {
         }
         if !remaining.isEmpty {
             do {
-                guard cleanups.count < 32 else { throw ResourceError.capacityExceeded }
+                guard cleanups.count < ExecutionLimits.Resources.retainedCleanupAttempts else {
+                    throw ResourceError.capacityExceeded
+                }
                 let selected = leases.values.filter { !$0.scope.isDisjoint(with: remaining) }
                 for record in selected { leases[record.lease.id] = nil }
                 if !selected.isEmpty { scheduleExpiry() }
@@ -448,7 +464,9 @@ public actor ResourceCoordinator {
     }
 
     private func validateDuration(_ duration: Duration) throws {
-        guard duration > .zero, duration <= .seconds(60) else { throw ResourceError.invalidDuration }
+        guard duration > .zero, duration <= ExecutionLimits.Resources.maximumLeaseDuration else {
+            throw ResourceError.invalidDuration
+        }
     }
 
     private func scheduleExpiry() {
@@ -479,7 +497,9 @@ public actor ResourceCoordinator {
         _ resources: Set<ResourceID>, nextOwner: ExecutionOwner?,
         revoke: @escaping @Sendable (Set<ResourceID>) async -> Void
     ) async throws -> String {
-        guard cleanups.count < 32 else { throw ResourceError.capacityExceeded }
+        guard cleanups.count < ExecutionLimits.Resources.retainedCleanupAttempts else {
+            throw ResourceError.capacityExceeded
+        }
         try checkNoHandoff(resources)
         let selected = uses.filter { !$0.value.scope.isDisjoint(with: resources) }
         let active = Array(selected.values)

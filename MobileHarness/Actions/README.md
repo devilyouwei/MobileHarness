@@ -131,6 +131,10 @@ State acceptance, animation restoration, audio drain, download admission and mot
 
 Effect-only handlers return Void and the execution layer emits a typed `.completed` receipt. Handlers return values for observations consumed by the model or another workflow, such as captured media identity, confirmed settings and query data. A successful receipt still joins execution and delivery. Exceptions and failure reports retain their execution details.
 
+## Limits and defaults
+
+[FunctionContracts configuration](Support/Contracts/Config.swift) owns the shared name, argument, snapshot, catalog and execution budget limits. [Execution Shell configuration](Support/Shell/Config.swift) owns scheduling capacity, resource budgets, result retention and observation defaults. Domain argument ranges and deadlines are defined by the capability declarations and validators in the source ownership table.
+
 ## State summaries and detail queries
 
 Business snapshot readers and explicit detail queries share their owning services. Specific device/resource/provider/history queries retain declared parameters, bounds and real outcomes; no generic environment query or Agent-result lookup is bound into Actions. A query does not grant readiness or initiate an unspecified probe. Application summaries belong to Agents, native summaries to PlatformKit, presentation summaries to UI, and actual execution validation remains here.

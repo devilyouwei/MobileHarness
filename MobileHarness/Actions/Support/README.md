@@ -15,6 +15,8 @@ Support contains mechanisms shared across business domains. Each directory has o
 
 Actual App execution uses ActionsContainer's port and the [execution Shell](Shell/README.md) built over it. Agents registers the Actions receiver through Gateway's typed request facility. Agents reads neutral metadata and performs cognitive authorization separately. Business-specific services remain in their owning domains.
 
+[FunctionContractLimits](Contracts/Config.swift) supplies shared catalog and execution bounds to the registry and call projections. [ExecutionLimits](Shell/Config.swift) supplies the Shell's scheduling, resource and result defaults within ExecutionRuntime.
+
 ## Validation and preparation
 
 ActionFunction carries one declaration, handler, resources, budget and optional pure input validator. Macro-generated preflight reuses leading argument-decoding/validation statements before injected capability use, await or return; it cannot execute business effects. Preparation and real execution use the same validators. Dynamic resource/budget failures propagate before scheduling.

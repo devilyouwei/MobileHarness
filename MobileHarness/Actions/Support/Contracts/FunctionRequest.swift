@@ -13,8 +13,8 @@ public struct FunctionRequest: Equatable, Sendable {
 /// Immutable arguments, captured before effects. Attachments and credential/service objects stay out of this value.
 public struct ActionInvocationSnapshot: Codable, Sendable, Equatable {
     public static let protocolID = "action.invocation.v1"
-    public static let maximumBytes = 4 * 1024 * 1024
-    public static let inlineBytes = 128 * 1024
+    public static let maximumBytes = FunctionContractLimits.snapshotBytes
+    public static let inlineBytes = FunctionContractLimits.inlineSnapshotBytes
     public let function: ActionIdentifier
     public let arguments: [String: String]?
     public let reference: String?
@@ -29,7 +29,8 @@ public struct ActionInvocationSnapshot: Codable, Sendable, Equatable {
         arguments = request.parameters
         reference = nil
         encodedBytes = try JSONEncoder().encode(request.parameters).count + function.description.utf8.count
-        guard request.parameters.count <= 128, encodedBytes <= Self.maximumBytes else {
+        guard request.parameters.count <= FunctionContractLimits.snapshotArguments, encodedBytes <= Self.maximumBytes
+        else {
             throw InvalidSnapshot.capacityExceeded
         }
     }

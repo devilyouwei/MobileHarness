@@ -5,12 +5,16 @@ public protocol CapabilityModule: Sendable { var definitions: [ActionFunction] {
 public struct CapabilityCatalog: CapabilityModule {
     public let definitions: [ActionFunction]
     public init(modules: [any CapabilityModule]) throws {
-        guard modules.count <= 32 else { throw ActionExecutionError.definitionCapacityExceeded }
+        guard modules.count <= FunctionContractLimits.catalogModules else {
+            throw ActionExecutionError.definitionCapacityExceeded
+        }
         var collected: [ActionFunction] = []
         var paths: Set<ActionIdentifier> = []
         for module in modules {
             let entries = module.definitions
-            guard entries.count <= 256 - collected.count else { throw ActionExecutionError.definitionCapacityExceeded }
+            guard entries.count <= FunctionContractLimits.catalogFunctions - collected.count else {
+                throw ActionExecutionError.definitionCapacityExceeded
+            }
             for function in entries {
                 try function.validate()
                 guard paths.insert(function.path).inserted else {

@@ -2,6 +2,8 @@
 
 SignalTransport owns opaque endpoint identities and bounded in-process delivery. Agents adapters own role enablement, semantic validation, Task authorization and receiver selection. Gateway imports no cognitive schema and never creates business authority.
 
+[GatewayLimits](../Config.swift) supplies registration, envelope and queue bounds. Addressed deliveries derive ordinary capacity by subtracting the control and cleanup reserve from the total. Event queues use their own schema, branch and retention limits.
+
 ## Endpoint and envelope lifetime
 
 Addresses/incarnations are caller-defined; private tokens fence stale handles. Re-registering a matching incarnation returns its stable port. Replacement installs a new token, cancels old sends, removes old request handlers and closes/joins old event bindings. Registration may suspend for event cleanup and revalidates its new token before return. Receivers that return normally undergo cancellation and endpoint validation again; original receiver failures propagate unchanged.

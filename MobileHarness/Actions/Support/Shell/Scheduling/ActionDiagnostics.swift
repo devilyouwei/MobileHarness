@@ -35,8 +35,8 @@ public struct ActionDiagnostics: Sendable {
     private var evictedCount: UInt64 = 0
     public let capacity: Int
 
-    public init(capacity: Int = 256) {
-        precondition((1...4096).contains(capacity))
+    public init(capacity: Int = ExecutionLimits.defaultDiagnosticCapacity) {
+        precondition(ExecutionLimits.Observation.diagnosticCapacityRange.contains(capacity))
         self.capacity = capacity
     }
 

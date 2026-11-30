@@ -19,11 +19,13 @@ public struct ActionRegistry: Sendable {
     }
 
     public init(modules: [any ActionModule], functions: FunctionRegistry? = nil) throws {
-        guard modules.count <= 32 else { throw ActionExecutionError.definitionCapacityExceeded }
+        guard modules.count <= FunctionContractLimits.catalogModules else {
+            throw ActionExecutionError.definitionCapacityExceeded
+        }
         var definitions: [ActionBinding] = []
         for module in modules {
             let additions = module.definitions
-            guard additions.count <= 256 - definitions.count else {
+            guard additions.count <= FunctionContractLimits.catalogFunctions - definitions.count else {
                 throw ActionExecutionError.definitionCapacityExceeded
             }
             definitions.append(contentsOf: additions)
@@ -32,7 +34,9 @@ public struct ActionRegistry: Sendable {
     }
 
     public init(definitions: [ActionBinding], functions: FunctionRegistry? = nil) throws {
-        guard definitions.count <= 256 else { throw ActionExecutionError.definitionCapacityExceeded }
+        guard definitions.count <= FunctionContractLimits.catalogFunctions else {
+            throw ActionExecutionError.definitionCapacityExceeded
+        }
         var entries: [ActionIdentifier: ActionBinding] = [:]
         for definition in definitions {
             try definition.validate()
