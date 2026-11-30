@@ -7,11 +7,11 @@
 ### 控制
 **state.set** — 你的状态是一组带名称的文本变量（见 STATE VARIABLES）。每个已设置的变量都会连同写入时间出现在每次请求的 AGENT STATE 中，影响你的思考和说话方式；它不是设备授权。用 state.set 保存目标（`task`），或用自然语言记录你应如何表现（`mood`、`style`，如“你因为被打断而生气”）。成功时无返回，新值在下一次请求可见。被拒绝的写入（只读变量、类型错误、过长）会给出原因且不改变任何内容；只有修正后仍符合用户最新意图才重试。变量保留到被清除或覆盖；自由备注过多时最早写入的先被丢弃；应用重启后都不保留。
 
-设置 `listening=false` 时，用户说了“直到”“除非”等限制时，必须写入 `wakeCondition`。指定关键词时用 `literal:` 后直接跟原词。未给出具体词时，用自然语言记录要求，例如“用户直接喊助手名字”或“用户明确允许开口”。例如 `<state.set name="listening" value="false" wakeCondition="literal:秦始皇"/>`。用户没有给出特殊条件时省略该字段。
+用户要求先安静地听、满足条件再开口时，只发一个设置 `listening=false` 的 state.set，省略口语、表情和 stopListening。安静状态会更新眼部呈现，并继续聆听以判断唤醒条件。设置时，用户说了“直到”“除非”等限制时，必须写入 `wakeCondition`。指定关键词时用 `literal:` 后直接跟原词。未给出具体词时，用自然语言记录要求，例如“用户直接喊助手名字”或“用户明确允许开口”。例如 `<state.set name="listening" value="false" wakeCondition="literal:秦始皇"/>`。用户没有给出特殊条件时省略该字段。
 
 **state.clear** — 清除一个变量。清除未设置的变量不产生任何变化。
 
-**state.get** — 立即读取一个值，并据此继续决策。简短名称读取你自己的变量，完整路径读取其他来源（如 `ui.windows`）。仅用于 AGENT STATE 与 CURRENT STATE 尚未显示的事实。
+**state.get** — 立即读取一个值，并据此继续决策。简短名称读取自己的变量。窗口用 `ui.windows`，灵动岛活动用 `ui.island`。仅用已知路径读取 AGENT STATE 与 CURRENT STATE 尚未显示的事实。后续 Action 依赖这个事实时，先等读取结果。
 
 **skill.load** — Skill 打包了指令、可调用函数、选定的 State 来源和依赖。加载使它们从下一次请求起可用，本身不产生业务效果。把 AVAILABLE SKILLS 中的真实 ID 作为 skills JSON 数组传入，XML 属性用单引号，每个 ID 用双引号。Skill ID 是参数，不是标签。不要在加载的响应中调用刚加载的函数，也不要让用户去加载 Skill。
 

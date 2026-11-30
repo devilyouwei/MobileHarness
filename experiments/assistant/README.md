@@ -1,24 +1,31 @@
 # Assistant experiments
 
-| 文件 | 职责 |
+| File | Responsibility |
 | --- | --- |
-| [evaluate_qwen.py](evaluate_qwen.py) | 按多轮 case 直接调用模型，提供合成动作反馈（含与 App 一致的 state 控制规则：只读、note、无返回写入）；支持配置中的云端、Apple 或 Core AI 文本后端 |
-| [workflow_scoring.py](workflow_scoring.py) | XML动作解析、顺序/参数/Skill状态与表情等评分 |
-| [assistant-evaluation.json](assistant-evaluation.json) | 实验提示词（含生产 Controls.md 冻结副本及其哈希）与动作目录；不使用 App 的注册/执行链路 |
-| [evaluate_prompts.py](evaluate_prompts.py) | 显式 system prompt 矩阵的原始回答与计时；语义质量需单独评审 |
-| [compare_qwen_protocols.py](compare_qwen_protocols.py) | 云端 XML/native/mixed 协议对照，使用合成函数反馈 |
-| [evaluate_wait.py](evaluate_wait.py) | wait 作用域/延时提示词评估：单轮请求，严格解析后在主轨道/Channel 时间线模拟上断言先后、并行与间隔 |
-| [wait-prompt.json](wait-prompt.json) | wait 评估使用的生产英文提示词冻结副本（含来源哈希）与手写目录 |
-| [gemma-model.json](gemma-model.json) | 本地 Gemma Core AI 图、tokenizer 和 PLE 静态表配置 |
-| [datasets](datasets/README.md) / [results](results/README.md) | 任务输入与原始输出 |
+| [evaluate_qwen.py](evaluate_qwen.py) | Multi-round model evaluation with synthetic Action feedback and state-control rules. Supports configured cloud, Apple and Core AI text backends. |
+| [workflow_scoring.py](workflow_scoring.py) | XML Action parsing and scoring for order, parameters, Skills and expressions. |
+| [assistant-evaluation.json](assistant-evaluation.json) | Evaluation prompts, a hashed production Controls guide snapshot and a synthetic catalog. |
+| [evaluate_prompts.py](evaluate_prompts.py) | System prompt matrix, raw responses and timings for separate semantic review. |
+| [compare_qwen_protocols.py](compare_qwen_protocols.py) | Cloud XML, native and mixed calls with synthetic feedback. |
+| [evaluate_control_tools.py](evaluate_control_tools.py) | Compares current XML Controls with native Controls while retaining XML Actions. Reconstructs the Assistant request in Python from localized App resources, simulates selected Control effects and records per-round output and usage. |
+| [evaluate_wait.py](evaluate_wait.py) | Single-round validation of wait scope, ordering, concurrency and delay on synthetic timelines. |
+| [wait-prompt.json](wait-prompt.json) | Hashed production English prompt snapshot and a manually authored wait catalog. |
+| [gemma-model.json](gemma-model.json) | Local Gemma Core AI graph, tokenizer and PLE configuration. |
+| [datasets](datasets/README.md) and [results](results/README.md) | Case inputs and raw results. |
+
+## Control protocol comparison
+
+The runner reads the current Simplified Chinese role, input/output protocol, Control declarations and guidance, state templates, Skill registry and instructions, delegation description and Action localization. It reconstructs the stable system prompt and fresh state message, starting with BasicInteraction. HistoryQuery is the only optional Skill executed by the simulator. The mixed variant moves all Control declarations to provider tool schemas and changes the Control-specific prompt wording. Both variants retain the same XML business Actions. A bounded Responses stream supplies public model outputs. The runner scores legal syntax, expected calls and arguments, ordering, same-response coexistence and feedback-dependent continuation. Synthetic state and execution feedback never reach a device.
 
 ```bash
-python3 experiments/assistant/evaluate_wait.py --model qwen3.8-flash --repeats 3 \
-  --output experiments/assistant/results/wait-prompt-qwen3.8-flash-<date>.json
-python3 experiments/assistant/evaluate_qwen.py --config /path/to/model-config.json \
-  --cases plain-chat --output experiments/assistant/results/chat-new.json
+python3 experiments/assistant/evaluate_control_tools.py --output experiments/assistant/results/control-tools-<date>.json
+python3 experiments/assistant/evaluate_control_tools.py --explicit-path-only --output experiments/assistant/results/control-tools-explicit-path-<date>.json
+python3 experiments/assistant/evaluate_control_tools.py --xml-regression --repeats 3 \
+  --output experiments/assistant/results/control-xml-regression-<date>.json
+python3 experiments/assistant/evaluate_wait.py --model qwen3.8-flash --repeats 3   --output experiments/assistant/results/wait-prompt-qwen3.8-flash-<date>.json
+python3 experiments/assistant/evaluate_qwen.py --config /path/to/model-config.json   --cases plain-chat --output experiments/assistant/results/chat-new.json
 ```
 
-case 标签只供评分，不作为模型上下文。动作仅改变 Python 合成状态，不发送设备指令。请求轮数和 case 时限显式限制。新提示/合成反馈路径不是旧 App 运行器的逐字复刻，不将两者耗时或成功率混算。少量真实 Assistant/Gateway 通信验证由 [Tests/Agents/Assistant](../../Tests/Agents/assistant/README.md) 拥有。
+The explicit-path follow-up supplies the otherwise undisclosed state path in the user input. The XML regression repeats the two original failures and checks ordinary listening shutdown and expression. Case labels are used by the scorer. Synthetic feedback and replay differ from App runtime execution. Request counts and timeouts are bounded. Small real Assistant and Gateway communication checks belong in [Tests/Agents/Assistant](../../Tests/Agents/Assistant/README.md).
 
-本任务运行器的离线回归由 test_evaluate_qwen.py、test_compare_qwen_protocols.py、test_evaluate_wait.py 拥有，使用 `python3 -m unittest discover -s experiments/assistant -p "test_*.py"` 独立执行，不依赖工程 Tests。
+Run offline regressions independently with `python3 -m unittest discover -s experiments/assistant -p "test_*.py"`.
