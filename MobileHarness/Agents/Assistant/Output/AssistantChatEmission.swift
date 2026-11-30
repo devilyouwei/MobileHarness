@@ -51,19 +51,31 @@ extension AssistantChatWorker {
             throw error
         }
     }
-    private func emitReplyWaiting(_ enabled: Bool, requestID: String, for input: AgentInput) throws {
+    private func emitReplyWaiting(_ enabled: Bool, requestID: String, for input: AgentInput) async throws {
         let call = try Self.replyWaiting.call(["enabled": enabled ? "true" : "false", "requestID": requestID])
-        guard emit(.toolCall(call), for: input, independentOfRound: true) else { throw HarnessError.queueFull }
+        if let deliverWaitingTool {
+            outputSequence += 1
+            let envelope = OutputEnvelope(
+                source: descriptor.id,
+                context: .init(sessionID: uiSessionID ?? input.sessionID, source: descriptor.id.rawValue),
+                output: .toolCall(call), sequence: outputSequence)
+            if enabled {
+                await deliverWaitingTool(envelope)
+            } else {
+                // Retire the indicator even when the generation task has been cancelled.
+                await Task { await deliverWaitingTool(envelope) }.value
+            }
+        } else {
+            guard emit(.toolCall(call), for: input, independentOfRound: true) else { throw HarnessError.queueFull }
+        }
     }
 
     func finishReplyWaiting(_ waitingID: String, input: AgentInput) async throws {
         guard activeReplyWaitingID == waitingID else { return }
         activeReplyWaitingID = nil
         await replyPresentation?(false)
-        guard presentsReply, input.turn != nil else { return }
-        // A cancelled round is cleared by the local presentation lifecycle.
-        guard !Task.isCancelled else { return }
-        try emitReplyWaiting(false, requestID: waitingID, for: input)
+        guard presentsReply else { return }
+        try await emitReplyWaiting(false, requestID: waitingID, for: input)
     }
     func dispatchRequest(_ input: AgentInput, requestID: String, model: InferenceModelIdentity? = nil) async throws {
         try await conversations.markModelRequestDispatched(
@@ -80,8 +92,8 @@ extension AssistantChatWorker {
     {
         try Task.checkCancellation()
         let replyWaitingID = roundID
-        if presentsReply, input.turn != nil {
-            try emitReplyWaiting(true, requestID: replyWaitingID, for: input)
+        if presentsReply {
+            try await emitReplyWaiting(true, requestID: replyWaitingID, for: input)
             activeReplyWaitingID = replyWaitingID
         }
         if let replyPresentation {
@@ -99,6 +111,7 @@ extension AssistantChatWorker {
         let startCalls = generationCalls
         let result: Result<String, any Error>
         do {
+            try Task.checkCancellation()
             result = .success(
                 try await AgentChatDriver.collect(
                     request, using: chat,
@@ -106,14 +119,10 @@ extension AssistantChatWorker {
                         text: { try await self.consumeActionText($0, input: input) },
                         native: { _ = try await self.consumeNativeTools($0, input: input) },
                         evidence: { event in
-                            try await self.dispatchRequest(input, requestID: roundID)
-                            switch event {
-                            case .text(let text) where !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty:
+                            if case .finished = event {
                                 try await self.finishReplyWaiting(replyWaitingID, input: input)
-                            case .toolCall, .finished:
-                                try await self.finishReplyWaiting(replyWaitingID, input: input)
-                            default: break
                             }
+                            try await self.dispatchRequest(input, requestID: roundID)
                             try await self.modelEvidence(event, input: input)
                         },
                         recording: { evidence in

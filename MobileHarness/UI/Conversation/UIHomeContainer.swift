@@ -22,7 +22,7 @@ public final class UIHomeContainer {
         ]
     }
 
-    public let requests = UIRequests<HomeInput, Void>(producer: "ui.home.text")
+    public let requests: UIRequests<HomeInput, Void>
     public let listeningRequests = UIRequests<ListeningInput, Void>(producer: "ui.home.listening", controlOnly: true)
 
     public let conversation = ConversationState()
@@ -35,11 +35,17 @@ public final class UIHomeContainer {
     private let admission: UIPresentationAdmission
     init(admission: UIPresentationAdmission) {
         self.admission = admission
+        requests = UIRequests(producer: "ui.home.text") { [conversation] id, input in
+            if case .text(let text) = input, !text.isEmpty, text.utf8.count <= 16_384 {
+                conversation.beginUserCaption(turnID: id.uuidString)
+                conversation.presentTranscript(text)
+                conversation.finishUserTranscript()
+            }
+        }
         conversation.presentationAdmission = admission
         notices.presentationAdmission = admission
         effectOwner = HomeEffectsWorkflow()
         effectOwner.bind(conversation)
-        effectOwner.presentationAdmission = admission
         expressionOwner = ConversationExpressionPresentation(state: conversation)
         expressionOwner.presentationAdmission = admission
     }
@@ -57,6 +63,8 @@ public final class UIHomeContainer {
     }
     func invalidate() {
         conversation.modelPreparation = .inactive
+        conversation.loadingExpression = false
+        conversation.replyWaitingRequest = nil
         effectOwner.stop()
         expressionOwner.resetExpression()
         conversation.resetCaptions()
@@ -67,12 +75,14 @@ public final class UIHomeContainer {
         conversation.listeningAnimationID = nil
         conversation.microphoneSpectrum = [Float](repeating: 0, count: 32)
         conversation.playbackSpectrum = [Float](repeating: 0, count: 32)
-        notices.dismissErrorToast(id: notices.errorToast?.id ?? "")
+        if let notice = notices.visibleNotice { notices.dismissToast(id: notice.id) }
     }
     func stop() async {
         effectOwner.stopAndWait()
         await notices.stopPresentation()
         conversation.modelPreparation = .inactive
+        conversation.loadingExpression = false
+        conversation.replyWaitingRequest = nil
         conversation.isReady = false
         expressionOwner.resetExpression()
     }

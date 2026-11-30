@@ -166,6 +166,7 @@ import StorageFiles
                     },
                     uiProviderSettings: business.settings, uiProviderDiscovery: business.discovery,
                     uiProviderPresentation: business.providerPresentation, decodeResources: business.decodeResources,
+                    language: { AppLanguage(preferredLanguage: language()) },
                     publishIssue: { [weak home] issue, showsToast in
                         log?.record(.issue(issue))
                         if showsToast { home?.notices.offerToast(issue) }
@@ -275,7 +276,7 @@ import StorageFiles
                                     title: "Listening", source: "speech-perception", message: message)
                                 Task { @MainActor in
                                     log?.record(.issue(issue))
-                                    home?.notices.offerToast(issue, placement: .toast)
+                                    home?.notices.offerToast(issue)
                                 }
                             }),
                         modelName: modelName, assistantContainer: assistantContainer,
@@ -365,7 +366,7 @@ import StorageFiles
                 log?.record(.decision(decision.logItem(for: snapshot, duration: duration)))
                 if let issue = decision.failureIssue(for: snapshot, language: language()) {
                     log?.record(.issue(issue))
-                    home?.notices.offerToast(issue, placement: .toast)
+                    home?.notices.offerToast(issue)
                 }
             }
             let main = try AssistantAgent(

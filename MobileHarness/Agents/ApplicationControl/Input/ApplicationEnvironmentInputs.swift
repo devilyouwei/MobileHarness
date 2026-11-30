@@ -16,7 +16,7 @@ import Foundation
         self.deliver = deliver
         self.failed = failed
     }
-    func report(_ category: AppEnvironmentFact.Category, value: String) {
+    func report(_ category: AppEnvironmentFact.Category, value: String, modelName: String? = nil) {
         guard !closed else { return }
         guard value.utf8.count <= 16_384 else {
             failed(CommunicationError.invalidPayload)
@@ -27,7 +27,7 @@ import Foundation
             return
         }
         sequence += 1
-        pending[category] = .init(category: category, sequence: sequence, value: value)
+        pending[category] = .init(category: category, sequence: sequence, value: value, modelName: modelName)
         guard worker == nil else { return }
         worker = Task { [self] in
             defer { worker = nil }

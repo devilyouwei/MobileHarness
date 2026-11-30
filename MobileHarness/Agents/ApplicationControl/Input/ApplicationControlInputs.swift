@@ -16,13 +16,19 @@ public struct AppEnvironmentFact: Codable, Sendable, Equatable {
     public let category: Category
     public let sequence: UInt64
     public let value: String
-    public init(category: Category, sequence: UInt64, value: String) {
+    public let modelName: String?
+    public init(category: Category, sequence: UInt64, value: String, modelName: String? = nil) {
+        self.modelName = modelName
         self.category = category
         self.sequence = sequence
         self.value = value
     }
     public func validate() throws {
         guard sequence > 0, value.utf8.count <= 16_384 else { throw CommunicationError.invalidPayload }
+        if let modelName {
+            guard category == .modelPreparation, value == "loading", !modelName.isEmpty, modelName.utf8.count <= 16_384
+            else { throw CommunicationError.invalidPayload }
+        }
     }
     public func input(sessionID: String) throws -> AgentInput {
         let payload = InputPayload.observation(

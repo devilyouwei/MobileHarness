@@ -231,7 +231,7 @@ Agents separates root host/execution contracts from Support adapters and role-ow
 
 The table describes ownership; module READMEs define child interfaces and internal lifecycle. ContainerFailureChannel, executionBindings and ForegroundPreparation are supporting lifecycle services, not additional module roots.
 
-Settings commits invalidate the affected model resources through App composition. The foreground home worker checks the current ModelKit handles, loads missing resources, and projects the active model name to the home Toast. See [App composition](App/Composition/README.md).
+Settings commits invalidate the affected model resources through App composition. The foreground home worker checks the current ModelKit handles, loads missing resources, and sends the active local model name to ApplicationControl for the expanded Island. Errors and transient notifications share the root’s bottom Toast. See [App composition](App/Composition/README.md).
 
 The following diagram focuses on the three business roots and their injected runtime ports. Foundation capability use appears in Part I; startup dependencies appear in Part III. These arrows do not represent Swift imports.
 

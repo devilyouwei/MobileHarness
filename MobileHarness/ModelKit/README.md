@@ -260,6 +260,6 @@ Opening a session leases a ready resource without initiating a load. The same fo
 
 ## Managed model resources
 
-`ManagedModelResource` binds a resolved ID and display name to `status`, `load` and `unload(cancelActive:)`. ModelContainer resolves selected speech, Assistant and cloud client handles without exposing the manager. Load includes provider initialization. The handle checks required local artifacts and reports missing installations to its caller. Cancelling unload closes resource admission, requests cancellation of in-flight work, joins lease release and leaves the resource reloadable.
+`ManagedModelResource` exposes isLocal alongside the resolved ID and display name and binds them to `status`, `load` and `unload(cancelActive:)`. ModelContainer resolves selected speech, Assistant and cloud client handles without exposing the manager. Load includes provider initialization. The handle checks required local artifacts and reports missing installations to its caller. Cancelling unload closes resource admission, requests cancellation of in-flight work, joins lease release and leaves the resource reloadable.
 
 The App turns off the standalone installed-detector observer and prepares selected detectors alongside the rest of its configured models. ModelContainer hosts that enable the standalone observer can prepare installed detectors on foreground entry and installation.

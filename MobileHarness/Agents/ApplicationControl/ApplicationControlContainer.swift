@@ -113,9 +113,9 @@
                         error: error)
                 })
         }
-        func reportEnvironment(_ category: AppEnvironmentFact.Category, value: String) {
+        func reportEnvironment(_ category: AppEnvironmentFact.Category, value: String, modelName: String? = nil) {
             guard !closed else { return }
-            environmentInputs.report(category, value: value)
+            environmentInputs.report(category, value: value, modelName: modelName)
         }
         var modelResourcesWorkflow: any ModelResourcesOperating { facades.resourceOperations }
         var settingsWorkflow: any SettingsOperating { facades.settingsOperations }

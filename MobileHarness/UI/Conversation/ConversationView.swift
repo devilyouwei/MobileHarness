@@ -16,7 +16,8 @@ import Foundation
         var body: some View {
             NativeCompanionSurface(
                 phase: state.showsLoadingExpression ? .loading : state.voicePhase, reduceMotion: reduceMotion,
-                expression: state.displayedExpression, emphasized: state.expressionEmphasized,
+                expression: state.displayedExpression, waiting: state.showsLoadingExpression,
+                emphasized: state.expressionEmphasized,
                 transitionID: state.expressionTransitionID, gaze: gaze,
                 faceWidth: faceWidth, eyeCenter: eyeCenter,
                 active: state.isVoiceActive, generation: state.listeningAnimationID,
@@ -53,14 +54,12 @@ import Foundation
         @Environment(\.locale) private var appCopyLocale
         private var appCopy: AppLanguage { AppLanguage(preferredLanguage: appCopyLocale.identifier) }
         @Bindable var state: ConversationState
-        @Bindable var notices: HomeNoticeState
         private let toggleVoice: () -> Void
         public init(
-            state: ConversationState, notices: HomeNoticeState,
+            state: ConversationState,
             listeningRequests: UIRequests<ListeningInput, Void>
         ) {
             self.state = state
-            self.notices = notices
             func submit(_ value: ListeningInput) {
                 Task {
                     do { try await listeningRequests.submitControl(value) } catch {
@@ -75,7 +74,6 @@ import Foundation
 
         public var body: some View {
             GeometryReader { geometry in
-                let presentationNotice = state.assistantReply.isEmpty ? notices.visibleNotice : nil
                 let diameter = min(geometry.size.width * 0.84, 360.0)
                 let layout = ConversationCaptionLayout(viewportHeight: geometry.size.height, faceDiameter: diameter)
                 ZStack {
@@ -135,17 +133,7 @@ import Foundation
                         )
                         .accessibilityLabel(appCopy.text("User input: ") + state.liveTranscript)
                         .allowsHitTesting(!state.liveTranscript.isEmpty)
-                        .opacity(
-                            ConversationCaptionVisibility.user(
-                                isListening: state.isVoiceActive, finalized: state.transcriptFinalized,
-                                hasNotice: presentationNotice != nil) ? 1 : 0
-                        )
-                        .accessibilityHidden(
-                            state.liveTranscript.isEmpty
-                                || !ConversationCaptionVisibility.user(
-                                    isListening: state.isVoiceActive, finalized: state.transcriptFinalized,
-                                    hasNotice: presentationNotice != nil)
-                        )
+                        .accessibilityHidden(state.liveTranscript.isEmpty)
                         .frame(width: min(geometry.size.width - 56, 440), height: layout.captionHeight)
                         .position(x: geometry.size.width / 2, y: layout.captionCenterY)
                         .accessibilityIdentifier("conversation.userCaption")
@@ -201,34 +189,6 @@ import Foundation
                         y: layout.replyCenterY
                     )
                     .accessibilityIdentifier("conversation.assistantCaption")
-                    .opacity(ConversationCaptionVisibility.reply(hasNotice: presentationNotice != nil) ? 1 : 0)
-                    .accessibilityHidden(presentationNotice != nil)
-
-                    if let issue = presentationNotice {
-                        let noticeText =
-                            notices.errorToast == nil
-                            ? issue.text
-                            : appCopy.text(
-                                notices.errorToast?.userMessage ?? "Could not complete the request. Try again.")
-                        (Text(
-                            Image(
-                                systemName: issue.tone == .info ? "info.circle.fill" : "exclamationmark.triangle.fill"))
-                            + Text(" " + noticeText))
-                            .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(issue.tone == .info ? .cyan : .yellow)
-                            .multilineTextAlignment(.center)
-                            .lineLimit(3)
-                            .frame(width: min(geometry.size.width - 56, 440), height: 56)
-                            .accessibilityLabel(noticeText)
-                            .accessibilityIdentifier("conversation.errorToast")
-                            .allowsHitTesting(false)
-                            .position(
-                                x: geometry.size.width / 2,
-                                y: layout.replyCenterY
-                            )
-                            .transition(.opacity)
-
-                    }
 
                     ConversationVoiceBars(state: state, placement: .bottom, reduceMotion: reduceMotion)
                         .frame(width: geometry.size.width, height: 100 + geometry.safeAreaInsets.bottom)
@@ -237,12 +197,6 @@ import Foundation
                             y: geometry.size.height + geometry.safeAreaInsets.bottom / 2 - 50)
 
                 }
-            }
-            .onChange(of: state.assistantReply) { _, text in
-                if !text.isEmpty { notices.dismissCaptionErrorToast() }
-            }
-            .onChange(of: state.liveTranscript) { _, text in
-                if !text.isEmpty && !state.transcriptFinalized { notices.dismissCaptionErrorToast() }
             }
             .preferredColorScheme(.dark)
         }

@@ -1,0 +1,9 @@
+# Model preparation and temporary notices
+
+ForegroundPreparation supplies the active model's display name from its managed resource. ManagedModelResource distinguishes local loading from cloud client initialization. ServiceFactories projects it with the preparation fact. ApplicationControl owns a separate Island publication for preparation and uses the existing authorized Island Tools. A new model opens localized detail with a pulsing CPU symbol. Checking, deferral, success, cancellation and failure retire the activity. Bluetooth and the waiting eyes keep their existing owners. Underlying model errors and validation failures retain their diagnostic reporting paths.
+
+HomeNoticeState owns one bounded, expiring notice shared by classified failures and transient messages. ApplicationRootView renders it above the bottom safe area on home, navigation pages and presented sheets through one scene-local, noninteractive overlay window. Model settings submit save and restore notifications to that same state. ConversationView owns captions independently. Document the composition, ApplicationControl, home, settings and root interfaces. Test expanded per-model content, replacement, retirement and failure-only Toast delivery. Verify localized copy, Swift tests and the simulator build.
+
+## Verification
+
+The Island, Toast, preparation, environment fact and caption filter passed 159 engineering tests. Separate integration runs checked model changes and automatic expansion in English and Simplified Chinese through Gateway and verified the bottom notice survives caption updates and voice shutdown. All five simulator build schemes and packaged resource checks passed. The repository-wide check stopped at the existing production model catalog assertion (13 packages in the catalog, ten expected by the check). Physical-device visual acceptance, real-model experiments and research-tool regressions were not run for this presentation change.

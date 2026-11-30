@@ -38,7 +38,31 @@ func interruptedReplyPromptAndHistoryUseTheSameLocalizedMarker(language: String)
         request.replyTruncation = .init(roundID: request.id, completedCallIDs: ["action"])
         request.generatedResponse = "Retained text. Unexecuted tail."
         let interrupted = try AssistantHistoryProjection.messages(for: request, templates: templates)
-        #expect(interrupted.last?.content == request.response + "\n" + marker)
+        #expect(interrupted.map(\.role) == [.user, .assistant, .system])
+        #expect(interrupted[1].content == request.response && interrupted.last?.content == marker)
+
+        request.response = ""
+        for native in [false, true] {
+            let empty = try AssistantHistoryProjection.messages(
+                for: request, nativeHistory: native, templates: templates)
+            #expect(empty.map(\.role) == [.user, .system] && empty.last?.content == marker)
+        }
+        var call = ModelToolCall(id: "id", providerID: "call", name: "read", argumentsJSON: "{}")
+        call.state = .completed
+        call.output = "result"
+        request.toolCalls = [call]
+        let paired = try AssistantHistoryProjection.messages(for: request, templates: templates)
+        #expect(paired.map(\.role) == [.user, .assistant, .tool, .system])
+        #expect(paired[1].toolCalls.first?.id == paired[2].toolCallID)
+        request.replyTruncation = nil
+        request.toolCalls = []
+        request.response = marker
+        let echoed = try AssistantHistoryProjection.messages(for: request, templates: templates)
+        #expect(echoed.map(\.role) == [.user])
+        request.response = "Quoted example: " + marker
+        #expect(
+            try AssistantHistoryProjection.messages(for: request, templates: templates).last?.content
+                == request.response)
     }
 }
 
@@ -354,7 +378,8 @@ func titleGenerationNeverAcceptsIncompleteOutput(text: String) async throws {
     }
 }
 
-@Test(.actionCatalog) func assistantLoadsSQLiteHistoryWithFreshRuntimeWithoutReplayingActions() async throws {
+@Test(.actionCatalog, arguments: [false, true])
+func assistantLoadsSQLiteHistoryWithFreshRuntimeWithoutReplayingActions(interrupted: Bool) async throws {
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: directory) }
     let scope = UUID().uuidString
@@ -364,10 +389,17 @@ func titleGenerationNeverAcceptsIncompleteOutput(text: String) async throws {
     let firstStore = try fixtureAssistantStore(repository: firstRepository, directory: directory)
     let previousID = UUID().uuidString
     _ = try await firstStore.beginFixture(id: previousID, user: "previous user", system: "old system", model: "fixture")
+    let priorRequest = UUID().uuidString
+    let priorReply = "<express emotion=\"happy\"/>"
     try await firstStore.beginModelRequest(
-        .init(id: UUID().uuidString, input: "previous user", requestJSON: "[]"), for: previousID)
-    try await firstStore.append("<express emotion=\"happy\"/>", to: previousID)
+        .init(id: priorRequest, input: "previous user", requestJSON: "[]"), for: previousID)
+    try await firstStore.append(priorReply, to: previousID)
     try await firstStore.finish(previousID, state: .completed, reason: "stop")
+    if interrupted {
+        _ = try await firstStore.recordReplyTruncation(
+            .init(roundID: priorRequest, completedCallIDs: ["action"]), fragments: [0..<priorReply.utf8.count],
+            inputID: previousID, requestID: priorRequest)
+    }
     let model = HistoryModel("<express emotion=\"smile\"/>")
     let repository = try AgentContextRepository(
         agent: .assistant, scope: scope, state: AssistantContextState()
@@ -384,7 +416,8 @@ func titleGenerationNeverAcceptsIncompleteOutput(text: String) async throws {
     #expect(action.output == .actionCall(expectedActionCall(name: "express", parameters: ["emotion": "smile"])))
     #expect(try await iterator.next()?.output == .control("agent.finished"))
     let request = try #require(await model.requests.first)
-    try #require(request.messages.count == 5)
+    try #require(request.messages.count == (interrupted ? 6 : 5))
+    if interrupted { #expect(request.messages[3] == .init(role: .system, content: "{\"replyInterrupted\":true}")) }
     #expect(request.messages.last?.content == "continue")
     #expect(
         request.messages.dropLast().last?.content.contains("# CURRENT STATE") == true)

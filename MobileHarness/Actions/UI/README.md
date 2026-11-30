@@ -1,69 +1,55 @@
-# UI — 业务函数与执行设计
+# UI business functions
 
-## 职责与模块关系
+## Responsibilities and relationships
 
-拥有表情、会话、视线／骨架、反馈、导航、资源及运行事实的呈现业务。RuntimePresentation 只实现呈现端口，弱绑定实际会话呈现者；相机、语音和 Task 执行由各自业务域端点实现。基础 UI 拥有页面、渲染器和可变显示状态。
+This domain executes presentation requests for expressions, conversation, gaze, pose, feedback, navigation, resources and runtime state. Agents selects the operation, Gateway delivers the registered call and App injects the native capabilities and root lifetime. The foundational UI module owns pages, renderers and mutable display state. Camera, speech and Task execution have separate endpoints. All files here compile into Actions.
 
-Gateway 通过注册函数调用本域，Agents 决定请求与策略，App 注入唯一基础能力和根生命周期。本域消费 FunctionContracts 及需要的基础能力，不导入 Agents、Gateway 实现或 App。全部域内源码由 Actions 单一目标编译。
+## Source ownership
 
-## 目录与文件
-
-| 文件 | 当前职责 |
+| Owner | Responsibility |
 | --- | --- |
-| [RuntimePresentation.swift](Runtime/RuntimePresentation.swift) | 仅拥有 UI 呈现接入，弱绑定角色端点并保留身份／代际检查 |
-| [ActionNamespaces.swift](../Support/Contracts/ActionNamespaces.swift) | Shared UIActions namespace only; callable implementations remain in the domain files below |
-| [UIModule.swift](UIModule.swift) | 显式绑定通用呈现能力及可选诊断、蓝牙和加载状态端口 |
+| [RuntimePresentation](Runtime/RuntimePresentation.swift) | Validate presentation identity, deliver to root capabilities and weakly bind session endpoints. |
+| [UIActions](../Support/Contracts/ActionNamespaces.swift) | Shared function namespace. |
+| [UIModule](UIModule.swift) | Bind presentation, diagnostics, Bluetooth and loading capabilities. |
+| [Conversation](Conversation/README.md) | Validate caption, voice and expression updates against session and producer identity. |
+| [Expression](Expression/README.md) | Manage finite expression overlays, persistent base expressions and model loading and request indicators. |
+| [Feedback](Feedback/README.md) | Validate cue and haptic parameters. PCM generation is independent of device playback. |
+| [Navigation](Navigation/README.md) | Submit a destination and trusted call context. The endpoint admits presentation and owns the page lifetime. |
+| [Pose](Pose/README.md) | Present gaze and skeleton data independently of scenes and models. |
+| [Resources](Resources/README.md) | Present resource snapshots and classified results and failures. Download and model preference changes belong to their owners. |
+| [Runtime](Runtime/README.md) | Present classified issues, Bluetooth status and Island content. ApplicationControl classifies issues. |
+| [Support](Support/) | Shared presentation ports. |
 
-| 目录 | 责任 |
-| --- | --- |
-| [Conversation](Conversation/README.md) | 只接纳匹配会话、轮次、任务与序号的文字及显示状态，转换为基础 UI 自有值 |
-| [Expression](Expression/README.md) | 有限表情完成包含自身覆盖恢复；持续基础表情和加载／请求等待状态以接纳完成 |
-| [Feedback](Feedback/README.md) | 反馈值先校验范围，再由注入端点执行；PCM 生成是纯算法，不操作设备 |
-| [Navigation](Navigation/README.md) | 导航只提交目标和真实调用上下文；导航端点决定呈现接纳，函数不持有页面或创建业务会话 |
-| [Pose](Pose/README.md) | 视线和骨架是独立呈现操作，骨架载荷不拥有模型或页面 |
-| [Resources](Resources/README.md) | 只呈现真实资源快照、结果与已分类错误，不发起下载或修改模型偏好 |
-| [Runtime](Runtime/README.md) | 运行异常分类属于 ApplicationControl，本目录校验已分类值并呈现；蓝牙展示只更新事实，不连接或控制设备 |
+## Functions and completion
 
-[Support](#ui-shared-ports) 提供跨业务能力共用的呈现端口。
-
-## 接口与完成语义
-| 模块 | 函数与参数 | 完成边界 |
+| Module | Input | Completion |
 | --- | --- | --- |
-| Expression | express/setExpression：emotion；等待动画 Tool setReplyWaiting：enabled/requestID | express 加入呈现与恢复；setExpression 接纳持续基础状态 |
-| Caption | beginReplyTurn/finishTranscript 无参数；print/setTranscript：text | 端点接纳本轮或文字更新 |
-| VoiceState | setVoiceState：listening/hearing/processing | 显示状态接纳，不产生麦克风效果 |
-| Gaze | moveEyes：有限 x/y，均为 −1…1 | 视线目标接纳 |
-| Pose | showPose：payload JSON | 全部骨架数据替换，空 people 清除 |
-| HistoryPresentation | showHistory 无参数 | 注入的历史呈现端点完成 |
-| Feedback | playCue：cue/volume；vibrate：style/intensity/count/intervalMS | 提示音实际排空；触觉为有界脉冲请求发出 |
-| ResourcePresentation | showResources、showResourceFailure、showResourceOperationFailure、showResourcePreferenceFailure、showProviderResult | showResources 返回实际资源结果；结果与错误展示返回结构化完成回执 |
-| Navigation | open：destination | 导航端点完成后返回结构化完成回执 |
+| Expression | express/setExpression take emotion. setReplyWaiting takes enabled and requestID. | express joins presentation and restoration. Base and waiting updates complete on acceptance. |
+| Caption | beginReplyTurn/finishTranscript take no arguments. print/setTranscript take text. | Turn, finalization or text update accepted. |
+| VoiceState | listening, hearing or processing | Status accepted. Microphone control has its own owner. |
+| Gaze | Finite x/y, each from −1 to 1 | Target accepted. |
+| Pose | JSON payload | Replace the skeletons. Empty people clears them. |
+| HistoryPresentation | showHistory takes no arguments | Injected history endpoint completes. |
+| Feedback | playCue takes cue/volume. vibrate takes style/intensity/count/intervalMS. | Cue drains or bounded haptic pulses are submitted. |
+| ResourcePresentation | showResources, showResourceFailure, showResourceOperationFailure, showResourcePreferenceFailure, showProviderResult | Resource snapshot or structured presentation receipt. |
+| Navigation | open takes destination | Structured receipt after navigation completes. |
 
-普通呈现函数静态预算为 5 秒，showResources 为 60 秒。setExpression 是 state kind，其余入口是 finite；finite 不表示所有视觉插值都要结束，应按各函数的 completion 理解。
+Most presentation functions have a five-second budget. showResources has sixty seconds. Each declaration defines which visual transition, submission or state acceptance completes its call.
 
-## 关键参数与算法
-express 支持 closed/smile/happy/laugh/thinking/surprised/sad/love/angry/scared/playful，拒绝 clear；setExpression 额外支持 clear。express 即使呈现或取消检查失败也尝试恢复自身覆盖；清理失败时 ExpressionCleanupFailure 保留 primary/cleanup 两个错误。
+## Parameters and execution
 
-print 要求非空 text，最多 2000 UTF-8 字节；setTranscript 允许空文本作为清除，最多 4096 字节。beginReplyTurn 和 finishTranscript 拒绝参数。Gaze 校验有限数值范围。showPose 的实际参数读取及载荷上限见 [Pose](Pose/README.md)。
+express accepts closed, smile, happy, laugh, thinking, surprised, sad, love, angry, scared and playful. setExpression also accepts clear. A failed or cancelled express attempts restoration. ExpressionCleanupFailure preserves primary and cleanup errors.
 
-playCue 默认为 wake、volume=0.85；vibrate 默认为 heavy、intensity=1、count=1、intervalMS=80。六种 cue 和五种触觉风格是封闭枚举；volume/intensity 为有限 0…1，count 为 1…3，intervalMS 为 40…250。原生音频准入和触觉可用性属于宿主。
+print accepts nonempty text up to 2,000 UTF-8 bytes. setTranscript accepts up to 4,096 bytes and permits an empty transcript. beginReplyTurn and finishTranscript reject parameters. Pose payload limits are documented in [Pose](Pose/README.md).
 
-资源呈现使用正 UInt64 generation；错误文本限 2048 字节，偏好错误 reason 为 invalidSource/recognitionRequired/synthesisRequired/keywordInterruptRequired/execution。Provider 呈现使用 ID requestID，可选失败码最多 64 字节且以 provider. 开头，不传递 URL/密钥。导航目标为 home/settings/language/speech/vision/bluetooth/history，recognition 和 synthesis 仍可作为 speech 的兼容入口。
+playCue defaults to wake at volume 0.85. vibrate defaults to heavy at intensity 1, count 1 and interval 80 ms. The host checks native audio and haptic availability. Six cues and five styles are supported. Volume and intensity range from 0 to 1, count from 1 to 3 and interval from 40 to 250 ms.
 
-[Actions 设计](../README.md) · [公共函数契约](../Support/Contracts/README.md)
+Resource presentation uses a positive UInt64 generation and error text up to 2,048 bytes. Preference failure reasons are invalidSource, recognitionRequired, synthesisRequired, keywordInterruptRequired and execution. Provider receipts use requestID and an optional provider-prefixed failure code up to 64 bytes. URLs and credentials stay with the provider. Navigation supports home, settings, language, speech, vision, bluetooth and history. Recognition and synthesis map to speech.
 
-WindowModule and WindowExecutionService in Navigation provide generic window controls. UI owns presentation; injected WindowContentLifecycle owns domain pause/resume/close. No device or Task state is copied into the window manager.
-
-Runtime中的IslandActions.execute统一注册的UI.Island调用，IslandPresentationService只校验身份、内容并执行UI端口。各Agent自己管理展示语义及内部调用；Actions根仅持有执行服务，不持有跨角色展示观察器。有限调用完成与长期活动寿命分别定义，见[Runtime](Runtime/README.md)。
-
-灵动岛领域适配声明中立摘要、阶段提醒与详情内容；UI独占前台组件动画/挂载、ActivityKit提交、容量合并和结束生命周期。系统框架不进入Actions；UI.Island.setPresentation设置compact/expanded，后者要求通用detail；尺寸/动画由组件管理。
+WindowModule and WindowExecutionService provide generic window controls. UI owns presentation and WindowContentLifecycle owns domain pause, resume and close. IslandActions and IslandPresentationService validate and execute each Agent's presentation. UI owns local layout, animation, mounting, capacity, ActivityKit submission and teardown. UI.Island.setPresentation accepts compact or expanded with detail. See [Runtime](Runtime/README.md).
 
 <a id="ui-shared-ports"></a>
 
-## UI 共享呈现端口
+## Presentation ports
 
-[`Support/`](Support/)
-
-[UIPresentationCapabilities.swift](Support/UIPresentationCapabilities.swift) 将转写与回复呈现交给各自的端口。会话控制器验证 `beginReplyTurn` 并更新回复字幕槽。共用文字、语音状态、视线值与错误见 [UIPresentationTypes.swift](../Support/Contracts/UIPresentationTypes.swift)。
-
-等待开关按模型请求身份关联。独立 Tool 早于对应的 beginReplyTurn Action 到达时，呈现端保留该请求最新的开关值，在回复开始时应用。
+[UIPresentationCapabilities](Support/UIPresentationCapabilities.swift) separates caption and expression requests. The conversation controller validates reply-caption ownership. RuntimePresentation applies the request-wait Tool directly to the root expression port, even before any caption exists. Local preparation has its own revisioned loading input. [Presentation types](../Support/Contracts/UIPresentationTypes.swift) · [Actions](../README.md) · [Function contracts](../Support/Contracts/README.md)

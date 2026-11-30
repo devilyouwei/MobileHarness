@@ -9,6 +9,8 @@ extension ApplicationControlAgent {
         uiExecution.consumer = consumer
         await island.bind(consumer: consumer, source: descriptor.id)
         await island.start()
+        await preparationIsland.bind(consumer: consumer, source: descriptor.id)
+        await preparationIsland.start()
     }
     func startUIInputs() async throws {
         do {

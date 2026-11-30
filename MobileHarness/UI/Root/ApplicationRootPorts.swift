@@ -5,7 +5,6 @@
     @MainActor
     public protocol ApplicationSessionProviding: AnyObject {
         var conversation: ConversationState { get }
-        var homeNotices: HomeNoticeState { get }
         var audioDetectionState: AudioDetectionState { get }
         var audioDetectionRequests: UIRequests<AudioDetectionInput, Void> { get }
         var listeningRequests: UIRequests<ListeningInput, Void> { get }
@@ -16,7 +15,7 @@
     @MainActor
     public protocol ApplicationRootProviding: AnyObject {
         var runtimeLog: RuntimeLogState { get }
-        var homePreparation: HomeModelPreparation { get }
+        var notices: HomeNoticeState { get }
         func retryHomePreparation()
         func interactionActivityChanged()
         func modelRequirementsChanged()

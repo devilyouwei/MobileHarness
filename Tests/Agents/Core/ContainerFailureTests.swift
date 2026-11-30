@@ -91,7 +91,7 @@ private actor FailedDiagnosticDatabase: DatabaseStorage {
     let runtime: ApplicationControlExecutionSession
     let context: AgentContextRepository<ApplicationControlContextState>
     let sessionID: String
-    init(log: RuntimeLogState? = nil) async throws {
+    init(log: RuntimeLogState? = nil, language: AppLanguage = .english) async throws {
         sessionID = UUID().uuidString
         manager = AgentManager()
         let configurations = try [
@@ -105,7 +105,7 @@ private actor FailedDiagnosticDatabase: DatabaseStorage {
             agent: .applicationControl, scope: sessionID, state: ApplicationControlContextState())
         let notices = ui.home.notices
         let agent = try ApplicationControlAgent(
-            sessionID: sessionID,
+            sessionID: sessionID, language: { language },
             publishIssue: { issue, showsToast in
                 log?.record(.issue(issue))
                 if showsToast { notices.offerToast(issue) }
@@ -265,7 +265,7 @@ private actor FailedDiagnosticDatabase: DatabaseStorage {
     #expect(first.component == "database")
     #expect(notices.errorToast?.failureCode == "container.failure")
     let toastID = try #require(notices.errorToast?.id)
-    notices.dismissErrorToast(id: toastID)
+    notices.dismissToast(id: toastID)
     for _ in 0..<100 {
         channel.report(
             module: "storage", component: "database", operation: "read", error: InjectedContainerFailure.operation(1))
@@ -703,7 +703,7 @@ private func diagnosticInput(
     #expect(issue.category == "Model response failure" && issue.failureCode == fault.code)
     #expect(issue.context?.sessionID == "session-1" && issue.context?.roundID == "round-1")
     #expect(issue.inputID == "input-1" && fixture.ui.home.notices.errorToast?.id == "runtime:" + record.id)
-    fixture.ui.home.notices.dismissErrorToast(id: "runtime:" + record.id)
+    fixture.ui.home.notices.dismissToast(id: "runtime:" + record.id)
     pair.continuation.yield(.init(revision: 2, records: [record], evictedCount: 0))
     while state.issues.first?.id != "runtime:" + record.id && ContinuousClock.now < deadline {
         await Task.yield()
@@ -980,29 +980,43 @@ private struct DetailedContainerError: Error, CustomStringConvertible {
     #expect(publications.withLock { $0 } == 0)
 }
 
-@Test(.actionCatalog) @MainActor func modelPreparationLoadingEyesCrossGatewayAgentAndExpressionAction() async throws {
+@Test(.actionCatalog, arguments: [AppLanguage.english, .simplifiedChinese]) @MainActor
+func modelPreparationLoadingEyesCrossGatewayAgentAndExpressionAction(language: AppLanguage) async throws {
     let state = RuntimeLogState()
     let activity = AgentRuntimeLogWorkflow(log: state)
-    let fixture = try await RuntimeFailurePresentationFixture(log: state)
+    let fixture = try await RuntimeFailurePresentationFixture(log: state, language: language)
     try await fixture.start(activity: activity)
     fixture.ui.home.presentModelPreparation(.preparing("language"))
     #expect(!fixture.ui.home.conversation.isVoiceActive)
     try await fixture.runtime.prepareForInteraction()
     try await fixture.runtime.agent.observeEnvironment(
-        .init(category: .modelPreparation, sequence: 1, value: "loading"))
+        .init(category: .modelPreparation, sequence: 1, value: "loading", modelName: "Silero VAD"))
     try await containerEventually { fixture.ui.home.conversation.displayedExpression == .loading }
     #expect(fixture.ui.home.notices.errorToast == nil)
+    try await containerEventually {
+        fixture.ui.island.expanded
+            && fixture.ui.island.detail?.text == language.format("Loading %@…", language.text("Silero VAD"))
+    }
+    #expect(fixture.ui.island.detailActivity?.content.primary == .symbol(name: "cpu", effect: .pulse))
+    try fixture.ui.island.setExpanded(false)
+    try await fixture.runtime.agent.observeEnvironment(
+        .init(category: .modelPreparation, sequence: 2, value: "loading", modelName: "Moss"))
+    try await containerEventually {
+        fixture.ui.island.expanded && fixture.ui.island.detail?.text == language.format("Loading %@…", "Moss")
+    }
+    #expect(fixture.ui.home.notices.visibleNotice == nil)
     fixture.ui.invalidate()
     try fixture.ui.setForeground(true)
     fixture.ui.home.presentModelPreparation(.preparing("language"))
     try await fixture.runtime.prepareForInteraction()
     try await fixture.runtime.agent.observeEnvironment(
-        .init(category: .modelPreparation, sequence: 2, value: "loading"))
+        .init(category: .modelPreparation, sequence: 3, value: "loading", modelName: "Speech"))
     try await containerEventually { fixture.ui.home.conversation.displayedExpression == .loading }
     fixture.ui.home.presentModelPreparation(.ready)
     try await fixture.runtime.prepareForInteraction()
-    try await fixture.runtime.agent.observeEnvironment(.init(category: .modelPreparation, sequence: 3, value: "idle"))
+    try await fixture.runtime.agent.observeEnvironment(.init(category: .modelPreparation, sequence: 4, value: "idle"))
     try await containerEventually { !fixture.ui.home.conversation.loadingExpression }
+    try await containerEventually { fixture.ui.island.detailActivity == nil }
     #expect(fixture.ui.home.conversation.displayedExpression == .closed)
     #expect(!fixture.ui.home.conversation.isVoiceActive)
     await fixture.stop(activity: activity)

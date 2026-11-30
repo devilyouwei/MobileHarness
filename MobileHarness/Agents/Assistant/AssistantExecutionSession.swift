@@ -102,7 +102,14 @@ public actor AssistantExecutionSession {
                     await self?.presentInputDecision(id: id)
                 }
                 await speech?.bindPresentation(consumer)
-                await agent.bindReplyWaiting { [waitingIsland] waiting in
+                await agent.bindReplyWaiting(deliver: { [report] envelope in
+                    do {
+                        let result = try await consumer.callInternalTool(envelope)
+                        if result.isError {
+                            await report(result.failure ?? result.tool?.value ?? "Request wait failed")
+                        }
+                    } catch { await report("Request wait failed: \(error)") }
+                }) { [waitingIsland] waiting in
                     await waitingIsland.submit(waiting ? Self.waitingContent : nil)
                 }
                 pump = Task {

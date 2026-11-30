@@ -855,7 +855,6 @@ public enum VoiceReplyCancellation {
             presentationPhase = .listening
             state.present(.voiceStatus(listeningStatus))
             traceListening("resume.committed")
-            runtime.endpoints.presentation.homeEffects.replyDidFinish()
         }
         private var targetPlaybackVolume: Double = 1
         private var activeSpeechPlayback: SpeechPlaybackControl?
@@ -969,9 +968,6 @@ public enum VoiceReplyCancellation {
         }
         public func finishTranscript(invocation: any FunctionInput) throws {
             try projection.finishTranscript(invocation: invocation)
-        }
-        public func setReplyWaiting(_ enabled: Bool, requestID: String, invocation: any FunctionInput) throws {
-            try projection.setReplyWaiting(enabled, requestID: requestID, invocation: invocation)
         }
         public func beginReplyTurn(invocation: any FunctionInput) throws {
             try projection.beginReplyTurn(invocation: invocation)

@@ -1273,11 +1273,13 @@ public enum ModelPreparationRequirement: String, Sendable {
 
 /// Stable management handle for one resolved resource, independent of the selected facade.
 public struct ManagedModelResource: Sendable {
+    public let isLocal: Bool
     public let identity: InferenceModelIdentity
     private let modelID: ModelID
     private let scope: ModelScope
 
-    fileprivate init(_ id: ModelID, name: String, scope: ModelScope) {
+    fileprivate init(_ id: ModelID, name: String, scope: ModelScope, isLocal: Bool = true) {
+        self.isLocal = isLocal
         modelID = id
         identity = .init(modelID: id.rawValue, displayName: name)
         self.scope = scope
@@ -1319,14 +1321,14 @@ extension ModelContainer {
     public func configuredAssistantResource() async throws -> ManagedModelResource {
         let id = try await scope.selectedChatID()
         if let name = await scope.cloudModelName(id) {
-            return ManagedModelResource(id, name: name, scope: scope)
+            return ManagedModelResource(id, name: name, scope: scope, isLocal: false)
         }
         return try await resource(id.rawValue)
     }
 
     public func cloudResource(_ configuration: OpenAIChatConfiguration) async throws -> ManagedModelResource {
         let id = try await scope.cloudChatID(configuration)
-        return ManagedModelResource(id, name: configuration.model, scope: scope)
+        return ManagedModelResource(id, name: configuration.model, scope: scope, isLocal: false)
     }
 
     public func resource(_ id: String) async throws -> ManagedModelResource {

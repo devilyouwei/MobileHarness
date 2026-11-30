@@ -93,9 +93,11 @@ public actor ApplicationControlAgent: Agent {
         decodeResources: @escaping @Sendable (String) throws -> ModelResourceViewSnapshot = { _ in
             throw CommunicationError.invalidPayload
         },
+        language: @escaping @Sendable () -> AppLanguage = { .english },
         publishIssue: @escaping @MainActor @Sendable (ExecutionIssue, Bool) -> Void = { _, _ in },
         context: AgentContextRepository<ApplicationControlContextState>
     ) throws {
+        self.language = language
         self.publishIssue = publishIssue
         self.decodeResources = decodeResources
         self.connectionFacts = connectionFacts
@@ -152,10 +154,34 @@ public actor ApplicationControlAgent: Agent {
         try await receive(fact.input(sessionID: sessionID, sequence: sequence))
     }
     let island = AgentIslandPublication()
+    let preparationIsland = AgentIslandPublication()
+    private let language: @Sendable () -> AppLanguage
     private var islandExpiry: Task<Void, Never>?
     private var islandConnectionRevision: UInt64 = 0
-    public func finishPresentation() async { await island.stop() }
-    public var presentationFailure: String? { get async { await island.lastFailure } }
+    public func finishPresentation() async {
+        await preparationIsland.stop()
+        await island.stop()
+    }
+    public var presentationFailure: String? {
+        get async {
+            if let failure = await preparationIsland.lastFailure { return failure }
+            return await island.lastFailure
+        }
+    }
+    func updatePreparationIsland(_ fact: AppEnvironmentFact) async {
+        guard fact == environment[.modelPreparation] else { return }
+        guard let name = fact.modelName else {
+            await preparationIsland.submit(nil)
+            return
+        }
+        let copy = language()
+        let text = copy.format("Loading %@…", copy.text(name))
+        await preparationIsland.submit(
+            .init(
+                title: String(text.prefix(80)), primary: .symbol(name: "cpu", effect: .pulse), tone: .blue,
+                priority: .high, expansionID: String(name.prefix(256)),
+                detail: .init(text: String(text.prefix(320)))))
+    }
     private var islandConnectionState: ApplicationControlBluetoothState?
     func updateConnectionIsland() async {
         guard let state = bluetoothPresented, state != islandConnectionState else { return }
@@ -285,7 +311,7 @@ public actor ApplicationControlAgent: Agent {
         islandExpiry?.cancel()
         await islandExpiry?.value
         islandExpiry = nil
-        await island.stop()
+        await finishPresentation()
         uiExecution.consumer = nil
         admission.close()
         lifecycle = .stopped

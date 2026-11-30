@@ -44,7 +44,12 @@
             try state.requirePresentation()
             guard state.accepts(token) else { throw CancellationError() }
             guard state.isVoiceActive, acceptsSession(invocation.context.sessionID) else { throw CancellationError() }
-            guard acceptPresentation(invocation.context, update: .transcript) else { return }
+            let previous = conversationPresentation.transcriptTurn
+            guard acceptPresentation(invocation.context, update: .transcript),
+                let turn = conversationPresentation.transcriptTurn
+            else { return }
+            if previous != turn { state.beginUserCaption(turnID: turn.id) }
+            guard state.userCaptionTurnID == turn.id else { return }
             state.presentTranscript(text)
         }
 
@@ -53,19 +58,13 @@
             try state.requirePresentation()
             guard state.accepts(token) else { throw CancellationError() }
             guard acceptsSession(invocation.context.sessionID) else { throw CancellationError() }
-            guard acceptPresentation(invocation.context, update: .finishTranscript) else { return }
-            state.finishUserTranscript()
-        }
-
-        public func setReplyWaiting(_ enabled: Bool, requestID: String, invocation: any FunctionInput) throws {
-            try Task.checkCancellation()
-            try state.requirePresentation()
-            guard state.accepts(token), state.isVoiceActive, acceptsSession(invocation.context.sessionID) else {
-                throw CancellationError()
-            }
-            guard conversationPresentation.acceptWaiting(invocation.context, requestID: requestID, enabled: enabled)
+            let previous = conversationPresentation.transcriptTurn
+            guard acceptPresentation(invocation.context, update: .finishTranscript),
+                let turn = conversationPresentation.transcriptTurn
             else { return }
-            state.presentReplyWaiting(enabled, requestID: requestID)
+            if previous != turn { state.beginUserCaption(turnID: turn.id) }
+            guard state.userCaptionTurnID == turn.id else { return }
+            state.finishUserTranscript()
         }
 
         public func beginReplyTurn(invocation: any FunctionInput) throws {
@@ -75,11 +74,7 @@
             guard state.isVoiceActive, acceptsSession(invocation.context.sessionID) else { throw CancellationError() }
             guard acceptPresentation(invocation.context, update: .beginReply) else { return }
             effects.replyDidBegin()
-            state.clearReply()
-            if let waiting = conversationPresentation.waitingRequestAfterBegin(invocation.context) {
-                state.presentReplyWaiting(true, requestID: waiting)
-            }
-            resetExpression()
+            if let id = invocation.context.correlationID { state.beginReplyCaption(turnID: id) }
         }
 
         public func presentVoiceState(_ voiceState: UIActions.VoiceState, invocation: any FunctionInput) throws {
@@ -157,7 +152,9 @@
             try state.requirePresentation()
             guard state.accepts(token) else { throw CancellationError() }
             guard state.isVoiceActive, acceptsSession(invocation.context.sessionID) else { throw CancellationError() }
-            guard acceptPresentation(invocation.context, update: .reply) else { return }
+            guard acceptPresentation(invocation.context, update: .reply),
+                let id = invocation.context.correlationID, state.acceptsReplyCaption(turnID: id)
+            else { return }
             effects.replyDidBegin()
             state.appendReply(text)
         }

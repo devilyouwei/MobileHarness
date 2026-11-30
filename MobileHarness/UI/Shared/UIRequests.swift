@@ -21,7 +21,7 @@ public enum UIRequestError: Error, Sendable, Equatable {
     public func onCancellation(_ operation: @escaping @Sendable () -> Void) {
         owner.observeCancellation(id, generation: generation, operation: operation)
     }
-    @discardableResult public func accept() -> Bool { owner.accept(id, generation: generation) }
+    @discardableResult public func accept() -> Bool { owner.accept(id, generation: generation, value: value) }
     @discardableResult public func complete(_ result: Result<Reply, any Error>) -> Bool {
         owner.complete(id, generation: generation, result: result)
     }
@@ -46,7 +46,11 @@ public enum UIRequestError: Error, Sendable, Equatable {
     private let producer: String
     public var outstanding: Int { pending.count }
     public var acceptedCount: Int { pending.values.filter(\.accepted).count }
-    public init(producer: String = "ui.requests", controlOnly: Bool = false) {
+    private let onAccept: (@MainActor (UUID, Value) -> Void)?
+    public init(
+        producer: String = "ui.requests", controlOnly: Bool = false, onAccept: (@MainActor (UUID, Value) -> Void)? = nil
+    ) {
+        self.onAccept = onAccept
         self.producer = producer
         self.controlOnly = controlOnly
     }
@@ -124,9 +128,10 @@ public enum UIRequestError: Error, Sendable, Equatable {
             }
         }
     }
-    fileprivate func accept(_ id: UUID, generation: UUID) -> Bool {
+    fileprivate func accept(_ id: UUID, generation: UUID, value: Value) -> Bool {
         guard self.generation == generation, available, pending[id]?.accepted == false else { return false }
         pending[id]?.accepted = true
+        onAccept?(id, value)
         return true
     }
     fileprivate func complete(_ id: UUID, generation: UUID, result: Result<Reply, any Error>) -> Bool {

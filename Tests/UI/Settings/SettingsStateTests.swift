@@ -115,15 +115,17 @@ import Testing
     let message = AppLanguage.simplifiedChinese.text(key)
     #expect(message == "所选决策模型超时，消息已入队。")
     notices.offerToast(
-        .init(id: "decision", title: "Decision", source: "assistant", message: key, userMessage: message),
-        placement: .toast)
-    #expect(notices.transientToast?.text == message)
-    #expect(notices.transientToast?.tone == .error)
+        .init(id: "decision", title: "Decision", source: "assistant", message: key, userMessage: message))
+    #expect(notices.visibleNotice?.text == message)
+    #expect(notices.visibleNotice?.tone == .error)
+    notices.notify("Saved", tone: .info)
+    #expect(notices.visibleNotice?.text == "Saved" && notices.errorToast == nil)
+    #expect(notices.visibleNotice?.tone == .info)
+    let notificationID = notices.visibleNotice?.id
+    notices.dismissToast(id: "decision")
+    #expect(notices.visibleNotice?.id == notificationID)
+    if let notificationID { notices.dismissToast(id: notificationID) }
     #expect(notices.visibleNotice == nil)
-    notices.dismissCaptionErrorToast()
-    #expect(notices.transientToast?.text == message)
-    notices.dismissErrorToast(id: "decision")
-    #expect(notices.transientToast == nil)
 }
 
 @Test @MainActor func localModelSettingsExposeOnlyProjectedRoles() {

@@ -183,8 +183,10 @@ import StorageFiles
 
         public func stop() async throws(AgentFailure) { try await lifecycle.stop() }
         @ObservationIgnored private var runtimeValue: AgentRuntime?
-        public func reportModelPreparation(loading: Bool) {
-            reportEnvironment(.modelPreparation, value: loading ? "loading" : "idle")
+        public func reportModelPreparation(modelName: String?) {
+            guard isAvailable else { return }
+            applicationControl.reportEnvironment(
+                .modelPreparation, value: modelName == nil ? "idle" : "loading", modelName: modelName)
         }
         public func reportEnvironment(_ category: AppEnvironmentFact.Category, value: String) {
             guard isAvailable else { return }

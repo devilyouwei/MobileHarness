@@ -8,30 +8,13 @@ public final class HomeNoticeState {
 
     public init() {}
 
-    public var visibleNotice: HomeNotice? {
-        guard let errorToast, errorToastPlacement == .caption else { return nil }
-        return HomeNotice(
-            id: errorToast.id,
-            text: errorToast.userMessage ?? errorToast.message.replacingOccurrences(of: "agent.error: ", with: ""),
-            tone: .error)
-    }
-    public var transientToast: HomeNotice? {
-        guard let errorToast, errorToastPlacement == .toast else { return nil }
-        return HomeNotice(
-            id: errorToast.id, text: errorToast.userMessage ?? errorToast.message,
-            tone: .error, placement: .toast)
-    }
-    private var errorToastPlacement: HomeNotice.Placement = .caption
-    public private(set) var errorToast: ExecutionIssue?
+    public private(set) var visibleNotice: HomeNotice?
+    public var errorToast: ExecutionIssue? { visibleNotice?.issue }
     @ObservationIgnored var toastDuration = Duration.seconds(8)
     @ObservationIgnored private var toastExpiry: Task<Void, Never>?
     private var toastKeys: [String] = []
-    public func dismissCaptionErrorToast() {
-        guard errorToastPlacement == .caption else { return }
-        errorToast = nil
-    }
-    public func dismissErrorToast(id: String) { if errorToast?.id == id { errorToast = nil } }
-    public func offerToast(_ issue: ExecutionIssue, now: Date = Date(), placement: HomeNotice.Placement = .caption) {
+    public func dismissToast(id: String) { if visibleNotice?.id == id { visibleNotice = nil } }
+    public func offerToast(_ issue: ExecutionIssue, now: Date = Date()) {
         // Stale and repeated evidence remains available in the log.
         guard presentationAdmission?.active ?? true, issue.context?.callID == nil,
             (-5...15).contains(now.timeIntervalSince(issue.time))
@@ -40,14 +23,26 @@ public final class HomeNoticeState {
         guard !toastKeys.contains(key) else { return }
         toastKeys.append(key)
         toastKeys = Array(toastKeys.suffix(100))
-        errorToast = issue
-        errorToastPlacement = placement
+        present(
+            HomeNotice(
+                id: issue.id,
+                text: issue.userMessage ?? issue.message.replacingOccurrences(of: "agent.error: ", with: ""),
+                tone: .error, issue: issue), duration: toastDuration)
+    }
+    public func notify(_ text: String, tone: HomeNotice.Tone) {
+        guard presentationAdmission?.active ?? true, !text.isEmpty else { return }
+        present(
+            HomeNotice(id: UUID().uuidString, text: text, tone: tone, issue: nil),
+            duration: tone == .info ? .seconds(3) : toastDuration)
+    }
+    private func present(_ notice: HomeNotice, duration: Duration) {
+        visibleNotice = notice
         let previous = toastExpiry
         previous?.cancel()
         toastExpiry = Task { [weak self] in
             await previous?.value
-            do { try await Task.sleep(for: self?.toastDuration ?? .seconds(8)) } catch { return }
-            self?.dismissErrorToast(id: issue.id)
+            do { try await Task.sleep(for: duration) } catch { return }
+            self?.dismissToast(id: notice.id)
         }
     }
     deinit { toastExpiry?.cancel() }
@@ -55,22 +50,15 @@ public final class HomeNoticeState {
         toastExpiry?.cancel()
         await toastExpiry?.value
         toastExpiry = nil
-        errorToast = nil
+        visibleNotice = nil
     }
 }
 
-/// A display notice is never an ExecutionIssue or a task goal.
+/// One transient notification in the root's bottom overlay.
 public struct HomeNotice: Sendable, Equatable {
-    public enum Tone: String, Sendable { case info, warning, error }
-    public enum Placement: Sendable { case caption, toast }
-    public let placement: Placement
+    public enum Tone: Sendable { case info, error }
     public let id: String
     public let text: String
     public let tone: Tone
-    public init(id: String = UUID().uuidString, text: String, tone: Tone, placement: Placement = .caption) {
-        self.placement = placement
-        self.id = id
-        self.text = text
-        self.tone = tone
-    }
+    fileprivate let issue: ExecutionIssue?
 }

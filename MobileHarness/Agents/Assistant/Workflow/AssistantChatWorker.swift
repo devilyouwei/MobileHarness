@@ -601,7 +601,7 @@ public actor AssistantChatWorker<State: AssistantChatState>: Agent {
             userMessage: cleanup
                 ? copy.text("Automatic replies are paused because Action cleanup could not be confirmed.")
                 : copy.text("Waiting for microphone capture to resume after interruption."))
-        Task { @MainActor in uiHome.notices.offerToast(issue, placement: .toast) }
+        Task { @MainActor in uiHome.notices.offerToast(issue) }
     }
 
     func interruptionGenerationJoined(_ id: String) async throws {
@@ -630,17 +630,17 @@ public actor AssistantChatWorker<State: AssistantChatState>: Agent {
                 let templates = try AgentPrompts.$language.withValue(AgentPrompts.normalizedLanguage(language())) {
                     try AgentPrompts.load(named: State.configurationName)
                 }
+                let marker = try templates.render("replyInterruptedMarker")
                 let truncated = try await conversations.recordReplyTruncation(
                     .init(
                         roundID: requestID, completedCallIDs: actions.map(\.id), cause: current.cause,
-                        markerText: try templates.render("replyInterruptedMarker")),
+                        markerText: marker),
                     fragments: actions.map(\.source), inputID: current.replyInputID, requestID: requestID)
                 let key = requestID + ".tools"
                 if let truncated, let queued = semanticAttachments[key]?.first, queued.role == .assistant {
                     semanticAttachments[key]?[0] = .init(
-                        role: .assistant,
-                        content: try AssistantHistoryProjection.interruptedText(truncated, templates: templates),
-                        toolCalls: queued.toolCalls)
+                        role: .assistant, content: truncated, toolCalls: queued.toolCalls)
+                    semanticAttachments[key]?.append(.init(role: .system, content: marker))
                 }
             }
             try await markInterruptedAfterCleanup(current.replyInputID)
@@ -968,7 +968,14 @@ public actor AssistantChatWorker<State: AssistantChatState>: Agent {
     var activeReplyWaitingID: String?
     var replyPresentation: (@Sendable (Bool) async -> Void)?
     /// Generic request-latency facts. The role owns content and calls its own presentation tools.
-    func bindReplyWaiting(_ callback: @escaping @Sendable (Bool) async -> Void) { replyPresentation = callback }
+    var deliverWaitingTool: (@Sendable (OutputEnvelope) async -> Void)?
+    func bindReplyWaiting(
+        deliver: (@Sendable (OutputEnvelope) async -> Void)? = nil,
+        _ callback: @escaping @Sendable (Bool) async -> Void
+    ) {
+        deliverWaitingTool = deliver
+        replyPresentation = callback
+    }
     static var replyWaiting: InternalTool {
         InternalTool(path: "UI.Expression.setReplyWaiting", required: ["enabled", "requestID"])
     }

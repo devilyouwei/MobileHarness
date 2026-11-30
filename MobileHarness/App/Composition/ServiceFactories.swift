@@ -150,7 +150,7 @@ import UI
                             return state == .ready || state == .unmanaged
                         },
                         prepare: { report in
-                            report(true)
+                            if resource.isLocal { report(true) }
                             try await resource.load()
                         })
                 }
@@ -168,7 +168,11 @@ import UI
                 case .failed(let component, let message): value = .failed(component: component, message: message)
                 }
                 home?.presentModelPreparation(value)
-                agents.reportModelPreparation(loading: value.isLoading)
+                if case .preparing(let modelName) = value {
+                    agents.reportModelPreparation(modelName: modelName)
+                } else {
+                    agents.reportModelPreparation(modelName: nil)
+                }
             },
             onValidationFailure: { component, error in
                 containerFailures.report(

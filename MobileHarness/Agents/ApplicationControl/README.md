@@ -27,7 +27,7 @@ flowchart LR
     Control -->|"Identity-bound tool calls"| Gateway
     Gateway -->|"Tool result for the waiting caller"| Control
     Control -->|"Passive State snapshot"| Readers
-    Control -->|"Issue records and eligible home notices"| Issues
+    Control -->|"Issue records and eligible bottom Toasts"| Issues
 ```
 
 Gateway is the role's execution boundary for registered Actions functions, including Provider, ModelResources, Device, Speech Detection, and UI presentation and window functions. App binds the neutral staging and maintenance ports at composition time. Agents owns role authorization, and the role uses fixed tool permissions declared in code.
@@ -106,9 +106,9 @@ For settings, resources, and devices, request-scoped execution correlates tool o
 
 ## Observations and presentation
 
-- **Environment.** One worker keeps at most one pending observation per category (scene, devices, capabilities, and model preparation). The latest pending observation replaces the previous one for its category. The role records revisions and rejects stale or conflicting observations. Model preparation drives the revision-bound loading expression.
+- **Environment.** One worker keeps at most one pending observation per category (scene, devices, capabilities, and model preparation). The latest pending observation replaces the previous one for its category. The role records revisions and rejects stale or conflicting observations. Model preparation drives the revision-bound loading expression. A named loading fact also updates a dedicated Island activity with the current model, localized loading text and a pulsing CPU symbol. Each new model opens the detail. An idle fact ends this activity, independently of the Bluetooth activity.
 - **Bluetooth.** Connection facts drive home and settings status and the role's own connection Island through UI tools. On a state change, the Island briefly uses high priority. After three seconds, a connected or connecting state drops to background priority, and a disconnected state is removed. New changes cancel and join the previous timer. The role exposes presentation failures through Runtime State.
-- **Runtime issues.** The role directly accepts typed container and runtime failure observations while running or paused. An injected publisher writes [Runtime Issues](../../UI/Components/RuntimeLog/README.md) and eligible home notices. The role retains up to 128 event keys. A first occurrence without a call ID can raise a notice when its age is between −5 and 15 seconds. Call-associated, repeated, and older events are retained as diagnostic evidence without a new notice.
+- **Runtime issues.** The role directly accepts typed container and runtime failure observations while running or paused. An injected publisher writes [Runtime Issues](../../UI/Components/RuntimeLog/README.md) and eligible bottom Toasts. The role retains up to 128 event keys. A first occurrence without a call ID can raise a notice when its age is between −5 and 15 seconds. Call-associated, repeated, and older events are retained as diagnostic evidence without a new notice.
 
 ## State and lifecycle
 
@@ -116,20 +116,14 @@ The container exposes `agents.applicationcontrol` through the Agents State catal
 
 UI request sources have bounded admission and dedicated control slots for supported stop or cancellation commands. Window handling allows four concurrent ordinary operations and one close control slot. The role bounds short admission waits and tracked fixed tasks at 32 each. It caps the output buffer at 256 and retained input evidence at 4,096 records. Requests beyond capacity fail explicitly. Session IDs, request IDs, and revisions fence late outcomes. A failed Context commit preserves the preceding committed State and propagates the error.
 
-The execution session owns registration and the identity-bound consumer. Leaving the foreground stops speech detection, pauses resource observation, and pauses the running Agent. Returning to the foreground restores resource observation and resumes the paused Agent. Root shutdown closes admission, joins the environment worker, and cancels and joins subscriptions and other owned work. The session completes the connection Island cleanup before retiring the Gateway identity.
+The execution session owns registration and the identity-bound consumer. Leaving the foreground stops speech detection, pauses resource observation, and pauses the running Agent. Returning to the foreground restores resource observation and resumes the paused Agent. Root shutdown closes admission, joins the environment worker, and cancels and joins subscriptions and other owned work. The session joins both connection and preparation Island cleanup before retiring the Gateway identity.
 
 Model resource save intents transport vadOnsetWindows and vadThreshold through the existing authorized saveSource function and return the persisted draft.
 
 Resource save and restore use the same request-scoped Tool calls for the capability-to-model ID map and VAD settings. Result validation accepts only declared fields. The binding applies the committed model map to ModelKit. SpeechPerception reads enhancement and quick-interrupt policy at capture admission.
 
-## 目录职责
+## Directory ownership
 
-- [Input](Input/) 接收窗口、设置、设备和资源请求，观察资源变更。
-- [Workflow](Workflow/) 解释输入事实并选择应用状态、展示和故障处理策略。
-- [Output](Output/) 声明角色调用的函数并消费输出流，使用直接 Tool 回执推进设置和呈现事务。
-
-业务 Tool 经绑定的角色端口发送，调用方按原请求消费执行结果。这些调用独立于模型轮次。
-
-容器快照的 `business.lifecyclePhase` 公开本角色生命周期，取值见[角色 State 契约](../README.md#reflexive-state-reads-and-disclosure)。
+Business Tools run through the bound role port and return to the original caller independently of model rounds. The container publishes business.lifecyclePhase as defined by the [role State contract](../README.md#reflexive-state-reads-and-disclosure).
 
 [Input](Input/) owns UI subscriptions, signal selection and admission. [Workflow](Workflow/) handles settings and resource operations, diagnostics, and the sequence of commands for each request. [Output](Output/) owns fixed tool declarations, dispatch, receipt correlation and output delivery.

@@ -251,10 +251,10 @@ import Testing
     root.home.presentModelPreparation(.checking)
     #expect(root.home.conversation.present(.isVoiceActive(true)))
     root.home.presentModelPreparation(.preparing("language"))
-    #expect(port.setLoading(true, revision: 8) == .superseded)
-    #expect(!root.home.conversation.showsLoadingExpression)
+    #expect(port.setLoading(true, revision: 8) == .applied)
+    #expect(root.home.conversation.showsLoadingExpression)
     #expect(root.home.conversation.present(.isVoiceActive(false)))
-    #expect(port.setLoading(true, revision: 8) == .superseded)
+    #expect(port.setLoading(true, revision: 8) == .applied)
     await root.stop()
     #expect(port.setLoading(true, revision: 9) == .rejected)
     #expect(root.home.conversation.displayedExpression == .closed)
@@ -284,47 +284,47 @@ import Testing
     state.isReady = true
     state.isVoiceActive = true
     state.expression = .smile
-    state.presentReplyWaiting(true, requestID: "first")
+    try root.home.expressions.setRequestWaiting(true, requestID: "first")
     #expect(state.displayedExpression == .loading && state.allowsHomeInteraction)
     #expect(!state.showsModelPreparation && !state.showsModelRetry)
     for preparation in [HomeModelPreparation.checking, .ready, .preparing("language")] {
         root.home.presentModelPreparation(preparation)
         #expect(state.displayedExpression == .loading)
     }
-    state.presentReplyWaiting(true, requestID: "second")
-    state.presentReplyWaiting(false, requestID: "first")
+    try root.home.expressions.setRequestWaiting(true, requestID: "second")
+    try root.home.expressions.setRequestWaiting(false, requestID: "first")
     #expect(state.replyWaitingRequest == "second" && state.displayedExpression == .loading)
-    state.presentReplyWaiting(false, requestID: "second")
+    try root.home.expressions.setRequestWaiting(false, requestID: "second")
     #expect(state.displayedExpression == .smile)
-    state.presentReplyWaiting(true, requestID: "third")
+    try root.home.expressions.setRequestWaiting(true, requestID: "third")
     state.appendReply("回答")
-    #expect(!state.showsLoadingExpression && state.assistantReply == "回答")
+    #expect(state.showsLoadingExpression && state.assistantReply == "回答")
     await root.stop()
 }
 
-@Test @MainActor func replyWaitingClearsOnReplyEndConsentOffAndRootInvalidation() async throws {
+@Test @MainActor func replyWaitingAndModelPreparationHaveIndependentLifetimes() async throws {
     let root = UIContainer()
     try root.start()
     try root.setForeground(true)
     let state = root.home.conversation
     state.isVoiceActive = true
     state.isReplyActive = true
-    state.presentReplyWaiting(true, requestID: "first")
+    try root.home.expressions.setRequestWaiting(true, requestID: "first")
     state.isReplyActive = false
-    #expect(state.replyWaitingRequest == nil)
-    state.presentReplyWaiting(true, requestID: "second")
-    root.home.effects.replyDidFinish()
-    #expect(state.replyWaitingRequest == nil)
-    state.presentReplyWaiting(true, requestID: "third")
+    state.clearReply()
+    state.resetCaptions()
     state.isVoiceActive = false
-    #expect(state.replyWaitingRequest == nil && state.displayedExpression == .closed)
-    state.presentReplyWaiting(true, requestID: "closed")
-    #expect(state.replyWaitingRequest == nil)
-    state.isVoiceActive = true
-    state.presentReplyWaiting(true, requestID: "last")
+    #expect(state.replyWaitingRequest == "first" && state.displayedExpression == .loading)
+    root.home.presentModelPreparation(.preparing("language"))
+    #expect(root.home.expressions.setLoading(true, revision: 1) == .applied)
+    try root.home.expressions.setRequestWaiting(false, requestID: "first")
+    #expect(state.displayedExpression == .loading)
+    try root.home.expressions.setRequestWaiting(true, requestID: "second")
+    root.home.presentModelPreparation(.ready)
+    #expect(state.displayedExpression == .loading)
     root.invalidate()
-    state.presentReplyWaiting(true, requestID: "late")
-    #expect(state.replyWaitingRequest == nil)
+    #expect(throws: UIContainerError.self) { try root.home.expressions.setRequestWaiting(true, requestID: "late") }
+    #expect(state.replyWaitingRequest == nil && state.displayedExpression == .closed)
     await root.stop()
 }
 
@@ -335,14 +335,14 @@ import Testing
     let state = root.home.conversation
     state.isVoiceActive = true
     state.expressionRendererAvailable = true
-    state.presentReplyWaiting(true, requestID: "request")
+    try root.home.expressions.setRequestWaiting(true, requestID: "request")
     let performance = Task { try await root.home.expressions.perform(.happy, owner: "performance") }
     for _ in 0..<100 where state.expressionTransitionID == nil { await Task.yield() }
     let transition = try #require(state.expressionTransitionID)
-    #expect(state.displayedExpression == .happy && !state.showsLoadingExpression)
+    #expect(state.displayedExpression == .happy && state.showsLoadingExpression)
     state.expressionAnimationCompletion?(transition, true)
     try await performance.value
-    state.presentReplyWaiting(false, requestID: "request")
+    try root.home.expressions.setRequestWaiting(false, requestID: "request")
     #expect(!state.showsLoadingExpression)
     await root.stop()
 }
@@ -358,12 +358,12 @@ import Testing
         state.presentTranscript("previous user")
         state.finishUserTranscript()
         state.appendReply("previous reply")
-        state.presentReplyWaiting(true, requestID: "waiting")
+        try root.home.expressions.setRequestWaiting(true, requestID: "waiting")
         state.assistantReplyOpacity = 0.5
         #expect(state.present(.isVoiceActive(false)))
         #expect(state.liveTranscript.isEmpty && !state.transcriptFinalized)
         #expect(state.assistantReply.isEmpty && state.assistantReplyOpacity == 1)
-        #expect(state.replyWaitingRequest == nil)
+        #expect(state.replyWaitingRequest == "waiting")
     }
     #expect(state.present(.isVoiceActive(true)))
     #expect(state.liveTranscript.isEmpty && state.assistantReply.isEmpty)

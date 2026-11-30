@@ -102,13 +102,7 @@
         private var appCopy: AppLanguage { AppLanguage(preferredLanguage: appCopyLocale.identifier) }
         @State private var providerEditor: ProviderEditorDraft?
         @State private var deletingID: String?
-        @State private var toast: SaveToast?
-
-        private struct SaveToast: Identifiable {
-            let id = UUID()
-            let text: String
-            let succeeded: Bool
-        }
+        private let notices: HomeNoticeState
         @Bindable var settings: SettingsState
         let settingsControls: any SettingsControlling
         let modelResources: ModelResourcesState
@@ -123,13 +117,15 @@
         public init(
             settings: SettingsState, settingsControls: any SettingsControlling,
             modelResources: ModelResourcesState, modelResourceControls: any ModelResourcesControlling,
-            providerDraft: Binding<[CloudSettingsDraft]?>, save: @escaping (BrainSettingsChange) async -> Bool,
+            notices: HomeNoticeState, providerDraft: Binding<[CloudSettingsDraft]?>,
+            save: @escaping (BrainSettingsChange) async -> Bool,
             navigate: @escaping (AgentBrain) -> Void
         ) {
             self.settings = settings
             self.settingsControls = settingsControls
             self.modelResources = modelResources
             self.modelResourceControls = modelResourceControls
+            self.notices = notices
             self._providerDraft = providerDraft
             self.save = save
             self.navigate = navigate
@@ -200,14 +196,13 @@
                 ToolbarItem(placement: .confirmationAction) {
                     Button {
                         Task {
-                            toast = nil
                             let succeeded = await save(.providers(providers))
                             if succeeded { providerDraft = nil }
-                            toast = SaveToast(
-                                text: succeeded
+                            notices.notify(
+                                succeeded
                                     ? appCopy.text("Saved successfully")
                                     : (settings.error ?? appCopy.text("Could not save. Try again.")),
-                                succeeded: succeeded
+                                tone: succeeded ? .info : .error
                             )
                         }
                     } label: {
@@ -249,26 +244,6 @@
                         "After saving, Assistant will use a local model. Select another model for Writer and Decision if they use this provider."
                     ))
             }
-            .overlay(alignment: .bottom) {
-                if let toast {
-                    Label(
-                        toast.text,
-                        systemImage: toast.succeeded ? "checkmark.circle.fill" : "exclamationmark.circle.fill"
-                    )
-                    .font(.subheadline)
-                    .foregroundStyle(toast.succeeded ? Color.primary : Color.red)
-                    .padding()
-                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
-                    .padding()
-                    .accessibilityIdentifier("settings.saveToast")
-                    .allowsHitTesting(false)
-                }
-            }
-            .task(id: toast?.id) {
-                guard let current = toast else { return }
-                do { try await Task.sleep(for: .seconds(current.succeeded ? 3 : 6)) } catch { return }
-                if toast?.id == current.id { toast = nil }
-            }
             .task {
                 do {
                     try await settingsControls.restore()
@@ -277,7 +252,7 @@
                 } catch {
                     if !Task.isCancelled {
                         settings.present(.error(error.localizedDescription))
-                        toast = SaveToast(text: error.localizedDescription, succeeded: false)
+                        notices.notify(error.localizedDescription, tone: .error)
                     }
                 }
             }

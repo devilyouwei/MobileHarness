@@ -15,6 +15,11 @@ extension ApplicationControlAgent {
         }
         do {
             try await receiveSignal(input)
+            if case .observation(let message) = input.payload, let fact = message.appEnvironment,
+                fact.category == .modelPreparation
+            {
+                await updatePreparationIsland(fact)
+            }
             await updateConnectionIsland()
         } catch {
             if (error as? CommunicationError) == .invalidPayload {

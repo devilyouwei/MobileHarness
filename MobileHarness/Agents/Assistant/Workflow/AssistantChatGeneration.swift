@@ -127,8 +127,7 @@ extension AssistantChatWorker {
                     ? try decision.messages(system: dynamicSystem, user: text) + resumed.boundaryMessages
                     : resumed.request.messages
                 if decision.state.skillState != nil {
-                    messages.removeAll { $0.role == .system }
-                    messages.insert(.init(role: .system, content: dynamicSystem), at: 0)
+                    messages[0] = .init(role: .system, content: dynamicSystem)
                 }
                 let allowed = Set(
                     selection.snapshot.records.filter { $0.taskID == input.taskScope?.id }.compactMap {
@@ -193,7 +192,7 @@ extension AssistantChatWorker {
                     temperature: record.temperature, tools: tools)
             }
             var inputParts = [resumed?.inputText ?? text]
-            inputParts += (mergedResults[input.id] ?? []).filter { $0.role != .assistant }.map(\.content)
+            inputParts += (mergedResults[input.id] ?? []).filter { $0.role == .tool || $0.role == .user }.map(\.content)
             if (batchMembers[input.id]?.count ?? 0) > 1, !inputParts.contains(text) { inputParts.append(text) }
             let recordedInput = fullDuplex ? inputParts.joined(separator: "\n") : resumed?.inputText
             let attachmentCount = mergedResults[input.id]?.count ?? 0
@@ -393,8 +392,7 @@ extension AssistantChatWorker {
                 block += try AgentStatePrompt.block(decisionContext.state.visibleVariables(session: input.sessionID))
                 let system = try State.systemPrompt(
                     catalog, skills: decisionContext.state.skillState, communication: communicationPolicy)
-                stateMessages.removeAll { $0.role == .system }
-                stateMessages.insert(.init(role: .system, content: system), at: 0)
+                stateMessages[0] = .init(role: .system, content: system)
                 // Keep the stable instructions/history prefix ahead of facts that change every request.
                 // A native call/result group must remain contiguous.
                 let factIndex = stateMessages.last?.role == .user ? stateMessages.count - 1 : stateMessages.count
@@ -579,7 +577,7 @@ extension AssistantChatWorker {
             throw error
         }
         let additions = messages.dropFirst(request.messages.count)
-        roundContinuationInputText = additions.filter { $0.role != .assistant }.map(\.content).joined(
+        roundContinuationInputText = additions.filter { $0.role == .tool || $0.role == .user }.map(\.content).joined(
             separator: "\n")
         roundSuffixCount = max(1, additions.count)
         request = try ChatRequest(

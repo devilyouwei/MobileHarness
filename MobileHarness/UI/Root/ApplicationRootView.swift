@@ -63,21 +63,10 @@
                         .navigationContext(destination.contextPage)
                         .id(assembly.navigation.generation)
                 }
-                .overlay(alignment: .top) {
-                    if let notice = container?.homeNotices.transientToast {
-                        toast("application.transientToast") {
-                            Label(
-                                notice.text,
-                                systemImage: notice.tone == .error
-                                    ? "exclamationmark.triangle.fill" : "info.circle.fill")
-                        }
-                    } else if assembly.navigation.path.isEmpty, case .preparing(let model) = assembly.homePreparation {
-                        toast("application.modelLoadingToast") {
-                            HStack(spacing: 10) {
-                                ProgressView()
-                                Text(appCopy.format("Loading %@…", appCopy.text(model)))
-                            }
-                        }
+                .background {
+                    if scenePhase == .active, let notice = assembly.notices.visibleNotice {
+                        RootToastHost(text: appCopy.text(notice.text), tone: notice.tone)
+                            .allowsHitTesting(false)
                     }
                 }
                 .environment(\.navigationContext, assembly.navigation)
@@ -179,7 +168,7 @@
                 LanguageModelSettingsView(
                     settings: assembly.settings, settingsControls: assembly.settingsControls,
                     modelResources: assembly.modelResources, modelResourceControls: assembly.modelResourceControls,
-                    providerDraft: $brainProviderDraft, save: saveSettings,
+                    notices: assembly.notices, providerDraft: $brainProviderDraft, save: saveSettings,
                     navigate: { brain in
                         switch brain {
                         case .assistant: assembly.navigate(.assistantBrain)
@@ -230,19 +219,6 @@
                 if arguments.contains("-gemma4-validation") { return true }
             #endif
             return arguments.contains("-moss-benchmark")
-        }
-
-        private func toast<Content: View>(_ id: String, @ViewBuilder content: () -> Content) -> some View {
-            content()
-                .font(.subheadline)
-                .foregroundStyle(.primary)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 12)
-                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
-                .padding(.horizontal, 24)
-                .padding(.top, 60)
-                .accessibilityIdentifier(id)
-                .allowsHitTesting(false)
         }
 
         private var startupContent: some View {
@@ -298,7 +274,7 @@
                 container.speechValidationContent()
             } else {
                 ConversationView(
-                    state: container.conversation, notices: container.homeNotices,
+                    state: container.conversation,
                     listeningRequests: container.listeningRequests
                 )
                 .overlay(alignment: .bottom) {

@@ -133,7 +133,7 @@ Workspace titles and Assistant conversation titles use the same HistoryRecordRow
 
 模型发现按稳定 Provider ID 缓存。子页进入时刷新该角色的已选云端 Provider，切换时查询新选择。凭据变更提交后，控制器清除对应缓存。同一 Provider 的模型列表可供多个角色使用，各角色单独保存模型选择。结果经 ApplicationControl/Gateway 返回，凭据快照和请求 ID 围栏迟到结果。最多 32 个查询（含尚未退出的取消任务），溢出时显示错误。离页取消，根关闭加入，发现失败可重试并保留已选模型。
 
-Provider 左滑删除先显示原生确认弹窗，取消不改变草稿。保存按钮保留忙态，实际保存回执完成后显示成功（3秒）或失败（6秒）Toast，不再占用常驻表单行；失败保留实际错误。页面只有一个可替换 Toast，展示计时随页面取消，已接纳的保存仍由根拥有。恢复失败也以 Toast 提示，模型发现错误保留各 Provider 的重试入口。
+Swiping to delete a provider opens a native confirmation. Cancel preserves the draft. The save button stays busy until the receipt returns. The settings page submits save confirmations, save failures and restore errors to the root notice owner. Its single bottom Toast and expiry survive navigation. Model discovery failures retain their per-provider retry controls.
 
 Writer请求与工具详情消费UI自有HistoryFailureDiagnostic，展示消息、分类、错误码、阶段、诊断字段和关联清理原因。UI不解析网络错误类型或执行重试，也不依赖Agents/ModelKit；数据由现有历史投影传入。
 

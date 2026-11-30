@@ -863,6 +863,8 @@ private actor ReplyWaitingChat: ChatCapability {
         var iterator = entered.stream.makeAsyncIterator()
         _ = await iterator.next()
     }
+    var hasOpened: Bool { emitter != nil }
+    func sendPartial() throws { try emitter?.yield(.text("partial")) }
     func release(_ outcome: String) throws {
         let emitter = try #require(emitter)
         switch outcome {
@@ -872,6 +874,8 @@ private actor ReplyWaitingChat: ChatCapability {
             emitter.finish()
         case "native":
             try emitter.yield(.toolCall(.init(id: "call", name: "fixture", argumentsJSON: "{}")))
+            try emitter.yield(.finished(.toolCalls))
+        // Keep the transport open after the provider has ended generation.
         case "finish":
             try emitter.yield(.finished(.stop))
             emitter.finish()
@@ -880,13 +884,48 @@ private actor ReplyWaitingChat: ChatCapability {
     }
 }
 
+@Test(.actionCatalog, .timeLimit(.minutes(1))) func assistantAwaitsRequestEyesBeforeCallingModelWithoutCaptionTurn()
+    async throws
+{
+    let model = ReplyWaitingChat(failsOpening: false)
+    let agent = try AssistantAgent(
+        stateContext: try publicStateFixture(), presentsReply: true, chat: model,
+        context: try AgentContextRepository(
+            agent: .assistant, scope: UUID().uuidString, state: AssistantContextState()))
+    let updates = AsyncStream<Bool>.makeStream(bufferingPolicy: .bufferingOldest(2))
+    let admission = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingOldest(1))
+    await agent.bindReplyWaiting(
+        deliver: { envelope in
+            guard case .toolCall(let call) = envelope.output else { return }
+            let enabled = call.arguments["enabled"] == "true"
+            #expect(envelope.turn == nil && envelope.taskScope == nil && envelope.roundID == nil)
+            #expect(!Task.isCancelled)
+            updates.continuation.yield(enabled)
+            if enabled {
+                var acknowledgment = admission.stream.makeAsyncIterator()
+                _ = await acknowledgment.next()
+            }
+        }, { _ in })
+    try await agent.start()
+    try await agent.receive(.init(id: UUID().uuidString, sessionID: UUID().uuidString, payload: .text("hello")))
+    var iterator = updates.stream.makeAsyncIterator()
+    #expect(await iterator.next() == true)
+    #expect(await model.hasOpened == false)
+    admission.continuation.yield(())
+    await model.waitUntilEntered()
+    await agent.stop()
+    updates.continuation.finish()
+    #expect(await iterator.next() == false)
+}
+
 @Test(
     .actionCatalog, .timeLimit(.minutes(1)),
     arguments: ["text", "native", "finish", "failure", "openFailure", "cancel"])
-func assistantReplyWaitingEndsOnFirstOutputAndAllRequestTerminations(outcome: String) async throws {
+func assistantReplyWaitingSpansStreamingAndEndsOnAllRequestTerminations(outcome: String) async throws {
     let model = ReplyWaitingChat(failsOpening: outcome == "openFailure")
+    let store = AssistantHistoryStore()
     let agent = try AssistantAgent(
-        stateContext: try publicStateFixture(), presentsReply: true, chat: model,
+        stateContext: try publicStateFixture(), presentsReply: true, chat: model, conversations: store,
         context: try AgentContextRepository(
             agent: .assistant, scope: UUID().uuidString, state: AssistantContextState()))
     let waiting = Mutex([Bool]())
@@ -911,6 +950,13 @@ func assistantReplyWaitingEndsOnFirstOutputAndAllRequestTerminations(outcome: St
     let requestID = try #require(started)
     if outcome != "openFailure" {
         await model.waitUntilEntered()
+        try await model.sendPartial()
+        for _ in 0..<500 {
+            if try await store.readCurrent().current.turns.last?.modelRequests?.last?.response == "partial" { break }
+            try await Task.sleep(for: .milliseconds(2))
+        }
+        #expect(try await store.readCurrent().current.turns.last?.modelRequests?.last?.response == "partial")
+        #expect(waiting.withLock { $0 } == [true])
         if outcome == "cancel" { await agent.stop() } else { try await model.release(outcome) }
     }
     var ended = false
@@ -924,7 +970,7 @@ func assistantReplyWaitingEndsOnFirstOutputAndAllRequestTerminations(outcome: St
             break
         }
     }
-    #expect(ended || outcome == "cancel")
+    #expect(ended)
     #expect(waiting.withLock { $0 } == [true, false])
     await agent.stop()
 }

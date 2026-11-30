@@ -6,10 +6,6 @@ import StorageCore
 
 /// Assistant-owned selection and reconstruction of durable conversation evidence.
 public enum AssistantHistoryProjection {
-    static func interruptedText(_ response: String, templates: PromptTemplates) throws -> String {
-        response + "\n" + (try templates.render("replyInterruptedMarker"))
-    }
-
     public static func request(
         system: String, user: String, conversation: AssistantConversation, nativeHistory: Bool = true,
         templates: PromptTemplates
@@ -49,10 +45,12 @@ public enum AssistantHistoryProjection {
     public static func messages(
         for invocation: AssistantModelRequest, nativeHistory: Bool = true, templates: PromptTemplates
     ) throws -> [ChatMessage] {
-        let input = invocation.input
-        let reply =
-            invocation.replyTruncation == nil
-            ? invocation.response : try interruptedText(invocation.response, templates: templates)
+        let marker = try templates.render("replyInterruptedMarker")
+        // Old completed requests may contain a verbatim model echo. Only settlement can create a system event.
+        let echoed = invocation.response.trimmingCharacters(in: .whitespacesAndNewlines) == marker
+        let reply = echoed ? "" : invocation.response
+        var messages = [ChatMessage(role: .user, content: invocation.input)]
+        let includeEmptyReply = !echoed && invocation.replyTruncation == nil
         if !nativeHistory {
             let evidence = try invocation.toolCalls.map { call in
                 try templates.render(
@@ -62,26 +60,27 @@ public enum AssistantHistoryProjection {
                         "result": call.output ?? "", "error": call.error ?? "",
                     ])
             }.joined(separator: "\n")
-            let text = reply + (evidence.isEmpty ? "" : "\n" + evidence)
-            return [.init(role: .user, content: input), .init(role: .assistant, content: text)]
-        }
-        let calls = invocation.toolCalls.map {
-            ChatToolCall(id: $0.providerID, name: $0.name, argumentsJSON: $0.argumentsJSON)
-        }
-        var messages = [
-            ChatMessage(role: .user, content: input),
-            ChatMessage(role: .assistant, content: reply, toolCalls: calls),
-        ]
-        for call in invocation.toolCalls {
-            let content: String
-            if call.state == .failed || call.state == .cancelled {
-                content = try templates.render(
-                    "toolFailure", variables: ["error": call.error ?? "unknown", "output": call.output ?? ""])
-            } else {
-                content = call.output ?? ""
+            let text = [reply, evidence].filter { !$0.isEmpty }.joined(separator: "\n")
+            if !text.isEmpty || includeEmptyReply { messages.append(.init(role: .assistant, content: text)) }
+        } else {
+            let calls = invocation.toolCalls.map {
+                ChatToolCall(id: $0.providerID, name: $0.name, argumentsJSON: $0.argumentsJSON)
             }
-            messages.append(ChatMessage(role: .tool, content: content, toolCallID: call.providerID))
+            if !reply.isEmpty || !calls.isEmpty || includeEmptyReply {
+                messages.append(.init(role: .assistant, content: reply, toolCalls: calls))
+            }
+            for call in invocation.toolCalls {
+                let content: String
+                if call.state == .failed || call.state == .cancelled {
+                    content = try templates.render(
+                        "toolFailure", variables: ["error": call.error ?? "unknown", "output": call.output ?? ""])
+                } else {
+                    content = call.output ?? ""
+                }
+                messages.append(ChatMessage(role: .tool, content: content, toolCallID: call.providerID))
+            }
         }
+        if invocation.replyTruncation != nil { messages.append(.init(role: .system, content: marker)) }
         return messages
     }
 }

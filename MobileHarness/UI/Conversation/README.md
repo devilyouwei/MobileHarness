@@ -9,8 +9,8 @@ UIHomeContainer creates ConversationState, HomeNoticeState, HomeEffectsWorkflow 
 | UIHomeContainer.swift | Child composition, root admission, invalidation and stop |
 | ConversationState.swift | Conversation values, caption geometry, presentation protocols and expression transactions |
 | ConversationView.swift | Home and launch surfaces with separate spectrum, expression and caption observation |
-| HomeNoticeState.swift | Home errors, toast selection and expiry |
-| HomeEffectsWorkflow.swift | Reply opacity and waiting-indicator cleanup |
+| HomeNoticeState.swift | Single application notice, deduplication and expiry |
+| HomeEffectsWorkflow.swift | Reply caption opacity |
 
 Root hosts the [runtime log](../Components/RuntimeLog/README.md), navigation, background gradient and transient toast. The home surface reads production state. [UI root](../README.md) · [Native components](../Components/README.md)
 
@@ -18,15 +18,15 @@ Root hosts the [runtime log](../Components/RuntimeLog/README.md), navigation, ba
 
 A successful half-second LongPressGesture submits one listening toggle. Accessibility activation uses the same port. Short taps, double taps, release and view exit submit no press request. A zero-distance drag updates local press feedback and the normalized light origin. The listening workflow owns the startup cue. A stop intent can interrupt a reply.
 
-SpeechPerception clears the transcript at the start of a confirmed speech turn. presentTranscript writes the user slot and clears its final marker. Assistant owns reply-slot clearing on its input-start control. A finalized transcript and reply remain visible through reply completion and resumed listening. Full-duplex input can retain the current reply. Ending listening clears both slots, finalization and waiting, and restores opacity. Session reset and root invalidation also clear both. HomeEffectsWorkflow.replyDidFinish removes the waiting indicator. Explicit owners determine caption lifetime.
+SpeechPerception starts the user caption on the first accepted transcript event for a new utterance. Home text starts it when the typed request receipt is accepted. Both boundaries clear the previous turn's reply once. Recognition partials and finalization update only the user slot. Assistant caption updates append within their turn, including continuation requests. Superseded reply fragments cannot refill the cleared slot. Voice shutdown and root invalidation clear both captions.
 
 ConversationCaptionLayout keeps the user caption above the eyes and the reply below with at least 24 points between their bounded regions. Components retain the most recent 320 complete Characters and animate text and opacity. Both caption renderers fence fades by root generation. The expanded Island owns the task goal. Microphone and playback meters may be visible together. inputQueue projects queued and classifying counts. Assistant publishes Decision results to the generic Island.
 
 ## Waiting, notices and lifecycle
 
-ConversationState owns replyWaitingRequest. First output, matching cleanup, a new reply, listening stop or restoration and invalidation clear the wait. An older request cannot clear a newer one. Model checking and readiness are independent of reply waiting. HomeEffectsWorkflow.stop restores opacity. stopAndWait also releases the session binding.
+Assistant starts the request indicator before model inference and releases it on the provider completion event, failure or cancellation. Downstream speech and caption work can continue. The root expression port tracks the request ID independently of caption text, playback and microphone state. A separate revisioned input represents local model preparation. The eye-size layers animate while either reason is active and use static asymmetric sizes with Reduce Motion. A finite expression can change the eye pose while the request animation continues. Root invalidation clears both reasons.
 
-HomeNoticeState owns a deduplicated single error slot. Placement selects the caption area by default or a root transientToast. The home notice yields to reply text, and a new reply dismisses its error toast. An explicitly global toast can appear over a reply. A replacement cancels the old expiry. Expiry or root stop clears the slot. Notices display up to three lines with a yellow icon and pass touches through. The log retains full errors.
+HomeNoticeState owns one expiring notice for the whole app. Classified failures retain diagnostic identity and deduplication. Settings confirmations and other transient messages use the same slot. Replacement cancels the previous expiry. The root displays the notice above the bottom safe area across navigation and sheets. Captions continue independently. Full diagnostics remain in the log.
 
 Root admission and generation tokens reject stale or unavailable updates. Capability owners validate session and round. Invalidation releases expression waiters and clears live state. Stop joins outstanding expiry work. Physical-device animation, foreground behavior, persistence and device-state acceptance require their own evidence.
 
@@ -34,7 +34,7 @@ Root admission and generation tokens reject stale or unavailable updates. Capabi
 
 HomeModelPreparation is independent of voicePhase. UIHomeContainer admits preparation updates during its lifetime and clears them on invalidation or stop. An unavailable model disables new interaction while an active session can still stop. The launch placeholder displays closed eyes. Checking leaves existing content visible. Preparing displays the native Companion loading expression without loading text. Failed preparation exposes a retry button. The home surface offers no manual cancel control.
 
-ExpressionPresenting.setLoading accepts a revision and returns applied, superseded or rejected. A skipped revision still advances the watermark. Conflicting requests at the same revision and stopped roots reject. A late start after preparation ends is superseded. Loading can cover the sleeping face while preparing with no active interaction. It cancels active finite expression acknowledgments, retains the base expression and rejects new performances as busy until loading ends. Request-wait decoration permits finite expressions.
+ExpressionPresenting.setLoading accepts a revision and returns applied, superseded or rejected. A skipped revision still advances the watermark. Conflicting requests at the same revision and stopped roots reject. A late start after preparation ends is superseded. Actual preparation can cover the sleeping or active face. It cancels active finite expression acknowledgments, retains the base expression and rejects new performances as busy until loading ends. Request-wait decoration permits finite expressions.
 
 ## Direct container contract and inputs
 

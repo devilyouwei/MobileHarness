@@ -22,9 +22,9 @@
         public var onPreparationRequested: (@MainActor () -> Void)?
         public var onInteractionActivityChanged: (@MainActor () -> Void)?
         public var preparesHomeModels: Bool { !features.isolatedPresentation }
-        public var homePreparation: HomeModelPreparation { home.conversation.modelPreparation }
+        public var notices: HomeNoticeState { home.notices }
         public func retryHomePreparation() {
-            guard homePreparation.showsRetry else { return }
+            guard home.conversation.modelPreparation.showsRetry else { return }
             onPreparationRequested?()
         }
         public func interactionActivityChanged() { onInteractionActivityChanged?() }
@@ -59,7 +59,7 @@
                 return nil
             }
             if sessionPresentation?.source !== source {
-                sessionPresentation = SessionPresentation(source: source, notices: home.notices)
+                sessionPresentation = SessionPresentation(source: source)
             }
             return sessionPresentation
         }
@@ -121,16 +121,14 @@
     @MainActor private final class SessionPresentation: ApplicationSessionProviding {
         let source: SpeechSessionPresentation
         let conversation: ConversationState
-        let homeNotices: HomeNoticeState
         let audioDetectionState: AudioDetectionState
         let listeningRequests: UIRequests<ListeningInput, Void>
         let audioDetectionRequests: UIRequests<AudioDetectionInput, Void>
         private let diagnosticState: SpeechDiagnosticState
         private let diagnostic: any SpeechDiagnosticControlling
-        init(source: SpeechSessionPresentation, notices: HomeNoticeState) {
+        init(source: SpeechSessionPresentation) {
             self.source = source
             conversation = source.conversation
-            homeNotices = notices
             audioDetectionState = source.audioDetectionState
             listeningRequests = source.listeningRequests
             audioDetectionRequests = source.detectionRequests

@@ -12,6 +12,7 @@ public final class RuntimePresentation: UIPresentationCapability, UIUpdateCapabi
     PosePresentationCapability, UIFeedbackCapability,
     BluetoothStatusPresentationCapability, LoadingExpressionPresentationCapability
 {
+    private var waitingPublisher: (incarnation: String?, sequence: UInt64)?
     private let rootSessionID: String
     private let homeBluetooth: any BluetoothConnectionPresenting
     private let deviceBluetooth: any BluetoothConnectionPresenting
@@ -98,8 +99,15 @@ public final class RuntimePresentation: UIPresentationCapability, UIUpdateCapabi
         try voice.finishTranscript(invocation: invocation)
     }
     public func setReplyWaiting(_ enabled: Bool, requestID: String, invocation: any FunctionInput) async throws {
-        guard let voice else { throw ActionHostError.scopeClosed }
-        try voice.setReplyWaiting(enabled, requestID: requestID, invocation: invocation)
+        try validateApplicationControl(invocation)
+        let incarnation = invocation.executionOwner?.incarnation
+        let sequence = invocation.context.sequence
+        guard sequence > 0 else { throw ActionHostError.unauthorized }
+        if let waitingPublisher, waitingPublisher.incarnation == incarnation, sequence <= waitingPublisher.sequence {
+            return
+        }
+        try expressions.setRequestWaiting(enabled, requestID: requestID)
+        waitingPublisher = (incarnation, sequence)
     }
     public func beginReplyTurn(invocation: any FunctionInput) async throws {
         guard let voice else { throw ActionHostError.scopeClosed }

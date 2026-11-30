@@ -1505,8 +1505,8 @@ func interruptedReplyPersistsCompletedActionsAcrossTracks(keepCompleted: Bool, k
 
     let templates = try AgentPrompts.load(named: "Assistant")
     let messages = try AssistantHistoryProjection.messages(for: request, templates: templates)
-    let projected = try #require(messages.first { $0.role == .assistant }?.content)
-    #expect(projected == expected + "\n{\"replyInterrupted\":true}")
+    #expect(messages.first { $0.role == .assistant }?.content == (expected.isEmpty ? nil : expected))
+    #expect(messages.last?.role == .system && messages.last?.content == marker.markerText)
     await agent.stop()
     await decision.stop()
 }

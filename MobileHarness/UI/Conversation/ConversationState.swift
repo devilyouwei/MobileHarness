@@ -37,6 +37,9 @@ public final class ConversationState {
     public internal(set) var voicePhase: VoicePhase = .loading
     public internal(set) var liveTranscript = ""
     public internal(set) var transcriptFinalized = false
+    public private(set) var userCaptionTurnID: String?
+    private var replyCaptionTurnID: String?
+    private var retiredCaptionTurns: [String] = []
     public internal(set) var assistantReply = ""
     public internal(set) var assistantReplyOpacity = 1.0
     public internal(set) var expression: EyeExpression?
@@ -69,24 +72,22 @@ public final class ConversationState {
     public var showsModelRetry: Bool { !hasActiveInteraction && modelPreparation.showsRetry }
     public internal(set) var isReady = false
     public internal(set) var voiceStatus = "Hold the eyes to start listening"
-    public internal(set) var isVoiceActive = false { didSet { if !isVoiceActive { resetCaptions() } } }
+    public internal(set) var isVoiceActive = false { didSet { if oldValue && !isVoiceActive { resetCaptions() } } }
     public internal(set) var listeningAnimationID: String?
     /// Normalized content-space origin; latched by the renderer on each new listening generation.
     public internal(set) var listeningLightOrigin: ListeningLightOrigin?
     public internal(set) var graphicsMessage: String?
-    public internal(set) var isReplyActive = false {
-        didSet { if !isReplyActive { replyWaitingRequest = nil } }
-    }
+    public internal(set) var isReplyActive = false
     public internal(set) var replyWaitingRequest: String?
     public internal(set) var listeningControlMessage: String?
     /// Sleep is a presentation gate, independent of processing/speaking pauses in an enabled session.
     public internal(set) var loadingExpression = false
     public var showsLoadingExpression: Bool {
-        (loadingExpression && modelPreparation.isLoading && !hasActiveInteraction)
-            || (replyWaitingRequest != nil && isVoiceActive && !expressionEmphasized)
+        (loadingExpression && modelPreparation.isLoading) || replyWaitingRequest != nil
     }
     public var displayedExpression: EyeExpression {
-        showsLoadingExpression ? .loading : (isVoiceActive ? (expression ?? .clear) : .closed)
+        if showsLoadingExpression, !expressionEmphasized, expressionTransitionID == nil { return .loading }
+        return isVoiceActive ? (expression ?? .clear) : .closed
     }
     public init() {}
     public func presentPlaybackSpectrum(_ values: [Float]) {
@@ -98,22 +99,34 @@ public final class ConversationState {
         liveTranscript = text
         transcriptFinalized = false
     }
+    public func beginUserCaption(turnID: String) {
+        guard presentationAdmission?.acceptsLive() ?? true, userCaptionTurnID != turnID else { return }
+        for prior in [userCaptionTurnID, replyCaptionTurnID].compactMap({ $0 })
+        where prior != turnID && !retiredCaptionTurns.contains(prior) {
+            retiredCaptionTurns.append(prior)
+        }
+        retiredCaptionTurns = Array(retiredCaptionTurns.suffix(32))
+        userCaptionTurnID = turnID
+        if replyCaptionTurnID != turnID { clearReply() }
+        presentTranscript("")
+    }
+    public func acceptsReplyCaption(turnID: String) -> Bool {
+        replyCaptionTurnID == turnID
+    }
+    public func beginReplyCaption(turnID: String) {
+        guard presentationAdmission?.acceptsLive() ?? true, !retiredCaptionTurns.contains(turnID),
+            replyCaptionTurnID != turnID
+        else { return }
+        clearReply()
+        replyCaptionTurnID = turnID
+    }
     public func clearReply() {
         guard presentationAdmission?.acceptsLive() ?? true else { return }
         assistantReply = ""
-        replyWaitingRequest = nil
-    }
-    public func presentReplyWaiting(_ enabled: Bool, requestID: String) {
-        if enabled {
-            guard presentationAdmission?.acceptsLive() ?? true, isVoiceActive else { return }
-            replyWaitingRequest = requestID
-        } else if replyWaitingRequest == requestID {
-            replyWaitingRequest = nil
-        }
+        replyCaptionTurnID = nil
     }
     public func appendReply(_ text: String) {
         guard presentationAdmission?.acceptsLive() ?? true else { return }
-        if !text.isEmpty { replyWaitingRequest = nil }
         assistantReply += text
     }
     public func presentVoiceStatus(_ status: String, clearMicrophone: Bool = false) {
@@ -123,7 +136,9 @@ public final class ConversationState {
     }
     public func resetCaptions() {
         guard presentationAdmission?.acceptsRetained() ?? true else { return }
-        replyWaitingRequest = nil
+        retiredCaptionTurns.removeAll()
+        userCaptionTurnID = nil
+        replyCaptionTurnID = nil
         liveTranscript = ""
         transcriptFinalized = false
         assistantReply = ""
@@ -198,14 +213,6 @@ public struct ConversationCaptionLayout: Sendable {
     }
 }
 
-/// A notice reserves the bottom slot; promoted ASR and the Task goal are independent.
-public enum ConversationCaptionVisibility {
-    public static func user(isListening: Bool, finalized: Bool, hasNotice: Bool) -> Bool {
-        isListening && (finalized || !hasNotice)
-    }
-    public static func reply(hasNotice: Bool) -> Bool { !hasNotice }
-}
-
 public enum ConversationExpressionError: Error, Equatable { case rendererUnavailable, busy }
 
 /// Outcome of a versioned desired-state projection, not an animation receipt.
@@ -249,8 +256,7 @@ public final class ConversationExpressionPresentation: ExpressionPresenting {
         loadingRequest = enabled
         guard
             !enabled
-                || ((presentationAdmission?.acceptsLive() ?? true) && state.modelPreparation.isLoading
-                    && !state.hasActiveInteraction)
+                || ((presentationAdmission?.acceptsLive() ?? true) && state.modelPreparation.isLoading)
         else { return .superseded }
         if enabled, expressionOwner != nil {
             finishExpressionTransition(id: expressionWaitID, completed: false)
@@ -282,6 +288,14 @@ public final class ConversationExpressionPresentation: ExpressionPresenting {
             rendererAvailable: state.expressionRendererAvailable, loading: state.showsLoadingExpression)
     }
     public init(state: ConversationState) { self.state = state }
+    public func setRequestWaiting(_ enabled: Bool, requestID: String) throws {
+        if enabled {
+            try presentationAdmission?.requireLive()
+            state.replyWaitingRequest = requestID
+        } else if state.replyWaitingRequest == requestID {
+            state.replyWaitingRequest = nil
+        }
+    }
     public func setBase(_ expression: EyeExpression?) {
         guard presentationAdmission?.acceptsLive() ?? true else { return }
         baseExpression = expression
@@ -289,7 +303,7 @@ public final class ConversationExpressionPresentation: ExpressionPresenting {
     }
     public func perform(_ expression: EyeExpression, owner: String, ancestors: [String] = []) async throws {
         try presentationAdmission?.requireLive()
-        guard !(state.loadingExpression && state.modelPreparation.isLoading && !state.hasActiveInteraction) else {
+        guard !(state.loadingExpression && state.modelPreparation.isLoading) else {
             throw ConversationExpressionError.busy
         }
         guard state.isVoiceActive || expression == .closed else {
@@ -350,8 +364,6 @@ public final class ConversationExpressionPresentation: ExpressionPresenting {
     }
 
     public func resetExpression() {
-        state.loadingExpression = false
-        state.replyWaitingRequest = nil
         finishExpressionTransition(id: expressionWaitID, completed: false)
         overlays.removeAll()
         baseExpression = nil
@@ -410,7 +422,10 @@ public protocol ConversationPresenting: UIPresentationAccess {
     func presentPlaybackSpectrum(_ values: [Float])
     func presentTranscript(_ text: String)
     func clearReply()
-    func presentReplyWaiting(_ enabled: Bool, requestID: String)
+    var userCaptionTurnID: String? { get }
+    func beginUserCaption(turnID: String)
+    func beginReplyCaption(turnID: String)
+    func acceptsReplyCaption(turnID: String) -> Bool
     func appendReply(_ text: String)
     func presentVoiceStatus(_ status: String, clearMicrophone: Bool)
     func resetCaptions()
@@ -426,6 +441,7 @@ extension ConversationPresenting {
 @MainActor
 public protocol ExpressionPresenting: AnyObject, Sendable {
     @discardableResult func setLoading(_ enabled: Bool, revision: UInt64) -> LoadingExpressionUpdate
+    func setRequestWaiting(_ enabled: Bool, requestID: String) throws
     func setBase(_ expression: EyeExpression?)
     func perform(_ expression: EyeExpression, owner: String, ancestors: [String]) async throws
     func restore(owner: String, accepts: Bool) async throws

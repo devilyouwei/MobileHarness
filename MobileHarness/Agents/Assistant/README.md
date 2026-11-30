@@ -146,7 +146,7 @@ In synchronous mode, the worker joins all admitted calls, reliable results and t
 
 Successful send or publish confirms admission. Model stop/toolCalls/lengthLimit ends generation. Action and Tool outcomes return via the [shared Agents result adapter](../Support/README.md#interfaces-and-flow). The execution session matches each outcome to the original call, and only calls carrying a round ID enter that round's settlement.
 
-Beginning a model-generated reply, presenting its captions and playing its synthesized speech use scheduled Action calls. The waiting animation uses a request-correlated independent Tool. Its receipt does not trigger model reasoning. A real model business observation remains deliverable even if internal presentation fails in the same round. Without business observations, the worker handles internal failure through its runtime-failure path.
+Beginning a model-generated reply, presenting its captions and playing its synthesized speech use scheduled Action calls. The execution session awaits the independent request-wait Tool before invoking Chat and clears the same request on the provider finish event, stream failure or cancellation. Its receipt does not trigger model reasoning. A real model business observation remains deliverable even if internal presentation fails in the same round. Without business observations, the worker handles internal failure through its runtime-failure path.
 
 ## Bounds and overflow
 
@@ -187,7 +187,7 @@ AssistantGenerationTransport has one ordered reader for Actions and wait boundar
 
 Default text segmentation uses first-segment Han/other thresholds of 20/60 and subsequent 60/120, preserving safe word/sentence boundaries. XML/wait boundaries flush without resetting first-segment state; there is no timer flush. A completed text segment produces its caption/synthesis/playback intent.
 
-Full-duplex Action and native Tool result inputs retain their originating conversation turn and task scope while owning distinct input IDs and runtime attribution. Their next model request establishes a fresh Decision identity through beginReplyTurn, so observation-driven replies replace the previous caption and append through the same fenced Caption path as direct replies. Inputs without a presentation turn remain without one; stale Decisions and cancelled turns remain rejected by Actions.
+Full-duplex Action and native Tool result inputs retain their originating conversation turn and task scope while owning distinct input IDs and runtime attribution. Their next model request establishes a fresh Decision identity through beginReplyTurn, so observation-driven text appends through the same fenced Caption path within its user turn. Inputs without a presentation turn remain without one; stale Decisions and cancelled turns remain rejected by Actions.
 
 ## State and image ownership
 

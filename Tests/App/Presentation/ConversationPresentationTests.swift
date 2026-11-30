@@ -31,7 +31,7 @@ import Testing
     #expect(!presentation.acceptsPlayback(child, activeSessions: [UUID().uuidString]))
 }
 
-@Test @MainActor func recognitionAndReplyBeginClearOnlyTheirOwnSlots() {
+@Test @MainActor func newUserTurnClearsPreviousReplyOnceAndRetiresLateCaptionUpdates() {
     let state = ConversationState()
     var presentation = ConversationPresentation()
     func accept(_ context: ActionExecutionContext, update: ConversationPresentation.Update) -> Bool {
@@ -46,27 +46,34 @@ import Testing
             correlationID: "turn-" + String(ordinal), ordinal: ordinal, replyRequestID: decision)
     }
     #expect(accept(context(1, 1, source: "speechPerception"), update: .transcript))
+    state.beginUserCaption(turnID: "turn-1")
     state.presentTranscript("old user")
     state.finishUserTranscript()
     #expect(accept(context(1, 1, source: "assistant"), update: .beginReply))
+    state.beginReplyCaption(turnID: "turn-1")
     state.appendReply("old reply")
     // A phase update cannot clear either owner's text.
     #expect(accept(context(2, 2, source: "speechPerception"), update: .voiceState))
     #expect(state.liveTranscript == "old user" && state.assistantReply == "old reply")
     #expect(accept(context(2, 3, source: "speechPerception"), update: .transcript))
-    state.presentTranscript("")
-    #expect(state.liveTranscript.isEmpty && !state.transcriptFinalized && state.assistantReply == "old reply")
+    state.beginUserCaption(turnID: "turn-2")
+    #expect(state.liveTranscript.isEmpty && !state.transcriptFinalized && state.assistantReply.isEmpty)
     #expect(!accept(context(1, 99, source: "speechPerception"), update: .finishTranscript))
     #expect(accept(context(2, 4, source: "speechPerception"), update: .transcript))
     state.presentTranscript("new user")
-    #expect(state.liveTranscript == "new user" && state.assistantReply == "old reply")
+    #expect(state.liveTranscript == "new user" && state.assistantReply.isEmpty)
     // A queued reply can still begin after recognition has advanced to a later turn.
     #expect(accept(context(1, 2, source: "assistant", decision: "queued-report"), update: .beginReply))
-    state.clearReply()
+    state.beginReplyCaption(turnID: "turn-1")
+    #expect(!state.acceptsReplyCaption(turnID: "turn-1"))
     #expect(state.liveTranscript == "new user" && state.assistantReply.isEmpty)
     #expect(!accept(context(1, 3, source: "assistant"), update: .reply))
     #expect(accept(context(1, 3, source: "assistant", decision: "queued-report"), update: .reply))
+    state.beginReplyCaption(turnID: "turn-2")
     state.appendReply("new report")
+    state.beginReplyCaption(turnID: "turn-2")
+    state.presentTranscript("new user")
+    state.present(.isVoiceActive(false))
     #expect(state.liveTranscript == "new user" && state.assistantReply == "new report")
 }
 
@@ -163,52 +170,31 @@ func uiExpressionCancellationJoinsWaitAndPreservesRendererFailure() async throws
     #expect(state.modelCatalogs.isEmpty && state.notice == "current")
 }
 
-@Test func replyWaitingKeepsIndependentSequenceAndRejectsOldDecision() {
-    let session = UUID().uuidString
-    let turn = AgentTurn(id: UUID().uuidString, ordinal: 1)
-    func context(_ sequence: UInt64, decision: String = "first") -> ActionExecutionContext {
-        .init(
-            source: "assistant", sessionID: session, inputID: "input", sequence: sequence,
-            correlationID: turn.id, ordinal: turn.ordinal, replyRequestID: decision)
+@Test @MainActor func requestEyesAcceptOrderedUpdatesWithoutVoiceOrCaptions() async throws {
+    let root = UIContainer()
+    try root.start()
+    let state = root.home.conversation
+    let endpoint = RuntimePresentation(
+        rootSessionID: "root", effects: root.home.effects, expressions: root.home.expressions,
+        homeBluetooth: state, deviceBluetooth: root.devices.state)
+    func update(_ enabled: Bool, _ request: String, _ sequence: UInt64) async throws {
+        let call = FunctionInvocation(
+            tool: .init(id: request, toolPath: "UI.Expression.setReplyWaiting"),
+            context: .init(
+                source: "assistant", sessionID: "root", inputID: request, sequence: sequence, allowsSessionControl: true
+            ))
+        try await endpoint.setReplyWaiting(enabled, requestID: request, invocation: call)
     }
-    var presentation = ConversationPresentation()
-    func accept(_ context: ActionExecutionContext, update: ConversationPresentation.Update) -> Bool {
-        presentation.accept(context, update: update)
-    }
-    #expect(accept(context(1), update: .beginReply))
-    #expect(accept(context(2), update: .replyWaiting))
-    #expect(accept(context(3), update: .reply))
-    #expect(accept(context(4), update: .replyWaiting))
-    #expect(!accept(context(2), update: .replyWaiting))
-    #expect(accept(context(5, decision: "second"), update: .beginReply))
-    #expect(!accept(context(6), update: .replyWaiting))
-    #expect(accept(context(7, decision: "second"), update: .replyWaiting))
-    presentation.suspendReplies()
-    #expect(!accept(context(8, decision: "second"), update: .replyWaiting))
-}
-
-@Test func replyWaitingToolCanOvertakeScheduledReplyWithoutRevivingAnEndedAnimation() {
-    func context(_ sequence: UInt64, decision: String? = nil) -> ActionExecutionContext {
-        .init(
-            source: "assistant", sessionID: "session", inputID: "input", sequence: sequence,
-            correlationID: "turn", ordinal: 1, replyRequestID: decision)
-    }
-    var presentation = ConversationPresentation()
-    func waiting(_ input: ActionExecutionContext, requestID: String, enabled: Bool) -> Bool {
-        presentation.acceptWaiting(input, requestID: requestID, enabled: enabled)
-    }
-    func begin(_ input: ActionExecutionContext) -> Bool {
-        presentation.accept(input, update: .beginReply)
-    }
-    let first = context(1, decision: "first")
-    #expect(!waiting(context(2), requestID: "first", enabled: true))
-    #expect(begin(first))
-    #expect(presentation.waitingRequestAfterBegin(first) == "first")
-    #expect(waiting(context(3), requestID: "first", enabled: false))
-    let next = context(4, decision: "next")
-    #expect(!waiting(context(6), requestID: "next", enabled: false))
-    #expect(!waiting(context(5), requestID: "next", enabled: true))
-    #expect(begin(next))
-    #expect(presentation.waitingRequestAfterBegin(next) == nil)
-    #expect(!waiting(context(3), requestID: "first", enabled: true))
+    try await update(true, "first", 1)
+    state.beginUserCaption(turnID: "turn")
+    state.beginReplyCaption(turnID: "turn")
+    state.appendReply("partial")
+    #expect(state.displayedExpression == .loading)
+    try await update(true, "second", 3)
+    try await update(false, "first", 2)
+    #expect(state.replyWaitingRequest == "second")
+    try await update(false, "second", 4)
+    try await update(true, "second", 3)
+    #expect(state.displayedExpression == .closed && state.assistantReply == "partial")
+    await root.stop()
 }

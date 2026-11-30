@@ -40,6 +40,7 @@ import Foundation
         var phase: VoicePhase
         var reduceMotion: Bool
         var expression: EyeExpression
+        var waiting = false
         var emphasized = false
         var transitionID: String?
         var gaze: CGSize = .zero
@@ -315,7 +316,7 @@ import Foundation
             CATransaction.begin()
             CATransaction.setDisableActions(true)
             defer { CATransaction.commit() }
-            let loading = visible && input.expression == .loading
+            let loading = visible && (input.waiting || input.expression == .loading)
             for (index, sizeLayer) in [leftSize, rightSize].enumerated() {
                 let scales = index == 0 ? [1.12, 0.68, 1.12] : [0.68, 1.12, 0.68]
                 let scale = loading ? scales[0] : 1
@@ -334,7 +335,7 @@ import Foundation
                     sizeLayer.removeAnimation(forKey: "loading")
                 }
             }
-            if input.expression == .loading {
+            if loading {
                 blink.removeAllAnimations()
                 breath.removeAllAnimations()
                 return
