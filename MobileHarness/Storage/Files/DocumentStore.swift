@@ -1,6 +1,12 @@
 import Foundation
 import StorageCore
 
+@usableFromInline
+enum DocumentStorageDefaults {
+    /// Default document byte budget for the factory and both backends.
+    @usableFromInline static let maximumBytes = 64 * 1024
+}
+
 public enum DocumentFileProtection: Sendable, Equatable { case whileUnlocked, afterFirstUnlock }
 public struct DocumentSnapshot<Value: Sendable>: Sendable {
     public let revision: UUID

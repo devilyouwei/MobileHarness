@@ -62,7 +62,7 @@ import UI
         activity(phase == .recording ? "Recording" : phase == .finishing ? "Finalizing" : nil)
     }
     func start(duration: Int, invocation: any FunctionInput) async throws -> CameraVideoReceipt {
-        guard (1...600).contains(duration) else {
+        guard CameraCaptureLimits.recordingDurationSeconds.contains(duration) else {
             throw ActionArguments.ValidationError.invalidValue("durationSeconds")
         }
         guard foreground() else { throw CameraControlError.notForeground }

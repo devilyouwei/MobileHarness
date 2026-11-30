@@ -209,4 +209,6 @@ See [SECURITY.md](SECURITY.md) for data handling, platform permissions and sensi
 
 MobileHarness is source-available under [PolyForm Noncommercial 1.0.0](LICENSE). See [licensing details and third-party notices](docs/licenses/README.md) for usage terms and acknowledgments.
 
+Special thanks to the GhostInShells team for helping inspire the design of MobileHarness through their work on [MOSShell](https://github.com/GhostInShells/MOSShell).
+
 Required Notice: Copyright (c) 2026 devilyouwei (https://github.com/devilyouwei)

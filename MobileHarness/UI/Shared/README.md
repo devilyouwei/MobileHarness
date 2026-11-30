@@ -6,7 +6,7 @@ Shared provides nonvisual mechanisms for the UI root, components and feature con
 
 | File | Responsibility |
 | --- | --- |
-| UIRequests.swift | Typed requests and receipts, single-consumer admission, capacity and cancellation. |
+| [UIRequests.swift](UIRequests.swift) | Typed requests and receipts, ordinary and control queue capacities, single-consumer admission and cancellation. |
 | UIPresentation.swift | Presentation admission, availability and generation tokens. |
 | ExecutionIssue.swift | Structured failures and display values supplied by callers. |
 | AppLanguage.swift and Localizable.xcstrings | Preferences, locale resolution and application presentation copy. |
@@ -17,7 +17,7 @@ Shared provides nonvisual mechanisms for the UI root, components and feature con
 
 UI-owned typed request/reply capabilities have one consumer and at most 64 outstanding requests, including accepted work. The optional onAccept callback receives the ID and value once after the current consumer accepts a live receipt. Home text uses this boundary to display an accepted user turn. Execution completes separately. Cancellation, consumer exit, root invalidation and late replies are generation-fenced. No other project module is imported. Current cross-module ownership is defined by the [overall design](../README.md).
 
-Control requests use a separate single-slot stream under the same consumer lifetime. They can execute while ordinary work awaits completion; overflow rejects explicitly. Ordinary outstanding work stays bounded to 64.
+Control requests use a separate single-slot stream under the same consumer lifetime. They can execute while ordinary work awaits completion. Both request lanes share their own capacity between the actual buffer, listener metadata and outstanding receipt checks. Overflow rejects explicitly.
 
 ## Agent-owned UI inputs
 

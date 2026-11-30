@@ -7,7 +7,7 @@ public actor MemoryDocumentStore<Value: Codable & Sendable>: DocumentStore {
 
     private var snapshot: DocumentSnapshot<Value>?
     private let maximumBytes: Int
-    public init(maximumBytes: Int = 65_536) throws {
+    public init(maximumBytes: Int = DocumentStorageDefaults.maximumBytes) throws {
         guard maximumBytes > 0 else { throw DocumentStorageError.invalidConfiguration }
         self.maximumBytes = maximumBytes
     }

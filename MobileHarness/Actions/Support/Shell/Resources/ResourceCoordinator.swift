@@ -175,7 +175,7 @@ public actor ResourceCoordinator {
         guard !closed else { throw ResourceError.shutdown }
         try admission?.check()
         try validateDuration(duration)
-        guard !requested.isEmpty, requested.count <= FunctionContractLimits.resourcesPerInvocation else {
+        guard !requested.isEmpty, requested.count <= ExecutionLimits.Resources.maximumResourcesPerLeaseRequest else {
             throw ResourceError.capacityExceeded
         }
         for id in requested {

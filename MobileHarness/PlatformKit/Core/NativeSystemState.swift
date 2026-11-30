@@ -68,6 +68,9 @@ public enum PlatformStateSource: String, CaseIterable, Sendable {
     func snapshot(_ source: PlatformStateSource) throws -> Data
 }
 
+/// Maximum size of a single native source snapshot in bytes.
+private let maximumNativeSnapshotBytes = 8 * 1024
+
 public enum PlatformStateError: Error, Sendable { case invalidTime, invalidSnapshot }
 
 @MainActor final class NativeSystemState {
@@ -97,7 +100,7 @@ public enum PlatformStateError: Error, Sendable { case invalidTime, invalidSnaps
     }
     nonisolated static func encode(_ fields: [String: Any]) throws -> Data {
         let data = try JSONSerialization.data(withJSONObject: fields, options: [.sortedKeys])
-        guard data.count <= 8192 else { throw PlatformStateError.invalidSnapshot }
+        guard data.count <= maximumNativeSnapshotBytes else { throw PlatformStateError.invalidSnapshot }
         return data
     }
     func time() throws -> Data { try Self.localTime(at: now(), zone: timeZone()) }
@@ -260,7 +263,7 @@ public enum PlatformStateError: Error, Sendable { case invalidTime, invalidSnaps
         for source in sources {
             values[source] = Result {
                 let data = try sample(source)
-                guard data.count <= 8192 else { throw PlatformStateError.invalidSnapshot }
+                guard data.count <= maximumNativeSnapshotBytes else { throw PlatformStateError.invalidSnapshot }
                 return data
             }
         }

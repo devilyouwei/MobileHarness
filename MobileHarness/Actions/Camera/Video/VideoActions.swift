@@ -5,11 +5,13 @@ extension CameraActions {
     @Action(
         domain: "Camera", module: "Video", title: "Start recording",
         doc:
-            "Open or restore the Camera window and prepare video mode; record with audio, pausing listening. Default completion returns a ready file with mediaID, fileName, actual durationSeconds and stopReason. Limits: 600 seconds / 512 MiB.",
+            "Open or restore the Camera window and prepare video mode; record with audio, pausing listening. Default completion returns a ready file with mediaID, fileName, actual durationSeconds and stopReason. Limits: \(CameraCaptureLimits.recordingDurationSeconds.upperBound) seconds / 512 MiB.",
         parameters: [
             .init(
                 "durationSeconds", type: .integer, required: false,
-                description: "1…600 seconds; omitted keeps current limit. No configureCamera needed."),
+                description:
+                    "\(CameraCaptureLimits.recordingDurationSeconds.lowerBound)…\(CameraCaptureLimits.recordingDurationSeconds.upperBound) seconds; omitted keeps current limit. No configureCamera needed.",
+                constraints: "\(CameraCaptureLimits.recordingDurationSeconds) seconds"),
             .init(
                 "waitForCompletion", type: .boolean, required: false,
                 description:
@@ -77,7 +79,8 @@ extension CameraActions {
     }
     static func recordingDuration(_ parameters: [String: String]) throws -> Int? {
         guard parameters["durationSeconds"] != nil else { return nil }
-        return try ActionArguments(parameters).requiredInt("durationSeconds", range: 1...600)
+        return try ActionArguments(parameters).requiredInt(
+            "durationSeconds", range: CameraCaptureLimits.recordingDurationSeconds)
     }
     static func recordingBudget(_ call: FunctionRequest) throws -> ActionExecutionBudget {
         try ActionExecutionBudget(expected: .zero, timeout: .seconds(recordingWait(call.parameters) ? 780 : 120))

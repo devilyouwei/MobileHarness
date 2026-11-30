@@ -9,12 +9,14 @@ package enum FunctionContractLimits {
     static let declarationTextBytes = 2048
     static let displayNameBytes = 256
     static let completionTextBytes = 512
+    // Bounds UTF-8 input before numeric and enum parsing.
     static let scalarArgumentBytes = 4096
 
     // Snapshot construction checks its own argument count and encoded size before effects.
     // The byte count includes the JSON argument dictionary and the UTF-8 function path.
     static let snapshotArguments = 128
     static let snapshotBytes = 4 * 1024 * 1024
+    // Threshold above which the caller archives the snapshot.
     static let inlineSnapshotBytes = 128 * 1024
 
     // The declaration, canonical catalog and its registration projections share these bounds.
@@ -22,6 +24,7 @@ package enum FunctionContractLimits {
     package static let catalogModules = 32
     package static let catalogFunctions = 256
 
+    // Default and upper bound for the cooperative execution budget.
     static let defaultExecutionTimeout: Duration = .seconds(30)
     package static let maximumExecutionTimeout: Duration = .seconds(86_400)
 }

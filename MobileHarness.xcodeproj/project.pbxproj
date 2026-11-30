@@ -755,6 +755,7 @@
 		D9152EBC885392E091DF30E6 /* MobileHarness/Actions/UI/UIModule.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/Actions/UI/UIModule.swift; sourceTree = SOURCE_ROOT; };
 		D96872D16376E2A41B2C6B14 /* MobileHarness/Agents/VisionPerception/VisionPerceptionAgent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/Agents/VisionPerception/VisionPerceptionAgent.swift; sourceTree = SOURCE_ROOT; };
 		D9A2079949218F8A182480D5 /* MobileHarness/Actions/Support/Contracts/UIFeedbackTypes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/Actions/Support/Contracts/UIFeedbackTypes.swift; sourceTree = SOURCE_ROOT; };
+		51CAF6771666838359B261A9 /* MobileHarness/Actions/Config.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/Actions/Config.swift; sourceTree = SOURCE_ROOT; };
 		DA18F0E9766FEA1E03AF48C8 /* MobileHarness/Actions/ActionsContainer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/Actions/ActionsContainer.swift; sourceTree = SOURCE_ROOT; };
 		5A1C0DE0A11B1E2C3D4F5061 /* MobileHarness/Actions/Support/Localization/ActionLocalization.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/Actions/Support/Localization/ActionLocalization.swift; sourceTree = SOURCE_ROOT; };
 		DA65BD180BFFAD57509C09AA /* MobileHarness/Agents/Support/Context/AgentStateBindings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/Agents/Support/Context/AgentStateBindings.swift; sourceTree = SOURCE_ROOT; };
@@ -3140,6 +3141,7 @@
 				2B01068CEDBFCA2E8A8F1484 /* System */,
 				47FF10FEFE3DAB925FC79C54 /* UI */,
 				DA18F0E9766FEA1E03AF48C8 /* MobileHarness/Actions/ActionsContainer.swift */,
+				51CAF6771666838359B261A9 /* MobileHarness/Actions/Config.swift */,
 				79CC1B410F719AEEF2819A5F /* MobileHarness/Actions/ActionsFailure.swift */,
 				DAC416AF0E3F028415A2CA87 /* MobileHarness/Actions/CapabilityModules.swift */,
 				D14C86865CA1404CB26CF176 /* Shell */,

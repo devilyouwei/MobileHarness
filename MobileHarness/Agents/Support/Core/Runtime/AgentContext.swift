@@ -10,6 +10,13 @@ extension AgentContextState {
     public func validateContextState() throws {}
 }
 
+private enum AgentContextCapacity {
+    // Counts are per context and apply to both live mutation and restored snapshots.
+    static let records = 8192
+    static let consumedBatches = 8192
+    static let workEntries = 256
+}
+
 public struct AgentContext<State: AgentContextState>: Codable, Sendable {
     public static var maximumEvidenceBytes: Int { 32 * 1024 * 1024 }
     public struct Record: Codable, Sendable, Equatable {
@@ -65,7 +72,9 @@ public struct AgentContext<State: AgentContextState>: Codable, Sendable {
         guard revision < UInt64.max else { throw CommunicationError.capacityExceeded }
         guard !records.contains(where: { $0.id == record.id }) else { throw CommunicationError.outOfOrder }
         if let retainingLast {
-            guard (1...8192).contains(retainingLast) else { throw CommunicationError.invalidPayload }
+            guard (1...AgentContextCapacity.records).contains(retainingLast) else {
+                throw CommunicationError.invalidPayload
+            }
             let removed = max(0, records.count - retainingLast + 1)
             if removed > 0 {
                 guard (evictedRecordCount ?? 0) <= UInt64.max - UInt64(removed) else {
@@ -75,7 +84,7 @@ public struct AgentContext<State: AgentContextState>: Codable, Sendable {
                 evictedRecordCount = (evictedRecordCount ?? 0) + UInt64(removed)
             }
         }
-        guard records.count < 8192 else { throw CommunicationError.capacityExceeded }
+        guard records.count < AgentContextCapacity.records else { throw CommunicationError.capacityExceeded }
         let retainedBytes = records.reduce(0) { $0 + $1.data.count }
         guard record.data.count <= Self.maximumEvidenceBytes - retainedBytes else {
             throw CommunicationError.capacityExceeded
@@ -88,7 +97,9 @@ public struct AgentContext<State: AgentContextState>: Codable, Sendable {
             throw CommunicationError.capacityExceeded
         }
         if let retainingLast {
-            guard (1...8192).contains(retainingLast) else { throw CommunicationError.invalidPayload }
+            guard (1...AgentContextCapacity.consumedBatches).contains(retainingLast) else {
+                throw CommunicationError.invalidPayload
+            }
             let removed = max(0, consumedBatches.count - retainingLast + 1)
             if removed > 0 {
                 guard (evictedBatchCount ?? 0) <= UInt64.max - UInt64(removed) else {
@@ -98,7 +109,9 @@ public struct AgentContext<State: AgentContextState>: Codable, Sendable {
                 evictedBatchCount = (evictedBatchCount ?? 0) + UInt64(removed)
             }
         }
-        guard consumedBatches.count < 8192 else { throw CommunicationError.capacityExceeded }
+        guard consumedBatches.count < AgentContextCapacity.consumedBatches else {
+            throw CommunicationError.capacityExceeded
+        }
         consumedBatches.append(batch)
 
     }
@@ -112,12 +125,12 @@ public struct AgentContext<State: AgentContextState>: Codable, Sendable {
     }
     public mutating func beginWork(_ id: String, sessionID: String) throws {
         guard work[id] == nil else { throw CommunicationError.outOfOrder }
-        if work.count == 256,
+        if work.count == AgentContextCapacity.workEntries,
             let oldest = work.filter({ $0.value.state.terminal }).min(by: { $0.value.admittedAt < $1.value.admittedAt })
         {
             work[oldest.key] = nil
         }
-        guard work.count < 256 else { throw CommunicationError.capacityExceeded }
+        guard work.count < AgentContextCapacity.workEntries else { throw CommunicationError.capacityExceeded }
         work[id] = Work(sessionID: sessionID, admittedAt: Date(), state: .queued, budget: nil)
     }
     public mutating func transitionWork(_ id: String, to state: WorkState) throws {
@@ -141,8 +154,9 @@ public struct AgentContext<State: AgentContextState>: Codable, Sendable {
         try state.validateContextState()
         try tasks.validate()
         for entry in work.values { try entry.budget?.validate() }
-        guard version == 1, agentID == agent, scopeID == scope, records.count <= 8192, work.count <= 256,
-            consumedBatches.count <= 8192,
+        guard version == 1, agentID == agent, scopeID == scope, records.count <= AgentContextCapacity.records,
+            work.count <= AgentContextCapacity.workEntries,
+            consumedBatches.count <= AgentContextCapacity.consumedBatches,
             records.reduce(0, { $0 + $1.data.count }) <= Self.maximumEvidenceBytes,
             Set(records.map(\.id)).count == records.count,
             Set(consumedBatches.map(\.id)).count == consumedBatches.count,

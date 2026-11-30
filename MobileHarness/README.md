@@ -126,6 +126,19 @@ MobileHarness/
 
 Resources holds only App-level assets and privacy declarations. Each module owns the static resources it reads and packages them through its own SwiftPM target: [Agents/Resources](Agents/Resources/README.md) (Agent, Skill and Catalog declarations) and [Actions/Resources](Actions/Resources/README.md) (Action translations). Shared opt-in development model artifacts are owned by repository [Models](../Models/README.md), grouped by model and consumed explicitly by tests and experiments; production resource deployment stays with Resources and ModelKit. At repository level, [Package.swift](../Package.swift) and the Xcode project define build units; `Config/`, `Tests/`, `experiments/` and `scripts/` own build configuration, application and SDK regression/acceptance coverage, case/prompt evaluations and performance experiments, and developer checks respectively. [docs](../docs/README.md) owns requirements and evidence. Internal directory maps remain in the linked READMEs.
 
+### Limit definitions
+
+The owning READMEs link to the source definitions for framework and root capacities.
+
+| Module | Definition index |
+| --- | --- |
+| Gateway | [Transport limits and defaults](Gateway/README.md#limits-and-defaults) |
+| Actions | [Root, function contract and Shell limits](Actions/README.md#limits-and-defaults) |
+| Agents | [AgentCore context capacities](Agents/Support/Core/Runtime/README.md#context-and-transactions) |
+| PlatformKit | [Native snapshot and broadcast limits](PlatformKit/Core/README.md#resident-state-collection-and-native-sampling) |
+| UI | [Shared request capacities](UI/Shared/README.md#direct-container-contract) |
+| Storage | [Document storage default](Storage/Files/README.md#responsibilities-and-interfaces) |
+
 ### 2. Dependency model
 
 ```mermaid

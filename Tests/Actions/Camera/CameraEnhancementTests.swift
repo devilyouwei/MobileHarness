@@ -118,6 +118,45 @@ private actor CameraCommandProbe: CameraControlCapability {
     #expect(message.cameraCaptureIntent?.settings == settings)
 }
 
+@Test func cameraCaptureRangesMatchDeclarationsAndSettingsValidation() throws {
+    let camera = CameraCommandProbe()
+    let definitions = CameraModule(camera: camera).definitions
+    let configure = try #require(definitions.first { $0.path.function == "configure" })
+    let photo = try #require(definitions.first { $0.path.function == "takePhoto" })
+    let video = try #require(definitions.first { $0.path.function == "startRecording" })
+    let configureDeclaration = try #require(configure.declaration)
+    let localizedVideo = try #require(video.declaration).localized(
+        .init(description: "Localized recording", parameters: ["durationSeconds": .init(description: "Duration")]))
+
+    #expect(photo.declaration?.parameters.first { $0.name == "delaySeconds" }?.constraints == "0...30 seconds")
+    #expect(configureDeclaration.parameters.first { $0.name == "delaySeconds" }?.constraints == "0...30 seconds")
+    #expect(
+        configureDeclaration.parameters.first { $0.name == "zoom" }?.constraints
+            == "1.0...6.0; actual device maximum applies")
+    #expect(configureDeclaration.parameters.first { $0.name == "durationSeconds" }?.constraints == "1...600 seconds")
+    #expect(localizedVideo.parameters.first { $0.name == "durationSeconds" }?.constraints == "1...600 seconds")
+
+    for (delay, zoom, duration) in [(0, 1.0, 1), (30, 6.0, 600)] {
+        try CameraCaptureSettings(delaySeconds: delay, zoom: zoom, durationSeconds: duration).validate()
+        try configure.validateInput(
+            captureInput(
+                "configure",
+                parameters: ["delaySeconds": String(delay), "zoom": String(zoom), "durationSeconds": String(duration)],
+                module: "Capture"))
+        try photo.validateInput(
+            captureInput("takePhoto", parameters: ["delaySeconds": String(delay)], module: "Capture"))
+        try video.validateInput(captureInput(parameters: ["durationSeconds": String(duration)]))
+    }
+    #expect(CameraCaptureSettings().durationSeconds == 600)
+    for settings in [
+        CameraCaptureSettings(delaySeconds: -1), CameraCaptureSettings(delaySeconds: 31),
+        CameraCaptureSettings(zoom: 0.9), CameraCaptureSettings(zoom: 6.1),
+        CameraCaptureSettings(durationSeconds: 0), CameraCaptureSettings(durationSeconds: 601),
+    ] {
+        #expect(throws: ActionArguments.ValidationError.invalidValue("captureSettings")) { try settings.validate() }
+    }
+}
+
 @Test func unloadingCameraPreviewReturnsOnlyCompletionAndPreservesErrors() async throws {
     let probe = CameraCommandProbe()
     let unload = try #require(

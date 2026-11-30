@@ -47,7 +47,8 @@ public actor FileDocumentStore<Value: Codable & Sendable>: DocumentStore {
     private var loaded = false
 
     public init(
-        url: URL, maximumBytes: Int = 65_536, protection: DocumentFileProtection = .whileUnlocked,
+        url: URL, maximumBytes: Int = DocumentStorageDefaults.maximumBytes,
+        protection: DocumentFileProtection = .whileUnlocked,
         access: FileAccess = FileAccess()
     ) throws {
         guard url.isFileURL, maximumBytes > 0, maximumBytes < Int.max else {

@@ -1,50 +1,63 @@
 @usableFromInline
-enum ExecutionLimits {
+package enum ExecutionLimits {
     // Named business Channels include preparing, queued and running calls. Overflow rejects admission.
     @usableFromInline static let defaultPendingCallsPerChannel = 32
+    // Defaults for scopes retained by the scheduler and live named Channels.
     @usableFromInline static let defaultTrackedScopes = 64
     @usableFromInline static let defaultNamedChannels = 16
 
     enum Scheduling {
         // Count admitted logical scheduled calls for one scope, including completed calls, until it retires.
         static let callsPerScope = 120
+        // Bounds the total paired groups and their nesting within a scope.
         static let pairedGroupsPerScope = 32
         static let pairedGroupDepth = 8
         // Shared by all scopes. Every open group reserves the phase needed for its close.
         static let bufferedMainAndGroupPhases = 256
+        // Admission includes preparation through the admission task return.
         static let concurrentAdmissions = 128
-        static let concurrentPreparations = 128
         static let concurrentDirectCalls = 128
+        // Bounds the batch boundary tracker and UTF-8 correlation IDs.
         static let batchBoundaryRecords = 256
         static let executionIDBytes = 128
         static let batchIDBytes = 128
+        // Retains recent owners for control of finished executions.
         static let finishedControlOwners = 256
     }
 
     enum Resources {
         // Counts refer to one coordinator. Capacity failures reject work instead of queuing another use.
+        // Limits registered definitions, allowed owners and preemption policy entries.
         static let definitions = 64
         static let ownerBindingsPerDefinition = 128
         static let preemptingOwnersPerDefinition = 128
         static let preemptedOwnersPerBinding = 128
+        // UTF-8 byte caps for resource and execution group IDs.
         static let resourceIDBytes = 64
         static let executionGroupIDBytes = 64
+        // Bounds standalone lease acquisition before resource lookup.
+        static let maximumResourcesPerLeaseRequest = 8
+        // Counts active leases, retained handoffs, cleanup observers and active uses.
         static let activeLeases = 32
         static let retainedCleanupAttempts = 32
         static let cleanupObservers = 8
         static let activeUses = 256
+        // Maximum duration accepted by lease acquisition and renewal.
         static let maximumLeaseDuration: Duration = .seconds(60)
     }
 
     // One terminal slot is reserved before admission for each feedback-producing action.
     @usableFromInline static let defaultResultCapacity = 512
-    @usableFromInline static let defaultResultDeliveryTimeout: Duration = .seconds(60)
+    /// Retry lifetime measured from completion of a scheduled Action result.
+    @usableFromInline package static let defaultResultDeliveryTimeout: Duration = .seconds(60)
 
     enum Results {
+        // Accepted override range for pending terminal delivery slots.
         static let capacityRange = 1...1024
         // Linear retry steps cap at one second while the delivery remains open.
         static let retryStepMilliseconds = 100
         static let maximumRetrySteps = 10
+        // Bounds batch settlement records and the collected-batch and result histories.
         static let unsettledOrUncollectedBatches = 1024
         static let collectedBatchHistory = 256
         static let settledResultHistory = 256
@@ -57,6 +70,7 @@ enum ExecutionLimits {
     @usableFromInline static let defaultDiagnosticCapacity = 256
 
     enum Observation {
+        // Accepted diagnostic and terminal history sizes, plus the execution observer cap.
         static let diagnosticCapacityRange = 1...4096
         static let defaultTerminalHistory = 100
         static let terminalHistoryRange = 1...1000

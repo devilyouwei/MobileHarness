@@ -19,7 +19,7 @@ flowchart LR
 | [AgentStatus.swift](AgentStatus.swift) | AgentLifecycle and content-free lifecycle/queue/processed-count snapshot. |
 | [ProcessingContext.swift](ProcessingContext.swift) | Local request and causality identity; AgentInput adaptation. |
 | [SignalProcessing.swift](SignalProcessing.swift) | Input classification, batches, bounded priority inbox and short admission gate. |
-| [AgentContext.swift](AgentContext.swift) | Private evidence/work/Task snapshots, validation and optional persistence port. |
+| [AgentContext.swift](AgentContext.swift) | Private evidence, work and Task snapshots, context capacities, validation and optional persistence port. |
 | [AgentDecisionContext.swift](AgentDecisionContext.swift) | Immutable decision selection and batch consistency. |
 | [AgentRoundCoordinator.swift](AgentRoundCoordinator.swift) | Per-round call registration, result joins, seal and continuation evidence. |
 | [ActionResultInbox.swift](ActionResultInbox.swift) | Bounded terminal evidence deduplicated by execution ID. |
@@ -42,7 +42,7 @@ Stop revokes identity and grants before joining cleanup. Concurrent stops join t
 
 ## Context and transactions
 
-Context schema version 1 validates agent/scope/revision, at most 8,192 records (512 KiB each), 8,192 consumed batches, 256 work/Task records and 32 MiB logical Data. Only terminal work is evictable; overflow rejects unless rolling retention is explicit. Record initialization preserves an explicit ID or creates a UUID and throws only for validation. DecisionContext validates explicit batch members without Storage dependencies.
+Context schema version 1 validates agent/scope/revision, at most 8,192 records (512 KiB each), 8,192 consumed batches, 256 work/Task records and 32 MiB logical Data. The record, consumed-batch and work capacities apply to both live changes and snapshot restoration. Only terminal work is evictable. Overflow rejects unless rolling retention is explicit. Record initialization preserves an explicit ID or creates a UUID and throws only for validation. DecisionContext validates explicit batch members without Storage dependencies.
 
 Common work phases are queued, running, awaitingFeedback, continuation and terminal completed/failed/cancelled/interrupted. Core rejects transitions for missing/terminal work; it does not prescribe every nonterminal transition. Recovery marks interrupted work without replaying effects. Persistence ownership and transactional publication belong to [Context](../../Context/README.md).
 

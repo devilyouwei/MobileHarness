@@ -1389,6 +1389,18 @@ private actor OwnedEventSubscription {
     #expect(throws: SignalTransportError.invalidEnvelope) { try EventChannel(maximumEventChannel + "a") }
 }
 
+@Test func gatewayEnvelopePayloadHonorsTheSingleMessageByteLimit() async throws {
+    let transport = SignalTransport()
+    let maximumBytes = 8 * 1024 * 1024
+    try await transport.validateEnvelope(
+        .init(id: "message", sessionID: "session", contract: "test.v1", payloadBytes: maximumBytes))
+    await #expect(throws: SignalTransportError.invalidEnvelope) {
+        try await transport.validateEnvelope(
+            .init(id: "message", sessionID: "session", contract: "test.v1", payloadBytes: maximumBytes + 1))
+    }
+    await transport.shutdown()
+}
+
 @Test func invocationSnapshotChecksEncodedBytesIncludingEscapes() throws {
     let limit = 4 * 1024 * 1024
     let escapedText = String(repeating: "\"", count: 64)

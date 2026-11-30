@@ -379,7 +379,7 @@ public actor SignalTransport {
             !envelope.sessionID.isEmpty, envelope.sessionID.utf8.count <= GatewayLimits.Envelope.sessionIDBytes,
             !envelope.contract.isEmpty, envelope.contract.utf8.count <= GatewayLimits.Envelope.contractBytes,
             !envelope.channel.isEmpty, envelope.channel.utf8.count <= GatewayLimits.Envelope.channelBytes,
-            envelope.payloadBytes >= 0, envelope.payloadBytes <= GatewayLimits.Addressed.deliveryBytes
+            envelope.payloadBytes >= 0, envelope.payloadBytes <= GatewayLimits.Envelope.maximumPayloadBytes
         else { throw SignalTransportError.invalidEnvelope }
         if let expiry = envelope.expiresAt, expiry <= .now { throw SignalTransportError.expired }
     }

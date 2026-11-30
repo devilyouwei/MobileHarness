@@ -123,7 +123,16 @@ Agents alone checks roles, Skills, Tasks and decision snapshots. Actions checks 
 
 Construction is inert. App configures after foundations and starts Actions before Gateway/Agents. States are cold, configured, running, suspended, stopping, stopped and failed. Reconfiguration fails. The configured catalog may be read before start, but execution requires running state.
 
-The root accepts at most 256 registered addresses, 1,024 prepared invocations, 256 executing calls, eight long-lived workers and 32 cleanup callbacks. Overflow rejects explicitly. Discard, invalidation and stop release preparation; execute consumes a credential once even when admission or a permit later fails. Caller cancellation cancels and joins its owned execution task. Pure preparation never operates a device.
+The root uses the canonical catalog cap of 256 registered addresses and enforces the following per-container limits. A full capacity check reports `ActionsContainerError.capacityExceeded`.
+
+| Root limit | Capacity | What counts |
+| --- | --- | --- |
+| Prepared invocations | 1,024 | Credentials retained by the execution port, including reserved closing phases. Execution consumes each credential once, including when execution capacity or permit checks reject the call. Discard releases its slot. Invalidation and stop discard ordinary preparations while allowing reserved closing phases. |
+| Active executions | 256 | In-flight tasks for both Action and Tool calls once they reach the shared execution port. The slot remains occupied until the task returns, including joined cancellation cleanup. |
+| Long-lived workers | 8 | Workers registered at configuration and started with the root, such as camera event observation. |
+| Cleanup callbacks | 32 | Shutdown callbacks registered at configuration or added through `addCleanup`. Stop runs them in reverse registration order. |
+
+The [Execution Shell](Support/Shell/README.md) bounds concurrent admission tasks, including preparation, and applies independent capacity to queued phases and direct dispatch. Pure preparation never operates a device.
 
 Synchronous invalidation closes execution and cancels active work; foreground transitions join suspension and fence late reopen by revision. App stops Agents and Gateway before Actions, retaining native/host ports through cleanup. Actions stop coalesces, cancels/joins work, invokes cleanup in reverse order and joins native observers. Camera/history/resource/settings interaction workers are included. Primary and multiple cleanup errors remain structured; successful stop releases handlers, descriptors and retained business services. The Actions result ledger owns delivery retries without re-executing a handler.
 
@@ -133,7 +142,7 @@ Effect-only handlers return Void and the execution layer emits a typed `.complet
 
 ## Limits and defaults
 
-[FunctionContracts configuration](Support/Contracts/Config.swift) owns the shared name, argument, snapshot, catalog and execution budget limits. [Execution Shell configuration](Support/Shell/Config.swift) owns scheduling capacity, resource budgets, result retention and observation defaults. Domain argument ranges and deadlines are defined by the capability declarations and validators in the source ownership table.
+[Root configuration](Config.swift) owns the per-container lifecycle limits above. [FunctionContracts configuration](Support/Contracts/Config.swift) owns the shared name, argument, snapshot, catalog and execution budget limits. [Execution Shell configuration](Support/Shell/Config.swift) owns scheduling capacity, resource budgets, result retention and observation defaults. Domain argument ranges and deadlines are defined by their capability declarations and validators, including the [Camera argument ranges](Camera/README.md#capture-settings-and-recording).
 
 ## State summaries and detail queries
 

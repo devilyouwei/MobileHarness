@@ -1,5 +1,11 @@
 import Foundation
 
+private enum UIRequestCapacity {
+    // Each lane uses the same bound for buffering, the advertised capacity and outstanding receipts.
+    static let ordinary = 64
+    static let control = 1
+}
+
 public enum UIRequestError: Error, Sendable, Equatable {
     case unavailable, duplicateConsumer, capacityExceeded, stale, consumerEnded
 }
@@ -59,25 +65,25 @@ public enum UIRequestError: Error, Sendable, Equatable {
         guard consumer == nil else { throw UIRequestError.duplicateConsumer }
         let id = UUID()
         let pair = AsyncThrowingStream<UIRequest<Value, Reply>, any Error>.makeStream(
-            bufferingPolicy: .bufferingOldest(64))
+            bufferingPolicy: .bufferingOldest(UIRequestCapacity.ordinary))
         consumerID = id
         consumer = pair.continuation
         pair.continuation.onTermination = { [weak self] _ in
             Task { @MainActor in self?.disconnect(id) }
         }
         return RequestSignalListener(
-            producer: producer, capacity: 64, stream: pair.stream,
+            producer: producer, capacity: UIRequestCapacity.ordinary, stream: pair.stream,
             detach: { [weak self] in await self?.stopListening(token: id) })
     }
     public func listenControls() throws -> RequestSignalListener<Value, Reply> {
         guard !stopped, let id = consumerID else { throw UIRequestError.unavailable }
         guard controlConsumer == nil else { throw UIRequestError.duplicateConsumer }
         let pair = AsyncThrowingStream<UIRequest<Value, Reply>, any Error>.makeStream(
-            bufferingPolicy: .bufferingOldest(1))
+            bufferingPolicy: .bufferingOldest(UIRequestCapacity.control))
         controlConsumer = pair.continuation
         pair.continuation.onTermination = { [weak self] _ in Task { @MainActor in self?.disconnect(id) } }
         return RequestSignalListener(
-            producer: producer + ".control", capacity: 1, stream: pair.stream,
+            producer: producer + ".control", capacity: UIRequestCapacity.control, stream: pair.stream,
             detach: { [weak self] in await self?.stopListening(token: id) })
     }
     public func stopListening() {
@@ -104,7 +110,10 @@ public enum UIRequestError: Error, Sendable, Equatable {
         guard available, !stopped, let consumer = control ? controlConsumer : consumer else {
             throw UIRequestError.unavailable
         }
-        guard pending.values.filter({ $0.control == control }).count < (control ? 1 : 64) else {
+        guard
+            pending.values.filter({ $0.control == control }).count
+                < (control ? UIRequestCapacity.control : UIRequestCapacity.ordinary)
+        else {
             throw UIRequestError.capacityExceeded
         }
         let id = UUID()

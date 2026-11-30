@@ -685,6 +685,22 @@ func cancelledLeaseCleanupPreservesAcknowledgedUnlock(operation: String) async t
     try await resources.release(replacement, owner: replacementOwner)
 }
 
+@Test func standaloneResourceLeaseEnforcesItsRequestSize() async throws {
+    let ids = (1...9).map { ResourceID(rawValue: "fixture.lease.\($0)") }
+    let coordinator = try ResourceCoordinator(
+        definitions: ids.map {
+            ResourceDefinition(id: $0, allowedOwners: [.assistant], stop: {})
+        })
+    let owner = lifecycleOwner()
+    await #expect(throws: ResourceError.capacityExceeded) {
+        try await coordinator.acquire(resources: Set(ids), owner: owner, duration: .seconds(10)) { _ in }
+    }
+    let expected = Set(ids.prefix(8))
+    let lease = try await coordinator.acquire(resources: expected, owner: owner, duration: .seconds(10)) { _ in }
+    #expect(lease.resources == expected)
+    try await coordinator.release(lease, owner: owner)
+}
+
 private actor RevocationDevice {
     let running = LifecycleGate()
     let stopped = LifecycleGate()

@@ -81,6 +81,18 @@ public struct CameraPhotoBatchReceipt: Codable, Sendable, Equatable {
     }
 }
 
+/// Camera business argument bounds shared by settings, declarations and execution.
+package enum CameraCaptureLimits {
+    /// Whole seconds before the shutter. Zero captures immediately.
+    package static let photoDelaySeconds = 0...30
+
+    /// Whole seconds before automatic recording stop.
+    package static let recordingDurationSeconds = 1...600
+
+    /// Accepted zoom multipliers. The current device may enforce a lower maximum.
+    package static let zoom = 1.0...6.0
+}
+
 public struct CameraCaptureSettings: Codable, Sendable, Equatable {
     public struct Update: Sendable, Equatable {
         public let mode: String?
@@ -106,6 +118,7 @@ public struct CameraCaptureSettings: Codable, Sendable, Equatable {
     public let flash: String
     public let zoom: Double
     public let durationSeconds: Int
+    /// The default recording duration is a Camera setting. Validate it against the accepted range.
     public init(
         mode: String = "photo", delaySeconds: Int = 0, flash: String = "off", zoom: Double = 1,
         durationSeconds: Int = 600
@@ -117,9 +130,10 @@ public struct CameraCaptureSettings: Codable, Sendable, Equatable {
         self.durationSeconds = durationSeconds
     }
     public func validate() throws {
-        guard ["photo", "video"].contains(mode), (0...30).contains(delaySeconds),
+        guard ["photo", "video"].contains(mode), CameraCaptureLimits.photoDelaySeconds.contains(delaySeconds),
             ["off", "on", "auto"].contains(flash),
-            zoom.isFinite, (1...6).contains(zoom), (1...600).contains(durationSeconds)
+            zoom.isFinite, CameraCaptureLimits.zoom.contains(zoom),
+            CameraCaptureLimits.recordingDurationSeconds.contains(durationSeconds)
         else {
             throw ActionArguments.ValidationError.invalidValue("captureSettings")
         }

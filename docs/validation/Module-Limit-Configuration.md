@@ -17,3 +17,48 @@ Validation date: 2026-11-30. Host: arm64 macOS, Xcode 27.2 and Swift 6.4.2. Scop
 ## Research and device acceptance
 
 Research-tool regressions, real-model experiments and physical-device acceptance were not run. The iOS result covers compilation and bundled resources. No simulator interaction was exercised by the build script.
+
+## Actions root lifecycle limits
+
+The root configuration follow-up ran on 2026-11-30 with Xcode 27.2 and Swift 6.4.2.
+
+- All eight selected Actions tests passed. Coverage included the preparation cap and slot reuse after discard, catalog revision binding, Shell reservation before preparation, joined stop and pause, and preservation of cleanup failures.
+- `scripts/check.sh` passed its initial source and target checks and exited at the same production model catalog gate. All eight independent Python engineering tests passed. Strict Swift formatting for the changed sources, Xcode project plist validation and `git diff --check` passed.
+- `scripts/build-ios.sh` passed all five schemes and the bundled resource checks for MobileHarnessSimulator.
+- Broad Swift tests, research-tool regressions, real-model experiments and physical-device acceptance were not run for this follow-up.
+
+## Camera capture argument ranges
+
+The Camera follow-up ran on 2026-11-30 with Xcode 27.2 and Swift 6.4.2.
+
+- All 19 selected Swift tests passed. Coverage includes accepted endpoints in declarations and complete settings, over-limit rejection, a localization overlay retaining numeric constraints, immediate and cancelled countdowns, and recording preparation, rollback, completion and background behavior with explicit fixtures.
+- `scripts/check.sh` passed its initial source and target checks and exited at the existing production model catalog gate. All eight independent Python engineering tests passed. Strict Swift formatting for the changed Camera sources and tests and `git diff --check` passed.
+- `scripts/build-ios.sh` passed all five Simulator schemes and the MobileHarnessSimulator bundle checks.
+- Broad Swift tests, research-tool regressions, real-model experiments and physical-device acceptance were not run for this follow-up.
+
+## Shared framework defaults and capacities
+
+The shared-defaults migration ran on 2026-11-30 with Xcode 27.2 and Swift 6.4.2.
+
+- All 24 selected Swift tests passed across two test targets. Coverage included result retry and expiry, native broadcast overflow and resident source snapshots, UI outstanding request admission and the control lane, AgentContext restoration and retention, and document capacity and persistence.
+- `scripts/check.sh` passed its initial source and target checks and exited at the existing production model catalog gate. All eight independent Python engineering tests passed. Strict Swift formatting for the changed sources and `git diff --check` passed.
+- `scripts/build-ios.sh` passed all five Simulator schemes and the MobileHarnessSimulator bundle checks.
+- Broad Swift tests, research-tool regressions, real-model experiments and physical-device acceptance were not run for this migration.
+
+## Independent limits with matching values
+
+The ownership correction ran on 2026-11-30 with Xcode 27.2 and Swift 6.4.2.
+
+- All 14 selected Swift tests passed. Coverage includes the 8 MiB envelope boundary and independent addressed cleanup reserve, the Camera default and endpoint range checks, and standalone lease admission at eight resources and rejection at nine.
+- `scripts/check.sh` passed its initial source and target checks and exited at the existing production model catalog gate. All eight independent Python engineering tests passed. Strict Swift formatting for the changed sources and tests and `git diff --check` passed.
+- `scripts/build-ios.sh` passed all five Simulator schemes and the MobileHarnessSimulator bundle checks.
+- Broad Swift tests, research-tool regressions, real-model experiments and physical-device acceptance were not run for this correction.
+
+## Scheduler admission capacity
+
+The scheduler follow-up ran on 2026-11-30 with Xcode 27.2 and Swift 6.4.2.
+
+- All eight selected Swift tests passed. They cover Channel reservation during preparation, in-progress preparation cancellation and shutdown, retained scopes, queued boundaries and the scheduled call limit.
+- `scripts/check.sh` passed its initial source and target checks and exited at the existing production model catalog gate. All eight independent Python engineering tests passed. Strict Swift formatting for the changed sources and `git diff --check` passed.
+- `scripts/build-ios.sh` passed all five Simulator schemes and the MobileHarnessSimulator bundle checks.
+- Broad Swift tests, research-tool regressions, real-model experiments and physical-device acceptance were not run for this follow-up.

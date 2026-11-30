@@ -233,7 +233,7 @@
             return try await photoSession.saveAllPhotos(invocation: invocation)
         }
         public func takePhoto(delaySeconds: Int?, invocation: any FunctionInput) async throws -> CameraPhotoReceipt {
-            if let delaySeconds, !(0...30).contains(delaySeconds) {
+            if let delaySeconds, !CameraCaptureLimits.photoDelaySeconds.contains(delaySeconds) {
                 throw ActionArguments.ValidationError.invalidValue("delaySeconds")
             }
             guard foreground else { throw CameraControlError.notForeground }

@@ -77,7 +77,7 @@ Both phases use the opening invocation and result slot. The close request has it
 | Cumulative Actions / paired groups | 120 logical Action calls and 32 paired groups per scheduling scope. The parser admits at most 120 generated calls. |
 | Buffered main jobs and paired boundaries | 256 across scopes, including a reserved close per open group. Admission rejects overflow. |
 | Paired Action nesting depth | Eight frames plus the root. The parser also bounds lexical depth. |
-| Preparation admissions | 128 concurrent |
+| In-flight admission tasks | 128, including tasks preparing invocations. The `preparing` snapshot field reports preparations in progress. |
 | Finish | One terminal signal and one waiter; duplicate finish rejects |
 
 Preparation reserves Channel capacity before the asynchronous prepare hop, validates matching envelope/context and registered endpoint scope, and rechecks scope and admission after actor hops. Actions resolves required resources from the prepared ticket and selects the supplied lease or the current matching owner lease. Rejection discards the credential; each accepted job retains the same report store. On cancellation, removing a queued job releases admission capacity immediately. The scope joins disposal of its credential, and a released job counts toward its main's outstanding work through disposal. A running job retains its business Channel through cleanup. The Shell executes under ResourceCoordinator's permit; action budgets apply during execution, not queue residence, and Channel/wait has no hidden overall timeout. finish seals a root and joins accepted work; an unclosed paired Action fails with invalidSchedule and triggers cleanup. A handler failure keeps its terminal report and advances later eligible work. Explicit cancellation removes dormant work and joins running handlers before advancing lanes or releasing resources. Executed effects are not rolled back.
@@ -103,7 +103,9 @@ run reserves the actual writer before starting its task, binds owner and held ID
 | Boundary | Limit / policy |
 | --- | --- |
 | Resource definitions / owners each | 64 / 128 |
-| Requested resource set / live leases | Eight / 32 |
+| Standalone lease request | One to eight resources |
+| Resources per invocation | Up to eight through the FunctionContracts invocation limit |
+| Live leases | 32 |
 | Active uses / retained cleanup attempts | 256 / 32; unfinished cleanup retained |
 | Cleanup subscribers | Eight observers per in-flight handoff, sharing its cleanup task |
 | Lease duration | >0 through 60 seconds, explicit renewal |
@@ -116,6 +118,8 @@ Production camera capture requires its persistent lease, acquired through Camera
 Scoped resource closure joins selected uses, lease revocations and existing handoffs. Every selected stop runs even if a sibling fails. Session and endpoint close throw the collected native errors after these joins. The resource coordinator retains the first cleanup failure for lifecycle observation.
 
 ### Results and feedback
+
+The Actions root, coordinator and scheduler share the default result delivery timeout in [Config.swift](Config.swift). The root passes an explicit caller override through to the ledger.
 
 [`Results/`](Results/) owns the result ledger and [scheduled result delivery](Results/ScheduledResultDelivery.swift). The ledger reserves slots, records delivery outcomes and decides when retries are due. The worker sends starts and terminals and retries when the ledger makes a delivery eligible. A batch waiter reads the outcome under its endpoint, incarnation, session and opaque batch ID. Suspension joins the current attempt, and shutdown joins the attempt and the worker. These operations run on the ChannelScheduler actor, so reserving or completing a result stays ordered with queue updates. ExecutionResult is a [contract](../Contracts/ExecutionResult.swift).
 

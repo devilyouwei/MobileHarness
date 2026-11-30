@@ -319,9 +319,6 @@ public actor ChannelScheduler {
             try close(submitted, key: key)
             return submitted.executionID
         }
-        guard preparationCount < ExecutionLimits.Scheduling.concurrentPreparations else {
-            throw ActionSchedulingError.inputCapacityExceeded
-        }
         let channel = submitted.channel
         guard
             channel.isEmpty

@@ -55,7 +55,7 @@ extension CameraActions {
             .init(
                 "delaySeconds", type: .integer, required: false,
                 description: "Countdown for this photo only; omitted uses the current setting, 0 captures immediately.",
-                constraints: "0...30 seconds")
+                constraints: "\(CameraCaptureLimits.photoDelaySeconds) seconds")
         ], timeout: .seconds(50))
     public static func takePhoto(invocation: any FunctionInput, using camera: any CameraControlCapability) async throws
         -> String
@@ -64,7 +64,7 @@ extension CameraActions {
         try arguments.validateAllowedKeys(["delaySeconds"])
         let delaySeconds =
             invocation.call.parameters["delaySeconds"] == nil
-            ? nil : try arguments.requiredInt("delaySeconds", range: 0...30)
+            ? nil : try arguments.requiredInt("delaySeconds", range: CameraCaptureLimits.photoDelaySeconds)
         try Task.checkCancellation()
         let receipt = try await camera.takePhoto(delaySeconds: delaySeconds, invocation: invocation)
         return String(decoding: try JSONEncoder().encode(receipt), as: UTF8.self)
@@ -136,14 +136,14 @@ extension CameraActions {
             .init("mode", required: false, description: "Photo or video mode.", values: ["photo", "video"]),
             .init(
                 "delaySeconds", type: .integer, required: false, description: "Photo countdown.",
-                constraints: "0...30 seconds"),
+                constraints: "\(CameraCaptureLimits.photoDelaySeconds) seconds"),
             .init("flash", required: false, description: "Photo flash mode.", values: ["off", "on", "auto"]),
             .init(
                 "zoom", type: .number, required: false, description: "Shared camera zoom.",
-                constraints: "1...6; actual device maximum applies"),
+                constraints: "\(CameraCaptureLimits.zoom); actual device maximum applies"),
             .init(
                 "durationSeconds", type: .integer, required: false, description: "Video automatic stop limit.",
-                constraints: "1...600 seconds"),
+                constraints: "\(CameraCaptureLimits.recordingDurationSeconds) seconds"),
         ])
     public static func configure(invocation: any FunctionInput, using camera: any CameraControlCapability) async throws
     {
@@ -152,10 +152,12 @@ extension CameraActions {
         let p = invocation.call.parameters
         let settings = CameraCaptureSettings.Update(
             mode: p["mode"] == nil ? nil : try a.requiredString("mode", maximumUTF8Bytes: 5),
-            delaySeconds: p["delaySeconds"] == nil ? nil : try a.requiredInt("delaySeconds", range: 0...30),
+            delaySeconds: p["delaySeconds"] == nil
+                ? nil : try a.requiredInt("delaySeconds", range: CameraCaptureLimits.photoDelaySeconds),
             flash: p["flash"] == nil ? nil : try a.requiredString("flash", maximumUTF8Bytes: 4),
-            zoom: p["zoom"] == nil ? nil : try a.requiredFiniteDouble("zoom", range: 1...6),
-            durationSeconds: p["durationSeconds"] == nil ? nil : try a.requiredInt("durationSeconds", range: 1...600))
+            zoom: p["zoom"] == nil ? nil : try a.requiredFiniteDouble("zoom", range: CameraCaptureLimits.zoom),
+            durationSeconds: p["durationSeconds"] == nil
+                ? nil : try a.requiredInt("durationSeconds", range: CameraCaptureLimits.recordingDurationSeconds))
         guard settings.mode.map({ ["photo", "video"].contains($0) }) ?? true,
             settings.flash.map({ ["off", "on", "auto"].contains($0) }) ?? true
         else { throw ActionArguments.ValidationError.invalidValue("captureSettings") }

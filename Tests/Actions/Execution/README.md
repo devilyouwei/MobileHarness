@@ -8,6 +8,8 @@ ContainerContextTests also verifies that an explicitly encoded owner snapshot re
 
 ActionLifecycleTests covers failed delivery after diagnostic eviction, replay and expiry, empty execution batches, independent cancellation and collection for identical batch IDs in different sessions and endpoint incarnations, failed paired ends under all three feedback policies, multiple native stop errors in one scoped close, and sequential and concurrent execution-ID conflicts across scopes.
 
+ActionLifecycleTests exercises standalone lease acquisition at the eight-resource limit and verifies that a nine-resource request fails with a capacity error.
+
 ## Files
 
 - [ActionCompositionTests.swift](ActionCompositionTests.swift)

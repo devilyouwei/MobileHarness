@@ -101,7 +101,7 @@ import Foundation
 
     /// Builds the execution engine over this container's own preparation and execution. Admission opens at start.
     @discardableResult public func configureExecution(
-        resources: [ResourceDefinition], resultDeliveryTimeout: Duration = .seconds(60),
+        resources: [ResourceDefinition], resultDeliveryTimeout: Duration = ExecutionLimits.defaultResultDeliveryTimeout,
         onExecutionSnapshot: (@Sendable (ActionExecutionSnapshot) -> Void)? = nil
     ) throws -> ActionExecutionCoordinator {
         guard state == .configured, executionEngine == nil else { throw ActionsContainerError.alreadyConfigured }
@@ -138,7 +138,9 @@ import Foundation
     ) throws {
         guard state == .cold else { throw ActionsContainerError.alreadyConfigured }
         do {
-            guard workers.count <= 8, cleanup.count <= 32 - self.cleanup.count else {
+            guard workers.count <= ActionsContainerLimits.maximumWorkers,
+                cleanup.count <= ActionsContainerLimits.maximumCleanupCallbacks - self.cleanup.count
+            else {
                 throw ActionsContainerError.capacityExceeded
             }
             self.cleanup.append(contentsOf: cleanup)
@@ -182,7 +184,9 @@ import Foundation
     }
     public func addCleanup(_ operation: @escaping @MainActor @Sendable () async throws -> Void) throws {
         guard state == .configured || state == .running else { throw ActionsContainerError.unavailable }
-        guard cleanup.count < 32 else { throw ActionsContainerError.capacityExceeded }
+        guard cleanup.count < ActionsContainerLimits.maximumCleanupCallbacks else {
+            throw ActionsContainerError.capacityExceeded
+        }
         cleanup.append(operation)
     }
     private func prepare(_ invocation: FunctionInvocation, callProtocol: ActionExecutionDescriptor.CallProtocol) throws
@@ -190,7 +194,9 @@ import Foundation
     {
         try Task.checkCancellation()
         guard state == .running, let snapshot else { throw ActionsContainerError.unavailable }
-        guard prepared.count < 1024 else { throw ActionsContainerError.capacityExceeded }
+        guard prepared.count < ActionsContainerLimits.maximumPreparedInvocations else {
+            throw ActionsContainerError.capacityExceeded
+        }
         guard
             let binding = definitions[invocation.call.actionPath]?.first(where: { $0.protocols.contains(callProtocol) })
         else {
@@ -218,7 +224,9 @@ import Foundation
         guard ticket.revision == snapshot?.revision, let pending = prepared.removeValue(forKey: ticket.id) else {
             throw ActionsContainerError.invalidPreparation
         }
-        guard active.count < 256 else { throw ActionsContainerError.capacityExceeded }
+        guard active.count < ActionsContainerLimits.maximumActiveExecutions else {
+            throw ActionsContainerError.capacityExceeded
+        }
         let task = Task {
             if !pending.resources.isEmpty {
                 guard let permit = ResourceExecutionContext.permit else { throw ActionsContainerError.missingBinding }

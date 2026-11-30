@@ -9,7 +9,7 @@ import FunctionContracts
         sleep: (ContinuousClock.Instant) async throws -> Void = { try await Task.sleep(until: $0, clock: .continuous) }
     ) async throws {
         defer { publish(nil) }
-        guard (0...30).contains(seconds) else { throw CameraControlError.unavailable }
+        guard CameraCaptureLimits.photoDelaySeconds.contains(seconds) else { throw CameraControlError.unavailable }
         try Task.checkCancellation()
         guard seconds > 0 else { return }
         let deadline = now.advanced(by: .seconds(seconds))

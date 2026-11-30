@@ -85,7 +85,8 @@ public final class FilesContainer: Sendable {
         }
     }
     public func document<Value: Codable & Sendable>(
-        _ type: Value.Type, in namespace: FileNamespace, name: String, maximumBytes: Int = 65_536,
+        _ type: Value.Type, in namespace: FileNamespace, name: String,
+        maximumBytes: Int = DocumentStorageDefaults.maximumBytes,
         protection: DocumentFileProtection = .whileUnlocked
     ) throws -> FileDocumentStore<Value> {
         do {

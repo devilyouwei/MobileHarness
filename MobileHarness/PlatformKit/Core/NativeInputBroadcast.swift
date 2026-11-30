@@ -1,6 +1,9 @@
 import Foundation
 import Synchronization
 
+/// Per-subscriber capacity advertised by listeners and enforced by the ordered stream.
+private let orderedBroadcastCapacity = 64
+
 public enum NativeSubscriptionError: Error, Sendable { case capacityExceeded, overflow }
 
 /// Native broadcast, independent of message transport. No subscriber can consume another's packets.
@@ -23,14 +26,16 @@ public final class NativeInputBroadcast<Value: Sendable>: Sendable {
         let (stream, id) = try makeSubscription(policy)
         return StateSignalListener(
             source: .init(
-                producer: producer, generation: id, delivery: policy == .latest ? .latest : .ordered(capacity: 64)),
+                producer: producer, generation: id,
+                delivery: policy == .latest ? .latest : .ordered(capacity: orderedBroadcastCapacity)),
             stream: stream, detach: { [weak self] in self?.detach(id) })
     }
     public func listenMedia(_ policy: Policy, producer: String) throws -> MediaSignalListener<Value> {
         let (stream, id) = try makeSubscription(policy)
         return MediaSignalListener(
             source: .init(
-                producer: producer, generation: id, delivery: policy == .latest ? .latest : .ordered(capacity: 64)),
+                producer: producer, generation: id,
+                delivery: policy == .latest ? .latest : .ordered(capacity: orderedBroadcastCapacity)),
             stream: stream, detach: { [weak self] in self?.detach(id) })
     }
     private func detach(_ id: String) {
@@ -39,7 +44,7 @@ public final class NativeInputBroadcast<Value: Sendable>: Sendable {
     }
     private func makeSubscription(_ policy: Policy) throws -> (AsyncThrowingStream<Value, any Error>, String) {
         let pair = AsyncThrowingStream<Value, any Error>.makeStream(
-            bufferingPolicy: policy == .latest ? .bufferingNewest(1) : .bufferingOldest(64))
+            bufferingPolicy: policy == .latest ? .bufferingNewest(1) : .bufferingOldest(orderedBroadcastCapacity))
         let id = UUID().uuidString
         pair.continuation.onTermination = { [weak self] _ in
             self?.state.withLock { $0.entries[id] = nil }
