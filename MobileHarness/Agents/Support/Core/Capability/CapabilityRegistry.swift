@@ -18,6 +18,9 @@ public struct CapabilityRegistry: Sendable {
     )
         throws
     {
+        let channels = Set(channels.map { ActionTagRuntime.canonicalChannel($0) }).subtracting([
+            ActionTagRuntime.sourceMain
+        ])
         guard controlGuidance == nil || !controls.isEmpty else { throw GenerationError.invalidParameters }
         guard
             actions.count + tools.count + controls.count + internalActions.count + internalTools.count <= 128,
@@ -47,7 +50,7 @@ public struct CapabilityRegistry: Sendable {
         for action in internalActions {
             guard Self.validName(action.path.domain), Self.validName(action.path.module),
                 Self.validName(action.path.function),
-                Self.validName(action.channel)
+                action.channel.isEmpty || Self.validName(action.channel)
             else { throw GenerationError.invalidParameters }
             try Self.validateSchema(required: action.requiredParameters, optional: action.optionalParameters)
         }

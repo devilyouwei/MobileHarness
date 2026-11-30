@@ -404,8 +404,7 @@ private func engineJob(id: String = UUID().uuidString, parameters: [String: Stri
     let context = ActionExecutionContext(source: "producer", sessionID: "session", inputID: id)
     return try ScheduledAction(
         envelope: .init(
-            source: context.source, sessionID: context.sessionID,
-            inputID: id, schedulingScope: .input(id), context: context),
+            schedulingScope: .input(id), context: context),
         call: .init(actionPath: containerPath, parameters: parameters),
         channel: "main", owner: .init(endpoint: "producer", incarnation: "generation", sessionID: "session"))
 }

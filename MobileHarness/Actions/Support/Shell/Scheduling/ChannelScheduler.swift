@@ -299,11 +299,7 @@ public actor ChannelScheduler {
         try Task.checkCancellation()
         guard !isShutdown else { throw ActionSchedulingError.shutdown }
         try admission?.check()
-        guard !submitted.executionID.isEmpty, submitted.executionID.utf8.count <= 128,
-            submitted.envelope.context.source == submitted.envelope.source,
-            submitted.envelope.context.sessionID == submitted.envelope.sessionID,
-            submitted.envelope.context.inputID == submitted.envelope.inputID
-        else {
+        guard !submitted.executionID.isEmpty, submitted.executionID.utf8.count <= 128 else {
             throw ActionExecutionError.invalidInvocation
         }
         try await validateScope(submitted.execution, submitted.owner)

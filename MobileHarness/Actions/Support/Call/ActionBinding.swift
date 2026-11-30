@@ -32,13 +32,17 @@ public struct ActionBinding: Sendable {
     ) {
         self.function = function
         self.protocols = protocols
-        self.executionPolicy = executionPolicy
+        switch executionPolicy {
+        case .direct: self.executionPolicy = .direct
+        case .scheduled(let channel):
+            self.executionPolicy = .scheduled(channel: ActionTagRuntime.canonicalChannel(channel))
+        }
         self.directResultPolicy = directResultPolicy
     }
     public func validate() throws {
         try function.validate()
         guard !protocols.isEmpty else { throw ActionExecutionError.invalidDefinition(path) }
-        if case .scheduled(let channel) = executionPolicy, !ActionIdentifier.validName(channel) {
+        if case .scheduled(let channel) = executionPolicy, !channel.isEmpty, !ActionIdentifier.validName(channel) {
             throw ActionExecutionError.invalidDefinition(path)
         }
     }

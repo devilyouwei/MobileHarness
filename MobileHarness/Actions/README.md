@@ -26,6 +26,48 @@ flowchart LR
 
 Cognitive collaboration uses neutral host ports bound by App. The execution root retains its domain services and the injected capabilities they use.
 
+### Action call request, acknowledgment and terminal result
+
+Gateway transports typed Swift values between the caller and the Actions endpoint. The configured Signal channel selects the transport route. The `channel` inside a scheduled Action selects its execution track. The contracts below use the bundled channel names. [Endpoint and reply types](Support/Contracts/ActionExecutionEngine.swift) · [Gateway adapter](../Agents/Support/ActionExecutionTransport.swift)
+
+| Channel and contract | Payload | Reply or delivery |
+| --- | --- | --- |
+| `action.call` · `action.call.v1` | `ActionCallSignal.call(ScheduledAction)` | The endpoint checks the registered caller identity and enqueues the invocation. Success returns `CallReply.acknowledged(executionID)` on the original request. Admission errors propagate to the caller. |
+| `action.call` · `action.call.v1` | `ActionCallSignal.batch(ExecutionBoundary)` with `batchID` and `scope: .start / .end` | Opens or seals the Action branch. The reply is `CallReply.batch(ExecutionSettlement?)`. Start returns nil. On end the caller awaits the settlement handle. The Tool branch has its own boundary on `tool.call`. |
+| `action.call.result` · `action.call.result.v1` | `CallResultSignal.action(ExecutionResult)` | Actions sends the terminal outcome to the original endpoint incarnation and session according to its feedback policy. Delivery retries reuse the same execution ID. |
+
+**Request fields.** The Signal envelope carries the contract, transport channel, session ID and message ID. For an invocation the message ID is its execution ID. The following fields belong to the scheduled payload. [ScheduledAction and ExecutionEnvelope](Support/Contracts/ScheduledAction.swift) · [FunctionRequest](Support/Contracts/FunctionRequest.swift)
+
+| Field | Meaning |
+| --- | --- |
+| `execution.executionID`, `execution.call` | Identity of this execution and the resolved function request. The request contains `actionPath` (domain, module, function) and `parameters: [String: String]`. |
+| `channel`, `scope` | Omitting the channel, passing nil, an empty string, or the exact string `"*"` selects the source main. All use the empty string internally. The literal `"main"` selects a named business track. A named channel selects a business track. Scope is nil for a self-closing tag, `.start` for an opening tag or `.end` for a closing tag. |
+| `envelope.schedulingScope`, `envelope.callID` | An opaque `.batch(id)` or `.group(id)` identifies the work to join or cancel. The optional call ID correlates this invocation with the caller's request. |
+| `envelope.context`, `envelope.correlation`, `envelope.invocationSnapshot` | The context supplies source, session, input and sequence. Correlation carries optional caller-owned return data. The optional snapshot preserves the original arguments or their archive reference. |
+| `owner`, `feedback` | The scheduled owner comes from `execution.executionOwner` and must match the authenticated caller on Gateway. Feedback selects all terminal outcomes (`.terminal`), all except success (`.failuresOnly`), or none (`.none`). |
+| `lease`, `admissionTicket`, `prepared` | Optional resource lease, shared admission ticket for retries, and optional preparation credential. These are in-process execution objects. |
+
+**Terminal result fields.** The result carries `executionID`, `owner`, the resolved `path` and the original `envelope`. The receiver can read `callID` and the scheduling scope from that envelope. The result's `batchID` accessor reads the batch from the scope. An optional `invocation` snapshot retains evidence of the executed call. [ExecutionResult](Support/Contracts/ExecutionResult.swift) · [ActionCompletion](Support/Contracts/ActionCompletion.swift) · [ActionReport](Support/Contracts/ActionReport.swift)
+
+| Field | Values and interpretation |
+| --- | --- |
+| `status` | `.succeeded`, `.partialFailure`, `.failed`, `.cancelled`. Overall terminal classification. |
+| `effect` | `.notStarted`, `.contractCompleted`, `.unknown`. What the executor can confirm about the effect. For example, cancellation in the queue can establish that execution never started. |
+| `completion` | Optional `.completed`, `.value(String)`, `.report(ActionReport)`, `.activityStarted(String)` or `.activityStopped(String)`. A report can preserve individual child paths, statuses, codes and details. |
+| `failure` | Optional execution-layer classification: `.handlerFailed`, `.cancelled` or `.resourceUnavailable`. |
+
+For example, `<wait time="3"/>` in batch `B42` produces the following exchange when terminal feedback is enabled. The IDs are abbreviated and fields are shown schematically.
+
+```text
+Agent → Actions   action.call         .call  executionID=E17  callID=C9  schedulingScope=.batch(B42)
+                                             actionPath=Shell.Scheduler.wait  parameters=["time": "3"]
+                                             channel=""  scope=nil  feedback=.terminal
+Actions → Agent   original reply      .acknowledged(E17)                     // admitted
+Actions → Agent   action.call.result  .action  executionID=E17  envelope.callID=C9
+                                               status=.succeeded  effect=.contractCompleted
+                                               completion=.completed  failure=nil           // delay elapsed
+```
+
 ## Directory layout
 
 The module root keeps the execution root (ActionsContainer, ActionsFailure), the compiled catalog (CapabilityModules). [Composition](Composition/) holds the application-assembly files below; each domain directory keeps its Module, Actions namespace and domain-wide contracts at its root with capabilities in subdirectories; reusable mechanisms live in [Support](Support/README.md); static resources (translations) live in [Resources](Resources/README.md) and are packaged by the Actions target.

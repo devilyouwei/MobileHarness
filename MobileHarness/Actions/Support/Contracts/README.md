@@ -40,6 +40,8 @@ Budget resolution validates the definition and uses dynamicTimeout before static
 
 ## Completion, failure and ownership
 
+The execution context owns the source, session ID, input ID and sequence. The envelope exposes the first three through computed properties. ScheduledAction reads its owner from the function invocation. Gateway authenticates the endpoint independently.
+
 ScheduledAction carries its configured business channel or the source main, its scheduling scope and an optional start/end boundary. The declaration supplies the accepted tag forms. Start and end execute under one logical invocation with distinct one-use credentials. Lexical ancestor IDs identify which instance may temporarily override its parent. A ToolRequest carries an ID, path and arguments and enters direct execution. Both paths preserve owner identity for terminal delivery.
 
 `ExecutionScope` identifies an implicit group or an explicitly opened batch. Each accepts up to 120 logical Actions. Batch settlement joins result delivery for its exact endpoint, incarnation and session. A local host uses its own source identity. Call IDs correlate requests and execution IDs identify individual invocations.

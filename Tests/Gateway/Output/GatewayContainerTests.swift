@@ -135,8 +135,7 @@ private func gatewayJob(id: String = UUID().uuidString) throws -> ScheduledActio
     let context = ActionExecutionContext(source: "assistant", sessionID: "session", inputID: id)
     return try ScheduledAction(
         envelope: .init(
-            source: context.source, sessionID: context.sessionID,
-            inputID: id, schedulingScope: .input(id), context: context), call: .init(actionPath: gatewayPath),
+            schedulingScope: .input(id), context: context), call: .init(actionPath: gatewayPath),
         channel: "main",
         owner: .init(endpoint: "assistant", incarnation: "generation", sessionID: "session"))
 }
@@ -192,7 +191,7 @@ func actionTerminalReturnsThroughGatewayBeforeAgentsAdaptation() async throws {
     let modelRoundID = UUID().uuidString
     let job = try ScheduledAction(
         envelope: .init(
-            source: owner.endpoint, sessionID: session, inputID: context.inputID, schedulingScope: .batch(round),
+            schedulingScope: .batch(round),
             callID: call, context: context,
             correlation: AgentExecutionCorrelation(causality: .root(id: context.inputID), roundID: modelRoundID)),
         call: .init(actionPath: path), channel: "main", owner: owner, feedback: .terminal)
@@ -361,7 +360,6 @@ func gatewayAdmitsCallsBehindTimerAndCancelsBeforeEffect(timedOpening: Bool) asy
     let context = ActionExecutionContext(source: owner.endpoint, sessionID: owner.sessionID, inputID: "input")
     let action = try ScheduledAction(
         envelope: .init(
-            source: owner.endpoint, sessionID: owner.sessionID, inputID: context.inputID,
             schedulingScope: .batch(round), callID: "call", context: context),
         call: .init(actionPath: gatewayPath), channel: "main", owner: owner)
     let execution = harness.execution

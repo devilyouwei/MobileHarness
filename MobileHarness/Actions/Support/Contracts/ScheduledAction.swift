@@ -13,11 +13,10 @@ public enum ExecutionScope: Hashable, Sendable {
 /// Agent–Action invocation envelope (internal Signal). Scheduling correlation is independent of the producer's business protocol.
 public struct ExecutionEnvelope: Sendable {
     public let invocationSnapshot: ActionInvocationSnapshot?
-    public let source: String
-    public let sessionID: String
-    public let inputID: String
+    public var source: String { context.source }
+    public var sessionID: String { context.sessionID }
+    public var inputID: String { context.inputID }
     public let schedulingScope: ExecutionScope
-    public let sequence: UInt64
     public let callID: String?
     public var batchID: String? {
         if case .batch(let id) = schedulingScope { return id }
@@ -26,17 +25,12 @@ public struct ExecutionEnvelope: Sendable {
     public let context: ActionExecutionContext
     public let correlation: (any Sendable)?
     public init(
-        source: String, sessionID: String, inputID: String, schedulingScope: ExecutionScope,
-        sequence: UInt64 = 0, callID: String? = nil,
+        schedulingScope: ExecutionScope, callID: String? = nil,
         context: ActionExecutionContext, correlation: (any Sendable)? = nil,
         invocationSnapshot: ActionInvocationSnapshot? = nil
     ) {
         self.invocationSnapshot = invocationSnapshot
-        self.source = source
-        self.sessionID = sessionID
-        self.inputID = inputID
         self.schedulingScope = schedulingScope
-        self.sequence = sequence
         self.callID = callID
         self.context = context
         self.correlation = correlation
@@ -81,18 +75,19 @@ public struct ScheduledAction: Sendable {
     public let envelope: ExecutionEnvelope
     public var call: FunctionRequest { execution.call }
     public var results: any FunctionReporting { execution.results }
-    public let owner: ExecutionOwner?
+    public var owner: ExecutionOwner? { execution.executionOwner }
     public let feedback: ActionFeedback
     public let lease: ResourceLease?
     public let admissionTicket: ActionAdmissionTicket
     public let prepared: PreparedAction?
     public init(
-        envelope: ExecutionEnvelope, call: FunctionRequest, channel: String = ActionTagRuntime.sourceMain,
+        envelope: ExecutionEnvelope, call: FunctionRequest, channel: String? = nil,
         executionID: String = UUID().uuidString, owner: ExecutionOwner? = nil,
         feedback: ActionFeedback = .none, lease: ResourceLease? = nil, prepared: PreparedAction? = nil,
         results: (any FunctionReporting)? = nil, scope: CallScope? = nil,
         admissionTicket: ActionAdmissionTicket = .init()
     ) throws {
+        let channel = ActionTagRuntime.canonicalChannel(channel)
         guard channel.isEmpty || ActionIdentifier.validName(channel),
             owner.map({ $0.endpoint == envelope.source && $0.sessionID == envelope.sessionID })
                 ?? (feedback == .none && lease == nil),
@@ -102,7 +97,6 @@ public struct ScheduledAction: Sendable {
         self.scope = scope
         self.channel = channel
         self.envelope = envelope
-        self.owner = owner
         self.feedback = feedback
         self.lease = lease
         self.prepared = prepared

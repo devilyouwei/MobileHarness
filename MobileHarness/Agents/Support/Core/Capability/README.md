@@ -65,7 +65,7 @@ flowchart LR
 
 After parameter and enum validation, resolveTool preserves an explicit ID or assigns a UUID.
 
-Configuration is limited to 64 KiB, 128 combined visible/internal capabilities, 16 Channels and 32 parameters per function. An Action group key defines its Channel. An empty group declares the Channel. Aliases are unique across the catalog and sorted traversal makes rendering deterministic. Unrecognized configuration fields reject.
+Configuration is limited to 64 KiB, 128 combined visible/internal capabilities, 16 Channels and 32 parameters per function. An Action group key defines its Channel. The exact `*` and empty keys select the source main and use no business Channel slot. An empty group declares the Channel. Aliases are unique across the catalog and sorted traversal makes rendering deterministic. Unrecognized configuration fields reject.
 
 Actions use canonical domain/module/function addresses and separate model aliases. Native Tools retain their provider definitions. Required and optional parameters must be disjoint. Action resolution and InternalAction.call use the registered Channel. Authorization checks both path and Channel. XML calls validate raw parameter limits and required arguments, then discard undeclared keys. Native Tools and Actions preparation validate constructed argument keys and enumerations. Unknown aliases and missing required parameters reject.
 

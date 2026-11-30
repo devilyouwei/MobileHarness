@@ -68,6 +68,36 @@ import Testing
     }
 }
 
+@Test(.actionCatalog) func actionChannelAliasesAgreeAcrossSkillAuthorizationAndAdmission() throws {
+    let input = ActionExecutionContext(source: "assistant", sessionID: "session", inputID: "input")
+    let envelope = ExecutionEnvelope(schedulingScope: .group("group"), context: input)
+    let request = FunctionRequest(actionPath: .init(domain: "Shell", module: "Scheduler", function: "wait"))
+    let base = ["path": "Shell.Scheduler.wait", "alias": "wait", "callType": "action"]
+    let cases: [(Any?, String)] = [
+        (nil, ""), (NSNull(), ""), ("", ""), ("*", ""), ("main", "main"), ("Speech", "Speech"),
+    ]
+    for (raw, expected) in cases {
+        var document: [String: Any] = base
+        document["channel"] = raw
+        let binding = try JSONDecoder().decode(
+            AgentConfigurations.Binding.self,
+            from: JSONSerialization.data(withJSONObject: document))
+        let supplied = raw as? String
+        let registry = try AgentConfigurations.registry([binding])
+        let call = try registry.resolveAction("wait", parameters: ["time": "1"])
+        #expect(call.channel == expected)
+        #expect(!registry.channels.contains("*") && !registry.channels.contains(""))
+        #expect(
+            registry.permits(ActionCall(actionPath: call.actionPath, channel: supplied, parameters: call.parameters)))
+        #expect(try ScheduledAction(envelope: envelope, call: request, channel: supplied).channel == expected)
+    }
+    for invalid in [" *", "*suffix", " "] {
+        #expect(throws: ActionExecutionError.self) {
+            try ScheduledAction(envelope: envelope, call: request, channel: invalid)
+        }
+    }
+}
+
 @Test(.actionCatalog) func toolSkillChannelHasNoEffectOnBindingOrRegistry() throws {
     let json = #"{"path":"UI.Expression.express","alias":"express","callType":"tool","channel":"UnusedLane"}"#
     let decoded = try JSONDecoder().decode(AgentConfigurations.Binding.self, from: Data(json.utf8))

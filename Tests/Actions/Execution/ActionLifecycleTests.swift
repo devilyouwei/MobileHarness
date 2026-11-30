@@ -1142,7 +1142,7 @@ private struct RoundSettlementFixture {
         let context = ActionExecutionContext(source: owner.endpoint, sessionID: owner.sessionID, inputID: round)
         return try ScheduledAction(
             envelope: .init(
-                source: owner.endpoint, sessionID: owner.sessionID, inputID: round, schedulingScope: .batch(round),
+                schedulingScope: .batch(round),
                 context: context),
             call: .init(actionPath: lifecyclePath.executionIdentifier), channel: "Track", executionID: id, owner: owner,
             feedback: feedback, scope: phase)

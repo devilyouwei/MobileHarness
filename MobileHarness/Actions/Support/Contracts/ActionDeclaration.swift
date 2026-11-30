@@ -32,6 +32,11 @@ public enum ActionTagForm: String, Codable, Sendable {
 public struct ActionTagRuntime: Sendable {
     /// Empty is outside the grammar for a named business channel.
     public static let sourceMain = ""
+
+    public static func canonicalChannel(_ channel: String?) -> String {
+        channel == "*" ? sourceMain : (channel ?? sourceMain)
+    }
+
     @TaskLocal public static var current = ActionTagRuntime()
     public let boundary: CallScope?
     public let owner: String?

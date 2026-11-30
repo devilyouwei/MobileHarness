@@ -300,7 +300,7 @@ func playbackControlUsesExecutionIdentityAndKeepsSpeakRunning(scenario: Playback
     let context = ActionExecutionContext(source: owner.endpoint, sessionID: owner.sessionID, inputID: "reply")
     let invocation = try ScheduledAction(
         envelope: .init(
-            source: owner.endpoint, sessionID: owner.sessionID, inputID: "reply", schedulingScope: .input("reply"),
+            schedulingScope: .input("reply"),
             context: context),
         call: .init(
             actionPath: .init(domain: "Speech", module: "Playback", function: "speak"),

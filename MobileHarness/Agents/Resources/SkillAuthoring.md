@@ -41,7 +41,7 @@ Each field is required unless marked optional. Use an empty array for an empty l
 | path | The canonical Domain.Module.function path must have an owning declaration and execution route. Agents/Support/Communication owns communication declarations. |
 | `callType` | Use `action` for XML Actions and `tool` for native Tools. BasicInteraction registers `Shell.Scheduler.wait` as an ordinary Action. |
 | `alias` | Unique model-visible name in the composed catalog. The owning declaration specifies single or paired forms. |
-| `channel` | Optional for Actions. Omit it for execution on the source main. A named value selects a global business FIFO. Tools ignore this field. |
+| `channel` | Optional for Actions. Omission, JSON `null`, `""` and the exact string `"*"` select the calling instance’s main track. A named value, including `"main"`, selects a global business FIFO. Tools ignore this field. |
 
 Loading grants the valid bindings. Entries for one path merge only when their effective bindings match. Conflicting types, aliases or Action Channels reject the entire load. Aliases must be unique across paths. One catalog cannot offer the same function as both Action and Tool. Assistant owns its self controls and peer send control. Controls.json and Controls.md declare and teach them. A Skill containing useControls fails decoding. [Agent controls](../Support/Core/Capability/README.md#agent-controls)
 

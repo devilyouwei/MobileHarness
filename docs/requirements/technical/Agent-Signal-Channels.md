@@ -95,3 +95,11 @@ Use scope terminology for ChannelScheduler's tracked state, scope key, cancellat
 ### Caller-owned execution scopes
 
 Agents projects generation, task and input lifetimes onto opaque execution groups. An explicitly opened batch seals the Action and Tool admissions separately and joins result delivery under its authenticated execution owner. Implicit groups support ordinary finish and cancellation. Keep the source main independent of both group identity and business lanes. Bind lifecycle operations to the original endpoint incarnation and session, including task termination and delayed delivery. Index Agents’ open rounds, branch settlement handles and failure evidence by that same owner and the private round ID. Separate the Writer edit grant, reply presentation identity and host-only operations from generic scheduling. Keep business history filters in History. Update the contract, Shell and Agents support READMEs and verify replay, cancellation, owner isolation, feedback, direct Tool concurrency and presentation.
+
+### Scheduled call envelope fields
+
+Use the execution context as the single source of the producer, session, input and sequence in the scheduled call contract. Expose producer, session and input as projections for scheduling and feedback. Read the scheduled owner from the function invocation. Update the Agents adapter, scheduler admission, contract README and direct test callers together. Preserve endpoint authentication, lease checks, result correlation and archived invocation evidence. Verify owner isolation, batch settlement, Gateway delivery and sequence-sensitive consumers.
+
+### Source main channel aliases
+
+Accept a missing channel, null, an empty string and the exact string "*" as equivalent source-main selections on Action input. Canonicalize before composing Skill bindings, authorizing calls or admitting work. Keep the empty internal channel, existing business names including "main", direct Tool execution and Signal routing. Document the input syntax in the Actions interface and Skill authoring guide. Test all aliases, named lanes, invalid names, permission matching and direct admission.

@@ -1233,8 +1233,9 @@ for group, version in [('agents', 15), ('skills', 4)]:
         for function in functions:
             if len(function['path'].split('.')) != 3 or function['callType'] not in ('action', 'tool'):
                 errors.append(f'Invalid function binding: {relative}')
-            if function['callType'] == 'action' and 'channel' in function and not re.fullmatch(
-                    r'[A-Za-z_][A-Za-z0-9_.-]{0,63}', function['channel'] or ''):
+            channel = function.get('channel')
+            if function['callType'] == 'action' and channel not in (None, '', '*') and (
+                    not isinstance(channel, str) or not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_.-]{0,63}', channel)):
                 errors.append(f'Invalid business Channel: {relative}')
             if function['path'].startswith('Agent.Communication.'):
                 errors.append(f'Retired send Action: {relative}')

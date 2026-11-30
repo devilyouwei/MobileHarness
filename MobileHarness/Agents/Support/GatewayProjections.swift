@@ -49,8 +49,7 @@ extension OutputEnvelope {
     }
     public var schedulingEnvelope: ExecutionEnvelope {
         .init(
-            source: source.rawValue, sessionID: sessionID, inputID: inputID, schedulingScope: schedulingScope,
-            sequence: sequence, callID: callID, context: executionContext,
+            schedulingScope: schedulingScope, callID: callID, context: executionContext,
             correlation: AgentExecutionCorrelation(causality: SignalCausality(envelope: self), roundID: roundID),
             invocationSnapshot: invocation)
     }

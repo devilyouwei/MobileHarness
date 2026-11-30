@@ -91,11 +91,11 @@ public struct ActionCall: Equatable, Sendable {
     public let parameters: [String: String]
     public let scope: CallScope?
     public init(
-        actionPath: ActionPath, channel: String = ActionTagRuntime.sourceMain, parameters: [String: String] = [:],
+        actionPath: ActionPath, channel: String? = nil, parameters: [String: String] = [:],
         scope: CallScope? = nil
     ) {
         self.actionPath = actionPath
-        self.channel = channel
+        self.channel = ActionTagRuntime.canonicalChannel(channel)
         self.parameters = parameters
         self.scope = scope
     }

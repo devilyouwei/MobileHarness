@@ -10,7 +10,7 @@ public struct ActionRegistration: Sendable {
     public let optionalParameters: Set<String>
 
     public init(
-        alias: String, path: ActionPath, defaultChannel: String = ActionTagRuntime.sourceMain,
+        alias: String, path: ActionPath, defaultChannel: String? = nil,
         requiredParameters: Set<String> = [], optionalParameters: Set<String> = [],
         tagForm: ActionTagForm = .single, documentation: CapabilityDocumentation? = nil
     ) {
@@ -18,7 +18,7 @@ public struct ActionRegistration: Sendable {
         self.documentation = documentation
         self.alias = alias
         self.path = path
-        self.defaultChannel = defaultChannel
+        self.defaultChannel = ActionTagRuntime.canonicalChannel(defaultChannel)
         self.requiredParameters = requiredParameters
         self.optionalParameters = optionalParameters
     }
@@ -32,11 +32,11 @@ public struct InternalAction: Sendable {
     public let optionalParameters: Set<String>
 
     public init(
-        domain: String, module: String, function: String, channel: String,
+        domain: String, module: String, function: String, channel: String? = nil,
         required: Set<String> = [], optional: Set<String> = []
     ) {
         path = ActionPath(domain: domain, module: module, function: function)
-        self.channel = channel
+        self.channel = ActionTagRuntime.canonicalChannel(channel)
         requiredParameters = required
         optionalParameters = optional
     }

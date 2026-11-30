@@ -97,12 +97,13 @@ public enum AgentConfigurations {
         public let alias: String
         public let channel: String?
         init(path: String, callType: String, alias: String, channel: String?) {
+            let actionChannel = ActionTagRuntime.canonicalChannel(channel)
             let legacyWait = path == Self.schedulingWaitPath
             self.path = legacyWait ? "Shell.Scheduler.wait" : path
             self.callType =
-                legacyWait && callType == "scheduling" && alias == "wait" && channel == nil ? "action" : callType
+                legacyWait && callType == "scheduling" && alias == "wait" && actionChannel.isEmpty ? "action" : callType
             self.alias = alias
-            self.channel = callType == "tool" ? nil : channel
+            self.channel = callType == "tool" || actionChannel.isEmpty ? nil : actionChannel
         }
 
         public init(from decoder: any Decoder) throws {
