@@ -30,6 +30,9 @@ extension SpeechPerceptionAgent {
             _ = try admitsMicrophone(sessionID: sessionID)
             try await configureEnhancement()
             let keywordDetection = await readKeywordDetection()
+            unavailableWakeRevision = nil
+            let savedName = try await readWakeProfile?()
+            wakeProfile = savedName?.matchesName == true ? savedName : nil
             try Task.checkCancellation()
             guard nativeInputEpoch == epoch else { throw CancellationError() }
             bindMicrophoneGeneration(capture.generation, keywordDetection: keywordDetection)

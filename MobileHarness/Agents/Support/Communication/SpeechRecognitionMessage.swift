@@ -10,12 +10,16 @@ public struct SpeechRecognition: Codable, Sendable, Equatable {
     public let text: String
     public let generation: String?
     public let failure: String?
+    public let wakeMatch: SpeechKeywordMatch?
+    public let nameOnly: Bool?
     public let oldestWindowBeforeOnset: Duration?
 
     public init(
         _ kind: Kind, text: String, generation: String?, failure: String? = nil,
-        oldestWindowBeforeOnset: Duration? = nil
+        oldestWindowBeforeOnset: Duration? = nil, wakeMatch: SpeechKeywordMatch? = nil, nameOnly: Bool? = nil
     ) {
+        self.wakeMatch = wakeMatch
+        self.nameOnly = nameOnly
         self.kind = kind
         self.text = text
         self.generation = generation
@@ -24,6 +28,12 @@ public struct SpeechRecognition: Codable, Sendable, Equatable {
     }
 
     func validate() throws {
+        if let wakeMatch {
+            guard kind == .final, wakeMatch.generation == generation, wakeMatch.wakeProfileRevision != nil,
+                nameOnly != nil
+            else { throw CommunicationError.invalidPayload }
+            try wakeMatch.validate()
+        }
         guard text.utf8.count <= (kind == .final ? 4096 : 16_000),
             generation.map({ (1...128).contains($0.utf8.count) }) ?? true,
             failure.map({ kind == .final && text.isEmpty && (1...512).contains($0.utf8.count) }) ?? true

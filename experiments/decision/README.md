@@ -1,6 +1,6 @@
 # Decision experiments
 
-[evaluate_decision.py](evaluate_decision.py) 直接通过 Python 调用模型，支持冻结 choice 请求、布尔判断、多问题和文本分类；不执行 App 的接纳、排队、回退或超时策略。
+The [Decision runner](evaluate_decision.py) runs frozen choices, Boolean questions, multi-question requests and text classification directly from Python. Admission, queuing, fallback and application deadlines belong to the app.
 
 ```bash
 python3 experiments/decision/evaluate_decision.py --model d3-edge \
@@ -11,16 +11,16 @@ python3 experiments/decision/evaluate_decision.py --config experiments/decision/
   --output experiments/decision/results/apple-new.json
 ```
 
-- `--model` 选择 d3-edge、vela3-fast、vela31-fast、laya，本地制品从 `--models-root`（默认 Models）读取；[decision_models.py](decision_models.py) 拥有原生 Python 读出，检查固定制品哈希。
-- `--config` 使用 Apple 系统模型、Core AI 生成模型或云端文本接口。Gemma 配置见 [gemma-model.json](../assistant/gemma-model.json)。文本输出严格解析，解释文字不算有效标签。
-- `--limit` 用于小样本诊断；`--warmup` 的调用不计入正式样本；`--timeout` 限制单 case。多问题按两种题序运行，保留每题概率，不混同完整 App 请求耗时。
-- 冻结 `request/native` 原样作为模型输入。原始业务/语言场景使用 Python 实验提示组织输入，这种新格式与旧 Swift 渲染分开比较。
-- [datasets](datasets/README.md) 拥有输入；[results](results/README.md) 拥有历史及新原始输出；[benchmark](benchmark/README.md) 拥有固定矩阵准备、配对汇总和特定制品对照。
-- [historical-prompts.json](historical-prompts.json) 是原历史实验提示词的冻结副本，不从 App 资源动态读取。当前 App 提示构造契约由 Tests 验证。
+- `--model` selects d3-edge, vela3-fast, vela31-fast or laya. The native Python readout verifies pinned artifact hashes in `--models-root`, which defaults to Models. [Decision models](decision_models.py)
+- `--config` selects the Apple system model, a Core AI generative model or a cloud text endpoint. The strict label parser rejects explanatory text. [Gemma configuration](../assistant/gemma-model.json)
+- `--limit` bounds a diagnostic run. Warmups are excluded from the sample. Each case has a timeout. Multi-question cases run in both question orders and retain per-question probabilities. Timing covers model evaluation.
+- Frozen `request/native` inputs retain their original structure. Python builds experimental prompts for business and language scenarios. Compare those renderings separately from historical Swift prompts.
+- Inputs, raw outputs and the fixed comparison matrices each have a task owner. [Datasets](datasets/README.md) · [Results](results/README.md) · [Benchmark](benchmark/README.md)
+- Historical prompt snapshots are independent of application resources. Engineering tests verify the current app prompt construction. [Historical prompts](historical-prompts.json)
 
-## quiet 退出判定
+## Quiet exit
 
-[evaluate_quiet_exit.py](evaluate_quiet_exit.py) 评估 Assistant 在 quiet 模式下仅凭最新一句话判断是否退出。用例 [quiet-exit-cases-2026-11-23.json](datasets/quiet-exit-cases-2026-11-23.json)，冻结提示词 [quiet-exit-prompts.json](quiet-exit-prompts.json)；生成式后端（Apple、云端）使用与 App 相同的 system/user 结构并答 exit/stay，原生 Decision 模型使用同一指令的布尔问句。云端配置 [quiet-cloud-model.json](quiet-cloud-model.json) 的密钥只经环境变量读取（默认 `EXPERIMENT_API_KEY`），endpoint 按实际服务修改或使用不入库的本地副本。
+The [quiet-exit runner](evaluate_quiet_exit.py) evaluates the decision to leave quiet mode from the latest utterance. Apple and cloud generative backends use system and user messages and answer exit or stay. Native Decision backends use the corresponding Boolean query. The cloud configuration reads its key from an environment variable, defaulting to `EXPERIMENT_API_KEY`. Configure the endpoint in a local copy as needed. [Historical cases](datasets/quiet-exit-cases-2026-11-23.json) · [Frozen prompts](quiet-exit-prompts.json) · [Cloud configuration](quiet-cloud-model.json)
 
 ```bash
 python3 experiments/decision/evaluate_quiet_exit.py --model laya --output experiments/decision/results/quiet-exit-laya-DATE.json
@@ -28,9 +28,9 @@ python3 experiments/decision/evaluate_quiet_exit.py --config experiments/decisio
 python3 experiments/decision/evaluate_quiet_exit.py --config experiments/decision/quiet-cloud-model.json --output experiments/decision/results/quiet-exit-qwen3-8-flash-DATE.json
 ```
 
-报告 JSON 同时含总体 `metrics` 与中英分开的 `metricsByLanguage`。`--prompts quiet-wake-short-prompts.json` 选择最短问句（`template` 单条 user 消息）。`--prompts quiet-wake-prompts.json` 选择简化的是非问句变体（文件中 `answer` 为 `boolean`，生成式后端答 true/false）。
+Reports include aggregate `metrics` and separate English and Chinese `metricsByLanguage`. The short prompt file uses one user-message template. The simplified prompt variant uses a Boolean answer with true or false on generative backends.
 
-新版提示词快照 [quiet-exit-current-prompts-2026-11-25.json](quiet-exit-current-prompts-2026-11-25.json) 使用 version 2。它支持无条件和语义约定两条分支，生成式后端只接受完整的单词 verdict，原生后端读取同一证据的布尔问句。无条件请求的正文为一句话，有约定时正文只含 `latestUtterance` 和 `wakeCondition`。`literal:` 由 App 直接匹配，实验模型输入只覆盖语义约定。
+Version 2 distinguishes unconditional wake from a semantic agreement. Generative backends return a single verdict and native backends evaluate a Boolean query with the same evidence. Unconditional input contains the latest utterance. Agreements use `latestUtterance` and `wakeCondition`. The experiment covers semantic agreements, while the historical app version handled the `literal:` prefix directly. [Version 2 prompts](quiet-exit-current-prompts-2026-11-25.json)
 
 ```bash
 python3 experiments/decision/evaluate_quiet_exit.py --model d3-edge \
@@ -40,15 +40,11 @@ python3 experiments/decision/evaluate_quiet_exit.py --model d3-edge \
   --output experiments/decision/results/quiet-exit-current-d3-edge-rerun.json
 ```
 
-方法与结果见 [新版对照](../../docs/validation/Quiet-Exit-Decision-2026-11-25.md) 和 [历史对照](../../docs/validation/Quiet-Exit-Evaluation.md)。离线回归见 [test_evaluate_quiet_exit.py](test_evaluate_quiet_exit.py)。
+[Version 2 comparison](../../docs/validation/Quiet-Exit-Decision-2026-11-25.md) · [Historical evaluation](../../docs/validation/Quiet-Exit-Evaluation.md) · [Offline regressions](test_evaluate_quiet_exit.py)
 
-## Zipformer 打断口令回放
+## Zipformer interruption replay
 
-[evaluate_zipformer_kws.py](evaluate_zipformer_kws.py) 用冻结的 16 kHz PCM 和实验词表回放
-打断口令。`--provider coreml` 直接运行 Hugging Mac 发布的三个 FP32 Core ML ML Program
-和随制品发布的流式宿主。回放音频需从仓库外提供。首次运行按[固定提交与哈希清单](zipformer-coreml-model.json)下载，
-后续复用 [Models/ZipformerKWS](../../Models/README.md) 的已校验制品。运行需要
-`numpy`、`coremltools==9.0` 和 `kaldi-native-fbank==1.23.3`。
+The [keyword runner](evaluate_zipformer_kws.py) replays externally supplied frozen 16 kHz PCM with the experiment vocabulary. The Core ML provider runs three published FP32 ML Programs and the Hugging Mac streaming host. First use downloads the pinned artifacts. Later runs verify and reuse the local copy. Dependencies are NumPy, coremltools 9.0 and kaldi-native-fbank 1.23.3. [Pinned release](zipformer-coreml-model.json) · [Model artifacts](../../Models/README.md)
 
 ```bash
 python3 experiments/decision/evaluate_zipformer_kws.py \
@@ -57,16 +53,19 @@ python3 experiments/decision/evaluate_zipformer_kws.py \
   --output experiments/decision/results/zipformer-hugging-mac-coreml-rerun.json
 ```
 
-原生 Core ML 默认用 `CPU_ONLY`，可用 `--compute-unit ALL` 对照。`--models` 可指向
-同一已发布版本的完整本地制品目录，仍会逐文件校验。命中延迟按音频时间轴统计，
-解码 P95 统计触发原生 encoder 窗口的 PCM 包处理时间。见
-[发布版回放](../../docs/validation/Zipformer-Hugging-Mac-Release.md)。
+Core ML defaults to CPU_ONLY and accepts ALL for comparison. A local model directory must pass the same per-file checks. Hit latency uses the audio timeline. Decode P95 measures processing of PCM packets that trigger an encoder window. [Release replay](../../docs/validation/Zipformer-Hugging-Mac-Release.md)
 
-历史对照继续使用 `--provider cpu` 或 `--provider coreml-ep`，配合
-`--models /path/to/sherpa-onnx-kws-zipformer-zh-en-3M-2025-12-20` 及
-`--chunk 8` 或 `--chunk 16`。两者使用 sherpa-onnx 2.0.3，历史口径和结果见
-[Core ML 对照](../../docs/validation/Zipformer-Apple-CoreML-Comparison-2026-11-25.md)。
+Historical CPU and Core ML EP comparisons use sherpa-onnx 2.0.3 with the 2025-12-20 model and chunk sizes 8 and 16. [Core ML comparison](../../docs/validation/Zipformer-Apple-CoreML-Comparison-2026-11-25.md)
 
-[tune_zipformer_interrupt.py](tune_zipformer_interrupt.py) 采集分块、识别阈值和起声门限的开发或留出结果。[score_zipformer_interrupt_tail.py](score_zipformer_interrupt_tail.py) 用已收采样重算尾部静音门限和句尾口令延迟。[旁路候选](zipformer-interrupt-observer-2026-11-25.json) 固定 ONNX 权重、词表和配置，筛选与复核见[配置评估](../../docs/validation/Zipformer-Interrupt-Config-2026-11-25.md)。
+The [tuning runner](tune_zipformer_interrupt.py) evaluates chunking, recognition confidence and onset gates on development or held-out cases. The [tail scorer](score_zipformer_interrupt_tail.py) recomputes silence gates and end-of-phrase latency from captured runs. Pinned historical ONNX weights, vocabulary and configuration identify the observer candidate. [Observer configuration](zipformer-interrupt-observer-2026-11-25.json) · [Configuration evaluation](../../docs/validation/Zipformer-Interrupt-Config-2026-11-25.md)
 
-方法和结论写入 [docs/validation](../../docs/validation/README.md)，Python 验证与真实模型测量分别报告。
+[Validation reports](../../docs/validation/README.md) record methods and findings, distinguishing offline runner regressions from real-model measurements.
+
+## Personal wake-name replay
+
+Generate the synthetic enrollment, development and held-out WAVs with the macOS voices listed in the fixture generator. Pass the resulting manifest to the encoder-only CPU runner. Each recording has its own streaming cache. Only enrollment uses a padded endpoint. A live test can trigger only on an encoder window available by the end of the recording. Per-case results include the peak score, first crossing, negative exposure and a name-end timestamp for isolated names. [Validation and limitations](../../docs/validation/Assistant-Wake-Name.md)
+
+```bash
+python3 experiments/decision/generate_wake_name_fixture.py --output /tmp/wake-name-samples
+python3 experiments/decision/evaluate_wake_name.py --input /tmp/wake-name-samples/input.json --output experiments/decision/results/wake-name-local-run.json
+```

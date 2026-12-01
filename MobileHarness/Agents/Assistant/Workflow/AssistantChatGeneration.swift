@@ -8,6 +8,17 @@ import StorageTasks
 import UI
 
 extension AssistantChatWorker {
+    private func namedSystemPrompt(
+        _ capabilities: CapabilityRegistry, skills: AgentTaskSkillState?, communication: CommunicationDeclaration
+    ) async throws -> String {
+        let base = try State.systemPrompt(capabilities, skills: skills, communication: communication)
+        guard let name = try await wakeIdentity().name else { return base }
+        let quoted = String(decoding: try JSONEncoder().encode(name), as: UTF8.self)
+        return base + "\n"
+            + (try AgentPrompts.load(named: State.configurationName).render(
+                "assistantDisplayName", variables: ["name": quoted]))
+    }
+
     func generate(
         _ text: String, input: AgentInput, using chat: any ChatCapability, settlingRoundID: String? = nil
     ) async {
@@ -107,7 +118,7 @@ extension AssistantChatWorker {
                 }
                 modelCapabilities = try skills.registry(fixed: descriptor.capabilities)
             }
-            let dynamicSystem = try State.systemPrompt(
+            let dynamicSystem = try await namedSystemPrompt(
                 modelCapabilities, skills: decision.state.skillState, communication: communicationPolicy)
             let dynamicTools: [ChatToolDefinition] =
                 await chat.supportsToolCalls
@@ -390,7 +401,7 @@ extension AssistantChatWorker {
                     budget: min(3_072, 16 * 1024 - block.utf8.count),
                     templates: AgentPrompts.load(named: State.configurationName))
                 block += try AgentStatePrompt.block(decisionContext.state.visibleVariables(session: input.sessionID))
-                let system = try State.systemPrompt(
+                let system = try await namedSystemPrompt(
                     catalog, skills: decisionContext.state.skillState, communication: communicationPolicy)
                 stateMessages[0] = .init(role: .system, content: system)
                 // Keep the stable instructions/history prefix ahead of facts that change every request.
@@ -424,7 +435,6 @@ extension AssistantChatWorker {
             // A runtime-origin input that continues a prior input is a ReACT round, not a user turn.
             if input.metadata.origin == .runtime, input.metadata.parentID != nil { historyRequest.isObservation = true }
             try await conversations.beginModelRequest(historyRequest, for: input.id, awaitingDispatch: true)
-            try beginReplyTurn(input)
             var generationError: (any Error)?
             let text: String
             do {

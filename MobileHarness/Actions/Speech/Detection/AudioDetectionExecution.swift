@@ -190,7 +190,8 @@ private func diagnosticError(_ error: any Error) -> any Error {
             snapshot.elevationDegrees = elevation.map { $0 * 180 / .pi }
             snapshot.directionExpiresAt = expiresAt
         case .keyword(let phrase, let silentTail):
-            snapshot.keywordHit = .init(phrase: phrase, silentTail: silentTail)
+            snapshot.keywordHit = .init(
+                phrase: phrase, silentTail: silentTail, sequence: (snapshot.keywordHit?.sequence ?? 0) + 1)
         case .keywordAudio(let samples, let rms):
             snapshot.keywordInputSamples = samples
             snapshot.keywordInputLevel = min(1, max(0, (20 * log10(max(Double(rms), 0.000001)) + 60) / 60))

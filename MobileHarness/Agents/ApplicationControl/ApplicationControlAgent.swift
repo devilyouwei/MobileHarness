@@ -21,7 +21,11 @@ public actor ApplicationControlAgent: Agent {
     let resourceChanges: (@MainActor @Sendable () async throws -> ModelKit.StateSignalListener<UInt64>)?
     let observationFailure: @Sendable (any Error) -> Void
     var resourceObservation: ResourceObservationSession?
+    let keywordSettings: (@Sendable (InterruptionKeywordInput) async throws -> [String])?
+    let wakeNameSettings: (@Sendable (WakeNameInput) async throws -> WakeNameViewValue)?
     let uiDiagnostics: UIDiagnosticsContainer?
+    var detectionScope: AudioDetectionReadiness?
+    var wakeDetectionRun: UUID?
     var detection: Task<Void, any Error>?
     let decodeResources: @Sendable (String) throws -> ModelResourceViewSnapshot
     let uiSettings: UISettingsContainer?
@@ -80,6 +84,8 @@ public actor ApplicationControlAgent: Agent {
 
     public init(
         sessionID: String, configuration: AgentConfiguration? = nil,
+        wakeNameSettings: (@Sendable (WakeNameInput) async throws -> WakeNameViewValue)? = nil,
+        keywordSettings: (@Sendable (InterruptionKeywordInput) async throws -> [String])? = nil,
         uiSettings: UISettingsContainer? = nil, uiResources: UIModelResourcesContainer? = nil,
         uiDevices: UIDeviceSettingsContainer? = nil, uiDiagnostics: UIDiagnosticsContainer? = nil,
         uiWindows: WindowState? = nil,
@@ -103,6 +109,8 @@ public actor ApplicationControlAgent: Agent {
         self.connectionFacts = connectionFacts
         self.resourceChanges = resourceChanges
         self.observationFailure = observationFailure
+        self.wakeNameSettings = wakeNameSettings
+        self.keywordSettings = keywordSettings
         self.uiDiagnostics = uiDiagnostics
         self.uiSettings = uiSettings
         self.uiResources = uiResources

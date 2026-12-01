@@ -41,12 +41,26 @@ extension ApplicationControlAgent {
             }
             await setResourceObservationForeground(true)
             if let uiDiagnostics {
+                let words = await uiDiagnostics.audioDetection.interruptionKeywordRequests
+                uiInputs.append(
+                    try await consumeUI(words, sessionID: sessionID) { agent, command, _ in
+                        guard let handle = agent.keywordSettings else { throw UIRequestError.unavailable }
+                        return try await handle(command)
+                    })
+                let names = await uiDiagnostics.audioDetection.wakeNameRequests
+                uiInputs.append(
+                    try await consumeUI(names, sessionID: sessionID) { agent, request, _ in
+                        guard let handle = agent.wakeNameSettings else { throw UIRequestError.unavailable }
+                        return try await handle(request)
+                    })
                 let source = await uiDiagnostics.detectionRequests
                 uiInputs.append(
                     try await consumeUI(source, sessionID: sessionID) { agent, value, context in
                         switch value {
                         case .start: try await agent.startDetection(context: context)
                         case .startKeywordTest: try await agent.startDetection(context: context, keywordTest: true)
+                        case .startWakeName(let run): try await agent.startDetection(context: context, wakeRun: run)
+                        case .stopWakeName(let run): await agent.stopDetection(wakeRun: run)
                         case .stop: await agent.stopDetection()
                         }
                     })

@@ -306,6 +306,15 @@ import StorageFiles
             }
             return try AgentRuntime.prepare(
                 makeInputDecision: makeDecision,
+                wakeNames: WakeNameEnrollment(
+                    store: try filesStorage.document(
+                        WakeNameProfile?.self, in: filesStorage.settings, name: "wake-name.json",
+                        maximumBytes: 2 * 1024 * 1024), recognition: speechModels.recognition,
+                    provider: speechModels.keywordSpotting),
+                interruptionWords: InterruptionKeywordSettings(
+                    store: try filesStorage.document(
+                        SpeechKeywordLexicon.self, in: filesStorage.settings, name: "interruption-keywords.json",
+                        maximumBytes: 131072)),
                 maintenance: maintenance,
                 containerFailures: containerFailures, home: homeUI, log: runtimeLog,
                 assistantContainer: assistant, applicationControlContainer: applicationControl,

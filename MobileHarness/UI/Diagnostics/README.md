@@ -24,13 +24,15 @@ SpeechDiagnosticControlling 提供开始／停止，执行者负责独占接纳�
 
 ChatValidationView 的检查任务为页面作用域且仅 DEBUG 可用，离开取消；不执行设备 Action 或采集音频。MOSS 表单允许合成试听，保留实际错误及可复制报告，不使用模拟结果。
 
-## 音频检测状态与请求
+## Sound source localization and interruption keywords
 
-UIDiagnosticsContainer 暴露单消费者 detectionRequests：开始使用普通入口，停止使用独立控制入口。ApplicationControl 直接订阅，页面没有设备执行任务或业务计时器。离场／失活提交停止；回执与原生清理完成分离。
+The localization button toggles capture on the Speech page. Its snapshot exposes the microphone route, spatial capture support, fallback, level and estimated direction. Actions updates measurement freshness. Leaving the page or entering the background submits a stop through the control request lane.
 
-AudioDetectionSnapshot 区分输入、空间支持、实际布局、回退、PCM 新鲜度及方向证据。Actions 提交展示状态并驱动显示新鲜度刷新；UI 只按显示期限清理过期方向，不拥有设备、角色、仓库或推理。
+The interruption-keyword sheet displays one editable list across languages. It uses a typed settings request for each read, addition, rename and deletion. During a test the list is fixed. Each new match scrolls the phrase into view and briefly enlarges and highlights it, including consecutive matches of the same phrase. The test stops when the user taps Stop test, dismisses the sheet or leaves the page. Both diagnostics use a single microphone scope.
 
-关键词测试沿用同一请求源及状态，按测试模式显示麦克风电平、送进模型的音频时长和电平、首次命中的词、尾部静音是否通过和结束状态。普通音频检测和关键词测试共用麦克风。语音页面离开或进入后台时提交停止请求。
+## Wake-name requests
+
+The Speech settings editor submits read, open, begin, cancel, save, delete and close through the typed AudioDetectionState request port. Begin returns a bounded stream of progress snapshots with accepted and pending counts, speech activity, the last accepted suggestion and feedback. The editor and each run have separate identifiers. Native start and stop requests also identify the run so delayed cleanup cannot stop a replacement capture.
 
 ## 生命周期与失败
 

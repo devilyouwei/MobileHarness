@@ -9,6 +9,7 @@ public struct VoiceSegmentation: Sendable {
         public let onsetCandidate: Bool
         let speaking: Bool
         let pcm: [Float]
+        var voiced = false
     }
     public let streamEvents: [VoiceStreamEvent]
     public let isSpeaking: Bool
@@ -70,8 +71,10 @@ public actor VoiceActivitySegmenter {
                     floatSamples: slice, format: frame.format,
                     sequence: UInt64(position), timestamp: Double(position) / 16000)
                 let wasSpeaking = policy.isSpeaking
+                let level = AudioFrame.rmsDecibels(samples: slice)
+                let voiced = score.probability >= threshold && level >= policy.levelGates.continuation
                 _ = policy.consume(
-                    window, level: AudioFrame.rmsDecibels(samples: slice), probability: score.probability,
+                    window, level: level, probability: score.probability,
                     threshold: threshold, onsetWindows: onsetWindows,
                     playing: playing, useShortEndpoint: useShortEndpoint, onsetThreshold: onsetThreshold,
                     confirmEndpoint: endpointConfirmation != nil)
@@ -92,7 +95,8 @@ public actor VoiceActivitySegmenter {
                 windows.append(
                     .init(
                         offset: Int(score.startSample - frameStart), sampleCount: score.sampleCount,
-                        onsetCandidate: policy.hasOnsetCandidate, speaking: policy.isSpeaking, pcm: slice))
+                        onsetCandidate: policy.hasOnsetCandidate, speaking: policy.isSpeaking, pcm: slice,
+                        voiced: voiced))
                 streamEvents += policy.streamEvents
                 consumed += score.sampleCount
                 position += Int64(score.sampleCount)

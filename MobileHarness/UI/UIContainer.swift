@@ -101,6 +101,8 @@ public final class UIContainer {
         album.requests.setAvailable(value)
         devices.requests.setAvailable(value)
         diagnostics.detectionRequests.setAvailable(value)
+        diagnostics.audioDetection.wakeNameRequests.setAvailable(value)
+        diagnostics.audioDetection.interruptionKeywordRequests.setAvailable(value)
     }
     public var isAvailable: Bool { admission.active }
     public var rejectedUpdates: UInt64 { admission.rejected }
@@ -165,6 +167,8 @@ public final class UIContainer {
         home.requests.stop()
         home.listeningRequests.stop()
         diagnostics.detectionRequests.stop()
+        diagnostics.audioDetection.wakeNameRequests.stop()
+        diagnostics.audioDetection.interruptionKeywordRequests.stop()
         camera.requests.stop()
         settings.requests.stop()
         modelResources.requests.stop()

@@ -5,21 +5,27 @@ import Synchronization
 public final class AudioDetectionReadiness: Sendable {
     private struct State {
         var active = true
-        var completed = false
+        var stop: (@Sendable () async -> Void)?
     }
     private let state = Mutex(State())
     public var isActive: Bool { state.withLock { $0.active } }
-    public var completed: Bool { state.withLock { $0.completed } }
-    public func cancel(completed: Bool = false) {
-        state.withLock {
-            $0.active = false
-            $0.completed = completed
+    public func cancel() { state.withLock { $0.active = false } }
+    public func bindStop(_ stop: @escaping @Sendable () async -> Void) {
+        state.withLock { $0.stop = stop }
+    }
+    public func stopAndWait() async {
+        let operation = state.withLock { value in
+            value.active = false
+            return value.stop
         }
+        await operation?()
     }
     public let events: AsyncStream<Void>
+    public let wakeName: Bool
     public let keywordTest: Bool
     private let continuation: AsyncStream<Void>.Continuation
-    public init(keywordTest: Bool = false) {
+    public init(keywordTest: Bool = false, wakeName: Bool = false) {
+        self.wakeName = wakeName
         self.keywordTest = keywordTest
         let stream = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
         events = stream.stream
@@ -30,7 +36,10 @@ public final class AudioDetectionReadiness: Sendable {
         continuation.finish()
     }
     public func finish() {
-        state.withLock { $0.active = false }
+        state.withLock {
+            $0.active = false
+            $0.stop = nil
+        }
         continuation.finish()
     }
 }

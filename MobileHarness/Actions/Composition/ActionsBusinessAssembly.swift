@@ -389,7 +389,9 @@
                 state: ui.diagnostics.audioDetection,
                 endpoint: Actions.AudioDetectionSession(connections: host.detection, execution: detectionExecution),
                 keywordEndpoint: Actions.AudioDetectionSession(
-                    connections: host.detection, execution: detectionExecution, keywordTest: true))
+                    connections: host.detection, execution: detectionExecution, keywordTest: true),
+                wakeEndpoint: Actions.AudioDetectionSession(
+                    connections: host.detection, execution: detectionExecution, wakeName: true))
             let diagnostic = SpeechDiagnosticWorkflow(
                 state: ui.diagnostics.speech, player: platform.audio.io(.diagnostic),
                 provider: speech.synthesis, load: { try await speech.warmup(.synthesis) },

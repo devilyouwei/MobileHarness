@@ -7,23 +7,51 @@ import UI
 @MainActor public final class AudioDetectionPresentation {
     private let state: any AudioDetectionPresenting
     private let endpoint: any AudioDetectionRunning
+    private let wakeEndpoint: (any AudioDetectionRunning)?
     private let keywordEndpoint: (any AudioDetectionRunning)?
     private var task: Task<Void, any Error>?
     private var readiness: AudioDetectionReadiness?
     public init(
         state: any AudioDetectionPresenting, endpoint: any AudioDetectionRunning,
-        keywordEndpoint: (any AudioDetectionRunning)? = nil
+        keywordEndpoint: (any AudioDetectionRunning)? = nil, wakeEndpoint: (any AudioDetectionRunning)? = nil
     ) {
         self.state = state
         self.endpoint = endpoint
+        self.wakeEndpoint = wakeEndpoint
         self.keywordEndpoint = keywordEndpoint
     }
+    /// The tool acknowledges the first microphone frame. The capture remains owned here until stopped.
+    public func start(readiness: AudioDetectionReadiness) async throws {
+        try Task.checkCancellation()
+        let scope = Task {
+            defer { readiness.finish() }
+            try Task.checkCancellation()
+            guard readiness.isActive else { throw CancellationError() }
+            try await run(readiness: readiness)
+        }
+        readiness.bindStop {
+            scope.cancel()
+            _ = await scope.result
+        }
+        try await withTaskCancellationHandler {
+            for await _ in readiness.events {
+                try Task.checkCancellation()
+                return
+            }
+            try await scope.value
+            throw AudioDetectionError.captureEnded
+        } onCancel: {
+            scope.cancel()
+        }
+    }
+
     public func run(readiness: AudioDetectionReadiness) async throws {
         guard task == nil else { throw AudioDetectionError.busy }
-        let endpoint = readiness.keywordTest ? keywordEndpoint : self.endpoint
+        let endpoint = readiness.wakeName ? wakeEndpoint : readiness.keywordTest ? keywordEndpoint : self.endpoint
         guard let endpoint else { throw AudioDetectionError.keywordModelNotReady }
         try state.requirePresentation()
         var initial = AudioDetectionSnapshot()
+        initial.wakeNameRecording = readiness.wakeName
         initial.keywordTest = readiness.keywordTest
         state.present(.snapshot(initial))
         state.present(.error(nil))
@@ -44,6 +72,7 @@ import UI
                 try await endpoint.run { snapshot in
                     guard readiness.isActive, state.isPresentationAvailable, !Task.isCancelled else { return }
                     var snapshot = snapshot
+                    snapshot.wakeNameRecording = readiness.wakeName
                     snapshot.keywordTest = readiness.keywordTest
                     state.present(.snapshot(snapshot))
                     state.refresh()
@@ -57,7 +86,7 @@ import UI
             } catch {
                 failure = error
                 if error is CancellationError {
-                    state.present(.phase(readiness.completed ? .finished : .stopped))
+                    state.present(.phase(.stopped))
                 } else {
                     state.present(
                         .error(
@@ -82,7 +111,7 @@ import UI
         try await withTaskCancellationHandler {
             try await operation.value
         } onCancel: {
-            readiness.cancel(completed: readiness.completed)
+            readiness.cancel()
             operation.cancel()
         }
     }

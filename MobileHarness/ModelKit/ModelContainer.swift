@@ -971,6 +971,17 @@ private struct KeywordSpottingPort: KeywordSpottingCapability {
             return try await provider.openKeywords(keywords)
         }
     }
+
+    func openAcousticStream(keywords: [SpeechKeyword]) async throws -> (any SpeechAcousticStream)? {
+        try await scope.perform("speech", "keywordSpotting") { [scope] manager in
+            guard let choice = await scope.selection.selectedOption(for: .keywordSpotting), choice.artifactID != nil
+            else { return nil }
+            let id = ModelID(choice.id)
+            guard try await manager.status(id) == .ready else { return nil }
+            let provider = try await manager.get(id, as: .keywordSpotting, load: false)
+            return try await provider.openAcousticStream(keywords: keywords)
+        }
+    }
 }
 
 private struct RecognitionPort: SpeechRecognitionCapability {

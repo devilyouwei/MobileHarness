@@ -30,8 +30,8 @@ Use the unsuffixed resource for English and a `.zh-Hans` sibling for Simplified 
 | `Assistant/Instructions.md` | Assistant 自身的身份、用户沟通和如实汇报责任。业务流程归 Skill，共用协议提示词归 `Shared/`。 |
 | `Assistant/Prompts.json` | Assistant 主请求的执行证据、任务历史摘要及 Writer 协作事实模板。 |
 | `Assistant/Input/InputDecision.json` and its Simplified Chinese sibling | The context template quotes the Assistant reply and incoming user text. The question asks whether the user intends to interrupt. Both templates follow the request language and preserve quoted dialogue. |
-| `SpeechPerception/ZipformerKeywords.json` | 生产关键词检测与设置诊断共用的双语词表，维护标签、短语、词元及独立词规则。 |
-| `Assistant/Input/InterruptionKeywords.json` | Assistant 允许触发打断的关键词标签。新增声学关键词时，按业务需要在此配置允许打断的标签。 |
+| `SpeechPerception/ZipformerKeywords.json` | Default bilingual phrases, acoustic labels, model tokens and standalone rules. Both conversation and Settings start with these entries until the user saves a list. |
+| `Assistant/Input/InterruptionKeywords.json` | Default Assistant labels for standalone construction. The composed application authorizes interruption against the saved list, including user-defined phrases. |
 | `Writer/Instructions.md` | Writer 私有共用身份，仅供自己的控制请求。 |
 | `Writer/Prompts.json` | Writer 作品库及编辑控制请求、补充输入和轮次模板。 |
 | `Writer/ContentPrompts.json` | 无工具内容请求的输出规则、文件格式、编辑上下文与重试模板。 |

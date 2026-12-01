@@ -75,12 +75,26 @@ public actor SpeechPerceptionAgent: Agent, VoicePerceptionHandling {
     let vad: any VoiceActivityCapability
     let endpointConfirmation: (any SpeechEndpointCapability)?
     let keywordSpotting: (any KeywordSpottingCapability)?
-    let keywordLexicon: SpeechKeywordLexicon?
+    var keywordLexicon: SpeechKeywordLexicon?
+    var keywordSettings: InterruptionKeywordSettings?
+    func bindKeywordSettings(_ settings: InterruptionKeywordSettings) { keywordSettings = settings }
     private let keywordDetection: @Sendable () async throws -> (enabled: Bool, threshold: Double)
     var keywordDetectionEnabled = false
     var keywordThreshold = SpeechKeyword.defaultThreshold
     var keywordProbe: SpeechKeywordProbe?
     var keywordRetirement: Task<Void, Never>?
+    var readWakeProfile: (@Sendable () async throws -> WakeNameProfile?)?
+    var wakeCandidate = false
+    var wakeProfile: WakeNameProfile?
+    var unavailableWakeRevision: UUID?
+    var wakeStream: (any SpeechAcousticStream)?
+    var wakeAlignment: [WakeNameAlignment] = []
+    var wakeHit: SpeechKeywordMatch?
+    var wakeLastVoice: Duration?
+    var wakeOnset: Duration?
+    var wakeTail: [Float] = []
+    var wakePending: (label: String, time: Duration, detection: SpeechKeywordMatch.Detection?)?
+    func bindWakeProfile(_ read: @escaping @Sendable () async throws -> WakeNameProfile?) { readWakeProfile = read }
     var keywordPreRoll: [Float] = []
     var keywordSawSpeech = false
     let speechDetection: @Sendable () async throws -> (windows: Int, threshold: Double)

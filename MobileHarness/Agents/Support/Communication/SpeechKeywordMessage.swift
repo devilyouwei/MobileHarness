@@ -26,11 +26,12 @@ public struct SpeechKeywordMatch: Codable, Sendable, Equatable {
     public let keyword: String
     public let onset: Duration
     public let matchedAt: Duration
+    public let wakeProfileRevision: UUID?
     public let detection: Detection?
 
     public init(
         generation: String, utterance: String, label: String, keyword: String, onset: Duration, matchedAt: Duration,
-        detection: Detection? = nil
+        detection: Detection? = nil, wakeProfileRevision: UUID? = nil
     ) {
         self.generation = generation
         self.utterance = utterance
@@ -38,6 +39,7 @@ public struct SpeechKeywordMatch: Codable, Sendable, Equatable {
         self.keyword = keyword
         self.onset = onset
         self.matchedAt = matchedAt
+        self.wakeProfileRevision = wakeProfileRevision
         self.detection = detection
     }
 

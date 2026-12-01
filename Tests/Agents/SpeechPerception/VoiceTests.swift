@@ -8,6 +8,7 @@ import Gateway
 import ModelKit
 import StorageCache
 import StorageCore
+import StorageFiles
 import Synchronization
 import Testing
 import UI
@@ -998,7 +999,9 @@ private actor SpeechEndpointProbe: SpeechEndpointCapability {
     }
 }
 
-private actor EndpointPCMVoiceActivity: VoiceActivitySession {
+private actor EndpointPCMVoiceActivity: VoiceActivitySession, VoiceActivityCapability {
+    let availability: CapabilityAvailability = .available
+    func detectVoiceActivity(format: ModelKit.AudioFormat) -> any VoiceActivitySession { self }
     private var position: Int64 = 0
 
     func process(_ frame: ModelKit.AudioFrame) throws -> [VoiceActivityScore] {
@@ -2351,4 +2354,214 @@ func duplexCapturePolicyUsesNativeEchoCancellation() async throws {
     #expect(await speech.acquirePlaybackAdmission())
     await speech.stop()
     await pump.value
+}
+
+private actor WakeEncoderFixture: KeywordSpottingCapability, SpeechAcousticStream {
+    var availability: CapabilityAvailability { .available }
+    func openKeywords(_ keywords: [SpeechKeyword]) -> (any KeywordSpottingSession)? { nil }
+    func openAcousticStream(keywords: [SpeechKeyword]) -> (any SpeechAcousticStream)? { self }
+    func encode(_ samples: [Float]) -> SpeechAcousticPacket {
+        var frame = Array(repeating: Float.zero, count: 320)
+        frame[samples.contains(where: { $0 > 0.4 }) ? 1 : 0] = 1
+        return .init(frames: Array(repeating: frame, count: 4), keyword: nil)
+    }
+    func cancel() {}
+}
+
+private actor WakeTranscriptionFixture: SpeechRecognitionCapability {
+    var availability: CapabilityAvailability { .available }
+    private var texts = ["Alow", "Alow", "Aloe"]
+    func transcribe(_ request: SpeechRecognitionRequest) async throws -> SpeechRecognitionSession {
+        try await RecognitionFixture(text: texts.removeFirst(), includeFinal: true).transcribe(request)
+    }
+}
+
+@Test func wakeNameThreeTakesCorrectSpellingCancelAndRestore() async throws {
+    let store = try MemoryDocumentStore<WakeNameProfile?>(maximumBytes: 2 * 1024 * 1024)
+    let recognition = WakeTranscriptionFixture()
+    let owner = WakeNameEnrollment(store: store, recognition: recognition, provider: WakeEncoderFixture())
+    let id = UUID()
+    _ = try await owner.handle(.open(id))
+    await #expect(throws: WakeNameFailure.self) {
+        try await owner.handle(.save(id, "Alo", wake: true, interrupt: true))
+    }
+    let token = UUID()
+    let updates = try #require(try await owner.handle(.begin(id, run: token)).updates)
+    let observed = Mutex([WakeNameProgress]())
+    let observer = Task {
+        for try await update in updates { observed.withLock { $0.append(update) } }
+    }
+    let capture = try await WakeNameCapture(
+        owner: owner, run: token, vad: EndpointPCMVoiceActivity(), windows: 3, threshold: 0.65)
+    func feed(_ count: Int, _ value: Float) async throws {
+        for _ in 0..<count { try await capture.accept(Array(repeating: value, count: 512)) }
+    }
+    func waitFor(_ condition: @Sendable (WakeNameProgress) -> Bool) async throws {
+        for _ in 0..<300 {
+            if observed.withLock({ $0.contains(where: condition) }) { return }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        throw CapabilityError.invalidRequest("No enrollment progress")
+    }
+    try await feed(10, 0)
+    try await feed(12, 0.15)
+    try await feed(17, 0)
+    try await waitFor { $0.accepted == 1 }
+    try await feed(12, 1)  // clipping invalidates only this provisional arc
+    try await feed(17, 0)
+    try await waitFor { $0.error != nil && $0.accepted == 1 && $0.pending == 0 }
+    try await feed(12, 0.6)  // encoder fixture assigns this pronunciation an orthogonal feature
+    try await feed(17, 0)
+    try await waitFor { $0.error == WakeNameFailure.inconsistent.localizedDescription && $0.accepted == 1 }
+    try await feed(12, 0.15)
+    // The fixture VAD marks these high ambient-energy frames as non-speech.
+    let noise = [Float.zero] + Array(repeating: Float(0.10), count: 511)
+    for _ in 0..<17 { try await capture.accept(noise) }
+    try await waitFor { $0.error == WakeNameFailure.noisy.localizedDescription && $0.accepted == 1 }
+    try await feed(10, 0)
+    try await feed(12, 0.15)
+    try await feed(17, 0)
+    try await feed(12, 0.15)
+    try await feed(17, 0)
+    try await waitFor { $0.accepted == 3 }
+    try await observer.value
+    await capture.stop()
+    #expect(observed.withLock { $0.contains { $0.speaking } })
+    #expect(observed.withLock { $0.contains { $0.pending > 0 && $0.accepted == 1 } })
+    #expect(observed.withLock { $0.last?.suggestion == "Aloe" })
+    #expect(try await owner.profile() == nil)
+    _ = try await owner.handle(.save(id, "Alo", wake: true, interrupt: true))
+    let original = try #require(try await owner.profile())
+    #expect(original.templates.count == 3 && original.templates.allSatisfy { (9...11).contains($0.count) })
+    for previous in [false, true] {
+        var legacy = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(original)) as? [String: Any])
+        legacy["enabled"] = previous
+        legacy.removeValue(forKey: "interruptWhenCalled")
+        let migrated = try JSONDecoder().decode(
+            WakeNameProfile.self, from: JSONSerialization.data(withJSONObject: legacy))
+        #expect(migrated.wakeWhenCalled == previous && migrated.interruptWhenCalled == previous)
+    }
+    let restored = WakeNameEnrollment(store: store, recognition: recognition, provider: nil)
+    let opening = try await restored.handle(.open(id))
+    #expect(opening.name == "Alo" && opening.wakeWhenCalled && opening.interruptWhenCalled)
+    let replacement = UUID()
+    _ = try await restored.handle(.begin(id, run: replacement))
+    _ = try await restored.handle(.cancel(id, run: replacement))
+    await #expect(throws: WakeNameFailure.self) { try await restored.activeRun() }
+    await #expect(throws: WakeNameFailure.self) {
+        try await restored.handle(.save(id, "Partial", wake: true, interrupt: false))
+    }
+    _ = try await restored.handle(.close(id))
+    #expect(try await restored.profile()?.revision == original.revision)
+    _ = try await restored.handle(.open(id))
+    for (wake, interrupt) in [(false, true), (true, false), (false, false)] {
+        _ = try await restored.handle(.save(id, "Alo", wake: wake, interrupt: interrupt))
+        let profile = try #require(try await restored.profile())
+        #expect(profile.name == "Alo" && profile.templates == original.templates)
+        #expect(profile.wakeWhenCalled == wake && profile.interruptWhenCalled == interrupt)
+        #expect(profile.matchesName == (wake || interrupt))
+        _ = try await restored.handle(.open(id))
+    }
+    #expect(try await restored.profile()?.matchesName == false)
+    _ = try await restored.handle(.delete(id))
+    #expect(try await restored.profile() == nil)
+}
+
+@Test func wakeNameCancelRestartAndResetCompletedDraft() async throws {
+    let store = try MemoryDocumentStore<WakeNameProfile?>(maximumBytes: 2 * 1024 * 1024)
+    let owner = WakeNameEnrollment(
+        store: store, recognition: RecognitionFixture(text: "Alo", includeFinal: true), provider: WakeEncoderFixture())
+    let editor = UUID()
+    _ = try await owner.handle(.open(editor))
+    let first = UUID()
+    let abandoned = try #require(try await owner.handle(.begin(editor, run: first)).updates)
+    let old = try await WakeNameCapture(
+        owner: owner, run: first, vad: EndpointPCMVoiceActivity(), windows: 3, threshold: 0.65)
+    func speak(_ capture: WakeNameCapture) async throws {
+        for index in 0..<32 {
+            try await capture.accept(Array(repeating: index < 12 ? 0.15 : 0, count: 512))
+        }
+    }
+    try await speak(old)
+    _ = try await owner.handle(.cancel(editor, run: first))
+    for try await _ in abandoned {}
+    let next = UUID()
+    let updates = try #require(try await owner.handle(.begin(editor, run: next)).updates)
+    try await speak(old)
+    await old.stop()
+    _ = try await owner.handle(.cancel(editor, run: first))
+    let current = try await WakeNameCapture(
+        owner: owner, run: next, vad: EndpointPCMVoiceActivity(), windows: 3, threshold: 0.65)
+    try await speak(current)
+    try await speak(current)
+    try await speak(current)
+    var counts: [Int] = []
+    for try await update in updates where update.accepted > (counts.last ?? 0) { counts.append(update.accepted) }
+    #expect(counts == [1, 2, 3])
+    await current.stop()
+    _ = try await owner.handle(.cancel(editor, run: next))
+    await #expect(throws: WakeNameFailure.self) {
+        try await owner.handle(.save(editor, "Alo", wake: true, interrupt: true))
+    }
+    #expect(try await owner.profile() == nil)
+    let restart = UUID()
+    _ = try await owner.handle(.begin(editor, run: restart))
+    #expect(try await owner.activeRun() == restart)
+    _ = try await owner.handle(.close(editor))
+}
+
+@Test(.actionCatalog)
+func wakeNameMicrophoneMatchesBeforeEndpointAndCarriesIdentityInFinal() async throws {
+    let session = UUID().uuidString
+    let speech = try SpeechPerceptionAgent(
+        recognition: RecognitionFixture(text: "Alo turn on the light", includeFinal: true),
+        vad: EndpointVAD(voicedWindows: 25),
+        keywordSpotting: WakeEncoderFixture(), sessionID: session, interactionSessionID: session,
+        residentListening: true,
+        speechDetection: { (3, 0.5) },
+        context: AgentContextRepository(
+            agent: .speechPerception, scope: UUID().uuidString,
+            state: SpeechPerceptionContextState()))
+    let frame = [Float(1)] + Array(repeating: Float.zero, count: 319)
+    let profile = WakeNameProfile(
+        name: "Alo", wakeWhenCalled: true, interruptWhenCalled: true,
+        templates: Array(repeating: Array(repeating: frame, count: 8), count: 3))
+    await speech.bindWakeProfile { profile }
+    let events = Mutex([AgentMessage]())
+    let pump = Task {
+        for await envelope in speech.outputs {
+            if case .communication(let action) = envelope.output { events.withLock { $0.append(action.message) } }
+        }
+    }
+    try await speech.start()
+    _ = try await speech.setListening(enabled: true, sessionID: session)
+    try await speech.openCapture(sessionID: session)
+    await speech.bindMicrophoneGeneration("capture", keywordDetection: (false, 0.25))
+    let origin = ContinuousClock.now - .seconds(4)
+    for index in 0..<100 {
+        try await speech.processMicrophone(
+            MicrophoneFrame(
+                samples: Array(repeating: index < 25 ? 0.2 : 0, count: 512), sampleRate: 16000,
+                sequence: UInt64(index), timestamp: Double(index) * 0.032,
+                capturedAt: origin + .milliseconds(index * 32)),
+            sessionID: session, captureGeneration: "capture")
+        if index == 24 {
+            for _ in 0..<100 where !events.withLock({ $0.contains { $0.content(as: SpeechKeywordMatch.self) != nil } })
+            {
+                try await Task.sleep(for: .milliseconds(2))
+            }
+            #expect(
+                events.withLock {
+                    $0.contains { $0.content(as: SpeechKeywordMatch.self)?.wakeProfileRevision == profile.revision }
+                })
+            #expect(!events.withLock { $0.contains { $0.content(as: SpeechRecognition.self)?.kind == .final } })
+        }
+    }
+    await speech.stop()
+    await pump.value
+    let messages = events.withLock { $0 }
+    let matches = messages.compactMap { $0.content(as: SpeechKeywordMatch.self) }
+    let finals = messages.compactMap { $0.content(as: SpeechRecognition.self) }.filter { $0.kind == .final }
+    #expect(matches.count == 1 && finals.count == 1)
+    #expect(finals.first?.wakeMatch == matches.first && finals.first?.nameOnly == false)
 }

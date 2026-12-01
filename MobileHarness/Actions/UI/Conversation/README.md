@@ -10,7 +10,7 @@ The controller validates the UI generation and active session before forwarding 
 | [VoicePresentationHandling.swift](../../Support/Contracts/VoicePresentationHandling.swift) | Declare the session presentation interface. |
 | [VoiceStateActions.swift](VoiceStateActions.swift) | Validate voice status and submit it for display. |
 
-SpeechPerception replaces or finalizes the user transcript. The first accepted transcript event in a new utterance clears the preceding reply caption once. Voice phase and partial transcript updates cannot clear that reply again. Typed home input uses the same caption boundary on acceptance. The UI keeps the latest 32 retired caption turn IDs to fence a delayed begin. Reply fragments also require the active caption owner.
+SpeechPerception replaces or finalizes the user transcript. ASR and typed home input can update the user slot while Assistant continues appending to the current reply. A beginReplyTurn for a different user turn retires the previous reply and clears its slot. The UI keeps the latest 32 retired reply turn IDs to fence a delayed begin. Reply fragments also require the active caption owner.
 
 Assistant establishes its reply identity with beginReplyTurn. The source sequence ledger admits up to 32 producers. Future updates must match the current turn, source, request and group. A continuation in the same user turn retains the text already displayed. Caption retirement leaves admitted playback under its execution owner. Recognition restart resets the recognition fence.
 

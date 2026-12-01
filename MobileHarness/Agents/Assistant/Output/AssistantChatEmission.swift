@@ -80,6 +80,9 @@ extension AssistantChatWorker {
     func dispatchRequest(_ input: AgentInput, requestID: String, model: InferenceModelIdentity? = nil) async throws {
         try await conversations.markModelRequestDispatched(
             input.id, requestID: requestID, modelID: model?.modelID, displayName: model?.displayName)
+        try Task.checkCancellation()
+        guard roundID == requestID else { throw CancellationError() }
+        try beginReplyTurn(input)
         if decisionTurn?.inputID == input.id, decisionTurn?.replyActions?.requestID != requestID {
             decisionTurn?.replyActions = ReplyActions(requestID: requestID)
         }
@@ -108,7 +111,6 @@ extension AssistantChatWorker {
         request.onModelDispatch = { [self] model in
             try await self.dispatchRequest(input, requestID: roundID, model: model)
         }
-        let startCalls = generationCalls
         let result: Result<String, any Error>
         do {
             try Task.checkCancellation()
@@ -163,7 +165,9 @@ extension AssistantChatWorker {
         // Runs for errors before a stream exists as well as cancellation of a live stream.
         try await finishReplyWaiting(replyWaitingID, input: input)
         let answer = try result.get()
-        guard generationCalls > startCalls else {
+        // A tagged turn reserves one Action for caption ownership before consuming model output.
+        let captionBeginCalls = begunRoundID == roundID ? 1 : 0
+        guard generationCalls > captionBeginCalls else {
             throw CapabilityError.unavailable("LLM returned no speakable answer")
         }
         return answer

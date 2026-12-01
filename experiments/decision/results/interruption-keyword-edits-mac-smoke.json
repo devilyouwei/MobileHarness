@@ -1,0 +1,26 @@
+{
+  "modelRevision": "46d5bc5be5acf590afdb8349d89bb2533f01ce48",
+  "compute": "CPU_ONLY",
+  "threshold": 0.25,
+  "samples": [
+    {
+      "phrase": "暂停",
+      "voice": "Tingting",
+      "expected": "pause",
+      "hits": [
+        "pause"
+      ],
+      "wavSHA256": "5f73247ada154564e0762b3b9ea4c85ab4421edfcd6138ab342f83736a429abc"
+    },
+    {
+      "phrase": "hold on",
+      "voice": "Samantha",
+      "expected": "hold",
+      "hits": [
+        "hold"
+      ],
+      "wavSHA256": "3234c6c74a055094dc6809ed4f7ba254496fbe1a09e33c9d932aa5579a654a0b"
+    }
+  ],
+  "purpose": "Two synthetic pronunciations, separate decoders, offline acoustic communication check"
+}

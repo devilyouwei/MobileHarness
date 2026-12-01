@@ -455,7 +455,7 @@ func assistantOwnsHomeRequestsAndPreservesUIRequestGenerationAndTurn() async thr
     var outputs = agent.outputs.makeAsyncIterator()
     ui.home.conversation.appendReply("previous reply")
     try await ui.home.requests.submit(.text("hello"))
-    #expect(ui.home.conversation.assistantReply.isEmpty && ui.home.conversation.liveTranscript == "hello")
+    #expect(ui.home.conversation.assistantReply == "previous reply" && ui.home.conversation.liveTranscript == "hello")
     let first = try #require(await outputs.next())
     #expect(first.sessionID == "assistant-ui")
     #expect(first.inputMetadata.generation == ui.home.requests.generation.uuidString)

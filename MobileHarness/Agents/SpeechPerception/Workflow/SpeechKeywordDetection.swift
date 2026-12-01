@@ -32,7 +32,8 @@ extension SpeechPerceptionAgent {
         _ windows: [VoiceSegmentation.Window], capturedAt: ContinuousClock.Instant
     ) async {
         guard lifecycle == .running, captureOpen, keywordDetectionEnabled, listeningPolicy.fullDuplex,
-            let keywordSpotting, let keywordLexicon, let generation = vadGeneration, interactionSessionID != nil
+            let keywordSpotting, let keywordLexicon, !keywordLexicon.phrases.isEmpty, let generation = vadGeneration,
+            interactionSessionID != nil
         else { return }
         for window in windows {
             let time = SpeechSignalClock.offset(at: capturedAt + .nanoseconds(window.offset * 62_500))
@@ -94,6 +95,98 @@ extension SpeechPerceptionAgent {
         do { try await communicate(observation.message(), parent: parent) } catch {
             Logger(subsystem: "dev.mobileharness", category: "SpeechKeyword").error(
                 "Keyword match not published: \(String(describing: error), privacy: .public)")
+        }
+    }
+}
+
+extension SpeechPerceptionAgent {
+    func closeWakeStream() async {
+        let stream = wakeStream
+        wakeStream = nil
+        wakeCandidate = false
+        wakeAlignment = []
+        wakeHit = nil
+        wakeOnset = nil
+        wakeLastVoice = nil
+        wakeTail = []
+        wakePending = nil
+        await stream?.cancel()
+    }
+
+    func updateWakeName(
+        _ profile: WakeNameProfile, windows: [VoiceSegmentation.Window],
+        capturedAt: ContinuousClock.Instant
+    ) async throws {
+        guard let generation = vadGeneration, let interactionSessionID, let keywordSpotting else { return }
+        for window in windows {
+            let start = SpeechSignalClock.offset(at: capturedAt + .nanoseconds(window.offset * 62_500))
+            let end = start + .nanoseconds(window.pcm.count * 62_500)
+            let voiced = window.onsetCandidate || window.speaking
+            if window.voiced { wakeLastVoice = end }
+            if !voiced, currentTurn == nil, let onset = wakeOnset, end - (wakeLastVoice ?? onset) > .milliseconds(500) {
+                await closeWakeStream()
+            }
+            if wakeStream == nil {
+                guard voiced else {
+                    keywordPreRoll = Array((keywordPreRoll + window.pcm).suffix(1600))
+                    continue
+                }
+                let keywords =
+                    keywordDetectionEnabled && listeningPolicy.fullDuplex
+                    ? keywordLexicon?.keywords(threshold: keywordThreshold) ?? [] : []
+                guard let stream = try await keywordSpotting.openAcousticStream(keywords: keywords) else {
+                    throw WakeNameFailure.unavailable
+                }
+                guard generation == vadGeneration else {
+                    await stream.cancel()
+                    return
+                }
+                wakeStream = stream
+                wakeAlignment = profile.templates.map { WakeNameAlignment(template: $0) }
+                wakeOnset = start
+                if !keywordPreRoll.isEmpty {
+                    _ = try await stream.encode(keywordPreRoll)
+                    keywordPreRoll = []
+                }
+            }
+            guard let stream = wakeStream else { continue }
+            let packet = try await stream.encode(window.pcm)
+            guard generation == vadGeneration else { return }
+            wakeTail = Array((wakeTail + window.pcm).suffix(2560))
+            if wakeHit == nil, wakePending == nil {
+                for frame in packet.frames {
+                    let unit = try WakeNameAlignment.normalize(frame)
+                    let score = wakeAlignment.indices.map { wakeAlignment[$0].advance(unit) }.max() ?? 0
+                    if score >= WakeNameAlignment.detectionThreshold {
+                        wakePending = ("wake-name", end, nil)
+                        break
+                    }
+                }
+            }
+            if wakePending == nil, let token = packet.keyword, SpeechKeywordProbe.hasSilentTail(wakeTail) {
+                wakePending = (
+                    token.label, end,
+                    .init(
+                        modelID: token.metadata.model.modelID, modelName: token.metadata.model.displayName,
+                        inferenceDuration: token.metadata.inferenceDuration,
+                        completedAt: SpeechSignalClock.offset(at: .now))
+                )
+            }
+            if let pending = wakePending, let turn = currentTurn {
+                let name = pending.label == "wake-name"
+                let match = SpeechKeywordMatch(
+                    generation: generation, utterance: turn.id, label: pending.label,
+                    keyword: name ? profile.name : (keywordLexicon?.phrase(for: pending.label) ?? pending.label),
+                    onset: wakeOnset ?? start, matchedAt: pending.time, detection: pending.detection,
+                    wakeProfileRevision: name ? profile.revision : nil)
+                if name { wakeHit = match }
+                wakePending = nil
+                try await communicate(
+                    match.message(),
+                    parent: AgentInput(
+                        id: UUID().uuidString,
+                        sessionID: interactionSessionID, payload: .event("speech.keyword"), turn: turn))
+            }
         }
     }
 }

@@ -2,7 +2,7 @@ import AgentCore
 import CallRuntime
 import Foundation
 import Gateway
-import ModelKit
+@_spi(InferenceAdapter) import ModelKit
 import StorageChat
 import StorageCore
 import Synchronization
@@ -848,14 +848,15 @@ func modelProtocolFailureKeepsAgentClassificationHistoryAndGatewayCorrelation() 
 private actor ReplyWaitingChat: ChatCapability {
     let availability: CapabilityAvailability = .available
     let failsOpening: Bool
+    private var request: ChatRequest?
     private var emitter: InferenceEmitter<ChatEvent>?
     private let entered = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingOldest(1))
     init(failsOpening: Bool) { self.failsOpening = failsOpening }
     func chat(_ request: ChatRequest) throws -> InferenceSession<ChatEvent> {
         if failsOpening { throw CapabilityError.unavailable("request failed before stream") }
+        self.request = request
         let pair = InferenceSession<ChatEvent>.make(limits: try StreamLimits(), estimatedBytes: { $0.estimatedBytes })
         emitter = pair.emitter
-        try pair.emitter.yield(.text(""))
         entered.continuation.yield(())
         return pair.session
     }
@@ -864,6 +865,7 @@ private actor ReplyWaitingChat: ChatCapability {
         _ = await iterator.next()
     }
     var hasOpened: Bool { emitter != nil }
+    func dispatch() async throws { try await request?.dispatchInference() }
     func sendPartial() throws { try emitter?.yield(.text("partial")) }
     func release(_ outcome: String) throws {
         let emitter = try #require(emitter)
@@ -938,6 +940,9 @@ func assistantReplyWaitingSpansStreamingAndEndsOnAllRequestTerminations(outcome:
             turn: .init(id: UUID().uuidString, ordinal: 1)))
     var started: String?
     while let envelope = await outputs.next() {
+        if case .actionCall(let call) = envelope.output {
+            #expect(call.actionPath.description != "UI.Caption.beginReplyTurn")
+        }
         if case .toolCall(let call) = envelope.output,
             call.toolPath == "UI.Expression.setReplyWaiting"
         {
@@ -948,8 +953,20 @@ func assistantReplyWaitingSpansStreamingAndEndsOnAllRequestTerminations(outcome:
         }
     }
     let requestID = try #require(started)
+    var captionBegins = 0
     if outcome != "openFailure" {
         await model.waitUntilEntered()
+        if outcome == "text" {
+            try await model.dispatch()
+            while let envelope = await outputs.next() {
+                if case .actionCall(let call) = envelope.output,
+                    call.actionPath.description == "UI.Caption.beginReplyTurn"
+                {
+                    captionBegins += 1
+                    break
+                }
+            }
+        }
         try await model.sendPartial()
         for _ in 0..<500 {
             if try await store.readCurrent().current.turns.last?.modelRequests?.last?.response == "partial" { break }
@@ -961,6 +978,9 @@ func assistantReplyWaitingSpansStreamingAndEndsOnAllRequestTerminations(outcome:
     }
     var ended = false
     while let envelope = await outputs.next() {
+        if case .actionCall(let call) = envelope.output, call.actionPath.description == "UI.Caption.beginReplyTurn" {
+            captionBegins += 1
+        }
         if case .toolCall(let call) = envelope.output,
             call.toolPath == "UI.Expression.setReplyWaiting"
         {
@@ -971,6 +991,7 @@ func assistantReplyWaitingSpansStreamingAndEndsOnAllRequestTerminations(outcome:
         }
     }
     #expect(ended)
+    #expect(captionBegins == (outcome == "openFailure" ? 0 : 1))
     #expect(waiting.withLock { $0 } == [true, false])
     await agent.stop()
 }

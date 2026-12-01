@@ -21,6 +21,15 @@ public struct ZipformerKeywordSpotter: KeywordSpottingCapability {
     }
 
     public func openKeywords(_ keywords: [SpeechKeyword]) async throws -> (any KeywordSpottingSession)? {
+        guard !keywords.isEmpty else { throw CapabilityError.invalidRequest("Missing Zipformer keywords") }
+        return try await openSession(keywords)
+    }
+
+    public func openAcousticStream(keywords: [SpeechKeyword]) async throws -> (any SpeechAcousticStream)? {
+        try await openSession(keywords)
+    }
+
+    private func openSession(_ keywords: [SpeechKeyword]) async throws -> ZipformerSession? {
         guard let lease = try await resource.acquireIfReady() else { return nil }
         let resource = resource
         do {
@@ -122,11 +131,11 @@ private struct ZipformerGraphs: Sendable {
     }
 }
 
-private actor ZipformerSession: KeywordSpottingSession {
+private actor ZipformerSession: KeywordSpottingSession, SpeechAcousticStream {
     private let model: ZipformerGraphs
     private let release: @Sendable () async -> Void
     private let frontend: ZipformerFilterbank
-    private var decoder: ZipformerKeywordDecoder
+    private var decoder: ZipformerKeywordDecoder?
     private var frames: [[Float]] = []
     private var caches: [CoreMLTensor]
     private var inferenceDuration: Duration = .zero
@@ -136,7 +145,7 @@ private actor ZipformerSession: KeywordSpottingSession {
     private var waiter: CheckedContinuation<Void, Never>?
 
     init(model: ZipformerGraphs, keywords: [SpeechKeyword], release: @escaping @Sendable () async -> Void) throws {
-        guard (1...32).contains(keywords.count) else {
+        guard keywords.count <= 32 else {
             throw CapabilityError.invalidRequest("Invalid Zipformer keyword count")
         }
         var labels: [[Int]: SpeechKeyword] = [:]
@@ -150,7 +159,7 @@ private actor ZipformerSession: KeywordSpottingSession {
         self.model = model
         self.release = release
         frontend = try ZipformerFilterbank()
-        decoder = ZipformerKeywordDecoder(keywords: labels)
+        decoder = labels.isEmpty ? nil : ZipformerKeywordDecoder(keywords: labels)
         caches = model.encoderContract.inputs.dropFirst().map(\.zeros)
     }
 
@@ -160,7 +169,12 @@ private actor ZipformerSession: KeywordSpottingSession {
     }
 
     func accept(_ samples: [Float]) async throws -> KeywordSpottingMatch? {
-        guard !closed, !matched else { throw CapabilityError.sessionClosed }
+        guard !matched else { throw CapabilityError.sessionClosed }
+        return try await encode(samples).keyword
+    }
+
+    func encode(_ samples: [Float]) async throws -> SpeechAcousticPacket {
+        guard !closed else { throw CapabilityError.sessionClosed }
         guard !busy else { throw CapabilityError.inputBusy }
         guard (1...4096).contains(samples.count), samples.allSatisfy(\.isFinite) else {
             throw CapabilityError.invalidRequest("Invalid Zipformer PCM packet")
@@ -172,24 +186,30 @@ private actor ZipformerSession: KeywordSpottingSession {
             waiter = nil
         }
         frames.append(contentsOf: frontend.accept(samples))
+        var encoded: [[Float]] = []
+        var match: KeywordSpottingMatch?
         while frames.count >= 29 {
             try Task.checkCancellation()
             guard !closed else { throw CancellationError() }
             let started = ContinuousClock.now
-            let label = try await decodeWindow()
+            let vectors = try await encodeWindow()
+            encoded.append(contentsOf: vectors)
+            let label = try await decode(vectors)
             inferenceDuration += started.duration(to: .now)
             if let label {
                 matched = true
-                return .init(
+                match = .init(
                     label: label,
                     metadata: .init(model: ZipformerKeywordSpotter.modelIdentity, inferenceDuration: inferenceDuration))
             }
             frames.removeFirst(16)
         }
-        return nil
+        try Task.checkCancellation()
+        guard !closed else { throw CancellationError() }
+        return .init(frames: encoded, keyword: match)
     }
 
-    private func decodeWindow() async throws -> String? {
+    private func encodeWindow() async throws -> [[Float]] {
         let contract = model.encoderContract
         let features = contract.inputs[0].tensor(frames.prefix(29).flatMap { $0 })
         let inputs = Dictionary(uniqueKeysWithValues: zip(contract.inputs.map(\.name), [features] + caches))
@@ -203,11 +223,17 @@ private actor ZipformerSession: KeywordSpottingSession {
             }
             return tensor
         }
-        var beam = decoder
-        for start in stride(from: 0, to: vector.values.count, by: 320) {
+        return stride(from: 0, to: vector.values.count, by: 320).map {
+            Array(vector.values[$0..<($0 + 320)])
+        }
+    }
+
+    private func decode(_ vectors: [[Float]]) async throws -> String? {
+        guard !matched, var beam = decoder else { return nil }
+        for frame in vectors {
             guard !closed else { throw CancellationError() }
             if let hit = try await beam.accept(
-                Array(vector.values[start..<(start + 320)]), decode: model.decode, join: model.join)
+                frame, decode: model.decode, join: model.join)
             {
                 return hit
             }

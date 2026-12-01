@@ -22,13 +22,24 @@
             self.audioDetection = audioDetection
             self.audioDetectionRequests = audioDetectionRequests
         }
+        @State private var localizationStart: Task<Void, Never>?
         private var isSpeech: Bool { group == .recognition || group == .synthesis }
 
         public var body: some View {
             Form {
                 if isSpeech {
                     if let audioDetection, let audioDetectionRequests {
-                        AudioDetectionSection(state: audioDetection, requests: audioDetectionRequests)
+                        AudioDetectionSection(state: audioDetection, starting: localizationStart != nil) { stop in
+                            if stop {
+                                stopDetection()
+                            } else {
+                                localizationStart = Task {
+                                    defer { localizationStart = nil }
+                                    do { try await audioDetectionRequests.submit(.start) } catch is CancellationError {
+                                    } catch { audioDetection.present(.error(error.localizedDescription)) }
+                                }
+                            }
+                        }
                     }
                     ForEach(SpeechCapability.allCases, id: \.rawValue) { capability in
                         Section {
@@ -44,6 +55,9 @@
                                             && audioDetection?.snapshot.keywordTest == true)
                                 )
                                 if let audioDetection, let audioDetectionRequests {
+                                    WakeNameSettings(
+                                        state: audioDetection, detection: audioDetectionRequests,
+                                        modelReady: keywordModelSelected)
                                     KeywordDetectionControls(
                                         state: audioDetection, requests: audioDetectionRequests,
                                         modelSelected: keywordModelSelected)
@@ -55,12 +69,6 @@
                         } header: {
                             Text(appCopy.text(capability.title))
                         } footer: {
-                            if capability == .voiceActivity {
-                                Text(
-                                    appCopy.text(
-                                        "Higher values reduce false triggers but may delay or miss short speech. Applies the next time listening starts."
-                                    ))
-                            }
                             if capability == .keywordSpotting {
                                 Text(
                                     appCopy.text(
@@ -74,7 +82,7 @@
             }
             .task { if isSpeech { await controls.restore() } }
             .onDisappear { stopDetection() }
-            .onChange(of: scenePhase) { _, phase in if phase != .active { stopDetection() } }
+            .onChange(of: scenePhase) { _, phase in if phase == .background { stopDetection() } }
             .navigationTitle(appCopy.text(isSpeech ? "Speech" : group == .vision ? "Vision" : group.title))
             .navigationBarTitleDisplayMode(.inline)
             .alert(
@@ -90,7 +98,11 @@
 
         private func stopDetection() {
             guard isSpeech, let audioDetectionRequests else { return }
-            Task { try? await audioDetectionRequests.submitControl(.stop) }
+            localizationStart?.cancel()
+            Task {
+                do { try await audioDetectionRequests.submitControl(.stop) } catch is CancellationError {
+                } catch { audioDetection?.present(.error(error.localizedDescription)) }
+            }
         }
 
         private var keywordModelSelected: Bool {
@@ -237,12 +249,17 @@
                     Slider(value: $windows, in: 1...16, step: 1, onEditingChanged: save)
                         .accessibilityLabel(copy.text("Speech onset windows"))
                         .accessibilityIdentifier("settings.recognition.onsetWindows")
+                    Text(copy.text("More consecutive speech windows confirm speech later and reduce false starts."))
+                        .font(.caption).foregroundStyle(.secondary)
                 }
                 VStack(alignment: .leading) {
                     Text(copy.format("Speech probability threshold: %.2f", threshold))
                     Slider(value: $threshold, in: 0.05...0.95, step: 0.05, onEditingChanged: save)
                         .accessibilityLabel(copy.text("Speech probability threshold"))
                         .accessibilityIdentifier("settings.recognition.vadThreshold")
+                    Text(
+                        copy.text("Higher probability requires stronger evidence of speech and may miss quiet voices.")
+                    ).font(.caption).foregroundStyle(.secondary)
                 }
             }
             .disabled(state.saving || !state.hasRestored)
@@ -276,6 +293,7 @@
                 .background(color.opacity(0.15), in: Capsule())
         }
 
+        @State private var localizationStart: Task<Void, Never>?
         private var isSpeech: Bool { group == .recognition || group == .synthesis }
 
         var body: some View {

@@ -61,10 +61,12 @@ The Assistant owns a Boolean conversation gate, `state.listening`, with default 
 
 While the gate is false, the selected Decision handles nonempty ASR finals. The default prompt considers an invitation to speak. An explicit condition uses a JSON request with the condition and latest sentence. The exact phrase following `literal:` becomes a requirement in that request. A newer utterance or changed condition retires the previous judgment. A current positive result writes `true`, clears the condition and admits the same input once. Negative results and failures preserve quiet. Three consecutive failures are reported once. Judgment evidence goes to [listening_dialogs](../../../Storage/Database/ListeningDialogs/README.md).
 
+After validating the session, capture generation, utterance and saved revision, the Assistant applies the two name-match permissions independently. Wake permission opens a quiet listening gate. Interrupt permission lets the existing interruption barrier drain a reply active at onset. The final ASR repeats the match, and up to 128 utterance receipts prevent duplicate actions. A following command returns to ordinary admission. A wake-only isolated call during an active reply leaves playback alone. An interrupt-only isolated call stops an eligible reply silently. The written name remains available to prompt construction with both switches off.
+
 A host write entering quiet joins interruption cleanup. A model write settles in its originating round and retires the audio handles owned by that input. Microphone recovery preserves the gate.
 
-## 流式关键词快停
+## Streaming keyword interruption
 
-Assistant 从 [InterruptionKeywords.json](../../Resources/Agents/Assistant/Input/InterruptionKeywords.json) 加载允许打断的标签集合。有效命中必须属于当前语音会话，起声时间也须落在当前回复开始之后。关键词和模型共用同一个打断接纳屏障。清理完成或失败后，Assistant 将关键词、模型身份、起声到检测完成的总耗时、ModelKit 累计推理耗时和打断结果投影到 Decision 日志。来自 ApplicationControl 的 `agent.interruption.v1` 也走统一打断接纳入口。
+The composed Assistant validates each interruption label and phrase against the saved shared lexicon. A removed or renamed entry cannot interrupt a reply using a stale detection. Valid hits must belong to the active speech session and start after the current reply. Keyword and Decision hits use the same interruption barrier as ApplicationControl. The Assistant records the phrase, model, onset-to-match latency, model inference time and cleanup outcome in the Decision log.
 
 [AssistantSignalSelection.swift](AssistantSignalSelection.swift) classifies signals and selects the decision batch. [AssistantFeedbackAdmission.swift](AssistantFeedbackAdmission.swift) verifies feedback origin, session and turn.

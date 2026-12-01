@@ -68,6 +68,6 @@ public final class SpeechExecutionEndpoint: SpeechPlaybackCapability, SpeechList
         guard let audioDetection, let readiness = invocation.attachment as? AudioDetectionReadiness else {
             throw ActionHostError.scopeClosed
         }
-        try await audioDetection.run(readiness: readiness)
+        try await audioDetection.start(readiness: readiness)
     }
 }

@@ -26,7 +26,7 @@
                 any SpeechRecognitionCapability, any VoiceActivityCapability, String, any AudioCaptureObserving,
                 any SpectrumPresenting, any SpeechEnhancementCapability, (any KeywordSpottingCapability)?,
                 (any SpeechEndpointCapability)?
-            ) throws
+            ) async throws
                 -> SpeechPerceptionAgent
     }
 

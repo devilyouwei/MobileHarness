@@ -184,13 +184,13 @@ Assistant 历史仅呈现实际发起的模型请求。列表对实际触发打�
 
 模型评分显示“推荐指数”（Recommendation），Decision四模型的星级是人工审阅的打断任务推荐等级，优先少误打断，再参考召回、延迟和跨模板稳定性；不是准确率或置信度。Vela 3 Fast为3星、D3 Edge为2.5星、Vela 3.1 Fast为2星、Laya为1.5星，界面标注仅供Mac实验参考，中文可靠性与真机表现仍待验证。依据见[二分类验证](../../../docs/validation/Decision-Binary-Interrupt-Mac-Comparison.md)。设置说明只呈现下载前提、保存步骤、删除影响和必要使用提示；普通模型列表显示状态、大小与许可证，不显示 revision 哈希。模型页不解释内部思考档位、工具调用、上下文容量或消息队列。中英文文案由共享 String Catalog 同步维护，历史记录与执行证据保留原始内容。
 
-## 语音模型
+## Wake word
 
-设置的 AI 模型入口依次为语音、视觉、智能体。语音页面按 VAD、语句结束确认、降噪、关键词检测、
-ASR、TTS 排列模型菜单，由 ModelKit 候选清单与已安装状态决定可选项。VAD 的起声
-窗口（1…16 帧，默认 8）和概率阈值（0.05…0.95，默认 0.65）位于该能力下；
-音频检测位于语音页顶部，模型菜单连续排列。关键词菜单下的测试面板显示麦克风电平、首次命中的词和尾部静音判定。下载区首行是共用的下载源，随后使用同一能力分类及既有的下载、
-进度、取消和删除操作。
+[WakeNameSettings.swift](WakeNameSettings.swift) opens with an editable name and separate interruption and wake switches. The microphone button starts a continuous three-take run. Its fixed-size circle contains the startup spinner and then the red stop control. The status area reserves space for the tallest localized label at the current width and text size. The take count stays directly below it through completion. Confirmed speech or an onset candidate activates a level-responsive halo with reduced-motion support. The progress ring distinguishes pending from accepted takes and rolls a rejected arc back. Each accepted transcription updates the editable name. Three accepted samples stop the microphone and show a checkmark. The checkmark resets the draft to idle. An existing profile opens without acquiring audio. Reset wake word reveals the idle control. Only Save commits changes.
+
+## Speech models
+
+The Speech page starts with sound source localization. Users can start or end capture while watching the direction update. The remaining sections configure voice activity detection, end-of-turn confirmation, noise suppression, keyword spotting, ASR and TTS. An explanation below each VAD slider describes the effect of changing the onset window count (1–16, default 8) or speech probability threshold (0.05–0.95, default 0.65). Keyword spotting provides separate editors for the acoustic wake word and the bilingual interruption list. The latter includes a continuous test using the selected model. The downloads area groups installation, progress, cancellation and removal by capability.
 
 默认选择能量 VAD、关闭语句结束确认、降噪和关键词检测，以及 Apple 系统识别与语音。模型安装只
 改变可选状态；模型选择通过原有偏好事务保存，失败恢复已确认值。移除当前模型后，

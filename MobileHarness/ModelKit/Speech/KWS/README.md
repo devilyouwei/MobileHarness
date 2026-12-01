@@ -22,3 +22,9 @@ and the decision to act on a detected keyword.
 Each keyword supplies a minimum mean token confidence, defaulting to 0.25. The decoder compares each complete candidate to its configured value.
 
 See [Speech](../README.md) and [artifact management](../../Support/Management/README.md).
+
+The managed keyword provider also opens a streaming acoustic session. Each PCM
+packet yields the complete new 320-dimensional encoder frames at a 40 ms stride.
+An empty phrase list selects encoder-only processing. Supplying keywords shares
+the encoder pass with token spotting. The acoustic stream continues producing
+frames after a token hit and closes on cancellation.

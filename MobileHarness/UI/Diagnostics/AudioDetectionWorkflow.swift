@@ -10,14 +10,17 @@ public struct AudioDetectionSnapshot: Sendable, Equatable {
     public enum Signal: String, CaseIterable, Sendable { case waiting, receiving, noAudio }
     public enum Direction: String, CaseIterable, Sendable { case waiting, active, inactive, uncertain, unavailable }
     public struct KeywordHit: Sendable, Equatable {
+        public let sequence: Int
         public let phrase: String
         public let silentTail: Bool
-        public init(phrase: String, silentTail: Bool) {
+        public init(phrase: String, silentTail: Bool, sequence: Int = 0) {
+            self.sequence = sequence
             self.phrase = phrase
             self.silentTail = silentTail
         }
     }
     public var keywordTest = false
+    public var wakeNameRecording = false
     public var keywordHit: KeywordHit?
     public var keywordInputSamples = 0
     public var keywordInputLevel = 0.0
@@ -40,6 +43,9 @@ public struct AudioDetectionSnapshot: Sendable, Equatable {
 @MainActor
 @Observable
 public final class AudioDetectionState {
+    public let interruptionKeywordRequests = UIRequests<InterruptionKeywordInput, [String]>(
+        producer: "ui.settings.interruptionKeywords")
+    public let wakeNameRequests = UIRequests<WakeNameInput, WakeNameViewValue>(producer: "ui.settings.wakeName")
     public func stateSnapshot() async throws -> UIStateSnapshot {
         try Task.checkCancellation()
         let observation = snapshot
@@ -181,15 +187,17 @@ extension AudioDetectionPresenting {
         @Environment(\.locale) private var appCopyLocale
         private var appCopy: AppLanguage { AppLanguage(preferredLanguage: appCopyLocale.identifier) }
         @Bindable var state: AudioDetectionState
-        let requests: UIRequests<AudioDetectionInput, Void>
+        let starting: Bool
+        let toggle: (Bool) -> Void
         var body: some View {
             Section {
-                Button(isActive ? appCopy.text("Stop detection") : appCopy.text("Start detection")) {
-                    submit(isActive ? .stop : .start)
+                Button(isActive || starting ? appCopy.text("Stop detection") : appCopy.text("Start detection")) {
+                    toggle(isActive || starting)
                 }
-                .disabled(state.phase == .stopping || (state.isActive && state.snapshot.keywordTest))
+                .disabled(state.phase == .stopping || (state.isActive && !isActive))
+                .accessibilityValue(status)
                 .accessibilityIdentifier("settings.recognition.detect")
-                if state.phase != .idle && !state.snapshot.keywordTest {
+                if state.phase != .idle && !state.snapshot.keywordTest && !state.snapshot.wakeNameRecording {
                     LabeledContent(appCopy.text("Capture mode"), value: capture)
                         .accessibilityIdentifier("settings.recognition.capture")
                     if let fallback = state.snapshot.fallback {
@@ -206,26 +214,16 @@ extension AudioDetectionPresenting {
                     }
                     LabeledContent(appCopy.text("Sound direction"), value: direction)
                         .accessibilityIdentifier("settings.recognition.direction")
-                    if let error = state.error { Text(appCopy.text(error)).font(.caption).foregroundStyle(.red) }
-                    Text(status).font(.caption).foregroundStyle(.secondary)
+                }
+                if !state.snapshot.keywordTest && !state.snapshot.wakeNameRecording, let error = state.error {
+                    Text(appCopy.text(error)).font(.caption).foregroundStyle(.red)
                 }
             } header: {
-                Text(appCopy.text("Audio detection"))
-            } footer: {
-                Text(appCopy.text("Detection takes 10 seconds. Sound direction is approximate."))
+                Text(appCopy.text("Sound source localization"))
             }
         }
-        private var isActive: Bool { state.isActive && !state.snapshot.keywordTest }
-        private func submit(_ value: AudioDetectionInput) {
-            Task {
-                do {
-                    if value == .stop {
-                        try await requests.submitControl(value)
-                    } else {
-                        try await requests.submit(value)
-                    }
-                } catch { state.present(.error(error.localizedDescription)) }
-            }
+        private var isActive: Bool {
+            state.isActive && !state.snapshot.keywordTest && !state.snapshot.wakeNameRecording
         }
         private var capture: String {
             switch state.snapshot.capture {
@@ -300,69 +298,222 @@ extension AudioDetectionPresenting {
         let modelSelected: Bool
 
         private var copy: AppLanguage { AppLanguage(preferredLanguage: locale.identifier) }
-        private var active: Bool { state.isActive && state.snapshot.keywordTest }
+        @State private var showing = false
 
         var body: some View {
-            Button(copy.text(active ? "Stop keyword test" : "Test keywords")) {
-                submit(active ? .stop : .startKeywordTest)
+            Button(copy.text("Interruption keywords")) { showing = true }
+                .accessibilityIdentifier("settings.speech.keywordSpotting.test")
+                .sheet(isPresented: $showing) {
+                    InterruptionKeywordEditor(state: state, requests: requests, modelSelected: modelSelected)
+                }
+        }
+    }
+
+    @MainActor private struct InterruptionKeywordEditor: View {
+        @Environment(\.dismiss) private var dismiss
+        @Environment(\.locale) private var locale
+        private var copy: AppLanguage { AppLanguage(preferredLanguage: locale.identifier) }
+        let state: AudioDetectionState
+        let requests: UIRequests<AudioDetectionInput, Void>
+        let modelSelected: Bool
+        @State private var phrases: [String] = []
+        @State private var original: String?
+        @State private var draft = ""
+        @State private var editing = false
+        @State private var saving = false
+        @State private var loaded = false
+        @State private var starting: Task<Void, Never>?
+        @State private var ownsTest = false
+        @State private var stopping = false
+        @State private var highlighted: String?
+        @State private var error: String?
+        private var active: Bool { state.isActive && state.snapshot.keywordTest }
+        private var locked: Bool { saving || ownsTest || active }
+
+        var body: some View {
+            NavigationStack {
+                ScrollViewReader { scroll in
+                    List {
+                        ForEach(phrases, id: \.self) { phrase in
+                            HStack {
+                                Text(phrase)
+                                    .fontWeight(highlighted == phrase ? .bold : .regular)
+                                    .foregroundStyle(highlighted == phrase ? Color.accentColor : .primary)
+                                    .scaleEffect(highlighted == phrase ? 1.18 : 1, anchor: .leading)
+                                Spacer()
+                                Button {
+                                    original = phrase
+                                    draft = phrase
+                                    editing = true
+                                } label: {
+                                    Image(systemName: "pencil")
+                                }.disabled(locked).accessibilityLabel(copy.text("Edit"))
+                                Button(role: .destructive) {
+                                    save(.delete(phrase))
+                                } label: {
+                                    Image(systemName: "trash")
+                                }.disabled(locked).accessibilityLabel(copy.text("Delete"))
+                            }
+                            .id(phrase)
+                            .buttonStyle(.borderless)
+                            .animation(.easeInOut(duration: 0.15), value: highlighted)
+                        }
+                        Button {
+                            original = nil
+                            draft = ""
+                            editing = true
+                        } label: {
+                            Label(copy.text("Add keyword"), systemImage: "plus")
+                        }
+                        .disabled(!loaded || locked)
+                    }
+                    .onChange(of: highlighted) { _, phrase in
+                        if let phrase { withAnimation { scroll.scrollTo(phrase, anchor: .center) } }
+                    }
+                }
+                .safeAreaInset(edge: .bottom) { testControls }
+                .navigationTitle(copy.text("Interruption keywords"))
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { Button(copy.text("Done")) { dismiss() } }
+                .alert(copy.text(original == nil ? "Add keyword" : "Edit keyword"), isPresented: $editing) {
+                    TextField(copy.text("Keyword"), text: $draft)
+                    Button(copy.text("Cancel"), role: .cancel) {}
+                    Button(copy.text("Save")) { save(.save(previous: original, phrase: draft)) }
+                        .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
             }
-            .disabled(state.phase == .stopping || (state.isActive && !active) || (!modelSelected && !active))
-            .accessibilityIdentifier("settings.speech.keywordSpotting.test")
-
-            Text(
-                copy.text(
-                    modelSelected || active
-                        ? "Say one keyword, then pause. The test listens for 10 seconds."
-                        : "Select a keyword model to test.")
-            )
-            .font(.caption).foregroundStyle(.secondary)
-
-            if state.snapshot.keywordTest {
-                if active {
-                    LabeledContent(copy.text("Microphone")) {
-                        ProgressView(value: state.snapshot.level).frame(width: 90)
-                            .accessibilityLabel(copy.text("Sound level"))
-                    }
-                    LabeledContent(
-                        copy.format("Sent to model: %.1f s", Double(state.snapshot.keywordInputSamples) / 16000)
-                    ) {
-                        ProgressView(value: state.snapshot.keywordInputLevel).frame(width: 90)
-                            .accessibilityLabel(copy.text("Model input level"))
-                    }
-                    if state.snapshot.keywordHit == nil {
-                        Text(copy.text(state.phase == .preparing ? "Preparing microphone…" : "Detecting"))
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
+            .task {
+                do {
+                    phrases = try await state.interruptionKeywordRequests.submit(.list)
+                    loaded = true
+                } catch { self.error = error.localizedDescription }
+            }
+            .task(id: state.snapshot.keywordHit?.sequence) {
+                guard ownsTest, active, let hit = state.snapshot.keywordHit else {
+                    highlighted = nil
+                    return
                 }
-                if let hit = state.snapshot.keywordHit {
-                    LabeledContent(copy.text("Detected keyword"), value: hit.phrase)
-                        .accessibilityIdentifier("settings.speech.keywordSpotting.hit")
-                    Text(copy.text(hit.silentTail ? "Trailing silence passed" : "Trailing silence did not pass"))
-                        .font(.caption).foregroundStyle(.secondary)
-                } else if state.phase == .finished || (state.phase == .stopped && state.snapshot.capturedAt != nil) {
-                    Text(copy.text("No keyword detected")).foregroundStyle(.secondary)
-                } else if state.phase == .stopped {
-                    Text(copy.text("Stopped")).foregroundStyle(.secondary)
+                do {
+                    if highlighted == hit.phrase {
+                        highlighted = nil
+                        try await Task.sleep(for: .milliseconds(100))
+                    }
+                    highlighted = hit.phrase
+                    try await Task.sleep(for: .milliseconds(550))
+                    highlighted = nil
+                } catch {}
+            }
+            .onChange(of: state.phase) { _, phase in
+                if phase == .failed || phase == .finished || phase == .stopped {
+                    ownsTest = false
+                    highlighted = nil
                 }
-                if let error = state.error { Text(copy.text(error)).font(.caption).foregroundStyle(.red) }
+            }
+            .onDisappear { if ownsTest { stop() } }
+        }
+        private var testControls: some View {
+            VStack(spacing: 8) {
+                Button(copy.text(active || ownsTest ? "Stop test" : "Start test")) {
+                    if active || ownsTest { stop() } else { start() }
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(
+                    stopping || saving
+                        || (!active && !ownsTest && (!modelSelected || phrases.isEmpty || state.isActive)))
+                if !modelSelected { Text(copy.text("Select a keyword model to test.")).font(.caption) }
+                if let message = error ?? (state.snapshot.keywordTest ? state.error : nil) {
+                    Text(copy.text(message)).foregroundStyle(.red)
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .padding()
+            .background(.bar)
+        }
+        private func save(_ command: InterruptionKeywordInput) {
+            guard !locked else { return }
+            saving = true
+            Task {
+                defer { saving = false }
+                do {
+                    phrases = try await state.interruptionKeywordRequests.submit(command)
+                    error = nil
+                } catch { self.error = error.localizedDescription }
             }
         }
-
-        private func submit(_ input: AudioDetectionInput) {
-            Task {
-                do {
-                    if input == .stop {
-                        try await requests.submitControl(input)
-                    } else {
-                        try await requests.submit(input)
-                    }
-                } catch is CancellationError {
+        private func start() {
+            ownsTest = true
+            error = nil
+            starting = Task {
+                do { try await requests.submit(.startKeywordTest) } catch is CancellationError {
+                    ownsTest = false
                 } catch {
-                    if state.error == nil { state.present(.error(error.localizedDescription)) }
+                    ownsTest = false
+                    self.error = error.localizedDescription
                 }
+            }
+        }
+        private func stop() {
+            guard !stopping else { return }
+            stopping = true
+            starting?.cancel()
+            Task {
+                defer {
+                    ownsTest = false
+                    stopping = false
+                    highlighted = nil
+                }
+                do { try await requests.submitControl(.stop) } catch { self.error = error.localizedDescription }
             }
         }
     }
 #endif
 
-public enum AudioDetectionInput: Sendable, Equatable { case start, startKeywordTest, stop }
+public enum AudioDetectionInput: Sendable, Equatable {
+    case start, startKeywordTest
+    case startWakeName(UUID)
+    case stopWakeName(UUID)
+    case stop
+}
+
+public enum InterruptionKeywordInput: Sendable {
+    case list
+    case save(previous: String?, phrase: String)
+    case delete(String)
+}
+
+public enum WakeNameInput: Sendable {
+    case read
+    case open(UUID)
+    case close(UUID)
+    case begin(UUID, run: UUID)
+    case cancel(UUID, run: UUID)
+    case save(UUID, String, wake: Bool, interrupt: Bool)
+    case delete(UUID)
+}
+public struct WakeNameProgress: Sendable {
+    public var accepted = 0
+    public var pending = 0
+    public var speaking = false
+    public var suggestion: String?
+    public var error: String?
+    public init() {}
+}
+
+public struct WakeNameViewValue: Sendable {
+    public let name: String?
+    public let wakeWhenCalled: Bool
+    public let interruptWhenCalled: Bool
+    public let updates: AsyncThrowingStream<WakeNameProgress, any Error>?
+    public let needsNewRecordings: Bool
+    public init(
+        name: String?, wakeWhenCalled: Bool, interruptWhenCalled: Bool,
+        updates: AsyncThrowingStream<WakeNameProgress, any Error>? = nil,
+        needsNewRecordings: Bool = false
+    ) {
+        self.needsNewRecordings = needsNewRecordings
+        self.name = name
+        self.wakeWhenCalled = wakeWhenCalled
+        self.interruptWhenCalled = interruptWhenCalled
+        self.updates = updates
+    }
+}

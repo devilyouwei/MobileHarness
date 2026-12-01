@@ -71,6 +71,7 @@ extension SpeechPerceptionAgent {
     func endVADCapture() async {
         guard let generation = vadGeneration else { return }
         vadGeneration = nil
+        await closeWakeStream()
         utteranceEnergy = nil
         onsetCandidatePublished = false
         resetKeywordProbe()

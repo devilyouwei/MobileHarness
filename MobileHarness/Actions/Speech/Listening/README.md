@@ -33,7 +33,7 @@ beginVideoAudio retains the existing voice generation, blocks listening start/re
 
 Full-duplex operation requires confirmed echo cancellation. A limited route pauses recognition on playback admission and resumes it after the final playback drains or cancellation cleanup finishes. Resume checks user intent, capture generation and recording and playback holds. Perception admits the next utterance after recognition.
 
-Playback completion and listening resumption preserve both captions. The first transcript event for a new utterance clears the preceding reply caption. Subsequent partial and final events affect only the user caption. The model request owns its eye animation independently of every audio callback. See [conversation presentation](../../UI/Conversation/README.md).
+Playback completion and listening resumption preserve both captions. A new utterance and all its partial and final transcripts affect only the user caption. Assistant transfers reply caption ownership when it dispatches a request for the next user turn. The model request owns its eye animation independently of every audio callback. See [conversation presentation](../../UI/Conversation/README.md).
 
 SpeechListening logs policy revisions, enabled and paused states, playback counts, capture presence, resume entry, return, commit and cancellation boundaries. Public logs contain state and counts. Content stays private. Resume success requires the applied state.
 

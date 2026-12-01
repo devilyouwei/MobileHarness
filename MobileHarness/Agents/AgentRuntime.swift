@@ -94,12 +94,15 @@ import StorageFiles
         let manager: AgentManager
         let input: InputGateway
         let output: OutputGateway
+        let wakeNames: WakeNameEnrollment
+        let interruptionWords: InterruptionKeywordSettings
         let business: AgentBusinessBindings
         let runtimeLogWorkflow: AgentRuntimeLogWorkflow
         let execution: any ActionExecutionEngine
 
         static func prepare(
             makeInputDecision: @escaping @MainActor (AgentBusinessBindings) -> AssistantInputDecision,
+            wakeNames: WakeNameEnrollment, interruptionWords: InterruptionKeywordSettings,
             maintenance: AgentMaintenancePorts,
             containerFailures: ContainerFailureChannel, home: UIHomeContainer, log: (any RuntimeLogWriting)?,
             assistantContainer: AssistantContainer, applicationControlContainer: ApplicationControlContainer,
@@ -156,7 +159,9 @@ import StorageFiles
                 let memoryContext = try Self.context(.memory, MemoryContextState(), scope: contextScope)
                 let applicationControlAgent = try ApplicationControlAgent(
                     sessionID: applicationControlSessionID,
-                    uiSettings: settingsUI, uiResources: resourcesUI, uiDevices: devicesUI,
+                    wakeNameSettings: { try await wakeNames.handle($0) },
+                    keywordSettings: { try await interruptionWords.handle($0) }, uiSettings: settingsUI,
+                    uiResources: resourcesUI, uiDevices: devicesUI,
                     uiDiagnostics: diagnosticsUI, uiWindows: windowsUI,
                     connectionFacts: business.connectionFacts,
                     resourceChanges: resourceChanges,
@@ -257,7 +262,9 @@ import StorageFiles
                 return AgentExecutionBinding(configuration: configuration) { facilities in
                     let decision = makeInputDecision(business)
                     return try AgentRuntime(
-                        facilities: facilities, business: business, contextScope: contextScope, home: home,
+                        facilities: facilities, wakeNames: wakeNames, interruptionWords: interruptionWords,
+                        business: business, contextScope: contextScope,
+                        home: home,
                         containerFailures: containerFailures, cache: cache, assistantContext: assistantContext,
                         assistantControl: assistantControl,
                         conversations: conversations, communications: repositories.agentMessages,
@@ -287,7 +294,9 @@ import StorageFiles
             }
         }
         private init(
-            facilities: AgentGatewayCapabilities, business: AgentBusinessBindings, contextScope: String,
+            facilities: AgentGatewayCapabilities, wakeNames: WakeNameEnrollment,
+            interruptionWords: InterruptionKeywordSettings, business: AgentBusinessBindings,
+            contextScope: String,
             home: UIHomeContainer, containerFailures: ContainerFailureChannel, cache: CacheContainer,
             assistantContext: AgentContextRepository<AssistantContextState>, assistantControl: AssistantControlLink,
             conversations: AssistantHistoryStore,
@@ -321,6 +330,8 @@ import StorageFiles
             self.input = input
             self.execution = facilities.execution
             self.output = gateway
+            self.wakeNames = wakeNames
+            self.interruptionWords = interruptionWords
             self.business = business
             guard let streaming = business.artifactStreaming, let writerModel = business.writerModel else {
                 throw WriterFailure.unavailable
@@ -376,6 +387,16 @@ import StorageFiles
                 uiHome: home, uiSessionID: applicationControlSessionID, speechSessionID: interactionSessionID,
                 presentsReply: true, chatProvider: chatProvider, conversations: conversations,
                 communications: communications, listening: listening,
+                allowsInterruptionKeyword: { label, phrase in
+                    try await interruptionWords.lexicon().phrase(for: label) == phrase
+                },
+                wakeIdentity: {
+                    let profile = try await wakeNames.profile()
+                    return (
+                        profile?.name, profile?.matchesName == true ? profile?.revision : nil,
+                        profile?.wakeWhenCalled == true, profile?.interruptWhenCalled == true
+                    )
+                },
                 modelName: modelName,
                 context: assistantContext, language: language)
             assistantControl.bind(main)
@@ -458,9 +479,9 @@ import StorageFiles
                     [
                         interactionSessionID, uiHome, contextScope,
                         detection = business.speechDetection, enhancementEnabled = business.speechEnhancementEnabled,
-                        keywordDetection = business.keywordDetection
+                        wakeNames, interruptionWords, keywordDetection = business.keywordDetection
                     ] in
-                    try SpeechPerceptionAgent(
+                    let perception = try SpeechPerceptionAgent(
                         recognition: $0, vad: $1, enhancement: $5, speechEnhancementEnabled: enhancementEnabled,
                         keywordSpotting: $6, endpointConfirmation: $7,
                         keywordDetection: keywordDetection,
@@ -469,6 +490,9 @@ import StorageFiles
                         speechDetection: detection,
                         context: try Self.context(
                             .speechPerception, SpeechPerceptionContextState(), scope: contextScope))
+                    await perception.bindKeywordSettings(interruptionWords)
+                    await perception.bindWakeProfile { try await wakeNames.profile() }
+                    return perception
                 })
         }
         func visionContext() throws -> AgentContextRepository<VisionPerceptionContextState> {

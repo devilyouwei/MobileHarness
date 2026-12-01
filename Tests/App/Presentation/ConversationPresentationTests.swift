@@ -31,7 +31,7 @@ import Testing
     #expect(!presentation.acceptsPlayback(child, activeSessions: [UUID().uuidString]))
 }
 
-@Test @MainActor func newUserTurnClearsPreviousReplyOnceAndRetiresLateCaptionUpdates() {
+@Test @MainActor func recognitionPreservesStreamingReplyUntilNextReplyTurnBegins() {
     let state = ConversationState()
     var presentation = ConversationPresentation()
     func accept(_ context: ActionExecutionContext, update: ConversationPresentation.Update) -> Bool {
@@ -57,23 +57,26 @@ import Testing
     #expect(state.liveTranscript == "old user" && state.assistantReply == "old reply")
     #expect(accept(context(2, 3, source: "speechPerception"), update: .transcript))
     state.beginUserCaption(turnID: "turn-2")
-    #expect(state.liveTranscript.isEmpty && !state.transcriptFinalized && state.assistantReply.isEmpty)
+    #expect(state.liveTranscript.isEmpty && !state.transcriptFinalized && state.assistantReply == "old reply")
     #expect(!accept(context(1, 99, source: "speechPerception"), update: .finishTranscript))
     #expect(accept(context(2, 4, source: "speechPerception"), update: .transcript))
     state.presentTranscript("new user")
-    #expect(state.liveTranscript == "new user" && state.assistantReply.isEmpty)
-    // A queued reply can still begin after recognition has advanced to a later turn.
-    #expect(accept(context(1, 2, source: "assistant", decision: "queued-report"), update: .beginReply))
+    #expect(accept(context(1, 2, source: "assistant"), update: .reply))
+    #expect(state.acceptsReplyCaption(turnID: "turn-1"))
+    state.appendReply(" continues")
+    #expect(accept(context(2, 5, source: "speechPerception"), update: .finishTranscript))
+    state.finishUserTranscript()
+    #expect(state.liveTranscript == "new user" && state.assistantReply == "old reply continues")
+    #expect(accept(context(2, 3, source: "assistant"), update: .beginReply))
+    state.beginReplyCaption(turnID: "turn-2")
+    #expect(state.assistantReply.isEmpty && state.liveTranscript == "new user" && state.transcriptFinalized)
+    #expect(!accept(context(1, 4, source: "assistant"), update: .reply))
     state.beginReplyCaption(turnID: "turn-1")
     #expect(!state.acceptsReplyCaption(turnID: "turn-1"))
-    #expect(state.liveTranscript == "new user" && state.assistantReply.isEmpty)
-    #expect(!accept(context(1, 3, source: "assistant"), update: .reply))
-    #expect(accept(context(1, 3, source: "assistant", decision: "queued-report"), update: .reply))
-    state.beginReplyCaption(turnID: "turn-2")
+    #expect(accept(context(2, 4, source: "assistant"), update: .reply))
     state.appendReply("new report")
+    #expect(accept(context(2, 5, source: "assistant", decision: "continuation"), update: .beginReply))
     state.beginReplyCaption(turnID: "turn-2")
-    state.presentTranscript("new user")
-    state.present(.isVoiceActive(false))
     #expect(state.liveTranscript == "new user" && state.assistantReply == "new report")
 }
 

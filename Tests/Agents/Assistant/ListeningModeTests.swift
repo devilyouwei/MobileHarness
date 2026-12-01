@@ -3,6 +3,7 @@ import Foundation
 import ModelKit
 import ModelKitDefaults
 import ModelKitRuntime
+import StorageFiles
 import StorageSQLite
 import StorageTasks
 import Synchronization
@@ -347,4 +348,164 @@ func cancellingWakeJudgmentPreservesQuietState() async throws {
     #expect(!coordinator.isListening && writes.valuesWritten.isEmpty)
     try await Task.sleep(for: .milliseconds(100))
     #expect(try await repositories.listeningDialogs.recentListeningDialogs(limit: 10).isEmpty)
+}
+
+@Test(.actionCatalog) func wakeNameRemainsInPromptWhenBothActionsAreDisabled() async throws {
+    let model = ScriptedChat([.success("hello")])
+    let context = try AgentContextRepository(
+        agent: .assistant, scope: UUID().uuidString, state: AssistantContextState())
+    let agent = try AssistantAgent(
+        stateContext: try publicStateFixture(), speechSessionID: "s", chat: model,
+        wakeIdentity: { ("小满", nil, false, false) }, context: context)
+    _ = try await bindSpeechRequests(agent)
+    try await agent.start()
+    let output = Task { for try await _ in FixtureGenerationOutputs(agent: agent) {} }
+    defer { output.cancel() }
+    try await agent.receive(.init(id: "identity", sessionID: "s", payload: .text("What is your name?")))
+    try await until { !model.requests.isEmpty }
+    #expect(model.requests.first?.messages.contains { $0.role == .system && $0.content.contains("小满") } == true)
+    try await until { (try? await context.snapshot().work["identity"]?.state) == .completed }
+    await agent.stop()
+    try await output.value
+}
+
+@Test(.actionCatalog, arguments: [true, false]) func wakeNameMatchRequiresCurrentProfileAndCaptureToOpenListening(
+    wake: Bool
+) async throws {
+    let revision = UUID()
+    let coordinator = ListeningCoordinator(judge: nil, dialogs: nil, sessionID: "s")
+    let context = try AgentContextRepository(
+        agent: .assistant, scope: UUID().uuidString, state: AssistantContextState())
+    let agent = try AssistantAgent(
+        stateContext: try publicStateFixture(), fullDuplex: true, speechSessionID: "s",
+        chat: ScriptedChat([]), listening: coordinator, wakeIdentity: { ("阿洛", revision, wake, true) }, context: context
+    )
+    try await agent.start()
+    try await agent.setHostState("listening", to: "false")
+    let turn = AgentTurn(id: "utterance", ordinal: 1)
+    let input = AgentInput(id: "name", sessionID: "s", payload: .event("speech.keyword"), turn: turn)
+    try await agent.receiveSpeechActivity(input, .init(.captureStarted, generation: "live"))
+    func match(_ generation: String, _ version: UUID) -> SpeechKeywordMatch {
+        .init(
+            generation: generation, utterance: turn.id, label: "wake-name", keyword: "阿洛",
+            onset: .zero, matchedAt: .seconds(1), wakeProfileRevision: version)
+    }
+    try await agent.receiveSpeechKeyword(input, match("retired", revision))
+    try await agent.receiveSpeechKeyword(input, match("live", UUID()))
+    #expect(!coordinator.isListening)
+    try await agent.receiveSpeechKeyword(input, match("live", revision))
+    #expect(coordinator.isListening == wake)
+    try await agent.setHostState("listening", to: "false")
+    try await agent.receiveSpeechKeyword(input, match("live", revision))
+    #expect(!coordinator.isListening)
+    await agent.stop()
+}
+
+@Test(.actionCatalog, arguments: [true, false])
+func wakeNameFinalAndKeywordDeliverOneResponse(command: Bool) async throws {
+    let version = UUID()
+    let model = ScriptedChat([.success("收到")])
+    let coordinator = ListeningCoordinator(judge: nil, dialogs: nil, sessionID: "s")
+    let context = try AgentContextRepository(
+        agent: .assistant, scope: UUID().uuidString, state: AssistantContextState())
+    let assistant = try AssistantAgent(
+        stateContext: try publicStateFixture(), fullDuplex: true, speechSessionID: "s", chat: model,
+        listening: coordinator, wakeIdentity: { ("阿洛", version, true, true) }, context: context, language: { "zh-Hans" }
+    )
+    let speech = try await bindSpeechRequests(assistant)
+    try await assistant.start()
+    let pump = Task { for try await _ in FixtureGenerationOutputs(agent: assistant) {} }
+    defer { pump.cancel() }
+    try await assistant.setHostState("listening", to: "false")
+    let turn = AgentTurn(id: "utterance", ordinal: 1)
+    let match = SpeechKeywordMatch(
+        generation: "g", utterance: turn.id, label: "wake-name", keyword: "阿洛",
+        onset: .zero, matchedAt: .milliseconds(500), wakeProfileRevision: version)
+    let payload = InputPayload.observation(
+        SpeechRecognition(
+            .final, text: command ? "阿洛，开灯" : "阿罗",
+            generation: "g", wakeMatch: match, nameOnly: true
+        ).message())
+    func final(_ source: String) -> AgentInput {
+        AgentInput(
+            id: "call", sessionID: "s", payload: payload,
+            metadata: .init(
+                payload: payload, source: source, incarnation: "live", origin: .agent,
+                rootID: "call", topic: "user.input.speech"), turn: turn)
+    }
+    let input = final("speechPerception")
+    try await assistant.receiveSpeechActivity(input, .init(.captureStarted, generation: "g"))
+    await #expect(throws: CommunicationError.unauthorized) { try await assistant.receive(final("writer")) }
+    if !command { try await assistant.receiveSpeechKeyword(input, match) }
+    try await assistant.receive(input)
+    try await assistant.receiveSpeechKeyword(input, match)
+    try await assistant.receive(input)
+    try await until { await speech.requests.values.contains(command ? "收到" : "我在") }
+    #expect(coordinator.isListening)
+    #expect(model.requests.count == (command ? 1 : 0))
+    if command {
+        try await until { (try? await context.snapshot().work["call"]?.state) == .completed }
+        #expect(
+            model.requests.first?.messages.contains(where: { $0.role == .system && $0.content.contains("阿洛") }) == true)
+    }
+    #expect(await speech.requests.values.count == 1)
+    await assistant.stop()
+    try await pump.value
+}
+
+@Test(.actionCatalog, .timeLimit(.minutes(1)), arguments: [false, true], [false, true])
+func wakeNameOrEditedKeywordInterruptsTheReplyAlreadyInProgressOnce(personalName: Bool, interrupt: Bool) async throws {
+    let words = InterruptionKeywordSettings(store: try MemoryDocumentStore<SpeechKeywordLexicon>(maximumBytes: 131072))
+    _ = try await words.handle(.save(previous: "stop", phrase: "hold on"))
+    let lexicon = try await words.lexicon()
+    let label = try #require(lexicon.keywords().first { lexicon.phrase(for: $0.label) == "hold on" }?.label)
+    let revision = UUID()
+    let model = ScriptedChat([.success("unfinished")], delay: .seconds(20))
+    let coordinator = ListeningCoordinator(judge: nil, dialogs: nil, sessionID: "s")
+    let context = try AgentContextRepository(
+        agent: .assistant, scope: UUID().uuidString, state: AssistantContextState())
+    let agent = try AssistantAgent(
+        stateContext: try publicStateFixture(), fullDuplex: true, speechSessionID: "s", chat: model,
+        listening: coordinator,
+        allowsInterruptionKeyword: { label, phrase in try await words.lexicon().phrase(for: label) == phrase },
+        wakeIdentity: { ("Alo", revision, true, interrupt) }, context: context)
+    _ = try await bindSpeechRequests(agent)
+    let interruptions = Mutex(0)
+    await agent.bindFixtureInputInterruption { session in
+        try await agent.receive(AssistantSessionControl.interruptSession.input(sessionID: session))
+        interruptions.withLock { $0 += 1 }
+    }
+    try await agent.start()
+    let pump = Task { for try await _ in FixtureGenerationOutputs(agent: agent) {} }
+    defer { pump.cancel() }
+    try await agent.receive(.init(id: "previous", sessionID: "s", payload: .text("Tell me a story.")))
+    try await until { !model.requests.isEmpty }
+    let time = SpeechSignalClock.offset(at: .now)
+    let hit = SpeechKeywordMatch(
+        generation: "g", utterance: "u", label: personalName ? "wake-name" : label,
+        keyword: personalName ? "Alo" : "hold on",
+        onset: time, matchedAt: time, wakeProfileRevision: personalName ? revision : nil)
+    let payload = InputPayload.observation(hit.message())
+    let input = AgentInput(
+        id: "call", sessionID: "s", payload: payload,
+        metadata: .init(
+            payload: payload, source: "speechPerception", incarnation: "live",
+            origin: .agent, rootID: "call", topic: "perception.speech.keyword"),
+        turn: .init(id: "u", ordinal: 1))
+    try await agent.receiveSpeechActivity(input, .init(.captureStarted, generation: "g"))
+    let removed = SpeechKeywordMatch(
+        generation: "g", utterance: "u", label: "en-stop", keyword: "stop", onset: time, matchedAt: time)
+    try await agent.receiveSpeechKeyword(input, removed)
+    #expect(interruptions.withLock { $0 } == 0)
+    try await agent.receive(input)
+    try await agent.receive(input)
+    if personalName && !interrupt {
+        #expect(interruptions.withLock { $0 } == 0)
+    } else {
+        try await until { interruptions.withLock { $0 == 1 } }
+    }
+    #expect(coordinator.isListening)
+    #expect(model.requests.count == 1)
+    await agent.stop()
+    try await pump.value
 }

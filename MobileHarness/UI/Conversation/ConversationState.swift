@@ -101,13 +101,7 @@ public final class ConversationState {
     }
     public func beginUserCaption(turnID: String) {
         guard presentationAdmission?.acceptsLive() ?? true, userCaptionTurnID != turnID else { return }
-        for prior in [userCaptionTurnID, replyCaptionTurnID].compactMap({ $0 })
-        where prior != turnID && !retiredCaptionTurns.contains(prior) {
-            retiredCaptionTurns.append(prior)
-        }
-        retiredCaptionTurns = Array(retiredCaptionTurns.suffix(32))
         userCaptionTurnID = turnID
-        if replyCaptionTurnID != turnID { clearReply() }
         presentTranscript("")
     }
     public func acceptsReplyCaption(turnID: String) -> Bool {
@@ -117,7 +111,11 @@ public final class ConversationState {
         guard presentationAdmission?.acceptsLive() ?? true, !retiredCaptionTurns.contains(turnID),
             replyCaptionTurnID != turnID
         else { return }
-        clearReply()
+        if let previous = replyCaptionTurnID {
+            retiredCaptionTurns.append(previous)
+            if retiredCaptionTurns.count > 32 { retiredCaptionTurns.removeFirst() }
+        }
+        assistantReply = ""
         replyCaptionTurnID = turnID
     }
     public func clearReply() {

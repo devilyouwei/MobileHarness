@@ -102,19 +102,19 @@ private enum DetectionFixtureError: LocalizedError {
     await workflow.stopAndWait()
     _ = await next.result
 }
-@Test @MainActor func audioDetectionFinishesAutomaticallyAndClearsDirection() async throws {
+@Test @MainActor func audioDetectionStartReturnsWhileCaptureLivesUntilExplicitStop() async throws {
     let state = AudioDetectionState()
     let endpoint = DetectionEndpoint()
-    let workflow = AudioDetectionPresentation(state: state, endpoint: endpoint)
-    let readiness = AudioDetectionReadiness()
-    let operation = Task { try await workflow.run(readiness: readiness) }
-    // The role's duration expires only after actual capture readiness.
-    for await _ in readiness.events { break }
-    readiness.cancel(completed: true)
-    operation.cancel()
-    _ = await operation.result
-    #expect(state.phase == .finished && endpoint.cleanupStarted)
-    #expect(state.snapshot.level == 0 && state.snapshot.azimuthDegrees == nil)
+    let workflow = AudioDetectionPresentation(
+        state: state, endpoint: endpoint, keywordEndpoint: endpoint, wakeEndpoint: endpoint)
+    for readiness in [
+        AudioDetectionReadiness(), AudioDetectionReadiness(keywordTest: true), AudioDetectionReadiness(wakeName: true),
+    ] {
+        try await workflow.start(readiness: readiness)
+        #expect(state.phase == .running && readiness.isActive)
+        await readiness.stopAndWait()
+        #expect(state.phase == .stopped && !readiness.isActive && endpoint.cleanupStarted)
+    }
 }
 @Test @MainActor func audioDetectionKeepsFailedPermissionResultAndAllowsRetry() async throws {
     let state = AudioDetectionState()

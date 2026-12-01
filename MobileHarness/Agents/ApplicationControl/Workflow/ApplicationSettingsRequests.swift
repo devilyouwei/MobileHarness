@@ -30,18 +30,28 @@ extension ApplicationControlAgent {
         }
     }
 
-    public func stopDetection() async {
-        detection?.cancel()
-        _ = await detection?.result
+    public func stopDetection(wakeRun: UUID? = nil) async {
+        guard wakeRun == nil || wakeRun == wakeDetectionRun else { return }
+        let scope = detectionScope
+        let starting = detection
+        starting?.cancel()
+        await scope?.stopAndWait()
+        _ = await starting?.result
+        if detectionScope === scope {
+            detectionScope = nil
+            wakeDetectionRun = nil
+        }
     }
-    func startDetection(context: ProcessingContext, keywordTest: Bool = false) async throws {
-        guard detection == nil else { throw AudioDetectionError.busy }
+    func startDetection(context: ProcessingContext, keywordTest: Bool = false, wakeRun: UUID? = nil) async throws {
+        guard detection == nil, detectionScope?.isActive != true else { throw AudioDetectionError.busy }
         let consumer = try uiExecution.begin(context.requestID)
         defer { uiExecution.finish(context.requestID) }
-        let ready = AudioDetectionReadiness(keywordTest: keywordTest)
+        let ready = AudioDetectionReadiness(keywordTest: keywordTest, wakeName: wakeRun != nil)
         let call = try InternalTool(path: "Speech.Detection.run").call([:])
         let envelope = OutputEnvelope(
             source: descriptor.id, context: context, output: .toolCall(call), executionAttachment: ready)
+        wakeDetectionRun = wakeRun
+        detectionScope = ready
         let operation = Task {
             let outcome = try await consumer.callTool(envelope)
             if outcome.isCancellationOnly { throw CancellationError() }
@@ -51,17 +61,6 @@ extension ApplicationControlAgent {
             }
         }
         detection = operation
-        let deadline = Task {
-            for await _ in ready.events {
-                do {
-                    try await Task.sleep(for: .seconds(10))
-                    try Task.checkCancellation()
-                    ready.cancel(completed: true)
-                    operation.cancel()
-                } catch {}
-                return
-            }
-        }
         defer { detection = nil }
         do {
             try await withTaskCancellationHandler {
@@ -70,15 +69,10 @@ extension ApplicationControlAgent {
                 operation.cancel()
             }
         } catch {
-            deadline.cancel()
+            await ready.stopAndWait()
             ready.finish()
-            await deadline.value
-            if !Task.isCancelled, operation.isCancelled, ready.completed { return }
             throw error
         }
-        deadline.cancel()
-        ready.finish()
-        await deadline.value
     }
     func handleSettings(_ value: SettingsInput, context: ProcessingContext) async throws -> SettingsReply {
         guard let settings = uiProviderSettings, let discovery = uiProviderDiscovery,

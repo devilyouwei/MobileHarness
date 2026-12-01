@@ -132,6 +132,12 @@
                             try await settings().threshold
                         },
                         enhancement: speech.enhancement, enhancementEnabled: runtime.business.speechEnhancementEnabled,
+                        interruptionWords: runtime.interruptionWords, enrollment: runtime.wakeNames,
+                        enrollmentVAD: { [settings = runtime.business.speechDetection] in
+                            try await speech.warmup(.voiceActivity)
+                            return try await settings()
+                        },
+                        warmWakeModel: { try await speech.warmup(.keywordSpotting) },
                         gateway: runtime.observations),
                     preparePlayback: runtime.voiceDependencies.preparePlayback,
                     playbackChanged: runtime.voiceDependencies.playbackChanged))

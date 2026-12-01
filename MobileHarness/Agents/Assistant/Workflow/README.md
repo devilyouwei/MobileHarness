@@ -2,6 +2,8 @@
 
 Decision/ReACT orchestration, model request construction, history projection, Task communication and lifecycle.
 
+Each Assistant chat request includes the current confirmed display name as a JSON-quoted value in a localized system instruction. Disabling acoustic detection preserves the name. Deletion removes it from subsequent requests.
+
 The worker executes a model's `listening` write within the generating round. Entering quiet updates the listening coordinator and retires the initiating input's speech handles. The control result and history terminal state use ordinary round settlement. See [listening input](../Input/README.md#listening-and-quiet).
 
 | File | Responsibility |

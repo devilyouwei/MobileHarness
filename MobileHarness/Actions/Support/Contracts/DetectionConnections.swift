@@ -22,10 +22,13 @@ public enum DetectionObservation<Layout: Sendable, Direction: Sendable>: Sendabl
             @escaping @MainActor (any Error) async -> Void
         ) async throws -> AudioDetectionPerception
     public let makePerception: MakePerception
+    public let makeWakePerception: MakePerception?
     public let makeKeywordPerception: MakePerception?
     public init(
-        makeKeywordPerception: MakePerception? = nil, makePerception: @escaping MakePerception
+        makeKeywordPerception: MakePerception? = nil, makeWakePerception: MakePerception? = nil,
+        makePerception: @escaping MakePerception
     ) {
+        self.makeWakePerception = makeWakePerception
         self.makeKeywordPerception = makeKeywordPerception
         self.makePerception = makePerception
     }

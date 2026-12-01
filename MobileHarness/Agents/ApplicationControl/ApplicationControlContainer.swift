@@ -74,6 +74,8 @@
             resourcesUI.requests.setAvailable(value)
             devicesUI.requests.setAvailable(value)
             diagnosticsUI.detectionRequests.setAvailable(value)
+            diagnosticsUI.audioDetection.wakeNameRequests.setAvailable(value)
+            diagnosticsUI.audioDetection.interruptionKeywordRequests.setAvailable(value)
         }
         func install(_ session: ApplicationControlExecutionSession) throws {
             guard !closed else { throw AgentContainerError.stopped }

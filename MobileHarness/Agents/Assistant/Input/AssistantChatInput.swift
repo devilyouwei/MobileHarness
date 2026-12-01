@@ -43,6 +43,22 @@ extension AssistantChatWorker {
             guard recognition.kind == .final else { return }
             guard !input.metadata.expired else { throw CommunicationError.expired }
             if case .observation(let message) = input.payload { try input.validate(message) }
+            if let match = recognition.wakeMatch {
+                guard State.agentID == .assistant, input.metadata.origin == .agent, input.metadata.incarnation != nil,
+                    communicationPolicy.subscriptions.contains(where: {
+                        $0.protocol == SpeechRecognition.contract && $0.sources.contains(input.metadata.source)
+                            && input.metadata.topic == $0.channel
+                    })
+                else { throw CommunicationError.unauthorized }
+                guard input.metadata.contract == SpeechRecognition.contract, input.metadata.version == 1,
+                    input.turn?.id == match.utterance
+                else { throw CommunicationError.invalidPayload }
+            }
+            if recognition.wakeMatch != nil, let generation = recognition.generation,
+                retiredSpeechGenerations.contains(generation)
+            {
+                return
+            }
             if !awakened, input.turn != nil, !noteSpeechTerminal(input) { return }
         }
         let ordered: Bool
@@ -51,7 +67,8 @@ extension AssistantChatWorker {
         } else if recognition?.kind == .final {
             ordered = true
         } else if case .observation(let message) = input.payload,
-            message.content(as: AgentTaskResponse.self) != nil
+            message.content(as: SpeechKeywordMatch.self)?.wakeProfileRevision != nil
+                || message.content(as: AgentTaskResponse.self) != nil
                 || message.content(as: AgentTaskSignal.self).map({ AgentTaskMessaging.isPeer($0.scope.executor) })
                     == true
         {
@@ -145,6 +162,31 @@ extension AssistantChatWorker {
             input.sessionID == speechSessionID
         {
             guard lifecycle == .running || lifecycle == .paused else { throw HarnessError.notRunning }
+            if let match = recognition.wakeMatch, match.utterance == input.turn?.id,
+                let acknowledge = try await acceptWakeName(input, match: match)
+            {
+                let text = recognition.text.trimmingCharacters(
+                    in: .punctuationCharacters.union(.whitespacesAndNewlines))
+                let name = match.keyword.lowercased()
+                let transcript = text.lowercased()
+                let hasAddressPrefix = transcript.hasPrefix(name) && transcript.count > name.count
+                let separators = CharacterSet.punctuationCharacters.union(.whitespacesAndNewlines)
+                let hasExtraWords =
+                    transcript.components(separatedBy: separators).filter { !$0.isEmpty }.count
+                    > name.components(separatedBy: separators).filter { !$0.isEmpty }.count
+                if recognition.nameOnly == true && !hasAddressPrefix && !hasExtraWords
+                    || transcript == name
+                {
+                    if let turn = input.turn { speechEnded(turn.id) }
+                    guard acknowledge, listening?.isListening != false else { return }
+                    let dialog = try await contextRepository.snapshot().state.history.current.id
+                    enqueuePeerTaskNotice(
+                        .init(
+                            input: input, scopeID: input.id, originDialog: dialog, kind: nil,
+                            interactionID: nil, text: language().hasPrefix("zh") ? "我在" : "I'm here."))
+                    return
+                }
+            }
             if recognition.text.isEmpty {
                 if let failure = recognition.failure {
                     emit(.control("agent.error: speech recognition: \(failure)"), for: input)
@@ -566,8 +608,12 @@ extension AssistantChatWorker {
     }
 
     func receiveSpeechKeyword(_ input: AgentInput, _ match: SpeechKeywordMatch) async throws {
+        if match.wakeProfileRevision != nil {
+            _ = try await acceptWakeName(input, match: match)
+            return
+        }
         guard input.sessionID == speechSessionID, fullDuplex, listening?.isListening != false,
-            interruptionKeywordLabels.contains(match.label), let reply = decisionTurn,
+            try await allowsInterruptionKeyword(match.label, match.keyword), let reply = decisionTurn,
             match.onset >= reply.startedAt
         else { return }
         _ = try await admitInterrupt(
@@ -576,6 +622,36 @@ extension AssistantChatWorker {
             cause: .init(
                 inputID: input.id, source: input.metadata.source,
                 capturedAt: String(input.metadata.capturedAt), route: DecisionLogItem.Route.keyword.rawValue))
+    }
+
+    /// A valid match returns whether its isolated call should be acknowledged. Stale matches return nil.
+    private func acceptWakeName(_ input: AgentInput, match: SpeechKeywordMatch) async throws -> Bool? {
+        let policy = try await wakeIdentity()
+        guard policy.wake || policy.interrupt, let revision = match.wakeProfileRevision,
+            input.sessionID == speechSessionID,
+            input.turn?.id == match.utterance, policy.revision == revision,
+            lifecycle == .running, speechCaptureGeneration == match.generation
+        else { return nil }
+        if let receipt = recentWakeUtterances.first(where: { $0.id == match.utterance }) { return receipt.acknowledge }
+        let reply = decisionTurn
+        let acknowledge = policy.wake && (reply == nil || policy.interrupt)
+        recentWakeUtterances.append((match.utterance, acknowledge))
+        if recentWakeUtterances.count > 128 { recentWakeUtterances.removeFirst() }
+        if policy.wake, listening?.isListening == false {
+            do { try await setHostState("listening", to: "true") } catch {
+                recentWakeUtterances.removeAll { $0.id == match.utterance }
+                throw error
+            }
+        }
+        if policy.interrupt, let reply, reply.startedAt <= match.onset {
+            _ = try await admitInterrupt(
+                .init(target: .reply(reply.id)), sessionID: input.sessionID,
+                source: "wakeName", keyword: (input, match),
+                cause: .init(
+                    inputID: input.id, source: input.metadata.source,
+                    capturedAt: String(input.metadata.capturedAt), route: DecisionLogItem.Route.keyword.rawValue))
+        }
+        return acknowledge
     }
 
     func interactionViews(sessionID: String) async throws -> [AgentTaskView] {

@@ -1,6 +1,7 @@
 import AgentCore
 import Foundation
 import ModelKit
+import StorageFiles
 import Testing
 
 @testable import Agents
@@ -36,7 +37,9 @@ actor MatchingKeywordModel: KeywordSpottingCapability, KeywordSpottingSession {
 @Test(arguments: [false, true]) func keywordTestReportsRawHitIrrespectiveOfTail(silent: Bool) async throws {
     let model = MatchingKeywordModel()
     let session = try #require(await model.openKeywords(try SpeechKeywordLexicon.load().keywords()))
-    let trial = SpeechKeywordTest(session: session, lexicon: try SpeechKeywordLexicon.load(), reopen: { model })
+    let trial = SpeechKeywordTest(session: session, lexicon: try SpeechKeywordLexicon.load()) {
+        MatchingKeywordModel(label: "en-stop", minimumSamples: 512)
+    }
     let packet = Array(repeating: Float(silent ? 0 : 0.01), count: 512)
     for _ in 0..<4 { #expect(try await trial.accept(packet).hit == nil) }
     let update = try await trial.accept(packet)
@@ -45,6 +48,11 @@ actor MatchingKeywordModel: KeywordSpottingCapability, KeywordSpottingSession {
     #expect(hit.silentTail == silent)
     #expect(update.audio?.samples == 2560)
     #expect(await model.cancelled)
+    let repeatHit = try await trial.accept(Array(repeating: 0.1, count: 512))
+    #expect(repeatHit.hit?.phrase == "stop")
+    let samePhrase = try await trial.accept(Array(repeating: 0.1, count: 512))
+    #expect(samePhrase.hit?.phrase == "stop")
+    await trial.stop()
     #expect(try await trial.accept(packet).hit == nil)
 }
 
@@ -101,4 +109,24 @@ actor MatchingKeywordModel: KeywordSpottingCapability, KeywordSpottingSession {
     #expect(throws: AgentConfigurationError.self) {
         try SpeechKeywordLexicon.decode(Data(#"{"version":1,"keywords":[]}"#.utf8))
     }
+}
+
+@Test func interruptionKeywordEditsPersistAndCompileBilingualPronunciations() async throws {
+    let store = try MemoryDocumentStore<SpeechKeywordLexicon>(maximumBytes: 131072)
+    let settings = InterruptionKeywordSettings(store: store)
+    let defaults = try await settings.handle(.list)
+    #expect(defaults.contains("停下") && defaults.contains("please stop"))
+    for phrase in defaults { _ = try await settings.handle(.delete(phrase)) }
+    #expect(try await settings.handle(.list).isEmpty)
+    _ = try await settings.handle(.save(previous: nil, phrase: "暂停"))
+    _ = try await settings.handle(.save(previous: nil, phrase: "hold on"))
+    let lexicon = try await settings.lexicon()
+    #expect(lexicon.keywords()[0].tokens == ["z", "àn", "t", "íng"])
+    #expect(lexicon.keywords()[1].tokens == ["HH", "OW1", "L", "D", "AA1", "N"])
+    await #expect(throws: (any Error).self) { try await settings.handle(.save(previous: nil, phrase: "Hold On")) }
+    _ = try await settings.handle(.save(previous: "暂停", phrase: "等一下"))
+    let restored = InterruptionKeywordSettings(store: store)
+    #expect(try await restored.handle(.list) == ["等一下", "hold on"])
+    await #expect(throws: (any Error).self) { try await restored.handle(.save(previous: "hold on", phrase: "!!!")) }
+    #expect(try await restored.handle(.list) == ["等一下", "hold on"])
 }

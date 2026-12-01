@@ -1,30 +1,22 @@
-# Speech/Detection — 业务能力与执行
+# Speech detection
 
-## 职责与关系
+## Responsibilities and interfaces
 
-检测只消费角色已计算的观测值；原始 PCM 订阅属于角色。每个检测有一个原生作用域和一个呈现任务，准备／就绪以容量一的信号关联；新请求不能借用旧就绪。采集和清理错误一起保留，停止必须取消并加入实际工作。
+Actions owns the native microphone scope and presentation task. SpeechPerception subscribes to PCM and computes diagnostic observations. Each request has its own capacity-one readiness signal. For localization, keyword tests and wake-word enrollment, the tool returns when the first microphone frame arrives. Actions retains the capture task. ApplicationControl keeps its readiness handle and can cancel and join the capture after the tool returns. Capture and cleanup failures preserve their original errors. Permission, format, capacity, contention and interruption use the corresponding diagnostic errors. A media services reset ends the session with its native failure.
 
-原生启动失败、运行失败和 NSError 原样传播；仅已定义的权限、格式、容量、占用和中断错误映射为检测错误，不将设备运行故障归为 PCM 格式错误。
+## Files
 
-本目录由所属域目录绑定，接受标准 FunctionInput；调用权限、通用调度与资源仲裁由上游 Gateway 保持。下游只消费注入的基础能力。
-
-## 文件与实现
-
-| 文件 | 当前职责 |
+| File | Responsibility |
 | --- | --- |
-| [AudioDetectionCapabilities.swift](AudioDetectionCapabilities.swift) | 检测执行端口及角色产生的检测测量值类型 |
-| [AudioDetectionPresentation.swift](AudioDetectionPresentation.swift) | 检测就绪信号、UI 代际与操作完成 |
-| [AudioDetectionExecution.swift](AudioDetectionExecution.swift) | 原生检测准备、采集事实和清理 |
-| [DetectionActions.swift](DetectionActions.swift) | 业务函数的参数校验、能力调用与完成值 |
+| [AudioDetectionCapabilities.swift](AudioDetectionCapabilities.swift) | Execution ports and measurements produced by the role |
+| [AudioDetectionPresentation.swift](AudioDetectionPresentation.swift) | Readiness, UI generation and completion |
+| [AudioDetectionExecution.swift](AudioDetectionExecution.swift) | Preparation, capture facts and cleanup |
+| [DetectionActions.swift](DetectionActions.swift) | Function arguments, execution and completion values |
 
-[所属域设计](../README.md) · [Actions 模块](../../README.md)
+The owning speech domain binds the standard function input. Gateway supplies authorization, scheduling and resource arbitration. [Speech domain](../README.md) · [Actions module](../../README.md)
 
 ## Execution ownership and lifecycle
 
-AudioDetectionSession is Actions-owned native orchestration. DetectionConnections carries generic observation/input ports; Agents supplies cognitive callbacks through App binding. AudioDetectionReadiness and AudioDetectionError are neutral contracts. SpeechPerception retains model/consent/observation policy, without owning native session execution. ActionsContainer retains diagnostic/native stop cleanup.
+ApplicationControl requests `Speech.Detection.run` with a private readiness attachment that selects the diagnostic mode. AudioDetectionSession acquires the native scope and releases it on completion. DetectionConnections supplies the observation and perception ports. ActionsContainer retains pending cleanup.
 
-媒体服务 reset 事件使检测以运行故障结束，不归为路由变化，不自动重启；底层原生错误仍由 PCM/Platform 诊断保留。
-
-## 关键词测试
-
-ApplicationControl 复用 `Speech.Detection.run`，由请求私有的就绪附件选择音频检测或关键词测试。两者共用麦克风执行和清理，关键词测试选择普通采集。Actions 将识别角色返回的短语和尾部静音结果投影给 UI。
+Sound source localization publishes acoustic observations until stopped. The keyword test uses ordinary capture and publishes each match with a new sequence number, including successive matches of the same phrase. Wake-name enrollment uses ordinary capture and the injected recording consumer. Its readied scope spans three VAD-delimited takes and any retries. Completion, cancellation, backgrounding and capture failures release the scope.

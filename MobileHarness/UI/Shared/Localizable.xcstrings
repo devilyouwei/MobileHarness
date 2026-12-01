@@ -2,6 +2,116 @@
   "sourceLanguage": "en",
   "version": "1.0",
   "strings": {
+    "Record the name again for the current model.": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请为当前模型重新录制唤醒词。"
+          }
+        }
+      }
+    },
+    "Select and prepare Zipformer in Speech settings first.": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请先在语音设置中选择并准备好 Zipformer。"
+          }
+        }
+      }
+    },
+    "Record the name again": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重新录制唤醒词"
+          }
+        }
+      }
+    },
+    "Assistant name": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Assistant 的名字"
+          }
+        }
+      }
+    },
+    "Wake when called": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "唤名字唤醒"
+          }
+        }
+      }
+    },
+    "The wake-name audio features could not be read.": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法读取唤醒词的音频特征。"
+          }
+        }
+      }
+    },
+    "Record this sample again in a quiet place, speaking clearly.": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请在安静处清晰地重录这一遍。"
+          }
+        }
+      }
+    },
+    "This recording differs from the others. Say the same name again.": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这遍录音和其他样本不同，请再说一次同一个名字。"
+          }
+        }
+      }
+    },
+    "The wake-name recording session has ended.": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "本次唤醒词录音已结束。"
+          }
+        }
+      }
+    },
+    "Enter a name of up to 40 characters.": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请输入不超过 40 个字符的名字。"
+          }
+        }
+      }
+    },
     "Voice language": {
       "extractionState": "manual",
       "localizations": {
@@ -834,17 +944,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "尝试次数"
-          }
-        }
-      }
-    },
-    "Audio detection": {
-      "extractionState": "extracted",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "音频检测"
           }
         }
       }
@@ -6701,17 +6800,6 @@
         }
       }
     },
-    "Say one keyword, then pause. The test listens for 10 seconds.": {
-      "extractionState": "manual",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "请说一个关键词（如「停下」或 stop），然后停顿。测试持续 10 秒。"
-          }
-        }
-      }
-    },
     "Scan for nearby devices": {
       "extractionState": "extracted",
       "localizations": {
@@ -7230,12 +7318,12 @@
       }
     },
     "Start recording": {
-      "extractionState": "extracted",
+      "extractionState": "manual",
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "正在开始录像"
+            "value": "开始录音"
           }
         }
       }
@@ -7323,18 +7411,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "停止检测"
-          }
-        }
-      }
-    },
-    "Stop keyword test": {
-      "extractionState": "manual",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "停止关键词测试"
+            "value": "结束检测"
           }
         }
       }
@@ -7654,17 +7731,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "任务结果"
-          }
-        }
-      }
-    },
-    "Test keywords": {
-      "extractionState": "manual",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "测试关键词"
           }
         }
       }
@@ -9737,17 +9803,6 @@
         }
       }
     },
-    "Detection takes 10 seconds. Sound direction is approximate.": {
-      "extractionState": "extracted",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "检测持续 10 秒，声音方向仅供参考。"
-          }
-        }
-      }
-    },
     "Download Nemotron first.": {
       "extractionState": "extracted",
       "localizations": {
@@ -11398,6 +11453,336 @@
           "stringUnit": {
             "state": "translated",
             "value": "是"
+          }
+        }
+      }
+    },
+    "Wake word": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "唤醒词"
+          }
+        }
+      }
+    },
+    "Set wake word": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "设置唤醒词"
+          }
+        }
+      }
+    },
+    "Delete wake word": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "删除唤醒词"
+          }
+        }
+      }
+    },
+    "Sound source localization": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "声源定位检测"
+          }
+        }
+      }
+    },
+    "Interruption keywords": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打断关键词"
+          }
+        }
+      }
+    },
+    "More consecutive speech windows confirm speech later and reduce false starts.": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "起声确认：连续检测到语音的时间越长，越不容易误触发，响应也越慢。"
+          }
+        }
+      }
+    },
+    "Higher probability requires stronger evidence of speech and may miss quiet voices.": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "语音概率阈值：越高越难判为语音，可减少误判，也可能漏掉轻声说话。"
+          }
+        }
+      }
+    },
+    "Start test": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "开始测试"
+          }
+        }
+      }
+    },
+    "Stop test": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "停止测试"
+          }
+        }
+      }
+    },
+    "Edit keyword": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "编辑关键词"
+          }
+        }
+      }
+    },
+    "Add keyword": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "添加关键词"
+          }
+        }
+      }
+    },
+    "Keyword": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关键词"
+          }
+        }
+      }
+    },
+    "The keyword list changed. Reopen the editor.": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "词表已更改，请重新打开编辑页。"
+          }
+        }
+      }
+    },
+    "Enter a shorter keyword.": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请输入更短的关键词。"
+          }
+        }
+      }
+    },
+    "This keyword already exists.": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此关键词已存在。"
+          }
+        }
+      }
+    },
+    "You can save up to 32 interruption keywords.": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最多可保存 32 个打断关键词。"
+          }
+        }
+      }
+    },
+    "No pronunciation is available. Use Mandarin characters or English dictionary words.": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未找到对应读音，请使用普通话汉字或英文词典中的单词。"
+          }
+        }
+      }
+    },
+    "Another keyword has the same pronunciation.": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已有相同读音的关键词。"
+          }
+        }
+      }
+    },
+    "Interrupt when called": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "唤名字打断"
+          }
+        }
+      }
+    },
+    "Reset wake word": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重新设置唤醒词"
+          }
+        }
+      }
+    },
+    "Recorded %d/3 times": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已录制 %d/3 次"
+          }
+        }
+      }
+    },
+    "Recording complete": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "录制完成"
+          }
+        }
+      }
+    },
+    "More": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更多"
+          }
+        }
+      }
+    },
+    "Keep each recording within four seconds and try again.": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这次发声太长，请停顿后再说一次名字。"
+          }
+        }
+      }
+    },
+    "Reset recording": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重置录音"
+          }
+        }
+      }
+    },
+    "Cancel recording": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "取消录音"
+          }
+        }
+      }
+    },
+    "Tap to start recording": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "点按开始录音"
+          }
+        }
+      }
+    },
+    "Say the name three times, pausing between each.": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "说三遍名字，每遍之间稍作停顿。"
+          }
+        }
+      }
+    },
+    "Recording ended. Tap to start again.": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "录音已结束，请点按重新开始。"
+          }
+        }
+      }
+    },
+    "Too much background noise. Pause, then try this name again.": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "背景噪音太大，请稍作停顿，再说一遍名字。"
           }
         }
       }

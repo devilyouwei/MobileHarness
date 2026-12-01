@@ -204,6 +204,7 @@
 		223861B53435C3C103593404 /* MobileHarness/UI/Conversation/ConversationState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/UI/Conversation/ConversationState.swift; sourceTree = SOURCE_ROOT; };
 		22774E19639A72C0B73C514A /* MobileHarness/ModelKit/Speech/VAD/Energy/EnergyVoiceActivity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/ModelKit/Speech/VAD/Energy/EnergyVoiceActivity.swift; sourceTree = SOURCE_ROOT; };
 		236728D28A584DE0D1F501C0 /* MobileHarness/UI/Settings/ModelResourcesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/UI/Settings/ModelResourcesView.swift; sourceTree = SOURCE_ROOT; };
+		367F56FCB0A0D4134F16AC11 /* MobileHarness/UI/Settings/WakeNameSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/UI/Settings/WakeNameSettings.swift; sourceTree = SOURCE_ROOT; };
 		237AC07DFCF7B2260526D1F2 /* MobileHarness/Actions/System/Diagnostics/ChatDiagnosticWorkflow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/Actions/System/Diagnostics/ChatDiagnosticWorkflow.swift; sourceTree = SOURCE_ROOT; };
 		237F6779025A5E36298A3CA4 /* MobileHarness/Actions/Support/Contracts/ExpressionTypes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/Actions/Support/Contracts/ExpressionTypes.swift; sourceTree = SOURCE_ROOT; };
 		239F42E1651303736663D532 /* MobileHarness/UI/Root/ApplicationRootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/UI/Root/ApplicationRootView.swift; sourceTree = SOURCE_ROOT; };
@@ -1431,6 +1432,7 @@
 		84AAE7DAD02EB870CAD5468D /* MobileHarness/Actions/Resources/Localization/Web/Page.zh-Hans.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = MobileHarness/Actions/Resources/Localization/Web/Page.zh-Hans.json; sourceTree = SOURCE_ROOT; };
 		7E913E882C1806CE0C6D8803 /* MobileHarness/Actions/Resources/README.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = MobileHarness/Actions/Resources/README.md; sourceTree = SOURCE_ROOT; };
 		1C40F65864AFF640B1CF3339 /* MobileHarness/Agents/SpeechPerception/Workflow/SpeechKeywordProbe.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/Agents/SpeechPerception/Workflow/SpeechKeywordProbe.swift; sourceTree = SOURCE_ROOT; };
+		111D85093673EFEE6CC07E14 /* MobileHarness/Agents/SpeechPerception/Workflow/WakeNameProfile.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/Agents/SpeechPerception/Workflow/WakeNameProfile.swift; sourceTree = SOURCE_ROOT; };
 		28490125B238292981A13640 /* Tests/Agents/SpeechPerception/SpeechKeywordProbeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Tests/Agents/SpeechPerception/SpeechKeywordProbeTests.swift; sourceTree = SOURCE_ROOT; };
 		2677E5BA6065FC5463BAF086 /* Tests/ModelKit/Speech/ZipformerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Tests/ModelKit/Speech/ZipformerTests.swift; sourceTree = SOURCE_ROOT; };
 		135C09C627AB4B2BFB289D8B /* MobileHarness/ModelKit/Speech/KWS/KeywordSpottingCapability.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/ModelKit/Speech/KWS/KeywordSpottingCapability.swift; sourceTree = SOURCE_ROOT; };
@@ -2666,6 +2668,7 @@
 				1AC685541FB433191454F9E6 /* MobileHarness/UI/Settings/README.md */,
 				1F58F76A641AB525B1F51A8F /* MobileHarness/UI/Settings/ModelResourcesState.swift */,
 				236728D28A584DE0D1F501C0 /* MobileHarness/UI/Settings/ModelResourcesView.swift */,
+				367F56FCB0A0D4134F16AC11 /* MobileHarness/UI/Settings/WakeNameSettings.swift */,
 				7EB31267FBE49272FC3BC45B /* MobileHarness/UI/Settings/SettingsState.swift */,
 				CD5300000000000000000003 /* MobileHarness/UI/Settings/SettingsView.swift */,
 			);
@@ -5041,6 +5044,7 @@
 				C817AF58E1D65142B8D6AE19 /* MobileHarness/Agents/SpeechPerception/Workflow/SpeechKeywordDetection.swift */,
 				EE484E9843764CCC18751214 /* MobileHarness/Agents/SpeechPerception/Workflow/SpeechBoundaryPolicy.swift */,
 				1C40F65864AFF640B1CF3339 /* MobileHarness/Agents/SpeechPerception/Workflow/SpeechKeywordProbe.swift */,
+				111D85093673EFEE6CC07E14 /* MobileHarness/Agents/SpeechPerception/Workflow/WakeNameProfile.swift */,
 				3360FA94DD42A8849F63FCCB /* MobileHarness/Agents/SpeechPerception/Workflow/SpeechPCMPreparation.swift */,
 				86F114B1295DEDD4EB228D12 /* MobileHarness/Agents/SpeechPerception/Workflow/SpeechRecognitionTurn.swift */,
 				A7B982A9DDA4AD2100A76400 /* MobileHarness/Agents/SpeechPerception/Workflow/VoiceActivitySegmenter.swift */,

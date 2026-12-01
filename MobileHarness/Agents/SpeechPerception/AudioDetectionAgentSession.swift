@@ -21,6 +21,7 @@ public typealias AudioDetectionConnections = DetectionConnections<any AudioCaptu
         private let policy: CommunicationPolicy
         private let speech: SpeechPerceptionAgent
         private let keywordTest: SpeechKeywordTest?
+        private let wakeCapture: WakeNameCapture?
         private let observe: @MainActor (AudioDetectionObservation) -> Void
         private var outputTask: Task<Void, Never>?
         private var closing = false
@@ -28,7 +29,7 @@ public typealias AudioDetectionConnections = DetectionConnections<any AudioCaptu
             gateway: AgentObservationAccess, id: String, recognition: any SpeechRecognitionCapability,
             vad: any VoiceActivityCapability,
             input nativeInput: any AudioCaptureObserving,
-            keywordTest: SpeechKeywordTest? = nil,
+            keywordTest: SpeechKeywordTest? = nil, wakeCapture: WakeNameCapture? = nil,
             enhancement: (any SpeechEnhancementCapability)? = nil,
             enhancementEnabled: @escaping @Sendable () async throws -> Bool = { false },
             observe: @escaping @MainActor (AudioDetectionObservation) -> Void
@@ -37,11 +38,14 @@ public typealias AudioDetectionConnections = DetectionConnections<any AudioCaptu
             self.id = id
             self.observe = observe
             self.keywordTest = keywordTest
+            self.wakeCapture = wakeCapture
             let configuration = try AgentConfigurations.load(named: "SpeechPerception").restrictingCommunication(
                 to: ["perception.audio.source.v1"], contracts: AgentContracts.communication)
             policy = try CommunicationPolicy(contracts: AgentContracts.communication, configurations: [configuration])
             let keywordAudio: (@Sendable ([Float]) async throws -> Void)?
-            if let keywordTest {
+            if let wakeCapture {
+                keywordAudio = { try await wakeCapture.accept($0) }
+            } else if let keywordTest {
                 keywordAudio = { samples in
                     let update = try await keywordTest.accept(samples)
                     if let audio = update.audio {
@@ -57,7 +61,7 @@ public typealias AudioDetectionConnections = DetectionConnections<any AudioCaptu
             speech = try SpeechPerceptionAgent(
                 recognition: recognition, vad: vad, enhancement: enhancement,
                 speechEnhancementEnabled: enhancementEnabled, sessionID: id, configuration: configuration,
-                mode: keywordTest == nil ? .soundSourceOnly : .keywordTest,
+                mode: keywordAudio == nil ? .soundSourceOnly : .keywordTest,
                 microphoneInput: nativeInput,
                 microphoneObservation: { observe(.microphone($0.layout, $0.sampleRate, $0.rms, $0.capturedAt)) },
                 keywordTestAudio: keywordAudio,
@@ -71,10 +75,14 @@ public typealias AudioDetectionConnections = DetectionConnections<any AudioCaptu
             keywordThreshold: @escaping @Sendable () async throws -> Double = { 0.25 },
             enhancement: (any SpeechEnhancementCapability)? = nil,
             enhancementEnabled: @escaping @Sendable () async throws -> Bool = { false },
+            interruptionWords: InterruptionKeywordSettings, enrollment: WakeNameEnrollment,
+            enrollmentVAD: @escaping @Sendable () async throws -> (windows: Int, threshold: Double),
+            warmWakeModel: @escaping @Sendable () async throws -> Void,
             gateway: AgentObservationAccess
         ) -> AudioDetectionConnections {
             let makeKeywordPerception: AudioDetectionConnections.MakePerception = { id, input, observe, fail in
-                let lexicon = try SpeechKeywordLexicon.load()
+                let lexicon = try await interruptionWords.lexicon()
+                try await warmWakeModel()
                 let keywords = lexicon.keywords(threshold: Float(try await keywordThreshold()))
                 let open: @Sendable () async throws -> any KeywordSpottingSession = {
                     guard let session = try await keywordSpotting?.openKeywords(keywords) else {
@@ -94,7 +102,27 @@ public typealias AudioDetectionConnections = DetectionConnections<any AudioCaptu
                     throw error
                 }
             }
-            return AudioDetectionConnections(makeKeywordPerception: makeKeywordPerception) { id, input, observe, fail in
+            let makeWakePerception: AudioDetectionConnections.MakePerception = { id, input, observe, fail in
+                let run = try await enrollment.activeRun()
+                try await warmWakeModel()
+                guard case .available = await keywordSpotting?.availability else { throw WakeNameFailure.unavailable }
+                let settings = try await enrollmentVAD()
+                let capture = try await WakeNameCapture(
+                    owner: enrollment, run: run, vad: vad, windows: settings.windows, threshold: settings.threshold)
+                do {
+                    let owner = try AudioDetectionAgentSession(
+                        gateway: gateway, id: id, recognition: recognition, vad: vad, input: input,
+                        wakeCapture: capture, enhancement: enhancement, enhancementEnabled: enhancementEnabled,
+                        observe: observe)
+                    return try await owner.connect(fail: fail)
+                } catch {
+                    await capture.stop()
+                    throw error
+                }
+            }
+            return AudioDetectionConnections(
+                makeKeywordPerception: makeKeywordPerception, makeWakePerception: makeWakePerception
+            ) { id, input, observe, fail in
                 let owner = try AudioDetectionAgentSession(
                     gateway: gateway, id: id, recognition: recognition, vad: vad, input: input, observe: observe)
                 return try await owner.connect(fail: fail)
@@ -159,6 +187,7 @@ public typealias AudioDetectionConnections = DetectionConnections<any AudioCaptu
             outputTask?.cancel()
             await speech.stop()
             await keywordTest?.stop()
+            await wakeCapture?.stop()
             await outputTask?.value
             outputTask = nil
             if let session { try await gateway.close(session) }

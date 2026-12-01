@@ -1,0 +1,159 @@
+{
+  "revision": "46d5bc5be5acf590afdb8349d89bb2533f01ce48",
+  "mode": "Mac CPU_ONLY, separate synthetic isolated clips",
+  "threshold": 0.6,
+  "samples": [
+    {
+      "name": "Jarvis",
+      "wav": "en-enroll-0-0.wav",
+      "sha256": "5f06594538791b58dccda44275a1a8aaf5f2c98ef9abcb90f93fce6e5a78fb80"
+    },
+    {
+      "name": "Jarvis",
+      "wav": "en-enroll-0-1.wav",
+      "sha256": "5f06594538791b58dccda44275a1a8aaf5f2c98ef9abcb90f93fce6e5a78fb80"
+    },
+    {
+      "name": "Jarvis",
+      "wav": "en-enroll-0-2.wav",
+      "sha256": "77a5080e1a6e89225201069373b8be65723da981ff0982ca42c97f0700d20d56"
+    },
+    {
+      "name": "贾维斯",
+      "wav": "zh-enroll-0-0.wav",
+      "sha256": "dc1897cda476e51fdbe1e4ecdda303e2ebc150555df0f97c15b5bf0728693aea"
+    },
+    {
+      "name": "贾维斯",
+      "wav": "zh-enroll-0-1.wav",
+      "sha256": "dc1897cda476e51fdbe1e4ecdda303e2ebc150555df0f97c15b5bf0728693aea"
+    },
+    {
+      "name": "贾维斯",
+      "wav": "zh-enroll-0-2.wav",
+      "sha256": "95e8925f6bd2f451395f454ea6416589a7fa77564e21345f1cf330112db6c405"
+    }
+  ],
+  "pairs": [
+    {
+      "first": "en-enroll-0-0.wav",
+      "second": "en-enroll-0-1.wav",
+      "sameName": true,
+      "forward": 0.9999999233654567,
+      "reverse": 0.9999999233654567,
+      "accepted": true
+    },
+    {
+      "first": "en-enroll-0-0.wav",
+      "second": "en-enroll-0-2.wav",
+      "sameName": true,
+      "forward": 0.9478933300290789,
+      "reverse": 0.9531865964333216,
+      "accepted": true
+    },
+    {
+      "first": "en-enroll-0-0.wav",
+      "second": "zh-enroll-0-0.wav",
+      "sameName": false,
+      "forward": 0.5776281037500927,
+      "reverse": 0.5304182440042495,
+      "accepted": false
+    },
+    {
+      "first": "en-enroll-0-0.wav",
+      "second": "zh-enroll-0-1.wav",
+      "sameName": false,
+      "forward": 0.5776281037500927,
+      "reverse": 0.5304182440042495,
+      "accepted": false
+    },
+    {
+      "first": "en-enroll-0-0.wav",
+      "second": "zh-enroll-0-2.wav",
+      "sameName": false,
+      "forward": 0.5807272153241294,
+      "reverse": 0.5527693877617519,
+      "accepted": false
+    },
+    {
+      "first": "en-enroll-0-1.wav",
+      "second": "en-enroll-0-2.wav",
+      "sameName": true,
+      "forward": 0.9478933300290789,
+      "reverse": 0.9531865964333216,
+      "accepted": true
+    },
+    {
+      "first": "en-enroll-0-1.wav",
+      "second": "zh-enroll-0-0.wav",
+      "sameName": false,
+      "forward": 0.5776281037500927,
+      "reverse": 0.5304182440042495,
+      "accepted": false
+    },
+    {
+      "first": "en-enroll-0-1.wav",
+      "second": "zh-enroll-0-1.wav",
+      "sameName": false,
+      "forward": 0.5776281037500927,
+      "reverse": 0.5304182440042495,
+      "accepted": false
+    },
+    {
+      "first": "en-enroll-0-1.wav",
+      "second": "zh-enroll-0-2.wav",
+      "sameName": false,
+      "forward": 0.5807272153241294,
+      "reverse": 0.5527693877617519,
+      "accepted": false
+    },
+    {
+      "first": "en-enroll-0-2.wav",
+      "second": "zh-enroll-0-0.wav",
+      "sameName": false,
+      "forward": 0.5556267251571019,
+      "reverse": 0.44543413668870924,
+      "accepted": false
+    },
+    {
+      "first": "en-enroll-0-2.wav",
+      "second": "zh-enroll-0-1.wav",
+      "sameName": false,
+      "forward": 0.5556267251571019,
+      "reverse": 0.44543413668870924,
+      "accepted": false
+    },
+    {
+      "first": "en-enroll-0-2.wav",
+      "second": "zh-enroll-0-2.wav",
+      "sameName": false,
+      "forward": 0.556860516468684,
+      "reverse": 0.48949474758572054,
+      "accepted": false
+    },
+    {
+      "first": "zh-enroll-0-0.wav",
+      "second": "zh-enroll-0-1.wav",
+      "sameName": true,
+      "forward": 0.9999998569488525,
+      "reverse": 0.9999998569488525,
+      "accepted": true
+    },
+    {
+      "first": "zh-enroll-0-0.wav",
+      "second": "zh-enroll-0-2.wav",
+      "sameName": true,
+      "forward": 0.9694887027144432,
+      "reverse": 0.9705222166246839,
+      "accepted": true
+    },
+    {
+      "first": "zh-enroll-0-1.wav",
+      "second": "zh-enroll-0-2.wav",
+      "sameName": true,
+      "forward": 0.9694887027144432,
+      "reverse": 0.9705222166246839,
+      "accepted": true
+    }
+  ]
+}

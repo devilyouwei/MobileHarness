@@ -273,9 +273,9 @@ public actor AssistantChatWorker<State: AssistantChatState>: Agent {
         var keywordConfirmed = false
     }
     private var speechInterruptionHistory: [SpeechInterruptionHistory] = []
-    let interruptionKeywordLabels: Set<String>
+    let allowsInterruptionKeyword: @Sendable (String, String) async throws -> Bool
     var speechTerminals: [String] = []
-    private var retiredSpeechGenerations: [String] = []
+    private(set) var retiredSpeechGenerations: [String] = []
     var keywordCleanup: (id: String, task: Task<Void, Never>)?
     func beginDecisionTurn(_ input: AgentInput) {
         guard decisionTurn?.inputID != input.id else { return }
@@ -298,7 +298,7 @@ public actor AssistantChatWorker<State: AssistantChatState>: Agent {
     private var interruptionUtterances: Set<String> = []
     // Retained through the first speech batch dispatch to separate later finals from that batch.
     var interruptionBatchStartedAt: Duration?
-    private var speechCaptureGeneration: String?
+    private(set) var speechCaptureGeneration: String?
     var activePlaybackExecutionID: String?
     var playbackStateVersion: UInt64 = 0
     private var playbackControlSequence: UInt64 = 0
@@ -555,6 +555,7 @@ public actor AssistantChatWorker<State: AssistantChatState>: Agent {
     private func speechCaptureStopped(_ generation: String) {
         guard speechCaptureGeneration == generation else { return }
         speechCaptureGeneration = nil
+        recentWakeUtterances.removeAll(keepingCapacity: true)
         retireSpeechGeneration(generation)
         if continuationObservation != nil { reportInterruptionFailure("Speech capture stopped during interruption") }
         resetContinuationProgress()
@@ -998,6 +999,8 @@ public actor AssistantChatWorker<State: AssistantChatState>: Agent {
     var uiInputs = AgentUIInputs()
     var uiTextOrdinal: UInt64 = 0
     let stateContext: AgentStateContext?
+    let wakeIdentity: @Sendable () async throws -> (name: String?, revision: UUID?, wake: Bool, interrupt: Bool)
+    var recentWakeUtterances: [(id: String, acknowledge: Bool)] = []
     let listening: (any ListeningControlling)?
     /// Handlers for the triggers `Agent.json` declares; installed at the end of initialization.
     private let triggerSlot = Mutex<AgentStateTriggers>(AgentStateTriggers())
@@ -1022,6 +1025,11 @@ public actor AssistantChatWorker<State: AssistantChatState>: Agent {
         conversations: AssistantHistoryStore = AssistantHistoryStore(),
         communications: (any AgentMessageRepository)? = nil,
         listening: (any ListeningControlling)? = nil,
+        allowsInterruptionKeyword: (@Sendable (String, String) async throws -> Bool)? = nil,
+        wakeIdentity:
+            @escaping @Sendable () async throws -> (name: String?, revision: UUID?, wake: Bool, interrupt: Bool) = {
+                (nil, nil, false, false)
+            },
         modelName: @escaping @Sendable () async throws -> String = { "Unspecified model" },
         observations:
             @escaping @Sendable ([AssistantChatObservation], AgentInput, any ChatCapability) async throws ->
@@ -1087,7 +1095,9 @@ public actor AssistantChatWorker<State: AssistantChatState>: Agent {
         }
         taskRecords = supportsSkills ? conversations.tasks : nil
         self.communicationPolicy = configuration.communication
-        interruptionKeywordLabels = State.agentID == .assistant ? try InterruptionKeywordPolicy.load() : []
+        let labels = State.agentID == .assistant ? try InterruptionKeywordPolicy.load() : []
+        self.allowsInterruptionKeyword = allowsInterruptionKeyword ?? { label, _ in labels.contains(label) }
+        self.wakeIdentity = wakeIdentity
         self.listening = listening
         self.modelCapabilities = runtimeCapabilities
         _ = try AgentPrompts.load(named: State.configurationName)

@@ -37,6 +37,7 @@ extension SpeechPerceptionAgent {
         after input: AgentInput, discardEarlierPCM: Bool = false, requireFreshOnset: Bool = false,
         acceptedTranscript: Bool = false
     ) async throws {
+        await closeWakeStream()
         resetKeywordProbe()
         let captureSession = sessionID
         let captureGeneration = nativeCaptureGeneration
@@ -183,7 +184,32 @@ extension SpeechPerceptionAgent {
         await reportVAD(
             result.windows, capturedAt: capturedAt, confirmed: beganTurn ? currentTurn?.id : nil)
         guard vadGeneration == captureGeneration else { return }
-        await updateKeywordProbe(result.windows, capturedAt: capturedAt)
+        let candidate = result.windows.contains(where: { $0.onsetCandidate || $0.speaking })
+        let checkProfile = candidate && !wakeCandidate && wakeStream == nil
+        if !result.windows.isEmpty { wakeCandidate = candidate }
+        if checkProfile, let keywordSettings {
+            keywordLexicon = try await keywordSettings.lexicon()
+            guard vadGeneration == captureGeneration else { return }
+        }
+        if checkProfile, let readWakeProfile {
+            let saved = try await readWakeProfile()
+            if saved?.revision != wakeProfile?.revision {
+                wakeProfile = saved?.matchesName == true ? saved : nil
+            }
+            guard vadGeneration == captureGeneration else { return }
+        }
+        if let profile = wakeProfile, unavailableWakeRevision != profile.revision {
+            do {
+                try await updateWakeName(profile, windows: result.windows, capturedAt: capturedAt)
+            } catch is CancellationError { throw CancellationError() } catch {
+                unavailableWakeRevision = profile.revision
+                await closeWakeStream()
+                reportError(error, input: acceptedInput)
+                await updateKeywordProbe(result.windows, capturedAt: capturedAt)
+            }
+        } else {
+            await updateKeywordProbe(result.windows, capturedAt: capturedAt)
+        }
         guard vadGeneration == captureGeneration else { return }
         let input = acceptedInput.assigning(turn: currentTurn)
         activeInput = input
@@ -211,10 +237,16 @@ extension SpeechPerceptionAgent {
             try await finishUtterance(input: input, recognitionTurn: recognitionTurn, noTextEndpoint: true)
         }
     }
+    private var wakeNameAlone: Bool? {
+        wakeHit.map { (wakeLastVoice ?? $0.matchedAt) <= $0.matchedAt + .milliseconds(220) }
+    }
+
     private func finishUtterance(
         input: AgentInput, recognitionTurn: SpeechRecognitionTurn, noTextEndpoint: Bool = false
     ) async throws {
         let captureGeneration = vadGeneration
+        let nameMatch = wakeHit
+        let nameOnly = wakeNameAlone
         resetKeywordProbe()
         recognitionSuspended = true
         phase = .processing
@@ -239,7 +271,8 @@ extension SpeechPerceptionAgent {
         if input.turn != nil {
             try await communicate(
                 SpeechRecognition(
-                    .final, text: text, generation: captureGeneration, oldestWindowBeforeOnset: oldestWindowBeforeOnset
+                    .final, text: text, generation: captureGeneration, oldestWindowBeforeOnset: oldestWindowBeforeOnset,
+                    wakeMatch: nameMatch, nameOnly: nameOnly
                 ).message(), parent: input)
             guard vadGeneration == captureGeneration else { return }
             publishedRecognitionFinal = true
@@ -261,6 +294,9 @@ extension SpeechPerceptionAgent {
     /// A failed utterance does not close the resident Agent, microphone or output stream.
     func recoverRecognition(_ error: any Error) async {
         let captureGeneration = vadGeneration
+        let nameMatch = wakeHit
+        let nameOnly = wakeNameAlone
+        await closeWakeStream()
         resetKeywordProbe()
         let failedInput = activeInput?.assigning(turn: currentTurn)
         if let failedInput, failedInput.turn != nil, !publishedRecognitionFinal {
@@ -269,7 +305,7 @@ extension SpeechPerceptionAgent {
                 try await communicate(
                     SpeechRecognition(
                         .final, text: "", generation: captureGeneration, failure: detail,
-                        oldestWindowBeforeOnset: oldestWindowBeforeOnset
+                        oldestWindowBeforeOnset: oldestWindowBeforeOnset, wakeMatch: nameMatch, nameOnly: nameOnly
                     ).message(),
                     parent: failedInput)
             } catch { reportError(error, input: failedInput) }
