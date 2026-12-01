@@ -119,6 +119,16 @@ public actor SpeechPerceptionAgent: Agent, VoicePerceptionHandling {
     var onsetCandidatePublished = false
     var oldestWindowBeforeOnset: Duration?
     private var listeningAdmissionEpoch = UUID()
+    struct ListeningConsent: Sendable {
+        let enabled: Bool
+        let cancelsReply: Bool
+        let sessionID: String
+        let changedAt: ContinuousClock.Instant
+    }
+    private var listeningConsentChanged: (@Sendable (ListeningConsent) async -> Void)?
+    func bindListeningConsent(_ callback: @escaping @Sendable (ListeningConsent) async -> Void) {
+        listeningConsentChanged = callback
+    }
     private static let listeningUpdate = InternalTool(
         path: "Speech.Listening.update", required: ["enabled", "paused", "revision"])
     var segmenter: VoiceActivitySegmenter?
@@ -398,6 +408,8 @@ public actor SpeechPerceptionAgent: Agent, VoicePerceptionHandling {
     private func applyListeningPolicy(parent: AgentInput) async throws {
         guard let interactionSessionID else { throw CommunicationError.scopeClosed }
         listeningPolicy.revision += 1
+        let revision = listeningPolicy.revision
+        let enabled = listeningPolicy.enabled
         let payload = InputPayload.text("Listening policy")
         let command = AgentInput(
             id: UUID().uuidString,
@@ -406,14 +418,16 @@ public actor SpeechPerceptionAgent: Agent, VoicePerceptionHandling {
                 payload: payload, source: "speechPerception", origin: .agent,
                 rootID: parent.metadata.rootID, parentID: parent.id, generation: parent.metadata.generation))
         // Close the Agent gate synchronously when no confirmed utterance must finish first.
-        if !listeningPolicy.enabled, !isUtteranceActive() {
+        if !enabled, !isUtteranceActive() {
             recognitionSuspended = true
         }
+        await listeningConsentChanged?(
+            .init(enabled: enabled, cancelsReply: !enabled, sessionID: interactionSessionID, changedAt: .now))
+        guard listeningPolicy.revision == revision, lifecycle != .stopped else { return }
         try emit(
             .toolCall(
                 Self.listeningUpdate.call([
-                    "enabled": String(listeningPolicy.enabled), "paused": "false",
-                    "revision": String(listeningPolicy.revision),
+                    "enabled": String(enabled), "paused": "false", "revision": String(revision),
                 ])), input: command)
         await refreshIsland()
         traceListening("policy.emitted")
@@ -433,7 +447,10 @@ public actor SpeechPerceptionAgent: Agent, VoicePerceptionHandling {
         listeningPolicy.revision += 1
         let policy = SpeechActions.ListeningPolicy(
             enabled: listeningPolicy.enabled, paused: false, revision: listeningPolicy.revision)
+        await listeningConsentChanged?(
+            .init(enabled: enabled, cancelsReply: false, sessionID: sessionID, changedAt: .now))
         await refreshIsland()
+        guard listeningPolicy.revision == policy.revision, lifecycle != .stopped else { throw CancellationError() }
         return policy
     }
 

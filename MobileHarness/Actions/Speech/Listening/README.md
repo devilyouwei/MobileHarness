@@ -25,7 +25,7 @@ FunctionContracts owns the voice output, presentation and perception interfaces.
 
 SpeechModule binds startListening and stopListening as Actions. Validation also supports preflight. VoiceSessionCoordinator.setListening verifies root session, startup and settings, then applies the authoritative enabled, paused and revision values from VoicePerceptionHandling.setListening. Revisions reject late snapshots.
 
-stopListening revokes perception permission, stops playback, invalidates the capture generation and gates the microphone. Completion joins cleanupTask, including prior cleanup and closeCapture. This Action leaves its caller's business task running. UI stop gestures and shutdown cancel replies. System audio interruptions retire capture while preserving the reply. Capture can resume only with valid permission and an explicit user start. Explicit stop restores the stopped status even if already stopped. Internal shutdown retains failure diagnostics.
+stopListening revokes perception permission, stops playback, invalidates the capture generation and gates the microphone. Completion joins cleanupTask, including prior cleanup and closeCapture. This Action leaves its caller's business task running. Host stops report revocation before requesting cancellation of the reply current at revocation. System audio interruptions retire capture while preserving the reply. Capture can resume only with valid permission and an explicit user start. Explicit stop restores the stopped status even if already stopped. Internal shutdown retains failure diagnostics.
 
 ## Recording hold
 

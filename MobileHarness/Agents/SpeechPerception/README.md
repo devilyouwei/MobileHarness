@@ -183,7 +183,7 @@ VAD 达到静音端点时，同一 PCM 消费任务等待可选 `SpeechEndpointC
 
 ## 聆听、取消与完成
 
-同意只在本会话有效。撤销或暂停推进接纳 epoch，异步提交后重验 UI 代际。原生 stopListening(sessionID:) 撤销许可，公开启停 Action 用 setListening(enabled:sessionID:) 更新同一许可并返回单调 revision。执行方应用策略并加入原生完成。
+Consent applies to the current interaction session. Revocation or pause advances the admission epoch. The role revalidates the UI generation after asynchronous admission. The native host revokes consent through `stopListening(sessionID:)`. The public listening Actions update the same policy through `setListening(enabled:sessionID:)` and receive its monotonic revision. The runtime receives the committed consent snapshot before the native policy is emitted or returned. The snapshot includes its commit time and whether the host stop intends to cancel the current reply. The execution owner applies the policy and joins native completion.
 
 最终文本发布后，感知重置识别器并结束本轮。全双工路线持续接纳音频，并按播放状态调整起声门槛；受限路线由实际播放准入暂停识别，播放完成或取消后通过执行端恢复。重置校验采集会话和代际，新播放准入可阻止旧恢复开放识别。
 

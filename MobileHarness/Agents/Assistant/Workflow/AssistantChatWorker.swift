@@ -285,6 +285,9 @@ public actor AssistantChatWorker<State: AssistantChatState>: Agent {
         decisionTurn = .init(id: UUID(), inputID: input.id, sessionID: input.sessionID)
     }
     let speechSessionID: String?
+    private var listeningEnabled: Bool
+    private var listeningChangedAt: ContinuousClock.Instant?
+    private var replyAtListeningRevocation: UUID?
     var speechUtterances: Set<String> = []
     private struct ContinuationObservation: Equatable {
         let id: UUID
@@ -306,6 +309,7 @@ public actor AssistantChatWorker<State: AssistantChatState>: Agent {
     private var pendingPlaybackVolume: String?
     private var speechEnergy: (utterance: String, energy: SpeechActivity.Energy)?
     private var continuationWatchdog: Task<Void, Never>?
+    private var continuationNotice: Task<Void, Never>?
 
     func noteSpeechTerminal(_ input: AgentInput) -> Bool {
         guard input.sessionID == speechSessionID, let turn = input.turn,
@@ -423,8 +427,38 @@ public actor AssistantChatWorker<State: AssistantChatState>: Agent {
         if !preserveBatchCutoff { interruptionBatchStartedAt = nil }
         continuationWatchdog?.cancel()
         continuationWatchdog = nil
+        if let continuationNotice, let observation = continuationObservation, let uiHome {
+            continuationNotice.cancel()
+            let noticeID = observation.id.uuidString + ".interruption.capture"
+            Task { @MainActor in uiHome.notices.dismissToast(id: noticeID) }
+        }
+        continuationNotice = nil
         continuationObservation = nil
         continuationReady = false
+    }
+
+    func updateListeningConsent(
+        enabled: Bool, cancelsReply: Bool, sessionID: String, changedAt: ContinuousClock.Instant
+    ) {
+        guard sessionID == speechSessionID, listeningChangedAt.map({ changedAt > $0 }) ?? true else { return }
+        listeningChangedAt = changedAt
+        listeningEnabled = enabled
+        if !enabled {
+            if cancelsReply {
+                replyAtListeningRevocation = decisionTurn?.sessionID == sessionID ? decisionTurn?.id : nil
+            }
+            cancelInterruptionWait()
+            clearSpeechUtterances()
+            drain()
+        }
+    }
+
+    func interruptReplyAtListeningRevocation(sessionID: String) async throws {
+        guard sessionID == speechSessionID, let target = replyAtListeningRevocation else { return }
+        replyAtListeningRevocation = nil
+        _ = try await admitInterrupt(
+            .init(target: .reply(target)), sessionID: sessionID, source: "runtime", keyword: nil,
+            observesContinuation: false)
     }
 
     func finishInterruptionWaitIfReady() {
@@ -451,6 +485,7 @@ public actor AssistantChatWorker<State: AssistantChatState>: Agent {
     /// Each activity message carries its own fact. Capture identity fences messages from a retired microphone stream.
     func receiveSpeechActivity(_ input: AgentInput, _ activity: SpeechActivity) async throws {
         guard input.sessionID == speechSessionID, lifecycle != .stopped,
+            listeningEnabled || activity.kind == .captureStopped,
             !retiredSpeechGenerations.contains(activity.generation)
         else { return }
         if activity.kind != .captureStopped, speechCaptureGeneration != activity.generation {
@@ -585,7 +620,9 @@ public actor AssistantChatWorker<State: AssistantChatState>: Agent {
         speechCaptureGeneration = nil
         recentWakeUtterances.removeAll(keepingCapacity: true)
         retireSpeechGeneration(generation)
-        if continuationObservation != nil { reportInterruptionFailure("Speech capture stopped during interruption") }
+        if continuationObservation != nil {
+            reportInterruptionFailure("Speech capture stopped during interruption", presentsNotice: false)
+        }
         resetContinuationProgress()
         clearSpeechUtterances()
     }
@@ -610,27 +647,35 @@ public actor AssistantChatWorker<State: AssistantChatState>: Agent {
     }
 
     private func continuationStalled(_ probe: ContinuationObservation) {
-        guard continuationObservation == probe, !continuationReady else { return }
-        reportInterruptionFailure("Speech interruption observation stalled")
+        guard !Task.isCancelled, continuationObservation == probe, !continuationReady else { return }
+        let notice = reportInterruptionFailure(
+            "Speech interruption observation stalled", presentsNotice: continuationNotice == nil)
+        if let notice { continuationNotice = notice }
     }
 
-    func reportInterruptionFailure(_ reason: String, cleanup: Bool = false) {
+    @discardableResult
+    private func reportInterruptionFailure(
+        _ reason: String, cleanup: Bool = false, presentsNotice: Bool = true
+    ) -> Task<Void, Never>? {
         let code = cleanup ? "interruption.cleanup" : "interruption.capture"
-        let scope = activeInterruption?.id ?? continuationObservation?.id.uuidString ?? UUID().uuidString
+        let scope = cleanup ? activeInterruption?.id : continuationObservation?.id.uuidString
         let input = AgentInput(
             id: UUID().uuidString, sessionID: activeInterruption?.sessionID ?? speechSessionID ?? "assistant",
             payload: .event("interruption.failure"))
         let diagnostic = AgentFailureDiagnostic(category: .runtime, code: code, detail: reason)
         emit(.control("agent.error: \(reason)"), for: input, failure: diagnostic)
-        guard let uiHome else { return }
+        guard presentsNotice, let uiHome else { return nil }
         let copy = AppLanguage(preferredLanguage: language())
         let issue = ExecutionIssue(
-            id: scope + "." + code, title: copy.text("Assistant"), source: descriptor.id.rawValue,
+            id: (scope ?? input.id) + "." + code, title: copy.text("Assistant"), source: descriptor.id.rawValue,
             message: reason, failureCode: code, inputID: input.id,
             userMessage: cleanup
                 ? copy.text("Automatic replies are paused because Action cleanup could not be confirmed.")
                 : copy.text("Waiting for microphone capture to resume after interruption."))
-        Task { @MainActor in uiHome.notices.offerToast(issue) }
+        return Task { @MainActor in
+            guard !Task.isCancelled else { return }
+            uiHome.notices.offerToast(issue)
+        }
     }
 
     func interruptionGenerationJoined(_ id: String) async throws {
@@ -709,7 +754,7 @@ public actor AssistantChatWorker<State: AssistantChatState>: Agent {
 
     func admitInterrupt(
         _ signal: AssistantInterrupt, sessionID: String, source: String, keyword: (AgentInput, SpeechKeywordMatch)?,
-        cause: AssistantReplyTruncation.Cause? = nil
+        cause: AssistantReplyTruncation.Cause? = nil, observesContinuation: Bool = true
     ) async throws -> AssistantInterruptResult {
         guard lifecycle == .running || lifecycle == .paused else { throw HarnessError.notRunning }
         let key = "\(source)|\(sessionID)|\(signal.id)"
@@ -733,7 +778,7 @@ public actor AssistantChatWorker<State: AssistantChatState>: Agent {
             SpeechUtteranceIdentity(generation: $0.1.generation, utterance: $0.1.utterance)
         }
         if let (_, keyword) = keyword, let keywordUtterance {
-            guard lifecycle == .running, listening?.isSpeaking != false,
+            guard lifecycle == .running, listeningEnabled, listening?.isSpeaking != false,
                 !retiredSpeechGenerations.contains(keyword.generation),
                 speechCaptureGeneration == nil || speechCaptureGeneration == keyword.generation,
                 !speechInterruptionHistory.contains(where: { $0.utterance == keywordUtterance && $0.keywordAdmitted }),
@@ -765,7 +810,7 @@ public actor AssistantChatWorker<State: AssistantChatState>: Agent {
         interruptedInputs.insert(victim)
         worker?.cancel()
         // Only an accepted interruption against an active reply opens the 64-window post-interruption buffer.
-        if fullDuplex, sessionID == speechSessionID {
+        if observesContinuation, fullDuplex, listeningEnabled, sessionID == speechSessionID {
             let cutoff = SpeechSignalClock.offset(at: admittedAt)
             continuationObservation = .init(id: signal.id, since: cutoff)
             interruptionBatchStartedAt = cutoff
@@ -1054,6 +1099,7 @@ public actor AssistantChatWorker<State: AssistantChatState>: Agent {
         controlLog: (any RuntimeLogWriting)? = nil,
         inputQueueStatus: @escaping @Sendable (Int, Int) async -> Void = { _, _ in },
         uiHome: UIHomeContainer? = nil, uiSessionID: String? = nil, speechSessionID: String? = nil,
+        listeningInitiallyEnabled: Bool = true,
         capacity: Int = 32, presentsReply: Bool = false,
         outputCapacity: Int = 256, chat: (any ChatCapability)? = nil,
         chatProvider: (@Sendable () async throws -> any ChatCapability)? = nil,
@@ -1088,6 +1134,7 @@ public actor AssistantChatWorker<State: AssistantChatState>: Agent {
         self.uiHome = uiHome
         self.uiSessionID = uiSessionID
         self.speechSessionID = speechSessionID
+        self.listeningEnabled = listeningInitiallyEnabled
         guard uiHome == nil || uiSessionID != nil else { throw CommunicationError.invalidPayload }
         guard (1...8191).contains(capacity), (1...8192).contains(outputCapacity) else {
             throw CommunicationError.invalidPayload

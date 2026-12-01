@@ -7,6 +7,7 @@ import FunctionContracts
 import Gateway
 import ModelKit
 import StorageCore
+import Synchronization
 import Testing
 import UI
 
@@ -712,6 +713,8 @@ extension LiveRuntimeTests {
             interactionSessionID: "listening-ui", residentListening: true, uiHome: ui.home,
             context: AgentContextRepository(
                 agent: .speechPerception, scope: UUID().uuidString, state: SpeechPerceptionContextState()))
+        let consent = Mutex<[SpeechPerceptionAgent.ListeningConsent]>([])
+        await agent.bindListeningConsent { snapshot in consent.withLock { $0.append(snapshot) } }
         try await agent.start()
         var outputs = agent.outputs.makeAsyncIterator()
         try await ui.home.listeningRequests.submitControl(.setEnabled(true))
@@ -731,6 +734,18 @@ extension LiveRuntimeTests {
         }
         try await agent.resume()
         try await ui.home.listeningRequests.submitControl(.setEnabled(false))
+        let disabled = try #require(await outputs.next())
+        guard case .toolCall(let stopCall) = disabled.output else { throw HarnessError.invalidTransition }
+        #expect(stopCall.arguments["enabled"] == "false")
+        let gestureUpdates = consent.withLock { $0 }
+        #expect(gestureUpdates.map(\.enabled) == [true, false])
+        #expect(gestureUpdates.map(\.cancelsReply) == [false, true])
+        let action = try await agent.setListening(enabled: false, sessionID: "listening-ui")
+        #expect(!action.enabled)
+        let actionUpdate = try #require(consent.withLock { $0.last })
+        #expect(!actionUpdate.enabled && !actionUpdate.cancelsReply)
+        #expect(actionUpdate.sessionID == "listening-ui")
+        #expect(actionUpdate.changedAt > (try #require(gestureUpdates.last)).changedAt)
         await agent.stop()
         await ui.stop()
     }

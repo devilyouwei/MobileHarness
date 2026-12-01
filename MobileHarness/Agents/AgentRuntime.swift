@@ -385,6 +385,7 @@ import StorageFiles
                 decisionLog: decisionLog, keywordLog: { log?.record(.decision($0)) }, controlLog: log,
                 inputQueueStatus: { ready, deciding in await inputQueueStatus(ready, deciding) },
                 uiHome: home, uiSessionID: applicationControlSessionID, speechSessionID: interactionSessionID,
+                listeningInitiallyEnabled: false,
                 presentsReply: true, chatProvider: chatProvider, conversations: conversations,
                 communications: communications, listening: listening,
                 allowsInterruptionKeyword: { label, phrase in
@@ -468,7 +469,7 @@ import StorageFiles
                 interactionSessionID: interactionSessionID,
                 startInteraction: { [interaction] in try await interaction.start() },
                 cancelReply: { [interaction, interactionSessionID] in
-                    try await interaction.interruptConversation(sessionID: interactionSessionID)
+                    try await interaction.interruptReplyAtListeningRevocation(sessionID: interactionSessionID)
                 },
                 startSpeech: { [interaction] synthesis, store in
                     guard let speech = interaction.speech else { throw AgentContainerError.unavailable }
@@ -485,7 +486,7 @@ import StorageFiles
                 },
                 makePerception: {
                     [
-                        interactionSessionID, uiHome, contextScope,
+                        interaction, interactionSessionID, uiHome, contextScope,
                         detection = business.speechDetection, enhancementEnabled = business.speechEnhancementEnabled,
                         wakeNames, interruptionWords, keywordDetection = business.keywordDetection
                     ] in
@@ -498,6 +499,11 @@ import StorageFiles
                         speechDetection: detection,
                         context: try Self.context(
                             .speechPerception, SpeechPerceptionContextState(), scope: contextScope))
+                    await perception.bindListeningConsent { [weak assistant = interaction.agent] consent in
+                        await assistant?.updateListeningConsent(
+                            enabled: consent.enabled, cancelsReply: consent.cancelsReply, sessionID: consent.sessionID,
+                            changedAt: consent.changedAt)
+                    }
                     await perception.bindKeywordSettings(interruptionWords)
                     await perception.bindWakeProfile { try await wakeNames.profile() }
                     return perception

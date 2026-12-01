@@ -28,3 +28,5 @@ AgentConfigurationTests cover localized role and Skill Markdown, structured role
 [AssistantCommunicationFixture.swift](AssistantCommunicationFixture.swift) provides synthetic endpoints for deterministic protocol tests and single-request smoke tests through the Assistant and Gateway.
 
 InputDecisionTests use a Decision fixture with controlled cleanup to verify that replacement waits for cancellation, only the latest candidate reaches inference, stale results cannot interrupt, and input handling recovers after timeout or exit. Agent integration tests check that superseded inputs enter the next batch. Physical-device cancellation of Laya/CoreAI inference requires separate validation.
+
+Listening consent regressions cover stopping a reply with a gesture, revoking consent during a post-interruption wait, reopening before an old reply cancellation, rejecting stale consent, and dismissing a genuine capture recovery notice on stop. A synthetic chat verifies that queued text continues after cleanup.

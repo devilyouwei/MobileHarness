@@ -141,7 +141,11 @@ extension ApplicationControlAgent {
         let previous = diagnosticCounts[issue.id]
         if let previous, count <= previous { return }
         let age = Date().timeIntervalSince(issue.time)
-        let showsToast = previous == nil && issue.context?.callID == nil && (-5...15).contains(age)
+        // The Assistant presents one recovery notice if its speech observation stalls.
+        let isCaptureDiagnostic =
+            issue.source == AgentID.assistant.rawValue && issue.failureCode == "interruption.capture"
+        let showsToast =
+            !isCaptureDiagnostic && previous == nil && issue.context?.callID == nil && (-5...15).contains(age)
         if previous == nil {
             if diagnosticOrder.count == 128 {
                 diagnosticCounts.removeValue(forKey: diagnosticOrder.removeFirst())

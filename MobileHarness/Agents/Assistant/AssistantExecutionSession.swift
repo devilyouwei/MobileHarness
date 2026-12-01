@@ -190,6 +190,11 @@ public actor AssistantExecutionSession {
         _ = try await agent.requestInterrupt(AssistantInterrupt(), sessionID: sessionID)
     }
 
+    func interruptReplyAtListeningRevocation(sessionID: String) async throws {
+        guard started, !closed else { return }
+        try await agent.interruptReplyAtListeningRevocation(sessionID: sessionID)
+    }
+
     private func performInterruption(sessionID: String, id: String) async throws {
         guard started, !closed else { throw CommunicationError.unavailableTarget }
         async let calls: Void = output.cancelCalls(for: agent, sessionID: sessionID, interruptionID: id)

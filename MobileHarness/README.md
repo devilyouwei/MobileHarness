@@ -1246,19 +1246,23 @@ Assistant owns both voice interruption paths. With keyword detection enabled, Sp
 
 ```mermaid
 flowchart LR
-    Admit["Assistant accepts interruption"] --> Capture["Keep active onset and observe 64 complete VAD windows"]
+    Admit["Assistant accepts interruption"] --> Consent{"Listening enabled?"}
+    Consent -->|Yes| Capture["Keep active onset and observe 64 complete VAD windows"]
+    Consent -->|No| CancelWait["Speech observation cancelled or skipped"]
+    Capture -->|Consent revoked| CancelWait
     Admit --> Cleanup["Join old generation and session Action cleanup"]
     Capture --> Boundary["64th window closes new onset admission"]
     Capture --> ASR["Settle qualifying candidates and their ASR finals"]
-    Boundary --> Ready{"Window, speech and cleanup settled?"}
+    Boundary --> Ready{"Speech observation and cleanup settled?"}
     ASR --> Ready
     Cleanup --> Ready
+    CancelWait --> Ready
     Boundary --> Late["Later onsets use the ordinary input queue"]
     Ready -->|Yes| Dispatch["Dispatch the retained input batch"]
     Ready -->|Pending| Hold["Keep the queue"]
 ```
 
-The first 64 complete VAD windows after admission define the continuation interval. An onset already active at admission or starting by window 64 can wait for its complete ASR result beyond that point. A later onset enters ordinary admission and stays outside the retained batch. Cleanup and speech intake run in parallel. A capture replacement restarts window counting, while unconfirmed Action cleanup holds dispatch and surfaces a diagnostic. See [Assistant continuation workflow](Agents/Assistant/Input/README.md#post-interruption-wait).
+With listening enabled, the first 64 complete VAD windows after admission define the continuation interval. An onset already active at admission or starting by window 64 can wait for its complete ASR result beyond that point. A later onset enters ordinary admission and stays outside the retained batch. Cleanup and speech intake run in parallel. SpeechPerception reports committed listening consent through a runtime callback before the native listening policy is applied. Revocation ends the Assistant's observation. A capture replacement while listening is enabled restarts window counting. Unconfirmed Action cleanup holds dispatch and surfaces a diagnostic. See [Assistant continuation workflow](Agents/Assistant/Input/README.md#post-interruption-wait).
 
 During ordinary generation, Assistant keeps admitting input while the round's Channels and feedback settle. Actions owns the effect ordering and execution results. Storage records dispatched requests, replies, Action results and Task commits. Independent Writer work may continue through an Assistant interruption. See [Assistant multi-Channel output](Agents/Assistant/README.md#input-timeline-and-channels) and [Actions scheduling](Actions/Support/Shell/README.md#scheduling).
 

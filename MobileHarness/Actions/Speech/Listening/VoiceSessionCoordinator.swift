@@ -541,9 +541,8 @@ public enum VoiceReplyCancellation {
             replyCancellationTask = Task { [weak self] in
                 guard let self else { return }
                 defer { replyCancellationTask = nil }
-                async let policy: Void = publishListeningStop()
-                async let reply: Void = cancelReplyWork()
-                _ = await (policy, reply)
+                await publishListeningStop()
+                await cancelReplyWork()
             }
         }
         private func publishListeningStop() async {

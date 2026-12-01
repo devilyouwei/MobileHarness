@@ -544,6 +544,21 @@ private actor FailedDiagnosticDatabase: DatabaseStorage {
     await fixture.stop(activity: activity)
 }
 
+@Test(.actionCatalog) @MainActor func assistantCaptureDiagnosticsStayInRuntimeIssues() async throws {
+    let state = RuntimeLogState()
+    let activity = AgentRuntimeLogWorkflow(log: state)
+    let fixture = try await RuntimeFailurePresentationFixture(log: state)
+    try await fixture.start(activity: activity)
+    try await fixture.runtime.agent.observeFailure(
+        RuntimeFailureEvent(
+            source: "assistant", title: "Assistant", message: "Speech capture stopped during interruption",
+            failureCode: "interruption.capture", category: "runtime"))
+    try await containerEventually { state.issues.count == 1 }
+    #expect(state.issues.first?.failureCode == "interruption.capture")
+    #expect(fixture.ui.home.notices.errorToast == nil)
+    await fixture.stop(activity: activity)
+}
+
 @Test(.actionCatalog) @MainActor func runtimeFailureStillOffersToastWhenLogIsDisabled() async throws {
     let activity = AgentRuntimeLogWorkflow()
     let fixture = try await RuntimeFailurePresentationFixture()

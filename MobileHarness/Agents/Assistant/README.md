@@ -177,7 +177,7 @@ Selected models are exclusive: D3 Edge, Vela, or existing local/cloud Chat throu
 
 Logs distinguish the raw boolean from signal status (`not_requested`, `no_target`, `target_expired`, `interrupted`, `interrupt_failed`, `decision_failed`), selected model, submitted semantic request and failure details. The measured duration covers classification, excluding earlier queue waiting and signal application/cleanup. Historical UI dispositions remain readable but are not produced by the new classifier. Only a completed interruption emits transient Island feedback. There is no discard/continue-listening path, held speech buffer or fragment concatenation.
 
-A full-duplex interruption waits for at least 64 actual VAD windows. Assistant retains onset active at admission and any candidate that starts by window 64. Qualifying speech may finish beyond the boundary. A later utterance uses ordinary admission and stays outside the retained batch. Execution cleanup runs in parallel; dispatch requires the full window, settled speech and confirmed cleanup. See [post-interruption wait](Input/README.md#post-interruption-wait).
+A full-duplex interruption with listening enabled observes at least 64 actual VAD windows. Assistant retains onset active at admission and any candidate that starts by window 64. Qualifying speech may finish beyond the boundary. A later utterance uses ordinary admission and stays outside the retained batch. Execution cleanup runs in parallel. Dispatch requires confirmed cleanup and, while listening continues, the full window and settled speech. A host stop ends the observation and targets the reply current at revocation. See [post-interruption wait](Input/README.md#post-interruption-wait).
 
 ## Input timeline and channels
 

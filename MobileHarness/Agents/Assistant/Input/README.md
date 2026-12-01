@@ -37,23 +37,27 @@ The Assistant retains up to 128 terminal utterance receipts. Final ASR enters no
 
 ### Post-interruption wait
 
-An idle ASR final joins the ordinary queue and can dispatch as soon as the queue is ready. Only an accepted interruption opens the post-interruption buffer. The buffer waits for at least 64 complete 512-sample VAD windows from interruption admission. It retains candidates and confirmed utterances active at admission and accepts new candidates through window 64 inclusive. A qualifying candidate can confirm after window 64. Its utterance stays pending through ASR terminal admission, including empty and failed results. Cleanup can continue in parallel with both steps.
+An idle ASR final joins the ordinary queue and can dispatch as soon as the queue is ready. An accepted interruption opens the post-interruption buffer when listening consent is active. The buffer waits for at least 64 complete 512-sample VAD windows from interruption admission. It retains candidates and confirmed utterances active at admission and accepts new candidates through window 64 inclusive. A qualifying candidate can confirm after window 64. Its utterance stays pending through ASR terminal admission, including empty and failed results. Cleanup can continue in parallel with both steps.
 
 ```mermaid
 flowchart TD
-    Open["Interruption accepted at T0"] --> Observe["Retain existing onset and count actual VAD windows"]
+    Open["Interruption accepted at T0"] --> Consent{"Listening enabled?"}
+    Consent -->|Yes| Observe["Retain existing onset and count actual VAD windows"]
+    Consent -->|No| Stop["Speech observation skipped or cancelled"]
     Open --> Cleanup["Join previous generation and Action cleanup"]
+    Observe -->|Consent revoked| Stop
     Observe --> Cut["Close onset admission after window 64"]
     Observe --> Settle["Qualifying onset clears or its ASR settles"]
     Cut --> Queue["Later onset leads to an ordinary queue entry"]
-    Cut --> Join{"Window reached, speech settled and cleanup confirmed?"}
+    Cut --> Join{"Speech observation and cleanup settled?"}
     Settle --> Join
+    Stop --> Join
     Cleanup --> Join
     Join -->|Yes| Head["Dispatch the retained batch"]
     Join -->|Pending| Wait["Keep waiting"]
 ```
 
-For each onset, the VAD and ASR Signals carry the oldest capture time of its preceding 64 complete windows when available. Assistant compares that time with T0 to classify the onset even when the ASR final arrives on its channel first. The first released batch keeps late speech separate from retained input. Its user message contains the timestamped inputs admitted to that batch. The system marker in conversation history identifies the preceding interrupted reply. A capture replacement clears observation state and restarts counting. Stalled capture and unconfirmed cleanup preserve queued inputs and surface a diagnostic.
+For each onset, the VAD and ASR Signals carry the oldest capture time of its preceding 64 complete windows when available. Assistant compares that time with T0 to classify the onset even when the ASR final arrives on its channel first. The first released batch keeps late speech separate from retained input. Its user message contains the timestamped inputs admitted to that batch. The system marker in conversation history identifies the preceding interrupted reply. A capture replacement clears observation state and restarts counting. Revoking consent ends the observation and cancels its watchdog. Queued text remains eligible after any outstanding reply cleanup settles. See [the worker's recovery policy](../Workflow/README.md).
 
 ### `speaking` and `quiet`
 

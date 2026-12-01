@@ -1066,6 +1066,74 @@ func quietFinalSpeechIsJudgedInsteadOfEnteringTheConversation() async throws {
 @Test(
     .actionCatalog, .timeLimit(.minutes(1)),
     arguments: [
+        "gestureDuringReply", "gestureDuringWait", "actionDuringWait", "reopenBeforeCancel", "staleStop",
+        "captureFault",
+    ])
+@MainActor
+func listeningConsentControlsInterruptionRecovery(scenario: String) async throws {
+    let main = DeferredBooleanChat(blocksFirst: true)
+    let ui = UIContainer()
+    try ui.start()
+    let agent = try FixtureNativeAgent(
+        fullDuplex: true, uiHome: ui.home, uiSessionID: "ui", speechSessionID: "s",
+        listeningInitiallyEnabled: false, chat: main,
+        context: AgentContextRepository(
+            agent: FixtureNativeChatState.agentID, scope: UUID().uuidString, state: FixtureNativeChatState()))
+    _ = try await bindSpeechRequests(agent)
+    let pump = Task { for try await _ in FixtureGenerationOutputs(agent: agent) {} }
+    defer { pump.cancel() }
+    await agent.bindFixtureInputInterruption { session in
+        try await agent.receive(AssistantSessionControl.interruptSession.input(sessionID: session))
+    }
+    try await agent.start()
+    let initialEnable = ContinuousClock.now
+    await agent.updateListeningConsent(enabled: true, cancelsReply: false, sessionID: "s", changedAt: initialEnable)
+    try await agent.receive(speechSignal(SpeechActivity(.captureStarted, generation: "capture")))
+    try await agent.receive(.init(id: "original", sessionID: "s", payload: .text("original")))
+    for _ in 0..<1000 where await main.requests.isEmpty { try await Task.sleep(for: .milliseconds(2)) }
+    try #require(await main.requests.count == 1)
+    try await agent.receive(.init(id: "queued", sessionID: "s", payload: .text("queued text")))
+
+    if scenario != "gestureDuringReply", scenario != "reopenBeforeCancel" {
+        #expect(try await agent.requestInterrupt(.init(), sessionID: "s") == .interrupted)
+        try #require(await agent.interruptionWait != nil)
+    }
+    if scenario == "staleStop" {
+        await agent.updateListeningConsent(
+            enabled: false, cancelsReply: true, sessionID: "s", changedAt: initialEnable - .milliseconds(1))
+        try #require(await agent.interruptionWait != nil)
+        try await finishVADWindow(agent)
+    } else if scenario == "captureFault" {
+        try await agent.receive(speechSignal(SpeechActivity(.captureStopped, generation: "capture")))
+        #expect(ui.home.notices.errorToast == nil)
+        #expect(await main.requests.count == 1)
+        for _ in 0..<1200 where ui.home.notices.errorToast == nil { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(ui.home.notices.errorToast?.failureCode == "interruption.capture")
+        await agent.updateListeningConsent(enabled: false, cancelsReply: true, sessionID: "s", changedAt: .now)
+        for _ in 0..<100 where ui.home.notices.errorToast != nil { try await Task.sleep(for: .milliseconds(2)) }
+        #expect(ui.home.notices.errorToast == nil)
+    } else {
+        await agent.updateListeningConsent(
+            enabled: false, cancelsReply: scenario != "actionDuringWait", sessionID: "s", changedAt: .now)
+        try await agent.receive(speechSignal(SpeechActivity(.captureStopped, generation: "capture")))
+        if scenario == "reopenBeforeCancel" {
+            await agent.updateListeningConsent(enabled: true, cancelsReply: false, sessionID: "s", changedAt: .now)
+            try await agent.receive(speechSignal(SpeechActivity(.captureStarted, generation: "reopened")))
+        }
+        try await agent.interruptReplyAtListeningRevocation(sessionID: "s")
+        #expect(await agent.interruptionWait == nil)
+        #expect(ui.home.notices.errorToast == nil)
+    }
+    for _ in 0..<1000 where await main.requests.count < 2 { try await Task.sleep(for: .milliseconds(2)) }
+    #expect(await main.requests.count == 2)
+    #expect(await main.requests.last?.messages.contains { $0.content.contains("queued text") } == true)
+    await agent.stop()
+    await ui.stop()
+}
+
+@Test(
+    .actionCatalog, .timeLimit(.minutes(1)),
+    arguments: [
         "noSpeech", "candidate", "candidateClears", "final", "duringCleanup", "twoTurns", "empty",
         "deliveryFailure", "captureClosed",
     ])
