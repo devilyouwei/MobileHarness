@@ -1061,7 +1061,7 @@ Agents submits a frozen request to ModelKit, resolves streamed output against it
 
 Call completion, delivery, round closure and the next inference are separate boundaries. Results retain endpoint/incarnation/session/input/round/execution identity and opaque cognitive correlation; Agents interprets turn/Task semantics. Late results cannot target the latest chat or awaken a replacement owner. Reply barriers also join synthesis and playback before continuation.
 
-Assistant associates each source-bearing reply Action with its call identity and source text. At interruption admission it captures the current candidates. On interruption, Agents cancels the execution scope and joins outstanding round delivery through the Actions management port before confirming cleanup. Assistant then checkpoints the successful Actions' fragments in submission order through Storage and projects the settled reply into the next model request. Storage retains the raw generation and execution evidence under the original request ID.
+Assistant associates each source-bearing reply Action with its call identity and source text. At interruption admission it captures the current candidates. On interruption, Agents cancels the execution scope and joins outstanding round delivery through the Actions management port before confirming cleanup. Assistant then checkpoints function tokens whose mapped Actions all completed successfully. Speech playback and its caption share a token. Incomplete tokens are omitted, and retained ranges are joined in source order. Assistant projects a separate interruption system message into the next model request. Only the model request log stores the serialized marker.
 
 Model-generated business values, rejected calls and real call failures can become execution observations. Native Tool continuations preserve complete call/result pairs. A successful Void call or pure cancellation only settles execution. Runtime-generated speech and presentation calls can affect cleanup and diagnostics, while their receipts stay outside model observations. Transport, parsing, lifecycle and cancellation failures do not automatically retry device effects. Partial and unknown effects and cleanup failures retain their evidence. Action deadlines belong to execution; conversation has no hidden universal TTL. See [Assistant continuation](Agents/Assistant/README.md#results-history-and-continuation), [Results](Actions/Support/Shell/README.md#results-and-feedback) and [ExecutionRuntime](Actions/Support/README.md).
 
@@ -1192,7 +1192,7 @@ sequenceDiagram
     A->>A: join reply / synthesis / playback barriers
 ```
 
-The wake-word editor prepares its reply before playback. The selected speech provider generates PCM during save. Storage publishes a WAV under Resources/Audio and the profile records its fileID. An isolated wake then submits Speech.Playback.speak with this fileID. Both sources use the same native playback controls and execution-scoped activity feedback.
+The wake-word editor prepares its reply before playback. The selected speech provider generates PCM during save. Storage publishes a WAV under Resources/Audio and the profile records its fileID. An isolated wake issues an internal Speech.Playback.speak Tool Call with this fileID and ignores a busy playback result. Both sources use the same native playback controls and execution-scoped activity feedback.
 
 
 Assistant maps natural text through its injected speech-output interface into an owner-bound AudioCache ID and a playback call. Its private speech producer owns ModelKit TTS, bounded FIFO admission and joined cancellation; it has no separate Agent registration or messaging endpoint. Actions checks out the matching single-use stream and waits for native output drain. Synthesis admission, producer completion, playback drain and listening restoration are joined separately.
@@ -1667,7 +1667,7 @@ Memory authorizes history requests; Actions owns queries, mutations and presenta
 | Photos, settings and workspace files | Controlled Storage.files namespaces; pending/ready/compensation rather than cross-backend atomic transactions. |
 | Model artifacts and download metadata | ModelKit-owned filesystem, receipts, transfer indexes and background transports; independent of Storage. |
 
-Assistant settles model and keyword interruptions through the shared execution cleanup barrier. Storage retains the confirmed Action fragments, original generated text, and winning decision on the interrupted model request. The Assistant also records an accepted keyword decision on the ASR final for the same capture generation and utterance when that final has text. Actions carries the input, batch and reply evidence to history presentation.
+Assistant settles model and keyword interruptions through the shared execution cleanup barrier. Storage retains completed function-token ranges assembled by Assistant, original generation text with any reserved marker removed, and the winning decision on the interrupted request. The Assistant also records an accepted keyword decision on the ASR final for the same capture generation and utterance when that final has text. Actions carries the input, batch and reply evidence to history presentation.
 
 See [Memory](Agents/Memory/README.md), [History](Actions/History/README.md) and [Storage](Storage/README.md).
 

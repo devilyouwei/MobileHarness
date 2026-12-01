@@ -369,8 +369,10 @@ private func generationTrace() throws -> GenerationTrace {
     let ranges = located.compactMap(\.source)
     #expect(
         ranges.map { String(decoding: bytes[$0], as: UTF8.self) } == [
-            "前 &amp; 👨‍👩‍👧。", "前 &amp; 👨‍👩‍👧。", "甲", "甲", "<express emotion='smile'/>", "乙", "乙", "丙", "丙", "后。", "后。",
+            "前 &amp; 👨‍👩‍👧。", "前 &amp; 👨‍👩‍👧。", "<wait>", "甲", "甲", "<wait time='0.125'>",
+            "<express emotion='smile'/>", "乙", "乙", "</wait>", "丙", "丙", "</wait>", "后。", "后。",
         ])
+    #expect(located.map(\.actionCount) == [2, 2, 1, 2, 2, 1, 1, 2, 2, 1, 2, 2, 1, 2, 2])
     #expect(
         expected.filter { $0.actionCall?.isWait == true } == [
             .action(.init(actionPath: ActionCall.waitPath, scope: .start)),
@@ -391,6 +393,7 @@ private func generationTrace() throws -> GenerationTrace {
             + incremental.finishLocated()
         #expect(normalizeToolIDs(actual.map(\.event)) == normalizeToolIDs(expected))
         #expect(actual.compactMap(\.source) == ranges)
+        #expect(actual.map(\.actionCount) == located.map(\.actionCount))
     }
     var trace = try generationTrace()
     try trace.append(source)

@@ -9,6 +9,7 @@ public struct ResourceDefinition: Sendable {
     public let id: ResourceID
     public let allowedOwners: Set<String>
     public let requiresLease: Bool
+    public let waitsForScheduledUse: Bool
     /// Resources sharing a physical writer exclude one another even when their declared IDs differ.
     public let executionGroup: ResourceID?
     /// Opaque endpoint policy: a requester may interrupt only these existing owners.
@@ -16,13 +17,14 @@ public struct ResourceDefinition: Sendable {
     public let stop: @Sendable () async throws -> Void
 
     public init(
-        id: ResourceID, allowedOwners: Set<String>, requiresLease: Bool = false,
+        id: ResourceID, allowedOwners: Set<String>, requiresLease: Bool = false, waitsForScheduledUse: Bool = false,
         executionGroup: ResourceID? = nil, preempts: [String: Set<String>] = [:],
         stop: @escaping @Sendable () async throws -> Void
     ) {
         self.id = id
         self.allowedOwners = allowedOwners
         self.requiresLease = requiresLease
+        self.waitsForScheduledUse = waitsForScheduledUse
         self.executionGroup = executionGroup
         self.preempts = preempts
         self.stop = stop

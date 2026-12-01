@@ -11145,6 +11145,61 @@
         }
       }
     },
+    "Capture complete": {
+      "extractionState": "extracted",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "采集完成"
+          }
+        }
+      }
+    },
+    "Capture in progress": {
+      "extractionState": "extracted",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在采集"
+          }
+        }
+      }
+    },
+    "Partial capture": {
+      "extractionState": "extracted",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "部分采集"
+          }
+        }
+      }
+    },
+    "Request attempt %lld": {
+      "extractionState": "extracted",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "第 %lld 次请求"
+          }
+        }
+      }
+    },
+    "Request capture": {
+      "extractionState": "extracted",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请求采集"
+          }
+        }
+      }
+    },
     "Prompt messages unavailable": {
       "extractionState": "extracted",
       "localizations": {

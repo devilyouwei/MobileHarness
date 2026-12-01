@@ -357,6 +357,34 @@ private enum HistoryPhotoFixtureError: Error { case failed }
     }
 }
 
+@Test func recordedPromptsKeepImagesWithTheirMessage() throws {
+    let payload = """
+        {
+          "input": [
+            {"role":"system","content":"Rules"},
+            {"role":"user","content":[
+              {"type":"input_text","text":"First"},
+              {"type":"input_image","image_url":"data:image/png;base64,AQID"}
+            ]},
+            {"type":"function_call","call_id":"call","name":"inspect","arguments":"{}"},
+            {"type":"function_call_output","call_id":"call","output":"Done"},
+            {"role":"user","content":[
+              {"type":"input_text","text":"Second"},
+              {"type":"image_url","image_url":{"url":"data:image/jpeg;base64,BAUG"}}
+            ]}
+          ]
+        }
+        """
+    let projected = try #require(HistoryRecordedImages.messagesJSON(payload))
+    let messages = try JSONDecoder().decode([HistoryMessage].self, from: Data(projected.utf8))
+    #expect(messages.map(\.role) == [.system, .user, .assistant, .tool, .user])
+    #expect(messages.map { $0.attachedImages.map(\.id) } == [[], ["http_image_1"], [], [], ["http_image_2"]])
+    #expect(messages[2].toolCalls?.first?.id == messages[3].toolCallID)
+    #expect(HistoryRecordedImages.data("http_image_1", json: payload) == Data([1, 2, 3]))
+    #expect(HistoryRecordedImages.data("http_image_2", json: payload) == Data([4, 5, 6]))
+    #expect(!projected.contains("base64"))
+}
+
 @Test @MainActor func canonicalConversationSeparatesTwoTasksWithinOneInput() async throws {
     let store = AssistantHistoryStore()
     let input = UUID().uuidString

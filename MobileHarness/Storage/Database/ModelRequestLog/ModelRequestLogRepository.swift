@@ -8,6 +8,7 @@ public protocol ModelRequestLogRepository: Sendable {
         update: ModelRequestLogUpdate?)
         async throws
     func requestPayload(_ id: String, agent: String) async throws -> ModelRequestLog?
+    func requestDetail(_ id: String, agent: String) async throws -> ModelRequestLog?
     func clearRequestLogs(agent: String, requestID: String?) async throws
 }
 

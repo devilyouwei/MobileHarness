@@ -49,6 +49,9 @@ struct ToolDispatcher: Sendable {
                     completion,
                     policy: envelope.roundID != nil || AgentToolFeedbackDelivery.returnsToCaller
                         ? .returning : descriptor.directResultPolicy, callID: call.id)
+            } catch ResourceError.busy {
+                result = ToolResponse(
+                    callID: call.id, value: "Resource busy", isError: true, failureCode: .resourceBusy)
             } catch {
                 let report = ActionReport.failureReport(for: error)
                 if !report.hasFailures { try Task.checkCancellation() }

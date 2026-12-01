@@ -46,3 +46,15 @@ Fourteen targeted Swift tests and two offline scoring regressions passed. All fi
 ## Recording control layout
 
 A macOS SwiftUI rendering probe exercised the recording control extracted from the settings view with idle, microphone startup, recording and completed inputs. It measured the vertical centers of the button, status area and take count, plus total control height. Each measurement was identical across the four states for English and Simplified Chinese, at widths of 180 and 335 points and body font sizes of 17 and 27 points (32 renders). The iOS app compiled and its localization checks passed. The repository check stopped at the production model catalog assertion. This layout change had no physical-device, research-tool or model run.
+
+## Isolated wake acknowledgment after interrupting playback
+
+The Assistant fixture controls old reply cleanup and supplies separate or combined speech finals. It checks whether the saved clip is submitted to the Speech channel outside any model round, whether the post-interruption observation remains open at submission, and whether the ordinary reply is generated from the command. The fixture also exercises revoked consent and microphone replacement before cleanup.
+
+Twenty-five Assistant Swift cases passed, including seven new wake-acknowledgment cases. Two Action scheduler tests also passed, covering same-channel serialization and independent channel progress. The repository check passed the initial boundary and documentation stage and stopped at the existing production model catalog assertion. Physical-device speech acceptance, research-tool regressions and new real-model runs were outside this verification.
+
+`./scripts/build-ios.sh` passed all five simulator schemes and verified the packaged Agent resources, Live Activity and English and Simplified Chinese localizations.
+
+## Internal wake playback Tool and shared output
+
+Thirteen targeted Swift tests passed, including parameterized wake, cancellation and resource-contention scenarios. The Assistant fixture observed an independent fileID Tool Call after a separate name endpoint and ordinary model admission for a following command. In the execution transport fixture a paused speak Action rejected a direct wake request as busy and still accepted a volume change. The Gateway fixture returned the busy error to the internal caller, retained an empty global failure list, and accepted a fresh call after release. Scheduled playback resumed after a temporary holder released the resource and supported cancellation while waiting. These tests use controlled playback fixtures. They do not measure physical audio or real-model behavior.

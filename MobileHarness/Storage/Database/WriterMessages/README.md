@@ -12,7 +12,7 @@ WriterExecutionRepository/SQLiteWriterExecutionRepository 同属本目录，负�
 
 WriterMessageRepository/SQLiteWriterMessageRepository、WriterRecordStore、WriterHistoryStore 与 WriterRecords 构成消息链。运行窗口按委托读取；workspace 查询是另一过滤范围，前序查询额外限制 workspace_id IS NULL。HistoryStore 的 bindingWorkspace 在串行写门内 checkpoint 后执行绑定，不切换窗口或移动消息。新委托切换前必须没有未提交/生成中的输入，写入等待最多 16，满时 busy。
 
-日志由 ModelRequestLogRepository 独立拥有。清理日志保留输入、工具目录、结果、所属委托和 workspace；后续回调不重建清除的日志。
+ModelRequestLogRepository owns request logs. Individual request detail attaches ordered prompt attempts for inspection. Clearing logs preserves inputs, tool catalogs, results, delegations and workspaces. Late callbacks do not recreate cleared logs.
 
 WriterContainer 将本侧历史映射到 UI 详情/导出展示模型；展示格式不成为跨 Agent 的存储接口。关系见[Database](../README.md)。
 

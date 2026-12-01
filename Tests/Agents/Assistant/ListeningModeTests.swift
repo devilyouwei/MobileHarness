@@ -419,7 +419,7 @@ func wakeNameFinalAndKeywordDeliverOneResponse(command: Bool) async throws {
     try await assistant.start()
     let pump = Task {
         for try await envelope in FixtureGenerationOutputs(agent: assistant) {
-            if case .actionCall(let call) = envelope.output, let id = call.parameters["fileID"] {
+            if case .toolCall(let call) = envelope.output, let id = call.arguments["fileID"] {
                 plays.withLock { $0.append(id) }
             }
         }

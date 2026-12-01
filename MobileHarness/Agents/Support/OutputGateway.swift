@@ -4,7 +4,9 @@ import FunctionContracts
 import Gateway
 import StorageTasks
 
-private enum GatewayOutputMode: Sendable { case protocolFeedback, returningFeedback, directReturn, internalCompletion }
+private enum GatewayOutputMode: Sendable {
+    case protocolFeedback, returningFeedback, directReturn, internalCompletion, internalIfAvailable
+}
 
 /// A producer-bound port; the source cannot select or replace its registration identity.
 public struct GatewayOutputConsumer: Sendable {
@@ -44,8 +46,10 @@ public struct GatewayOutputConsumer: Sendable {
         try await consume(envelope, .directReturn)
     }
     /// Gateway-authorized runtime presentation. Completion belongs to the caller, not the Agent inbox.
-    @discardableResult public func callInternalTool(_ envelope: OutputEnvelope) async throws -> OutputExecutionResult {
-        try await consume(envelope, .internalCompletion)
+    @discardableResult public func callInternalTool(_ envelope: OutputEnvelope, ifAvailable: Bool = false) async throws
+        -> OutputExecutionResult
+    {
+        try await consume(envelope, ifAvailable ? .internalIfAvailable : .internalCompletion)
     }
 }
 private enum OutputProducerBinding {
@@ -264,16 +268,17 @@ public actor OutputGateway {
                     }
                 }
             }
-            if mode == .internalCompletion {
+            let isInternal = mode == .internalCompletion || mode == .internalIfAvailable
+            if isInternal {
                 guard envelope.roundID == nil, case .toolCall(let call) = envelope.output,
                     internalTools.contains(call.toolPath)
                 else { throw GatewayOutputConsumer.AdmissionError.internalCallRequired }
             }
             return try await AgentToolFeedbackDelivery.$returnsToCaller.withValue(
-                mode == .internalCompletion || mode == .directReturn
+                isInternal || mode == .directReturn
             ) {
                 try await OutputProducerBinding.$identity.withValue(.init(agent: id, incarnation: incarnation)) {
-                    try await execute(envelope)
+                    try await execute(envelope, busyReturnsToCaller: mode == .internalIfAvailable)
                 }
             }
         } retireTask: { [self] terminal in
@@ -949,6 +954,10 @@ public actor OutputGateway {
 
     @discardableResult
     public func execute(_ submitted: OutputEnvelope) async throws -> OutputExecutionResult {
+        return try await execute(submitted, busyReturnsToCaller: false)
+    }
+
+    private func execute(_ submitted: OutputEnvelope, busyReturnsToCaller: Bool) async throws -> OutputExecutionResult {
         var envelope = submitted
         try checkAdmission(envelope.output)
         let failure: String?
@@ -1032,7 +1041,7 @@ public actor OutputGateway {
             evictedOutputs += 1
         }
         outputResults.append(result)
-        if result.isError && !result.isCancellationOnly {
+        if result.isError && !(busyReturnsToCaller && result.isResourceBusy) {
             let reasons = [tool?.isError == true ? tool?.value : nil, failure].compactMap { $0 }
             recordFailure(
                 envelope, message: reasons.isEmpty ? "Execution failed" : reasons.joined(separator: "\n"),

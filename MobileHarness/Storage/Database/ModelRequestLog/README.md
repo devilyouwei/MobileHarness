@@ -9,3 +9,5 @@ ModelKit 提供中立采集回调，Agents 桥接至本仓库；64 KiB 分块背
 ModelRequestLogRepository/SQLiteModelRequestLogRepository 独立拥有协议数据和 generation meta。共享 ModelEvidence 只描述协议值，不引用 Assistant/Writer 私有记录。辅助标题请求的业务入口属于 AssistantConversations；日志更新/清理使用独立日志端口。
 
 每条 invocation 的 generation meta 可保存稳定模型 ID、展示名称和可选后端报告的型号。旧记录继续解码原名称。辅助标题沿用同一字段及清理规则。
+
+Assistant requests can include an interruption system message reconstructed from earlier message metadata. The rendered content is part of the captured request held by this table. Message detail reads return the latest request and response plus ordered capture summaries and the earlier request bodies for that message. The latest attempt uses the existing latest request body. The read excludes response bodies from earlier attempts. Ordinary listings do not load this detail projection.

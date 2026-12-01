@@ -22,6 +22,6 @@ AssistantRecord.coordination 是实际请求携带的可选来源证据，包含
 
 AssistantInputCoordination 的可选 members 保存实际发起批次的成员 ID、来源、采集时间、分类及路径，沿用现有 coordination JSON。请求正文保存发送时的自然文本时间线，来源行只显示秒级本地时间。旧请求的原始证据保留，回放投影由 Agent 拥有。
 
-模型身份在标记实际发出的同一写入中保存，首轮及 ReACT 各自携带自己的模型身份和可用的执行信息。模型传输证据随完整日志清理，业务正文保留。
+The model identity is saved at dispatch for the first round and each ReACT round. Individual request detail attaches ordered prompt attempts from ModelRequestLog. Clearing request logs removes transport evidence and leaves the business text available.
 
-打断后的回复结算按已发请求 ID 写入。Storage 校验 UTF-8 片段范围，按提交顺序拼接，重复片段只保留一次。`assistant_response_json` 在正文旁保存 `replyTruncation`（轮次、完成的 Action ID、可选胜出来源与展示标记）和 `generatedResponse`（原始生成文本）。即使拼接结果与原文相同，仍保存打断证据并更新已完成的请求状态。关键词决策在匹配的实际 ASR 输入上合并进协调证据，保留采集与批次归属。后续协调更新保留已确认的打断决定。分页和详情读取这份证据。重复写入同一结果可重试，冲突结果拒绝。旧记录可读取，工具配对和 Action journal 保留。
+Interruption settlement updates the dispatched request by ID. Storage validates and concatenates unique UTF-8 ranges in submission order. The response stores structured `replyTruncation` evidence alongside the retained text and original generation. The SQLite writer removes the reserved interruption marker from Assistant text and drops legacy `markerText` metadata. Full model traffic remains in [ModelRequestLog](../ModelRequestLog/README.md). The same settlement can be retried. Conflicting results are rejected. Tool pairing and the Action journal are preserved. Confirmed keyword decisions are also associated with the matching admitted ASR input when available.

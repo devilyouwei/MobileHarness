@@ -43,6 +43,8 @@ public struct OutputExecutionResult: Sendable {
 
     public var isError: Bool { !isCancellationOnly && (failure != nil || tool?.isError == true) }
 
+    var isResourceBusy: Bool { failure == nil && tool?.failureCode == .resourceBusy }
+
     /// Cancellation remains an unsuccessful outcome, but is not itself a runtime incident.
     public var isCancellationOnly: Bool {
         guard failure == nil || failureCode == .cancelled,

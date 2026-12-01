@@ -1,17 +1,18 @@
 import Actions
 import AgentCore
 import Foundation
+import GRDB
 @_spi(ModelManagement) import ModelKit
 import StorageChat
 import StorageCore
 import StorageFiles
 import StorageMedia
-import StorageSQLite
 import StorageTasks
 import Testing
 
 @testable import Agents
 @testable import ModelKitOpenAI
+@testable import StorageSQLite
 
 @Test(.actionCatalog, arguments: ["en", "zh-Hans"])
 func interruptedReplyPromptAndHistoryUseTheSameLocalizedMarker(language: String) throws {
@@ -24,10 +25,10 @@ func interruptedReplyPromptAndHistoryUseTheSameLocalizedMarker(language: String)
         let instructions = try AgentPrompts.assistantInput()
         #expect(instructions.contains("`\(marker)`"))
         if language == "zh-Hans" {
-            #expect(instructions.contains("正文只保留已成功完成的 Action 片段，按入轨顺序排列"))
+            #expect(instructions.contains("自然文本 token 需要播报和关联字幕都完成"))
             #expect(instructions.contains("Action Result 提供具体动作的返回值或执行异常"))
         } else {
-            #expect(instructions.contains("successfully completed Actions, in submission order"))
+            #expect(instructions.contains("A text token requires both playback and its associated caption"))
             #expect(instructions.contains("Action Results report return values or execution errors"))
         }
 
@@ -59,10 +60,10 @@ func interruptedReplyPromptAndHistoryUseTheSameLocalizedMarker(language: String)
         request.response = marker
         let echoed = try AssistantHistoryProjection.messages(for: request, templates: templates)
         #expect(echoed.map(\.role) == [.user])
-        request.response = "Quoted example: " + marker
+        request.response = "Retained text." + marker
         #expect(
             try AssistantHistoryProjection.messages(for: request, templates: templates).last?.content
-                == request.response)
+                == "Retained text.")
     }
 }
 
@@ -79,9 +80,7 @@ func interruptedReplyPromptAndHistoryUseTheSameLocalizedMarker(language: String)
     try await store.beginModelRequest(.init(id: request, input: "Start", requestJSON: "[]"), for: id)
     try await store.append(text, to: id)
     try await store.finish(id, state: .completed)
-    let marker = AssistantReplyTruncation(
-        roundID: request, completedCallIDs: ["action"],
-        markerText: try AgentPrompts.load(named: "Assistant").render("replyInterruptedMarker"))
+    let marker = AssistantReplyTruncation(roundID: request, completedCallIDs: ["action"])
     #expect(
         try await store.recordReplyTruncation(
             marker, fragments: [0..<text.utf8.count], inputID: id, requestID: request) == text)
@@ -89,6 +88,69 @@ func interruptedReplyPromptAndHistoryUseTheSameLocalizedMarker(language: String)
     let saved = try #require(reopened.current.turns.first?.modelRequests?.first)
     #expect(saved.response == text && saved.generatedResponse == text)
     #expect(saved.replyTruncation == marker && saved.state == .interrupted)
+}
+
+@Test(.actionCatalog, arguments: [false, true])
+func assistantReplyMarkerPersistsOnlyInModelRequestLog(legacy: Bool) async throws {
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".sqlite")
+    let database = try SQLiteRepositories(url: url)
+    defer { for suffix in ["", "-wal", "-shm"] { try? FileManager.default.removeItem(atPath: url.path + suffix) } }
+    let records = try AssistantRecordStore(
+        repository: database.assistantMessages, tasks: database.assistantTasks,
+        conversations: database.assistantConversations, logs: database.logs)
+    let store = AssistantHistoryStore(records: records)
+    let marker = #"{"replyInterrupted":true}"#
+    let input = "interrupted reply"
+    let reply = "Audible text."
+    let sent = String(decoding: try JSONEncoder().encode([ChatMessage(role: .system, content: marker)]), as: UTF8.self)
+    _ = try await store.admitUserInput(id: input, user: "Start", model: "Fixture")
+    try await store.beginModelRequest(.init(id: "round", input: "Start", requestJSON: "[]"), for: input)
+    try await store.append(reply + marker, to: input)
+    try await store.finish(input, state: .completed)
+    _ = try await store.recordReplyTruncation(
+        .init(roundID: "round", completedCallIDs: ["speak"]), fragments: [0..<reply.utf8.count],
+        inputID: input, requestID: "round")
+    _ = try await store.admitUserInput(id: "next", user: "Continue", model: "Fixture")
+    try await store.beginModelRequest(.init(id: "next-round", input: "Continue", requestJSON: sent), for: "next")
+    try await store.append("Continued.", to: "next")
+    try await store.finish("next", state: .completed)
+    if legacy {
+        try database.database.write { db in
+            try db.execute(sql: "PRAGMA user_version = 20261123")
+            try db.execute(
+                sql: """
+                    UPDATE assistant_messages SET assistant_response_json = json_set(
+                        assistant_response_json, '$.replyTruncation.markerText', ?, '$.text', ?, '$.generatedResponse', ?
+                    ) WHERE json_extract(assistant_response_json, '$.id') = 'round'
+                    """, arguments: [marker, reply + marker, reply + marker])
+        }
+    }
+    try await database.shutdown()
+    let reopened = try SQLiteRepositories(url: url)
+    try reopened.database.read { db throws -> Void in
+        let row = try #require(
+            try Row.fetchOne(
+                db,
+                sql: """
+                    SELECT json_extract(assistant_response_json, '$.text') AS text,
+                           json_extract(assistant_response_json, '$.generatedResponse') AS generated,
+                           json_extract(assistant_response_json, '$.replyTruncation.completedCallIDs[0]') AS completed,
+                           json_type(assistant_response_json, '$.replyTruncation.markerText') AS marker_type
+                    FROM assistant_messages WHERE json_extract(assistant_response_json, '$.id') = 'round'
+                    """))
+        #expect(row["text"] as String == reply)
+        #expect(row["generated"] as String == reply)
+        #expect(row["completed"] as String == "speak")
+        #expect(row["marker_type"] as String? == nil)
+        #expect(
+            try String.fetchOne(
+                db,
+                sql: """
+                    SELECT json_extract(generation_meta_json, '$.requestJSON')
+                    FROM model_request_log WHERE invocation_id = 'next-round'
+                    """) == sent)
+    }
+    try await reopened.shutdown()
 }
 
 private actor LiveTitleChatProbe: ChatCapability {

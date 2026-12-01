@@ -4,6 +4,26 @@ import StorageChat
 import StorageCore
 
 extension SQLiteAssistantMessageRepository {
+    private static let interruptionMarker = #"{"replyInterrupted":true}"#
+
+    static func removeLegacyInterruptionMarkers(in db: Database) throws {
+        try db.execute(
+            sql: """
+                UPDATE assistant_messages
+                SET assistant_response_json = json_patch(
+                    json_remove(assistant_response_json, '$.replyTruncation.markerText'),
+                    json_object(
+                        'text', replace(json_extract(assistant_response_json, '$.text'), :marker, ''),
+                        'generatedResponse', replace(json_extract(assistant_response_json, '$.generatedResponse'), :marker, '')
+                    )
+                )
+                WHERE json_type(assistant_response_json, '$.replyTruncation.markerText') IS NOT NULL
+                    OR instr(json_extract(assistant_response_json, '$.text'), :marker) > 0
+                    OR instr(json_extract(assistant_response_json, '$.generatedResponse'), :marker) > 0
+                """,
+            arguments: ["marker": interruptionMarker])
+    }
+
     static func ensureMessage(
         owner: Owner, client: String, input: String, task: String?, position: UInt64, date: Date, invocation: Bool,
         db: Database
@@ -129,6 +149,7 @@ extension SQLiteAssistantMessageRepository {
             }
         } else {
             var detail = try SQLiteRecordCoding.payload(value.detail)
+            detail.removeValue(forKey: "requestPromptAttempts")
             try saveRequestText(detail["input"] as? String, key: key, owner: owner, db: db)
             let meta = detail.filter {
                 SQLiteModelRequestLogRepository.generationKeys.contains($0.key)
@@ -141,8 +162,15 @@ extension SQLiteAssistantMessageRepository {
             for name in SQLiteModelRequestLogRepository.generationKeys.union([
                 "messageID", "inputMessageID", "historyTaskID", "historyOrder", "date", "id", "input", "state",
             ]) { detail[name] = nil }
+            if var truncation = detail["replyTruncation"] as? [String: Any] {
+                truncation.removeValue(forKey: "markerText")
+                detail["replyTruncation"] = truncation
+            }
+            if let generated = detail["generatedResponse"] as? String {
+                detail["generatedResponse"] = generated.replacingOccurrences(of: interruptionMarker, with: "")
+            }
             detail["id"] = value.clientID
-            detail["text"] = value.body
+            detail["text"] = value.body.replacingOccurrences(of: interruptionMarker, with: "")
             let response = try SQLiteRecordCoding.json(detail)
             let old = try Row.fetchOne(
                 db, sql: "SELECT assistant_response_json,tool_calls_json FROM \(owner.table) WHERE id=?",

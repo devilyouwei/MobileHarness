@@ -2,7 +2,8 @@ import Foundation
 internal import GRDB
 
 enum SQLiteSchema {
-    static let currentVersion = 20_261_123
+    static let currentVersion = 20_261_201
+    private static let interruptionMarkerLegacyVersion = 20_261_123
     static let statements = [
         AgentMessageRow.schemaSQL, AgentMessageRow.evidenceSchemaSQL, AssistantConversationRow.schemaSQL,
         AssistantTaskRow.schemaSQL,
@@ -14,7 +15,14 @@ enum SQLiteSchema {
     static func prepare(_ pool: DatabasePool, resetWriterFilesAt: URL? = nil) throws {
         let installed = try pool.read { try Int.fetchOne($0, sql: "PRAGMA user_version") ?? 0 }
         if installed == currentVersion { return }
-        // Any other version is replaced; stored data is never migrated.
+        if installed == interruptionMarkerLegacyVersion {
+            try pool.write { db in
+                try SQLiteAssistantMessageRepository.removeLegacyInterruptionMarkers(in: db)
+                try db.execute(sql: "PRAGMA user_version = \(currentVersion)")
+            }
+            return
+        }
+        // Unrecognized versions use the existing reset path.
         if let root = resetWriterFilesAt {
             guard root.isFileURL else { throw CocoaError(.fileReadInvalidFileName) }
             if FileManager.default.fileExists(atPath: root.path) { try FileManager.default.removeItem(at: root) }

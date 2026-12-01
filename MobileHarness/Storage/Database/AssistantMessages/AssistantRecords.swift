@@ -50,14 +50,11 @@ public struct AssistantReplyTruncation: Codable, Equatable, Sendable {
     public let callID: String?
     public let completedCallIDs: [String]?
     public let cause: Cause?
-    public let markerText: String?
-
-    public init(roundID: String, completedCallIDs: [String], cause: Cause? = nil, markerText: String? = nil) {
+    public init(roundID: String, completedCallIDs: [String], cause: Cause? = nil) {
         self.roundID = roundID
         self.callID = completedCallIDs.last
         self.completedCallIDs = completedCallIDs
         self.cause = cause
-        self.markerText = markerText
     }
 }
 
@@ -67,6 +64,7 @@ public struct AssistantModelRequest: Codable, Sendable, Identifiable {
     public var awaitingDispatch: Bool? = nil
     public var logsCleared: Bool? = nil
     public var requestParametersJSON: String? = nil
+    public var requestPromptAttempts: [ModelRequestPromptAttempt]? = nil
     public var responseEventsJSON: String? = nil
     public var producerMetadata: [String: String]? = nil
     public var modelID: String? = nil

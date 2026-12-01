@@ -219,7 +219,7 @@ Worker, speech producer and output scopes outlive pages. Interrupt/pause joins c
 
 AssistantSpeechOutput registers native playback against a reply input before scheduling and tracks the active handle within its session. Cancellation and native completion retire this handle. PlatformKit owns playback intervals for capture policy.
 
-After accepted interruption and cleanup, Assistant reconstructs the current reply from the Actions with successful terminal feedback across all tracks. It preserves submission order and writes the assembled text and completion evidence to history. See [output](Output/README.md) and [workflow](Workflow/README.md).
+After accepted interruption and cleanup, Assistant reconstructs the reply from function tokens whose mapped Actions all completed successfully. It concatenates retained source ranges in their original order and records structured completion evidence. See [output](Output/README.md) and [workflow](Workflow/README.md).
 
 ## Unified interruption control
 

@@ -26,7 +26,7 @@ This target imports Foundation and Synchronization only, with no project-target 
 | Provider, camera, voice, detection ports | Narrow host collaboration; execution services cannot retain/search upstream containers. |
 | ContainerContextValue / native fact values | Bounded encoded read-only observations supplied by their actual owners. |
 
-Action/Tool requests and response encoding are protocol-neutral values. ActionNamespaces.swift declares the shared Camera/Speech/UI namespace names only; domain files supply callable definitions. ToolResponse.swift owns response values and completion/report encoding. ActionReport.swift owns the shared exception-to-report normalization. ActionExecutionContext.swift owns opaque execution and conversation-turn correlation. Native business service implementations remain in Actions.
+Action/Tool requests and response encoding are protocol-neutral values. ActionNamespaces.swift declares the shared Camera/Speech/UI namespace names only; domain files supply callable definitions. ToolResponse.swift owns response values and completion/report encoding. Direct resource contention returns the resourceBusy execution code. ActionReport.swift owns the shared exception-to-report normalization. ActionExecutionContext.swift owns opaque execution and conversation-turn correlation. Native business service implementations remain in Actions.
 
 ## Validation and bounds
 

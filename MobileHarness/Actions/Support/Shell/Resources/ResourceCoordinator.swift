@@ -49,6 +49,11 @@ public actor ResourceCoordinator {
     private var leases: [String: LeaseRecord] = [:]
     private var uses: [String: Use] = [:]
     private var cleanups: [String: Cleanup] = [:]
+    private struct ReleaseWaiter {
+        let resource: ResourceID
+        let signal: AsyncStream<Void>.Continuation
+    }
+    private var releaseWaiters: [UUID: ReleaseWaiter] = [:]
     private var expiry: Task<Void, Never>?
     private var closed = false
     public private(set) var cleanupFailure: NativeCleanupFailure?
@@ -60,6 +65,7 @@ public actor ResourceCoordinator {
             runtime: [
                 "holdings": .count(holdings.count), "leases": .count(leases.count),
                 "uses": .count(uses.count), "cleanups": .count(cleanups.count),
+                "scheduledWaiters": .count(releaseWaiters.count),
                 "closed": .flag(closed),
             ], cleanupFailed: cleanupFailure != nil)
     }
@@ -243,11 +249,28 @@ public actor ResourceCoordinator {
     }
 
     public func run<Value: Sendable>(
-        resources: Set<ResourceID>, owner: ExecutionOwner?, lease: ResourceLease?,
+        resources: Set<ResourceID>, owner: ExecutionOwner?, lease: ResourceLease?, scheduled: Bool = false,
         operation: @escaping @Sendable () async throws -> Value
     ) async throws -> Value {
         try Task.checkCancellation()
         try validate(resources: resources, owner: owner, lease: lease)
+        if scheduled, resources.count == 1, let resource = resources.first,
+            definitions[resource]?.waitsForScheduledUse == true
+        {
+            while case .use = holdings[resource]?.kind {
+                guard releaseWaiters.count < ExecutionLimits.Resources.activeUses else {
+                    throw ResourceError.capacityExceeded
+                }
+                let id = UUID()
+                let signal = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingOldest(1))
+                releaseWaiters[id] = ReleaseWaiter(resource: resource, signal: signal.continuation)
+                var iterator = signal.stream.makeAsyncIterator()
+                _ = await iterator.next()
+                releaseWaiters[id] = nil
+                try Task.checkCancellation()
+                try validate(resources: resources, owner: owner, lease: lease)
+            }
+        }
         guard uses.count < ExecutionLimits.Resources.activeUses else { throw ResourceError.capacityExceeded }
         let scope = executionScope(resources)
         let victims = uses.values.filter { !$0.scope.isDisjoint(with: scope) }
@@ -325,6 +348,9 @@ public actor ResourceCoordinator {
     private func finishUse(_ id: String) {
         guard let use = uses.removeValue(forKey: id) else { return }
         for resource in use.scope where holdings[resource]?.kind == .use(id) { holdings[resource] = nil }
+        for waiter in releaseWaiters.values where use.scope.contains(waiter.resource) {
+            waiter.signal.finish()
+        }
     }
 
     private func executionScope(_ resources: Set<ResourceID>) -> Set<ResourceID> {

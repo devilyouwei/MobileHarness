@@ -704,7 +704,7 @@ public actor ChannelScheduler {
                         if !job.resources.isEmpty, let resources {
                             return try await resources.run(
                                 resources: job.resources, owner: job.invocation.owner,
-                                lease: job.invocation.lease
+                                lease: job.invocation.lease, scheduled: true
                             ) { try await executor.execute(ticket) }
                         }
                         return try await executor.execute(ticket)

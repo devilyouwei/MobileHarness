@@ -52,6 +52,7 @@ public struct WriterModelRequest: Codable, Sendable, Identifiable {
     public var inputMessages: [WriterInputMessage]? = nil
     public var logsCleared: Bool? = nil
     public var requestParametersJSON: String? = nil
+    public var requestPromptAttempts: [ModelRequestPromptAttempt]? = nil
     public var responseEventsJSON: String? = nil
     public var producerMetadata: [String: String]? = nil
     public var modelID: String? = nil

@@ -31,7 +31,7 @@ BluetoothSettingsState 分开呈现可用性、发现、连接、传输问题、
 
 ## 历史值、分页与导航
 
-Settings routes directly to injected Assistant chat records and Writer workspace records through assistantHistory/writerHistory; there is no intermediate records hub. Original model requests remain the source of request rows.
+Settings routes directly to injected Assistant chat records and Writer workspace records through assistantHistory/writerHistory; there is no intermediate records hub. Original model requests remain the source of request rows. Assistant detail shows the retained response and structured interruption evidence separately. Prompts list the recorded attempts for the selected request. Each attempt shows its capture format and state and renders ordered message roles, recorded tool definitions and calls. Images appear under their original message and are decoded from that attempt's request body.
 
 Task 压缩行以实际 historyTaskID、input/request 来源对及 historyOrder 校验，在原请求位置展示；展开源记录独立分页。不同 Task 的 source、request-time task 快照和 live execution 状态保持区别。缺失证据不补造。
 
@@ -41,7 +41,7 @@ Task 压缩行以实际 historyTaskID、input/request 来源对及 historyOrder 
 
 ## 历史展示与导出
 
-Task／ReACT 标签、状态、来源数量及分层缩进分别表达真实证据；Assistant 详情依次展示 User Request、Assistant Response、Tasks、Skills、States、Function Catalog、Prompts、Generation Meta 与页尾日志清空按钮。Tasks、Skills、States、Function Catalog 位于同一个业务 Section，按同级内容组排列，分别使用蓝色 checklist、紫色 square.stack.3d.up、橙色 square.stack.3d.down.right、绿色 function 图标。States 展示该轮记录的实际选择路径，缺少证据显示 Not recorded，记录为空显示 None。Prompts 只显示格式化消息、图片和工具定义；不展示完整请求/模型返回日志原始 JSON，也没有 Action Execution 区块。结构化 Function Catalog 只解析记录时的 schema，一次解析并保留错误与原 JSON，不回退为当前注册表或虚构空结果。
+Task／ReACT 标签、状态、来源数量及分层缩进分别表达真实证据；Assistant 详情依次展示 User Request、Assistant Response、Tasks、Skills、States、Function Catalog、Prompts、Generation Meta 与页尾日志清空按钮。Tasks、Skills、States、Function Catalog 位于同一个业务 Section，按同级内容组排列，分别使用蓝色 checklist、紫色 square.stack.3d.up、橙色 square.stack.3d.down.right、绿色 function 图标。States 展示该轮记录的实际选择路径，缺少证据显示 Not recorded，记录为空显示 None。Prompts renders recorded messages, images and tool definitions for each transport attempt. The existing detail export includes recorded request bodies and the latest response.结构化 Function Catalog 只解析记录时的 schema，一次解析并保留错误与原 JSON，不回退为当前注册表或虚构空结果。
 
 Function Catalog 为独立平铺 Form 行，展开状态为页面局部值，避免嵌套交互行接管点击。Token 用量只显示已报告的值，包括可选缓存读写；零与缺失不同。
 
@@ -143,7 +143,7 @@ Writer 请求详情依次展示本轮概览、本轮输入、本轮工具调用�
 
 输入优先使用本轮持久化的 user/tool 快照，其次是日志中的最后一组 user/tool，再回退到业务输入文本。工具反馈显示简短摘要并可展开原文；已匹配的工具来源提供跳转。工具目录来自本轮保存的定义，默认收起，区分空目录、未记录和读取失败。调用卡直接展示命令、目标、状态和错误，参数及结果默认收起。产出按存在性显示已保存的模型文本或文件路径，以及已有历史模型调用的宿主收尾状态和证据，均按需展开。
 
-调试日志中的完整 Prompts 和生成指标默认收起。Prompts 与 Assistant 共用 HistoryPromptItems，支持应用消息、Chat Completions 和 Responses 的结构化呈现。生成指标使用当前调用的模型、参数、首 token、时长、结束原因、用量及失败信息，缺少的参数标为未记录。
+Writer's debug log keeps Prompts and generation metrics collapsed initially. Writer and Assistant use the same recorded-attempt view for application snapshots, Chat Completions, and Responses. Generation metrics use the recorded model, settings, timing, finish reason, usage and failure evidence when available.
 
 Writer工作区列表和详情目标标题使用系统primary正文色，Writer图标独立使用紫色；颜色不从Label父级传递到整段目标文字。深浅模式和高对比度由系统语义正文色适配，编号徽章默认灰色、失败红色，状态标签保留独立语义配色。
 

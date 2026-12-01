@@ -2,7 +2,7 @@
 
 Assistant owns input admission, batch text, quiet wake and interruption policy. Prompt resources are under [Resources/Agents/Assistant/Input](../../Resources/Agents/Assistant/Input).
 
-The localized input protocol shows the reply interruption marker from Assistant's prompt resources. It describes retained history text as fragments of successful Actions and Action Results as the source of returned values and execution errors.
+The localized input protocol shows the reply interruption marker from Assistant's prompt resources. It describes retained reply text as function tokens whose mapped Actions all completed and Action Results as the source of returned values and execution errors.
 
 | File | Responsibility |
 | --- | --- |
@@ -65,7 +65,7 @@ The Assistant owns a Boolean conversation gate, `state.speaking`, with default `
 
 While the gate is false, the selected Decision handles nonempty ASR finals. The default prompt considers an invitation to speak. An explicit condition uses a JSON request with the condition and latest sentence. The exact phrase following `literal:` becomes a requirement in that request. A newer utterance or changed condition retires the previous judgment. A current positive result writes `true`, clears the condition and admits the same input once. Negative results and failures preserve quiet. Three consecutive failures are reported once. Judgment evidence goes to [listening_dialogs](../../../Storage/Database/ListeningDialogs/README.md).
 
-After validating the session, capture generation, utterance and saved revision, the Assistant applies the two name-match permissions independently. Wake permission opens a quiet listening gate. Interrupt permission lets the existing interruption barrier drain a reply active at onset. The final ASR repeats the match, and up to 128 utterance receipts prevent duplicate actions. For an eligible isolated call, Input looks up the acknowledgment text and persistent file ID for the matched profile revision and passes it to the notice queue. A following command returns to ordinary admission. A wake-only isolated call during an active reply leaves playback alone. An interrupt-only isolated call stops an eligible reply silently. The written name remains available to prompt construction with both switches off.
+After validating the session, capture generation, utterance and saved revision, the Assistant applies the two name-match permissions independently. Wake permission opens a quiet listening gate. Interrupt permission lets the existing interruption barrier drain a reply active at onset. The final ASR repeats the match, and up to 128 utterance receipts prevent duplicate actions. For an eligible isolated call, Input looks up the persistent file ID for the matched profile revision and submits the saved reply independently of generation. A final that contains the name and a command goes through ordinary admission. Speech after a separate name endpoint also receives ordinary admission, including when it falls inside the post-interruption window. A wake-only isolated call during an active reply leaves playback alone. An interrupt-only isolated call stops an eligible reply silently. The written name remains available to prompt construction with both switches off.
 
 A host write entering quiet joins interruption cleanup. A model write settles in its originating round and retires the audio handles owned by that input. Microphone recovery preserves the gate.
 

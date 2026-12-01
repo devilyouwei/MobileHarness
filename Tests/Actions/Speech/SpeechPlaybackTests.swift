@@ -277,7 +277,7 @@ func playbackControlUsesExecutionIdentityAndKeepsSpeakRunning(scenario: Playback
         BehaviorAssembly(capabilityModules: [
             PlaybackControlModule(definitions: [definition, volumeDefinition])
         ]))
-    let engine = try actions.configureExecution(resources: [])
+    let engine = try actions.configureExecution(resources: [SpeechActions.playbackResourceDefinition])
     try actions.start()
     let gateway = GatewayContainer()
     let ports = try gateway.configure()
@@ -336,6 +336,11 @@ func playbackControlUsesExecutionIdentityAndKeepsSpeakRunning(scenario: Playback
         if scenario != .resumeDuringPause {
             let volumeContext = ActionExecutionContext(
                 source: owner.endpoint, sessionID: owner.sessionID, inputID: "volume")
+            let wake = FunctionInvocation(
+                tool: .init(
+                    id: UUID().uuidString, toolPath: "Speech.Playback.speak",
+                    arguments: ["fileID": UUID().uuidString]), context: volumeContext)
+            await #expect(throws: ResourceError.busy) { try await execution.execute(wake, owner: owner) }
             let volumeInvocation = FunctionInvocation(
                 tool: .init(
                     id: UUID().uuidString, toolPath: "Speech.Playback.setVolume",
@@ -391,6 +396,35 @@ func playbackControlUsesExecutionIdentityAndKeepsSpeakRunning(scenario: Playback
     }
     try await gateway.stop()
     try await actions.stop()
+}
+
+@Test(.actionCatalog, .timeLimit(.minutes(1)), arguments: [false, true])
+func scheduledSpeechSurvivesWakeToolContention(cancelReply: Bool) async throws {
+    let definition = SpeechActions.playbackResourceDefinition
+    let coordinator = try ResourceCoordinator(definitions: [definition])
+    let release = ReplyCompletionGate()
+    let started = ReplyCompletionGate()
+    let wake = Task {
+        try await coordinator.run(resources: [definition.id], owner: nil, lease: nil) {
+            await started.open()
+            await release.wait()
+        }
+    }
+    await started.wait()
+    let reply = Task {
+        try await coordinator.run(resources: [definition.id], owner: nil, lease: nil, scheduled: true) { true }
+    }
+    try await waitForPlaybackControl {
+        (try? await coordinator.stateSnapshot().runtime["scheduledWaiters"]) == .count(1)
+    }
+    if cancelReply {
+        reply.cancel()
+        await #expect(throws: CancellationError.self) { try await reply.value }
+    }
+    await release.open()
+    try await wake.value
+    if !cancelReply { #expect(try await reply.value) }
+    #expect(await coordinator.snapshot()[definition.id] == .unlocked)
 }
 
 private func waitForPlaybackControl(_ condition: @Sendable () async -> Bool) async throws {

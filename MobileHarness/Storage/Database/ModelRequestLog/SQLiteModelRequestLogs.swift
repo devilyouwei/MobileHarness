@@ -75,18 +75,47 @@ extension SQLiteModelRequestLogRepository {
         }
     }
     public func requestPayload(_ id: String, agent: String) async throws -> ModelRequestLog? {
-        try database.read { db in
+        try requestPayload(id, agent: agent, includesAttempts: false)
+    }
+
+    public func requestDetail(_ id: String, agent: String) async throws -> ModelRequestLog? {
+        try requestPayload(id, agent: agent, includesAttempts: true)
+    }
+
+    private func requestPayload(_ id: String, agent: String, includesAttempts: Bool) throws -> ModelRequestLog? {
+        try database.read { db -> ModelRequestLog? in
             guard ["assistant", "writer"].contains(agent) else { throw RecordStorageError.invalidRecord }
             let column = agent == "assistant" ? "assistant_message_id" : "writer_message_id"
-            return try ModelRequestLogRow.fetchOne(
-                db, sql: "SELECT * FROM model_request_log WHERE \(column)=? ORDER BY transport_index DESC LIMIT 1",
-                arguments: [try SQLiteRecordCoding.key(id)]
-            ).map {
-                .init(
-                    requestJSON: String(decoding: $0.requestBody, as: UTF8.self),
-                    responseJSON: String(decoding: $0.responseBody, as: UTF8.self), format: $0.captureFormat,
-                    captureState: $0.captureState)
+            let messageID = try SQLiteRecordCoding.key(id)
+            guard
+                let latest = try ModelRequestLogRow.fetchOne(
+                    db, sql: "SELECT * FROM model_request_log WHERE \(column)=? ORDER BY transport_index DESC LIMIT 1",
+                    arguments: [messageID])
+            else { return nil }
+            var attempts: [ModelRequestPromptAttempt]?
+            if includesAttempts {
+                attempts = try Row.fetchAll(
+                    db,
+                    sql: """
+                        SELECT transport_index, capture_format, capture_state, request_body
+                        FROM model_request_log WHERE \(column)=? AND transport_index<? ORDER BY transport_index
+                        """,
+                    arguments: [messageID, latest.transportIndex]
+                ).map { row in
+                    .init(
+                        index: row["transport_index"], format: row["capture_format"],
+                        captureState: row["capture_state"],
+                        requestJSON: String(decoding: row["request_body"] as Data, as: UTF8.self))
+                }
+                attempts?.append(
+                    .init(
+                        index: latest.transportIndex, format: latest.captureFormat, captureState: latest.captureState,
+                        requestJSON: nil))
             }
+            return .init(
+                requestJSON: String(decoding: latest.requestBody, as: UTF8.self),
+                responseJSON: String(decoding: latest.responseBody, as: UTF8.self), format: latest.captureFormat,
+                captureState: latest.captureState, promptAttempts: attempts)
         }
     }
     public func clearRequestLogs(agent: String, requestID: String?) async throws {

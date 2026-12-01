@@ -13,7 +13,7 @@ Module-wide [host bindings](../AgentHostBindings.swift) and [Gateway ports](../A
 | [RuntimeLogProjection.swift](RuntimeLogProjection.swift) | Passive Action execution, Agent control and Agent/Task log projection with localized app-owned copy. |
 | [ActionDispatcher.swift](ActionDispatcher.swift) | Submits scheduled Actions and delegates finish and cancellation to the execution engine. |
 | [ActionExecutionTransport.swift](ActionExecutionTransport.swift) | Bound Action, Tool and Control request client and per-caller terminal handlers. Connects the Actions endpoint and uses an injected management port for resources and cleanup. |
-| [ToolDispatcher.swift](ToolDispatcher.swift) | Direct Tool calls, fresh execution attachments, caller-owned replies and optional addressed feedback. |
+| [ToolDispatcher.swift](ToolDispatcher.swift) | Direct Tool calls, fresh execution attachments, caller-owned replies and optional addressed feedback. Internal callers can consume resourceBusy directly without publishing a runtime failure. |
 | [ExecutionRouter.swift](ExecutionRouter.swift) | OutputValidator permission checks and side-effect-free output classification. |
 | [OutputExecutionResult.swift](OutputExecutionResult.swift) | Cognitive execution outcome, direct response and UI transaction result values. |
 | [InputGateway.swift](InputGateway.swift) | Bound role endpoints, semantic communication checks, direct replies and result delivery. |

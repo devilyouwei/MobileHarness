@@ -149,10 +149,11 @@
             let presentation = endpoints.presentation
             let resources =
                 [
+                    SpeechActions.playbackResourceDefinition,
                     ResourceDefinition(
                         id: CameraCoordinator.captureResource, allowedOwners: [CameraCoordinator.resourceOwnerID],
                         requiresLease: true,
-                        stop: { [platform] in await platform.vision.camera.stop() })
+                        stop: { [platform] in await platform.vision.camera.stop() }),
                 ]
                 + request.resourcePolicies.map { policy in
                     ResourceDefinition(policy: policy, stop: { [bluetooth] in await bluetooth.stopAgentActions() })

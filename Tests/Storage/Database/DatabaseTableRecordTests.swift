@@ -126,11 +126,13 @@ import Testing
         "{\"input\":[{\"role\":\"user\",\"content\":[{\"type\":\"input_image\",\"image_url\":\"data:image/jpeg;base64,AQID\"}]}]}"
             .utf8)
     let response = Data("data: {\"delta\":\"中文\"}\r\n\r\n".utf8)
+    let firstBody = body + Data(" ".utf8)
     for status in [503, 200] {
         try await logs.writeRequestPayload(
             invocation, agent: "assistant", json: "", response: "", initial: false,
             update: .request(
-                method: "POST", url: "https://example.test/responses", headers: [:], body: body, at: Date()))
+                method: "POST", url: "https://example.test/responses", headers: [:],
+                body: status == 503 ? firstBody : body, at: Date()))
         try await logs.writeRequestPayload(
             invocation, agent: "assistant", json: "", response: "", initial: false,
             update: .response(status: status, headers: ["Content-Type": "text/event-stream"], at: Date()))
@@ -141,19 +143,30 @@ import Testing
         }
         try await logs.writeRequestPayload(
             invocation, agent: "assistant", json: "", response: "", initial: false,
-            update: .finished(at: Date(), error: nil))
+            update: .finished(at: Date(), error: status == 503 ? "service unavailable" : nil))
     }
     let captures = try repository.database.read {
         try ModelRequestLogRow.fetchAll($0, sql: "SELECT * FROM model_request_log ORDER BY transport_index")
     }
     #expect(captures.map(\.httpStatus) == [503, 200])
-    #expect(
-        captures.allSatisfy { $0.requestBody == body && $0.responseBody == response && $0.captureState == "completed" })
+    #expect(captures.map(\.requestBody) == [firstBody, body])
+    #expect(captures.allSatisfy { $0.responseBody == response })
+    #expect(captures.map(\.captureState) == ["partial", "completed"])
+    let detail = try #require(try await logs.requestDetail(message, agent: "assistant"))
+    let attempts = try #require(detail.promptAttempts)
+    #expect(attempts.map(\.index) == [0, 1])
+    #expect(attempts.map(\.format) == ["http", "http"])
+    #expect(attempts.map(\.captureState) == ["partial", "completed"])
+    #expect(attempts.map(\.requestJSON) == [String(decoding: firstBody, as: UTF8.self), nil])
+    #expect(detail.requestJSON == String(decoding: body, as: UTF8.self))
+    #expect(detail.responseJSON == String(decoding: response, as: UTF8.self))
+    #expect(try await logs.requestPayload(message, agent: "assistant")?.promptAttempts == nil)
     try await logs.clearRequestLogs(agent: "assistant", requestID: message)
     try await logs.writeRequestPayload(
         invocation, agent: "assistant", json: "", response: "", initial: true,
         update: .request(method: "POST", url: "https://example.test", headers: [:], body: body, at: Date()))
     #expect(try repository.database.read { try ModelRequestLogRow.fetchCount($0) } == 0)
+    #expect(try await logs.requestDetail(message, agent: "assistant") == nil)
     #expect(try repository.database.read { try AssistantMessageRow.fetchCount($0) } == 1)
     try await repository.shutdown()
 }

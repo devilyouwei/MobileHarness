@@ -30,7 +30,7 @@ flowchart LR
 | [FunctionToken.swift](FunctionToken.swift) | Parsed events including Agent controls, call rejections, errors and scheduling boundaries |
 | [FunctionTokenParser.swift](FunctionTokenParser.swift) | Incremental UTF-8/XML lexing, entities, limits and raw byte ranges |
 | [SentenceFunctionBuffer.swift](SentenceFunctionBuffer.swift) | Sentence and safe-word boundaries with separate first and later soft length limits |
-| [AgentGenerator.swift](AgentGenerator.swift) | Text mapping, catalog resolution and ordered events with optional original UTF-8 ranges |
+| [AgentGenerator.swift](AgentGenerator.swift) | Text mapping, catalog resolution and ordered events with original UTF-8 ranges and Action counts for token correlation |
 | [ToolCallParser.swift](ToolCallParser.swift) | Validates complete native calls with JSON string arguments |
 | [GenerationTrace.swift](GenerationTrace.swift) | Bounded raw fragments, error locations and parsed event evidence |
 | [PromptTemplates.swift](PromptTemplates.swift) | Template parsing, compilation and single-pass substitution |

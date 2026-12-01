@@ -5,10 +5,12 @@ public struct AgentGenerator: Sendable {
     public struct LocatedEvent: Sendable {
         public let event: GenerationEvent
         public let source: Range<Int>?
+        public let actionCount: Int
 
-        public init(_ event: GenerationEvent, source: Range<Int>? = nil) {
+        public init(_ event: GenerationEvent, source: Range<Int>? = nil, actionCount: Int = 1) {
             self.event = event
             self.source = source
+            self.actionCount = actionCount
         }
     }
 
@@ -88,7 +90,7 @@ public struct AgentGenerator: Sendable {
                 if boundary == .start { try reserve(1) }
                 scopeDepth += boundary == .start ? 1 : -1
                 let call = try capabilities.resolveAction(alias, parameters: parameters, scope: boundary)
-                result.append(.init(.action(call)))
+                result.append(.init(.action(call), source: located.source))
             case .action(let alias, let parameters):
                 result += try flush()
                 try reserve(1)
@@ -135,9 +137,12 @@ public struct AgentGenerator: Sendable {
             }
             let source = first.lowerBound..<last.upperBound
             sentenceSources.removeFirst(span.count)
+            let actionCount = calls.count { $0.actionCall != nil }
             output += calls.map { event in
-                if case .action(let call) = event { return .init(.runtimeAction(call), source: source) }
-                return .init(event, source: source)
+                if case .action(let call) = event {
+                    return .init(.runtimeAction(call), source: source, actionCount: actionCount)
+                }
+                return .init(event, source: source, actionCount: actionCount)
             }
         }
         return output

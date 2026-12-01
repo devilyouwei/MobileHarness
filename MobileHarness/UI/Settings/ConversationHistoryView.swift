@@ -649,8 +649,8 @@ import Foundation
                     selectable(turn.displayInput)
                 }
                 Section(appCopy.text("Assistant Response")) {
-                    if !turn.displayedResponse.isEmpty {
-                        selectable(turn.displayedResponse)
+                    if !turn.response.isEmpty {
+                        selectable(turn.response)
                     } else if (turn.toolCalls ?? []).isEmpty {
                         Text(turn.responseStatus(appCopy)).foregroundStyle(.secondary)
                     }
@@ -723,28 +723,7 @@ import Foundation
                     }
                 } else {
                     Section(appCopy.text("Prompts")) {
-                        if !turn.attachedImages.isEmpty {
-                            ScrollView(.horizontal) {
-                                HStack(spacing: 12) {
-                                    ForEach(turn.attachedImages) { reference in
-                                        HistoryImageThumbnail(
-                                            reference: reference, turnID: turn.id, controls: controls)
-                                    }
-                                }
-                            }
-                        }
-                        if turn.request.isEmpty {
-                            Text(appCopy.text("Prompt messages unavailable")).foregroundStyle(.secondary)
-                        }
-                        HistoryPromptItems(messages: turn.request)
-                        if !turn.effectiveToolDefinitions.isEmpty {
-                            DisclosureGroup(appCopy.text("Functions")) {
-                                ForEach(Array(turn.effectiveToolDefinitions.enumerated()), id: \.offset) {
-                                    index, definition in
-                                    DisclosureGroup(appCopy.format("Tool %ld", index + 1)) { selectable(definition) }
-                                }
-                            }
-                        }
+                        HistoryPromptLog(requestJSON: turn.requestParametersJSON, attempts: turn.requestPromptAttempts)
                     }
                     Section(appCopy.text("Generation Meta")) {
                         if let error = turn.error { selectable(appCopy.text("Generation Error: ") + error) }
@@ -1050,12 +1029,10 @@ import Foundation
         @Environment(\.locale) private var appCopyLocale
         private var appCopy: AppLanguage { AppLanguage(preferredLanguage: appCopyLocale.identifier) }
         let reference: HistoryImageReference
-        let turnID: String
-        let controls: any ConversationHistoryControlling
+        let requestJSON: String
         @State private var data: Data?
         @State private var thumbnail: UIImage?
         @State private var failed = false
-        @State private var expired = false
         @State private var loading = true
         @State private var retry = 0
         @State private var inspecting = false
@@ -1075,36 +1052,26 @@ import Foundation
                     .accessibilityIdentifier("history.image.\(reference.id)")
                 } else if loading {
                     ProgressView().frame(width: 112, height: 84)
-                } else if expired {
-                    Label(appCopy.text("Image released"), systemImage: "photo")
-                        .font(.caption).foregroundStyle(.secondary)
-                        .frame(width: 112, height: 84)
                 } else if failed {
                     Button(appCopy.text("Retry image"), systemImage: "arrow.clockwise") { retry += 1 }
                         .frame(width: 112, height: 84)
                 }
             }
             .frame(width: 112, height: 84)
-            .task(id: "\(turnID):\(reference.id):\(retry)") {
+            .task(id: [requestJSON, reference.id, String(retry)]) {
                 loading = true
                 failed = false
-                expired = false
-                do {
-                    let bytes = try await controls.imageData(reference.id, for: turnID)
-                    try Task.checkCancellation()
-                    guard let bytes,
-                        let image = await HistoryImageDecoder.decode(bytes, maximumPixelSize: 320)
-                    else { throw HistoryImageDecodeError.invalidImage }
-                    try Task.checkCancellation()
-                    data = bytes
-                    thumbnail = image
-                } catch HistoryImageAvailabilityError.expired {
-                    guard !Task.isCancelled else { return }
-                    expired = true
-                } catch {
-                    guard !Task.isCancelled else { return }
-                    failed = true
-                }
+                thumbnail = nil
+                data = nil
+                let bytes = await HistoryRecordedImages.promptImageData(reference.id, json: requestJSON)
+                let image: UIImage? =
+                    if let bytes {
+                        await HistoryImageDecoder.decode(bytes, maximumPixelSize: 320)
+                    } else { nil }
+                guard !Task.isCancelled else { return }
+                data = bytes
+                thumbnail = image
+                failed = image == nil
                 loading = false
             }
             .retainedFullScreenCover(isPresented: $inspecting) {
@@ -1163,17 +1130,105 @@ import Foundation
             return await image.byPreparingThumbnail(ofSize: size)
         }
     }
-    private enum HistoryImageDecodeError: Error { case invalidImage }
+    struct HistoryPromptLog: View {
+        @Environment(\.locale) private var appCopyLocale
+        private var appCopy: AppLanguage { AppLanguage(preferredLanguage: appCopyLocale.identifier) }
+        let requestJSON: String?
+        let attempts: [HistoryPromptAttempt]?
+        @State private var expansionOverrides: [Int64: Bool] = [:]
 
-    /// Protocol message rows shared by Assistant and Writer record details.
-    struct HistoryPromptItems: View {
+        var body: some View {
+            if let attempts, attempts.count > 1 {
+                ForEach(attempts) { attempt in
+                    DisclosureGroup(
+                        appCopy.format("Request attempt %lld", attempt.index + 1),
+                        isExpanded: Binding(
+                            get: { expansionOverrides[attempt.id] ?? (attempt.id == attempts.last?.id) },
+                            set: { expansionOverrides[attempt.id] = $0 })
+                    ) {
+                        HistoryPromptCapture(requestJSON: attempt.requestJSON ?? requestJSON, attempt: attempt)
+                    }
+                }
+            } else {
+                HistoryPromptCapture(requestJSON: requestJSON, attempt: attempts?.first)
+            }
+        }
+    }
+
+    private struct HistoryPromptCapture: View {
+        @Environment(\.locale) private var appCopyLocale
+        private var appCopy: AppLanguage { AppLanguage(preferredLanguage: appCopyLocale.identifier) }
+        let requestJSON: String?
+        let attempt: HistoryPromptAttempt?
+        @State private var content: (messages: [HistoryMessage], tools: [String])?
+
+        var body: some View {
+            Group {
+                if let attempt {
+                    LabeledContent(appCopy.text("Request capture"), value: captureLabel(attempt))
+                }
+                if let requestJSON, !requestJSON.isEmpty {
+                    if let content {
+                        if content.messages.isEmpty {
+                            Text(appCopy.text("Prompt messages unavailable")).foregroundStyle(.secondary)
+                        }
+                        HistoryPromptItems(messages: content.messages, requestJSON: requestJSON)
+                        if !content.tools.isEmpty {
+                            DisclosureGroup(appCopy.text("Functions")) {
+                                ForEach(Array(content.tools.enumerated()), id: \.offset) { index, definition in
+                                    DisclosureGroup(appCopy.format("Tool %ld", index + 1)) {
+                                        Text(verbatim: definition).font(.caption.monospaced()).textSelection(.enabled)
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        ProgressView()
+                    }
+                } else {
+                    Text(appCopy.text("Prompt messages unavailable")).foregroundStyle(.secondary)
+                }
+            }.task(id: requestJSON) {
+                content = nil
+                guard let requestJSON, !requestJSON.isEmpty else { return }
+                let parsed = await HistoryRecordedImages.promptContent(requestJSON)
+                guard !Task.isCancelled else { return }
+                content = parsed
+            }
+        }
+
+        private func captureLabel(_ attempt: HistoryPromptAttempt) -> String {
+            let format = attempt.format == "local" ? appCopy.text("Local") : attempt.format.uppercased()
+            let state =
+                switch attempt.captureState {
+                case "capturing": appCopy.text("Capture in progress")
+                case "completed": appCopy.text("Capture complete")
+                case "partial": appCopy.text("Partial capture")
+                default: appCopy.text("Not recorded")
+                }
+            return "\(format) · \(state)"
+        }
+    }
+
+    private struct HistoryPromptItems: View {
         @Environment(\.locale) private var appCopyLocale
         private var appCopy: AppLanguage { AppLanguage(preferredLanguage: appCopyLocale.identifier) }
         let messages: [HistoryMessage]
+        let requestJSON: String
+
         var body: some View {
             ForEach(Array(messages.enumerated()), id: \.offset) { _, message in
                 DisclosureGroup(message.role.rawValue) {
-                    selectable(message.displayContent)
+                    if !message.displayContent.isEmpty { selectable(message.displayContent) }
+                    if !message.attachedImages.isEmpty {
+                        ScrollView(.horizontal) {
+                            HStack(spacing: 12) {
+                                ForEach(Array(message.attachedImages.enumerated()), id: \.offset) { _, reference in
+                                    HistoryImageThumbnail(reference: reference, requestJSON: requestJSON)
+                                }
+                            }
+                        }
+                    }
                     if let id = message.toolCallID { selectable(appCopy.text("Tool Call ID: ") + id) }
                     ForEach(Array((message.toolCalls ?? []).enumerated()), id: \.offset) { _, call in
                         selectable(appCopy.format("Tool Call: %@ · %@", call.name, call.id) + "\n" + call.argumentsJSON)

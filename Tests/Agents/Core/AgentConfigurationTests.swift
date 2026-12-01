@@ -200,7 +200,8 @@ func agentConfigurationRejectsInvalidDocuments(_ mutation: String) throws {
         ])
     #expect(
         Set(registry.internalTools.map(\.path)) == [
-            "Speech.Playback.setVolume", "UI.Expression.setReplyWaiting", "UI.Island.present", "UI.Island.end",
+            "Speech.Playback.speak", "Speech.Playback.setVolume", "UI.Expression.setReplyWaiting", "UI.Island.present",
+            "UI.Island.end",
         ])
     #expect(registry.tools.isEmpty)
     #expect(!registry.actions.contains { $0.path.description == "UI.Expression.setReplyWaiting" })

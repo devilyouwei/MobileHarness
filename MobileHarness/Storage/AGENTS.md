@@ -1,23 +1,34 @@
-# Storage 开发规范
+# Storage development guide
 
-适用于本目录及其子目录。先读[仓库规则](../../AGENTS.md)、[模块设计](README.md)和受影响的存储契约。
+Applies to this directory and its descendants. Read the [repository rules](../../AGENTS.md), the [module design](README.md), and the affected storage contracts first.
 
-## 职责归属
+## Ownership
 
-| 位置 | 开发职责 |
+| Location | Responsibility |
 | --- | --- |
-| 模块根、[Support](Support/README.md) | StorageContainer、结构化失败、存储中立契约和复用机制。 |
-| [Cache](Cache/README.md) | 临时缓存、作用域、不可变字节及租约。 |
-| [Files](Files/README.md) | 受控文件路径、原子文件操作和文件生命周期。 |
-| [Database](Database/README.md) | 表拥有者契约、SQLite 适配、事务、版本和恢复。 |
+| Module root and [Support](Support/README.md) | StorageContainer, structured failures, neutral storage contracts, and shared mechanisms. |
+| [Cache](Cache/README.md) | Temporary data, scopes, immutable bytes, and leases. |
+| [Files](Files/README.md) | Confined paths, atomic file operations, and file lifecycle. |
+| [Database](Database/README.md) | Table ownership, SQLite adapters, transactions, schema versions, and recovery. |
 
-## 开发边界
+## Development boundaries
 
-- 保持基础模块独立。使用 Storage 公开 DTO 和注入端口，禁止导入其他项目模块、复制其私有对象、依赖当前界面或解释 Agent 的意图。
-- 优先修改数据所有者的表、仓库或文件操作。跨表写入用同一个事务，跨文件与数据库写入沿用已有补偿和恢复契约。提交失败、版本冲突或部分效果必须可观察，禁止返回假成功。
-- 遵循现有 schema 版本契约。改变 schema 或持久语义时核对旧库打开、失败恢复和数据保留预期。禁止把持久数据的销毁作为开发便捷路径。
-- 文件名与目录在拥有的根内校验，媒体、临时产物和数据库记录各有生命周期。禁止在提交中带入真实用户文件、凭据和本地数据库。诊断 State 读取现有事实，禁止借机打开数据库或创建文件夹。
+- Keep Storage independent. Use its public data types and injected interfaces. Storage must never import another project module, copy a peer's private data model, depend on the current screen, or interpret Agent intent.
+- Change the owning table, repository, or file operation. Use one transaction for cross-table writes and the existing compensation and recovery contract for operations spanning SQLite and files. Surface commit failures, version conflicts, and partial effects.
+- Validate names and paths within their owning root. Media, temporary artifacts, and database records have separate lifecycles. Keep user files, credentials, and local databases out of commits. Diagnostics read existing facts without opening a database or creating directories.
 
-## 示例
+## Development SQLite schema policy
 
-工作区文件更新使用 [Files](Files/README.md) 的原子写入能力和 [数据库文件索引](Database/README.md#工作区文件索引)的事务契约。上层提供已授权的目标身份，Storage 校验并提交记录。[Storage 测试](../../Tests/Storage/README.md)用隔离数据库和临时文件覆盖写失败、版本冲突及重新打开。
+- MobileHarness is in development. When a persistence change requires a different table shape or stored representation, update the canonical schema, row types, queries, and write paths in the same change. Bump the schema version when an existing database cannot be opened under the new contract.
+- Use the development reset and rebuild path for incompatible SQLite data. On the physical device used for development, validate the new schema with a fresh SQLite database. Scope a reset to that installation's development database and SQLite sidecar files.
+- Prefer one current representation. Remove obsolete columns, JSON fields, dual writes, legacy decoders, migrations, fallback reads, and tests whose sole purpose is preserving a superseded development format. New compatibility code requires an explicit data-preservation requirement. Test fresh creation, reset of incompatible data, reopening the current version, and failure handling.
+
+## Model request logs
+
+- [ModelRequestLog](Database/ModelRequestLog/README.md) owns the diagnostic request and response for each dispatched model invocation, including follow-up rounds. Preserve the complete final request as captured, including ordered messages and roles, tool calls and results, image payloads, and request parameters. Preserve raw application-level HTTP bodies when available and identify local or partial captures explicitly. Prepared requests that never dispatch do not create request logs.
+- Details and the Prompts view must derive the displayed context from the selected invocation's recorded request. Preserve message order, role, and image association in the presentation. Surface unavailable or partial context explicitly. Business history, a newly assembled prompt, and current media caches cannot supply missing diagnostic request content.
+- Keep full request context and its images in the request log. Message rows hold business content and structured facts. Clearing one request log or all request logs removes the corresponding diagnostic payloads and images while preserving conversation text, business results, and structured facts. Late capture updates must never recreate a cleared log.
+
+## Example
+
+Workspace updates use the atomic write capability in [Files](Files/README.md) and the transaction contract of the [database file index](Database/README.md#工作区文件索引). The caller supplies an authorized target identity. Storage validates and commits the record. [Storage tests](../../Tests/Storage/README.md) use isolated databases and temporary files to cover write failures, version conflicts, and reopening.

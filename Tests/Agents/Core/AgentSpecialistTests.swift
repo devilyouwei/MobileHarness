@@ -511,3 +511,37 @@ func directIslandResultMustNotBecomeAssistantInputDuringAReply() async throws {
     await gateway.shutdown()
     await manager.stopAll()
 }
+
+@Test(.actionCatalog, .timeLimit(.minutes(1)))
+func wakePlaybackBusyReturnsOnlyToTheCaller() async throws {
+    let agent = try AssistantAgent(
+        stateContext: publicStateFixture(), chat: FixedTextChat(),
+        context: AgentContextRepository(agent: .assistant, scope: UUID().uuidString, state: AssistantContextState()))
+    let manager = AgentManager()
+    try await manager.register(agent)
+    try await manager.start(.assistant)
+    let resource = SpeechActions.playbackResourceDefinition
+    let coordinator = try ResourceCoordinator(definitions: [resource])
+    let binding = try BehaviorProtocolBindings.bind(SpeechActions.speakDefinition(handler: { _ in }))
+    let gateway = await OutputGateway(
+        manager: manager, requests: InputGateway(manager: manager),
+        tools: try ToolRegistry(modules: [SpecialistTools(definitions: [binding])]),
+        actions: ChannelScheduler(registry: ActionRegistry(), resources: coordinator), sink: { _ in })
+    let consumer = try await gateway.consumer(for: agent)
+    func wake() throws -> OutputEnvelope {
+        .init(
+            source: .assistant, context: .init(sessionID: "wake", source: "assistant"),
+            output: .toolCall(try AssistantAgent.wakePlayback.call(["fileID": UUID().uuidString])))
+    }
+    let attempt = try wake()
+    let busy = try await coordinator.run(resources: [resource.id], owner: nil, lease: nil) {
+        try await consumer.callInternalTool(attempt, ifAvailable: true)
+    }
+    #expect(busy.isError && busy.isResourceBusy)
+    var failures = try await gateway.observeFailures().makeAsyncIterator()
+    #expect(await failures.next()?.records.isEmpty == true)
+    #expect(try await !consumer.callInternalTool(wake(), ifAvailable: true).isError)
+    await agent.stop()
+    await gateway.shutdown()
+    await manager.stopAll()
+}

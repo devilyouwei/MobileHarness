@@ -12,6 +12,7 @@ public struct ActionExecutionFailureCode: RawRepresentable, Hashable, Sendable {
     public static let timedOut = Self(rawValue: "timedOut")
     public static let cancelled = Self(rawValue: "cancelled")
     public static let permissionDenied = Self(rawValue: "permissionDenied")
+    public static let resourceBusy = Self(rawValue: "resourceBusy")
     public static let resourceUnavailable = Self(rawValue: "resourceUnavailable")
     public static let deliveryFailed = Self(rawValue: "deliveryFailed")
 }

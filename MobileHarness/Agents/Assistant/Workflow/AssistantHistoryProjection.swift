@@ -6,6 +6,12 @@ import StorageCore
 
 /// Assistant-owned selection and reconstruction of durable conversation evidence.
 public enum AssistantHistoryProjection {
+    static func replyText(_ response: String, marker: String) -> String {
+        guard response.contains(marker) else { return response }
+        let text = response.replacingOccurrences(of: marker, with: "")
+        return text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "" : text
+    }
+
     public static func request(
         system: String, user: String, conversation: AssistantConversation, nativeHistory: Bool = true,
         templates: PromptTemplates
@@ -46,11 +52,10 @@ public enum AssistantHistoryProjection {
         for invocation: AssistantModelRequest, nativeHistory: Bool = true, templates: PromptTemplates
     ) throws -> [ChatMessage] {
         let marker = try templates.render("replyInterruptedMarker")
-        // Old completed requests may contain a verbatim model echo. Only settlement can create a system event.
-        let echoed = invocation.response.trimmingCharacters(in: .whitespacesAndNewlines) == marker
-        let reply = echoed ? "" : invocation.response
+        // Only structured settlement evidence can create the system event.
+        let reply = replyText(invocation.response, marker: marker)
         var messages = [ChatMessage(role: .user, content: invocation.input)]
-        let includeEmptyReply = !echoed && invocation.replyTruncation == nil
+        let includeEmptyReply = invocation.response == reply && invocation.replyTruncation == nil
         if !nativeHistory {
             let evidence = try invocation.toolCalls.map { call in
                 try templates.render(

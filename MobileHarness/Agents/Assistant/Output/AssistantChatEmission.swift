@@ -20,8 +20,11 @@ extension AssistantChatWorker {
         roundCalls.append(
             .init(id: id, path: call.actionPath.description, tool: false, native: nil, modelGenerated: modelGenerated))
         let accepted = emit(.actionCall(call), for: input, callID: id)
-        if accepted, let source, decisionTurn?.inputID == input.id, decisionTurn?.replyActions?.requestID == roundID {
-            decisionTurn?.replyActions?.append(id: id, path: call.actionPath, source: source)
+        if accepted, let source,
+            decisionTurn?.inputID == input.id, decisionTurn?.replyActions?.requestID == roundID
+        {
+            decisionTurn?.replyActions?.append(
+                id: id, path: call.actionPath, source: source, opensScope: call.scope == .start)
         }
         return accepted
     }
@@ -402,7 +405,18 @@ extension AssistantChatWorker {
             guard lifecycle == .running || lifecycle == .paused else { throw HarnessError.notRunning }
             if call.scope == .end {
                 guard emit(.actionCall(call), for: input) else { throw HarnessError.queueFull }
+                if let source = located.source, decisionTurn?.inputID == input.id,
+                    decisionTurn?.replyActions?.requestID == roundID
+                {
+                    decisionTurn?.replyActions?.close(source)
+                }
                 continue
+            }
+            if let source = located.source, decisionTurn?.inputID == input.id,
+                decisionTurn?.replyActions?.requestID == roundID
+            {
+                decisionTurn?.replyActions?.expect(
+                    source, actionCount: located.actionCount, paired: call.scope == .start)
             }
             try reserveGeneratedCall(count: &count)
             if call.actionPath == ActionPath(domain: "Speech", module: "Playback", function: "speak"),

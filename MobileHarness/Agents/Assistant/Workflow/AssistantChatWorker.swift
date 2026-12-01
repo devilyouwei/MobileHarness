@@ -169,11 +169,18 @@ public actor AssistantChatWorker<State: AssistantChatState>: Agent {
         var settling = false
     }
     var activeInterruption: ActiveInterruption?
+    private struct WakeAcknowledgement {
+        let input: AgentInput
+        let generation: String
+        let fileID: UUID
+    }
+    private var pendingWakeAcknowledgement: WakeAcknowledgement?
     private var interruptionCleanupWatchdog: Task<Void, Never>?
     func retireExecutionInterruption() {
         interruptionCleanupWatchdog?.cancel()
         interruptionCleanupWatchdog = nil
         activeInterruption = nil
+        pendingWakeAcknowledgement = nil
         executionCancellationBarrier = false
     }
     var executionRoundSources: [String: ProcessingContext] = [:]
@@ -216,26 +223,56 @@ public actor AssistantChatWorker<State: AssistantChatState>: Agent {
         var replyActions: ReplyActions?
     }
     struct ReplyActions {
+        struct Token {
+            let actionCount: Int
+            let paired: Bool
+            var callIDs: [String] = []
+            var closingSource: Range<Int>?
+        }
+
         let requestID: String
-        // The ordered output reader submits these to the scheduler in this order.
-        private var actions: [(id: String, path: ActionPath, source: Range<Int>)] = []
+        private var tokens: [Range<Int>: Token] = [:]
+        private var openTokens: [Range<Int>] = []
+        private var actionPaths: [String: ActionPath] = [:]
         private var completed: Set<String> = []
 
         init(requestID: String) { self.requestID = requestID }
 
-        mutating func append(id: String, path: ActionPath, source: Range<Int>) {
-            actions.append((id, path, source))
+        mutating func expect(_ source: Range<Int>, actionCount: Int, paired: Bool) {
+            guard tokens[source] == nil else { return }
+            tokens[source] = .init(actionCount: actionCount, paired: paired)
+        }
+
+        mutating func append(id: String, path: ActionPath, source: Range<Int>, opensScope: Bool) {
+            actionPaths[id] = path
+            tokens[source]?.callIDs.append(id)
+            if opensScope { openTokens.append(source) }
+        }
+
+        mutating func close(_ source: Range<Int>) {
+            guard let opening = openTokens.popLast() else { return }
+            tokens[opening]?.closingSource = source
         }
 
         mutating func confirm(_ result: ActionResult) {
             guard result.roundID == requestID, result.status == .succeeded, result.effect == .contractCompleted,
-                let id = result.callID, actions.contains(where: { $0.id == id && $0.path == result.path })
+                let id = result.callID, actionPaths[id] == result.path
             else { return }
             completed.insert(id)
         }
 
-        var completedActions: [(id: String, source: Range<Int>)] {
-            actions.compactMap { completed.contains($0.id) ? ($0.id, $0.source) : nil }
+        var completedTokens: (callIDs: [String], fragments: [Range<Int>]) {
+            let retained = tokens.sorted { $0.key.lowerBound < $1.key.lowerBound }.filter { _, token in
+                token.actionCount > 0 && token.callIDs.count == token.actionCount
+                    && token.callIDs.allSatisfy(completed.contains)
+                    && (!token.paired || token.closingSource != nil)
+            }
+            return (
+                retained.flatMap { $0.value.callIDs },
+                retained.flatMap { source, token in
+                    [source] + (token.closingSource.map { [$0] } ?? [])
+                }.sorted { $0.lowerBound < $1.lowerBound }
+            )
         }
     }
     func retirePlayback(_ result: ActionResult) {
@@ -424,7 +461,10 @@ public actor AssistantChatWorker<State: AssistantChatState>: Agent {
     }
 
     func cancelInterruptionWait(preserveBatchCutoff: Bool = false) {
-        if !preserveBatchCutoff { interruptionBatchStartedAt = nil }
+        if !preserveBatchCutoff {
+            interruptionBatchStartedAt = nil
+            pendingWakeAcknowledgement = nil
+        }
         continuationWatchdog?.cancel()
         continuationWatchdog = nil
         if let continuationNotice, let observation = continuationObservation, let uiHome {
@@ -467,6 +507,27 @@ public actor AssistantChatWorker<State: AssistantChatState>: Agent {
         else { return }
         cancelInterruptionWait(preserveBatchCutoff: true)
         drain()
+    }
+
+    func submitWakeAcknowledgement(_ input: AgentInput, generation: String, fileID: UUID) throws {
+        guard lifecycle == .running, listeningEnabled, speechCaptureGeneration == generation else { return }
+        let acknowledgement = WakeAcknowledgement(input: input, generation: generation, fileID: fileID)
+        if activeInterruption?.sessionID == input.sessionID {
+            guard pendingWakeAcknowledgement == nil else { throw HarnessError.queueFull }
+            pendingWakeAcknowledgement = acknowledgement
+        } else {
+            try publishWakeAcknowledgement(acknowledgement)
+        }
+    }
+
+    private func publishWakeAcknowledgement(_ acknowledgement: WakeAcknowledgement) throws {
+        guard lifecycle == .running, listeningEnabled, !hostCancellationInProgress, listening?.isSpeaking != false,
+            speechCaptureGeneration == acknowledgement.generation
+        else { return }
+        let call = try Self.wakePlayback.call(["fileID": acknowledgement.fileID.uuidString])
+        guard emit(.toolCall(call), for: acknowledgement.input, independentOfRound: true) else {
+            throw HarnessError.queueFull
+        }
     }
 
     var preservingInterruptionSpeechAdmissions: Bool {
@@ -619,6 +680,7 @@ public actor AssistantChatWorker<State: AssistantChatState>: Agent {
         guard speechCaptureGeneration == generation else { return }
         speechCaptureGeneration = nil
         recentWakeUtterances.removeAll(keepingCapacity: true)
+        pendingWakeAcknowledgement = nil
         retireSpeechGeneration(generation)
         if continuationObservation != nil {
             reportInterruptionFailure("Speech capture stopped during interruption", presentsNotice: false)
@@ -700,20 +762,18 @@ public actor AssistantChatWorker<State: AssistantChatState>: Agent {
                     }?.modelRequests?.last { $0.awaitingDispatch != true }?.id
             }
             if let requestID {
-                let actions = current.replyActions?.completedActions ?? []
-                let templates = try AgentPrompts.$language.withValue(AgentPrompts.normalizedLanguage(language())) {
-                    try AgentPrompts.load(named: State.configurationName)
-                }
-                let marker = try templates.render("replyInterruptedMarker")
+                let retained = current.replyActions?.completedTokens ?? (callIDs: [], fragments: [])
                 let truncated = try await conversations.recordReplyTruncation(
-                    .init(
-                        roundID: requestID, completedCallIDs: actions.map(\.id), cause: current.cause,
-                        markerText: marker),
-                    fragments: actions.map(\.source), inputID: current.replyInputID, requestID: requestID)
+                    .init(roundID: requestID, completedCallIDs: retained.callIDs, cause: current.cause),
+                    fragments: retained.fragments, inputID: current.replyInputID, requestID: requestID)
                 let key = requestID + ".tools"
                 if let truncated, let queued = semanticAttachments[key]?.first, queued.role == .assistant {
+                    let marker = try AgentPrompts.$language.withValue(AgentPrompts.normalizedLanguage(language())) {
+                        try AgentPrompts.load(named: State.configurationName).render("replyInterruptedMarker")
+                    }
                     semanticAttachments[key]?[0] = .init(
-                        role: .assistant, content: truncated, toolCalls: queued.toolCalls)
+                        role: .assistant, content: AssistantHistoryProjection.replyText(truncated, marker: marker),
+                        toolCalls: queued.toolCalls)
                     semanticAttachments[key]?.append(.init(role: .system, content: marker))
                 }
             }
@@ -730,7 +790,13 @@ public actor AssistantChatWorker<State: AssistantChatState>: Agent {
         where source.sessionID == current.sessionID && pendingRounds[id] == nil {
             retireExecutionFeedback(id)
         }
+        let wakeAcknowledgement = pendingWakeAcknowledgement
         retireExecutionInterruption()
+        if let wakeAcknowledgement {
+            do { try publishWakeAcknowledgement(wakeAcknowledgement) } catch {
+                emitFailure(error, for: wakeAcknowledgement.input)
+            }
+        }
         finishInterruptionWaitIfReady()
         drain()
         await interruptionFeedback?(current.cause?.inputID ?? current.id)
@@ -1033,7 +1099,6 @@ public actor AssistantChatWorker<State: AssistantChatState>: Agent {
         let kind: AgentTaskEvent.Kind?
         let interactionID: String?
         let text: String
-        var fileID: UUID? = nil
     }
     var peerNotices: [PeerTaskNotice] = []
     var activePeerTaskNoticeID: String?
@@ -1060,7 +1125,10 @@ public actor AssistantChatWorker<State: AssistantChatState>: Agent {
     // The Speech channel schedules model-generated reply audio after text-to-speech preparation.
     static var playback: InternalAction {
         InternalAction(
-            domain: "Speech", module: "Playback", function: "speak", channel: "Speech", optional: ["audioID", "fileID"])
+            domain: "Speech", module: "Playback", function: "speak", channel: "Speech", required: ["audioID"])
+    }
+    static var wakePlayback: InternalTool {
+        InternalTool(path: "Speech.Playback.speak", required: ["fileID"])
     }
     static var playbackVolume: InternalTool {
         InternalTool(path: "Speech.Playback.setVolume", required: ["volume"])
@@ -1218,7 +1286,7 @@ public actor AssistantChatWorker<State: AssistantChatState>: Agent {
                 .filter { grant in
                     !model.internalActions.contains { $0.path == grant.path }
                 },
-            internalTools: [playbackVolume, replyWaiting].filter { grant in
+            internalTools: [wakePlayback, playbackVolume, replyWaiting].filter { grant in
                 !model.internalTools.contains { $0.path == grant.path }
             })
     }

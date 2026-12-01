@@ -360,8 +360,9 @@ extension AssistantRecordStore {
         var turn = try Self.decodeInput(user)
         var request = try Self.decodeResponse(response)
         if let id = response.id {
-            let log = try await logs.requestPayload(id, agent: "assistant")
+            let log = try await logs.requestDetail(id, agent: "assistant")
             request.requestParametersJSON = log?.requestJSON
+            request.requestPromptAttempts = log?.promptAttempts
             request.responseEventsJSON = log?.responseJSON
             request.logsCleared = log == nil
         }

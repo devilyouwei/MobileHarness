@@ -1006,13 +1006,8 @@ public enum WriterRecordPresentation {
                         .accessibilityIdentifier("writer.prompts.cleared")
                 } else {
                     DisclosureGroup(appCopy.text("Full prompts")) {
-                        ForEach(HistoryRecordedImages.references(request.requestParametersJSON)) { reference in
-                            WriterRequestImage(
-                                recorded: HistoryRecordedImages.data(reference.id, json: request.requestParametersJSON))
-                        }
-                        let messages = WriterRecordPresentation.promptMessages(request)
-                        if messages.isEmpty { Text(appCopy.text("Unrecorded")).foregroundStyle(.secondary) }
-                        HistoryPromptItems(messages: messages)
+                        HistoryPromptLog(
+                            requestJSON: request.requestParametersJSON, attempts: request.requestPromptAttempts)
                     }
                     DisclosureGroup(appCopy.text("Generation metrics")) {
                         LabeledContent(
@@ -1160,34 +1155,6 @@ public enum WriterRecordPresentation {
         }
     }
 
-    @MainActor private struct WriterRequestImage: View {
-        @Environment(\.locale) private var appCopyLocale
-        private var appCopy: AppLanguage { AppLanguage(preferredLanguage: appCopyLocale.identifier) }
-        var recorded: Data? = nil
-        @State private var data: Data?
-        @State private var image: UIImage?
-        @State private var failure: String?
-        @State private var expanded = false
-        var body: some View {
-            Group {
-                if let image {
-                    Button {
-                        expanded = true
-                    } label: {
-                        Image(uiImage: image).resizable().scaledToFit().frame(maxHeight: 160)
-                    }
-                } else if let failure {
-                    Text(failure).foregroundStyle(.red)
-                } else {
-                    ProgressView()
-                }
-            }.task {
-                data = recorded
-                if let data { image = await HistoryImageDecoder.decode(data, maximumPixelSize: 320) }
-                if image == nil { failure = appCopy.text("Screenshot unavailable") }
-            }.sheet(isPresented: $expanded) { if let data { HistoryImagePreview(data: data).background(.black) } }
-        }
-    }
     private struct WriterTextShare: UIViewControllerRepresentable {
         let text: String
         func makeUIViewController(context: Context) -> UIActivityViewController {

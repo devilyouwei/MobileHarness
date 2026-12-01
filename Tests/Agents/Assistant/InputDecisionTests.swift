@@ -976,6 +976,134 @@ private func speechSignal(_ activity: SpeechActivity, session: String = "s") -> 
             topic: "perception.speech.activity"))
 }
 
+@Test(
+    .actionCatalog, .timeLimit(.minutes(1)),
+    arguments: [
+        "splitCommand", "commandFinalFirst", "sameUtterance", "nameOnlyTranscript", "isolated", "revoked",
+        "captureReplaced",
+    ])
+func isolatedWakeAcknowledgementDispatchesAsSoonAsInterruptionCleanupSettles(scenario: String) async throws {
+    let model = DeferredBooleanChat(blocksFirst: true)
+    let context = try AgentContextRepository(
+        agent: .assistant, scope: UUID().uuidString, state: AssistantContextState())
+    let revision = UUID()
+    let clip = UUID()
+    let assistant = try AssistantAgent(
+        stateContext: try publicStateFixture(), fullDuplex: true, speechSessionID: "s", chat: model,
+        wakeIdentity: { ("阿洛", revision, true, true) }, savedWakeReply: { _ in ("我在", clip) }, context: context)
+    let speech = try await bindSpeechRequests(assistant)
+    let playedClips = Mutex([String]())
+    let pump = Task {
+        for try await envelope in FixtureGenerationOutputs(agent: assistant) {
+            if case .toolCall(let call) = envelope.output, let fileID = call.arguments["fileID"] {
+                #expect(envelope.roundID == nil)
+                #expect(call.toolPath == "Speech.Playback.speak")
+                playedClips.withLock { $0.append(fileID) }
+            }
+        }
+    }
+    let releaseCleanup = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingOldest(1))
+    defer {
+        releaseCleanup.continuation.finish()
+        pump.cancel()
+    }
+    await assistant.bindFixtureInputInterruption { session in
+        try await assistant.receive(AssistantSessionControl.interruptSession.input(sessionID: session))
+        var release = releaseCleanup.stream.makeAsyncIterator()
+        _ = await release.next()
+    }
+    try await assistant.start()
+    try await assistant.receive(speechSignal(.init(.captureStarted, generation: "capture")))
+    try await assistant.receive(.init(id: "old-reply", sessionID: "s", payload: .text("Tell me a story.")))
+    for _ in 0..<400 where await model.requests.isEmpty { try await Task.sleep(for: .milliseconds(5)) }
+    try #require(await model.requests.count == 1)
+
+    let beforeWindow = SpeechSignalClock.offset(at: .now)
+    let name = AgentTurn(id: "wake", ordinal: 1)
+    let match = SpeechKeywordMatch(
+        generation: "capture", utterance: name.id, label: "wake-name", keyword: "阿洛",
+        onset: beforeWindow, matchedAt: beforeWindow, wakeProfileRevision: revision)
+    func speechInput(_ message: AgentMessage, id: String, turn: AgentTurn, topic: String) -> AgentInput {
+        let payload = InputPayload.observation(message)
+        return .init(
+            id: id, sessionID: "s", payload: payload,
+            metadata: .init(
+                payload: payload, source: "speechPerception", incarnation: "i", origin: .agent, rootID: id, topic: topic
+            ),
+            turn: turn)
+    }
+    try await assistant.receive(
+        speechInput(match.message(), id: "match", turn: name, topic: "perception.speech.keyword"))
+    try #require(await assistant.interruptionWait != nil)
+    func admitCommand() async throws {
+        let turn = AgentTurn(id: "command", ordinal: 2)
+        try await assistant.receive(
+            speechSignal(
+                .init(
+                    .onsetConfirmed, generation: "capture", utterance: turn.id,
+                    oldestWindowBeforeOnset: beforeWindow)))
+        let command = SpeechRecognition(
+            .final, text: "讲个故事", generation: "capture", oldestWindowBeforeOnset: beforeWindow)
+        try await assistant.receive(
+            speechInput(command.message(), id: "command-final", turn: turn, topic: "user.input.speech"))
+    }
+    if scenario == "commandFinalFirst" { try await admitCommand() }
+    let combined = scenario == "sameUtterance"
+    let nameOnlyTranscript = scenario == "nameOnlyTranscript"
+    let nameFinal = SpeechRecognition(
+        .final, text: combined ? "阿洛，讲个故事" : "阿洛", generation: "capture", wakeMatch: match,
+        nameOnly: !combined && !nameOnlyTranscript)
+    try await assistant.receive(
+        speechInput(nameFinal.message(), id: "wake-final", turn: name, topic: "user.input.speech"))
+    #expect(playedClips.withLock { $0.isEmpty })
+
+    if scenario == "revoked" {
+        await assistant.updateListeningConsent(enabled: false, cancelsReply: false, sessionID: "s", changedAt: .now)
+    } else if scenario == "captureReplaced" {
+        try await assistant.receive(speechSignal(.init(.captureStarted, generation: "replacement")))
+    }
+    releaseCleanup.continuation.yield(())
+    let expectsClip = ["splitCommand", "commandFinalFirst", "isolated"].contains(scenario)
+    for _ in 0..<400 where await assistant.activeInterruption != nil { try await Task.sleep(for: .milliseconds(5)) }
+    try #require(await assistant.activeInterruption == nil)
+    if expectsClip {
+        for _ in 0..<400 where playedClips.withLock({ $0.isEmpty }) { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(playedClips.withLock { $0 } == [clip.uuidString])
+        #expect(await assistant.interruptionWait != nil)
+        #expect(await model.requests.count == 1)
+    }
+    if scenario == "splitCommand" { try await admitCommand() }
+    if scenario != "revoked" {
+        let generation = scenario == "captureReplaced" ? "replacement" : "capture"
+        try await assistant.receive(
+            speechSignal(.init(.vadProgress, generation: generation, oldestWindow: SpeechSignalClock.offset(at: .now))))
+    }
+
+    let hasCommand = combined || nameOnlyTranscript || scenario == "splitCommand" || scenario == "commandFinalFirst"
+    let expectedCount = hasCommand ? 2 : 1
+    let receivedID = combined || nameOnlyTranscript ? "wake-final" : "command-final"
+    for _ in 0..<400 {
+        let state = try await context.snapshot().work[receivedID]?.state
+        if !hasCommand || state == .completed, await assistant.interruptionWait == nil, await assistant.worker == nil {
+            break
+        }
+        try await Task.sleep(for: .milliseconds(5))
+    }
+    #expect(await assistant.interruptionWait == nil)
+    #expect(await assistant.worker == nil)
+    #expect(await model.requests.count == expectedCount)
+    if hasCommand {
+        let expectedInput = nameOnlyTranscript ? "阿洛" : "讲个故事"
+        #expect(
+            await model.requests.last?.messages.contains { $0.role == .user && $0.content.contains(expectedInput) }
+                == true)
+        #expect(await speech.requests.values.contains("true"))
+    }
+    await assistant.stop()
+    try await pump.value
+    #expect(playedClips.withLock { $0 } == (expectsClip ? [clip.uuidString] : []))
+}
+
 private func finishVADWindow(
     _ agent: FixtureNativeAgent, generation: String = "capture"
 ) async throws {
@@ -1450,12 +1578,51 @@ func modelInterruptObservesVADWhilePlaybackActionCleansUp(keyword: Bool) async t
     await agent.stop()
 }
 
+@Test func replyFunctionTokenRequiresAllMappedCallsAndBothGroupBoundaries() {
+    var reply = FixtureNativeAgent.ReplyActions(requestID: "round")
+    let speech = FixtureNativeAgent.playback.path
+    let caption = FixtureNativeAgent.caption.path
+    let expression = ActionPath(domain: "UI", module: "Expression", function: "express")
+    let opening = 0..<10
+    let text = 10..<20
+    let closing = 20..<30
+
+    func terminal(_ id: String, path: ActionPath) -> ActionResult {
+        let input = AgentInput(id: "input", sessionID: "session", payload: .text("reply"))
+        let envelope = OutputEnvelope(
+            source: .assistant, context: input.context, output: .actionCall(.init(actionPath: path)),
+            sequence: 1, roundID: "round", callID: id)
+        return .init(
+            executionID: id, owner: .init(agent: .assistant, incarnation: "fixture", sessionID: "session"),
+            path: path, causality: SignalCausality(envelope: envelope), status: .succeeded,
+            effect: .contractCompleted, completion: .completed, callID: id, roundID: "round")
+    }
+
+    reply.expect(opening, actionCount: 1, paired: true)
+    reply.append(id: "group", path: expression, source: opening, opensScope: true)
+    reply.confirm(terminal("group", path: expression))
+    reply.expect(text, actionCount: 2, paired: false)
+    reply.append(id: "speech", path: speech, source: text, opensScope: false)
+    reply.confirm(terminal("speech", path: speech))
+    #expect(reply.completedTokens.fragments.isEmpty)
+    reply.append(id: "caption", path: caption, source: text, opensScope: false)
+    reply.confirm(terminal("caption", path: speech))
+    #expect(reply.completedTokens.fragments.isEmpty)
+    reply.confirm(terminal("caption", path: caption))
+    #expect(reply.completedTokens.fragments == [text])
+    reply.close(closing)
+    #expect(reply.completedTokens.fragments == [opening, text, closing])
+    #expect(reply.completedTokens.callIDs == ["group", "speech", "caption"])
+}
+
 @Test(.actionCatalog, .timeLimit(.minutes(1)), arguments: [false, true], [false, true])
-func interruptedReplyPersistsCompletedActionsAcrossTracks(keepCompleted: Bool, keyword: Bool) async throws {
+func interruptedReplyPersistsCompletedFunctionTokensAcrossTracks(keepCompleted: Bool, keyword: Bool) async throws {
     let expression = "<express emotion='happy'/>"
+    let opening = "<express emotion='happy'>"
+    let closing = "</express>"
     let omitted = "删掉 &amp; missed."
     let captionText = "保留 &amp; kept."
-    let original = expression + omitted + expression + captionText
+    let original = expression + omitted + opening + captionText + closing
     let main = DeferredBooleanChat(firstReply: original)
     let classifier = DeferredBooleanChat(replyValue: true)
     let decision = AssistantInputDecision(local: UnavailableDecision(), configuration: { (false, { classifier }) })
@@ -1493,7 +1660,8 @@ func interruptedReplyPersistsCompletedActionsAcrossTracks(keepCompleted: Bool, k
     let actions = sent
     let seal = try #require(sealed)
     let round = try #require(seal.roundID)
-    try #require(actions.count == 6)
+    try #require(actions.count == 7)
+    #expect(actions.last?.callID == nil)
 
     @Sendable func feedback(_ payload: InputPayload, from envelope: OutputEnvelope) async throws {
         try await agent.receive(
@@ -1535,11 +1703,11 @@ func interruptedReplyPersistsCompletedActionsAcrossTracks(keepCompleted: Bool, k
     try await complete(actions[5], status: success)
     try await complete(actions[0], status: success)
     try await complete(actions[1], status: .failed)
-    try await complete(actions[2], status: .cancelled)
+    try await complete(actions[2], status: .succeeded)
     await agent.bindFixtureInputInterruption { session in
         // A valid terminal delivered during cleanup still contributes to the settled reply.
         try await complete(actions[3], status: success, beforeInterrupt: false)
-        try await complete(actions[4], status: success, beforeInterrupt: false)
+        try await complete(actions[4], status: .succeeded, beforeInterrupt: false)
         try await feedback(.executionFeedback(.roundFinished(.init(id: round, reason: .interrupted))), from: seal)
         try await agent.receive(AssistantSessionControl.interruptSession.input(sessionID: session))
     }
@@ -1554,13 +1722,12 @@ func interruptedReplyPersistsCompletedActionsAcrossTracks(keepCompleted: Bool, k
     }
     let recovered = try await AssistantHistoryStore(records: records).readCurrent()
     let request = try #require(recovered.current.turns.first?.modelRequests?.last)
-    let expected = keepCompleted ? expression + expression + captionText : ""
+    let expected = keepCompleted ? expression + opening + captionText + closing : ""
     #expect(request.response == expected)
     #expect(request.generatedResponse == original)
     let marker = try #require(request.replyTruncation)
     #expect(marker.cause?.inputID == interrupt.id)
     #expect(marker.cause?.route == (keyword ? DecisionLogItem.Route.keyword.rawValue : "cloud:decision"))
-    #expect(marker.markerText == "{\"replyInterrupted\":true}")
     let page = try await store.page(recovered.current.id)
     let ui = try JSONDecoder().decode(HistoryConversation.self, from: JSONEncoder().encode(page))
     let row = try #require(ConversationHistoryPresentation.turns(ui).first { $0.id == request.id })
@@ -1568,7 +1735,7 @@ func interruptedReplyPersistsCompletedActionsAcrossTracks(keepCompleted: Bool, k
     let detail = try await store.message(try #require(row.messageID))
     let detailUI = try JSONDecoder().decode(HistoryConversation.self, from: JSONEncoder().encode(detail))
     let presented = try #require(ConversationHistoryPresentation.turns(detailUI).first)
-    #expect(presented.displayedResponse == (expected.isEmpty ? "" : expected + "\n") + "{\"replyInterrupted\":true}")
+    #expect(presented.response == expected)
     #expect(
         request.replyTruncation?.completedCallIDs
             == (keepCompleted ? [0, 3, 4, 5].compactMap { actions[$0].callID } : []))
@@ -1576,7 +1743,7 @@ func interruptedReplyPersistsCompletedActionsAcrossTracks(keepCompleted: Bool, k
     let templates = try AgentPrompts.load(named: "Assistant")
     let messages = try AssistantHistoryProjection.messages(for: request, templates: templates)
     #expect(messages.first { $0.role == .assistant }?.content == (expected.isEmpty ? nil : expected))
-    #expect(messages.last?.role == .system && messages.last?.content == marker.markerText)
+    #expect(messages.last?.role == .system && messages.last?.content == "{\"replyInterrupted\":true}")
     await agent.stop()
     await decision.stop()
 }

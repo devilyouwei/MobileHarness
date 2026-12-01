@@ -180,17 +180,11 @@ extension AssistantChatWorker {
                 let hasExtraWords =
                     transcript.components(separatedBy: separators).filter { !$0.isEmpty }.count
                     > name.components(separatedBy: separators).filter { !$0.isEmpty }.count
-                if recognition.nameOnly == true && !hasAddressPrefix && !hasExtraWords
-                    || transcript == name
-                {
-                    if let turn = input.turn { speechEnded(turn.id) }
+                if recognition.nameOnly == true && !hasAddressPrefix && !hasExtraWords {
+                    defer { if let turn = input.turn { speechEnded(turn.id) } }
                     guard acknowledge, listening?.isSpeaking != false else { return }
-                    let dialog = try await contextRepository.snapshot().state.history.current.id
                     guard let reply = try await savedWakeReply(match.wakeProfileRevision) else { return }
-                    enqueuePeerTaskNotice(
-                        .init(
-                            input: input, scopeID: input.id, originDialog: dialog, kind: nil,
-                            interactionID: nil, text: reply.text, fileID: reply.fileID))
+                    try submitWakeAcknowledgement(input, generation: match.generation, fileID: reply.fileID)
                     return
                 }
             }

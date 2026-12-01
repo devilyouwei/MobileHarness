@@ -5,6 +5,14 @@ import StorageCore
 
 /// Speech.Playback function ownership; current invocation paths remain compatible.
 extension SpeechActions {
+    static let playbackResource = ActionResource(rawValue: "speech.playback")
+    public static var playbackResourceDefinition: ResourceDefinition {
+        // Temporary uses join playback cancellation and native drain in the executing handler.
+        ResourceDefinition(
+            id: ResourceID(rawValue: playbackResource.rawValue), allowedOwners: [], waitsForScheduledUse: true,
+            stop: {})
+    }
+
     /// Play an existing single-use audio handle; never synthesize text here.
     @Action(
         domain: "Speech", module: "Playback", title: "Read reply aloud",
@@ -13,7 +21,8 @@ extension SpeechActions {
             .init("audioID", type: .string, required: false, description: "Single-use cached audio UUID."),
             .init("fileID", type: .string, required: false, description: "Persistent audio file UUID."),
         ], kind: .finite,
-        completion: "Playback drained and audio lease released.", timeout: .seconds(300))
+        completion: "Playback drained and audio lease released.", resources: [SpeechActions.playbackResource],
+        timeout: .seconds(300))
     public static func speak(
         invocation: any FunctionInput,
         using play: @escaping @Sendable (SpeechPlaybackSource, any FunctionInput) async throws -> Void

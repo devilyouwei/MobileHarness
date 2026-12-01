@@ -108,6 +108,7 @@ extension SQLiteWriterMessageRepository {
 
         } else {
             var detail = try SQLiteRecordCoding.payload(value.detail)
+            detail.removeValue(forKey: "requestPromptAttempts")
             let meta = detail.filter {
                 SQLiteModelRequestLogRepository.generationKeys.contains($0.key)
                     || ["error", "failureDiagnostic"].contains($0.key)

@@ -160,6 +160,7 @@ import UI
         let turn = try #require(ConversationHistoryPresentation.turns(view).first)
         #expect(HistoryRecordedImages.data("preview_1", json: turn.requestParametersJSON) == bytes)
         #expect(turn.attachedImages.first?.byteCount == bytes.count)
+        #expect(turn.requestPromptAttempts?.first?.format == "local")
         let exported = try JSONDecoder().decode(HistoryTurn.self, from: ConversationHistoryPresentation.jsonData(turn))
         #expect(HistoryRecordedImages.data("preview_1", json: exported.requestParametersJSON) == bytes)
         let before = try schemaRows(
@@ -176,6 +177,7 @@ import UI
         let clearedView = try JSONDecoder().decode(HistoryConversation.self, from: JSONEncoder().encode(cleared))
         let clearedTurn = try #require(ConversationHistoryPresentation.turns(clearedView).first)
         #expect(clearedTurn.logsCleared == true && clearedTurn.attachedImages.isEmpty)
+        #expect(clearedTurn.requestPromptAttempts == nil)
         #expect(clearedTurn.raw == turn.raw && clearedTurn.modelRequestStartedAt == nil)
         #expect(try schemaRows(url, "SELECT COUNT(*) FROM model_request_log") == [["0"]])
         #expect(

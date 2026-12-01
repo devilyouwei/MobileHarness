@@ -4,7 +4,7 @@ DatabaseStorage 拥有数据库生命周期及 AssistantConversations、Assistan
 
 ## 表与目录
 
-Database 采用三层职责：根目录是数据库核心与整体装配；[Shared](#shared-mechanisms) 是不含 Agent 业务的编码、ID 和分页机制；业务表按持久化责任归属到对应目录，集中保存定义、映射、仓库操作和专属规则；WriterMessages 同时拥有请求表与执行表。共十二张业务表，schema 由 SQLiteSchema 集中创建，无版本迁移与兼容视图。
+Database 采用三层职责：根目录是数据库核心与整体装配；[Shared](#shared-mechanisms) 是不含 Agent 业务的编码、ID 和分页机制；业务表按持久化责任归属到对应目录，集中保存定义、映射、仓库操作和专属规则；WriterMessages 同时拥有请求表与执行表。SQLiteSchema creates the twelve business tables and handles version transitions without compatibility views.
 
 ## 数据库核心
 
@@ -230,11 +230,11 @@ received 表示接收，consumed 表示接收方已安排处理，均不代表�
 
 Package.swift 显式将同目录公共契约编入 StorageChat/Tasks/Media/Devices，文件协调编入 StorageDatabase，全部 GRDB 实现仅编入 StorageSQLite；检查脚本验证每份源码只有一个编译拥有者。各表借用同一事务，不自行提交嵌套业务事务。
 
-当前 schema 20261121 直接打开，其他任何版本都清空重建。启动在 schema 准备和中断状态恢复后发布仓库。关闭先停止准入，再加入在途操作。重启将未完成的生成和业务标记为中断，历史记录保留已提交事实。
+Startup prepares the schema and recovers interrupted work before exposing repositories. Shutdown closes admission and joins in-flight operations. Recovery marks unfinished generation and business operations interrupted and preserves committed history.
 
 历史窗口重建保留在途输入的完整运行时状态；最后一条模型轮完成不代表整个输入已结束，等待 ReACT 的输入不能被另一个消息的完成刷新改写为 completed。
 
-[SQLiteSchema.swift](SQLiteSchema.swift) 只识别当前版本 20261121。存储版本不同时清空数据库，按当前 schema 重建十二张表，并清理显式传入的 Writer 文件根；不做逐版本迁移。读写只使用 agent.task.v1 / agent.task.events.v1，不接受历史契约别名。
+[SQLiteSchema.swift](SQLiteSchema.swift) opens version 20261201 directly. It upgrades 20261123 in place by removing legacy interruption marker strings from Assistant message rows while preserving logs and other data. Other versions are rebuilt with the current tables and any explicitly supplied Writer file root is cleared. Reads and writes use `agent.task.v1` and `agent.task.events.v1`.
 
 <a id="devices"></a>
 

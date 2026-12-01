@@ -119,7 +119,12 @@ public actor AssistantExecutionSession {
                         ) { envelope in
                             do {
                                 let outcome: OutputExecutionResult
-                                if case .toolCall = envelope.output {
+                                if case .toolCall(let call) = envelope.output, envelope.roundID == nil,
+                                    call.toolPath == AssistantAgent.wakePlayback.path
+                                {
+                                    outcome = try await consumer.callInternalTool(envelope, ifAvailable: true)
+                                    if outcome.isResourceBusy { return }
+                                } else if case .toolCall = envelope.output {
                                     outcome = try await self.agent.executeNativeTool(envelope, using: consumer)
                                 } else {
                                     outcome = try await consumer.execute(envelope)

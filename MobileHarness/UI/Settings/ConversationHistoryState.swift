@@ -194,7 +194,7 @@ public enum HistoryImageAvailabilityError: Error { case expired }
 
 public struct HistoryMessage: Codable, Sendable, Equatable {
     public var toolName: String? = nil
-    public enum Role: String, Codable, Sendable { case system, user, assistant, tool }
+    public enum Role: String, Codable, Sendable { case system, developer, user, assistant, tool }
     public let role: Role
     public let content: String
     public let toolCalls: [HistoryNativeToolCall]?
@@ -207,6 +207,14 @@ public struct HistoryMessage: Codable, Sendable, Equatable {
         toolCallID = nil
         self.imageReferences = imageReferences.isEmpty ? nil : imageReferences
     }
+}
+
+public struct HistoryPromptAttempt: Codable, Sendable, Identifiable {
+    public var id: Int64 { index }
+    public let index: Int64
+    public let format: String
+    public let captureState: String
+    public let requestJSON: String?
 }
 
 public struct HistoryImageReference: Codable, Sendable, Equatable, Identifiable {
@@ -270,7 +278,6 @@ public struct HistoryReplyTruncation: Codable, Sendable {
         public let route: String
     }
     public let cause: Cause?
-    public let markerText: String?
 }
 
 public struct HistoryModelRequest: Codable, Sendable, Identifiable {
@@ -283,6 +290,7 @@ public struct HistoryModelRequest: Codable, Sendable, Identifiable {
     public var temperature: Double? = nil
     public var inputMessages: [HistoryMessage]? = nil
     public var requestParametersJSON: String? = nil
+    public var requestPromptAttempts: [HistoryPromptAttempt]? = nil
     public var responseEventsJSON: String? = nil
     public var logsCleared: Bool? = nil
     public var messageID: String? = nil
@@ -398,6 +406,7 @@ public struct HistoryTurn: Codable, Sendable, Identifiable {
     public var coordination: HistoryInputCoordination? = nil
     public var replyTruncation: HistoryReplyTruncation? = nil
     public var requestParametersJSON: String? = nil
+    public var requestPromptAttempts: [HistoryPromptAttempt]? = nil
     public var responseEventsJSON: String? = nil
     public var logsCleared: Bool? = nil
     public var generationRounds: [HistoryRuntimeEffect]? = nil
@@ -432,10 +441,6 @@ public struct HistoryTurn: Codable, Sendable, Identifiable {
     public var modelRequestStartedAt: Date?
     public var firstTokenLatency: Double?
     public var raw: String { response }
-    public var displayedResponse: String {
-        guard let marker = replyTruncation?.markerText else { return raw }
-        return raw.isEmpty ? marker : raw + "\n" + marker
-    }
 }
 
 public struct HistoryConversation: Codable, Sendable, Identifiable {
