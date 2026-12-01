@@ -41,6 +41,8 @@ The semantic interruption Decision uses neutral input attribution and requires c
 
 ## Confirmed interruption feedback
 
+The next user message contains only the actual inputs in its batch. The interrupted assistant reply carries its existing system marker in conversation history.
+
 Assistant Workflow publishes one foreground interruption notice after reply generation joins and Action cleanup succeeds. The execution session presents the same three-second notice for every accepted interruption source. An idle wake, stale match or failed cleanup produces no success notice. The Assistant workflow guide owns this completion contract.
 
 ## Isolated call playback

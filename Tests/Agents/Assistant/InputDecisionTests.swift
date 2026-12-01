@@ -286,12 +286,12 @@ func multiSourcePreparationFailureRetainsBatchWithoutCreatingMessageOrRetryLoop(
             seq: 6, time: time.addingTimeInterval(1), senderRole: .user, channel: "speechPerception",
             content: "先给我看一下"),
     ]
-    let body = try AssistantInputBatch(messages: messages, interruptedIntentions: nil).text(timeZone: timeZone)
+    let body = try AssistantInputBatch(messages: messages).text(timeZone: timeZone)
     #expect(
         body == """
             请拍照
                 Agent (writer) ｜ 08:00:00
-                # Interrupted User Intent
+            # Interrupted User Intent
             用后置摄像头
             User (ASR) ｜ 08:00:00
 
@@ -682,6 +682,8 @@ func keywordAndModelShareOneInterruptionAndLogTheWinningSignal(order: String) as
     }
     let followUp = await main.requests.last?.messages.map(\.content).joined(separator: "\n") ?? ""
     #expect(followUp.contains("Stop the story") && followUp.contains("Tell me something else"))
+    let nextUser = await main.requests.last?.messages.last { $0.role == .user }
+    #expect(nextUser?.content.contains("# Interrupted User Intent") == false)
     let reopened = AssistantHistoryStore(records: records)
     let history = try await reopened.readCurrent().current
     let triggerID = keywordWins && keywordUtterance == "ongoing" ? "ongoing-final" : "command-final"

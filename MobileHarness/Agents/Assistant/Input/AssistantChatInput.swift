@@ -327,18 +327,6 @@ extension AssistantChatWorker {
                     }
                 )
                 .union(cancelledActive.map { [$0.id] } ?? [])
-                if !closesSession {
-                    let oldTexts = oldIDs.flatMap { id in
-                        (batchMembers[id]?.map(\.id) ?? [id]).compactMap { memberID -> AssistantInputMessage? in
-                            guard let entry = semanticMessages[memberID], entry.senderRole == .user else { return nil }
-                            return entry
-                        }
-                    }.sorted { $0.seq < $1.seq }.map(\.content)
-                    if interruptedIntents[input.sessionID] == nil, interruptedIntents.count >= 32 {
-                        throw CommunicationError.capacityExceeded
-                    }
-                    interruptedIntents[input.sessionID] = Array(oldTexts.prefix(32))
-                }
                 for key in pendingRounds.keys where pendingRounds[key]?.input.sessionID == input.sessionID {
                     pendingRounds[key]?.cancelled = true
                 }
@@ -861,9 +849,7 @@ extension AssistantChatWorker {
                         guard let value = semanticMessages[member.id] else { throw CommunicationError.invalidPayload }
                         return value
                     }
-                    let text = try AssistantInputBatch(
-                        messages: values, interruptedIntentions: interruptedIntents[input.sessionID]
-                    ).text()
+                    let text = try AssistantInputBatch(messages: values).text()
                     batchTexts[input.id] = text
                     if handleText(text, input: input) {
                         if input.sessionID == speechSessionID { interruptionBatchStartedAt = nil }

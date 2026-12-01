@@ -53,7 +53,7 @@ flowchart TD
     Join -->|Pending| Wait["Keep waiting"]
 ```
 
-For each onset, the VAD and ASR Signals carry the oldest capture time of its preceding 64 complete windows when available. Assistant compares that time with T0 to classify the onset even when the ASR final arrives on its channel first. The first released batch keeps late speech separate from retained input. A capture replacement clears observation state and restarts counting. Stalled capture and unconfirmed cleanup preserve queued inputs and surface a diagnostic.
+For each onset, the VAD and ASR Signals carry the oldest capture time of its preceding 64 complete windows when available. Assistant compares that time with T0 to classify the onset even when the ASR final arrives on its channel first. The first released batch keeps late speech separate from retained input. Its user message contains the timestamped inputs admitted to that batch. The system marker in conversation history identifies the preceding interrupted reply. A capture replacement clears observation state and restarts counting. Stalled capture and unconfirmed cleanup preserve queued inputs and surface a diagnostic.
 
 ### `speaking` and `quiet`
 

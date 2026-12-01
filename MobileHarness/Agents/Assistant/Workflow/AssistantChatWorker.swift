@@ -196,7 +196,6 @@ public actor AssistantChatWorker<State: AssistantChatState>: Agent {
     let clockDate = Date()
     let clockUptime = ProcessInfo.processInfo.systemUptime
     var blockedSessions: Set<String> = []
-    var interruptedIntents: [String: [String]] = [:]
     var interruptionFeedback: (@Sendable (String) async -> Void)?
     func bindInterruptionFeedback(_ callback: @escaping @Sendable (String) async -> Void) {
         interruptionFeedback = callback

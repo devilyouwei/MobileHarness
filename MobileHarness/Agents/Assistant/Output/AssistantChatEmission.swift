@@ -86,7 +86,6 @@ extension AssistantChatWorker {
         if decisionTurn?.inputID == input.id, decisionTurn?.replyActions?.requestID != requestID {
             decisionTurn?.replyActions = ReplyActions(requestID: requestID)
         }
-        interruptedIntents[input.sessionID] = nil
     }
 
     func collect(_ request: ChatRequest, input: AgentInput, roundID: String, using chat: any ChatCapability)

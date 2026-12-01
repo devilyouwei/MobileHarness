@@ -104,7 +104,6 @@ extension AssistantChatWorker {
         semanticMessages.removeAll()
         semanticAttachments.removeAll()
         blockedSessions.removeAll()
-        interruptedIntents.removeAll()
         queue.removeAll()
         worker?.cancel()
         if let current { await speechOutput?.cancel(input: current) }

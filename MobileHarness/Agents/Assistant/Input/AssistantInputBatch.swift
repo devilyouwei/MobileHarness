@@ -29,7 +29,6 @@ struct AssistantInputMessage: Decodable, Sendable {
 
 struct AssistantInputBatch {
     let messages: [AssistantInputMessage]
-    let interruptedIntentions: [String]?
 
     func text(timeZone: TimeZone = .current) throws -> String {
         let formatter = DateFormatter()
@@ -52,12 +51,6 @@ struct AssistantInputBatch {
                 "sourceLine", ["source": source, "time": formatter.string(from: message.time)])
             sections.append((speechLines.isEmpty ? body : speechLines.joined(separator: "\n")) + sourceLine)
             speechLines.removeAll(keepingCapacity: true)
-        }
-        if let interruptedIntentions, !interruptedIntentions.isEmpty {
-            let entries = interruptedIntentions.map { "- " + Self.continuationLines($0) }
-            sections.append(
-                (try AgentPrompts.inputMarker("interruptedHeading")) + "\n"
-                    + entries.joined(separator: "\n"))
         }
         return sections.joined(separator: "\n\n")
     }
@@ -96,7 +89,6 @@ struct AssistantInputBatch {
     private static func bodyLines(_ value: String) throws -> String {
         try value.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: .newlines).map { line in
             if try isSourceLine(line)
-                || line == (try AgentPrompts.inputMarker("interruptedHeading"))
                 || line == (try AgentPrompts.inputMarker("toolsHeading"))
             {
                 return "    " + line
@@ -120,12 +112,6 @@ struct AssistantInputBatch {
             .replacingOccurrences(of: "__SOURCE__", with: "(?:" + (labels + [named]).joined(separator: "|") + ")")
             .replacingOccurrences(of: "__TIME__", with: "[0-9]{2}:[0-9]{2}:[0-9]{2}") + "$"
         return try line.range(of: pattern, options: .regularExpression) != nil
-    }
-
-    private static func continuationLines(_ value: String) -> String {
-        value.replacingOccurrences(of: "\r\n", with: "\n")
-            .components(separatedBy: .newlines)
-            .joined(separator: "\n    ")
     }
 }
 
