@@ -9,13 +9,13 @@
     "Writer": "Agents/Writer/Agent.json"
   },
   "skills": {
-    "basic-interaction": "Skills/BasicInteraction/Skill.json",
-    "robot-interaction": "Skills/RobotInteraction/Skill.json",
-    "camera-and-vision": "Skills/Photography/Skill.json",
-    "history-query": "Skills/HistoryQuery/Skill.json",
-    "application-control": "Skills/ApplicationControl/Skill.json",
-    "web-browsing": "Skills/WebBrowsing/Skill.json",
-    "writer-workspace": "Skills/WriterWorkspace/Skill.json",
-    "writer-file-editing": "Skills/WriterFileEditing/Skill.json"
+    "basic-interaction": "Skills/ActionCall/BasicInteraction/Skill.json",
+    "robot-interaction": "Skills/ActionCall/RobotInteraction/Skill.json",
+    "camera-and-vision": "Skills/ActionCall/Photography/Skill.json",
+    "history-query": "Skills/ActionCall/HistoryQuery/Skill.json",
+    "application-control": "Skills/ActionCall/ApplicationControl/Skill.json",
+    "web-browsing": "Skills/ActionCall/WebBrowsing/Skill.json",
+    "writer-workspace": "Skills/ToolCall/WriterWorkspace/Skill.json",
+    "writer-file-editing": "Skills/ToolCall/WriterFileEditing/Skill.json"
   }
 }

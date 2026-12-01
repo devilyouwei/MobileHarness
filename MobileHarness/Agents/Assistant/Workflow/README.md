@@ -2,6 +2,8 @@
 
 Decision/ReACT orchestration, model request construction, history projection, Task communication and lifecycle.
 
+Initial, resumed and continuation requests with Skills carry XML Action declarations in system context and omit native tool definitions.
+
 Each Assistant chat request includes the current confirmed display name as a JSON-quoted value in a localized system instruction. Disabling acoustic detection preserves the name. Deletion removes it from subsequent requests.
 
 The worker executes a model's `speaking` write within the generating round. Entering quiet updates the listening coordinator and retires the initiating input's speech handles. The control result and history terminal state use ordinary round settlement. See [listening input](../Input/README.md#speaking-and-quiet).

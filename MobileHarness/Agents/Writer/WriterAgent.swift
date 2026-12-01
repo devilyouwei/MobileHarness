@@ -77,8 +77,8 @@ public actor WriterAgent: Agent {
         let editing = try WriterControlDomain.editing.registry()
         let lifecycle = try AgentConfigurations.registry(
             internalWorkspaceTools.map {
-                .init(path: workspacePath + $0, callType: "tool", alias: $0, channel: nil)
-            })
+                .init(path: workspacePath + $0, alias: $0)
+            }, root: .tool)
         return try CapabilityRegistry(
             tools: editing.tools.filter { !WriterLocalTools.contains($0.path) },
             internalTools: lifecycle.tools.map {

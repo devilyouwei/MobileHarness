@@ -1,6 +1,6 @@
 # Writer workflow
 
-Writer's private loop, native tools and recovery.
+Writer’s library and editing control domains load their ToolCall Skills and dependencies. The system message includes their workflow instructions. Each control request supplies native function definitions through `ChatRequest.tools` and correlates results by call ID. Separate file-content requests omit tools.
 
 WriterTools opts the registered workspace read tool into Responses compatibility for integer `line`, `offset` and `limit` values. The adapter emits those values as decimal strings for the existing host tool interface. Actions owns range and path validation. See the [Responses adapter](../../../ModelKit/Language/LLM/OpenAI/README.md).
 

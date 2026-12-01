@@ -1,16 +1,16 @@
 # Separate Skill loading for Action Calls and Tool Calls
 
-Status: Pending implementation. Recorded on 2026-12-01.
+Implementation plan: Migrate all eight packaged Skills in one cutover. Keep Writer workflow instructions in the control request system context and expose function definitions through native tools. Recorded on 2026-12-01.
 
 ## Requirement
 
 Every model-facing Assistant Skill must use the XML Action Call protocol. Every model-facing Writer Skill must use the native Tool Call protocol. A Skill's resource directory determines its protocol before `Skill.json` is decoded. Each protocol has its own loading entry point and produces the input required by its role's model request.
 
-## Current implementation
+## Baseline before migration
 
 | Area | Current behavior |
 | --- | --- |
-| Resources and loading | One [resource catalog](../../../MobileHarness/Agents/Resources/Catalog.json) indexes all eight packages under `Resources/Skills/<SkillName>/`. The [v4 schema](../../../MobileHarness/Agents/Resources/SkillAuthoring.md#skilljson-fields) uses `useActions[].callType` to choose `action` or `tool`. [AgentConfigurations](../../../MobileHarness/Agents/Support/AgentConfigurations.swift) decodes both through one schema and branches per binding when producing Action entries or native Tool schemas. [AgentSkillLoader](../../../MobileHarness/Agents/Support/AgentSkillLoader.swift) expands dependencies, enforces ownership and merges those bindings. |
+| Resources and loading | One [resource catalog](../../../MobileHarness/Agents/Resources/Catalog.json) indexes all eight packages under `Resources/Skills/<SkillName>/`. The v4 schema uses `useActions[].callType` to choose `action` or `tool`. [AgentConfigurations](../../../MobileHarness/Agents/Support/AgentConfigurations.swift) decodes both through one schema and branches per binding when producing Action entries or native Tool schemas. [AgentSkillLoader](../../../MobileHarness/Agents/Support/AgentSkillLoader.swift) expands dependencies, enforces ownership and merges those bindings. |
 | Assistant | The six shared packages currently contain only Action bindings. [Assistant request assembly](../../../MobileHarness/Agents/Assistant/README.md#prompt-ownership-and-localization) renders the effective Action catalog and Skill instructions in the system context. [AssistantChatGeneration](../../../MobileHarness/Agents/Assistant/Workflow/AssistantChatGeneration.swift) can also project `catalog.tools` into request tools when the model supports them, so today's packaged data does not enforce the role's future Skill protocol. |
 | Writer | `writer-workspace` and `writer-file-editing` are Writer-owned and currently contain only Tool bindings. [WriterTools](../../../MobileHarness/Agents/Writer/Workflow/WriterTools.swift) uses the shared loader and converts the resulting registry to `ChatToolDefinition` for each control domain. [WriterWorkflow](../../../MobileHarness/Agents/Writer/Workflow/WriterWorkflow.swift) supplies them through `ChatRequest.tools`. The [OpenAI Responses adapter](../../../MobileHarness/ModelKit/Language/LLM/OpenAI/OpenAIChatConfiguration.swift) encodes that collection in the top-level `tools` field. |
 
@@ -23,7 +23,7 @@ Use two protocol roots under the Agents-owned `Resources/Skills/` directory. The
 | Loader | Resource and binding contract | Request and result flow |
 | --- | --- | --- |
 | Assistant Action Skill loader | Reads only `Skills/ActionCall/`. Loads XML Action bindings with canonical paths, aliases and optional Action Channels. Base Skills, discovery, dynamic loading and dependency expansion use this entry point. | Frozen effective Action bindings become the Action catalog in the system context, alongside Skill instructions and selected State. The model emits XML Action tags. The existing Action parser, Channel scheduling and result path handle the calls. Production Assistant Skill requests supply no native Tool schemas. |
-| Writer Tool Skill loader | Reads only `Skills/ToolCall/`. Loads native Tool bindings with canonical paths and aliases. Tool bindings have no Action Channel. The library and editing domains both use this entry point. | Frozen effective Tool bindings become `ChatRequest.tools`, serialized by OpenAI Responses as `tools`. Writer consumes structured function calls and returns correlated function results. Workflow instructions may still appear in the system context as prose. Writer content-generation requests retain their existing tool-free path. |
+| Writer Tool Skill loader | Reads only `Skills/ToolCall/`. Loads native Tool bindings with canonical paths and aliases. Tool bindings have no Action Channel. The library and editing domains both use this entry point. | Frozen effective Tool bindings become `ChatRequest.tools`, serialized by OpenAI Responses as `tools`. Writer consumes structured function calls and returns correlated function results. Writer includes the effective Skill workflow instructions in each control request’s system context. Writer content-generation requests retain their existing tool-free path. |
 
 Each `Skill.json` uses the binding schema defined by its directory. Reject `callType` and any other field that selects a binding's protocol. Reject a Tool binding with an Action Channel, an incompatible declaration, and any dependency, catalog entry or role assignment that crosses protocol roots. Validate the complete dependency graph and merged bindings before publishing a loaded snapshot. Invalid resources surface a load failure without a partial grant or a retry through the other loader. Keep existing ownership, alias, dependency, capacity and revision checks. Shared utilities may handle resource I/O, localization, dependency traversal and validation without choosing a protocol per function.
 
@@ -42,4 +42,4 @@ The requirement applies to model-facing Skills. Code-owned internal Tools, such 
 - A Writer library control request exposes the `writer-workspace` definitions in the OpenAI `tools` field. After entry into editing, the next request also exposes the `writer-file-editing` definitions. Neither domain emits a Skill-derived XML Action catalog. A structured Tool result returns to the model with the original call ID. The separate content-generation request omits `tools`.
 - Existing persisted Skill IDs resolve after the resource moves and historical request snapshots remain readable. Focused [Agents tests](../../../Tests/Agents/README.md) and [OpenAI encoding tests](../../../Tests/ModelKit/Language/OpenAI/README.md) verify these contracts. At implementation, record `scripts/check.sh`, the available iOS build, and any real-model smoke results as separate evidence in [validation](../../validation/README.md).
 
-[Technical requirements](README.md)
+[Implementation validation](../../validation/Skill-Call-Protocol-Separation.md) · [Technical requirements](README.md)

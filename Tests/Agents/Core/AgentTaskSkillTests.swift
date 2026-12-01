@@ -1483,24 +1483,24 @@ func assistantCapturesWithoutTaskWhenNoFollowUpIsRequested(supportsImages: Bool)
 }
 
 @Test(arguments: ["action", "scheduling"])
-func legacyWaitSkillBindingResolvesToShellScheduler(_ callType: String) throws {
+func legacyBindingWithCallTypeIsRejected(_ callType: String) throws {
     let json = #"{"path":"Scheduling.Wait.wait","callType":"\#(callType)","alias":"wait"}"#
-    let binding = try JSONDecoder().decode(AgentConfigurations.Binding.self, from: Data(json.utf8))
-    #expect(binding.path == "Shell.Scheduler.wait")
-    #expect(binding.callType == "action" && binding.alias == "wait" && binding.channel == nil)
+    #expect(throws: AgentConfigurationError.self) {
+        try JSONDecoder().decode(AgentConfigurations.Binding.self, from: Data(json.utf8))
+    }
 }
 
 @Test(.actionCatalog) func bundledSkillsKeepPresentationAndDeviceProceduresSeparate() throws {
     let expression = try AgentConfigurations.skill("basic-interaction")
     #expect(
-        Set(expression.useActions.map(\.path)) == [
+        Set(expression.functions.map(\.path)) == [
             "Shell.Scheduler.wait", "UI.Expression.express", "UI.Expression.setExpression",
             "Speech.Listening.startListening", "Speech.Listening.stopListening",
         ])
     let application = try AgentConfigurations.skill("application-control")
-    #expect(application.useActions.count == 13 && !application.useActions.contains { $0.path.hasPrefix("NexArm.") })
+    #expect(application.functions.count == 13 && !application.functions.contains { $0.path.hasPrefix("NexArm.") })
     let robot = try AgentConfigurations.skill("robot-interaction")
-    #expect(robot.useActions.count == 11 && robot.useActions.allSatisfy { $0.path.hasPrefix("NexArm.") })
+    #expect(robot.functions.count == 11 && robot.functions.allSatisfy { $0.path.hasPrefix("NexArm.") })
     for registry in try AgentConfigurations.skillRegistries() {
         #expect(!registry.actions.contains { $0.path.description.hasPrefix("UI.Feedback.") })
     }

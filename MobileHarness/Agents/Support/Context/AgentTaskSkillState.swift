@@ -132,8 +132,8 @@ public struct AgentTaskSkillState: Codable, Sendable {
             roots.filter { root in
                 try AgentSkillLoader.expand([root]).contains { id in
                     guard snapshotSkills.contains(id) else { return false }
-                    return try AgentConfigurations.skill(id).useActions.contains {
-                        $0.path == path && $0.callType == callType
+                    return try AgentConfigurations.skill(id).functions.contains {
+                        $0.path == path && callType == "action"
                     }
                 }
             })

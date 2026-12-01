@@ -4,7 +4,7 @@ import Foundation
 /// Stateless atomic composition of immutable Skill resources and canonical function grants.
 public enum AgentSkillLoader {
     private static func skill(_ id: String, owner: AgentID?) throws -> AgentConfigurations.Skill {
-        let skill = try AgentConfigurations.skill(id)
+        let skill = try AgentConfigurations.skill(id, from: owner == .writer ? .tool : .action)
         guard skill.owner == nil || skill.owner == owner?.rawValue else {
             throw AgentConfigurationError.resourceMissing(id)
         }
@@ -32,12 +32,12 @@ public enum AgentSkillLoader {
         }.joined(separator: "\n")
     }
     public static func useStates(_ loaded: [String]) throws -> [String] {
-        try Set(loaded.flatMap { try AgentConfigurations.skill($0).useStates }).sorted()
+        try Set(loaded.flatMap { try AgentConfigurations.skill($0, from: .action).useStates }).sorted()
     }
     static func bindings(_ loaded: [String], owner: AgentID? = nil) throws -> [AgentConfigurations.Binding] {
         var bindings: [AgentConfigurations.Binding] = []
         for id in loaded {
-            for b in try skill(id, owner: owner).useActions {
+            for b in try skill(id, owner: owner).functions {
                 if let existing = bindings.first(where: { $0.path == b.path }) {
                     guard existing == b else { throw GenerationError.duplicateAlias }
                 } else {
@@ -47,6 +47,10 @@ public enum AgentSkillLoader {
         }
         return bindings
     }
+    static func toolRegistry(_ loaded: [String]) throws -> CapabilityRegistry {
+        try AgentConfigurations.registry(bindings(loaded, owner: .writer), root: .tool, owner: .writer)
+    }
+
     public static func registry(_ loaded: [String], fixed: CapabilityRegistry) throws -> CapabilityRegistry {
         let selected = try AgentConfigurations.registry(bindings(loaded))
         return try CapabilityRegistry(
@@ -78,11 +82,7 @@ public enum AgentSkillLoader {
         let actionBytes = max(
             0,
             try capabilityContext.catalog(allRegistry).utf8.count - capabilityContext.catalog(baseRegistry).utf8.count)
-        let baseTools = Set(baseRegistry.tools.map(\.path))
-        let toolBytes = try allRegistry.tools.filter { !baseTools.contains($0.path) }.reduce(0) { bytes, tool in
-            try bytes + (tool.definition.map { try JSONEncoder().encode($0).count } ?? 0)
-        }
-        return instructionBytes + actionBytes + toolBytes
+        return instructionBytes + actionBytes
     }
 
 }

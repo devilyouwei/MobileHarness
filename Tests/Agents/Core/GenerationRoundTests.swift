@@ -262,7 +262,7 @@ private func roundHarness(
     let agent: any Agent
     if photo || photoCommand != nil || deviceStatus {
         let declared = try AgentConfigurations.registry(
-            AgentConfigurations.skill(deviceStatus ? "application-control" : "camera-and-vision").useActions)
+            AgentConfigurations.skill(deviceStatus ? "application-control" : "camera-and-vision").functions)
         let capabilities = try CapabilityRegistry(
             actions: declared.actions + [.fixtureWait], channels: declared.channels)
         agent = try FixtureNativeAgent(

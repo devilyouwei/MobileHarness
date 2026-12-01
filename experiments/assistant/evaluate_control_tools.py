@@ -107,7 +107,8 @@ class Context:
         self.agent_templates = self.templates(SHARED + "AgentCatalog.json")
         self.control_templates = self.templates(SHARED + "ControlCatalog.json")
         self.action_templates = self.templates(SHARED + "ActionCatalog.json")
-        self.skills = {key: self.read(RESOURCES / path) for key, path in self.catalog["skills"].items()}
+        self.skills = {key: self.read(RESOURCES / path) for key, path in self.catalog["skills"].items()
+                       if path.startswith("Skills/ActionCall/")}
         names = sorted(key for key, item in self.skills.items() if not item.get("owner"))
         entry = self.skill_templates["entry"]
         overhead = sum(len(render(entry, id=key, description="").encode()) for key in names) + len(names) - 1
@@ -150,7 +151,7 @@ class Context:
 
     def bindings(self, loaded):
         skills = (BASE, OPTIONAL) if loaded else (BASE,)
-        return [binding for skill in skills for binding in self.skills[skill]["useActions"]]
+        return [binding for skill in skills for binding in self.skills[skill]["functions"]]
 
     def action_catalog(self, loaded):
         bindings = self.bindings(loaded)

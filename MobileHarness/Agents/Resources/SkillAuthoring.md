@@ -4,7 +4,7 @@ Each Skill has one structured Skill.json. Description.md is the public discovery
 
 ## Responsibilities and boundaries
 
-Each directory is a runtime loading unit. This layer owns loading and resource schemas. Skill.json registers functions and dependencies, and Instructions.md teaches their workflow.
+The ActionCall root supplies XML Action catalogs and workflow text to Assistant. The ToolCall root supplies native tool schemas and workflow text to Writer. Both roots reject a per-function protocol field and cross-root dependencies. This layer owns loading and resource schemas. Skill.json registers functions and dependencies, and Instructions.md teaches their workflow.
 
 A reusable Skill contributes capabilities and instructions. A Task owns its goal, state and context and can use several Skills. Keep code, executable scripts, credentials and user data outside Skills. [Actions implementation](../../Actions/README.md) · [Agent configuration](AgentAuthoring.md)
 
@@ -12,8 +12,8 @@ A reusable Skill contributes capabilities and instructions. A Task owns its goal
 
 | File | Purpose |
 | --- | --- |
-| ../Catalog.json | Version 1 maps each Skill ID explicitly to Skills/<SkillName>/Skill.json. Runtime loads by ID. |
-| <code>&lt;SkillName&gt;/Skill.json</code> | Required v4 resource declaring canonical bindings. |
+| ../Catalog.json | Version 1 maps each Skill ID explicitly to `Skills/{ActionCall,ToolCall}/<SkillName>/Skill.json`. Runtime loads by ID. |
+| <code>&lt;SkillName&gt;/Skill.json</code> | Required v5 resource declaring canonical bindings. |
 | Description.md and Description.zh-Hans.md | Public descriptions available before loading. |
 | Instructions.md | Required UTF-8 runtime instructions stored alongside Skill.json. The model receives them after loading. |
 
@@ -25,23 +25,22 @@ Each field is required unless marked optional. Use an empty array for an empty l
 
 | Field | Type | Validation |
 | --- | --- | --- |
-| version | integer | Schema version 4. |
+| version | integer | Schema version 5. |
 | id | string | Stable identifier matching the Catalog key. |
 | revision | integer | Positive content revision. Increment for semantic workflow, binding or dependency changes so history can identify the configuration. |
-| owner | string | Optional runtime Agent ID. Only that role can load the Skill. Public discovery and loading use shared Skills with no owner. |
+| owner | string | ToolCall packages declare `writer`. ActionCall packages omit the owner and appear in Assistant discovery. |
 | dependencies | string array | Up to 16 unique, loadable IDs. Dependencies load first. Cycles and self-dependencies fail. |
-| useActions | object array | Up to 128 bindings with unique canonical paths. The merged catalog also validates capacity and function eligibility. |
+| functions | object array | Up to 128 bindings with unique canonical paths. The merged catalog also validates capacity and function eligibility. |
 | useInstructions | string array | Load the specified files in order. An empty array loads none. |
 | useStates | string array | Up to 16 public names. Duplicate names and invalid namespaces fail. An unknown source returns a diagnostic for that path. |
 
-### useActions bindings
+### Function bindings
 
 | Field | Contract |
 | --- | --- |
 | path | The canonical Domain.Module.function path must have an owning declaration and execution route. Agents/Support/Communication owns communication declarations. |
-| `callType` | Use `action` for XML Actions and `tool` for native Tools. BasicInteraction registers `Shell.Scheduler.wait` as an ordinary Action. |
 | `alias` | Unique model-visible name in the composed catalog. The owning declaration specifies single or paired forms. |
-| `channel` | Optional for Actions. Omission, JSON `null`, `""` and the exact string `"*"` select the calling instance’s main track. A named value, including `"main"`, selects a global business FIFO. Tools ignore this field. |
+| `channel` | Optional for Actions. Omission, JSON `null`, `""` and the exact string `"*"` select the calling instance’s main track. A named value, including `"main"`, selects a global business FIFO. Tool Skills reject this field. |
 
 Loading grants the valid bindings. Entries for one path merge only when their effective bindings match. Conflicting types, aliases or Action Channels reject the entire load. Aliases must be unique across paths. One catalog cannot offer the same function as both Action and Tool. Assistant owns its self controls and peer send control. Controls.json and Controls.md declare and teach them. A Skill containing useControls fails decoding. [Agent controls](../Support/Core/Capability/README.md#agent-controls)
 
@@ -49,7 +48,7 @@ Role-owned runtime code calls internal UI.Island tools for presentation. Skills 
 
 The owning @Action declares documentation, parameters, requirements, constraints and completion. Put business examples in Instructions.md using current aliases and declared parameters.
 
-[WriterWorkspace](Skills/WriterWorkspace/Skill.json) supplies Writer's base library tools. It distinguishes direct open or entry by known ID from searching by name. [WriterFileEditing](Skills/WriterFileEditing/Skill.json) depends on the library Skill and activates automatically in the editing domain. Both toolsets and instructions are available there. [Writer domains](../Writer/README.md#作品库与工作区分域)
+[WriterWorkspace](Skills/ToolCall/WriterWorkspace/Skill.json) supplies Writer's base library tools. It distinguishes direct open or entry by known ID from searching by name. [WriterFileEditing](Skills/ToolCall/WriterFileEditing/Skill.json) depends on the library Skill and activates automatically in the editing domain. Both toolsets and instructions are available there. [Writer domains](../Writer/README.md#作品库与工作区分域)
 
 BasicInteraction teaches one-shot performances on the Expression FIFO, paired expressions around speech, and explicit persistent base changes. One pair can cover a whole count. Consecutive pairs associate each utterance with its own expression and restore the parent or current base on close. It expands “all expressions” using the current `express` enumeration, excluding `clear`. Speech and Expression use independent business Channels. BasicInteraction grants `Shell.Scheduler.wait` on the source main and owns examples for nested groups, timed openings and self-closing delays. The Actions declaration owns its signature and duration validation. Prefer whole seconds unless the request needs a fractional interval.
 
@@ -89,7 +88,7 @@ Send background requests as send(agent_id,text). The recipient owns its capabili
 | --- | --- |
 | basic-interaction / BasicInteraction | Default expression and listening Actions, independent window lifetime and baseline State. Assistant owns Task and Skill controls. |
 | robot-interaction / RobotInteraction | On-demand robot Actions and state observations. |
-| camera-and-vision / [Photography](Skills/Photography/Skill.json) | Background vision, tracking, lens, capture, recording and preview disposition. |
+| camera-and-vision / [Photography](Skills/ActionCall/Photography/Skill.json) | Background vision, tracking, lens, capture, recording and preview disposition. |
 | history-query / HistoryQuery | Read-only history queries. |
 | application-control / ApplicationControl | App settings, resources, devices and UI. |
 | web-browsing / WebBrowsing | Remote windows, cross-site navigation, page content, screenshots and viewport navigation. |
@@ -138,7 +137,7 @@ The application-control Skill can navigate to the App album. This grants page na
 
 ## Container context
 
-Schema v4 declares useActions, useStates and useInstructions. Instruction paths must point to Markdown inside the Skill directory. The loader follows explicit list order. An empty list loads no instructions. An unknown selected source produces a per-path diagnostic. The source owner creates and starts the actual capability.
+Schema v5 declares functions, useStates and useInstructions. Instruction paths must point to Markdown inside the Skill directory. The loader follows explicit list order. An empty list loads no instructions. An unknown selected source produces a per-path diagnostic. The source owner creates and starts the actual capability.
 
 ## Basic native State selection
 

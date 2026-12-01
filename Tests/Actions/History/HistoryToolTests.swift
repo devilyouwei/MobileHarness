@@ -125,8 +125,8 @@ private actor HistoryQueryProbe: HistoryQueryCapability {
     // Explicit non-Skill native registration preserves the generic Tool protocol.
     let binding = try JSONDecoder().decode(
         AgentConfigurations.Binding.self,
-        from: Data(#"{"path":"History.Conversation.list","callType":"tool","alias":"History.list"}"#.utf8))
-    let capabilities = try AgentConfigurations.registry([binding])
+        from: Data(#"{"path":"History.Conversation.list","alias":"History.list"}"#.utf8))
+    let capabilities = try AgentConfigurations.registry([binding], root: .tool)
     let id = UUID().uuidString
     let call = try ToolCallParser.parse(
         id: id, alias: "History.list", argumentsJSON: Data("{\"offset\":\"0\",\"limit\":\"1\"}".utf8),

@@ -44,7 +44,7 @@ import Testing
     let binding = try JSONDecoder().decode(
         AgentConfigurations.Binding.self,
         from: Data(
-            #"{"path":"Missing.Camera.capture","callType":"action","alias":"capture","channel":"Camera"}"#.utf8))
+            #"{"path":"Missing.Camera.capture","alias":"capture","channel":"Camera"}"#.utf8))
     #expect(throws: (any Error).self) { try AgentConfigurations.registry([binding]) }
     let invalid = ActionDeclaration(path: .init(domain: "Camera", module: "Capture", function: "broken"), doc: "")
     #expect(throws: (any Error).self) { try invalid.validate() }
@@ -72,7 +72,7 @@ import Testing
     let input = ActionExecutionContext(source: "assistant", sessionID: "session", inputID: "input")
     let envelope = ExecutionEnvelope(schedulingScope: .group("group"), context: input)
     let request = FunctionRequest(actionPath: .init(domain: "Shell", module: "Scheduler", function: "wait"))
-    let base = ["path": "Shell.Scheduler.wait", "alias": "wait", "callType": "action"]
+    let base = ["path": "Shell.Scheduler.wait", "alias": "wait"]
     let cases: [(Any?, String)] = [
         (nil, ""), (NSNull(), ""), ("", ""), ("*", ""), ("main", "main"), ("Speech", "Speech"),
     ]
@@ -98,28 +98,23 @@ import Testing
     }
 }
 
-@Test(.actionCatalog) func toolSkillChannelHasNoEffectOnBindingOrRegistry() throws {
-    let json = #"{"path":"UI.Expression.express","alias":"express","callType":"tool","channel":"UnusedLane"}"#
-    let decoded = try JSONDecoder().decode(AgentConfigurations.Binding.self, from: Data(json.utf8))
-    let plain = AgentConfigurations.Binding(path: decoded.path, callType: "tool", alias: "express", channel: nil)
-    #expect(decoded == plain)
-    let registry = try AgentConfigurations.registry([decoded])
-    #expect(registry.actions.isEmpty && registry.channels.isEmpty)
-    #expect(try registry.resolveTool("express", arguments: ["emotion": "smile"]).toolPath == decoded.path)
+@Test(.actionCatalog) func toolRegistryRejectsActionChannel() throws {
+    let binding = AgentConfigurations.Binding(path: "UI.Expression.express", alias: "express", channel: "UnusedLane")
+    #expect(throws: AgentConfigurationError.self) { try AgentConfigurations.registry([binding], root: .tool) }
 }
 
 @Test(.actionCatalog) func localToolProjectionRequiresItsDeclaredOwnerAndNativeProtocol() throws {
     let binding = AgentConfigurations.Binding(
-        path: "Agent.Writer.ask", callType: "tool", alias: "ask", channel: nil)
-    let registry = try AgentConfigurations.registry([binding], owner: .writer)
+        path: "Agent.Writer.ask", alias: "ask", channel: nil)
+    let registry = try AgentConfigurations.registry([binding], root: .tool, owner: .writer)
     #expect(registry.tools.map(\.path) == ["Agent.Writer.ask"])
     #expect(registry.tools.first?.requiredParameters == ["question"])
     #expect(throws: AgentConfigurationError.self) { try AgentConfigurations.registry([binding]) }
     #expect(throws: AgentConfigurationError.self) {
-        try AgentConfigurations.registry([binding], owner: .assistant)
+        try AgentConfigurations.registry([binding], root: .tool, owner: .assistant)
     }
     let action = AgentConfigurations.Binding(
-        path: binding.path, callType: "action", alias: "ask", channel: "Control")
+        path: binding.path, alias: "ask", channel: "Control")
     #expect(throws: AgentConfigurationError.self) { try AgentConfigurations.registry([action], owner: .writer) }
 }
 
@@ -214,7 +209,7 @@ import Testing
     for case let url as URL in try #require(FileManager.default.enumerator(at: skills, includingPropertiesForKeys: nil))
     where url.lastPathComponent == "Skill.json" {
         let object = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
-        let actions = try #require(object["useActions"] as? [[String: Any]])
+        let actions = try #require(object["functions"] as? [[String: Any]])
         bound.formUnion(actions.compactMap { $0["path"] as? String }.filter(known.contains))
     }
     #expect(!bound.isEmpty)

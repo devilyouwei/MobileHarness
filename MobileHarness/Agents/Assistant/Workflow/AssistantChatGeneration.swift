@@ -121,7 +121,7 @@ extension AssistantChatWorker {
             let dynamicSystem = try await namedSystemPrompt(
                 modelCapabilities, skills: decision.state.skillState, communication: communicationPolicy)
             let dynamicTools: [ChatToolDefinition] =
-                await chat.supportsToolCalls
+                await chat.supportsToolCalls && !usesSkills
                 ? try modelCapabilities.tools.compactMap { registration in
                     guard let definition = registration.definition else { return nil }
                     return try ChatToolDefinition(declaration: JSONEncoder().encode(definition))
@@ -185,15 +185,7 @@ extension AssistantChatWorker {
                 let record = try await beginHistoryRequest(input: input, text: text, messages: messages)
                 recorded = true
                 try Task.checkCancellation()
-                let tools: [ChatToolDefinition]
-                if await chat.supportsToolCalls {
-                    tools = try modelCapabilities.tools.compactMap { registration in
-                        guard let definition = registration.definition else { return nil }
-                        return try ChatToolDefinition(declaration: JSONEncoder().encode(definition))
-                    }
-                } else {
-                    tools = []
-                }
+                let tools = dynamicTools
                 try await conversations.recordToolDefinitions(
                     tools.map { String(decoding: $0.declaration, as: UTF8.self) }, for: input.id)
                 request = try ChatRequest(
@@ -414,17 +406,11 @@ extension AssistantChatWorker {
                 stateMessages, preservingUser: userIntent,
                 protectedSuffixCount: protectedSuffixCount + stateMessageCount,
                 protectedImageIDs: ephemeralImageIDs)
-            let requestTools: [ChatToolDefinition] =
-                await chat.supportsToolCalls
-                ? try catalog.tools.compactMap { registration in
-                    guard let definition = registration.definition else { return nil }
-                    return try ChatToolDefinition(declaration: JSONEncoder().encode(definition))
-                } : []
             let providerRequest = try ChatRequest(
                 messages: providerMessages,
                 context: request.context,
                 maximumOutputTokens: request.maximumOutputTokens, temperature: request.temperature,
-                tools: usesSkills ? requestTools : request.tools
+                tools: usesSkills ? [] : request.tools
             )
             var historyRequest = AssistantModelRequest(
                 id: roundID, input: inputText,

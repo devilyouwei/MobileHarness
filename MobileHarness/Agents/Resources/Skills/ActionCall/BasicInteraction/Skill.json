@@ -1,35 +1,30 @@
 {
-  "version": 4,
+  "version": 5,
   "id": "basic-interaction",
   "revision": 10,
   "dependencies": [],
-  "useActions": [
+  "functions": [
     {
       "path": "Shell.Scheduler.wait",
-      "callType": "action",
       "alias": "wait"
     },
     {
       "path": "UI.Expression.express",
-      "callType": "action",
       "alias": "express",
       "channel": "Expression"
     },
     {
       "path": "UI.Expression.setExpression",
-      "callType": "action",
       "alias": "setExpression",
       "channel": "Expression"
     },
     {
       "path": "Speech.Listening.startListening",
-      "callType": "action",
       "alias": "startListening",
       "channel": "ListeningControl"
     },
     {
       "path": "Speech.Listening.stopListening",
-      "callType": "action",
       "alias": "stopListening",
       "channel": "ListeningControl"
     }

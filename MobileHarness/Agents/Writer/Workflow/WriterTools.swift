@@ -69,7 +69,7 @@ enum WriterControlDomain: String {
     }
 
     func registry() throws -> CapabilityRegistry {
-        try AgentConfigurations.registry(AgentSkillLoader.bindings(skillIDs(), owner: .writer), owner: .writer)
+        try AgentSkillLoader.toolRegistry(skillIDs())
     }
 
     func definitions(_ registry: CapabilityRegistry) throws -> [ChatToolDefinition] {

@@ -359,8 +359,8 @@ private func runNexArmAssistantMarkup(
     }
 ) async throws {
     let motionBindings =
-        try AgentConfigurations.skill("basic-interaction").useActions.filter { $0.path.hasPrefix("UI.Expression.") }
-        + AgentConfigurations.skill("robot-interaction").useActions
+        try AgentConfigurations.skill("basic-interaction").functions.filter { $0.path.hasPrefix("UI.Expression.") }
+        + AgentConfigurations.skill("robot-interaction").functions
     let assistant = try AssistantChatWorker<AssistantContextState>(
         stateContext: try publicStateFixture(),
         chat: FixedTextChat(text: markup),

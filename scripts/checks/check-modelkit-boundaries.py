@@ -1192,7 +1192,7 @@ if targets['Agents'].get('path') != 'MobileHarness/Agents':
     errors.append('Agents must own its sources and packaged assets under MobileHarness/Agents')
 asset_root = ROOT / 'MobileHarness/Agents/Resources'
 asset_catalog = json.loads((asset_root / 'Catalog.json').read_text())
-for group, version in [('agents', 15), ('skills', 4)]:
+for group, version in [('agents', 15), ('skills', 5)]:
     for name, relative in asset_catalog[group].items():
         source = asset_root / relative
         parts = Path(relative).parts
@@ -1220,7 +1220,14 @@ for group, version in [('agents', 15), ('skills', 4)]:
                 errors.append(f'Agent.json requires skills and states (no baseSkills): {relative}')
             functions = []
         elif group == 'skills':
-            functions = configuration['useActions']
+            if len(parts) != 4 or parts[1] not in ('ActionCall', 'ToolCall'):
+                errors.append(f'Invalid Skill protocol root: {relative}')
+            protocol_root = parts[1]
+            for dependency in configuration.get('dependencies', []):
+                dep_path = asset_catalog['skills'].get(dependency, '')
+                if not dep_path.startswith(f'Skills/{protocol_root}/'):
+                    errors.append(f'Invalid dependency {dependency} in {relative}')
+            functions = configuration['functions']
             states = configuration.get('useStates')
             if (not isinstance(states, list) or len(states) > 16 or len(set(states)) != len(states)
                     or any(not re.fullmatch(r'[a-z0-9]+(?:\.[a-z0-9]+)+', name) for name in states) or 'contextFields' in configuration):
@@ -1231,10 +1238,10 @@ for group, version in [('agents', 15), ('skills', 4)]:
         if len(paths) != len(set(paths)) or len(aliases) != len(set(aliases)):
             errors.append(f'Duplicate function registration: {relative}')
         for function in functions:
-            if len(function['path'].split('.')) != 3 or function['callType'] not in ('action', 'tool'):
+            if len(function['path'].split('.')) != 3 or set(function) - ({'path', 'alias', 'channel'} if parts[1] == 'ActionCall' else {'path', 'alias'}):
                 errors.append(f'Invalid function binding: {relative}')
             channel = function.get('channel')
-            if function['callType'] == 'action' and channel not in (None, '', '*') and (
+            if parts[1] == 'ActionCall' and channel not in (None, '', '*') and (
                     not isinstance(channel, str) or not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_.-]{0,63}', channel)):
                 errors.append(f'Invalid business Channel: {relative}')
             if function['path'].startswith('Agent.Communication.'):

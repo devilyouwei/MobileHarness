@@ -1,43 +1,36 @@
 {
-  "version": 4,
+  "version": 5,
   "id": "writer-workspace",
   "revision": 9,
   "owner": "writer",
   "dependencies": [],
-  "useActions": [
+  "functions": [
     {
       "path": "Artifacts.Workspace.searchWorkspaces",
-      "callType": "tool",
       "alias": "workspace.search"
     },
     {
       "path": "Artifacts.Workspace.open",
-      "callType": "tool",
       "alias": "workspace.open"
     },
     {
       "path": "Artifacts.Workspace.delete",
-      "callType": "tool",
       "alias": "workspace.delete"
     },
     {
       "path": "Agent.Writer.enter",
-      "callType": "tool",
       "alias": "workspace.enter"
     },
     {
       "path": "Agent.Writer.create",
-      "callType": "tool",
       "alias": "workspace.create"
     },
     {
       "path": "Agent.Writer.ask",
-      "callType": "tool",
       "alias": "ask"
     },
     {
       "path": "Agent.Writer.finish",
-      "callType": "tool",
       "alias": "finish"
     }
   ],

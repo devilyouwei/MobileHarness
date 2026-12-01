@@ -1,18 +1,16 @@
 {
-  "version": 4,
+  "version": 5,
   "id": "history-query",
   "revision": 17,
   "dependencies": [],
-  "useActions": [
+  "functions": [
     {
       "path": "History.Conversation.list",
-      "callType": "action",
       "alias": "History.list",
       "channel": "History"
     },
     {
       "path": "History.Conversation.read",
-      "callType": "action",
       "alias": "History.read",
       "channel": "History"
     }

@@ -1,84 +1,71 @@
 {
-  "version": 4,
+  "version": 5,
   "id": "application-control",
   "revision": 26,
   "dependencies": [],
-  "useActions": [
+  "functions": [
     {
       "path": "UI.Navigation.open",
-      "callType": "action",
       "alias": "openPage",
       "channel": "Window"
     },
     {
       "path": "System.ModelResources.snapshotResources",
-      "callType": "action",
       "alias": "ModelResources.snapshot",
       "channel": "ModelResources"
     },
     {
       "path": "System.Provider.readSettings",
-      "callType": "action",
       "alias": "Provider.readSettings",
       "channel": "Provider"
     },
     {
       "path": "System.Device.readStatus",
-      "callType": "action",
       "alias": "Bluetooth.readStatus",
       "channel": "Device"
     },
     {
       "path": "System.Device.control",
-      "callType": "action",
       "alias": "Bluetooth.control",
       "channel": "Device"
     },
     {
       "path": "System.ModelResources.download",
-      "callType": "action",
       "alias": "ModelResources.download",
       "channel": "ModelResources"
     },
     {
       "path": "System.ModelResources.cancel",
-      "callType": "action",
       "alias": "ModelResources.cancel",
       "channel": "ModelResources"
     },
     {
       "path": "UI.Window.focus",
-      "callType": "action",
       "alias": "Window.focus",
       "channel": "Window"
     },
     {
       "path": "UI.Window.minimize",
-      "callType": "action",
       "alias": "Window.minimize",
       "channel": "Window"
     },
     {
       "path": "UI.Window.maximize",
-      "callType": "action",
       "alias": "Window.maximize",
       "channel": "Window"
     },
     {
       "path": "UI.Window.restore",
-      "callType": "action",
       "alias": "Window.restore",
       "channel": "Window"
     },
     {
       "path": "UI.Window.move",
-      "callType": "action",
       "alias": "Window.move",
       "channel": "Window"
     },
     {
       "path": "UI.Window.close",
-      "callType": "action",
       "alias": "Window.close",
       "channel": "Window"
     }

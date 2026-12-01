@@ -1,156 +1,131 @@
 {
-  "version": 4,
+  "version": 5,
   "id": "camera-and-vision",
   "revision": 49,
   "dependencies": [],
-  "useActions": [
+  "functions": [
     {
       "path": "Camera.Capture.flip",
-      "callType": "action",
       "alias": "flipCamera",
       "channel": "Camera"
     },
     {
       "path": "Camera.Capture.close",
-      "callType": "action",
       "alias": "closeCamera",
       "channel": "Camera"
     },
     {
       "path": "Camera.Capture.open",
-      "callType": "action",
       "alias": "openCamera",
       "channel": "Camera"
     },
     {
       "path": "Camera.Capture.takePhoto",
-      "callType": "action",
       "alias": "takePhoto",
       "channel": "Camera"
     },
     {
       "path": "Camera.Capture.savePhoto",
-      "callType": "action",
       "alias": "savePhoto",
       "channel": "Camera"
     },
     {
       "path": "Camera.Capture.saveAllPhotos",
-      "callType": "action",
       "alias": "saveAllPhotos",
       "channel": "Camera"
     },
     {
       "path": "Camera.Capture.retry",
-      "callType": "action",
       "alias": "retryCamera",
       "channel": "Camera"
     },
     {
       "path": "Camera.Capture.configure",
-      "callType": "action",
       "alias": "configureCamera",
       "channel": "Camera"
     },
     {
       "path": "Camera.Capture.cancelCapture",
-      "callType": "action",
       "alias": "cancelCapture",
       "channel": "CameraCancel"
     },
     {
       "path": "Camera.Video.startRecording",
-      "callType": "action",
       "alias": "startRecording",
       "channel": "Camera"
     },
     {
       "path": "Camera.Video.stopRecording",
-      "callType": "action",
       "alias": "stopRecording",
       "channel": "Camera"
     },
     {
       "path": "Camera.Video.saveVideo",
-      "callType": "action",
       "alias": "saveVideo",
       "channel": "Camera"
     },
     {
       "path": "Camera.Video.ignoreVideo",
-      "callType": "action",
       "alias": "ignoreVideo",
       "channel": "Camera"
     },
     {
       "path": "UI.Window.focus",
-      "callType": "action",
       "alias": "Window.focus",
       "channel": "Window"
     },
     {
       "path": "UI.Window.minimize",
-      "callType": "action",
       "alias": "Window.minimize",
       "channel": "Window"
     },
     {
       "path": "UI.Window.maximize",
-      "callType": "action",
       "alias": "Window.maximize",
       "channel": "Window"
     },
     {
       "path": "UI.Window.restore",
-      "callType": "action",
       "alias": "Window.restore",
       "channel": "Window"
     },
     {
       "path": "UI.Window.move",
-      "callType": "action",
       "alias": "Window.move",
       "channel": "Window"
     },
     {
       "path": "UI.Window.close",
-      "callType": "action",
       "alias": "Window.close",
       "channel": "Window"
     },
     {
       "path": "Camera.Capture.loadPreviewImage",
-      "callType": "action",
       "alias": "loadPreviewImage",
       "channel": "Camera"
     },
     {
       "path": "Camera.Capture.unloadPreviewImage",
-      "callType": "action",
       "alias": "unloadPreviewImage",
       "channel": "Camera"
     },
     {
       "path": "Camera.Perception.openVision",
-      "callType": "action",
       "alias": "Vision.open",
       "channel": "Vision"
     },
     {
       "path": "Camera.Perception.closeVision",
-      "callType": "action",
       "alias": "Vision.close",
       "channel": "Vision"
     },
     {
       "path": "Camera.Perception.flipVision",
-      "callType": "action",
       "alias": "Vision.flip",
       "channel": "Vision"
     },
     {
       "path": "Camera.Perception.retryVision",
-      "callType": "action",
       "alias": "Vision.retry",
       "channel": "Vision"
     }

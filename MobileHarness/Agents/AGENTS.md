@@ -27,20 +27,19 @@
 3. 示例按条件、当前输出、真实反馈后的后续步骤组织。XML 示例把实际模型输出放在独立代码块。使用已注册别名和有效参数，虚构 ID 或反馈只用于标明的示例。重复调用以真实效果为准，尤其是已提交副作用的操作。
 4. 核对依赖环、容量、组合冲突、非法或重复绑定、加载失败的原子性和后续轮次的目录可见性。历史使用当轮修订号及目录证据。用 [Agents 测试](../../Tests/Agents/README.md)验证请求快照、回执关联、等待用户和结束流程。配置行为变更还要核对最终随包资源。
 
-例如，[相机与视觉配置](Resources/Skills/Photography/Skill.json)绑定 `Camera.Capture.takePhoto`，由实际回执提供预览身份。业务教学维护在[摄影指令](Resources/Skills/Photography/Instructions.md)及简体中文对应资源。
+例如，[相机与视觉配置](Resources/Skills/ActionCall/Photography/Skill.json)绑定 `Camera.Capture.takePhoto`，由实际回执提供预览身份。业务教学维护在[摄影指令](Resources/Skills/ActionCall/Photography/Instructions.md)及简体中文对应资源。
 
 公开简介分别写在 Description.md 与 Description.zh-Hans.md，使用方法写在对应语言的 Instructions.md。以下配置仅演示就绪相机的拍照绑定。完整流程按实际目标组合打开、拍摄、保存和关闭能力。
 
 ```json
 {
-  "version": 4,
+  "version": 5,
   "id": "capture-only",
   "revision": 1,
   "dependencies": [],
-  "useActions": [
+  "functions": [
     {
       "path": "Camera.Capture.takePhoto",
-      "callType": "action",
       "alias": "takePhoto",
       "channel": "Camera"
     }

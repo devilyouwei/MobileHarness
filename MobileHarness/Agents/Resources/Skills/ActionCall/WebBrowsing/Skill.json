@@ -1,66 +1,56 @@
 {
-  "version": 4,
+  "version": 5,
   "id": "web-browsing",
   "revision": 13,
   "dependencies": [],
-  "useActions": [
+  "functions": [
     {
       "path": "Web.Page.browse",
-      "callType": "action",
       "alias": "Web.browse",
       "channel": "Web"
     },
     {
       "path": "Web.Page.snapshot",
-      "callType": "action",
       "alias": "Web.snapshot",
       "channel": "Web"
     },
     {
       "path": "Web.Page.inspect",
-      "callType": "action",
       "alias": "Web.inspect",
       "channel": "Web"
     },
     {
       "path": "Web.Page.navigate",
-      "callType": "action",
       "alias": "Web.navigate",
       "channel": "Web"
     },
     {
       "path": "UI.Window.focus",
-      "callType": "action",
       "alias": "Window.focus",
       "channel": "Window"
     },
     {
       "path": "UI.Window.minimize",
-      "callType": "action",
       "alias": "Window.minimize",
       "channel": "Window"
     },
     {
       "path": "UI.Window.maximize",
-      "callType": "action",
       "alias": "Window.maximize",
       "channel": "Window"
     },
     {
       "path": "UI.Window.restore",
-      "callType": "action",
       "alias": "Window.restore",
       "channel": "Window"
     },
     {
       "path": "UI.Window.move",
-      "callType": "action",
       "alias": "Window.move",
       "channel": "Window"
     },
     {
       "path": "UI.Window.close",
-      "callType": "action",
       "alias": "Window.close",
       "channel": "Window"
     }

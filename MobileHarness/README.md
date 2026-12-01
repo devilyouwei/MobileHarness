@@ -687,7 +687,7 @@ flowchart TB
         Snap --> Task
     end
     subgraph Selection["AGENTS · SKILLS"]
-        Catalog["useActions<br/>Effective catalog / frozen permissions"]:::agent
+        Catalog["functions<br/>Effective catalog / frozen permissions"]:::agent
         Teaching["useInstructions<br/>Static Skill teaching"]:::agent
         Names["useStates<br/>Selected source names"]:::agent
         Skills --> Catalog
@@ -725,7 +725,7 @@ flowchart TB
 <a id="state-devices-resources-and-faults"></a>
 <a id="tasks-model-decisions-and-history"></a>
 
-Skill v3 selects function bindings with `useActions`, read capabilities with `useStates`, and static Markdown with `useInstructions`. The effective loaded set includes base Skills, retained recent roots and dependency expansion; same-named Skills, dependencies, `useStates` and function bindings merge once. One private snapshot supplies the request's selected Skill IDs, catalog, teaching and the Agent's own variables. A load/unload transition changes subsequent requests; it cannot expand a request already sent to the model. The runtime also binds the frozen catalog to output authorization.
+Skill v5 selects function bindings with `functions`. The ActionCall directory exposes XML Actions through Assistant context. The ToolCall directory exposes native functions through Writer request tools. Both roles load workflow instructions. Skills select readable state with `useStates` and static Markdown with `useInstructions`. The effective loaded set includes base Skills, retained recent roots and dependency expansion; same-named Skills, dependencies, `useStates` and function bindings merge once. One private snapshot supplies the request's selected Skill IDs, catalog, teaching and the Agent's own variables. A load/unload transition changes subsequent requests; it cannot expand a request already sent to the model. The runtime also binds the frozen catalog to output authorization.
 
 The request combines a system prefix, fresh system data and conversation evidence.
 

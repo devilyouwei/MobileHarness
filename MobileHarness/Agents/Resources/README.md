@@ -21,4 +21,6 @@ flowchart LR
 
 Agent 提示词的 `.zh-Hans` sibling 与英文回退规则见 [Agents](AgentAuthoring.md)；最终 App 资源验证见 [scripts](../../../scripts/README.md)，逐字节核对 bundle 中的缺失与陈旧资源。Action 翻译属于 [Actions/Resources](../../Actions/Resources/README.md)，不在此打包。
 
+Skills/ActionCall contains Assistant packages. Skills/ToolCall contains Writer packages. Catalog.json indexes each Skill within its protocol directory.
+
 The Xcode project groups Description.md and Description.zh-Hans.md beside the configuration in the owning role or Skill directory. The packaged resource uses the same relative path.

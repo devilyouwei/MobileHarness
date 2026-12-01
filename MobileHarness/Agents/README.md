@@ -65,7 +65,7 @@ Support owns reusable adapters and mechanisms, including Gateway assembly and ob
 | [SpeechPerception](SpeechPerception/README.md) | Listening requests, native PCM, VAD/ASR and sound-source computation; owns consent/half-duplex policy and transcript messages. |
 | [Support](Support/README.md) | Cognitive Gateway adapters, policy, routing, coverage, Chat, Context and common lifecycle mechanisms. |
 
-Only Assistant and Writer load Skills for model requests. Perception workflows, Memory transactions and Assistant’s internal tools use code-owned permissions.
+Assistant loads ActionCall Skills into its XML catalog. Writer loads ToolCall Skills into native request tools. Both roles include active workflow instructions in their model context. Perception workflows, Memory transactions and Assistant’s internal tools use code-owned permissions.
 
 AgentContainer installs one AgentStateBindings resolver backed by App local node reads. Loaded Skill.useStates alone controls exact paths; the producer-owned complete Business dictionary is projected. Ancestors/descendants are not implicitly read or disclosed. Generic Context/Chat remains independent of that policy. See [source mappings](Support/Context/README.md#container-context-read-path).
 

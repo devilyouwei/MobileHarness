@@ -100,7 +100,7 @@ Loading rejects unknown fields, legacy resource keys, overlapping subscriptions,
 
 Agent.json 不注册函数。skills 指向 Catalog.json 中的 Skill ID；加载器按角色身份展开依赖、合并函数绑定、验证冲突和容量后生成角色基础目录。动态 Skill 使用同一组合器，每轮请求冻结目录。同名项（Skill、依赖、`useStates`、函数绑定）按名称合并，进入提示词只出现一次；同路径函数绑定内容冲突视为配置错误；Agent.json 内重复的变量声明拒绝加载。Writer 的 skills 指向作品库 Skill，进入编辑域后由 Writer 自动选择文件编辑 Skill。
 
-Skill.json 声明 path、callType、alias，以及 Action 的 channel。具体字段与撰写规范见 [Skills](SkillAuthoring.md)。参数、doc 和完成语义由函数实现维护；通信函数由 Agents 的通信适配器维护协议声明。Assistant 在自己的 Controls.json 中声明 send；向同伴发送消息还须满足通信策略。
+Skill.json 声明 path、alias，以及 Action 的 channel。具体字段与撰写规范见 [Skills](SkillAuthoring.md)。参数、doc 和完成语义由函数实现维护；通信函数由 Agents 的通信适配器维护协议声明。Assistant 在自己的 Controls.json 中声明 send；向同伴发送消息还须满足通信策略。
 
 角色代码在描述符中声明内部 Tool。固定工作流和 Assistant 的等待动画、播放音量控制按内部绑定校验，无需加载 Skill。
 

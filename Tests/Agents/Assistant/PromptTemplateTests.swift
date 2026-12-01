@@ -347,7 +347,7 @@ func bundledExpressionAndWaitExamplesEmitTheirRequestedScopes(language: String) 
 
 @Test(.actionCatalog) func controlGuideCoversEveryRegisteredControlEffect() throws {
     let skill = try AgentConfigurations.skill("basic-interaction")
-    #expect(!skill.useActions.contains { $0.path.hasPrefix("Agent.") })
+    #expect(!skill.functions.contains { $0.path.hasPrefix("Agent.") })
     let instructions = try controlGuide()
     var documented: [String] = []
     for line in instructions.components(separatedBy: "\n") where line.hasPrefix("**") {
@@ -595,8 +595,8 @@ func businessSkillTeachingCannotFinishAnAbsentOrUnrelatedTask(skill: String) thr
     // Native declarations retain their structured contract independently of the XML prompt.
     let binding = try JSONDecoder().decode(
         AgentConfigurations.Binding.self,
-        from: Data(#"{"path":"History.Conversation.list","callType":"tool","alias":"History.list"}"#.utf8))
-    let native = try AgentConfigurations.registry([binding])
+        from: Data(#"{"path":"History.Conversation.list","alias":"History.list"}"#.utf8))
+    let native = try AgentConfigurations.registry([binding], root: .tool)
     #expect(native.tools.first?.definition?.function.name == "History.list")
     #expect((try output.catalog(native)).isEmpty)
 }

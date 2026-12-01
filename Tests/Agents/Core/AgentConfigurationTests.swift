@@ -5,6 +5,24 @@ import Testing
 
 @testable import Agents
 
+@Test(.actionCatalog) func skillRootsRejectForeignPackagesAndBindingFields() throws {
+    _ = try AgentConfigurations.skill("basic-interaction")
+    #expect(throws: AgentConfigurationError.self) {
+        try AgentSkillLoader.expand(["basic-interaction"], owner: .writer)
+    }
+    let path = "Skills/ToolCall/WriterWorkspace/Skill.json"
+    let data = try AgentConfigurations.data(path)
+    let original = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+    for key in ["channel", "callType"] {
+        var document = original
+        var bindings = try #require(document["functions"] as? [[String: Any]])
+        bindings[0][key] = NSNull()
+        document["functions"] = bindings
+        let malformed = try JSONSerialization.data(withJSONObject: document)
+        #expect(throws: AgentConfigurationError.self) { try AgentConfigurations.decodeSkill(malformed, from: .tool) }
+    }
+}
+
 @Test(.actionCatalog, arguments: ["writer-workspace", "writer-file-editing"])
 func writerSkillsAreScopedToTheirOwner(id: String) throws {
     #expect(try AgentConfigurations.baseSkills(named: "Writer") == ["writer-workspace"])
