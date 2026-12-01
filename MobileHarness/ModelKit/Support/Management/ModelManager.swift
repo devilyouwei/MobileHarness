@@ -462,3 +462,10 @@ extension CapabilityKey where Value == any SpeechEnhancementCapability {
 extension CapabilityKey where Value == any KeywordSpottingCapability {
     public static var keywordSpotting: Self { Self(kind: .keywordSpotting, select: { $0.keywordSpotting }) }
 }
+
+extension CapabilityKey where Value == any FaceCapability {
+    public static var face: Self { Self(kind: .face, select: { $0.face }) }
+}
+extension CapabilityKey where Value == any HandCapability {
+    public static var hand: Self { Self(kind: .hand, select: { $0.hand }) }
+}

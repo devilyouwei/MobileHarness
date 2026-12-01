@@ -141,7 +141,7 @@ for product in package['products']:
 expected_model_dependencies = {
     'ModelKit': set(), 'ModelKitRuntime': {'ModelKit'},
     'ModelKitDefaults': {'ModelKit', 'ModelKitRuntime', 'ModelKitHub', 'ModelKitNemotron', 'ModelKitSilero', 'ModelKitDeepFilterNet3', 'ModelKitZipformer', 'ModelKitSmartTurn',
-        'ModelKitMossNano', 'ModelKitKokoro', 'ModelKitGemma4', 'ModelKitYOLOPose', 'ModelKitOpenAI', 'ModelKitAppleSpeech', 'ModelKitEnergy', 'ModelKitD3', 'ModelKitAppleLLM'},
+        'ModelKitMossNano', 'ModelKitKokoro', 'ModelKitGemma4', 'ModelKitYOLOPose', 'ModelKitOpenAI', 'ModelKitAppleSpeech', 'ModelKitEnergy', 'ModelKitD3', 'ModelKitAppleLLM', 'ModelKitRetinaFace', 'ModelKitMediaPipeHand'},
     'ModelKitHub': {'ModelKitRuntime'},
     'ModelKitCoreAI': set(), 'ModelKitCoreML': set(),
     'ModelKitD3': {'ModelKit', 'ModelKitCoreAI'},
@@ -151,6 +151,7 @@ expected_model_dependencies = {
     'ModelKitDeepFilterNet3': {'ModelKit', 'ModelKitCoreML'},
     'ModelKitZipformer': {'ModelKit', 'ModelKitCoreML'},
     'ModelKitSmartTurn': {'ModelKit', 'ModelKitCoreML'},
+    'ModelKitRetinaFace': {'ModelKit', 'ModelKitCoreML'}, 'ModelKitMediaPipeHand': {'ModelKit', 'ModelKitCoreML'},
     'ModelKitSilero': {'ModelKit', 'ModelKitCoreML'}, 'ModelKitYOLOPose': {'ModelKit', 'ModelKitCoreML'},
 }
 if set(model_targets) != set(expected_model_dependencies):
@@ -1276,7 +1277,12 @@ model_catalog = ROOT / 'MobileHarness/ModelKit/Support/Config/model-catalog.json
 if not model_catalog.is_file():
     raise SystemExit('Missing runtime model catalog')
 catalog = json.loads(model_catalog.read_text())
-if catalog.get('schemaVersion') != 2 or {entry.get('id') for entry in catalog.get('packages', [])} != {'moss-tts-nano', 'silero', 'gemma4-e2b', 'yolo26n-pose', 'nemotron', 'd3-edge', 'vela3-fast', 'vela3.1-fast', 'laya-multilingual', 'deepfilternet3'}:
+production_artifact_ids = {
+    'moss-tts-nano', 'silero', 'gemma4-e2b', 'yolo26n-pose', 'retinaface', 'mediapipe-hand',
+    'nemotron', 'd3-edge', 'vela3-fast', 'vela3.1-fast', 'laya-multilingual', 'deepfilternet3',
+    'kokoro-82m', 'smart-turn', 'zipformer-kws',
+}
+if catalog.get('schemaVersion') != 2 or {entry.get('id') for entry in catalog.get('packages', [])} != production_artifact_ids:
     raise SystemExit('Invalid production model catalog')
 for entry in catalog['packages']:
     source = entry['source']

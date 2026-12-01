@@ -13,6 +13,10 @@ Native tests cover dimensions/orientation, continuous scaleFit offsets and opt-i
 Real-model tests and benchmarks load yolo26n-pose only. Tensor fixtures are [1,300,57] in contiguous, padded and transposed layouts.
 
 
+## Face and hand tests
+
+`FaceHandTests.swift` checks both catalog entries, missing-artifact separation from pose, and BGRA orientation. The opt-in integration test exercises the production Hub installer and the default ModelKit detection ports with one positive image per model and one blank image.
+
 ## 文件归属
 
 - [CoreMLTensorTransferTests.swift](CoreMLTensorTransferTests.swift)

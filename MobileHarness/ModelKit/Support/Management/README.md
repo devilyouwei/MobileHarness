@@ -79,6 +79,8 @@ Delete gates every referencing resource before host quiescence, drains/unloads, 
 | Synthesis | Selected installed available MOSS or Kokoro, else Apple |
 | VAD | Energy by default; Silero requires an explicit selection and an installed artifact |
 | End-of-turn confirmation | Off by default; Smart Turn requires an explicit selection and an installed artifact |
+| Face | RetinaFace, independent and loaded on demand |
+| Hand | MediaPipe Hand, one registration and lease for the palm and landmark graphs |
 | Pose | yolo26n-pose only |
 | Judgment | No default; missingDefault |
 

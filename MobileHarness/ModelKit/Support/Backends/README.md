@@ -18,6 +18,8 @@ Generic execution is separated from model-specific implementations.
 
 ## Core ML tensor graphs
 
+Tensor graph input is bounded to 2,097,152 elements per feature. Output remains bounded to 1,048,576 elements per feature. The graph compiles raw Core ML packages on load and cleans up its temporary compiled copy.
+
 [`CoreML/`](CoreML/)
 
 [CoreMLGraph.swift](CoreML/CoreMLGraph.swift) owns actor-isolated loading and synchronous prediction for `ModelKitCoreML`. It validates input names, shape, count and finite values, copies multi-array outputs with their native shape and caps each output at 1,048,576 elements. Native Float16 values cross the Swift interface as Float. Providers choose function and compute units explicitly. Silero uses CPU-only and owns its recurrent state. Cancellation is checked around the native prediction, which the provider joins before releasing the lease.

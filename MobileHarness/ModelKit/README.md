@@ -38,6 +38,7 @@ flowchart LR
 | Support/Speech/Apple | PCMCodec shared by Apple ASR/TTS in ModelKitAppleSpeech |
 | Language/LLM/Apple, Gemma4, OpenAI | Concrete system/local/cloud chat adapters; [Apple](Language/LLM/Apple/README.md) is the standalone ModelKitAppleLLM product |
 | Speech/ASR, TTS, VAD provider directories | Concrete speech algorithms/native services |
+| Vision/RetinaFace, Vision/MediaPipeHand | Single-image face and hand detection providers. Management binds each to an independent artifact. |
 | Vision/YOLO | YOLO image layout, graph execution, tensor reading and pose decoding |
 
 Support is a source ownership group; each compiled target has its own boundary. Core plus capability-domain contracts form the base ModelKit target. Concrete providers own their tokenizer, prompts, recurrent/cache state and model-specific input/output rules.
@@ -83,6 +84,8 @@ flowchart TD
  ModelKitSilero[ModelKitSilero]
  ModelKitEnergy[ModelKitEnergy]
  ModelKitYOLOPose[ModelKitYOLOPose]
+ ModelKitRetinaFace[ModelKitRetinaFace]
+ ModelKitMediaPipeHand[ModelKitMediaPipeHand]
  ModelKitDefaults --> ModelKit
  ModelKitDefaults --> ModelKitRuntime
  ModelKitDefaults --> ModelKitHub
@@ -99,6 +102,8 @@ flowchart TD
  ModelKitDefaults --> ModelKitSilero
  ModelKitDefaults --> ModelKitEnergy
  ModelKitDefaults --> ModelKitYOLOPose
+ ModelKitDefaults --> ModelKitRetinaFace
+ ModelKitDefaults --> ModelKitMediaPipeHand
  ModelKitRuntime --> ModelKit
  ModelKitHub --> ModelKitRuntime
  ModelKitGemma4 --> ModelKit
@@ -119,6 +124,10 @@ flowchart TD
  ModelKitEnergy --> ModelKit
  ModelKitYOLOPose --> ModelKit
  ModelKitYOLOPose --> ModelKitCoreML
+ ModelKitRetinaFace --> ModelKit
+ ModelKitRetinaFace --> ModelKitCoreML
+ ModelKitMediaPipeHand --> ModelKit
+ ModelKitMediaPipeHand --> ModelKitCoreML
     linkStyle default stroke:#64748b,stroke-width:1.5px
 ```
 

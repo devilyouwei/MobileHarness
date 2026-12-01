@@ -241,7 +241,11 @@ import Testing
             "nemotron", "silero", "deepfilternet3", "zipformer-kws", "smart-turn",
         ])
     #expect(ModelResourceGroup.synthesis.modelIDs == ["moss-tts-nano", "kokoro-82m"])
-    #expect(ModelResourceGroup.vision.modelIDs == ["yolo26n-pose"])
+}
+
+@MainActor @Test func visionSettingsListsPoseFaceAndHandModels() {
+    let state = ModelResourcesState()
+    #expect(state.modelIDs(for: .vision) == ["yolo26n-pose", "retinaface", "mediapipe-hand"])
 }
 
 @MainActor @Test func missingRecognitionResourcesBounceSwitchAndPresentInstallNotice() async {

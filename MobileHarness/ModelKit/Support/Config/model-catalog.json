@@ -433,6 +433,65 @@
       ]
     },
     {
+      "id": "mediapipe-hand",
+      "name": "MediaPipe Hand",
+      "capability": "hand",
+      "directory": "MediaPipeHand",
+      "minimumOS": 18,
+      "requiresPhysicalDevice": false,
+      "deviceRequirement": null,
+      "license": "mediapipe-pytorch-license",
+      "estimatedBytes": 15340874,
+      "source": {
+        "kind": "huggingface",
+        "repoId": "hugging-mac/mediapipe-hand-coreml",
+        "revision": "ddf3c3a6a6f832fde2fff50910c8383beed2c0a0",
+        "allowPatterns": [
+          "coreml/hand_detector.mlpackage/Data/com.apple.CoreML/model.mlmodel",
+          "coreml/hand_detector.mlpackage/Data/com.apple.CoreML/weights/weight.bin",
+          "coreml/hand_detector.mlpackage/Manifest.json",
+          "coreml/hand_landmark_detector.mlpackage/Data/com.apple.CoreML/model.mlmodel",
+          "coreml/hand_landmark_detector.mlpackage/Data/com.apple.CoreML/weights/weight.bin",
+          "coreml/hand_landmark_detector.mlpackage/Manifest.json"
+        ],
+        "stripPrefix": "coreml"
+      },
+      "requiredFiles": [
+        "hand_detector.mlpackage/Data/com.apple.CoreML/model.mlmodel",
+        "hand_detector.mlpackage/Data/com.apple.CoreML/weights/weight.bin",
+        "hand_detector.mlpackage/Manifest.json",
+        "hand_landmark_detector.mlpackage/Data/com.apple.CoreML/model.mlmodel",
+        "hand_landmark_detector.mlpackage/Data/com.apple.CoreML/weights/weight.bin",
+        "hand_landmark_detector.mlpackage/Manifest.json"
+      ]
+    },
+    {
+      "id": "retinaface",
+      "name": "RetinaFace",
+      "capability": "face",
+      "directory": "RetinaFace",
+      "minimumOS": 18,
+      "requiresPhysicalDevice": false,
+      "deviceRequirement": null,
+      "license": "MIT",
+      "estimatedBytes": 944253,
+      "source": {
+        "kind": "huggingface",
+        "repoId": "hugging-mac/retinaface-coreml",
+        "revision": "f527f3066a92b04ca55eb3622c8ccfbd2fd6965b",
+        "allowPatterns": [
+          "retinaface.mlpackage/Data/com.apple.CoreML/model.mlmodel",
+          "retinaface.mlpackage/Data/com.apple.CoreML/weights/weight.bin",
+          "retinaface.mlpackage/Manifest.json"
+        ]
+      },
+      "requiredFiles": [
+        "retinaface.mlpackage/Data/com.apple.CoreML/model.mlmodel",
+        "retinaface.mlpackage/Data/com.apple.CoreML/weights/weight.bin",
+        "retinaface.mlpackage/Manifest.json"
+      ]
+    },
+    {
       "id": "yolo26n-pose",
       "name": "YOLO Pose Recognition",
       "capability": "pose",

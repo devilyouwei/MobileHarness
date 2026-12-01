@@ -24,7 +24,8 @@ public struct ModelID: Hashable, Sendable {
 }
 
 public enum ProvidedCapability: String, CaseIterable, Hashable, Sendable {
-    case chat, recognition, synthesis, decision, voiceActivity, enhancement, keywordSpotting, endpointConfirmation, pose
+    case chat, recognition, synthesis, decision, voiceActivity, enhancement, keywordSpotting, endpointConfirmation,
+        pose, face, hand
 }
 
 public enum ModelRegistrationError: Error, Equatable, Sendable {
@@ -44,6 +45,8 @@ public struct ProvidedCapabilities: Sendable {
     public let recognition: (any SpeechRecognitionCapability)?
     public let synthesis: (any SpeechSynthesisCapability)?
     public let decision: (any DecisionCapability)?
+    public let face: (any FaceCapability)?
+    public let hand: (any HandCapability)?
     public let pose: (any PoseCapability)?
     public let keywordSpotting: (any KeywordSpottingCapability)?
     public let enhancement: (any SpeechEnhancementCapability)?
@@ -57,7 +60,8 @@ public struct ProvidedCapabilities: Sendable {
         enhancement: (any SpeechEnhancementCapability)? = nil,
         keywordSpotting: (any KeywordSpottingCapability)? = nil,
         voiceActivity: (any VoiceActivityCapability)? = nil,
-        endpointConfirmation: (any SpeechEndpointCapability)? = nil, pose: (any PoseCapability)? = nil
+        endpointConfirmation: (any SpeechEndpointCapability)? = nil, pose: (any PoseCapability)? = nil,
+        face: (any FaceCapability)? = nil, hand: (any HandCapability)? = nil
     ) {
         self.keywordSpotting = keywordSpotting
         self.enhancement = enhancement
@@ -69,6 +73,8 @@ public struct ProvidedCapabilities: Sendable {
         self.voiceActivity = voiceActivity
         self.endpointConfirmation = endpointConfirmation
         self.pose = pose
+        self.face = face
+        self.hand = hand
     }
     func availability(for kind: ProvidedCapability) async -> CapabilityAvailability {
         switch kind {
@@ -76,6 +82,8 @@ public struct ProvidedCapabilities: Sendable {
             return await keywordSpotting?.availability ?? .unavailable(reason: "Keyword spotter is not registered")
         case .enhancement:
             return await enhancement?.availability ?? .unavailable(reason: "Capability is not registered")
+        case .face: return await face?.availability ?? .unavailable(reason: "Capability is not registered")
+        case .hand: return await hand?.availability ?? .unavailable(reason: "Capability is not registered")
         case .pose: return await pose?.availability ?? .unavailable(reason: "Capability is not registered")
         case .chat: return await chat?.availability ?? .unavailable(reason: "Capability is not registered")
         case .recognition:
@@ -92,6 +100,8 @@ public struct ProvidedCapabilities: Sendable {
         var result: Set<ProvidedCapability> = []
         if keywordSpotting != nil { result.insert(.keywordSpotting) }
         if enhancement != nil { result.insert(.enhancement) }
+        if face != nil { result.insert(.face) }
+        if hand != nil { result.insert(.hand) }
         if pose != nil { result.insert(.pose) }
         if chat != nil { result.insert(.chat) }
         if recognition != nil { result.insert(.recognition) }

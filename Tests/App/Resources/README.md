@@ -1,9 +1,9 @@
 # Resources tests
 
-应用工作流与组合中本目录能力的测试。测试通过真实接口及显式替身验证可观察行为、失败、取消和清理；真实模型及设备用例保留显式 gate。
+These tests cover observable resource behavior, failures, cancellation and cleanup through the app workflow and composition. They use real interfaces with explicit test doubles. Tests that need real models or devices require an opt-in.
 
-## 文件归属
+## Test files
 
-- [ModelResourceInteractionWorkflowTests.swift](ModelResourceInteractionWorkflowTests.swift)
+- [ModelResourceInteractionWorkflowTests.swift](ModelResourceInteractionWorkflowTests.swift) includes the Vision settings model list.
 - [ModelResourcesWorkflowTests.swift](ModelResourcesWorkflowTests.swift)
 - [ResourceObservationWorkflowTests.swift](ResourceObservationWorkflowTests.swift)

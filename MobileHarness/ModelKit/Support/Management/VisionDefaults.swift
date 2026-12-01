@@ -1,6 +1,8 @@
 import Foundation
 import ModelKit
 import ModelKitD3
+import ModelKitMediaPipeHand
+import ModelKitRetinaFace
 @_spi(ModelAssembly) import ModelKitRuntime
 import ModelKitYOLOPose
 
@@ -54,5 +56,22 @@ extension DefaultModelAssembly {
                 ProvidedCapabilities(
                     pose: try YOLOPose(context: context, artifacts: resources.appendingPathComponent("YOLOPose")))
             }, defaults: [.pose])
+        try await manager.register(
+            ModelRegistration(
+                id: ModelID("retinaface"), capabilities: [.face], memoryPolicy: .releaseWhenIdle,
+                artifactID: "retinaface"
+            ) { context in
+                ProvidedCapabilities(
+                    face: try RetinaFace(context: context, artifacts: resources.appendingPathComponent("RetinaFace")))
+            }, defaults: [.face])
+        try await manager.register(
+            ModelRegistration(
+                id: ModelID("mediapipe-hand"), capabilities: [.hand], memoryPolicy: .releaseWhenIdle,
+                artifactID: "mediapipe-hand"
+            ) { context in
+                ProvidedCapabilities(
+                    hand: try MediaPipeHand(
+                        context: context, artifacts: resources.appendingPathComponent("MediaPipeHand")))
+            }, defaults: [.hand])
     }
 }

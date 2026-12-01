@@ -18,6 +18,8 @@ Kokoro’s entry pins the English and Mandarin Core ML variants, both English pr
 
 Config is synchronous and has no tasks, mutable global state or persistence lifecycle. [Management](../Management/README.md) owns installed files, transfers, custom declaration persistence and immutable bundled-entry policy; it reuses this validation for custom declarations. Host business configuration owns active/default model choices, inference parameters and preferences. These are not bundled catalog fields.
 
+RetinaFace and MediaPipe Hand pin exact Hub repository files. The MediaPipe Hand installation strips the `coreml` prefix and requires both packages before publication.
+
 [Parent design](../README.md)
 
 The `smart-turn` record owns the pinned Smart Turn v3.2 compiled Core ML download, including its configuration and BSD-2-Clause notice. It is installed under `SmartTurn/` and exposed as `endpointConfirmation`.

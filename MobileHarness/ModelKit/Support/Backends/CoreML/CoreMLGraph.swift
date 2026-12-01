@@ -17,13 +17,20 @@ public enum CoreMLGraphError: Error {
 
 /// All MLModel/MLMultiArray objects stay on this actor. Callers exchange immutable values.
 public actor CoreMLGraph {
+    private static let maximumInputElements = 2_097_152
     private let model: MLModel
     public enum Compute: Sendable { case cpuOnly, cpuAndNeuralEngine }
     public init(contentsOf url: URL, functionName: String? = nil, compute: Compute = .cpuOnly) async throws {
         let configuration = MLModelConfiguration()
         configuration.computeUnits = compute == .cpuOnly ? .cpuOnly : .cpuAndNeuralEngine
         configuration.functionName = functionName
-        model = try MLModel(contentsOf: url, configuration: configuration)
+        if url.pathExtension == "mlpackage" {
+            let compiled = try await MLModel.compileModel(at: url)
+            defer { try? FileManager.default.removeItem(at: compiled) }
+            model = try MLModel(contentsOf: compiled, configuration: configuration)
+        } else {
+            model = try MLModel(contentsOf: url, configuration: configuration)
+        }
     }
 
     public func run(_ inputs: [String: CoreMLTensor]) throws -> [String: CoreMLTensor] {
@@ -106,7 +113,7 @@ public actor CoreMLGraph {
         guard !shape.isEmpty, shape.count <= 8 else { return false }
         var count = 1
         for size in shape {
-            guard size > 0, size <= 1_048_576 / count else { return false }
+            guard size > 0, size <= maximumInputElements / count else { return false }
             count *= size
         }
         let rule = constraint.shapeConstraint

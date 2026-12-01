@@ -1530,6 +1530,17 @@
 		21285753DED8DA59CF1A6747 /* MobileHarness/Agents/Assistant/Trigger/ListeningTrigger.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/Agents/Assistant/Trigger/ListeningTrigger.swift; sourceTree = SOURCE_ROOT; };
 		72A1AC3D4A9111FE3E568089 /* MobileHarness/Agents/Assistant/Trigger/README.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = MobileHarness/Agents/Assistant/Trigger/README.md; sourceTree = SOURCE_ROOT; };
 		3E67F7148879CD6F85E12B50 /* MobileHarness/Agents/Assistant/Trigger/TaskTrigger.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/Agents/Assistant/Trigger/TaskTrigger.swift; sourceTree = SOURCE_ROOT; };
+		EDB0EB9154F4D186613FAF77 /* MobileHarness/ModelKit/Vision/FaceCapability.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/ModelKit/Vision/FaceCapability.swift; sourceTree = SOURCE_ROOT; };
+		2AFA3071DED4FAE66B6304A2 /* MobileHarness/ModelKit/Vision/HandCapability.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/ModelKit/Vision/HandCapability.swift; sourceTree = SOURCE_ROOT; };
+		BC69E41462A1F67F86A989BD /* MobileHarness/ModelKit/Vision/VisionImageSampling.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/ModelKit/Vision/VisionImageSampling.swift; sourceTree = SOURCE_ROOT; };
+		774263683BB6B8589775B250 /* Tests/ModelKit/Vision/FaceHandTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Tests/ModelKit/Vision/FaceHandTests.swift; sourceTree = SOURCE_ROOT; };
+		8928EACE49C374327C9A8D25 /* MobileHarness/ModelKit/Vision/RetinaFace/README.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = MobileHarness/ModelKit/Vision/RetinaFace/README.md; sourceTree = SOURCE_ROOT; };
+		55B432C46CCA4E175FD62FD1 /* MobileHarness/ModelKit/Vision/RetinaFace/RetinaFace.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/ModelKit/Vision/RetinaFace/RetinaFace.swift; sourceTree = SOURCE_ROOT; };
+		35DC631114EA942258D92C48 /* MobileHarness/ModelKit/Vision/RetinaFace/RetinaFaceDecoder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/ModelKit/Vision/RetinaFace/RetinaFaceDecoder.swift; sourceTree = SOURCE_ROOT; };
+		77FE668DDEA77026026606E8 /* MobileHarness/ModelKit/Vision/MediaPipeHand/MediaPipeHand.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/ModelKit/Vision/MediaPipeHand/MediaPipeHand.swift; sourceTree = SOURCE_ROOT; };
+		FD193F8557ABA9A35F0B733B /* MobileHarness/ModelKit/Vision/MediaPipeHand/MediaPipeHandCrop.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/ModelKit/Vision/MediaPipeHand/MediaPipeHandCrop.swift; sourceTree = SOURCE_ROOT; };
+		DB794254294841AD36BE749E /* MobileHarness/ModelKit/Vision/MediaPipeHand/MediaPipePalmDecoder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/ModelKit/Vision/MediaPipeHand/MediaPipePalmDecoder.swift; sourceTree = SOURCE_ROOT; };
+		EAE60944A323F5AA46EAF961 /* MobileHarness/ModelKit/Vision/MediaPipeHand/README.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = MobileHarness/ModelKit/Vision/MediaPipeHand/README.md; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -3161,6 +3172,11 @@
 		F40633EFF5FA02357027513C /* Vision */ = {
 			isa = PBXGroup;
 			children = (
+				2EE92CAD0575FB8BA83CF7AC /* RetinaFace */,
+				911238612BEC01B6D9F35190 /* MediaPipeHand */,
+				EDB0EB9154F4D186613FAF77 /* MobileHarness/ModelKit/Vision/FaceCapability.swift */,
+				2AFA3071DED4FAE66B6304A2 /* MobileHarness/ModelKit/Vision/HandCapability.swift */,
+				BC69E41462A1F67F86A989BD /* MobileHarness/ModelKit/Vision/VisionImageSampling.swift */,
 				CEA42DA5D276DE58B0931037 /* YOLO */,
 				31AB194E865CBDC832B224AF /* MobileHarness/ModelKit/Vision/PoseCapability.swift */,
 				30452BE4C73BD40A73AF88EB /* MobileHarness/ModelKit/Vision/README.md */,
@@ -3868,6 +3884,7 @@
 			isa = PBXGroup;
 			children = (
 				2917D7AED2F577D734A35894 /* Tests/ModelKit/Vision/CoreMLTensorTransferTests.swift */,
+				774263683BB6B8589775B250 /* Tests/ModelKit/Vision/FaceHandTests.swift */,
 				0802FB31F5232E1E474FFB8F /* Tests/ModelKit/Vision/PoseTests.swift */,
 				54DDD8A7FB3F74CEF81CFB55 /* Tests/ModelKit/Vision/README.md */,
 			);
@@ -5098,6 +5115,27 @@
 				3E67F7148879CD6F85E12B50 /* MobileHarness/Agents/Assistant/Trigger/TaskTrigger.swift */,
 			);
 			name = Trigger;
+			sourceTree = "<group>";
+		};
+		2EE92CAD0575FB8BA83CF7AC /* RetinaFace */ = {
+			isa = PBXGroup;
+			children = (
+				8928EACE49C374327C9A8D25 /* MobileHarness/ModelKit/Vision/RetinaFace/README.md */,
+				55B432C46CCA4E175FD62FD1 /* MobileHarness/ModelKit/Vision/RetinaFace/RetinaFace.swift */,
+				35DC631114EA942258D92C48 /* MobileHarness/ModelKit/Vision/RetinaFace/RetinaFaceDecoder.swift */,
+			);
+			name = RetinaFace;
+			sourceTree = "<group>";
+		};
+		911238612BEC01B6D9F35190 /* MediaPipeHand */ = {
+			isa = PBXGroup;
+			children = (
+				77FE668DDEA77026026606E8 /* MobileHarness/ModelKit/Vision/MediaPipeHand/MediaPipeHand.swift */,
+				FD193F8557ABA9A35F0B733B /* MobileHarness/ModelKit/Vision/MediaPipeHand/MediaPipeHandCrop.swift */,
+				DB794254294841AD36BE749E /* MobileHarness/ModelKit/Vision/MediaPipeHand/MediaPipePalmDecoder.swift */,
+				EAE60944A323F5AA46EAF961 /* MobileHarness/ModelKit/Vision/MediaPipeHand/README.md */,
+			);
+			name = MediaPipeHand;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */

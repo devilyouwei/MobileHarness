@@ -95,7 +95,14 @@ extension ModelSpeechProviding {
 }
 
 public protocol ModelDecisionProviding: DecisionCapability, ModelResourceControlling {}
-public protocol ModelVisionProviding: PoseCapability, ModelResourceControlling {}
+public protocol ModelVisionProviding: PoseCapability, ModelResourceControlling {
+    var face: (any FaceCapability)? { get }
+    var hand: (any HandCapability)? { get }
+}
+extension ModelVisionProviding {
+    public var face: (any FaceCapability)? { nil }
+    public var hand: (any HandCapability)? { nil }
+}
 public protocol ModelArtifactsManaging: Sendable {
     func upsertArtifact(_ artifact: ModelArtifact) async throws
     func prepare() async throws
@@ -1067,6 +1074,9 @@ private struct ActivitySession: VoiceActivitySession {
     func cancel() async { await session.cancel() }
 }
 public final class ModelVisionContainer: ModelVisionProviding, Sendable {
+    public var face: (any FaceCapability)? { FaceDetectionPort(scope: scope) }
+    public var hand: (any HandCapability)? { HandDetectionPort(scope: scope) }
+
     public func stateSnapshot() async throws -> ModelStateSnapshot {
         try Task.checkCancellation()
         return try await scope.stateSnapshot("vision", capabilities: [.pose])
@@ -1098,6 +1108,41 @@ public final class ModelVisionContainer: ModelVisionProviding, Sendable {
         }
     }
 }
+private struct FaceDetectionPort: FaceCapability {
+    let scope: ModelScope
+    var availability: CapabilityAvailability {
+        get async { await detectionAvailability(.face, scope: scope) }
+    }
+
+    func detectFaces(_ request: VisionImageRequest) async throws -> FaceDetectionResult {
+        try await scope.perform("vision", "detectFaces") {
+            try await (try await $0.get(.face, load: false)).detectFaces(request)
+        }
+    }
+}
+
+private struct HandDetectionPort: HandCapability {
+    let scope: ModelScope
+    var availability: CapabilityAvailability {
+        get async { await detectionAvailability(.hand, scope: scope) }
+    }
+
+    func detectHands(_ request: VisionImageRequest) async throws -> HandDetectionResult {
+        try await scope.perform("vision", "detectHands") {
+            try await (try await $0.get(.hand, load: false)).detectHands(request)
+        }
+    }
+}
+
+private func detectionAvailability(_ capability: ProvidedCapability, scope: ModelScope) async -> CapabilityAvailability
+{
+    do {
+        return try await scope.perform("vision", "\(capability.rawValue).availability") {
+            try await $0.availability(capability)
+        }
+    } catch { return .unavailable(reason: String(describing: error)) }
+}
+
 public final class ModelArtifactsContainer: ModelArtifactsManaging, Sendable {
     public func stateSnapshot() async throws -> ModelStateSnapshot {
         try Task.checkCancellation()

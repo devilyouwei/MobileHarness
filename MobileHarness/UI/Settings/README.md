@@ -23,6 +23,8 @@ Provider 草稿包含地址、模型和密钥，不写入模型历史／用户�
 
 资源界面按目录 ID 展示识别、合成、语言和视觉，接受宿主提供的安装／下载／删除／取消及偏好事实；刷新保留 generation。下载不自动开启自定义语音，资源资格由宿主判定。
 
+In Vision settings, RetinaFace and MediaPipe Hand have independent download and removal rows alongside YOLO Pose. The two MediaPipe components share a single row. The Actions host supplies status and applies the saved Hugging Face source to the new resources.
+
 ## 设备展示
 
 BluetoothSettingsState 分开呈现可用性、发现、连接、传输问题、控制资格及恢复阶段。点击未连接设备提交连接意图，已连接设备打开本地详情；滑杆释放／停止提交实际停止意图。连接事实不代表物理动作验证。

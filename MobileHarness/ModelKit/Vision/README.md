@@ -1,8 +1,8 @@
-# Pose Inference Contract
+# Single-image vision inference
 
 ## Summary
 
-One-image model-independent pose requests/results with original upright pixel coordinates and request identity.
+Model-independent single-image pose, face, and hand requests and results use upright pixel coordinates and preserve request identity.
 
 ## Ownership and boundaries
 
@@ -26,6 +26,12 @@ flowchart LR
 Input is unmirrored upright geometry in RGB or retained native BGRA with orientation. Result boxes/joints use original upright pixel dimensions, top-left origin, retained low-confidence scores and InferenceContext. Confidence is a model score, not identity or calibrated certainty. One image per call; no video frame queue exists.
 
 Shared manager supplies .pose under one operation lease. Native scaleFit/end-to-end candidates are filtered/restored by the adapter without second NMS. Consumers independently choose presentation/semantic policies.
+
+## Face and hand detection
+
+`ModelVisionProviding.face` and `hand` expose optional single-image detection ports. Both consume `VisionImageRequest` and return the request context with typed detections in upright, unmirrored, top-left pixel coordinates. The providers reuse RGB and oriented BGRA sampling, then own their tensor transforms and decoding. Inference acquires one managed lease and loads the selected resource on demand. The existing pose lifecycle continues to use the pose resource.
+
+[RetinaFace](RetinaFace/README.md) · [MediaPipe Hand](MediaPipeHand/README.md)
 
 ## Related design
 

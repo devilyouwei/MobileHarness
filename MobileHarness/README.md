@@ -1268,6 +1268,8 @@ During ordinary generation, Assistant keeps admitting input while the round's Ch
 
 ### 13. Camera preview, vision and tracking
 
+Vision settings provisions RetinaFace and MediaPipe Hand alongside YOLO Pose. ModelKit exposes standalone single-image detection ports for both additional resources. The live tracking path described here uses the pose port. [Vision contracts](ModelKit/Vision/README.md)
+
 ```mermaid
 sequenceDiagram
     box rgb(240,234,255) Agents

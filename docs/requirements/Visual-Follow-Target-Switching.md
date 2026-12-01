@@ -1,34 +1,41 @@
-# 视觉跟随目标切换
+# Visual follow target switching
 
-状态为待实施。现有视觉／跟随入口使用 YOLO 人体姿态，Face 的眼睛可从姿态关键点估计人脸方向，Photographer 可基于新鲜姿态生成设备跟随目标。本需求在同一入口增加语音指定目标和运行中切换，覆盖模型、设置、Action 和持续跟随逻辑。[当前视觉链路](../../MobileHarness/README.md#13-camera-preview-vision-and-tracking) · [摄影跟随现状](../../MobileHarness/Agents/Photographer/README.md)
+The visual follow feature uses YOLO body pose. The Face display can estimate gaze direction from pose landmarks, and Photographer can use recent pose observations to drive device following. This requirement adds spoken target selection and switching during a follow session. [Current vision flow](../../MobileHarness/README.md#13-camera-preview-vision-and-tracking) · [Current Photographer flow](../../MobileHarness/Agents/Photographer/README.md)
 
-## 用户场景
+## User scenarios
 
-| 跟随目标 | 语音示例 | 跟随依据 |
+| Target | Voice examples | Follow input |
 | --- | --- | --- |
-| 手 | “跟随我的手”“切换成跟手” | 可见手部的区域或手部关键点 |
-| 脸 | “跟随我的脸”“改成跟脸” | 可见人脸的位置，无需识别人物身份 |
-| 人／全身 | “跟随人”“跟随我的全身” | 人体框或可用身体关键点，兼容既有人体姿态跟随 |
-| 动物 | “跟随动物”“跟随那只猫” | 已选模型支持的动物类别。明确指定物种时按该类匹配，设置页列出可用类别。 |
+| Hand | “跟随我的手”, “切换成跟手” | A visible hand region or hand landmarks |
+| Face | “跟随我的脸”, “改成跟脸” | The location of a visible face |
+| Person or full body | “跟随人”, “跟随我的全身” | Person boxes or body landmarks, compatible with current pose following |
+| Animal | “跟随动物”, “跟随那只猫” | Categories supported by the selected model. A named species selects its matching category. Settings lists available categories. |
 
-- “开始跟随”省略类型时继续使用本次会话选中的目标，未选择时使用“人／全身”。首次说“跟随我的手”可用一次请求开启视觉／跟随并选择手部模式。运行中说“改成跟脸”只切换目标，复用健康的相机采集。关闭或停止沿用现有视觉／跟随入口。
-- 跟随模式表示用户希望追踪的类型，锁定状态表示当前是否看到并跟住了某个实例。切换已生效但画面暂无匹配目标时，反馈“已切换为跟随手，正在寻找手部”等真实状态。模型未安装、不支持目标、相机无权限或切换失败时，说明阻塞原因和实际处于的模式。
-- 跟随与拍照、录像仍使用独立的业务入口。摄影任务的自主构图和运镜由[摄影构图与运镜需求](Photographer-Proposal.md)跟踪。
+- An unspecified “开始跟随” uses the session's selected target and defaults to a person when none has been selected. The first “跟随我的手” can open visual follow and select hands in one request. “改成跟脸” can switch an active follow session using its healthy camera capture. Use the existing visual follow entry point to stop.
+- The follow mode represents the requested target type. The lock state represents whether a visible instance has been acquired. When a switch succeeds and the frame has no match, report the selected type and that the feature is searching. Report the blocker and effective mode when the model is missing, the target is unsupported, camera permission is unavailable, or the switch fails.
+- Photo and video recording use their own entry points. [Photographer composition and motion](Photographer-Proposal.md)
 
-## 语音、Action 与状态
+## Speech, actions and state
 
-- Assistant 通过现有 Agent／Skill 调用链理解跟随意图。扩充 ApplicationControl 的 `Vision` 教学和中英文示例，将“人”“全身”等说法映射到同一类型。意图明确时直接提交 Action，无法确定目标时先询问。
-- 在既有 `Camera.Perception` 下增加类型化的切换跟随目标 Action，拟用 `Vision.setFollowTarget` 作为模型侧别名。参数包含 `hand`、`face`、`person`、`animal` 等目标类型，动物可带模型支持的类别。复用现有 Vision 通道、权限和执行回执，拒绝无效参数。回执区分已切换但仍在寻找、已经锁定、不可用和失败，并提供实际生效的目标。重复设置同一目标不重启健康采集。
-- Actions 侧相机／视觉业务保持唯一的运行模式和切换事务。跟随结果与故障走现有受保护端口和 Gateway，公开状态只提供所需的有效目标类型、模式状态、模型是否可用和失败原因。切换期间使旧模式的观测和控制输出失效，最后的回执以实际结果为准。[现有相机 Action](../../MobileHarness/Actions/Camera/README.md)
+- Assistant uses its existing Agent and Skill calls for follow intent. Extend the ApplicationControl Vision instructions and bilingual examples. Map “人” and “全身” to the same target. Submit a clear intent as an Action and ask for clarification when the target is ambiguous.
+- Add a typed camera perception Action with the proposed model alias `Vision.setFollowTarget`. Accept hand, face, person, and animal, with an optional supported category for animals. Use the existing Vision permission, execution and receipt path. Reject invalid arguments. The receipt distinguishes searching, locked, unavailable and failed, and reports the effective target. Repeated requests for the same target preserve healthy capture.
+- Actions owns the active mode and switch transaction. Observations and failures use the protected ports and Gateway. Public state includes the effective target, mode and model availability or failure. Invalidate old observations and motion output during the switch. [Camera Actions](../../MobileHarness/Actions/Camera/README.md)
 
-## ModelKit 与视觉模型设置
+## ModelKit and Vision settings
 
-- ModelKit 增加或扩展视觉能力和模型注册，保留现有姿态模型，并提供覆盖手、脸、人／全身和受支持动物的真实模型或系统视觉适配器。一个模型可支持多种目标，也可由多个模型分担。具体制品由实现阶段根据真实设备的识别效果、延迟和资源占用确定。
-- 模型目录公开模型身份、版本、支持的目标类型／动物类别及安装与就绪状态。统一观测提供目标类型、置信度、可用于跟随的位置或关键点、帧／采集身份，并在模型能提供时附带目标关联标识。适配器封装模型输出差异、坐标转换和运行时细节；目标锁定与动作策略归业务层。[现有视觉模型注册](../../MobileHarness/ModelKit/Support/Management/VisionDefaults.swift)
-- 更新 UI Settings 的视觉模型页和现有模型资源请求链路，按目标显示兼容模型、当前选择和下载／安装／可用状态。用户可在现有设置流程管理模型。同一个模型可满足多个目标的选择；旧用户的人体姿态配置继续有效。缺少匹配模型时，语音反馈指出缺失能力，用户可手动进入设置完成安装或选择。[视觉模型设置](../../MobileHarness/UI/Settings/ModelResourcesView.swift) · [用户导航边界](Manual-Navigation-and-Agent-Interaction.md)
+- Keep the existing pose model and register capabilities for hands, faces, people and supported animal categories. One model may support several targets. Verify candidate models on device for recognition quality, latency and resource usage.
+- The catalog exposes model identity, version, targets and supported categories alongside installation and readiness. Observations carry the target type, confidence, position or landmarks, frame identity and association ID when the model supplies one. ModelKit owns model-specific coordinate conversion. Business code owns target locks and action policy. [Vision model registration](../../MobileHarness/ModelKit/Support/Management/VisionDefaults.swift)
+- Vision settings groups compatible models by target and shows selection and resource state. One model can appear for several targets. Existing body pose configurations remain valid. When no matching model is ready, report the missing capability and let the user open Settings to install or select it. [Vision settings](../../MobileHarness/UI/Settings/ModelResourcesView.swift) · [Navigation boundaries](Manual-Navigation-and-Agent-Interaction.md)
 
-## 跟随逻辑与验收
+### Phase 1 model integration
 
-- VisionPerception 按模式消费相机帧并发布新鲜观测，延续单次在途推理与最新帧覆盖策略。跟随业务按有效目标类型筛选并稳定关联实例，多候选时按明确规则锁定，短时遮挡后仅在能可靠关联时恢复原目标。目标丢失、过期或无法区分时撤销输出，等待有效观测或用户重新指定。
-- Face 的视线和经授权的设备跟随使用同一个当前有效目标。模式切换、镜头切换、停止、后台、权限撤销和设备断连均须清理旧目标；迟到帧和旧控制命令不得再次生效。设备跟随复用既有授权、资源租约、运动约束和手动接管，记录感知锁定与设备实际响应。[视觉感知](../../MobileHarness/Agents/VisionPerception/README.md) · [设备跟随](../../MobileHarness/Agents/Photographer/README.md)
-- 工程验收覆盖四类语音意图到 Action、同义词、旧人体配置、错误回执、切换竞态、目标丢失、迟到结果、模型缺失和相机采集复用。真机分别验证 Settings 模型管理、各类型真实识别和跟随、运行中切换、停止和手动接管。记录切换至锁定的时间、目标丢失至撤销输出的时间及误跟随情况，分别保存软件验证与实际设备结果。
+- Add RetinaFace and MediaPipe Hand from pinned Hugging Mac Core ML releases. Use independent catalog entries and install roots. The two MediaPipe packages are one installation. Reuse the Hugging Face downloader and add both resources to Settings → AI Models → Vision. YOLO Pose remains the required artifact for existing visual readiness.
+- Define the single-image contracts under `ModelKit/Vision` and place provider implementations in sibling `RetinaFace` and `MediaPipeHand` directories. Register typed capabilities through ModelKit Management and expose inference through the Vision port. Each request uses one managed resource lease, including both stages of hand inference. Shift the landmark crop toward the fingers in palm-local coordinates so upside-down hands use the same crop geometry as upright hands. Normalize the pinned hand model’s handedness labels to the subject’s left and right for unmirrored input. Keep request identity and upright image coordinates. Surface missing artifacts and execution failures. The shared Core ML graph must accept RetinaFace's 1,228,800-element RGB input while retaining bounded tensor validation.
+- Update the owning ModelKit, Vision, provider, catalog and Settings READMEs. Document the additional resources in the application architecture and user guide. Camera routing and follow behavior belong to the later phase.
+- Verify that each resource downloads, loads and produces real single-image detections. Cover positive and empty outputs, landmarks, orientation, installation integrity, and existing YOLO readiness. Record engineering, build, model execution and iOS acceptance separately.
+
+## Follow behavior and acceptance
+
+- VisionPerception consumes frames according to the mode and publishes fresh observations. Keep one inference in flight and overwrite pending input with the latest frame. Filter by effective target and lock one candidate under explicit association rules. A short occlusion can recover only when association is reliable. Loss, expiry or ambiguity withdraws control output while the feature searches or waits for a new selection.
+- Face gaze and authorized device following use the same effective target. Mode and lens switches, stop, backgrounding, permission revocation, and device disconnect clear stale targets. Late frames and commands cannot restore old output. Reuse device authorization, resource leases, motion limits and manual takeover. Record both perception lock and actual device response. [VisionPerception](../../MobileHarness/Agents/VisionPerception/README.md) · [Photographer](../../MobileHarness/Agents/Photographer/README.md)
+- Engineering acceptance covers all four voice intents and synonyms through Action completion, legacy pose configuration, failure receipts, switch races, target loss, late results, missing models and camera reuse. Device acceptance covers Settings, real recognition and following for each target, switching, stop and takeover. Record time to lock, time to withdraw output after target loss, and false follow events. Separate software and physical-device evidence.

@@ -20,7 +20,7 @@ Open **Settings → AI Models** to manage **Speech**, **Vision**, and **Agents**
 - **Sound source localization.** In **Speech**, tap **Start detection** to see the microphone level and estimated direction. Tap **Stop detection** or leave the page to release the microphone.
 - **Wake word.** Open **Wake word**, tap the microphone once, and say the same name three times. Pause for about half a second between repetitions. A red stop button and a halo show recording and speech activity. Each repetition fills one arc provisionally. A failed check clears that arc and displays the reason. Continue by saying the name again. Three accepted takes show a checkmark. Tap the stop button to discard the run, or tap the checkmark and then the microphone to record again. Edit the spelling and switches, then tap **Save** to keep the profile.
 - **Interruption keywords.** Open **Interruption keywords** to add, edit or delete Chinese and English phrases in one list. Select an installed keyword model and tap **Start test**. Each detected phrase briefly enlarges and lights up. Keep speaking to try another phrase or repeat the same one. Tap **Stop test** or close the sheet to finish.
-- **Vision:** Install YOLO for pose inference.
+- **Vision:** Install YOLO for live pose inference. RetinaFace and MediaPipe Hand can be downloaded independently from the same page for single-image face and hand detection through ModelKit.
 
 ### Model Downloads and Development Provisioning
 

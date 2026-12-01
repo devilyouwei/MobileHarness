@@ -277,6 +277,7 @@ let testSources: [String: [String]] = [
         "Tests/ModelKit/Management/Defaults/ChatExecutionTests.swift",
         "Tests/ModelKit/Management/Defaults/DefaultsTests.swift",
         "Tests/ModelKit/Management/Defaults/SpeechSelectionTests.swift",
+        "Tests/ModelKit/Vision/FaceHandTests.swift",
     ],
     "ModelKitHubTests": [
         "Tests/ModelKit/Management/Download/HuggingFaceDownloadTests.swift"
@@ -694,6 +695,7 @@ let package = Package(
                 "Speech/TTS/Kokoro",
                 "Speech/TTS/MossNano",
                 "Speech/ASR/Nemotron", "Speech/VAD/Silero", "Speech/VAD/Energy", "Vision/YOLO", "Vision/README.md",
+                "Vision/RetinaFace", "Vision/MediaPipeHand",
             ]),
         .target(
             name: "ModelKitD3",
@@ -714,7 +716,7 @@ let package = Package(
                 "ModelKit", "ModelKitRuntime", "ModelKitHub", "ModelKitNemotron", "ModelKitSilero",
                 "ModelKitDeepFilterNet3", "ModelKitZipformer", "ModelKitSmartTurn",
                 "ModelKitMossNano", "ModelKitKokoro", "ModelKitYOLOPose", "ModelKitOpenAI", "ModelKitAppleSpeech",
-                "ModelKitEnergy", "ModelKitD3", "ModelKitAppleLLM",
+                "ModelKitEnergy", "ModelKitD3", "ModelKitAppleLLM", "ModelKitRetinaFace", "ModelKitMediaPipeHand",
             ] + localChatDependencies,
             path: "MobileHarness/ModelKit",
             exclude: [
@@ -770,6 +772,12 @@ let package = Package(
             path: "MobileHarness/ModelKit/Vision/YOLO", exclude: ["README.md"]),
         organizedTestTarget(
             name: "YOLOPoseTests", dependencies: ["ModelKit", "ModelKitYOLOPose", "ModelKitCoreML", "ModelKitRuntime"]),
+        .target(
+            name: "ModelKitRetinaFace", dependencies: ["ModelKit", "ModelKitCoreML"],
+            path: "MobileHarness/ModelKit/Vision/RetinaFace", exclude: ["README.md"]),
+        .target(
+            name: "ModelKitMediaPipeHand", dependencies: ["ModelKit", "ModelKitCoreML"],
+            path: "MobileHarness/ModelKit/Vision/MediaPipeHand", exclude: ["README.md"]),
         .target(name: "ModelKitCoreML", path: "MobileHarness/ModelKit/Support/Backends/CoreML"),
         organizedTestTarget(name: "ZipformerTests", dependencies: ["ModelKit", "ModelKitZipformer"]),
         .target(

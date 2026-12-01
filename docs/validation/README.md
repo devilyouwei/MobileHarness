@@ -12,6 +12,8 @@
 
 ## 当前验收入口
 
+[Face and hand Core ML integration](Face-Hand-CoreML-Integration.md) records artifact integrity, engineering checks, and single-image inference evidence.
+
 [Signal 非 IPC 改造验证](Signal-Redesign-Validation.md)：外部监听、内部请求/事件、任务恢复与调用快照的工程检查、构建证据及验收限制。
 
 [Tests 分层整理](Tests-Layering.md)：模块目录下的单元、集成与 UI 测试分类，混合文件拆分、无效通过修复和工程验证证据。

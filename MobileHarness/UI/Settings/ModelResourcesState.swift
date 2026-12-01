@@ -51,7 +51,7 @@ public enum ModelResourceGroup: String, Sendable, CaseIterable {
         case .recognition: ["nemotron", "silero", "deepfilternet3", "zipformer-kws", "smart-turn"]
         case .synthesis: ["moss-tts-nano", "kokoro-82m"]
         case .language: []
-        case .vision: ["yolo26n-pose"]
+        case .vision: ["yolo26n-pose", "retinaface", "mediapipe-hand"]
         case .decision: []
         }
     }

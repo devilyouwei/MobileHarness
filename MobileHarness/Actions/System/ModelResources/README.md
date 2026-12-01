@@ -32,6 +32,8 @@ ModelResourcePreferencesService 是 actor，惰性获取注入的 DocumentStore�
 
 [所属域设计](../README.md) · [Actions 模块](../../README.md)
 
+The Vision inventory includes optional RetinaFace and MediaPipe Hand rows. Their downloads use the saved Hugging Face endpoint. Installed Vision group readiness still depends on YOLO Pose.
+
 ## Execution ownership and lifecycle
 
 ModelResourcesClient and ModelResourceInteractionWorkflow are Actions-owned UI facades. The root closes admission, cancels/joins restoration, autosave and up to 32 admitted UI operation workers. Coalesced source restoration has at most 32 waiters and explicit shutdown. ApplicationControl consumes typed intent and authorizes functions; actual preference/artifact services remain Actions-owned.

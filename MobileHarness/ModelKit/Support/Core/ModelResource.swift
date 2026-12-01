@@ -112,6 +112,22 @@ public actor ModelResource<Model: Sendable>: ModelResourceLifecycle {
         }
     }
 
+    @_spi(InferenceAdapter) public func withLease<Value: Sendable>(
+        _ operation: @escaping @Sendable (Model) async throws -> Value
+    ) async throws -> Value {
+        let lease = try await acquire()
+        let worker = Task { try await operation(lease.model) }
+        setCancellation(lease.id) { worker.cancel() }
+        defer { release(lease.id) }
+        let result = try await withTaskCancellationHandler {
+            try await worker.value
+        } onCancel: {
+            worker.cancel()
+        }
+        try Task.checkCancellation()
+        return result
+    }
+
     /// Leases an already resident model without starting or joining a load.
     public func acquireIfReady() throws -> (id: String, model: Model)? {
         try Task.checkCancellation()
