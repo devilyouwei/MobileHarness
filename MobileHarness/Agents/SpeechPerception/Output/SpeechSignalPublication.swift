@@ -14,6 +14,7 @@ extension SpeechPerceptionAgent {
         }
         try presentTranscript(text, input: parent)
         if parent.turn != nil, let vadGeneration {
+            if text.contains(where: { $0.isLetter || $0.isNumber }) { lastRecognitionWindow = vadWindowSequence }
             do {
                 try await communicate(
                     SpeechRecognition(.partial, text: text, generation: vadGeneration).message(),
@@ -62,6 +63,7 @@ extension SpeechPerceptionAgent {
         guard mode == .speechAndSoundSource, vadGeneration == nil else { return }
         let generation = UUID().uuidString
         vadGeneration = generation
+        lastRecognitionWindow = nil
         vadWindowSequence = 0
         publishedVADWindowSequence = 0
         recentVADWindows.removeAll(keepingCapacity: true)
@@ -130,7 +132,8 @@ extension SpeechPerceptionAgent {
         let oldest = recentVADWindows.count == SpeechActivity.progressWindowCount ? recentVADWindows.first : nil
         await publishSpeech(
             SpeechActivity(
-                .vadProgress, generation: generation, sequence: vadWindowSequence, oldestWindow: oldest))
+                .vadProgress, generation: generation, sequence: vadWindowSequence,
+                lastRecognitionWindow: lastRecognitionWindow, oldestWindow: oldest))
     }
 
     private func publishOnset(candidate: Bool, confirmed utterance: String?) async {

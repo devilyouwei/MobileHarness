@@ -113,7 +113,7 @@ State, Skill and send are Assistant-owned controls (see [Agent controls](../Supp
 
 Goal creation validates a candidate, commits business identity, then binds runtime context; failed binding explicitly closes that identity. Only admitted valid model calls count as Skill use; execution failure counts, rejected parsing/parameters do not. Recent Skills reset to five decisions on load/use. Full user decisions settle retention once; system observations do not decrement it. Skills never depend on the goal: an active goal neither holds Skills nor pauses their counters. [Context](../Support/Context/README.md#task-and-skill-lifecycle) owns dependency, LRU, capacity and rollback algorithms.
 
-Interrupt/failure retains the unfinished goal and returns it to waitingUser. Close releases matching session-scoped recent Skills but does not fabricate goal completion. Explicit change of goal reports the old outcome (the `note` of the replacing `state.set`) before proceeding. Unclear continuation is resolved with the user. Camera/media and draft effects are confirmed by their own receipts. While `state.listening` is `false`, unsolicited peer reports are kept in the conversation but never admitted as input or played; see [quiet wake](Input/README.md#listening-and-quiet).
+Interrupt/failure retains the unfinished goal and returns it to waitingUser. Close releases matching session-scoped recent Skills but does not fabricate goal completion. Explicit change of goal reports the old outcome (the `note` of the replacing `state.set`) before proceeding. Unclear continuation is resolved with the user. Camera/media and draft effects are confirmed by their own receipts. While `state.speaking` is `false`, unsolicited peer reports are kept in the conversation but never admitted as input or played; see [quiet wake](Input/README.md#speaking-and-quiet).
 
 ## Delegation and peer facts
 
@@ -165,7 +165,7 @@ Shared driver queue and provider lifecycle limits are documented in [Chat](../Su
 
 ## Full-duplex input and Decision
 
-The Assistant owns the Boolean `state.listening` gate. When its model enters `quiet`, the active round updates its private state and cancels its input's audio handles, then settles normally. Host entry uses the session interruption path. The Assistant keeps the optional wake condition in its private State for the current quiet episode. See [input and mode handling](Input/README.md#listening-and-quiet).
+The Assistant owns the Boolean `state.speaking` gate. When its model enters `quiet`, the active round updates its private state and cancels its input's audio handles, then settles normally. Host entry uses the session interruption path. The Assistant keeps the optional wake condition in its private State for the current quiet episode. See [input and mode handling](Input/README.md#speaking-and-quiet).
 
 Nonempty final ASR and local user text enter ordinary admission. A final that arrived while the same session had reply work or playback is eligible for interruption Decision. Keyword detection and model Decision compete for the same reply identity. The first accepted interruption retires the other path for that reply. An ASR final settles its utterance and may trigger Decision while a keyword is still eligible. Idle and wake admissions skip the interrupt Decision. Peer reports and execution feedback retain their own admission paths.
 

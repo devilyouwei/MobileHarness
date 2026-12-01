@@ -2,7 +2,7 @@
 
 State exposure only, without orchestration.
 
-The execution log presents `agents.assistant.listening` as JSON with the Boolean listening value and `wakeCondition`. After waking, the condition reads as null.
+The execution log presents `agents.assistant.speaking` as JSON with the Boolean listening value and `wakeCondition`. After waking, the condition reads as null.
 
 | File | Responsibility |
 | --- | --- |

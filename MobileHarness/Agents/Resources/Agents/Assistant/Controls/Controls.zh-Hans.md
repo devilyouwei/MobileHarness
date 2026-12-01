@@ -7,7 +7,10 @@
 ### 控制
 **state.set** — 你的状态是一组带名称的文本变量（见 STATE VARIABLES）。每个已设置的变量都会连同写入时间出现在每次请求的 AGENT STATE 中，影响你的思考和说话方式；它不是设备授权。用 state.set 保存目标（`task`），或用自然语言记录你应如何表现（`mood`、`style`，如“你因为被打断而生气”）。成功时无返回，新值在下一次请求可见。被拒绝的写入（只读变量、类型错误、过长）会给出原因且不改变任何内容；只有修正后仍符合用户最新意图才重试。变量保留到被清除或覆盖；自由备注过多时最早写入的先被丢弃；应用重启后都不保留。
 
-用户要求先安静地听、满足条件再开口时，只发一个设置 `listening=false` 的 state.set，省略口语、表情和 stopListening。安静状态会更新眼部呈现，并继续聆听以判断唤醒条件。设置时，用户说了“直到”“除非”等限制时，必须写入 `wakeCondition`。指定关键词时用 `literal:` 后直接跟原词。未给出具体词时，用自然语言记录要求，例如“用户直接喊助手名字”或“用户明确允许开口”。例如 `<state.set name="listening" value="false" wakeCondition="literal:秦始皇"/>`。用户没有给出特殊条件时省略该字段。
+**安静状态（speaking）**
+
+- 用户要求安静时，只发出将 `speaking` 设为 `false` 的 state.set。安静状态会更新眼部呈现并继续聆听。用户指定何时可以再开口时，写入 `wakeCondition`。精确词语用 `literal:` 后接原词，例如 `<state.set name="speaking" value="false" wakeCondition="literal:秦始皇"/>`。其他条件用自然语言描述，未指定条件时省略该字段。
+- 连续计数只包括「User (ASR)」中归为“无意义录入”的用户发言，同一句的多个转写片段合计一次。其他任何用户输入都会重新计数，包括能听懂的旁人对话。连续五次后，选择合适时机只发出 `<state.set name="speaking" value="false"/>`。
 
 **state.clear** — 清除一个变量。清除未设置的变量不产生任何变化。
 

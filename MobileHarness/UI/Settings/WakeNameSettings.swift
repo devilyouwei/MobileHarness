@@ -59,6 +59,7 @@
         @State private var error: String?
         @State private var capture: Task<Void, Never>?
         @State private var replyText = ""
+        @State private var quietSeconds = 60
         @State private var needsNewRecordings = false
 
         var body: some View {
@@ -111,6 +112,32 @@
                                     .buttonStyle(.bordered).controlSize(.large)
                                     .disabled(!modelReady || busy)
                             }
+                            LabeledContent(copy.text("Enter quiet mode after silence")) {
+                                Picker(
+                                    copy.text("Enter quiet mode after silence"),
+                                    selection: Binding(
+                                        get: { quietSeconds },
+                                        set: { seconds in
+                                            busy = true
+                                            Task {
+                                                defer { busy = false }
+                                                do {
+                                                    let value = try await state.wakeNameRequests.submit(
+                                                        .setQuietTimeout(id, seconds: seconds))
+                                                    quietSeconds = value.quietTimeoutSeconds
+                                                } catch { self.error = error.localizedDescription }
+                                            }
+                                        }
+                                    )
+                                ) {
+                                    ForEach(WakeNameViewValue.quietTimeoutOptions, id: \.self) { seconds in
+                                        Text(copy.format("%d seconds", seconds)).tag(seconds)
+                                    }
+                                }
+                                .labelsHidden()
+                                .pickerStyle(.menu)
+                                .disabled(!opened || busy)
+                            }
                         }
                         .padding(24)
                         .frame(maxWidth: .infinity)
@@ -153,6 +180,7 @@
                     name = value.name ?? ""
                     hadProfile = value.name != nil
                     replyText = value.replyText ?? copy.text("I'm here.")
+                    quietSeconds = value.quietTimeoutSeconds
                     initial = value
                     wakeWhenCalled = value.wakeWhenCalled
                     interruptWhenCalled = value.interruptWhenCalled

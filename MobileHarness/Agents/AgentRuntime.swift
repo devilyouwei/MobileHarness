@@ -397,6 +397,7 @@ import StorageFiles
                         profile?.wakeWhenCalled == true, profile?.interruptWhenCalled == true
                     )
                 },
+                quietTimeout: { wakeNames.quietTimeoutSeconds.withLock { $0 } },
                 savedWakeReply: { revision in
                     guard let profile = try await wakeNames.profile(), profile.revision == revision,
                         let reply = profile.reply
@@ -418,7 +419,7 @@ import StorageFiles
                     try await interaction.interruptConversation(sessionID: interactionSessionID)
                 },
                 enableListening: { [assistantControl] in
-                    try await assistantControl.setHostState("listening", to: "true")
+                    try await assistantControl.setHostState("speaking", to: "true")
                 },
                 release: { [weak main] in try await main?.receiveAwakeningSpeech($0) })
             try assistantContainer.install(interaction)

@@ -20,6 +20,7 @@ public struct SpeechActivity: Codable, Sendable, Equatable {
     public let kind: Kind
     public let generation: String
     public let utterance: String?
+    public let lastRecognitionWindow: UInt64?
     public let sequence: UInt64?
     public let energy: Energy?
     /// Capture time of the oldest of the latest 64 complete VAD windows.
@@ -29,12 +30,13 @@ public struct SpeechActivity: Codable, Sendable, Equatable {
 
     public init(
         _ kind: Kind, generation: String, utterance: String? = nil,
-        sequence: UInt64? = nil, oldestWindow: Duration? = nil,
+        sequence: UInt64? = nil, lastRecognitionWindow: UInt64? = nil, oldestWindow: Duration? = nil,
         oldestWindowBeforeOnset: Duration? = nil, energy: Energy? = nil
     ) {
         self.kind = kind
         self.generation = generation
         self.utterance = utterance
+        self.lastRecognitionWindow = lastRecognitionWindow
         self.sequence = sequence
         self.energy = energy
         self.oldestWindow = oldestWindow
@@ -46,6 +48,7 @@ public struct SpeechActivity: Codable, Sendable, Equatable {
             utterance.map({ (1...128).contains($0.utf8.count) }) ?? true,
             (kind == .onsetConfirmed || kind == .energyChanged) == (utterance != nil),
             (kind == .energyChanged) == (energy != nil),
+            lastRecognitionWindow.map({ kind == .vadProgress && $0 <= (sequence ?? 0) }) ?? true,
             (sequence == nil && oldestWindow == nil) || kind == .vadProgress,
             oldestWindowBeforeOnset == nil || kind == .onsetStarted || kind == .onsetConfirmed
         else { throw CommunicationError.invalidPayload }

@@ -2,6 +2,6 @@
   "version": 1,
   "templates": {
     "state.task": "你跨轮持续推进的目标，只在用户明确提出多步指令时设置，完成后附摘要清除。见 AGENT CONTROLS 中的 `task` 目标。",
-    "state.listening": "是否参与对话，默认 true。用户要求你先安静地听时设为 false。安静期间由 Decision 判定用户是否满足可选的 wakeCondition，或是否邀请你恢复说话。"
+    "state.speaking": "是否允许 Assistant 开口回复，默认 true。false 时保持聆听。用户要求你先安静地听时设为 false。安静期间由 Decision 判定用户是否满足可选的 wakeCondition，或是否邀请你恢复说话。"
   }
 }

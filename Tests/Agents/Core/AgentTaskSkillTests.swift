@@ -1147,31 +1147,31 @@ private actor ListeningProbe: ListeningControlling {
     await #expect(throws: AgentStateError.unknownVariable("mood")) {
         _ = try await run(.stateSet, ["name": "mood", "value": "calm"])
     }
-    _ = try await run(.stateSet, ["name": "listening", "value": "false"])
-    #expect(try await context.snapshot().state.variables.value("listening") == "false")
+    _ = try await run(.stateSet, ["name": "speaking", "value": "false"])
+    #expect(try await context.snapshot().state.variables.value("speaking") == "false")
     #expect(await probe.applied.map(\.0) == [true, false])
-    await #expect(throws: AgentStateError.invalidValue("listening")) {
-        _ = try await run(.stateSet, ["name": "listening", "value": "maybe"])
+    await #expect(throws: AgentStateError.invalidValue("speaking")) {
+        _ = try await run(.stateSet, ["name": "speaking", "value": "maybe"])
     }
-    await #expect(throws: AgentStateError.invalidValue("listening")) {
-        _ = try await run(.stateSet, ["name": "listening", "value": "true", "wakeCondition": "秦始皇"])
+    await #expect(throws: AgentStateError.invalidValue("speaking")) {
+        _ = try await run(.stateSet, ["name": "speaking", "value": "true", "wakeCondition": "秦始皇"])
     }
     // A rejecting trigger leaves the previous value in force.
-    await probe.reject(.rejected("listening", reason: "no echo cancellation"))
-    await #expect(throws: AgentStateError.rejected("listening", reason: "no echo cancellation")) {
-        _ = try await run(.stateSet, ["name": "listening", "value": "true"])
+    await probe.reject(.rejected("speaking", reason: "no echo cancellation"))
+    await #expect(throws: AgentStateError.rejected("speaking", reason: "no echo cancellation")) {
+        _ = try await run(.stateSet, ["name": "speaking", "value": "true"])
     }
-    #expect(try await context.snapshot().state.variables.value("listening") == "false")
+    #expect(try await context.snapshot().state.variables.value("speaking") == "false")
     await probe.reject(nil)
-    let value = try await run(.stateGet, ["path": "listening"])
+    let value = try await run(.stateGet, ["path": "speaking"])
     guard case .value(let json) = value else { throw CommunicationError.invalidPayload }
-    #expect(json.contains("\"listening\":false") && json.contains("writtenAt"))
+    #expect(json.contains("\"speaking\":false") && json.contains("writtenAt"))
     let unset = try await run(.stateGet, ["path": "mood"])
     guard case .value(let empty) = unset else { throw CommunicationError.invalidPayload }
     #expect(empty.contains("\"value\":null"))
     // Clearing returns to the default mode through the same trigger.
-    try await agent.setHostState("listening", to: nil)
-    #expect(try await context.snapshot().state.variables.value("listening") == nil)
+    try await agent.setHostState("speaking", to: nil)
+    #expect(try await context.snapshot().state.variables.value("speaking") == nil)
     #expect(await probe.applied.map(\.0) == [true, false, true])
     #expect(await probe.applied.last?.1 == .host)
     await #expect(throws: AgentStateError.unknownVariable("task")) { try await agent.setHostState("task", to: "g") }

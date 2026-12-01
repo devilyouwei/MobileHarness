@@ -103,6 +103,7 @@ public actor SpeechPerceptionAgent: Agent, VoicePerceptionHandling {
     var vadGeneration: String?
     var recentVADWindows: [Duration] = []
     var vadWindowSequence: UInt64 = 0
+    var lastRecognitionWindow: UInt64?
     var publishedVADWindowSequence: UInt64 = 0
     var utteranceEnergy: (utterance: String, policy: SpeechEnergyBands)?
     var speechFrameSequence: UInt64 = 0

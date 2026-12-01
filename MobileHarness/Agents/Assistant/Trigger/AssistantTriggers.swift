@@ -7,7 +7,7 @@ extension AssistantChatWorker {
             guard let self else { throw CommunicationError.unavailableTarget }
             return try await self.taskTrigger(write)
         }
-        handlers["listening"] = { [weak self] write in
+        handlers["speaking"] = { [weak self] write in
             guard let self else { throw CommunicationError.unavailableTarget }
             return try await self.listeningTrigger(write)
         }

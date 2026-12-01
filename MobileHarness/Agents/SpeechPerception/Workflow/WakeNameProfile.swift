@@ -166,6 +166,8 @@ actor WakeNameEnrollment {
     private let loadSynthesis: @Sendable () async throws -> Void
     private let synthesis: (any SpeechSynthesisCapability)?
     private let files: (any FileStore)?
+    private let timeoutStore: (any DocumentStore<Int>)?
+    nonisolated let quietTimeoutSeconds = Mutex(60)
     private var saving = false
     let recognition: any SpeechRecognitionCapability
     let provider: (any KeywordSpottingCapability)?
@@ -187,8 +189,10 @@ actor WakeNameEnrollment {
     init(
         store: any DocumentStore<WakeNameProfile?>, recognition: any SpeechRecognitionCapability,
         provider: (any KeywordSpottingCapability)?, synthesis: (any SpeechSynthesisCapability)? = nil,
-        files: (any FileStore)? = nil, loadSynthesis: @escaping @Sendable () async throws -> Void = {}
+        files: (any FileStore)? = nil, timeoutStore: (any DocumentStore<Int>)? = nil,
+        loadSynthesis: @escaping @Sendable () async throws -> Void = {}
     ) {
+        self.timeoutStore = timeoutStore
         self.loadSynthesis = loadSynthesis
         self.synthesis = synthesis
         self.files = files
@@ -198,6 +202,10 @@ actor WakeNameEnrollment {
     }
 
     func recoverReplyFiles() async throws {
+        if let value = try await timeoutStore?.load()?.value {
+            guard WakeNameViewValue.quietTimeoutOptions.contains(value) else { throw FileStorageError.invalidFile }
+            quietTimeoutSeconds.withLock { $0 = value }
+        }
         guard let files else { return }
         let current = try await profile()?.reply?.fileID
         var cursor: String?
@@ -333,6 +341,12 @@ actor WakeNameEnrollment {
     func handle(_ input: WakeNameInput) async throws -> WakeNameViewValue {
         var stream: AsyncThrowingStream<WakeNameProgress, any Error>?
         switch input {
+        case .setQuietTimeout(let id, let seconds):
+            guard editor == id, WakeNameViewValue.quietTimeoutOptions.contains(seconds), let timeoutStore else {
+                throw WakeNameFailure.draftChanged
+            }
+            _ = try await timeoutStore.replace(seconds)
+            quietTimeoutSeconds.withLock { $0 = seconds }
         case .read: break
         case .open(let id):
             editor = id
@@ -403,7 +417,8 @@ actor WakeNameEnrollment {
         return .init(
             name: saved?.name, wakeWhenCalled: saved?.wakeWhenCalled ?? true,
             interruptWhenCalled: saved?.interruptWhenCalled ?? true,
-            updates: stream, needsNewRecordings: saved?.compatible == false, replyText: saved?.reply?.text)
+            updates: stream, needsNewRecordings: saved?.compatible == false, replyText: saved?.reply?.text,
+            quietTimeoutSeconds: quietTimeoutSeconds.withLock { $0 })
     }
 
     private func prepareReply(_ text: String, previous: WakeNameProfile.Reply?, files: any FileStore) async throws

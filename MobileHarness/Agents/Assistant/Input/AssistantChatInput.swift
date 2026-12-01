@@ -40,6 +40,12 @@ extension AssistantChatWorker {
         }
         let recognition = input.payload.speechRecognition
         if let recognition, input.sessionID == speechSessionID {
+            if !input.metadata.expired, recognition.generation == speechCaptureGeneration,
+                input.metadata.source == AgentID.speechPerception.rawValue, input.metadata.origin == .agent,
+                recognition.text.contains(where: { $0.isLetter || $0.isNumber })
+            {
+                lastRecognizedWindow = captureWindows
+            }
             guard recognition.kind == .final else { return }
             guard !input.metadata.expired else { throw CommunicationError.expired }
             if case .observation(let message) = input.payload { try input.validate(message) }
@@ -139,7 +145,7 @@ extension AssistantChatWorker {
                 throw CommunicationError.invalidPayload
             }
             try input.validate(message)
-            try receiveSpeechActivity(input, activity)
+            try await receiveSpeechActivity(input, activity)
             return
         }
         if case .observation(let message) = input.payload, message.contract == SpeechKeywordMatch.contract {
@@ -178,7 +184,7 @@ extension AssistantChatWorker {
                     || transcript == name
                 {
                     if let turn = input.turn { speechEnded(turn.id) }
-                    guard acknowledge, listening?.isListening != false else { return }
+                    guard acknowledge, listening?.isSpeaking != false else { return }
                     let dialog = try await contextRepository.snapshot().state.history.current.id
                     guard let reply = try await savedWakeReply(match.wakeProfileRevision) else { return }
                     enqueuePeerTaskNotice(
@@ -202,7 +208,7 @@ extension AssistantChatWorker {
                 if let turn = input.turn { speechEnded(turn.id) }
                 return
             }
-            if !awakened, let listening, !listening.isListening {
+            if !awakened, let listening, !listening.isSpeaking {
                 if let turn = input.turn { speechEnded(turn.id) }
                 listening.receiveQuiet(recognition.text, input)
                 return
@@ -620,7 +626,7 @@ extension AssistantChatWorker {
             _ = try await acceptWakeName(input, match: match)
             return
         }
-        guard input.sessionID == speechSessionID, fullDuplex, listening?.isListening != false,
+        guard input.sessionID == speechSessionID, fullDuplex, listening?.isSpeaking != false,
             try await allowsInterruptionKeyword(match.label, match.keyword), let reply = decisionTurn,
             match.onset >= reply.startedAt
         else { return }
@@ -645,8 +651,8 @@ extension AssistantChatWorker {
         let acknowledge = policy.wake && (reply == nil || policy.interrupt)
         recentWakeUtterances.append((match.utterance, acknowledge))
         if recentWakeUtterances.count > 128 { recentWakeUtterances.removeFirst() }
-        if policy.wake, listening?.isListening == false {
-            do { try await setHostState("listening", to: "true") } catch {
+        if policy.wake, listening?.isSpeaking == false {
+            do { try await setHostState("speaking", to: "true") } catch {
                 recentWakeUtterances.removeAll { $0.id == match.utterance }
                 throw error
             }

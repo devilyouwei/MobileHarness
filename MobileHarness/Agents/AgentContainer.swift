@@ -312,6 +312,8 @@ import StorageFiles
                         maximumBytes: 2 * 1024 * 1024), recognition: speechModels.recognition,
                     provider: speechModels.keywordSpotting, synthesis: speechModels.synthesis,
                     files: try filesStorage.file(filesStorage.audioResources),
+                    timeoutStore: try filesStorage.document(
+                        Int.self, in: filesStorage.settings, name: "quiet-timeout.json"),
                     loadSynthesis: { [speechModels] in try await speechModels.load(.synthesis) }),
                 interruptionWords: InterruptionKeywordSettings(
                     store: try filesStorage.document(

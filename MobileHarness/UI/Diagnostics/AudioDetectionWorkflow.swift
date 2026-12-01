@@ -482,6 +482,7 @@ public enum InterruptionKeywordInput: Sendable {
 }
 
 public enum WakeNameInput: Sendable {
+    case setQuietTimeout(UUID, seconds: Int)
     case read
     case open(UUID)
     case close(UUID)
@@ -505,12 +506,15 @@ public struct WakeNameViewValue: Sendable {
     public let interruptWhenCalled: Bool
     public let updates: AsyncThrowingStream<WakeNameProgress, any Error>?
     public let replyText: String?
+    public static let quietTimeoutOptions = [30, 60, 120, 300]
+    public let quietTimeoutSeconds: Int
     public let needsNewRecordings: Bool
     public init(
         name: String?, wakeWhenCalled: Bool, interruptWhenCalled: Bool,
         updates: AsyncThrowingStream<WakeNameProgress, any Error>? = nil,
-        needsNewRecordings: Bool = false, replyText: String? = nil
+        needsNewRecordings: Bool = false, replyText: String? = nil, quietTimeoutSeconds: Int = 60
     ) {
+        self.quietTimeoutSeconds = quietTimeoutSeconds
         self.replyText = replyText
         self.needsNewRecordings = needsNewRecordings
         self.name = name

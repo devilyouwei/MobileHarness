@@ -27,11 +27,11 @@ The shared control entry records the terminal status, elapsed time, bounded argu
 
 The usage guide identifies `ui.windows` for windows and `ui.island` for Dynamic Island activity. It directs the model to use existing facts first and to wait for a read result before choosing a dependent Action.
 
-For a conditioned quiet request, the guide calls for a single silent `state.set` with `listening=false` and the requested `wakeCondition`. The listening trigger owns the quiet transition and presentation. Explicit conversational exit remains a BasicInteraction listening Action.
+For a conditioned quiet request, the guide calls for a single silent `state.set` with `speaking=false` and the requested `wakeCondition`. The listening trigger owns the quiet transition and presentation. Explicit conversational exit remains a BasicInteraction listening Action.
 
 The model supplies only a short name; the variable always lives in the Assistant's own table, so Container State and other Agents are unreachable. Declared variables come from `states` in Agent.json (see [Resources/Agents](../../Resources/AgentAuthoring.md)); every other lowercase name is a free note. The model cannot write a `readOnly` variable, and nothing about access appears in the prompt: the write is rejected with `readOnly` and the decision continues. The host writes through `setHostState` (source `host`), which ignores `access` but accepts only declared names and never the `task` variable.
 
-`wakeCondition` is optional for `listening=false` and accepts up to 512 UTF-8 bytes. Use `literal:` followed by the exact phrase, or plain text for a semantic condition. The write stores the condition with the Boolean state. A write enabling listening clears the condition. `state.get("listening")` returns `listening`, `wakeCondition` and the write timestamp. See [listening input](../Input/README.md#listening-and-quiet).
+`wakeCondition` is optional for `speaking=false` and accepts up to 512 UTF-8 bytes. Use `literal:` followed by the exact phrase, or plain text for a semantic condition. The write stores the condition with the Boolean state. A write enabling listening clears the condition. `state.get("speaking")` returns `speaking`, `wakeCondition` and the write timestamp. See [listening input](../Input/README.md#speaking-and-quiet).
 
 `task` is the variable bound to the `task` trigger. Its value is owned by the foreground goal record, not by the variable table, so exactly one copy exists:
 

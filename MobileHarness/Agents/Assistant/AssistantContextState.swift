@@ -60,10 +60,14 @@ public struct AssistantContextState: AssistantChatState {
         taskViews = try values.decodeIfPresent([String: AgentTaskView].self, forKey: .taskViews)
         history = try values.decodeIfPresent(AssistantArchive.self, forKey: .history) ?? .init()
         admissionSequence = try values.decodeIfPresent(UInt64.self, forKey: .admissionSequence) ?? 0
-        if let entry = variables.entries["listening"], ["full", "half", "quiet"].contains(entry.value) {
+        if let entry = variables.entries["listening"] {
+            variables = variables.showing("listening", value: nil, writtenAt: entry.writtenAt)
+            guard variables.value("speaking") == nil else { return }
             let schema = try AgentConfigurations.stateSchema(named: Self.configurationName)
             try variables.set(
-                "listening", String(entry.value != "quiet"), source: .host, schema: schema,
+                "speaking",
+                ["full", "half", "quiet"].contains(entry.value) ? String(entry.value != "quiet") : entry.value,
+                source: .host, schema: schema,
                 at: entry.writtenAt)
         }
     }

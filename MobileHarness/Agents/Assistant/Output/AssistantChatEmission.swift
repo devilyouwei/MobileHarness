@@ -412,7 +412,7 @@ extension AssistantChatWorker {
                 try await emitPlayback(text, for: input, modelGenerated: modelGenerated, source: located.source)
                 continue
             }
-            if call.actionPath == Self.caption.path, listening?.isListening == false { continue }
+            if call.actionPath == Self.caption.path, listening?.isSpeaking == false { continue }
             guard try emitAction(call, for: input, modelGenerated: modelGenerated, source: located.source) else {
                 throw HarnessError.queueFull
             }
@@ -423,7 +423,7 @@ extension AssistantChatWorker {
     func emitPlayback(
         _ text: String, for input: AgentInput, modelGenerated: Bool = false, source: Range<Int>? = nil
     ) async throws {
-        guard listening?.isListening != false else { return }
+        guard listening?.isSpeaking != false else { return }
         guard let speechOutput else { throw CapabilityError.unavailable("Speech output not configured") }
         let audioID = try await speechOutput.prepare(text: text, input: input)
         do {

@@ -33,6 +33,12 @@ UI Settings and Diagnostics own the sheet, controls and localized text. SpeechPe
 
 SpeechPerception carries the matched keyword on the final recognition for the same VAD utterance. Assistant Input consumes a final consisting only of an admitted interruption keyword as a control. A longer final retains its complete transcript, and a subsequent utterance is independent.
 
+## Automatic quiet mode
+
+Assistant exposes speaking as its Boolean conversation gate. Restore old listening values and their wake agreements. The ASR input instructions distinguish speech addressed to someone else from recordings that are both unrelated and unintelligible in context. The speaking control counts only the latter toward quiet mode after five consecutive utterances. Any other user input resets the count. Separately, continuously captured PCM without recognizable speech enters quiet after 60 seconds by default. Count active capture windows, reset on recognized speech and reawakening, and leave microphone capture available. The wake-word editor configures this preference independently of enrollment. Assistant owns the state transition and SpeechPerception supplies capture progress.
+
+The semantic interruption Decision uses neutral input attribution and requires clear intent to stop the current reply immediately. Both language templates default to false for ambiguous speech and ordinary follow-ups.
+
 ## Confirmed interruption feedback
 
 Assistant Workflow publishes one foreground interruption notice after reply generation joins and Action cleanup succeeds. The execution session presents the same three-second notice for every accepted interruption source. An idle wake, stale match or failed cleanup produces no success notice. The Assistant workflow guide owns this completion contract.

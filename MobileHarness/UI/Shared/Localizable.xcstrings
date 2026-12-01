@@ -2,6 +2,28 @@
   "sourceLanguage": "en",
   "version": "1.0",
   "strings": {
+    "%d seconds": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d 秒"
+          }
+        }
+      }
+    },
+    "Enter quiet mode after silence": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无有效语音后进入安静状态"
+          }
+        }
+      }
+    },
     "Save to generate the wake reply.": {
       "extractionState": "manual",
       "localizations": {

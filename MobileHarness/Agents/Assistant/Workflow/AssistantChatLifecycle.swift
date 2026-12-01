@@ -12,9 +12,9 @@ extension AssistantChatWorker {
         guard lifecycle == .registered else { throw HarnessError.invalidTransition }
         let saved = try await contextRepository.snapshot()
         if let listening {
-            let value = saved.state.variables.value("listening")
+            let value = saved.state.variables.value("speaking")
             if value == nil {
-                try await setHostState("listening", to: "true")
+                try await setHostState("speaking", to: "true")
             } else {
                 try await listening.apply(
                     value != "false", source: .model, wakeCondition: saved.state.listeningWakeCondition)

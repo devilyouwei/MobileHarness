@@ -2580,3 +2580,20 @@ func wakeNameMicrophoneMatchesBeforeEndpointAndCarriesIdentityInFinal() async th
     #expect(matches.count == 1 && finals.count == 1)
     #expect(finals.first?.wakeMatch == matches.first && finals.first?.nameOnly == false)
 }
+
+@Test func quietTimeoutPersistsWithoutWakeEnrollment() async throws {
+    let profile = try MemoryDocumentStore<WakeNameProfile?>(maximumBytes: 2000)
+    let settings = try MemoryDocumentStore<Int>(maximumBytes: 256)
+    func owner() -> WakeNameEnrollment {
+        WakeNameEnrollment(
+            store: profile, recognition: WakeTranscriptionFixture(), provider: nil, timeoutStore: settings)
+    }
+    let first = owner()
+    let id = UUID()
+    #expect(try await first.handle(.open(id)).quietTimeoutSeconds == 60)
+    #expect(try await first.handle(.setQuietTimeout(id, seconds: 120)).quietTimeoutSeconds == 120)
+    let restored = owner()
+    try await restored.recoverReplyFiles()
+    #expect(try await restored.handle(.read).quietTimeoutSeconds == 120)
+    #expect(try await restored.profile() == nil)
+}

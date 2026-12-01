@@ -39,9 +39,9 @@ extension AssistantChatWorker {
         for declaration in schema?.declarations.values ?? [:].values {
             let entry = visible.entries[declaration.name]
             var value = entry?.value
-            if declaration.name == "listening", let listening = value {
+            if declaration.name == "speaking", let listening = value {
                 let fields: [String: Any] = [
-                    "listening": listening == "true",
+                    "speaking": listening == "true",
                     "wakeCondition": context.state.listeningWakeCondition as Any? ?? NSNull(),
                 ]
                 value = (try? JSONSerialization.data(withJSONObject: fields, options: [.prettyPrinted, .sortedKeys]))

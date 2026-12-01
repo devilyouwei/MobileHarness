@@ -17,7 +17,7 @@ final class AssistantControlLink: Sendable {
         await assistant.speechPublicationFailed(input, reason: reason)
     }
 
-    /// The host writes one of the Assistant's own variables, such as `listening`.
+    /// The host writes one of the Assistant's own variables, such as `speaking`.
     func setHostState(_ name: String, to value: String?) async throws {
         guard let assistant = agent.withLock({ $0 }) else { throw CommunicationError.unavailableTarget }
         try await assistant.setHostState(name, to: value)
@@ -129,7 +129,7 @@ extension AssistantChatWorker {
 
     // MARK: State
 
-    /// The host writes the Agent's own variables, for example `listening` from a setting. `nil` clears.
+    /// The host writes the Agent's own variables, for example `speaking` from a setting. `nil` clears.
     public func setHostState(_ name: String, to value: String?) async throws {
         let schema = try AgentConfigurations.stateSchema(named: State.configurationName)
         guard schema.declaration(boundTo: "task")?.name != name else { throw AgentStateError.unknownVariable(name) }
@@ -150,9 +150,9 @@ extension AssistantChatWorker {
             var fields: [String: Any] = ["name": path, "value": visible.value(path) as Any? ?? NSNull()]
             if let entry = visible.entries[path] {
                 fields["writtenAt"] = AgentStatePrompt.time(entry.writtenAt, language: AgentPrompts.language)
-                if path == "listening" {
+                if path == "speaking" {
                     fields["value"] = [
-                        "listening": entry.value == "true",
+                        "speaking": entry.value == "true",
                         "wakeCondition": state.listeningWakeCondition as Any? ?? NSNull(),
                     ]
                 }
@@ -196,7 +196,7 @@ extension AssistantChatWorker {
         let new = try value.map { try AgentStateVariables.normalized(name, $0, source: source, schema: schema) }
         let condition = wakeCondition?.trimmingCharacters(in: .whitespacesAndNewlines)
         if let condition {
-            guard name == "listening", new == "false", !condition.isEmpty else {
+            guard name == "speaking", new == "false", !condition.isEmpty else {
                 throw AgentStateError.invalidValue(name)
             }
             guard condition.utf8.count <= 512 else { throw AgentStateError.valueTooLong(name) }
@@ -209,7 +209,7 @@ extension AssistantChatWorker {
         guard try await stateTriggers.apply(write, schema: schema) == .publish else { return }
         try await contextRepository.transaction { context in
             var variables = context.state.variables
-            if name == "listening" {
+            if name == "speaking" {
                 if new != "false" || old != new || condition != nil {
                     context.state.listeningWakeCondition = condition
                 }

@@ -9,7 +9,7 @@ public final class ListeningCoordinator: ListeningControlling, Sendable {
     public static let maximumConsecutiveFailures = 3
 
     private struct State {
-        var isListening = true
+        var isSpeaking = true
         var episodeID: String?
         var wakeCondition: String?
         var judgment: Task<Void, Never>?
@@ -54,19 +54,19 @@ public final class ListeningCoordinator: ListeningControlling, Sendable {
         }
     }
 
-    public var isListening: Bool { state.withLock { $0.isListening } }
+    public var isSpeaking: Bool { state.withLock { $0.isSpeaking } }
 
     public func apply(_ listening: Bool, source: AgentStateSource, wakeCondition: String?) async throws {
-        let (previous, cancelReply) = state.withLock { ($0.isListening, $0.cancelReply) }
+        let (previous, cancelReply) = state.withLock { ($0.isSpeaking, $0.cancelReply) }
         // Only a host write can join a running generation. Model writes occur within it.
         if source == .host, !listening, previous { try await cancelReply?() }
         let old = state.withLock { value -> Task<Void, Never>? in
-            if !listening && !value.isListening && wakeCondition == nil { return nil }
+            if !listening && !value.isSpeaking && wakeCondition == nil { return nil }
             let pending = value.retireJudgment()
             value.wakeCondition = listening ? nil : wakeCondition
             value.episodeID = listening ? nil : UUID().uuidString
             value.failures = 0
-            value.isListening = listening
+            value.isSpeaking = listening
             return pending
         }
         old?.cancel()
@@ -91,7 +91,7 @@ public final class ListeningCoordinator: ListeningControlling, Sendable {
     }
 
     private func isCurrent(_ episode: String, _ id: UUID) -> Bool {
-        state.withLock { !$0.isListening && $0.episodeID == episode && $0.judgmentID == id } && !Task.isCancelled
+        state.withLock { !$0.isSpeaking && $0.episodeID == episode && $0.judgmentID == id } && !Task.isCancelled
     }
 
     private func judgeUtterance(_ text: String, _ input: AgentInput, episode: String, id: UUID, wakeCondition: String?)

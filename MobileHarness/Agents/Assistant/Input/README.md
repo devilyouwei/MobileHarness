@@ -55,9 +55,9 @@ flowchart TD
 
 For each onset, the VAD and ASR Signals carry the oldest capture time of its preceding 64 complete windows when available. Assistant compares that time with T0 to classify the onset even when the ASR final arrives on its channel first. The first released batch keeps late speech separate from retained input. A capture replacement clears observation state and restarts counting. Stalled capture and unconfirmed cleanup preserve queued inputs and surface a diagnostic.
 
-### `listening` and `quiet`
+### `speaking` and `quiet`
 
-The Assistant owns a Boolean conversation gate, `state.listening`, with default `true`. Legacy `full` and `half` restore as `true`. Legacy `quiet` restores as `false` with its saved wake agreement. PlatformKit and SpeechPerception own the physical duplex policy.
+The Assistant owns a Boolean conversation gate, `state.speaking`, with default `true`. Legacy `full` and `half` restore as `true`. Legacy `quiet` restores as `false` with its saved wake agreement. PlatformKit and SpeechPerception own the physical duplex policy.
 
 While the gate is false, the selected Decision handles nonempty ASR finals. The default prompt considers an invitation to speak. An explicit condition uses a JSON request with the condition and latest sentence. The exact phrase following `literal:` becomes a requirement in that request. A newer utterance or changed condition retires the previous judgment. A current positive result writes `true`, clears the condition and admits the same input once. Negative results and failures preserve quiet. Three consecutive failures are reported once. Judgment evidence goes to [listening_dialogs](../../../Storage/Database/ListeningDialogs/README.md).
 
@@ -72,3 +72,5 @@ The composed Assistant validates each interruption label and phrase against the 
 [AssistantSignalSelection.swift](AssistantSignalSelection.swift) classifies signals and selects the decision batch. [AssistantFeedbackAdmission.swift](AssistantFeedbackAdmission.swift) verifies feedback origin, session and turn.
 
 For a VAD utterance that triggered an interruption keyword, Assistant consumes the final transcript when it contains only the matched phrase, ignoring case, whitespace and punctuation. A longer transcript enters admission in full. The final carries the acoustic match so its processing can precede delivery of the standalone keyword event.
+
+Continuous capture progress measures elapsed audio in 512-sample windows at 16 kHz. Recognizable partials and finals restart the silence interval, as does a speaking gate change. Empty transcripts keep the interval running. A new capture starts a fresh interval.

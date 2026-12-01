@@ -204,3 +204,5 @@ The Speech page starts with sound source localization. Users can start or end ca
 音色随合成偏好保存，下一条 Kokoro 合成请求使用已应用的选择。
 
 The wake-word sheet edits the reply text alongside the name and switches. Saving generates the audio when needed, and a legacy profile can save without recording again.
+
+The wake-word sheet persists its quiet timeout independently of the name draft. The menu applies immediately, including before enrollment. The default is 60 seconds.

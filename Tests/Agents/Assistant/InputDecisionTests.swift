@@ -1011,7 +1011,7 @@ private func keywordSignal(
 private final class QuietListeningProbe: ListeningControlling, Sendable {
     private let texts = Mutex<[String]>([])
     var received: [String] { texts.withLock { $0 } }
-    var isListening: Bool { false }
+    var isSpeaking: Bool { false }
     func apply(_ listening: Bool, source: AgentStateSource, wakeCondition: String?) async throws {}
     func receiveQuiet(_ text: String, _ input: AgentInput) { texts.withLock { $0.append(text) } }
 }
@@ -1976,7 +1976,7 @@ func unifiedInterruptGatewayRequiresDeclaredSenderPermission() async throws {
 }
 
 private struct FullKeywordListening: ListeningControlling {
-    var isListening: Bool { true }
+    var isSpeaking: Bool { true }
     func apply(_ listening: Bool, source: AgentStateSource, wakeCondition: String?) async throws {}
     func receiveQuiet(_ text: String, _ input: AgentInput) {}
 }

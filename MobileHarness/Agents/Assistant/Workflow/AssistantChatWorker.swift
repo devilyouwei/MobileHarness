@@ -450,7 +450,7 @@ public actor AssistantChatWorker<State: AssistantChatState>: Agent {
     }
 
     /// Each activity message carries its own fact. Capture identity fences messages from a retired microphone stream.
-    func receiveSpeechActivity(_ input: AgentInput, _ activity: SpeechActivity) throws {
+    func receiveSpeechActivity(_ input: AgentInput, _ activity: SpeechActivity) async throws {
         guard input.sessionID == speechSessionID, lifecycle != .stopped,
             !retiredSpeechGenerations.contains(activity.generation)
         else { return }
@@ -477,6 +477,19 @@ public actor AssistantChatWorker<State: AssistantChatState>: Agent {
                 try applySpeechEnergy(energy, input: input)
             }
         case .vadProgress:
+            if let sequence = activity.sequence, sequence > captureWindows {
+                captureWindows = sequence
+                if let recognized = activity.lastRecognitionWindow, recognized <= sequence {
+                    lastRecognizedWindow = max(lastRecognizedWindow, recognized)
+                }
+                let seconds = quietTimeout()
+                if lifecycle == .running, listening?.isSpeaking == true, seconds > 0,
+                    sequence - lastRecognizedWindow >= (UInt64(seconds) * 1000 + 31) / 32
+                {
+                    lastRecognizedWindow = sequence
+                    try await setHostState("speaking", to: "false")
+                }
+            }
             guard let observation = continuationObservation, let oldest = activity.oldestWindow,
                 oldest >= observation.since
             else { return }
@@ -562,6 +575,8 @@ public actor AssistantChatWorker<State: AssistantChatState>: Agent {
     private func speechCaptureStarted(_ generation: String) {
         guard speechCaptureGeneration != generation, !retiredSpeechGenerations.contains(generation) else { return }
         if let previous = speechCaptureGeneration { speechCaptureStopped(previous) }
+        captureWindows = 0
+        lastRecognizedWindow = 0
         speechCaptureGeneration = generation
         resetContinuationProgress()
     }
@@ -719,7 +734,7 @@ public actor AssistantChatWorker<State: AssistantChatState>: Agent {
             SpeechUtteranceIdentity(generation: $0.1.generation, utterance: $0.1.utterance)
         }
         if let (_, keyword) = keyword, let keywordUtterance {
-            guard lifecycle == .running, listening?.isListening != false,
+            guard lifecycle == .running, listening?.isSpeaking != false,
                 !retiredSpeechGenerations.contains(keyword.generation),
                 speechCaptureGeneration == nil || speechCaptureGeneration == keyword.generation,
                 !speechInterruptionHistory.contains(where: { $0.utterance == keywordUtterance && $0.keywordAdmitted }),
@@ -1017,6 +1032,9 @@ public actor AssistantChatWorker<State: AssistantChatState>: Agent {
     var uiInputs = AgentUIInputs()
     var uiTextOrdinal: UInt64 = 0
     let stateContext: AgentStateContext?
+    let quietTimeout: @Sendable () -> Int
+    var captureWindows: UInt64 = 0
+    var lastRecognizedWindow: UInt64 = 0
     let savedWakeReply: @Sendable (UUID?) async throws -> (text: String, fileID: UUID)?
     let wakeIdentity: @Sendable () async throws -> (name: String?, revision: UUID?, wake: Bool, interrupt: Bool)
     var recentWakeUtterances: [(id: String, acknowledge: Bool)] = []
@@ -1049,6 +1067,7 @@ public actor AssistantChatWorker<State: AssistantChatState>: Agent {
             @escaping @Sendable () async throws -> (name: String?, revision: UUID?, wake: Bool, interrupt: Bool) = {
                 (nil, nil, false, false)
             },
+        quietTimeout: @escaping @Sendable () -> Int = { 60 },
         savedWakeReply: @escaping @Sendable (UUID?) async throws -> (text: String, fileID: UUID)? = { _ in nil },
         modelName: @escaping @Sendable () async throws -> String = { "Unspecified model" },
         observations:
@@ -1117,6 +1136,7 @@ public actor AssistantChatWorker<State: AssistantChatState>: Agent {
         self.communicationPolicy = configuration.communication
         let labels = State.agentID == .assistant ? try InterruptionKeywordPolicy.load() : []
         self.allowsInterruptionKeyword = allowsInterruptionKeyword ?? { label, _ in labels.contains(label) }
+        self.quietTimeout = quietTimeout
         self.savedWakeReply = savedWakeReply
         self.wakeIdentity = wakeIdentity
         self.listening = listening

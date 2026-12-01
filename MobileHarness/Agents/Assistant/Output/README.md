@@ -6,7 +6,7 @@ The request-wait Tool goes to the root expression port before model dispatch. Te
 
 Assistant emits the caption begin Action for a tagged request at provider dispatch, before forwarding generated output. For providers without a dispatch callback, the first generation event supplies that boundary. Preparation failures preserve the previous reply. A direct reply emits its begin Action when the reply starts. The caption renderer preserves text across requests for the same user turn.
 
-While `state.listening` is false, output skips new playback and reply captions. On model entry to quiet, Assistant cancels audio for the initiating input through its speech producer, which joins audio cleanup independently of the generation worker. Normal round settlement records the state control and any admitted Action outcomes.
+While `state.speaking` is false, output skips new playback and reply captions. On model entry to quiet, Assistant cancels audio for the initiating input through its speech producer, which joins audio cleanup independently of the generation worker. Normal round settlement records the state control and any admitted Action outcomes.
 
 An isolated wake name issues Speech.Playback.speak with the saved reply fileID. Settings synthesizes default and custom replies when saving. Each playback registers its execution ID and originating input for completion and interruption feedback.
 

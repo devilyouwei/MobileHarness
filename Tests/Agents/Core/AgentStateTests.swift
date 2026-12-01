@@ -23,9 +23,9 @@ private func schema() throws -> AgentStateSchema {
     let schema = try AgentConfigurations.stateSchema(named: "Assistant")
     #expect(schema.declaration(boundTo: "task")?.name == "task")
     #expect(schema.declarations["task"]?.access == .readWrite)
-    let listening = try #require(schema.declarations["listening"])
+    let listening = try #require(schema.declarations["speaking"])
     #expect(listening.kind == .typed && listening.type == .bool && listening.access == .readWrite)
-    #expect(listening.values.isEmpty && listening.trigger == "listening")
+    #expect(listening.values.isEmpty && listening.trigger == "speaking")
     #expect(schema.declarations["quiet"] == nil)
     for name in ["Memory", "Writer", "VisionPerception", "ApplicationControl", "SpeechPerception"] {
         #expect(try AgentConfigurations.stateSchema(named: name).declarations.isEmpty)

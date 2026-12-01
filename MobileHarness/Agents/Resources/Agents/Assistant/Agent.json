@@ -15,12 +15,12 @@
       "trigger": "task"
     },
     {
-      "name": "listening",
+      "name": "speaking",
       "kind": "typed",
       "access": "readWrite",
       "type": "bool",
-      "meaning": "Whether to take part in the conversation. true by default. Set false when the user asks you to listen quietly. While false, a Decision checks whether the user has met the optional wakeCondition or invited you to speak again.",
-      "trigger": "listening"
+      "meaning": "Whether Assistant may speak in the conversation. Defaults to true. False keeps the microphone listening in quiet mode. Set false when the user asks you to listen quietly. While false, a Decision checks whether the user has met the optional wakeCondition or invited you to speak again.",
+      "trigger": "speaking"
     }
   ],
   "channels": {

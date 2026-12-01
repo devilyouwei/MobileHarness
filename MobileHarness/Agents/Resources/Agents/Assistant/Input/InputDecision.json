@@ -1,7 +1,7 @@
 {
   "version": 1,
   "templates": {
-    "context": "You are saying “{{assistantReply}}” when the user says to you “{{userInput}}”\n",
-    "question": "Does the user intend to interrupt you?"
+    "context": "You are saying: “{{assistantReply}}”\nNew input received while you are speaking: “{{userInput}}”\n",
+    "question": "Does the speaker clearly ask you to stop or pause your current reply right now?\n\nReturn true only when the speaker is clearly addressing you and clearly wants you to yield the floor immediately. Examples include “Stop there and let me finish” and “Wait, I misspoke. Hold that thought.”\n\nReturn false otherwise. Acknowledgments, added details, ordinary corrections, follow-up questions, and new topics may deserve a later response, but do not by themselves indicate an interruption. Interpret the whole utterance: “Wait before submitting it” is a task instruction, while “Wait, let me finish” asks you to stop speaking. If the addressee, transcription, or intent is unclear, return false."
   }
 }
