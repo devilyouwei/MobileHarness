@@ -397,6 +397,12 @@ import StorageFiles
                         profile?.wakeWhenCalled == true, profile?.interruptWhenCalled == true
                     )
                 },
+                savedWakeReply: { revision in
+                    guard let profile = try await wakeNames.profile(), profile.revision == revision,
+                        let reply = profile.reply
+                    else { return nil }
+                    return (reply.text, reply.fileID)
+                },
                 modelName: modelName,
                 context: assistantContext, language: language)
             assistantControl.bind(main)
@@ -468,9 +474,10 @@ import StorageFiles
                     try await speech.configure(synthesis: synthesis, store: store)
                 },
                 stopSpeech: { [interaction] in await interaction.speech?.endSession() },
-                preparePlayback: { [interaction] id in
+                preparePlayback: { [interaction] execution, cachedID, session, input in
                     guard let speech = interaction.speech else { throw AgentContainerError.unavailable }
-                    try await speech.preparePlayback(audioID: id)
+                    try await speech.preparePlayback(
+                        execution: execution, cachedID: cachedID, session: session, input: input)
                 },
                 playbackChanged: { [interaction] id, active, _ in
                     await interaction.speech?.playbackChanged(audioID: id, active: active)

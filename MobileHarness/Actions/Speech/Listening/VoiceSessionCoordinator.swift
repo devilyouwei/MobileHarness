@@ -150,6 +150,7 @@ public enum VoiceReplyCancellation {
 
     import ModelKit
     import OSLog
+    import StorageFiles
     import StorageCache
     import UI
     import UIKit
@@ -194,7 +195,6 @@ public enum VoiceReplyCancellation {
         private let audio: any AudioInputOutput
         private let voiceActivity: any VoiceActivityCapability
         private let recognition: any SpeechRecognitionCapability
-        private let synthesis: any SpeechSynthesisCapability
         private var started = false
         private var captureTask: Task<Void, Never>?
         private var captureEpoch: String?
@@ -258,20 +258,21 @@ public enum VoiceReplyCancellation {
         private let log = Logger(subsystem: "dev.mobileharness", category: "AppLifecycle")
         private let wakeTiming = OSSignposter(subsystem: "dev.mobileharness", category: .pointsOfInterest)
 
+        private let audioFiles: (any FileStore)?
+
         public init(
             runtime: VoiceSessionConnections, state: any ConversationPresenting,
             audio: any AudioInputOutput, cue: any CuePlaying, haptic: any HapticFeedbackProviding,
             recognition: any SpeechRecognitionCapability,
-            synthesis: any SpeechSynthesisCapability,
-            voiceActivity: any VoiceActivityCapability
+            voiceActivity: any VoiceActivityCapability, audioFiles: (any FileStore)? = nil
         ) {
+            self.audioFiles = audioFiles
             self.runtime = runtime
             self.state = state
             self.cue = cue
             self.haptic = haptic
             self.audio = audio
             self.recognition = recognition
-            self.synthesis = synthesis
             self.voiceActivity = voiceActivity
         }
 
@@ -401,9 +402,6 @@ public enum VoiceReplyCancellation {
             try Task.checkCancellation()
             guard voiceGeneration == generation else { throw CancellationError() }
             if case .unavailable(let reason) = await recognition.availability {
-                throw CapabilityError.unavailable(reason)
-            }
-            if case .unavailable(let reason) = await synthesis.availability {
                 throw CapabilityError.unavailable(reason)
             }
             guard voiceGeneration == generation else { throw CancellationError() }
@@ -864,7 +862,7 @@ public enum VoiceReplyCancellation {
             activeSpeechPlayback?.setVolume(volume)
         }
 
-        public func play(audioID: String, invocation: any FunctionInput) async throws {
+        public func play(source: SpeechPlaybackSource, invocation: any FunctionInput) async throws {
             guard !videoAudioHeld else { throw AudioIOError.busy }
             guard let speechPlayback else { throw ActionHostError.scopeClosed }
             guard acceptsPlayback(invocation.context) else { throw CancellationError() }
@@ -895,11 +893,25 @@ public enum VoiceReplyCancellation {
                     playbackControl.audioControl.close()
                 }
                 if let register = ActionControlRegistration.register { try await register(playbackControl) }
-                try await speechPlayback.play(audioID: audioID, invocation: invocation) {
-                    [weak self] stream, invocation in
+                let envelope = invocation.context
+                let executionID = invocation.executionID
+                let cachedID: String?
+                switch source {
+                case .cached(let id): cachedID = id
+                case .file: cachedID = nil
+                }
+                let play: @Sendable (AudioStream, any FunctionInput) async throws -> Void = { [weak self] stream, _ in
                     guard let self else { throw CancellationError() }
                     try await self.play(
-                        stream, audioID: audioID, envelope: invocation.context, control: playbackControl.audioControl)
+                        stream, executionID: executionID, cachedID: cachedID, envelope: envelope,
+                        control: playbackControl.audioControl)
+                }
+                switch source {
+                case .cached(let id):
+                    try await speechPlayback.play(audioID: id, invocation: invocation, using: play)
+                case .file(let id):
+                    guard let audioFiles else { throw ActionHostError.scopeClosed }
+                    try await speechPlayback.play(fileID: id, files: audioFiles, invocation: invocation, using: play)
                 }
             } catch {
                 playbackFailure = error
@@ -929,9 +941,10 @@ public enum VoiceReplyCancellation {
         }
 
         private func play(
-            _ stream: AudioStream, audioID: String, envelope: ActionExecutionContext, control: AudioPlaybackControl
+            _ stream: AudioStream, executionID: String, cachedID: String?, envelope: ActionExecutionContext,
+            control: AudioPlaybackControl
         ) async throws {
-            try await runtime.preparePlayback(audioID)
+            try await runtime.preparePlayback(executionID, cachedID, envelope.sessionID, envelope.inputID)
             var started = false
             try await nativeEffects.play(
                 stream, context: envelope, control: control,
@@ -944,7 +957,7 @@ public enum VoiceReplyCancellation {
                     guard let self else { return }
                     if active { started = true }
                     if started { self.playbackActive = active }
-                    await self.runtime.playbackChanged(audioID, active, time)
+                    await self.runtime.playbackChanged(executionID, active, time)
                 })
         }
 

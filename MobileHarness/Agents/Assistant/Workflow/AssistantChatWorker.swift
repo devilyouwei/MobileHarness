@@ -197,9 +197,9 @@ public actor AssistantChatWorker<State: AssistantChatState>: Agent {
     let clockUptime = ProcessInfo.processInfo.systemUptime
     var blockedSessions: Set<String> = []
     var interruptedIntents: [String: [String]] = [:]
-    var inputDecisionFeedback: (@Sendable (String) async -> Void)?
-    func bindInputDecisionFeedback(_ callback: @escaping @Sendable (String) async -> Void) {
-        inputDecisionFeedback = callback
+    var interruptionFeedback: (@Sendable (String) async -> Void)?
+    func bindInterruptionFeedback(_ callback: @escaping @Sendable (String) async -> Void) {
+        interruptionFeedback = callback
     }
     let inputQueueStatus: @Sendable (Int, Int) async -> Void
     func publishInputQueue() async { await inputQueueStatus(queue.count, await decisionQueue.count) }
@@ -269,6 +269,7 @@ public actor AssistantChatWorker<State: AssistantChatState>: Agent {
     private struct SpeechInterruptionHistory {
         let utterance: SpeechUtteranceIdentity
         var inputID: String?
+        var phrase: String?
         var keywordAdmitted = false
         var keywordConfirmed = false
     }
@@ -365,6 +366,19 @@ public actor AssistantChatWorker<State: AssistantChatState>: Agent {
             evidence.interrupt = true
             evidence.route = DecisionLogItem.Route.keyword.rawValue
         }
+    }
+
+    func isIsolatedInterruptKeyword(_ input: AgentInput, text: String) -> Bool {
+        guard let utterance = speechUtterance(for: input),
+            let phrase = speechInterruptionHistory.first(where: { $0.utterance == utterance })?.phrase
+        else { return false }
+        func words(_ value: String) -> [String] {
+            value.lowercased().components(
+                separatedBy: CharacterSet.whitespacesAndNewlines.union(.punctuationCharacters)
+            )
+            .filter { !$0.isEmpty }
+        }
+        return words(text) == words(phrase)
     }
 
     func hasKeywordInterruption(for input: AgentInput) -> Bool {
@@ -660,6 +674,7 @@ public actor AssistantChatWorker<State: AssistantChatState>: Agent {
         retireExecutionInterruption()
         finishInterruptionWaitIfReady()
         drain()
+        await interruptionFeedback?(current.cause?.inputID ?? current.id)
     }
 
     var inputInterruption: (@Sendable (String, String) async throws -> Void)?
@@ -711,7 +726,10 @@ public actor AssistantChatWorker<State: AssistantChatState>: Agent {
                 keyword.onset >= turn.startedAt
             else { return .targetExpired }
             try speechStarted(keyword.utterance)
-            _ = updateSpeechInterruptionHistory(keywordUtterance) { $0.keywordAdmitted = true }
+            _ = updateSpeechInterruptionHistory(keywordUtterance) {
+                $0.keywordAdmitted = true
+                if keyword.wakeProfileRevision == nil { $0.phrase = keyword.keyword }
+            }
         }
         // Install both gates at admission, before crossing any cleanup boundary.
         executionCancellationBarrier = true
@@ -825,7 +843,6 @@ public actor AssistantChatWorker<State: AssistantChatState>: Agent {
     ) async {
         guard !Task.isCancelled, lifecycle != .stopped else { return }
         let input = snapshot.input
-        if result.signalStatus == "interrupted" { await inputDecisionFeedback?(input.id) }
         if result.signalStatus == "interrupt_failed" {
             emit(.control("decision.error: \(result.reason ?? "Interruption failed")"), for: input)
         }
@@ -957,6 +974,7 @@ public actor AssistantChatWorker<State: AssistantChatState>: Agent {
         let kind: AgentTaskEvent.Kind?
         let interactionID: String?
         let text: String
+        var fileID: UUID? = nil
     }
     var peerNotices: [PeerTaskNotice] = []
     var activePeerTaskNoticeID: String?
@@ -983,7 +1001,7 @@ public actor AssistantChatWorker<State: AssistantChatState>: Agent {
     // The Speech channel schedules model-generated reply audio after text-to-speech preparation.
     static var playback: InternalAction {
         InternalAction(
-            domain: "Speech", module: "Playback", function: "speak", channel: "Speech", required: ["audioID"])
+            domain: "Speech", module: "Playback", function: "speak", channel: "Speech", optional: ["audioID", "fileID"])
     }
     static var playbackVolume: InternalTool {
         InternalTool(path: "Speech.Playback.setVolume", required: ["volume"])
@@ -999,6 +1017,7 @@ public actor AssistantChatWorker<State: AssistantChatState>: Agent {
     var uiInputs = AgentUIInputs()
     var uiTextOrdinal: UInt64 = 0
     let stateContext: AgentStateContext?
+    let savedWakeReply: @Sendable (UUID?) async throws -> (text: String, fileID: UUID)?
     let wakeIdentity: @Sendable () async throws -> (name: String?, revision: UUID?, wake: Bool, interrupt: Bool)
     var recentWakeUtterances: [(id: String, acknowledge: Bool)] = []
     let listening: (any ListeningControlling)?
@@ -1030,6 +1049,7 @@ public actor AssistantChatWorker<State: AssistantChatState>: Agent {
             @escaping @Sendable () async throws -> (name: String?, revision: UUID?, wake: Bool, interrupt: Bool) = {
                 (nil, nil, false, false)
             },
+        savedWakeReply: @escaping @Sendable (UUID?) async throws -> (text: String, fileID: UUID)? = { _ in nil },
         modelName: @escaping @Sendable () async throws -> String = { "Unspecified model" },
         observations:
             @escaping @Sendable ([AssistantChatObservation], AgentInput, any ChatCapability) async throws ->
@@ -1097,6 +1117,7 @@ public actor AssistantChatWorker<State: AssistantChatState>: Agent {
         self.communicationPolicy = configuration.communication
         let labels = State.agentID == .assistant ? try InterruptionKeywordPolicy.load() : []
         self.allowsInterruptionKeyword = allowsInterruptionKeyword ?? { label, _ in labels.contains(label) }
+        self.savedWakeReply = savedWakeReply
         self.wakeIdentity = wakeIdentity
         self.listening = listening
         self.modelCapabilities = runtimeCapabilities

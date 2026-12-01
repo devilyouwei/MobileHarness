@@ -43,7 +43,7 @@ extension AssistantChatWorker {
             guard recognition.kind == .final else { return }
             guard !input.metadata.expired else { throw CommunicationError.expired }
             if case .observation(let message) = input.payload { try input.validate(message) }
-            if let match = recognition.wakeMatch {
+            if let match = recognition.wakeMatch ?? recognition.interruptionMatch {
                 guard State.agentID == .assistant, input.metadata.origin == .agent, input.metadata.incarnation != nil,
                     communicationPolicy.subscriptions.contains(where: {
                         $0.protocol == SpeechRecognition.contract && $0.sources.contains(input.metadata.source)
@@ -180,12 +180,20 @@ extension AssistantChatWorker {
                     if let turn = input.turn { speechEnded(turn.id) }
                     guard acknowledge, listening?.isListening != false else { return }
                     let dialog = try await contextRepository.snapshot().state.history.current.id
+                    guard let reply = try await savedWakeReply(match.wakeProfileRevision) else { return }
                     enqueuePeerTaskNotice(
                         .init(
                             input: input, scopeID: input.id, originDialog: dialog, kind: nil,
-                            interactionID: nil, text: language().hasPrefix("zh") ? "我在" : "I'm here."))
+                            interactionID: nil, text: reply.text, fileID: reply.fileID))
                     return
                 }
+            }
+            if let match = recognition.interruptionMatch, match.utterance == input.turn?.id {
+                try await receiveSpeechKeyword(input, match)
+            }
+            if isIsolatedInterruptKeyword(input, text: recognition.text) {
+                if let turn = input.turn { speechEnded(turn.id) }
+                return
             }
             if recognition.text.isEmpty {
                 if let failure = recognition.failure {

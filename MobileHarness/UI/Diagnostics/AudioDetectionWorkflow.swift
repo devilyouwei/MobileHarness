@@ -487,7 +487,7 @@ public enum WakeNameInput: Sendable {
     case close(UUID)
     case begin(UUID, run: UUID)
     case cancel(UUID, run: UUID)
-    case save(UUID, String, wake: Bool, interrupt: Bool)
+    case save(UUID, String, wake: Bool, interrupt: Bool, replyText: String = "I'm here.")
     case delete(UUID)
 }
 public struct WakeNameProgress: Sendable {
@@ -504,12 +504,14 @@ public struct WakeNameViewValue: Sendable {
     public let wakeWhenCalled: Bool
     public let interruptWhenCalled: Bool
     public let updates: AsyncThrowingStream<WakeNameProgress, any Error>?
+    public let replyText: String?
     public let needsNewRecordings: Bool
     public init(
         name: String?, wakeWhenCalled: Bool, interruptWhenCalled: Bool,
         updates: AsyncThrowingStream<WakeNameProgress, any Error>? = nil,
-        needsNewRecordings: Bool = false
+        needsNewRecordings: Bool = false, replyText: String? = nil
     ) {
+        self.replyText = replyText
         self.needsNewRecordings = needsNewRecordings
         self.name = name
         self.wakeWhenCalled = wakeWhenCalled

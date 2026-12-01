@@ -52,7 +52,7 @@ private actor BehaviorEndpoint: UIPresentationCapability, UIUpdateCapability, Sp
     private(set) var pose: Actions.PoseOverlay?
     func setVolume(_ volume: Double) { volumes.append(volume) }
     private(set) var volumes: [Double] = []
-    func play(audioID: String, invocation: any FunctionInput) async throws {}
+    func play(source: SpeechPlaybackSource, invocation: any FunctionInput) async throws {}
     func present(_ text: String, invocation: any FunctionInput) async throws {}
     func presentTranscript(_ text: String, invocation: any FunctionInput) async throws {}
     func finishTranscript(invocation: any FunctionInput) async throws {}
@@ -414,7 +414,7 @@ private func endpointInvocation(source: String, session: String, allowsSessionCo
     func vibrate(_ request: UIActions.HapticRequest, invocation: any FunctionInput) async throws {}
     func setVolume(_ volume: Double) { volumes.append(volume) }
     private(set) var volumes: [Double] = []
-    func play(audioID: String, invocation: any FunctionInput) async throws { plays += 1 }
+    func play(source: SpeechPlaybackSource, invocation: any FunctionInput) async throws { plays += 1 }
     func present(_ text: String, invocation: any FunctionInput) throws { captions += 1 }
     func presentTranscript(_ text: String, invocation: any FunctionInput) throws {}
     func finishTranscript(invocation: any FunctionInput) throws {}
@@ -446,16 +446,16 @@ private func endpointInvocation(source: String, session: String, allowsSessionCo
     #expect(first.volumes == [0.35, 1])
     #expect(throws: ActionHostError.scopeClosed) { try endpoints.bindVoice(replacement) }
     endpoints.unbindVoice(replacement)
-    try await endpoints.speech.play(audioID: "audio", invocation: invocation)
+    try await endpoints.speech.play(source: .cached("audio"), invocation: invocation)
     try await endpoints.presentation.present("caption", invocation: invocation)
     #expect(first.plays == 1 && first.captions == 1 && replacement.plays == 0)
     endpoints.unbindVoice(first)
     await #expect(throws: ActionHostError.scopeClosed) {
-        try await endpoints.speech.play(audioID: "audio", invocation: invocation)
+        try await endpoints.speech.play(source: .cached("audio"), invocation: invocation)
     }
     try endpoints.bindVoice(replacement)
     endpoints.unbindVoice(first)
-    try await endpoints.speech.play(audioID: "audio", invocation: invocation)
+    try await endpoints.speech.play(source: .cached("audio"), invocation: invocation)
     try await endpoints.presentation.present("caption", invocation: invocation)
     #expect(replacement.plays == 1 && replacement.captions == 1)
     endpoints.unbindVoice(replacement)

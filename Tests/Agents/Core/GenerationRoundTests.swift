@@ -2022,7 +2022,7 @@ func fullDuplexInterruptSettlesOldActionAndRetainsQueuedInput(cleanupConfirmed: 
     #expect(await gate.entered)
     let next = AgentInput(id: UUID().uuidString, sessionID: session, payload: .text("stop and answer this"))
     let feedback = DecisionFeedbackProbe()
-    await agent.bindInputDecisionFeedback { id in
+    await agent.bindInterruptionFeedback { id in
         #expect(await gate.exited)
         await feedback.receive(id)
     }

@@ -51,9 +51,9 @@ public final class SpeechExecutionEndpoint: SpeechPlaybackCapability, SpeechList
         guard let voice else { throw ActionHostError.scopeClosed }
         try await voice.vibrate(request, invocation: invocation)
     }
-    public func play(audioID: String, invocation: any FunctionInput) async throws {
+    public func play(source: SpeechPlaybackSource, invocation: any FunctionInput) async throws {
         guard let voice else { throw ActionHostError.scopeClosed }
-        try await voice.play(audioID: audioID, invocation: invocation)
+        try await voice.play(source: source, invocation: invocation)
     }
     public func setVolume(_ volume: Double) {
         targetVolume = volume

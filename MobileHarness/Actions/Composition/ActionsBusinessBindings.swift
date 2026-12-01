@@ -76,12 +76,14 @@
         public let cancelReply: @MainActor () async throws -> Void
         public let adaptFailure: @Sendable (any Error) -> any Error
         public let detection: AudioDetectionConnections
-        public let preparePlayback: @Sendable (String) async throws -> Void
+        public let preparePlayback: @Sendable (String, String?, String, String) async throws -> Void
         public let playbackChanged: @Sendable (String, Bool, ContinuousClock.Instant) async -> Void
         public init(
             sessionID: String, cancelReply: @escaping @MainActor () async throws -> Void,
             detection: AudioDetectionConnections, adaptFailure: @escaping @Sendable (any Error) -> any Error,
-            preparePlayback: @escaping @Sendable (String) async throws -> Void = { _ in },
+            preparePlayback: @escaping @Sendable (String, String?, String, String) async throws -> Void = {
+                _, _, _, _ in
+            },
             playbackChanged: @escaping @Sendable (String, Bool, ContinuousClock.Instant) async -> Void = { _, _, _ in }
         ) {
             self.sessionID = sessionID

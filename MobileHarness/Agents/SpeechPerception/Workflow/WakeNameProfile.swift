@@ -1,6 +1,7 @@
 import Foundation
 import ModelKit
 import StorageFiles
+import Synchronization
 import UI
 
 /// Each column is one incoming encoder frame. Two previous columns suffice
@@ -77,6 +78,11 @@ struct WakeNameProfile: Codable, Sendable {
     static let featureVersion = "zipformer-kws/46d5bc5b/encoder-320-v1"
     var version = Self.featureVersion
     var revision = UUID()
+    struct Reply: Codable, Sendable {
+        let text: String
+        let fileID: UUID
+    }
+    var reply: Reply?
     var name: String
     var wakeWhenCalled: Bool
     var interruptWhenCalled: Bool
@@ -84,7 +90,7 @@ struct WakeNameProfile: Codable, Sendable {
     var matchesName: Bool { (wakeWhenCalled || interruptWhenCalled) && compatible }
 
     private enum CodingKeys: String, CodingKey {
-        case version, revision, name, templates, interruptWhenCalled
+        case reply, version, revision, name, templates, interruptWhenCalled
         case wakeWhenCalled = "enabled"
     }
 
@@ -97,6 +103,7 @@ struct WakeNameProfile: Codable, Sendable {
 
     init(from decoder: Decoder) throws {
         let fields = try decoder.container(keyedBy: CodingKeys.self)
+        reply = try fields.decodeIfPresent(Reply.self, forKey: .reply)
         version = try fields.decode(String.self, forKey: .version)
         revision = try fields.decode(UUID.self, forKey: .revision)
         name = try fields.decode(String.self, forKey: .name)
@@ -156,6 +163,10 @@ actor WakeNameCapture {
 
 actor WakeNameEnrollment {
     let store: any DocumentStore<WakeNameProfile?>
+    private let loadSynthesis: @Sendable () async throws -> Void
+    private let synthesis: (any SpeechSynthesisCapability)?
+    private let files: (any FileStore)?
+    private var saving = false
     let recognition: any SpeechRecognitionCapability
     let provider: (any KeywordSpottingCapability)?
     private var editor: UUID?
@@ -175,11 +186,34 @@ actor WakeNameEnrollment {
 
     init(
         store: any DocumentStore<WakeNameProfile?>, recognition: any SpeechRecognitionCapability,
-        provider: (any KeywordSpottingCapability)?
+        provider: (any KeywordSpottingCapability)?, synthesis: (any SpeechSynthesisCapability)? = nil,
+        files: (any FileStore)? = nil, loadSynthesis: @escaping @Sendable () async throws -> Void = {}
     ) {
+        self.loadSynthesis = loadSynthesis
+        self.synthesis = synthesis
+        self.files = files
         self.store = store
         self.recognition = recognition
         self.provider = provider
+    }
+
+    func recoverReplyFiles() async throws {
+        guard let files else { return }
+        let current = try await profile()?.reply?.fileID
+        var cursor: String?
+        do {
+            repeat {
+                let page = try await files.listObjects(cursor: cursor, limit: 64)
+                cursor = page.next
+                for key in page.keys where key.hasSuffix(".wav") {
+                    guard let id = UUID(uuidString: String(key.dropLast(4))), id != current else { continue }
+                    try await files.remove(key)
+                }
+            } while cursor != nil
+        } catch {
+            if let cursor { await files.closeListing(cursor) }
+            throw error
+        }
     }
 
     func profile() async throws -> WakeNameProfile? { try await store.load()?.value }
@@ -317,7 +351,11 @@ actor WakeNameEnrollment {
             stream = channel.stream
         case .cancel(let id, let token):
             if editor == id, run == token { await clearRun() }
-        case .save(let id, let rawName, let wake, let interrupt):
+        case .save(let id, let rawName, let wake, let interrupt, let rawReply):
+            guard !saving else { throw WakeNameFailure.draftChanged }
+            guard let files else { throw FileStorageError.invalidFile }
+            saving = true
+            defer { saving = false }
             let snapshot = try await store.load()
             guard editor == id, !replacing || recorded.count == 3 else { throw WakeNameFailure.draftChanged }
             let name = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -329,20 +367,72 @@ actor WakeNameEnrollment {
             guard templates.count == 3 else { throw WakeNameFailure.recordAgain }
             var updated = WakeNameProfile(
                 name: name, wakeWhenCalled: wake, interruptWhenCalled: interrupt, templates: templates)
-            if !replacing, let old { updated.version = old.version }
-            _ = try await store.save(updated, expecting: snapshot?.revision)
+            if !replacing, let old {
+                updated.version = old.version
+                if old.name == name, old.wakeWhenCalled == wake, old.interruptWhenCalled == interrupt {
+                    updated.revision = old.revision
+                }
+            }
+            let text = rawReply.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !text.isEmpty, text.utf8.count <= 2000 else { throw SpeechValidationError.invalidRequest }
+            let reply = try await prepareReply(text, previous: old?.reply, files: files)
+            updated.reply = reply
+            do {
+                try Task.checkCancellation()
+                guard editor == id else { throw WakeNameFailure.draftChanged }
+                _ = try await store.save(updated, expecting: snapshot?.revision)
+            } catch {
+                if reply.fileID != old?.reply?.fileID { try await files.remove(reply.fileID.uuidString + ".wav") }
+                throw error
+            }
+            if let previous = old?.reply, previous.fileID != reply.fileID {
+                try await files.remove(previous.fileID.uuidString + ".wav")
+            }
             await close(id)
         case .delete(let id):
+            guard !saving else { throw WakeNameFailure.draftChanged }
+            saving = true
+            defer { saving = false }
             let snapshot = try await store.load()
             guard editor == id else { throw WakeNameFailure.draftChanged }
             _ = try await store.save(nil, expecting: snapshot?.revision)
+            if let reply = snapshot?.value?.reply { try await files?.remove(reply.fileID.uuidString + ".wav") }
             await close(id)
         }
         let saved = try await profile()
         return .init(
             name: saved?.name, wakeWhenCalled: saved?.wakeWhenCalled ?? true,
             interruptWhenCalled: saved?.interruptWhenCalled ?? true,
-            updates: stream, needsNewRecordings: saved?.compatible == false)
+            updates: stream, needsNewRecordings: saved?.compatible == false, replyText: saved?.reply?.text)
+    }
+
+    private func prepareReply(_ text: String, previous: WakeNameProfile.Reply?, files: any FileStore) async throws
+        -> WakeNameProfile.Reply
+    {
+        if let previous, previous.text == text,
+            (try? await PersistentAudioFile.read(previous.fileID, from: files)) != nil
+        {
+            return previous
+        }
+        guard let synthesis else { throw CapabilityError.unavailable("Speech synthesis") }
+        let id = UUID()
+        let request = try SpeechSynthesisRequest(
+            text: text, locale: "auto", context: .init(requestID: id.uuidString, scopeID: "wake-settings"))
+        let buffer = Mutex((samples: Data(), rate: 0))
+        try await loadSynthesis()
+        try Task.checkCancellation()
+        try await AgentSpeechSynthesis.synthesize(request, using: synthesis) { frame in
+            try buffer.withLock { value in
+                guard frame.data.count <= PersistentAudioFile.maximumPCMBytes - value.samples.count else {
+                    throw SpeechSynthesisError.invalidOutput
+                }
+                value.samples.append(frame.data)
+                value.rate = frame.format.sampleRate
+            }
+        }
+        let (samples, rate) = buffer.withLock { $0 }
+        try await PersistentAudioFile(samples: samples, sampleRate: rate).write(id, to: files)
+        return .init(text: text, fileID: id)
     }
 
     private func extract(_ pcm: [Float]) async throws -> [[Float]] {

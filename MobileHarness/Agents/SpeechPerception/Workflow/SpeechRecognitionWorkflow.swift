@@ -245,6 +245,7 @@ extension SpeechPerceptionAgent {
         input: AgentInput, recognitionTurn: SpeechRecognitionTurn, noTextEndpoint: Bool = false
     ) async throws {
         let captureGeneration = vadGeneration
+        let keywordMatch = interruptionHit?.utterance == currentTurn?.id ? interruptionHit : nil
         let nameMatch = wakeHit
         let nameOnly = wakeNameAlone
         resetKeywordProbe()
@@ -272,7 +273,7 @@ extension SpeechPerceptionAgent {
             try await communicate(
                 SpeechRecognition(
                     .final, text: text, generation: captureGeneration, oldestWindowBeforeOnset: oldestWindowBeforeOnset,
-                    wakeMatch: nameMatch, nameOnly: nameOnly
+                    wakeMatch: nameMatch, nameOnly: nameOnly, interruptionMatch: keywordMatch
                 ).message(), parent: input)
             guard vadGeneration == captureGeneration else { return }
             publishedRecognitionFinal = true
@@ -294,6 +295,7 @@ extension SpeechPerceptionAgent {
     /// A failed utterance does not close the resident Agent, microphone or output stream.
     func recoverRecognition(_ error: any Error) async {
         let captureGeneration = vadGeneration
+        let keywordMatch = interruptionHit?.utterance == currentTurn?.id ? interruptionHit : nil
         let nameMatch = wakeHit
         let nameOnly = wakeNameAlone
         await closeWakeStream()
@@ -305,7 +307,8 @@ extension SpeechPerceptionAgent {
                 try await communicate(
                     SpeechRecognition(
                         .final, text: "", generation: captureGeneration, failure: detail,
-                        oldestWindowBeforeOnset: oldestWindowBeforeOnset, wakeMatch: nameMatch, nameOnly: nameOnly
+                        oldestWindowBeforeOnset: oldestWindowBeforeOnset, wakeMatch: nameMatch, nameOnly: nameOnly,
+                        interruptionMatch: keywordMatch
                     ).message(),
                     parent: failedInput)
             } catch { reportError(error, input: failedInput) }

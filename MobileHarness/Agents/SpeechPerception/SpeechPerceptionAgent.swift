@@ -89,6 +89,7 @@ public actor SpeechPerceptionAgent: Agent, VoicePerceptionHandling {
     var unavailableWakeRevision: UUID?
     var wakeStream: (any SpeechAcousticStream)?
     var wakeAlignment: [WakeNameAlignment] = []
+    var interruptionHit: SpeechKeywordMatch?
     var wakeHit: SpeechKeywordMatch?
     var wakeLastVoice: Duration?
     var wakeOnset: Duration?

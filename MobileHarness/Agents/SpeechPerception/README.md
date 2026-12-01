@@ -297,3 +297,5 @@ During conversational capture, the first onset candidate starts an acoustic stre
 容器快照的 `business.lifecyclePhase` 公开本角色生命周期，取值见[角色 State 契约](../README.md#reflexive-state-reads-and-disclosure)。
 
 [Input](Input/) 校验采集代与音频并选择输入信号。[Workflow](Workflow/) 负责语音分段、关键词检测、识别及失败恢复。[Output](Output/) 发布 VAD、关键词和转写事实，派发字幕、声音状态与声源观测。
+
+Enrollment persists reply text and a fileID after synthesizing and writing the reply. Failed edits preserve the previous reference. Startup recovers unreferenced reply files.

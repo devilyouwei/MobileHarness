@@ -6,13 +6,14 @@ import Foundation
 import FunctionContracts
 import StorageCache
 import StorageCore
+import StorageFiles
 import Testing
 
 @testable import Agents
 
 private actor SpeechEntryProbe {
-    private(set) var ids: [String] = []
-    func accept(_ id: String) { ids.append(id) }
+    private(set) var ids: [SpeechPlaybackSource] = []
+    func accept(_ id: SpeechPlaybackSource) { ids.append(id) }
 }
 private func authoringInvocation(_ parameters: [String: String]) -> ActionInvocation {
     ActionInvocation(
@@ -28,7 +29,8 @@ private func authoringInvocation(_ parameters: [String: String]) -> ActionInvoca
     let probe = SpeechEntryProbe()
     let id = UUID().uuidString
     for parameters in [
-        [:], ["audioID": "invalid"], ["audioID": id, "text": "hidden synthesis"],
+        [:], ["fileID": id, "audioID": id], ["fileID": "invalid"], ["audioID": "invalid"],
+        ["audioID": id, "text": "hidden synthesis"],
         ["audioID": String(repeating: "a", count: 37)],
     ] {
         await #expect(throws: SpeechActionError.missingAudio) {
@@ -40,7 +42,29 @@ private func authoringInvocation(_ parameters: [String: String]) -> ActionInvoca
     try await SpeechActions.speak(invocation: authoringInvocation(["audioID": id])) { id, _ in
         await probe.accept(id)
     }
-    #expect(await probe.ids == [id])
+    try await SpeechActions.speak(invocation: authoringInvocation(["fileID": id])) { source, _ in
+        await probe.accept(source)
+    }
+    #expect(await probe.ids == [.cached(id), .file(try #require(UUID(uuidString: id)))])
+}
+
+@Test func persistentAudioPlaysFromTheBeginningOnEachCall() async throws {
+    let files = try MemoryFileStore()
+    let id = UUID()
+    let samples = Data(repeating: 0x30, count: 65540)
+    try await PersistentAudioFile(samples: samples, sampleRate: 24000).write(id, to: files)
+    let player = SpeechPlayback(store: AudioCache())
+    for _ in 0..<2 {
+        try await player.play(fileID: id, files: files, invocation: authoringInvocation(["fileID": id.uuidString])) {
+            stream, _ in
+            var bytes = Data()
+            while let frame = try await stream.next() {
+                #expect(frame.format.sampleRate == 24000)
+                bytes.append(frame.data)
+            }
+            #expect(bytes == samples)
+        }
+    }
 }
 
 private enum AuthoringFailure: Error { case device }

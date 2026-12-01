@@ -41,3 +41,5 @@ textFiles reads a confined directory in one actor turn, rejecting symbolic links
 directories. Generic fileURL permits empty files; media-specific validators still reject invalid assets.
 Workspace contracts and file/index coordination belong to [Database/WriterWorkspaces](../Database/WriterWorkspaces/README.md),
 not Files. Source files live at writer/workspace_N/relative-path; Files has no project, version or rendering policy.
+
+The audioResources namespace stores device-generated mono Float32 WAV files under Resources/Audio. PersistentAudioFile reads and writes bounded UUID-named files.

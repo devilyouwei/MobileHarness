@@ -310,7 +310,9 @@ import StorageFiles
                     store: try filesStorage.document(
                         WakeNameProfile?.self, in: filesStorage.settings, name: "wake-name.json",
                         maximumBytes: 2 * 1024 * 1024), recognition: speechModels.recognition,
-                    provider: speechModels.keywordSpotting),
+                    provider: speechModels.keywordSpotting, synthesis: speechModels.synthesis,
+                    files: try filesStorage.file(filesStorage.audioResources),
+                    loadSynthesis: { [speechModels] in try await speechModels.load(.synthesis) }),
                 interruptionWords: InterruptionKeywordSettings(
                     store: try filesStorage.document(
                         SpeechKeywordLexicon.self, in: filesStorage.settings, name: "interruption-keywords.json",
@@ -498,6 +500,7 @@ import StorageFiles
             if let connectExecution {
                 self.connectExecution = nil
                 runtimeValue = try await connectExecution()
+                try await runtimeValue?.wakeNames.recoverReplyFiles()
             }
             try await startAgents()
             try Task.checkCancellation()

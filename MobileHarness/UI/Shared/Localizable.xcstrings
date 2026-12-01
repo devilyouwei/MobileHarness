@@ -2,6 +2,39 @@
   "sourceLanguage": "en",
   "version": "1.0",
   "strings": {
+    "Save to generate the wake reply.": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "点保存以生成唤醒回复。"
+          }
+        }
+      }
+    },
+    "I'm here.": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "我在"
+          }
+        }
+      }
+    },
+    "Wake reply": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "唤醒回复"
+          }
+        }
+      }
+    },
     "Record the name again for the current model.": {
       "extractionState": "manual",
       "localizations": {

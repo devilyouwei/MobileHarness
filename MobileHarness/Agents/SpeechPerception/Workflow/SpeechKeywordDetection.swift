@@ -23,6 +23,7 @@ extension SpeechPerceptionAgent {
     private func finishKeywordRetirement() { keywordRetirement = nil }
 
     func resetKeywordProbe() {
+        interruptionHit = nil
         retireKeywordProbe()
         keywordPreRoll.removeAll(keepingCapacity: true)
         keywordSawSpeech = false
@@ -90,6 +91,7 @@ extension SpeechPerceptionAgent {
             detection: .init(
                 modelID: metadata.model.modelID, modelName: metadata.model.displayName,
                 inferenceDuration: metadata.inferenceDuration, completedAt: SpeechSignalClock.offset(at: .now)))
+        interruptionHit = observation
         let parent = AgentInput(
             id: UUID().uuidString, sessionID: interactionSessionID, payload: .event("speech.keyword"), turn: turn)
         do { try await communicate(observation.message(), parent: parent) } catch {
@@ -179,7 +181,7 @@ extension SpeechPerceptionAgent {
                     keyword: name ? profile.name : (keywordLexicon?.phrase(for: pending.label) ?? pending.label),
                     onset: wakeOnset ?? start, matchedAt: pending.time, detection: pending.detection,
                     wakeProfileRevision: name ? profile.revision : nil)
-                if name { wakeHit = match }
+                if name { wakeHit = match } else if interruptionHit == nil { interruptionHit = match }
                 wakePending = nil
                 try await communicate(
                     match.message(),

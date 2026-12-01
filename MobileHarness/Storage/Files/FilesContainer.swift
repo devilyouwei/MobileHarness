@@ -24,6 +24,7 @@ public final class FilesContainer: Sendable {
     private let access: FileAccess
     private let failures: StorageFailureReporter
     public let settings: FileNamespace
+    public let audioResources: FileNamespace
     public let photos: FileNamespace
     public let workspaces: FileNamespace
     public init(
@@ -32,6 +33,8 @@ public final class FilesContainer: Sendable {
         self.failures = failures
         access = FileAccess(failures: failures)
         self.settings = FileNamespace(root: settings, owner: id)
+        audioResources = FileNamespace(
+            root: settings.deletingLastPathComponent().appendingPathComponent("Resources/Audio"), owner: id)
         self.photos = FileNamespace(root: photos, owner: id)
         self.workspaces = FileNamespace(
             root: workspaces ?? settings.deletingLastPathComponent().appendingPathComponent("WebWorkspaces"), owner: id)

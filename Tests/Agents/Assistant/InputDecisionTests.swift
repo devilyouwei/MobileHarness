@@ -1985,7 +1985,7 @@ private struct FullKeywordListening: ListeningControlling {
     .actionCatalog, .timeLimit(.minutes(1)),
     arguments: [
         "finalFirst", "stale", "unlisted", "command", "beforeVAD", "continuation", "sameTurnContinuation",
-        "duringCleanup",
+        "duringCleanup", "isolated",
     ])
 func keywordAndFinalOrderingPreservesSpeechWithoutDuplicateDecision(scenario: String) async throws {
     let confirm = !["stale", "unlisted"].contains(scenario)
@@ -2001,7 +2001,9 @@ func keywordAndFinalOrderingPreservesSpeechWithoutDuplicateDecision(scenario: St
     _ = try await bindSpeechRequests(agent)
     let pump = Task { for try await _ in FixtureGenerationOutputs(agent: agent) {} }
     let probe = InterruptProbe()
-    let text = scenario == "sameTurnContinuation" ? "please stop, tell me something else" : "please stop"
+    let text =
+        scenario == "isolated"
+        ? "STOP!" : scenario == "sameTurnContinuation" ? "please stop, tell me something else" : "please stop"
     let payload = InputPayload.observation(SpeechRecognition(.final, text: text, generation: "capture").message())
     let command = AgentInput(
         id: "final", sessionID: "s", payload: payload,
@@ -2064,6 +2066,15 @@ func keywordAndFinalOrderingPreservesSpeechWithoutDuplicateDecision(scenario: St
     }
     if confirm && !["continuation", "sameTurnContinuation"].contains(scenario) {
         try await finishVADWindow(agent)
+    }
+    if scenario == "isolated" {
+        #expect(await main.requests.count == 1)
+        #expect(await agent.queue.isEmpty)
+        await agent.stop()
+        await decision.stop()
+        pump.cancel()
+        _ = await pump.result
+        return
     }
     for _ in 0..<500 {
         let received = confirm ? await main.requests.count > 1 : await !cloud.requests.isEmpty

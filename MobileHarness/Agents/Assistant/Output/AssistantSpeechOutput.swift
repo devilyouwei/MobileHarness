@@ -26,6 +26,10 @@ actor AssistantSpeechOutput: AssistantSpeechProducing {
     private struct InputScope: Hashable {
         let session: String
         let input: String
+        init(session: String, input: String) {
+            self.session = session
+            self.input = input
+        }
         init(_ value: AgentInput) {
             session = value.sessionID
             input = value.id
@@ -62,14 +66,22 @@ actor AssistantSpeechOutput: AssistantSpeechProducing {
             installed: binding != nil, queued: pending.count,
             processed: processed, presentationFailure: await island.lastFailure)
     }
-    func preparePlayback(audioID: String) throws {
-        guard let job = handles[audioID], !closed, binding?.id == job.binding.id else {
+    func preparePlayback(execution: String, cachedID: String?, session: String, input: String) throws {
+        let scope = InputScope(session: session, input: input)
+        guard !closed, binding != nil, cancellingInputs[scope] == nil, nativePlayback[execution] == nil else {
             throw CancellationError()
         }
-        let scope = InputScope(job.input)
-        guard cancellingInputs[scope] == nil, nativePlayback[audioID] == nil else { throw CancellationError() }
+        if let cachedID {
+            guard let job = handles[cachedID], job.binding.id == binding?.id, InputScope(job.input) == scope else {
+                throw CancellationError()
+            }
+        }
         guard nativePlayback.count < 32 else { throw HarnessError.queueFull }
-        nativePlayback[audioID] = scope
+        nativePlayback[execution] = scope
+    }
+    func preparePlayback(audioID: String) throws {
+        guard let job = handles[audioID] else { throw CancellationError() }
+        try preparePlayback(execution: audioID, cachedID: audioID, session: job.input.sessionID, input: job.input.id)
     }
     func playbackChanged(audioID: String, active: Bool) async {
         guard !closed, binding != nil, nativePlayback[audioID] != nil else { return }
@@ -207,40 +219,12 @@ actor AssistantSpeechOutput: AssistantSpeechProducing {
             let audio = try await job.binding.store.begin(job.id)
             let request = try SpeechSynthesisRequest(
                 text: job.text, locale: "auto", context: .init(requestID: job.id, scopeID: job.input.sessionID))
-            let session = try await job.binding.synthesis.synthesize(request)
-            try await session.withCleanup {
-                guard session.context == request.context else { throw SpeechSynthesisError.invalidOutput }
-                var finished = false
-                var bytes = 0
-                var format: ModelKit.AudioFormat?
-                var sequence: UInt64?
-                try await withTaskCancellationHandler {
-                    for try await event in session.events {
-                        try Task.checkCancellation()
-                        guard !finished else { throw SpeechSynthesisError.invalidOutput }
-                        switch event {
-                        case .audio(let frame):
-                            guard frame.format.channels == 1, frame.format.encoding == .float32,
-                                format == nil || format == frame.format,
-                                sequence.map({ frame.sequence > $0 }) ?? true,
-                                frame.data.count <= 8_388_608 - bytes
-                            else { throw SpeechSynthesisError.invalidOutput }
-                            format = frame.format
-                            sequence = frame.sequence
-                            bytes += frame.data.count
-                            try await audio.append(
-                                StorageCache.AudioFrame(
-                                    data: frame.data,
-                                    format: .init(sampleRate: frame.format.sampleRate, channels: 1, encoding: .float32),
-                                    sequence: frame.sequence, timestamp: frame.timestamp))
-                        case .finished: finished = true
-                        }
-                    }
-                } onCancel: {
-                    session.cancel()
-                }
-                try Task.checkCancellation()
-                guard finished, bytes > 0 else { throw SpeechSynthesisError.invalidOutput }
+            try await AgentSpeechSynthesis.synthesize(request, using: job.binding.synthesis) { frame in
+                try await audio.append(
+                    .init(
+                        data: frame.data,
+                        format: .init(sampleRate: frame.format.sampleRate, channels: 1, encoding: .float32),
+                        sequence: frame.sequence, timestamp: frame.timestamp))
             }
             try Task.checkCancellation()
             await job.binding.store.complete(job.id)

@@ -98,7 +98,7 @@ public actor AssistantExecutionSession {
                 await waitingIsland.start()
                 await decisionIsland.bind(consumer: consumer, source: .assistant)
                 await decisionIsland.start()
-                await agent.bindInputDecisionFeedback { [weak self] id in
+                await agent.bindInterruptionFeedback { [weak self] id in
                     await self?.presentInputDecision(id: id)
                 }
                 await speech?.bindPresentation(consumer)

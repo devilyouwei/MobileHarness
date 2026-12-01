@@ -29,7 +29,7 @@ Speech.Playback.speak 等待音频排空；内部 Tool Speech.Listening.update �
 ## 接口与关键技术
 | 函数 | 解析与完成 | 静态 timeout |
 | --- | --- | --- |
-| speak | 只接受 audioID，最多 36 字节且可解析为 ID；调用播放端点并等待它返回 | 300 秒 |
+| speak | Accepts exactly one UUID: audioID for a cached stream or fileID for a persistent WAV. Returns after playback drains. | 300 秒 |
 | setVolume | 音量为有限的 0…1。唯一参数为 volume。空闲时设置下一段的音量，播放时同时调整当前播报。 | 3 秒 |
 | update | enabled/paused 严格为 true/false；revision 为正 UInt64；可选启动反馈参数 | 90 秒 |
 

@@ -2379,7 +2379,10 @@ private actor WakeTranscriptionFixture: SpeechRecognitionCapability {
 @Test func wakeNameThreeTakesCorrectSpellingCancelAndRestore() async throws {
     let store = try MemoryDocumentStore<WakeNameProfile?>(maximumBytes: 2 * 1024 * 1024)
     let recognition = WakeTranscriptionFixture()
-    let owner = WakeNameEnrollment(store: store, recognition: recognition, provider: WakeEncoderFixture())
+    let files = try MemoryFileStore()
+    let owner = WakeNameEnrollment(
+        store: store, recognition: recognition, provider: WakeEncoderFixture(),
+        synthesis: SynthesisFixture(probe: VoiceProbe()), files: files)
     let id = UUID()
     _ = try await owner.handle(.open(id))
     await #expect(throws: WakeNameFailure.self) {
@@ -2432,6 +2435,8 @@ private actor WakeTranscriptionFixture: SpeechRecognitionCapability {
     #expect(try await owner.profile() == nil)
     _ = try await owner.handle(.save(id, "Alo", wake: true, interrupt: true))
     let original = try #require(try await owner.profile())
+    let originalReply = try #require(original.reply)
+    #expect(try await PersistentAudioFile.read(originalReply.fileID, from: files).sampleRate == 16000)
     #expect(original.templates.count == 3 && original.templates.allSatisfy { (9...11).contains($0.count) })
     for previous in [false, true] {
         var legacy = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(original)) as? [String: Any])
@@ -2441,7 +2446,9 @@ private actor WakeTranscriptionFixture: SpeechRecognitionCapability {
             WakeNameProfile.self, from: JSONSerialization.data(withJSONObject: legacy))
         #expect(migrated.wakeWhenCalled == previous && migrated.interruptWhenCalled == previous)
     }
-    let restored = WakeNameEnrollment(store: store, recognition: recognition, provider: nil)
+    let restored = WakeNameEnrollment(
+        store: store, recognition: recognition, provider: nil, synthesis: SynthesisFixture(probe: VoiceProbe()),
+        files: files)
     let opening = try await restored.handle(.open(id))
     #expect(opening.name == "Alo" && opening.wakeWhenCalled && opening.interruptWhenCalled)
     let replacement = UUID()
@@ -2457,20 +2464,28 @@ private actor WakeTranscriptionFixture: SpeechRecognitionCapability {
     for (wake, interrupt) in [(false, true), (true, false), (false, false)] {
         _ = try await restored.handle(.save(id, "Alo", wake: wake, interrupt: interrupt))
         let profile = try #require(try await restored.profile())
+        #expect(profile.reply?.fileID == originalReply.fileID)
         #expect(profile.name == "Alo" && profile.templates == original.templates)
         #expect(profile.wakeWhenCalled == wake && profile.interruptWhenCalled == interrupt)
         #expect(profile.matchesName == (wake || interrupt))
         _ = try await restored.handle(.open(id))
     }
     #expect(try await restored.profile()?.matchesName == false)
+    _ = try await restored.handle(.save(id, "Alo", wake: true, interrupt: true, replyText: "Ready"))
+    let replacementReply = try #require(try await restored.profile()?.reply)
+    #expect(replacementReply.fileID != originalReply.fileID && replacementReply.text == "Ready")
+    #expect(try await files.info(originalReply.fileID.uuidString + ".wav") == nil)
+    _ = try await restored.handle(.open(id))
     _ = try await restored.handle(.delete(id))
+    #expect(try await files.info(replacementReply.fileID.uuidString + ".wav") == nil)
     #expect(try await restored.profile() == nil)
 }
 
 @Test func wakeNameCancelRestartAndResetCompletedDraft() async throws {
     let store = try MemoryDocumentStore<WakeNameProfile?>(maximumBytes: 2 * 1024 * 1024)
     let owner = WakeNameEnrollment(
-        store: store, recognition: RecognitionFixture(text: "Alo", includeFinal: true), provider: WakeEncoderFixture())
+        store: store, recognition: RecognitionFixture(text: "Alo", includeFinal: true), provider: WakeEncoderFixture(),
+        synthesis: SynthesisFixture(probe: VoiceProbe()), files: try MemoryFileStore())
     let editor = UUID()
     _ = try await owner.handle(.open(editor))
     let first = UUID()

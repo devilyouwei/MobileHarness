@@ -8,6 +8,8 @@ Assistant emits the caption begin Action for a tagged request at provider dispat
 
 While `state.listening` is false, output skips new playback and reply captions. On model entry to quiet, Assistant cancels audio for the initiating input through its speech producer, which joins audio cleanup independently of the generation worker. Normal round settlement records the state control and any admitted Action outcomes.
 
+An isolated wake name issues Speech.Playback.speak with the saved reply fileID. Settings synthesizes default and custom replies when saving. Each playback registers its execution ID and originating input for completion and interruption feedback.
+
 Native playback registers its audio handle before scheduling PCM. The registration keeps the reply input and session identity through cache revocation and reports audible intervals for perception. Interruption cancels synthesis and revokes handles. Native stop is joined by the scheduled playback Action and confirmed in the execution scope terminal. Playback that exits before the first PCM adds no audible interval.
 
 Emission associates each source-bearing Action with its `callID` and original reply UTF-8 range. The ordered transport submits Actions across channels, and authenticated successful terminal feedback confirms which fragments can be saved after an interruption. Natural-text speech and caption Actions share the same source range.

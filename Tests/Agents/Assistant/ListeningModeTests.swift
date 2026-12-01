@@ -404,17 +404,26 @@ func cancellingWakeJudgmentPreservesQuietState() async throws {
 @Test(.actionCatalog, arguments: [true, false])
 func wakeNameFinalAndKeywordDeliverOneResponse(command: Bool) async throws {
     let version = UUID()
+    let fileID = UUID()
+    let plays = Mutex([String]())
     let model = ScriptedChat([.success("收到")])
     let coordinator = ListeningCoordinator(judge: nil, dialogs: nil, sessionID: "s")
     let context = try AgentContextRepository(
         agent: .assistant, scope: UUID().uuidString, state: AssistantContextState())
     let assistant = try AssistantAgent(
         stateContext: try publicStateFixture(), fullDuplex: true, speechSessionID: "s", chat: model,
-        listening: coordinator, wakeIdentity: { ("阿洛", version, true, true) }, context: context, language: { "zh-Hans" }
+        listening: coordinator, wakeIdentity: { ("阿洛", version, true, true) }, savedWakeReply: { _ in ("我在", fileID) },
+        context: context, language: { "zh-Hans" }
     )
     let speech = try await bindSpeechRequests(assistant)
     try await assistant.start()
-    let pump = Task { for try await _ in FixtureGenerationOutputs(agent: assistant) {} }
+    let pump = Task {
+        for try await envelope in FixtureGenerationOutputs(agent: assistant) {
+            if case .actionCall(let call) = envelope.output, let id = call.parameters["fileID"] {
+                plays.withLock { $0.append(id) }
+            }
+        }
+    }
     defer { pump.cancel() }
     try await assistant.setHostState("listening", to: "false")
     let turn = AgentTurn(id: "utterance", ordinal: 1)
@@ -440,7 +449,9 @@ func wakeNameFinalAndKeywordDeliverOneResponse(command: Bool) async throws {
     try await assistant.receive(input)
     try await assistant.receiveSpeechKeyword(input, match)
     try await assistant.receive(input)
-    try await until { await speech.requests.values.contains(command ? "收到" : "我在") }
+    try await until {
+        command ? await speech.requests.values.contains("收到") : plays.withLock { $0 == [fileID.uuidString] }
+    }
     #expect(coordinator.isListening)
     #expect(model.requests.count == (command ? 1 : 0))
     if command {
@@ -448,7 +459,7 @@ func wakeNameFinalAndKeywordDeliverOneResponse(command: Bool) async throws {
         #expect(
             model.requests.first?.messages.contains(where: { $0.role == .system && $0.content.contains("阿洛") }) == true)
     }
-    #expect(await speech.requests.values.count == 1)
+    #expect(await speech.requests.values.count == (command ? 1 : 0))
     await assistant.stop()
     try await pump.value
 }
@@ -471,6 +482,8 @@ func wakeNameOrEditedKeywordInterruptsTheReplyAlreadyInProgressOnce(personalName
         wakeIdentity: { ("Alo", revision, true, interrupt) }, context: context)
     _ = try await bindSpeechRequests(agent)
     let interruptions = Mutex(0)
+    let notices = Mutex<[String]>([])
+    await agent.bindInterruptionFeedback { id in notices.withLock { $0.append(id) } }
     await agent.bindFixtureInputInterruption { session in
         try await agent.receive(AssistantSessionControl.interruptSession.input(sessionID: session))
         interruptions.withLock { $0 += 1 }
@@ -502,8 +515,10 @@ func wakeNameOrEditedKeywordInterruptsTheReplyAlreadyInProgressOnce(personalName
     if personalName && !interrupt {
         #expect(interruptions.withLock { $0 } == 0)
     } else {
-        try await until { interruptions.withLock { $0 == 1 } }
+        try await until { notices.withLock { $0 == [input.id] } }
+        #expect(interruptions.withLock { $0 } == 1)
     }
+    #expect(notices.withLock { $0 } == (personalName && !interrupt ? [] : [input.id]))
     #expect(coordinator.isListening)
     #expect(model.requests.count == 1)
     await agent.stop()

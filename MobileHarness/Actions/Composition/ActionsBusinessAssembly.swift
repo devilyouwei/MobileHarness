@@ -372,8 +372,8 @@
                     }
                 ),
                 state: ui.home.conversation, audio: platform.audio.io(.voice), cue: platform.audio.cue(.voice),
-                haptic: platform.audio.haptic(.voice), recognition: speech.recognition, synthesis: speech.synthesis,
-                voiceActivity: speech.voiceActivity)
+                haptic: platform.audio.haptic(.voice), recognition: speech.recognition,
+                voiceActivity: speech.voiceActivity, audioFiles: try files.file(files.audioResources))
             if camera.recordingAudioHeld { lifecycle.holdVideoAudioOnBinding() }
             camera.acquireRecordingAudio = { [weak lifecycle] in
                 guard let lifecycle else { throw ActionsContainerError.unavailable }

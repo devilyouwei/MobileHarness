@@ -29,6 +29,18 @@ Speech settings presents sound source localization as a start/stop diagnostic an
 
 UI Settings and Diagnostics own the sheet, controls and localized text. SpeechPerception's keyword lexicon owns default pronunciations, Mandarin and English text conversion and a settings document in Storage. ApplicationControl routes list operations. The diagnostic and conversational detectors read the same vocabulary, and Assistant rechecks the authorized phrase before interrupting. An empty saved list disables interruption keywords. Actions' audio detection presentation owns the active capture after a bounded startup request returns. Page exit, explicit stop, role shutdown and native failure terminate capture and release the microphone. Update the speech, diagnostics and settings guides and verify repeat hits, saved edits and cancellation.
 
+## Isolated interruption keywords
+
+SpeechPerception carries the matched keyword on the final recognition for the same VAD utterance. Assistant Input consumes a final consisting only of an admitted interruption keyword as a control. A longer final retains its complete transcript, and a subsequent utterance is independent.
+
+## Confirmed interruption feedback
+
+Assistant Workflow publishes one foreground interruption notice after reply generation joins and Action cleanup succeeds. The execution session presents the same three-second notice for every accepted interruption source. An idle wake, stale match or failed cleanup produces no success notice. The Assistant workflow guide owns this completion contract.
+
+## Isolated call playback
+
+The wake-word editor saves a localized or customized reply text and a persistent fileID. Generate a mono Float32 WAV at save time through the configured synthesizer, publish it under Resources/Audio in application support, then revision-check the profile commit. Keep the prior profile on failure. Storage owns the file namespace, SpeechPerception enrollment coordinates the profile write, and Assistant selects the saved response for an isolated call. Speech.Playback.speak accepts exactly one of fileID or audioID. Both sources share native playback controls and execution-scoped feedback. Legacy profiles retain their acoustic settings and acquire a reply on the next save. The settings, speech playback and Assistant output guides own these interfaces.
+
 ## Delivery and remaining acceptance
 
 Speech settings, enrollment, the persisted text and acoustic templates, Assistant identity and in-conversation interruption are implemented. The [validation report](../../validation/Assistant-Wake-Name.md) records automated coverage, model calibration and held-out errors. Acoustic quality in ordinary speech, self-playback, room noise and human speakers on iPhone remains an open acceptance item.

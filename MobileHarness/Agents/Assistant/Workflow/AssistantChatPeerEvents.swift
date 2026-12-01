@@ -207,7 +207,12 @@ extension AssistantChatWorker {
                 if notice.kind == .userInput, view?.interactionID != notice.interactionID { return }
             }
             replyInputs.insert(input.id)
-            try await emitPlayback(notice.text, for: input)
+            if let fileID = notice.fileID {
+                let call = try Self.playback.call(["fileID": fileID.uuidString])
+                guard try emitAction(call, for: input) else { throw HarnessError.queueFull }
+            } else {
+                try await emitPlayback(notice.text, for: input)
+            }
             emit(.control("agent.finished"), for: input)
         } catch is CancellationError {
             if hostCancelledInput?.id != input.id { emit(.control("agent.cancelled"), for: input) }

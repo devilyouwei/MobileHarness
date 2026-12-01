@@ -26,6 +26,7 @@ extension SpeechPlayback {
         using playback: @escaping @Sendable (AudioStream, any FunctionInput) async throws -> Void
     ) async throws {
         try await SpeechActions.speak(invocation: invocation) { id, invocation in
+            guard case .cached(let id) = id else { throw SpeechActionError.missingAudio }
             try await self.play(audioID: id, invocation: invocation, using: playback)
         }
     }

@@ -8,22 +8,29 @@ extension SpeechActions {
     /// Play an existing single-use audio handle; never synthesize text here.
     @Action(
         domain: "Speech", module: "Playback", title: "Read reply aloud",
-        doc: "Play the synthesized reply audio identified by audioID until playback drains.", kind: .finite,
+        doc: "Play cached audioID or persistent fileID until playback drains.",
+        parameters: [
+            .init("audioID", type: .string, required: false, description: "Single-use cached audio UUID."),
+            .init("fileID", type: .string, required: false, description: "Persistent audio file UUID."),
+        ], kind: .finite,
         completion: "Playback drained and audio lease released.", timeout: .seconds(300))
     public static func speak(
         invocation: any FunctionInput,
-        using play: @escaping @Sendable (String, any FunctionInput) async throws -> Void
+        using play: @escaping @Sendable (SpeechPlaybackSource, any FunctionInput) async throws -> Void
     ) async throws {
         try Task.checkCancellation()
-        let id: String
+        let source: SpeechPlaybackSource
         do {
             let arguments = ActionArguments(invocation.call.parameters)
-            try arguments.validateAllowedKeys(["audioID"])
-            let value = try arguments.requiredString("audioID", maximumUTF8Bytes: 36, allowBlank: false)
+            try arguments.validateAllowedKeys(["audioID", "fileID"])
+            guard invocation.call.parameters.count == 1, let key = invocation.call.parameters.keys.first else {
+                throw SpeechActionError.missingAudio
+            }
+            let value = try arguments.requiredString(key, maximumUTF8Bytes: 36, allowBlank: false)
             guard let parsed = UUID(uuidString: value) else { throw SpeechActionError.missingAudio }
-            id = parsed.uuidString
+            source = key == "fileID" ? .file(parsed) : .cached(parsed.uuidString)
         } catch { throw SpeechActionError.missingAudio }
-        try await play(id, invocation)
+        try await play(source, invocation)
         try Task.checkCancellation()
     }
 
@@ -51,7 +58,7 @@ struct SpeechPlaybackExecution: ActionExecutable {
 
     func execute(_ invocation: any FunctionInput) async throws -> ActionCompletion {
         try await SpeechActions.speak(invocation: invocation) {
-            try await playback.play(audioID: $0, invocation: $1)
+            try await playback.play(source: $0, invocation: $1)
         }
         return .completed
     }

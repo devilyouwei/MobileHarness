@@ -11,13 +11,16 @@ public struct SpeechRecognition: Codable, Sendable, Equatable {
     public let generation: String?
     public let failure: String?
     public let wakeMatch: SpeechKeywordMatch?
+    public let interruptionMatch: SpeechKeywordMatch?
     public let nameOnly: Bool?
     public let oldestWindowBeforeOnset: Duration?
 
     public init(
         _ kind: Kind, text: String, generation: String?, failure: String? = nil,
-        oldestWindowBeforeOnset: Duration? = nil, wakeMatch: SpeechKeywordMatch? = nil, nameOnly: Bool? = nil
+        oldestWindowBeforeOnset: Duration? = nil, wakeMatch: SpeechKeywordMatch? = nil, nameOnly: Bool? = nil,
+        interruptionMatch: SpeechKeywordMatch? = nil
     ) {
+        self.interruptionMatch = interruptionMatch
         self.wakeMatch = wakeMatch
         self.nameOnly = nameOnly
         self.kind = kind
@@ -28,6 +31,12 @@ public struct SpeechRecognition: Codable, Sendable, Equatable {
     }
 
     func validate() throws {
+        if let interruptionMatch {
+            guard kind == .final, interruptionMatch.generation == generation,
+                interruptionMatch.wakeProfileRevision == nil
+            else { throw CommunicationError.invalidPayload }
+            try interruptionMatch.validate()
+        }
         if let wakeMatch {
             guard kind == .final, wakeMatch.generation == generation, wakeMatch.wakeProfileRevision != nil,
                 nameOnly != nil

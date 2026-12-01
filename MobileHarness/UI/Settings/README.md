@@ -202,3 +202,5 @@ The Speech page starts with sound source localization. Users can start or end ca
 语音合成菜单包含 Apple、MOSS TTS Nano 和 Kokoro 82M。选择 Kokoro 后显示语音语言
 和音色菜单。切换语言会选择该语言的默认音色，音色菜单只列出该语言的候选项。
 音色随合成偏好保存，下一条 Kokoro 合成请求使用已应用的选择。
+
+The wake-word sheet edits the reply text alongside the name and switches. Saving generates the audio when needed, and a legacy profile can save without recording again.

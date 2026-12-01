@@ -58,6 +58,7 @@
         @State private var opened = false
         @State private var error: String?
         @State private var capture: Task<Void, Never>?
+        @State private var replyText = ""
         @State private var needsNewRecordings = false
 
         var body: some View {
@@ -77,6 +78,14 @@
                                 Divider()
                             }
                             .frame(maxWidth: 300)
+                            VStack(spacing: 8) {
+                                Text(copy.text("Wake reply")).font(.subheadline).foregroundStyle(.secondary)
+                                TextField(copy.text("Wake reply"), text: $replyText)
+                                    .multilineTextAlignment(.center)
+                                    .accessibilityIdentifier("settings.wakeWord.reply")
+                                Divider()
+                            }
+                            .frame(maxWidth: 300)
                             Spacer(minLength: 8)
                             VStack(spacing: 12) {
                                 Toggle(copy.text("Interrupt when called"), isOn: $interruptWhenCalled)
@@ -87,6 +96,9 @@
                             }
                             .padding()
                             .background(Color(uiColor: .secondarySystemGroupedBackground), in: .rect(cornerRadius: 16))
+                            if hadProfile && initial?.replyText == nil {
+                                Text(copy.text("Save to generate the wake reply.")).font(.callout)
+                            }
                             if needsNewRecordings && !editingSamples {
                                 Text(copy.text("Record the name again for the current model.")).font(.callout)
                             }
@@ -121,8 +133,14 @@
                         }
                     }
                     ToolbarItem(placement: .confirmationAction) {
-                        Button(copy.text("Save")) {
-                            finish(.save(id, name, wake: wakeWhenCalled, interrupt: interruptWhenCalled))
+                        Button {
+                            let trimmed = replyText.trimmingCharacters(in: .whitespacesAndNewlines)
+                            finish(
+                                .save(
+                                    id, name, wake: wakeWhenCalled, interrupt: interruptWhenCalled,
+                                    replyText: trimmed.isEmpty ? copy.text("I'm here.") : trimmed))
+                        } label: {
+                            if busy { ProgressView() } else { Text(copy.text("Save")) }
                         }
                         .disabled(!canSave)
                     }
@@ -134,6 +152,7 @@
                     try Task.checkCancellation()
                     name = value.name ?? ""
                     hadProfile = value.name != nil
+                    replyText = value.replyText ?? copy.text("I'm here.")
                     initial = value
                     wakeWhenCalled = value.wakeWhenCalled
                     interruptWhenCalled = value.interruptWhenCalled
@@ -152,8 +171,7 @@
                 return false
             }
             if editingSamples { return progress.accepted == 3 }
-            return name != initial?.name || wakeWhenCalled != initial?.wakeWhenCalled
-                || interruptWhenCalled != initial?.interruptWhenCalled
+            return hadProfile
         }
 
         private var recordingControl: some View {

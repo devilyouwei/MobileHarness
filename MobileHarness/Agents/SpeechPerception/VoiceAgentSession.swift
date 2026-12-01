@@ -19,7 +19,7 @@
         let cancelReply: @MainActor () async throws -> Void
         let startSpeech: (any SpeechSynthesisCapability, AudioCache) async throws -> Void
         let stopSpeech: () async -> Void
-        let preparePlayback: @Sendable (String) async throws -> Void
+        let preparePlayback: @Sendable (String, String?, String, String) async throws -> Void
         let playbackChanged: @Sendable (String, Bool, ContinuousClock.Instant) async -> Void
         let makePerception:
             (
