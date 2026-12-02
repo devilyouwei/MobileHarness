@@ -1,6 +1,6 @@
 # ModelKit — Independent Inference SDK
 
-[开发规范](AGENTS.md)
+[Development guide](AGENTS.md)
 
 ## Purpose and boundaries
 
@@ -179,36 +179,36 @@ The Responses adapter maps minimum and enabled modes to provider-specific wire f
 
 Apple TTS retains one native synthesizer per capability, fences request cleanup and emits its first bounded PCM portion immediately. See [Apple TTS](Speech/TTS/Apple/README.md).
 
-## 独立制品文件所有权
+## Artifact file ownership
 
-ModelKit 自行拥有制品目录、文件存储、下载与后台恢复，不接收 Storage/FilesContainer。默认根在 Application Support/MobileHarness/Models，installed 保存安装收据和文件，staging 保存传输计划及恢复数据；原安装位置与收据兼容。关闭制品接纳后取消并加入下载、报告清理错误；App 只转交系统事件与调度启停。显式资源 URL 和协议注入用于独立装配与测试。
+ModelKit stores installed artifacts and receipts under Application Support/MobileHarness/Models. The staging area holds transfer plans and resume data. Closing artifact admission cancels and joins downloads and reports cleanup failures. The host forwards system transfer callbacks.
 
-## 分类异常诊断
+## Failure diagnostics
 
-LLM 中立失败诊断向消费者提供原因/协议阶段及安全标识；具体 Provider 在校验点记录，ModelKit 不决定 Agent 的恢复或用户提示。见 [Chat](Language/LLM/README.md)。
+Chat providers report the protocol stage and bounded identifiers at the point of failure. Consumers decide how to recover. [Chat](Language/LLM/README.md)
 
-## 基础能力审查
+## Foundation capabilities
 
-制品下载一次读取／解码恢复计划，按 ID/revision/endpoint 选择复用；旧暂存迁移和完整文件复用保留。ModelLanguageContainer 每次操作解析当前绑定；不存在进程级 manager 或共享语音配置。ModelKitRuntime 不包含 App 源码或其他项目模块依赖。
+Transfer recovery checks the model ID, revision and endpoint before reusing verified staged files. The language container resolves the current binding for each operation. Managers and speech settings belong to the root instance.
 
 ## Root and child ports
 
-| 子能力 | 对外协议／内容 |
+| Capability | Public interface |
 | --- | --- |
-| language | ModelLanguageProviding：聊天、本地 Decision、当前绑定配置及统一资源控制 |
-| speech | ModelSpeechProviding：识别／合成／VAD，选择配置及按语音类别的资源控制 |
-| vision | ModelVisionProviding：单帧姿态、可用性及统一资源控制 |
-| artifacts | ModelArtifactsManaging：准备、库存、下载、取消及带宿主静默屏障的删除 |
+| Language | ModelLanguageProviding supplies chat, decisions and resource controls. |
+| Speech | ModelSpeechProviding selects and prepares speech providers by capability. |
+| Vision | ModelVisionProviding exposes visual inference and resource controls. |
+| Artifacts | ModelArtifactsManaging exposes inventory, preparation, download, cancellation and removal. |
 
-语言／视觉共享 ModelResourceControlling 的 load、warmup、unload、status；语音按类别提供同名操作，状态对应所选后端、卸载覆盖同类本地与系统后端。子能力不暴露注册、manager 或根关闭权限；首次准备和后台恢复共用一个实例级准备任务。查询元信息不加载权重。关闭推理不终止后台制品传输；根 stop 先加入推理，再关闭制品，最后终止 manager；Storage 独立关闭。取消与生命周期拒绝不升级为故障；真实调用失败及流失败由所属子能力通过注入的中立回调上报给宿主。
+Language and vision expose load, warmup, unload and status through ModelResourceControlling. Speech resolves these operations by category. Background transfer and inference have separate admission gates. Root stop drains inference before closing artifacts and the manager.
 
 [Gemma4](Language/LLM/Gemma4/README.md) owns context fitting, local engine timing and OpenAI-style native tool adaptation. Tool requests preserve complete instructions/declarations/history and fail explicitly if the local window cannot fit them; tool execution remains caller-owned.
 
-模型根生命周期和配置拒绝完整报告原始 Error；生命周期拒绝和取消由宿主区分记录／广播，不丢弃底层错误信息。
+Lifecycle and configuration failures preserve the original error. The host decides how to present cancellation and closed admission.
 
-根目录 ModelFailure.swift 由基础 ModelKit 目标拥有；根start／setForeground／stop类型化抛错，ModelScope报告统一结构。模型推理／流的既有领域错误契约保留，完整底层对象放在报告的underlying；制品及装配清理均使用同一复合结构。
+ModelFailure belongs to the base ModelKit target. Root lifecycle calls throw this type. Reports keep underlying errors and cleanup failures from providers and artifacts.
 
-语言／语音／视觉 warmup 统一提供 reportLoading 回调，只报告实际资源加载等待，不承载 UI／Signal 或业务展示。
+Warmup's reportLoading callback marks an actual resource load or wait.
 
 ## Artifact observation
 
@@ -228,15 +228,15 @@ Retained artifact-operation failure counts remain Runtime; they do not establish
 
 ModelPreparationRequirement and ModelPreparationStep expose generic language/recognition/synthesis/voiceActivity/vision preparation. ModelContainer.preparationSteps preserves requested order, deduplicates requirements and binds the same root capabilities. ModelKit interprets ready/unmanaged as ready and forwards actual loading reports; callers choose required capabilities and activation time. No UI, Agent or AppLifecycle dependency is introduced.
 
-ModelLanguageProviding.chatModel(configuration:) 返回固定配置的轻量 ChatModel（能力句柄与可选模型名称），不占推理槽位，不要求调用方关闭或重开。ModelLanguageContainer.chat(request, using:) 直接指定配置，nil 为本地；普通 chat(request) 捕获当前默认配置。默认配置改变不替换在途实例。云端按不可变配置通过同根 ModelManager 复用客户端，沿用注册资源容量而不设置两个请求槽位；同客户端请求并行，各自取消/完成。根停止统一加入客户端与资源。
+chatModel(configuration:) returns a lightweight handle bound to a configuration. A default change affects later resolutions. Cloud clients are reused within the root by immutable configuration. Requests sharing a client retain independent cancellation.
 
-本地 Chat 共用根下 SerialChat：一项运行，默认最多八项等待，ModelContainer 的 maximumPendingLocalChats 初始化参数可配置非负容量；满时明确 inputBusy。接纳返回 queued session，获得执行占用后为 running；等待取消释放名额，运行取消加入 Provider 原生清理后才推进 FIFO。暂停/关闭取消并加入等待和运行。结束后保留的句柄不占队列。其他后端保持各自默认互斥资源策略。模型、并发和资源回收归 SDK，Agent 不管理模型租约。
+SerialChat admits one running local request and by default eight waiting requests. maximumPendingLocalChats changes the waiting capacity. Overflow returns inputBusy. Running cancellation joins native cleanup before the FIFO advances.
 
-## Decision 能力
+## Decision models
 
-language.decision 默认 D3 Edge；decisionModel(id) 可选 Vela 3 Fast、Vela 3.1 Fast 和 Laya Multilingual。DecisionCapability 同时提供 choice 和 noul，ModelKitD3 封装 D3/Vela/Laya 原生格式，基础 ModelKit 的 ChatDecision 提供通用聊天布尔/候选适配。ModelKit 不执行上层打断策略，不自动切换模型。独立资源租约及取消清理见 [JEV](Language/JEV/README.md)。
+The default native Decision binding is D3 Edge. The registry also exposes Vela and Laya models by ID. ChatDecision adapts chat results to the choice and Boolean interfaces. [Decision adapters](Language/JEV/README.md)
 
-Chat 的可选 onDispatch 回调报告实际 HTTP/本地推理开始边界，供上层原子持久化请求；详见 [LLM](Language/LLM/README.md)。
+The optional chat dispatch callback marks actual HTTP submission or local generation. [Chat](Language/LLM/README.md)
 
 Immutable ChatModel bindings forward tool/image capability queries to the capability selected by their frozen configuration. Local lookup is load:false, so querying Gemma tools does not load weights; cloud bindings reuse the root cache. Changing the default Assistant selection does not change a retained Writer/local binding. Capability query failure returns false; chat execution still reports its original error.
 

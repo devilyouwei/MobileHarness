@@ -1,5 +1,7 @@
 # Media Records and App Album
 
+MediaStore coordinates file publication with the SQLite media index. Collecting an item makes it available through album queries and scoped reads.
+
 ## Responsibility and relationships
 
 MediaRepository defines file reservations and independent album collection records. MediaStore combines injected metadata and byte stores; SQLiteMediaRepository owns the SQL adapter in StorageSQLite. StorageMedia depends on StorageCore and StorageFiles only. Actions owns photo validation, native effects and presentation; Storage never imports UI, PlatformKit or Agents.
@@ -24,7 +26,7 @@ Native device acceptance is tracked in [album validation](../../../../docs/valid
 
 [Storage](../../README.md) · [Database](../README.md)
 
-删除回执区分逻辑删除成功与文件清理问题；逻辑提交后即从当前UI列表移除，清理失败明确提示并保留恢复状态。
+A deletion receipt distinguishes the logical commit from file cleanup. The visible list drops a committed deletion even if the file still requires recovery.
 
 ## Movie publication and image isolation
 
@@ -49,4 +51,4 @@ SQLiteMediaRepository owns reservation, publication-state changes, album inclusi
 
 GRDB records and SQL operations compile in StorageSQLite. Public records and ports compile in their original SQL-free targets; Package.swift assigns each source exactly once. GRDB row types stay internal. Schema/index definitions and explicit CodingKeys live with the record. Repository entry points use the shared database pool; table helpers borrow the caller's transaction and never independently commit, start workers or create another pool. Connection admission, rollback and joined shutdown follow [SQLite](../README.md); see [Database relationships](../README.md) for adjacent table contracts.
 
-实时图片读取只通过完整 StorageOwner 校验 source/session/input；不存在历史按 input 跨 session 读取入口。历史页面使用日志，不依赖本表恢复图片。
+Live image access checks the complete StorageOwner, including source, session and input. Historical diagnostic images come from captured request logs.

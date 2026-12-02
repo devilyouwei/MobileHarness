@@ -1,5 +1,7 @@
 # File and Document Storage
 
+FilesContainer supplies confined file and document stores for settings, photos and workspaces. Each store validates its namespace and path before reading or replacing data.
+
 ## Responsibilities and interfaces
 
 StorageFiles depends on StorageCore, Foundation and Synchronization. FilesContainer configures the settings, photos and workspaces namespaces. It exposes document(Value.self, in:name:) and file(namespace:). Callers own their business Codable types. The same container owns configuration documents, photo bytes and workspaces through separate access capabilities.

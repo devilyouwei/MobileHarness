@@ -1,5 +1,9 @@
 # Chat — Reusable model-request mechanisms
 
+Shared chat code builds model requests, renders prompt resources, consumes provider events and records invocation evidence. The calling role supplies the history and policy for each request.
+
+<a id="直接关系与数据流"></a>
+
 ## Responsibilities and boundaries
 
 Shared Chat adapts ModelKit requests/events, records request evidence, renders immutable templates, validates communication projections and transforms neutral messages/results. It owns no Assistant conversation state, Decision policy, foreground Task, Writer notifications, role speech producer or role lifecycle. Those belong to [Assistant](../../Assistant/README.md) and other role owners.
@@ -30,6 +34,8 @@ flowchart LR
     Templates["Immutable localized templates"] --> Roles["Role prompt assembly"] --> Request
 ```
 
+<a id="request-only-state-images"></a>
+
 ## Request projection and feedback bounds
 
 AgentChatContextBuilder retains complete native call/result groups. Orphan, duplicate or incomplete native results fail. It removes oldest unprotected groups until the request fits 64 messages, 65,536 counted UTF-8 bytes and five images, including caller-specified reservations. System messages, current user intent, the protected suffix and protected image identities remain intact. Protected content that cannot fit fails explicitly. This changes only the model projection, not durable history. Provider token fitting belongs to ModelKit.
@@ -37,6 +43,8 @@ AgentChatContextBuilder retains complete native call/result groups. Orphan, dupl
 State images attach to the matching current user message without changing its text or existing attachments. Duplicate image identities and excessive image count fail. The system manifest carries ID/source/MIME/dimensions/byte count and one-based image positions; an unsupported model receives an unsupported-delivery manifest without image bytes. The caller owns source selection, resource scopes, current-input matching and ephemeral-history filtering.
 
 Execution observations preserve explicit empty/scalar values, structured business values, partial reports, failure codes, uncertainty and rejection evidence. Successful native values remain exact. Rejections include executed=false; report detail is serialized without discarding failed leaves. Projection does not choose continuation or infer model origin from a function path. [Assistant](../../Assistant/README.md#results-history-and-continuation) owns its per-round reasoning rules.
+
+<a id="assistant-全双工调度"></a>
 
 ## Driver lifecycle and capacity
 
@@ -47,6 +55,8 @@ The text stream holds at most 8,192 fragments, with a cumulative 8,192-fragment 
 Timing is a provider-owned monotonic snapshot from actual dispatch to the first nonempty text or validated native argument delta, whichever comes first. Private reasoning and execution latency are excluded. Unsupported providers produce no invented timing. The driver passes snapshots through the same recording boundary.
 
 ## Model request recording
+
+The application-control Skill selects `actions.ui.screenshot` when using Window or AppPage capture. Its producer binds each encoded image to the Action's snapshot ID. Shared Chat attaches the scoped images with that ID and the request history shows images from the recorded model request. Capturing and interacting are separate Actions.
 
 AgentModelRequestRecording serializes neutral request messages, tool schemas, model output/events and images. Its transport callback emits ModelRequestLogUpdate values for actual HTTP requests, response headers/status, body/SSE bytes and termination. HTTP capture replaces the parallel local event recording. Capture persistence failure is retained; final evidence failure preserves the primary error as well as recording failure.
 

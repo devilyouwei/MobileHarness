@@ -1,5 +1,7 @@
 # Bounded Process Memory
 
+The in-memory storage mechanisms bound streams, serialize admission and keep leased values alive until release or retirement.
+
 ## Responsibility and implementation
 
 File/document memory fixtures belong to Files. BoundedMemoryStream and MemoryLeaseStore retain existing byte/item/owner/finish/failure contracts. StorageOperationGate admits one operation plus16 FIFO waiters by default; configurable0–1024 waiters reject invalid configuration.
@@ -18,4 +20,4 @@ Cancellation completion: ordinary gate callers reject cancellation before their 
 
 Runtime state belongs to each capability or business Container. Agent context adapters read explicit snapshots; this directory only provides bounded memory primitives.
 
-MemoryLeaseStore 的移除回调使用明确 released/failure 原因。正常 release 仍留下 missing tombstone、关闭旧值并加入生产者取消；真实 fail/过期保留原错误，二者不再依靠同一个 Error 推断。
+MemoryLeaseStore reports release and failure as distinct removal reasons. Release leaves a missing-handle marker, closes the old value and joins producer cancellation. Failure preserves the original cause.

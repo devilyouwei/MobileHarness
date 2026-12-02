@@ -1,5 +1,7 @@
 # Language Capability Contracts
 
+Language defines chat and decision interfaces. Chat providers consume ordered messages, while decision providers return a selected candidate or Boolean judgment for a bounded request.
+
 ## Responsibilities
 
 Language owns provider-neutral conversation and candidate-selection interfaces. Chat consumers supply message history, prompts, tools and optional attachments. Decision consumers supply a question, current text and ordered candidates. The calling Agent owns continuation and interprets model output.

@@ -1,8 +1,10 @@
 # Speech functions and execution
 
+SpeechModule binds playback, listening and detection operations to their respective owners. Its execution endpoint routes each call to the current voice session.
+
 ## Responsibilities and module relationships
 
-Speech owns playback, listening and audio detection functions. SpeechExecutionEndpoint weakly binds the root voice session and validates its identity. SpeechModule receives explicit playback, listening, gesture and detection capabilities. Agents own generation, listening policy and raw PCM consumption. Gateway invokes the registered functions. App supplies the foundation services and root lifetime.
+Speech owns playback, listening and audio detection functions. SpeechExecutionEndpoint weakly binds the root voice session and validates its identity. SpeechModule receives explicit playback, listening, gesture and detection capabilities. Agents own generation, listening policy and raw PCM consumption. Gateway delivers authorized calls to the Actions execution endpoint. App supplies the foundation services and root lifetime.
 
 ## Implementation
 
@@ -21,6 +23,7 @@ Speech owns playback, listening and audio detection functions. SpeechExecutionEn
 | --- | --- | --- |
 | speak | One UUID, either audioID for a cached stream or fileID for a persistent WAV. Returns after drain and lease release. | 300 seconds |
 | setVolume | One finite volume from 0 to 1. Changes current and future playback gain. | 3 seconds |
+| startListening / stopListening | Validate the invocation and forward explicit listening intent to the session owner. | 90 seconds |
 | update | Strict Boolean enabled and paused, positive UInt64 revision and optional startup feedback. | 90 seconds |
 
 The root preloads listening cues before readiness. The internal Speech.Listening.prepare function remains available for gesture preparation. Home starts listening directly. Speech.Detection.run associates readiness and execution with the individual request.

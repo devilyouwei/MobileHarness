@@ -1,5 +1,7 @@
 # ModelKit Artifact Configuration
 
+ModelArtifactCatalog decodes the packaged catalog and validates artifact sources and file declarations. Management consumes those records to plan installation.
+
 Config owns the single bundled [model-catalog.json](model-catalog.json) and [ModelArtifactCatalog.swift](ModelArtifactCatalog.swift): source/package/architecture declarations, bounded parsing, validation and architecture resolution. Both compile into ModelKitRuntime; this directory introduces no target or external project dependency.
 
 ## Interfaces and flow

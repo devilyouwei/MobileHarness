@@ -1,6 +1,5 @@
 # StorageCache — Scoped PCM Handles
 
-## Summary
 
 Share bounded, single-use PCM streams between independent synthesis and playback owners.
 
@@ -41,18 +40,18 @@ Single-checkout handles, bounded PCM, owner-scoped cleanup and error retention.
 
 ## Lifecycle-owned conversation and audio
 
-语音句柄不设置读等待或错误记录 TTL；生命周期由播放完成、输入/会话结束、实际异常或显式取消决定。PCM 容量有界，超限及关闭明确失败；owner 负责取消并加入生成与播放工作。
+Handles remain valid until completion, release, cancellation or an actual error. The stream enforces its PCM capacity. Its owner joins synthesis and playback work.
 
 Audio continues using common bounded memory/lease contracts; no SQLite, file backend or third-party package dependency is introduced.
 
-## Storage 容器关系
+## Cache container
 
-CacheContainer 按会话创建、复用和关闭 AudioCache。根接纳屏障同步拒绝新句柄与读取；AudioCache.shutdown 合并并加入同一取消任务。AudioFrame 持有 CacheBuffer，流交接不重建字节。
+CacheContainer reuses AudioCache by session. Closing admission rejects new handles and reads. Shutdown callers join the same cleanup task. Each AudioFrame retains its original CacheBuffer.
 
-## 统一容器异常通道
+## Failure reporting
 
-AudioCache 的公开有失败操作及 fail 保留原生流错误并报告，根传入相同报告器；CancellationError 不作为运行故障。原有句柄/内存/取消加入机制不变。
+AudioCache reports stream failures through the injected StorageFailureReporter and preserves the original error.
 
-正常释放经 AudioStream.retire 失效旧流，不报告容器故障；真实 fail 继续报告。释放后的 lookup/next/append 仍明确失败，不以忽略所有 missing 来屏蔽真实访问异常。正常完成/取消/错误三种原因保持独立。
+Normal release retires the stream. Later reads and appends on that handle fail. Cancellation and stream failure retain their own outcomes.
 
-私有 checkAdmission 只翻译并抛出原生错误，register/begin/validate/checkout 各在公开操作边界报告该接纳失败，不重复报告内部检查；原错误、关闭、取消和清理契约保持。
+Public operations report admission failures at their boundary, once per failed operation.

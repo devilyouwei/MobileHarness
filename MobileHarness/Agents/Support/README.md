@@ -1,5 +1,7 @@
 # Agents Support — Cognitive adapters and shared mechanisms
 
+Support connects role code to communication, execution, context, chat and configuration. Role-specific policy lives with the Assistant, Writer and deterministic role implementations.
+
 ## Ownership and compilation
 
 Support owns reusable cognitive authorization, input/execution correlation, routing, result projection, failures, configuration, Chat, Context and communication. Role-private schemas and business policy stay in the role directory. Core compiles independently as AgentCore with FunctionContracts; other sources compile as Agents and use Gateway public APIs and selected foundations, without Actions, CallRuntime or ExecutionRuntime implementations.
@@ -76,6 +78,8 @@ The output adapter derives stable, domain-separated execution tokens for rounds,
 
 AgentGatewayAssembly receives SignalTransport and GatewayAdmission and prepares cognitive communication. App configures GatewayContainer and supplies the Actions host for ActionExecutionTransport to connect to transport. Observation scopes expose independent Signal ports. Camera/device ports exclude scene, root shutdown and native idle-join controls.
 
+<a id="lifetime-bounds-and-failures"></a>
+
 ## Lifetime, capacity and failures
 
 OutputGateway propagates resource cleanup failure to the caller of session cancellation after all scheduled and direct work joins. Endpoint retirement and shutdown publish resource failures through the output failure observer.
@@ -97,6 +101,8 @@ GatewayOutputConsumer.callInternalTool requires the registered role's internalTo
 Task retirement is bound to the registered executor. OutputGateway closes grant admission, joins or cancels existing work according to terminal status, then revokes the admission generation. InputGateway records successful local retirement for diagnostics. Already missing grants from cleanup/restart can converge without fabricating an active grant.
 
 Writer may request execution authorization after admitting a new ordinary message. The port authenticates message/session/both incarnations; failed business admission rolls back that grant. Progress/terminal events retain the bound scope. Writer owns its report worker and joins it during pause/stop; reports are published once without redelivery, and user notification has an independent worker. OutputGateway depends only on AgentMessageRepository for communication trace records, without Task/workspace ownership APIs.
+
+<a id="agent-owned-island-publication"></a>
 
 ## Shared Island transport
 

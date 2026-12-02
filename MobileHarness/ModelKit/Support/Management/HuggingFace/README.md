@@ -1,6 +1,5 @@
 # Hugging Face Artifact Transfer
 
-## Summary
 
 Concrete ModelArtifactDownloader using swift-huggingface 0.9.0 metadata and native persisted background file transfer.
 
@@ -38,4 +37,4 @@ Progress is actual byte-weighted delegate state including reused files. The host
 
 [Parent design](../README.md)
 
-单次读取／解码 .hub-plan.json，基于同一 ID/revision/endpoint 快照决定复用；计划不匹配时按原下载流程重新获取元数据，不二次读取本地计划。只复用当前 .hub-plan/.hub-resume 所属且校验通过的文件，不导入旧 .hub-snapshot。
+The downloader decodes .hub-plan.json once per recovery attempt. It checks ID, revision and endpoint, then reuses verified files from the matching plan. A mismatched plan requires fresh metadata.

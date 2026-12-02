@@ -1,5 +1,7 @@
 # NexArm Device Capabilities
 
+The NexArm adapter frames native packets, manages Bluetooth or serial I/O and reports device measurements. Connection identity and fresh feedback govern when a caller can use a measurement.
+
 ## Responsibilities
 
 PlatformKit owns the reusable NexArm device capabilities below, independent of any action or business workflow.

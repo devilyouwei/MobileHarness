@@ -1,6 +1,8 @@
 # Assistant state triggers
 
-[Controls](../Controls/README.md#state-writes) validates a host or model write and passes its normalized value, previous table value and request context to the shared trigger dispatcher. At worker initialization, [AssistantTriggers.swift](AssistantTriggers.swift) binds handler names and validates the role schema.
+Assistant registers trigger handlers for its declared state variables. A validated state write supplies the previous value, normalized new value and request context.
+
+[Controls](../Controls/README.md#state-reads-and-writes) validates a host or model write and passes its normalized value, previous table value and request context to the shared trigger dispatcher. At worker initialization, [AssistantTriggers.swift](AssistantTriggers.swift) binds handler names and validates the role schema.
 
 | Handler | Condition and effect | Publication |
 | --- | --- | --- |

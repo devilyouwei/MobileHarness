@@ -1,8 +1,6 @@
 # Apple PCM Speech Synthesis
 
-## Summary
-
-System AVSpeechSynthesizer output as managed cancellable PCM, selected when custom synthesis is disabled/unavailable.
+AppleSpeechSynthesis receives PCM from AVSpeechSynthesizer and emits bounded synthesis events. The caller consumes the audio and controls physical playback.
 
 ## Ownership and boundaries
 

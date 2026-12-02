@@ -1,5 +1,7 @@
 # Assistant input
 
+Assistant input admission groups eligible signals into batches and decides when to start, continue or interrupt a reply. Listening consent, quiet-mode exit and feedback admission have separate gates.
+
 Assistant owns input admission, batch text, quiet wake and interruption policy. Prompt resources are under [Resources/Agents/Assistant/Input](../../Resources/Agents/Assistant/Input).
 
 The localized input protocol shows the reply interruption marker from Assistant's prompt resources. It describes retained reply text as function tokens whose mapped Actions all completed and Action Results as the source of returned values and execution errors.
@@ -59,6 +61,8 @@ flowchart TD
 
 For each onset, the VAD and ASR Signals carry the oldest capture time of its preceding 64 complete windows when available. Assistant compares that time with T0 to classify the onset even when the ASR final arrives on its channel first. The first released batch keeps late speech separate from retained input. Its user message contains the timestamped inputs admitted to that batch. The system marker in conversation history identifies the preceding interrupted reply. A capture replacement clears observation state and restarts counting. Revoking consent ends the observation and cancels its watchdog. Queued text remains eligible after any outstanding reply cleanup settles. See [the worker's recovery policy](../Workflow/README.md).
 
+<a id="listening-and-quiet"></a>
+
 ### `speaking` and `quiet`
 
 The Assistant owns a Boolean conversation gate, `state.speaking`, with default `true`. Legacy `full` and `half` restore as `true`. Legacy `quiet` restores as `false` with its saved wake agreement. PlatformKit and SpeechPerception own the physical duplex policy.
@@ -68,6 +72,8 @@ While the gate is false, the selected Decision handles nonempty ASR finals. The 
 After validating the session, capture generation, utterance and saved revision, the Assistant applies the two name-match permissions independently. Wake permission opens a quiet listening gate. Interrupt permission lets the existing interruption barrier drain a reply active at onset. The final ASR repeats the match, and up to 128 utterance receipts prevent duplicate actions. For an eligible isolated call, Input looks up the persistent file ID for the matched profile revision and submits the saved reply independently of generation. A final that contains the name and a command goes through ordinary admission. Speech after a separate name endpoint also receives ordinary admission, including when it falls inside the post-interruption window. A wake-only isolated call during an active reply leaves playback alone. An interrupt-only isolated call stops an eligible reply silently. The written name remains available to prompt construction with both switches off.
 
 A host write entering quiet joins interruption cleanup. A model write settles in its originating round and retires the audio handles owned by that input. Microphone recovery preserves the gate.
+
+<a id="流式关键词快停"></a>
 
 ## Streaming keyword interruption
 

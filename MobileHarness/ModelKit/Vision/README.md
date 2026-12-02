@@ -1,8 +1,6 @@
 # Single-image vision inference
 
-## Summary
-
-Model-independent single-image pose, face, and hand requests and results use upright pixel coordinates and preserve request identity.
+Vision defines single-frame pose, face and hand requests. Provider adapters map their image and tensor coordinates back to the upright input image.
 
 ## Ownership and boundaries
 

@@ -1,5 +1,7 @@
 # Apple System Language Model
 
+AppleChat turns a text conversation into a request-local FoundationModels session. The adapter converts cumulative native output into ordered chat events under a managed resource lease.
+
 `AppleChat` implements `ChatCapability` in the standalone `ModelKitAppleLLM` product, using FoundationModels on iOS/macOS 27+. Its only project dependency is ModelKit. No application module, third-party model package, HTTP service or tool executor is involved.
 
 ## Interface and data flow

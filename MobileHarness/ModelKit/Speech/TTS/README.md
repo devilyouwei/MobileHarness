@@ -1,8 +1,6 @@
 # Text-to-PCM Synthesis Contract
 
-## Summary
-
-Context-bearing text/locale requests and audio/finished events, independent of physical playback.
+SpeechSynthesisCapability accepts text and locale and returns a stream of audio and completion events. Each provider declares its own PCM format and output limits.
 
 ## Ownership and boundaries
 

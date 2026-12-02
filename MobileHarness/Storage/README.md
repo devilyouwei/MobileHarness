@@ -1,6 +1,6 @@
 # Storage — Cache / Database / Files
 
-[开发规范](AGENTS.md)
+[Development guide](AGENTS.md)
 
 ## Responsibilities and boundaries
 
@@ -61,7 +61,7 @@ becomes memory-only success. Recovery records interrupted facts and never replay
 
 ## Persistence contracts
 
-[Database](Database/README.md) owns eleven domain tables. Assistant conversations, foreground tasks and complete messages are independent of Writer workspaces and delegation/message records; only communication and request logging are shared. Raw rounds survive task summary projection. Full HTTP request/response bytes (including SSE and images), parameters and generation metadata live in deletable logs. Clearing logs preserves business messages and results; lists/context do not load Base64. Database startup recreates the current schema whenever the stored version differs; no older data is migrated. See [schema preparation](Database/README.md#编译与生命周期). Credentials and models are outside this database.
+[Database](Database/README.md) assembles thirteen tables, including invocation evidence. Assistant conversations, foreground tasks and complete messages are independent of Writer workspaces and delegation/message records; only communication and request logging are shared. Raw rounds survive task summary projection. Full HTTP request/response bytes (including SSE and images), parameters and generation metadata live in deletable logs. Clearing logs preserves business messages and results; lists/context do not load Base64. SQLiteSchema opens version 20261201 directly, upgrades 20261123 in place and rebuilds unrecognized versions. See [schema preparation](Database/README.md#schema-and-lifecycle). Credentials and models are outside this database.
 
 [Workspaces](Database/WriterWorkspaces/README.md) coordinates current filesystem source and SQL metadata. Writer-owned selection atomically binds a delegation to one workspace without moving existing messages; Storage validates persistence constraints without choosing the work from natural language.
 No source body or historical file version is stored in SQLite. [Files](Files/README.md) owns generic
@@ -84,4 +84,4 @@ Model artifacts and transfer indexes are owned entirely by ModelKit. StorageFile
 
 Signal evidence uses the existing AgentMessageRepository boundary. Database adds immutable invocation archives; source sessions are stored when known. Existing business histories remain distinct from execution evidence, and older payloads are read under explicit legacy protocol names. See [Agent messages](Database/AgentMessages/README.md#signal-evidence).
 
-Schema 20261121 keeps agent_messages as trace records (received_at/consumed_at) shown in Settings records pages; business logic does not read them to decide processing, and Agent publications are never redelivered. The consuming Agent owns subscriptions. Storage neither waits for consumers on behalf of a producer nor creates subscriptions.
+The agent_messages table records receipt and consumption. Writer checks consumed status during input admission. Publications are sent once. The consuming Agent owns subscriptions. Storage neither waits for consumers on behalf of a producer nor creates subscriptions.

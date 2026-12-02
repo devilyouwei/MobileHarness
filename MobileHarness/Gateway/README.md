@@ -43,7 +43,7 @@ Addressed Send and Request can run concurrently on the same channel and target w
 
 Construction creates stable transport and admission ports. App configures the root once, opens it after its dependencies start and closes it before releasing endpoint owners. Suspend closes ordinary admission and joins outstanding ordinary deliveries. Trusted cleanup retains reserved capacity while draining. Stop closes the main transport and any observation scope and joins their work. An isolated observation scope owns independent transport and cleanup under the root's admission fence. Root observation scope capacity is one.
 
-SignalTransport allows up to 128 endpoints. Each envelope can declare up to 8 MiB. Addressed Send and Request also share an independent budget of 256 active deliveries and 8 MiB of retained bytes. Overflow rejects admission. Request descriptors may reserve a byte budget for replies. In-process value replies can reuse the caller's bounded request lifetime without reserving serialized reply bytes. Receiver validation, expiry and endpoint replacement still apply.
+SignalTransport allows up to 128 endpoints. Each envelope can declare up to 8 MiB. Addressed Send and Request also share an independent budget of 256 active deliveries and 8 MiB of retained bytes. Ordinary deliveries can use 240 slots. Control and cleanup retain a reserve of 16 slots and 256 KiB within the shared limits. Overflow rejects admission. Request descriptors may reserve a byte budget for replies. In-process value replies can reuse the caller's bounded request lifetime without reserving serialized reply bytes. Receiver validation, expiry and endpoint replacement still apply.
 
 ## Limits and defaults
 

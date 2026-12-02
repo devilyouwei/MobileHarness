@@ -1,8 +1,6 @@
 # Application Asset Catalog
 
-## Summary
-
-Xcode asset catalog for the app icon.
+Xcode compiles this catalog's universal AppIcon image into the application bundle. The catalog and icon-set manifests describe its build-time identity and size.
 
 ## Ownership and boundaries
 
@@ -14,7 +12,7 @@ Arrows show build-time asset/metadata movement; runtime acquisition is owned out
 
 ```mermaid
 flowchart LR
- Selection[Icon selection script] --> Catalog[Assets.xcassets]
+ Source[AppIcon.png and Contents.json] --> Catalog[Assets.xcassets]
  Catalog --> Compiler[Xcode asset compiler]
  Compiler --> Bundle[Compiled app assets]
 ```

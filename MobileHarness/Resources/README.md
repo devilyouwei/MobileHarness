@@ -1,23 +1,22 @@
 # Resources — Application Assets
 
-[开发规范](AGENTS.md)
+[Development guide](AGENTS.md)
 
-## 职责与边界
+## Responsibilities and boundaries
 
-Resources 只保存 App 层随包资源：应用图标资产目录和隐私清单。模块资源跟随所属 SwiftPM target：[Agents/Resources](../Agents/Resources/README.md) 保存 Agent、Skill 与 Catalog 声明，[Actions/Resources](../Actions/Resources/README.md) 保存 Action 翻译。ModelKit 自带制品声明并负责获取、校验和安装；业务层负责模型选择。
+The App target packages the icon catalog and privacy manifest from this directory. [Agents](../Agents/Resources/README.md) packages role and Skill declarations. [Actions](../Actions/Resources/README.md) packages function translations. ModelKit manages downloadable artifacts.
 
-## 上下游链路
+## Upstream and downstream
 
 ```mermaid
 flowchart LR
-    Build["Xcode 打包"] -->|复制资源| Resource["Resources"]
-    Resource -->|图标和隐私声明| Bundle["App bundle"]
-    Agents["Agents/Resources"] -.->|SwiftPM 资源包| Bundle
-    Actions["Actions/Resources"] -.->|SwiftPM 资源包| Bundle
-    linkStyle default stroke:#64748b,stroke-width:1.5px
+    Build["Xcode build"] --> Resource["App resources"]
+    Resource --> Bundle["App bundle"]
+    Agents["Agents resource bundle"] --> Bundle
+    Actions["Actions resource bundle"] --> Bundle
 ```
 
-## 内部资源流
+## Internal resource flow
 
 ```mermaid
 flowchart TB
@@ -29,8 +28,6 @@ flowchart TB
 ## Packaging contract
 
 Module resources are copied by their own SwiftPM targets and read through `Bundle.module`; App does not inject resource roots. The bundle contains source declarations and license notices, not model weights. Build staging uses [license notices](../../docs/licenses/README.md). `PrivacyInfo.xcprivacy` and the asset catalog supply platform declarations. Original icon artwork is retained separately from the selected build icon. The final app resource verifier checks exact source bytes and missing or stale resources in the Agents and Actions bundles.
-
-Runtime/server/device acceptance belongs in [validation history](../../docs/validation/Validation-History.md).
 
 ## Related design
 

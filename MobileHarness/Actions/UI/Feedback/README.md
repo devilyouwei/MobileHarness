@@ -1,30 +1,5 @@
-# UI/Feedback — 业务能力与执行
+# Feedback tones and haptics
 
-## 职责与关系
+FeedbackActions validates the requested tone, volume or haptic pulse and invokes the injected feedback port. A tone completes after playback drains. Haptic completion records pulse submission.
 
-反馈值先校验范围，再由注入端点执行；PCM 生成是纯算法，不操作设备。提示音等待实际排空，触觉等待有界脉冲提交。
-
-本目录由所属域目录绑定，接受标准 FunctionInput；调用权限、通用调度与资源仲裁由上游 Gateway 保持。下游只消费注入的基础能力。
-
-## 文件与实现
-
-| 文件 | 当前职责 |
-| --- | --- |
-| [FeedbackActions.swift](FeedbackActions.swift) | 业务函数的参数校验、能力调用与完成值 |
-| [FeedbackTone.swift](FeedbackTone.swift) | 固定六项提示音 PCM 的纯生成与音量缩放 |
-| [UIFeedbackTypes.swift](../../Support/Contracts/UIFeedbackTypes.swift) | 提示音、触觉请求和能力端口 |
-
-## 反馈音频算法
-
-FeedbackTone 的不可变静态 bank 缓存六种原始单声道 Float PCM，采样率 48000 Hz。samples 按已校验请求的 volume 缩放，不打开设备、不改变系统音量。wake/confirm/cancel/error/soft/save 使用多声部正弦、平滑起音、指数衰减和尾部包络。
-
-| cue | 长度（秒） |
-| --- | --- |
-| wake | 0.94 |
-| confirm | 0.38 |
-| cancel | 0.40 |
-| error | 0.46 |
-| soft | 0.52 |
-| save | 0.62 |
-
-[所属域设计](../README.md) · [Actions 模块](../../README.md)
+FeedbackTone caches six mono Float PCM waveforms at 48 kHz. It scales the immutable samples for each request. The native playback owner controls the device and its audio session.

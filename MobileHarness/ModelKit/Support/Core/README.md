@@ -1,6 +1,6 @@
 # Inference Data, Sessions and Resource Admission
 
-InferenceAdmission 同步关闭接纳并更新代际，旧加载等待与迟到结果不能越过暂停；ModelResource.suspend 取消并加入活动租约／加载、保留已加载权重。终止关闭不可恢复。InferenceSession 允许唯一故障观察者，迟安装仍收到一次真实失败；不增加消费任务或事件队列。
+InferenceAdmission closes synchronously and advances the generation. Suspension cancels and joins loads and leases while retaining loaded weights. Shutdown is terminal. InferenceSession delivers its failure once to its observer, including an observer installed after failure.
 
 ## Summary
 
@@ -35,7 +35,7 @@ InferenceEvents permits one iterator. Check failure/cancellation before and afte
 
 ## Managed resource lifetime
 
-A ModelContext owns at most one ModelResource. Coalesce load within the injected maximumLoadWaiters; ModelLoadGate enforces injected maximumConcurrentLoads without a pending loader queue. Core declares no registration/construction state or runtime limit defaults. 资源默认只允许一个活动租约；显式 concurrent 资源支持多个独立租约，取消按 ID 关联，卸载等待所有活动请求退出。Chat FIFO 由 Management 拥有，Core 不维护 Agent 或本地任务队列。 Cancelled waiters do not cancel other loads. Lease IDs fence late release/callback registration. OperationAdmission separately rejects overlapping backend operations.
+A ModelContext owns at most one ModelResource. Concurrent loads share a task within maximumLoadWaiters. ModelLoadGate enforces maximumConcurrentLoads. Resources default to exclusive leases. A concurrent resource tracks leases by ID and drains them all before unload. One waiter's cancellation leaves other waiters intact.
 
 Unload gates new load/acquire and waits for active lease cleanup; completion releases usage, not weights. Shutdown additionally cancels registered active work and is terminal. Atomic memory pressure eviction skips loading/active/closing resources. Maintenance SPI gates retained handles through unload/disk removal; partial barriers release on failure.
 
@@ -57,9 +57,9 @@ ModelLoadGate requires an explicit positive maximumConcurrentLoads. ModelContext
 
 [Parent design](../README.md)
 
-模块根目录 [ModelFailure](../../ModelFailure.swift) 为只依赖Foundation的中立错误封装，仍编译于基础 ModelKit，结构同其他基础根；Source只记录包装处源码位置，不承诺异步调用堆栈。InferenceAdmissionError分类为unavailable／stopped，未知提供者错误为execution.failed并完整保留underlying，不在Core依赖领域能力或业务模块。
+[ModelFailure](../../ModelFailure.swift) preserves the underlying error and the source location where it was wrapped. InferenceAdmissionError distinguishes unavailable and stopped resources.
 
-ModelResource 在 actor 内通过实际无缓存资源加载分支报告 loading；已有缓存直接返回，不发送事件；共享任务的等待方按真实等待结束报告退出，错误仍传播，不新增线程或订阅队列。
+Loading callbacks track actual waits for an uncached resource. A cached load returns immediately. A failed shared load reports the original error to its waiters.
 
 ## Passive inference activity
 

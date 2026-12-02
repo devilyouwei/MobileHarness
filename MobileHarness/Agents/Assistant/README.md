@@ -1,5 +1,7 @@
 # Assistant — Conversation, own State and dynamic Skills
 
+Assistant owns conversation input, private state and the decision to reply. Its worker snapshots the available Skills and context for each model request, then correlates output and execution feedback with that round.
+
 ## Ownership and interfaces
 
 AssistantAgent binds AssistantChatWorker to AssistantContextState. The worker owns Assistant's conversation schema, Decision/ReACT orchestration, Task controls, Decision submission, peer-task feedback and reply lifecycle. Its generic state seam supports isolated fixtures; it is not a common runtime for other production roles. Shared [Chat](../Support/Chat/README.md) supplies model driving, recording, neutral projection and templates; [Core](../Support/Core/README.md) supplies parsing, permissions and round coordination.
@@ -57,7 +59,7 @@ The root keeps the Agent entry, container, execution session and processing asse
 | [AssistantContextState.swift](AssistantContextState.swift) | Private context, identity and fixed capabilities. Model context assembly lives in [Workflow](Workflow/README.md) and signal selection lives in [Input](Input/README.md). |
 | [AssistantSessionControl.swift](Workflow/AssistantSessionControl.swift) | Runtime cleanup/close message and typed decoding. |
 | [AssistantInterrupt.swift](Input/AssistantInterrupt.swift) | Public interruption target, signal and result contracts. |
-| [ListeningControl.swift](Input/ListeningControl.swift) | Assistant 私有布尔聆听门控。 |
+| [ListeningControl.swift](Input/ListeningControl.swift) | Private Boolean listening gate. |
 | [ListeningCoordinator.swift](Input/ListeningCoordinator.swift) / [QuietExitJudge.swift](Input/QuietExitJudge.swift) | Listening input gate, `quiet` exit judgment and its record. |
 | [AssistantInputDecision.swift](Input/AssistantInputDecision.swift) | Settings-selected Decision model, bounded inference for interrupt and quiet wake, and targeted interrupt settlement. |
 | [AssistantInputBatch.swift](Input/AssistantInputBatch.swift) | Trusted source timeline, batch text, source-line markers and input prompt access. |
@@ -85,7 +87,7 @@ flowchart TB
 
 Each actual request freezes the effective Skill IDs, catalog and teaching from one committed private snapshot, then renders the Agent's own variables from the same value. AssistantHistoryProjection selects recent history and the current batch; selected owner facts are read afterward, outside the private transaction. These reads and private selection are not one atomic transaction.
 
-The state system message (`# STATE`) holds `## CURRENT STATE`, images, peer facts and, last, `## AGENT STATE` with the Agent's own variables, earliest written first as `name (written <natural-language time>): "value"`, rendered by one function ([AgentStatePrompt](../Support/Context/README.md#agent-state-variables)); the stable declarations (meaning and allowed values, never access) are a section of the system prompt. Task registries, delegated views, grants, retention counters and decision-use sets remain private. CURRENT STATE contains only Skill-selected Business facts; old system facts are replaced on every continuation. No Storage.State mirror or Gateway query is used for collection.
+The state system message (`# STATE`) holds `## CURRENT STATE`, images, peer facts and, last, `## AGENT STATE` with the Agent's own variables, earliest written first as `name (written <natural-language time>): "value"`, rendered by one function ([AgentStatePrompt](../Support/Context/README.md#state-variables-and-skill-retention)); the stable declarations (meaning and allowed values, never access) are a section of the system prompt. Task registries, delegated views, grants, retention counters and decision-use sets remain private. CURRENT STATE contains only Skill-selected Business facts; old system facts are replaced on every continuation. No Storage.State mirror or Gateway query is used for collection.
 
 Ordinary ordering is instruction/catalog system, selected history, fresh Agent/business system data, then current user input. Native continuation keeps complete assistant-call/tool-result groups contiguous and places fresh data afterward. Historical requests are reconstructed from actual input/response/call evidence without reinserting old system facts. Terminal Task summaries remain historical evidence. Shared projection preserves system messages, current intent, the complete required suffix and current images while removing only expendable history.
 
@@ -103,6 +105,8 @@ System instructions are limited to 64 KiB. Assistant loads Skills/ActionCall pac
 
 Assistant/Prompts.json owns execution evidence, Task-history prefixes, peer-task coordination (`taskQuestion`, `taskEventsHeading`, `taskEvent`, `taskNotice`) and default reply language. InputProtocol.json owns input guidance and canonical timeline markers. InputDecision.json and its zh-Hans sibling own localized boolean interruption questions. QuietExit resources own the separate default and conditioned wake questions. Shared RequestContext templates render fresh State and image manifests. InputDecisionOutcome's UI log projection stays in Assistant; generic runtime logs retain their existing AppLanguage injection.
 
+<a id="task-and-skill-lifecycle"></a>
+
 ## State, goal and Skill lifecycle
 
 Base Skills are basic-interaction. Optional capabilities such as robot-interaction are discovered/loaded on demand. Loading a Skill adds declarations/teaching/selected State, not runtime execution authority. Internal tools are not automatically exposed by registration. Camera operations do not inherently require a foreground goal.
@@ -114,6 +118,8 @@ State, Skill and send are Assistant-owned controls (see [Agent controls](../Supp
 Goal creation validates a candidate, commits business identity, then binds runtime context; failed binding explicitly closes that identity. Only admitted valid model calls count as Skill use; execution failure counts, rejected parsing/parameters do not. Recent Skills reset to five decisions on load/use. Full user decisions settle retention once; system observations do not decrement it. Skills never depend on the goal: an active goal neither holds Skills nor pauses their counters. [Context](../Support/Context/README.md#task-and-skill-lifecycle) owns dependency, LRU, capacity and rollback algorithms.
 
 Interrupt/failure retains the unfinished goal and returns it to waitingUser. Close releases matching session-scoped recent Skills but does not fabricate goal completion. Explicit change of goal reports the old outcome (the `note` of the replacing `state.set`) before proceeding. Unclear continuation is resolved with the user. Camera/media and draft effects are confirmed by their own receipts. While `state.speaking` is `false`, unsolicited peer reports are kept in the conversation but never admitted as input or played; see [quiet wake](Input/README.md#speaking-and-quiet).
+
+<a id="对其他-agent-的委托"></a>
 
 ## Delegation and peer facts
 
@@ -163,6 +169,8 @@ Beginning a model-generated reply, presenting its captions and playing its synth
 
 Shared driver queue and provider lifecycle limits are documented in [Chat](../Support/Chat/README.md#driver-lifecycle-and-capacity). Parser/resource limits belong to [Generation](../Support/Core/Generation/README.md); request validation belongs to [ModelKit](../../ModelKit/Language/LLM/README.md#request-validation-bounds). Queues have owner cancellation/termination, not implicit elapsed-time expiry.
 
+<a id="多源全双工输入与-decision"></a>
+
 ## Full-duplex input and Decision
 
 The Assistant owns the Boolean `state.speaking` gate. When its model enters `quiet`, the active round updates its private state and cancels its input's audio handles, then settles normally. Host entry uses the session interruption path. The Assistant keeps the optional wake condition in its private State for the current quiet episode. See [input and mode handling](Input/README.md#speaking-and-quiet).
@@ -202,6 +210,8 @@ Web owns one current scope-bound screenshot. WebBrowsing selects ui.web.sessions
 Every real request, including continuations, projects selected images into its current user message via shared Chat. The system manifest supplies source/identity/position. Ephemeral images are excluded from retained conversation attachments; independent full request logs keep submitted bytes. Private resourceBindings and image scopes travel separately from model facts/parameters and are replaced each round. Assistant owns no second media cache, image compression policy or historical screenshot selector. A selected image and its current intent/result group remain protected during budget trimming.
 
 Island State exposes activity/title/selection/submission and local presentation facts, not spectrum or physical-device authority. Expanded detail requires existing detail content; iOS owns actual system visibility and geometry. Window summaries do not substitute for screenshot/content evidence.
+
+<a id="语音生产与播放"></a>
 
 ## Presentation, speech and cleanup
 
@@ -249,10 +259,10 @@ flowchart LR
  Cleanup -->|Unconfirmed| Hold[Keep queue and show Home toast]
 ```
 
-Decision模型切换支持D3 Edge、Vela 3 Fast/3.1 Fast及Laya Multilingual；上下文和noul请求不随模型变化。根模块删除上述任一制品前，停止并加入该ID的Decision调用；模型名称仅用于日志呈现。
+Decision requests use the selected native or chat-backed model. Before removing its artifact the root stops and joins calls that still use it.
 
-Assistant 写入 ModelKit 在 dispatch 边界报告的模型身份，并在生成清理后为同一次请求补写执行元数据。Decision 解析本地注册的原生与 Chat 能力，运行日志读取模型会话身份，分类总耗时仍由 Agent 测量。
+Assistant records the model identity at dispatch and appends execution metadata to the same request after cleanup. The role measures end-to-end classification time.
 
-关键词快停日志使用 SpeechPerception 命中观察的检测总耗时及 ModelKit 提供的模型身份和推理耗时。接纳及停播清理仍通过统一入口，日志在清理结果可用后写入。
+A keyword interruption records detection latency, model identity and inference time from SpeechPerception. The log includes the outcome after playback cleanup.
 
-容器快照的 `business.lifecyclePhase` 公开本角色生命周期，取值见[角色 State 契约](../README.md#reflexive-state-reads-and-disclosure)。
+The role publishes its lifecycle in business.lifecyclePhase. [Role state contract](../README.md#reflexive-state-reads-and-disclosure)

@@ -1,5 +1,7 @@
 # Assistant workflow
 
+AssistantChatWorker owns a conversation request from admission through model generation, feedback, history updates and the decision to continue. It retains request-specific context across tool and action waits.
+
 Decision/ReACT orchestration, model request construction, history projection, Task communication and lifecycle.
 
 Initial, resumed and continuation requests with Skills carry XML Action declarations in system context and omit native tool definitions.
@@ -26,7 +28,7 @@ During interruption cleanup the worker holds at most one isolated wake acknowled
 
 The runtime passes committed listening consent for the interaction session to the worker. The worker ignores older snapshots. Revocation clears the observation, watchdog and speech batch boundary. A host stop targets the reply current when consent was revoked and skips speech observation even if listening has since restarted. Text released by the stopped observation can continue through the ordinary dispatch barriers. Capture failure with consent enabled is recorded immediately. The watchdog can show one recovery notice per observation after 10 seconds without enough VAD progress. Ending the observation dismisses its notice. See [post-interruption wait](../Input/README.md#post-interruption-wait).
 
-After keyword cleanup resolves, the worker logs its outcome together with the observation's model identity, detection interval and cumulative inference duration. Cleanup time is outside the detection interval. See [keyword input](../Input/README.md#流式关键词快停).
+After keyword cleanup resolves, the worker logs its outcome together with the observation's model identity, detection interval and cumulative inference duration. Cleanup time is outside the detection interval. See [keyword input](../Input/README.md#streaming-keyword-interruption).
 
 The worker joins a confirmed keyword decision with the admitted ASR final by capture generation and utterance ID. Either event can arrive first. A final with text receives the decision in its input coordination and the batch preserves it as member evidence. For an empty final the previous reply still carries the result of the interruption.
 

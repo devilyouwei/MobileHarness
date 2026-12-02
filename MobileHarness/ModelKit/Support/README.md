@@ -1,8 +1,8 @@
 # ModelKit Shared Support
 
-模块根目录提供 ModelContainer 和 ModelFailure，分别由 ModelKitDefaults 与 ModelKit 编译。Support 提供共用机制。
+The root declares ModelContainer in ModelKitDefaults and ModelFailure in ModelKit. Support supplies mechanisms shared by the inference providers.
 
-模块根目录的 ModelContainer 组合实例级默认装配与四个子能力，Management 提供注册／选择辅助；Core 提供同步 InferenceAdmission、可恢复资源暂停和流式错误观察。Provider 和资源机制保持隔离。
+Management registers and selects capabilities for each root. Core manages inference admission, resource suspension and stream failure observation.
 
 ## Purpose and boundaries
 
@@ -39,6 +39,6 @@ flowchart LR
 
 [Core](Core/README.md) · [Backends](Backends/README.md) · [Management](Management/README.md) · [Speech](Speech/README.md) · [Parent design](../README.md)
 
-## 独立制品文件所有权
+## Artifact file ownership
 
-ModelKit 自行拥有制品目录、文件存储、下载与后台恢复，不接收 Storage/FilesContainer。默认根在 Application Support/MobileHarness/Models，installed 保存安装收据和文件，staging 保存传输计划及恢复数据；原安装位置与收据兼容。关闭制品接纳后取消并加入下载、报告清理错误；App 只转交系统事件与调度启停。显式资源 URL 和协议注入用于独立装配与测试。
+The artifact manager owns receipts, installed files and staging. App forwards background events to the transfer owner. Closing that owner joins downloads and preserves cleanup failures.

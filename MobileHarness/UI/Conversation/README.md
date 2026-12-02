@@ -1,5 +1,7 @@
 # Conversation — Home presentation
 
+UIHomeContainer owns the persistent Face, subtitles, home notices and finite expression effects. Views draw the supplied conversation state and submit interaction through typed ports.
+
 ## Responsibilities and interfaces
 
 UIHomeContainer creates ConversationState, HomeNoticeState, HomeEffectsWorkflow and ConversationExpressionPresentation. It exposes ConversationPresenting, HomeEffectsPresenting and ExpressionPresenting to production callers. Callers supply values validated for their session and round. This directory owns native face rendering, consumes caption, spectrum and overlay components, and returns user intents and renderer acknowledgments.

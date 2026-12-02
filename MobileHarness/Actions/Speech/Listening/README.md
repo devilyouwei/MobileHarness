@@ -1,8 +1,10 @@
 # Speech listening
 
+VoiceSessionCoordinator manages the native listening session across page changes. Actions starts and retires capture, and the perception role consumes the admitted PCM stream.
+
 ## Responsibilities and relationships
 
-The listening endpoint owns permission checks, capture startup and retirement, playback admission and startup feedback. The injected perception role subscribes to raw PCM and owns its model graph. The Speech domain binds standard FunctionInput calls. Gateway authorizes calls and Actions owns scheduling and resource arbitration. ActionsContainer retains the coordinator across page changes and joins native capture and playback cleanup before releasing shared audio.
+The listening endpoint owns permission checks, capture startup and retirement, playback admission and startup feedback. The injected perception role subscribes to raw PCM and owns its model graph. The Speech domain binds standard FunctionInput calls. Agents authorizes calls and Actions owns scheduling and resource arbitration. ActionsContainer retains the coordinator across page changes and joins native capture and playback cleanup before releasing shared audio.
 
 | File | Responsibility |
 | --- | --- |

@@ -1,5 +1,7 @@
 # Platform Core — Native lifetime tools and system facts
 
+Core provides the admission and observation mechanisms shared by native capabilities, including bounded broadcasts, state listeners, memory warnings and background allowances.
+
 ## Ownership and interfaces
 
 Core uses system libraries only. It does not know Agents, Signals, Actions, Gateway, UI presentation or application policy. NativeBackgroundAllowance owns a single OS background allowance/deadline and ends a replaced allowance idempotently; it grants no long-lived background execution guarantee. NativeInputBroadcast distributes SDK values without starting capture or choosing a business response.

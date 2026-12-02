@@ -1,8 +1,6 @@
 # MOSS-TTS-Nano Synthesis Adapter
 
-## Summary
-
-Managed local Chinese/English neural PCM with strict output validation and explicit EOS failure.
+MossSpeechSynthesis converts Chinese or English input into model tokens, runs the local synthesis graphs and emits validated PCM. Cancellation joins the active generation worker.
 
 ## Ownership and boundaries
 

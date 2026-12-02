@@ -1,5 +1,7 @@
 # Application root and navigation
 
+ApplicationRootView mounts the persistent Home surface, navigation, window host and scene overlays. App injects the session and presentation ports used by routed pages.
+
 ## Responsibilities and interfaces
 
 Root composes the feature states created by UIContainer, reusable components and the ApplicationRootProviding and ApplicationSessionProviding interfaces injected by App. It owns page routing, persistent home mounting, the Window and Island hosts, and global transient notices. The injected owners supply business operations, devices and models.
@@ -27,9 +29,13 @@ Home and the startup placeholder share a background gradient from RGB(0.08, 0.20
 
 ## Routes and settings
 
+The root anchors the actual App scene window in NavigationState. App page capture awaits the settled page identity and uses the full App viewport. Direct destinations use the existing route builder. A mounted item can be addressed by `page:itemID`. Island and Toast use App-owned overlay windows included in the capture. Page controls register their navigation identity so retained Home controls cannot be activated through a settings capture. [Shared capture](../Shared/README.md#presentation-capture-and-input)
+
 ApplicationRootProviding exposes web content. Root mounts each WebPageView by window UUID and supplies the window subtitle. The placeholder remains until the session exists. Camera sizing uses zero reserved control height because its controls overlay live video.
 
 Settings routes assistantHistory and writerHistory directly to the supplied records view with the matching recordContextID. Conversation and turn pages confirm their own navigation identity. The Speech, recognition and synthesis destinations open the combined speech settings page. Assistant, Writer and Decision configuration open their respective child pages under Agent Models.
+
+Home hosts windows opened by model-generated Actions during conversation. The [Album window](../Album/README.md) appears alongside Camera and accepts grid taps once open. Settings owns the separate album navigation route.
 
 Root injects shared settings and model resource ports. The provider draft persists while the Agent Models path is present. Each child owns its editable draft. After normal startup, SettingsControlling.restore determines whether to display WelcomeProviderView. Diagnostics skip onboarding. A restore failure allows retry or dismissal. Successful setup closes the sheet and opens model selection. Root owns sheet presentation and navigation, while the injected settings service owns credentials.
 

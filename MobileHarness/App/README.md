@@ -1,6 +1,6 @@
 # App — Application host and composition root
 
-[开发规范](AGENTS.md)
+[Development guide](AGENTS.md)
 
 ## Responsibilities and direct interfaces
 
@@ -11,7 +11,7 @@ App creates and retains the unique scoped roots, injects narrow public interface
 | iOS / Scene | Activity changes and background URLSession callbacks. |
 | Storage, ModelKit, PlatformKit, UI | One root per scope; aliases reference owning root capabilities. |
 | Actions | One ActionsContainer with public host capabilities and execution/catalog ports; its business assembly is private. |
-| Gateway | One GatewayContainer configured with neutral execution, resource mechanisms and result delivery. |
+| Gateway | One GatewayContainer supplies transport, admission and isolated observation ports. |
 | Agents | One AgentContainer receiving Gateway ports, immutable metadata and neutral host collaboration ports. |
 | AppLifecycle | Generic ManagedService graph, preparation, rollback and foreground barriers. |
 
@@ -47,7 +47,7 @@ flowchart TB
 
 ## Lifecycle and failure
 
-Construction is inert. Startup orders diagnostics → storage → model → platform → ui → executionBindings → actions → gateway → agents → homePreparation. The foundation readiness edges do not create foundation compile dependencies. executionBindings prepares metadata/services, validates Skill coverage and installs host ports before business admission; it does not operate devices.
+Construction is inert. Startup orders diagnostics → storage → model → platform → memoryPressure → ui → executionBindings → actions → gateway → agents → homePreparation. The foundation readiness edges do not create foundation compile dependencies. executionBindings prepares metadata/services, validates Skill coverage and installs host ports before business admission; it does not operate devices.
 
 Shutdown reverses that order. Agents closes requests and joins roles; Gateway joins transport and Signal delivery; Actions joins scheduling, execution, result delivery and native/business work through its Shell; executionBindings finally unbinds. Startup failure rolls back the current node and completed stages while preserving original and cleanup failures. A failed cleanup prevents replacement.
 
@@ -69,9 +69,9 @@ App binds the seven already-owned module state ports into the exact-path Applica
 
 Container snapshots are local; App exact-path resolution does not sample ancestors. Full diagnostic traversal is an explicit inspectTree operation, not the read callback injected into Assistant.
 
-App explicitly sequences execution preparation: AgentContainer prepares cognitive inputs; ActionsContainer.configureBusiness owns business assembly preparation and returns execution/catalog/host ports; the Agent preparation validates Skill coverage and returns Gateway configuration; App configures Gateway and supplies its ports and the Actions host to AgentContainer. Agents establishes the service bindings during its own startup and registers role capabilities as endpoints start. The executionBindings lifecycle node retains this configuration boundary for partial-start rollback and reverse cleanup. Actions owns internal function binding; App owns the cross-module sequence.
+AgentContainer prepares the role requirements. Actions builds the business services, and the Agent preparation validates Skill coverage. ModuleRegistration then configures the Actions execution engine, opens the Gateway configuration ports and supplies both to AgentContainer. Agents installs endpoint bindings during startup. The executionBindings lifecycle node owns rollback of a partially configured scope.
 
-App directly configures GatewayContainer using Agent-prepared neutral configuration, then supplies public Gateway capabilities back to Agents. Home visibility is forwarded to Actions independently of scene lifecycle. Actions owns camera/device scene cleanup; Agents owns role/perception cleanup.
+App forwards Home visibility to Actions independently of scene lifecycle. Actions coordinates camera and device cleanup. Agents coordinates role and perception cleanup.
 
 App injects foundation capabilities and deferred repositories through ActionsDependencies. ActionsContainer.makeBusiness returns a scoped root and public camera/device/UI host capabilities; ApplicationContainer caches that root. Business service construction and cleanup remain within Actions.
 
@@ -79,16 +79,16 @@ App injects foundation capabilities and deferred repositories through ActionsDep
 
 ApplicationPresentation.prepare requires AppComposition bootstrap; it never starts a module independently. SpeechPerception publishes a complete session presentation capability with stable identity; App adapts it to UI interfaces without reconstructing readiness from optional fields.
 
-Agents declares foreground model requirements. ModelKit returns preparation steps with native readiness and warmup semantics. App owns only activation by scene/home visibility, interaction gating, the generic preparation worker and structural UI-state adaptation. Resource context resolution, lease lookup, coordinated acquisition and settlement interpretation are Gateway operations; App adapters forward those operations across public protocols. Model error publication classification belongs to Agents' failure channel, while App injects error sinks and structurally projects module errors.
+Agents declares foreground model requirements. ModelKit returns preparation steps with native readiness and warmup semantics. App owns only activation by scene/home visibility, interaction gating, the generic preparation worker and structural UI-state adaptation. The Actions Shell owns execution resource admission and leases. Gateway routes the invocation and result between registered endpoints. Model error publication classification belongs to Agents' failure channel, while App injects error sinks and structurally projects module errors.
 
 ApplicationStateInspection supports exact reads, descriptors and explicit bounded trees. It contains no health ranking, diagnostic allowlist or historical-failure projection. The failure journal remains with its existing owner.
 
-前台及系统灵动岛由UI基础模块拥有；App复用同一根IslandState并转发生命周期。系统岛链接固定mobileharness://island，激活既有场景，保留离开前的导航和窗口；冷启动遵循正常首页流程。UI根不分发旧岛链接到记录/相机/蓝牙。原生终止回调仅调用UI拥有的有界ActivityKit清理端口，不保证强杀回调。主App与Simulator目标均嵌入MobileHarnessLiveActivity扩展；Widget只编译UI中立摘要及Widget入口，不接入App业务装配。
+App forwards scene changes to the existing UI island. A Live Activity link activates the scene and preserves navigation. The widget target shares the activity attributes. On process termination the delegate invokes UI's bounded cleanup hook.
 
-已启动图通过continuesInBackground声明后台连续性，首次启动/替换/根停止仍执行完整失效。Scene不可见仅停止视觉与前台设备服务，保留已开启的语音会话、执行链和同源Live Activity。实现及约束见Composition与Lifecycle；不创建后台轮询/静音播放保活。
+Managed services declare background continuity. Scene hiding suspends foreground rendering and vision while an active speech session and its Live Activity can continue. Startup rollback, replacement and root stop invalidate the complete scope.
 
 Speech-detection preferences cross the Actions/Agents boundary through an injected read-only port adapted in [Composition](Composition/README.md); policy and persistence remain with their owning modules.
 
 Foreground preparation includes installed DeepFilterNet3 alongside existing models. Missing artifacts skip the optional step; installed-model load errors remain visible. App only composes preparation and preference/capability bindings; it does not process PCM.
 
-生产装配的自动验收入口为 `scripts/simulator/test-composition.sh`，使用原 App 编译源、独立 Simulator 和临时存储验证根启动、设置请求、前后台及关闭。默认产品入口保持不变；工厂注入和停止语义见 [Composition](Composition/README.md)。
+Service factories support a separate storage root for an isolated Simulator run. The host uses the same registration graph for startup, scene transitions and shutdown. [Composition](Composition/README.md)

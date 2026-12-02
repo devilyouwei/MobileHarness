@@ -1,5 +1,7 @@
 # Runtime presentation
 
+RuntimePresentation sends island content, Bluetooth status and measured microphone spectrum to their presentation owners. Each path uses the session or generation associated with the update.
+
 RuntimePresentation executes validated display requests. Agent-owned internal Tools reach the registered handler through the producer's Gateway consumer. ApplicationControl supplies classified failures and Bluetooth facts. Each Agent owns its Island content and lifecycle. showHome and showSettings complete after presentation or propagate its failure.
 
 | File | Responsibility |
@@ -20,7 +22,7 @@ setPresentation accepts compact or expanded. Expanded requires detail. The compo
 
 IslandContent carries primary and secondary metrics and optional text and thumbnail detail. Local expanded detail can be selected separately from live status. Activities with detail may expand automatically. Speech, camera and connection facts can omit detail. Setting liveActivity to false disables system projection. Elapsed start times use Swift Codable Date, with 2001-01-01 UTC as the epoch. UI renders elapsed time locally.
 
-IslandThumbnailPresenting registers and releases image references for the submitting owner. The Action cannot read arbitrary files or URLs. Roles join cleanup and retries before retiring producer permissions. The runtime service has no cross-role observers, Bluetooth expiry policy or role-phase mapping. See [Island publication](../../../Agents/Support/README.md#agent-owned-island-publication).
+IslandThumbnailPresenting registers and releases image references for the submitting owner. The Action cannot read arbitrary files or URLs. Roles join cleanup and retries before retiring producer permissions. The runtime service has no cross-role observers, Bluetooth expiry policy or role-phase mapping. See [Island publication](../../../Agents/Support/README.md#shared-island-transport).
 
 ## Lifecycle and spectra
 

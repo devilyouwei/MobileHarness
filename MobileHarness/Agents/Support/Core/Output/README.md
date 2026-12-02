@@ -1,5 +1,7 @@
 # Output — Calls, causal envelopes and feedback
 
+OutputEnvelope carries cognitive output and causal identity. AgentOutputMailbox retains bounded pending output while the caller arranges delivery and interprets its result.
+
 ## Ownership and interfaces
 
 AgentCore.Output owns cognitive calls, causal envelopes, Agent-facing outcomes, a bounded mailbox and passive failure snapshots. Neutral execution identities, leases, permits and snapshots belong to FunctionContracts. This directory has no Gateway/Actions implementation, device or UI dependency.

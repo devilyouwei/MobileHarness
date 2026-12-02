@@ -1,8 +1,8 @@
 # Assistant state
 
-State exposure only, without orchestration.
+AssistantChatStatus reads the resident conversation state for status, reply activity and visible variables. A status query can run before the history repository has initialized.
 
-The execution log presents `agents.assistant.speaking` as JSON with the Boolean listening value and `wakeCondition`. After waking, the condition reads as null.
+The execution log projects agents.assistant.speaking as an object with the Boolean speaking permission and the optional wakeCondition. A false value keeps capture listening quietly. Waking clears the condition.
 
 | File | Responsibility |
 | --- | --- |

@@ -1,5 +1,7 @@
 # Runtime — Instances, private context and round coordination
 
+AgentManager manages role registration and lifecycle. The round coordinator, task budget and result inbox track the work admitted within a role execution scope.
+
 ## Boundaries
 
 Runtime owns generic registration, lifecycle, context, short admission, Task authorization and round joins. Roles own subscriptions and workers; persistence and native cleanup are injected by their owners.

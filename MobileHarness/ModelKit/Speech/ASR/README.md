@@ -1,8 +1,6 @@
 # Streaming Recognition Contract
 
-## Summary
-
-Ordered PCM send/finish sessions and context-bearing revisioned transcript events.
+SpeechRecognitionCapability opens a recognition session that accepts ordered audio frames and produces transcript events. The caller signals end of input or cancels the session.
 
 ## Ownership and boundaries
 

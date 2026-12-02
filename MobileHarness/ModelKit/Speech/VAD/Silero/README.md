@@ -1,8 +1,6 @@
 # Silero Streaming VAD
 
-## Summary
-
-Packet-independent 512-sample neural activity windows with request-local recurrent state.
+SileroVAD accumulates samples across input packets and scores complete 512-sample windows. Each request owns its recurrent state.
 
 ## Ownership and boundaries
 

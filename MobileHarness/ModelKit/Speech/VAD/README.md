@@ -1,8 +1,6 @@
 # Sample-Aligned Voice Activity Contract
 
-## Summary
-
-Ordered request-local acoustic activity scoring with explicit process/finish/reset/cancel semantics.
+Voice activity sessions score successive PCM windows. Endpoint confirmation operates on a candidate utterance boundary. The consumer uses these results to segment speech.
 
 ## Ownership and boundaries
 

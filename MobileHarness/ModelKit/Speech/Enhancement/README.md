@@ -1,5 +1,7 @@
 # Speech enhancement
 
+SpeechEnhancementCapability operates on PCM utterances. WindowedSpeechEnhancement accepts contiguous 48 kHz mono frames and uses history, lookahead and crossfading to emit enhanced frames.
+
 `SpeechEnhancementCapability.enhance(_:)` consumes a complete PCM utterance and returns enhanced PCM with unchanged format, sample count, sequence and timestamp. The contract accepts 48 kHz mono Float32, at most 240000 samples (five seconds). Callers own resampling, capture, segmentation and playback. This is noise suppression without a playback reference, not acoustic echo cancellation.
 
 [DeepFilterNet3](DeepFilterNet3/README.md) implements the contract. Each call starts fresh DSP/model state. Overlapping calls reject with `inputBusy`; there is no pending inference queue. Invalid/nonfinite audio, missing artifacts and prediction failures propagate. Cancellation joins native inference and releases its lease before returning.

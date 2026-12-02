@@ -1,6 +1,8 @@
 # Conversation presentation
 
-The controller validates the UI generation and active session before forwarding captions, voice status and expression effects to UI. Agents authorizes calls before Gateway admission. Actions owns execution and UI owns the rendered state.
+ConversationPresentationController applies conversation updates to the active UI session. It checks the generation before forwarding a caption, voice-state update or presentation effect.
+
+Agents authorizes calls before Gateway admission. Actions owns execution and UI owns the rendered state.
 
 | File | Responsibility |
 | --- | --- |

@@ -1,8 +1,10 @@
 # Actions Support — Contracts and execution mechanisms
 
+Support supplies the contracts, declaration adapters and runtime used by every Actions domain. The package manifest assigns these mechanisms to distinct compilation targets.
+
 ## Ownership and compilation
 
-Support contains mechanisms shared across business domains. Each directory has one responsibility and maps to one compilation target; Package.swift selects sources by directory, and placement never grants business or role dependencies.
+Package.swift selects sources explicitly. Function and Shell compile into ExecutionRuntime. Call supplies the CallRuntime adapters and the Action macro declarations compiled with Actions.
 
 | Directory | Target | Responsibility and dependencies |
 | --- | --- | --- |

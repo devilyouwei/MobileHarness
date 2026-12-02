@@ -81,7 +81,9 @@ The module root keeps the execution root (ActionsContainer, ActionsFailure), the
 | CapabilityModules (root) / Composition: BehaviorProtocolBindings / BehaviorAssembly | Explicit compiled declarations, canonical function assembly, dual call projections and Tool feedback policy. |
 | [ActionLocalization](Support/Localization/ActionLocalization.swift) | Loads and validates per-language translations of declared function prose from the `Localization` directory of [Resources](Resources/README.md), packaged in the Actions resource bundle. Domains also read their presentation strings from their own directory in this bundle. |
 | Composition: ActionEndpoints | Instance-level composition of presentation, speech, camera and Task ports; no capability lookup/downcast. |
-| [Camera](Camera/README.md) | Capture, camera control and private photo/album operations. |
+| [Album](Album/README.md) | Collected media lookup, photo presentation and video playback in a Home window. |
+| [Camera](Camera/README.md) | Capture, camera control and the attachment-based settings album operation. |
+| [Album](Album/README.md) | Collected-media queries and controls for the single Home album window. |
 | [History](History/README.md) | Queries, full reads, mutations, title jobs and history presentation. |
 | [NexArm](NexArm/README.md) | Connection recovery, finite motion, manual/tracking execution and actual feedback. |
 | [Shell](Shell/README.md) | Scheduler Actions such as Wait define their own effects. The [execution Shell](Support/Shell/README.md) owns ordering, cancellation and settlement for all Actions. |
@@ -188,7 +190,7 @@ Production BehaviorAssembly projects Action calls to the scheduler and Tools to 
 
 UI.Island Tools execute producer-supplied content. Assistant and Writer manage their own tasks. Assistant manages inference waiting and speech synthesis and playback. SpeechPerception manages listening and recognition. VisionPerception and ApplicationControl manage photography and connection presentation.
 
-Writer workspace commands, including preview/describe, enter through Gateway direct tools. The admitted edit returns a stream identity and structured file facts for Writer's content request. Source append/complete/abort use the host-bound ArtifactStreaming continuation with editor/stream validation and caller backpressure. Revoke closes ordinary continuation admission. Release joins actual work before retiring the editor, and Actions root shutdown provides final cleanup. Tool completion, file completion and Writer task completion are separate boundaries. Source intake checkpoints the draft independently of safe previews. Explicit render joins pending previews and executes complete scripts. Finish requires current render evidence and publishes once. See [Artifacts](Artifacts/README.md#执行与续写生命周期).
+Writer workspace commands, including preview/describe, enter through Gateway direct tools. The admitted edit returns a stream identity and structured file facts for Writer's content request. Source append/complete/abort use the host-bound ArtifactStreaming continuation with editor/stream validation and caller backpressure. Revoke closes ordinary continuation admission. Release joins actual work before retiring the editor, and Actions root shutdown provides final cleanup. Tool completion, file completion and Writer task completion are separate boundaries. Source intake checkpoints the draft independently of safe previews. Explicit render joins pending previews and executes complete scripts. Finish requires current render evidence and publishes once. See [Artifacts](Artifacts/README.md#editing-lifecycle).
 
 Web can select an existing Writer session by windowID for reads, screenshots and navigation through business and native validation. Writer retains edit authorization. Composition supplies UI's root session lookup.
 

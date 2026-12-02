@@ -1,8 +1,6 @@
 # YOLO26n-Pose Adapter
 
-## Summary
-
-Native/RGB pose inference over the pinned official end-to-end INT8 Core ML artifact.
+YOLOPose prepares a frame for the end-to-end pose graph and decodes person boxes and 17 joints per detection. The resource lease covers preparation, prediction and decoding.
 
 ## Ownership and boundaries
 

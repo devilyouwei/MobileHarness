@@ -1,8 +1,6 @@
 # Apple SpeechAnalyzer Recognition
 
-## Summary
-
-Modern native recognition with transcriber/detector, required locale assets and request-local ordered PCM.
+AppleSpeechRecognition feeds ordered PCM into a request-local SpeechAnalyzer. The selected transcriber locale determines the required assets and stays fixed for that request.
 
 The default adapter locale is `en-US`. The host's speech selection supplies `zh-CN` for Simplified Chinese and selects before acquiring a model lease. Active analyzer sessions retain their initial locale until completion or cancellation.
 

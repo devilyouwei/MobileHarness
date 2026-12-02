@@ -1,5 +1,7 @@
 # Connectivity — Native links and network-path facts
 
+ConnectivityContainer exposes the native network path and scoped device links. Network observation and a device connection have separate lifetimes.
+
 ## Responsibilities and boundaries
 
 ConnectivityContainer owns NexArm USB/BLE capability instances and passive IP path observations. It uses system frameworks only. It defines no gesture catalog, Agent/Task policy, recovery decision, provider selection or application presentation. Callers own command meaning and physical completion.
@@ -20,7 +22,7 @@ The collector seeds Bluetooth authorization using the static CBManager query and
 
 [PlatformKit](../README.md) · [NexArm protocol](NexArm/README.md)
 
-NexArm通用设备参数、允许误差、位置反馈观察、经验行程估算与原生恢复分类/预算由 PlatformKit 拥有；Actions 仅消费这些能力并拥有动作目标、资源、执行报告、设备选择及业务生命周期协调。硬件错误保持SDK类型，上层仅适配展示与动作结果，基础模块不依赖业务模块。
+PlatformKit owns NexArm motion limits, feedback tolerances, travel estimates and native recovery categories. Callers own device selection, movement goals and business execution reports.
 
 ## Passive state observation
 
@@ -31,7 +33,6 @@ State classifies native connection/power/scanning and measured joint positions/f
 Business.problem=positionFeedbackUnavailable requires connected-session missing or stale position evidence. A query quarantine/watchdog limitation can affect engineering health and control policy without asserting loss of existing fresh feedback. Native issues use connection-integrity wording, without upper-layer robot-control policy.
 
 The connectivity Container snapshot contains its own authorization/admission and a native-link index. Link and each motor have separate exact reader capabilities; reading an axis never builds link or sibling snapshots. All declared indices are metadata, not evidence of connected hardware.
-
 
 Native BLE reflection reads the existing resident NexArmBluetoothState reference. Each native publish replaces its single memory value before yielding to the original business event stream. Reflection has no subscriber that can steal business events and no query, driver construction or active feedback probe. Initial disconnected describes the actual absence of a connection; power/positions stay unknown until observed. Optional adapters without a resident State reference expose unknown. Recorded receipt age/freshness is a pure monotonic calculation and never triggers native I/O.
 

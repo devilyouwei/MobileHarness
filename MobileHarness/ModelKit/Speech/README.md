@@ -1,8 +1,6 @@
 # Speech Capability Group
 
-## Summary
-
-Independent ASR, TTS and voice-activity contracts/adapters with managed operation state.
+Speech groups recognition, synthesis, voice activity, endpoint confirmation, enhancement and keyword spotting. Providers operate on ModelKit audio values within scoped inference sessions.
 
 ## Ownership and boundaries
 

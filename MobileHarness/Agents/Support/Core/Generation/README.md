@@ -1,5 +1,7 @@
 # Generation — Incremental parsing and prompt templates
 
+Generation converts streamed text and native tool output into typed events. Parsers retain incomplete input between chunks and report malformed calls at their protocol boundary.
+
 ## Responsibilities and interfaces
 
 Generation parses natural text, restricted XML, complete native Tool calls and strict templates using neutral Core values and Foundation. Callers own inference, execution and device resources.

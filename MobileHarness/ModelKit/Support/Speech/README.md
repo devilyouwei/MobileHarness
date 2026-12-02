@@ -1,5 +1,7 @@
 # Shared Speech Support
 
+Shared speech support converts between ModelKit PCM and the audio formats used by Apple's speech frameworks. Recognition and synthesis reuse the Apple conversion code.
+
 ## Purpose and ownership
 
 This directory owns helpers reused by speech providers, not generic Core mechanisms or concrete speech model algorithms. Apple PCM conversion is compiled once in ModelKitAppleSpeech alongside Apple ASR/TTS. It depends on ModelKit and native audio frameworks.

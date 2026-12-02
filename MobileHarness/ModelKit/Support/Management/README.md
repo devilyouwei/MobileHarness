@@ -1,6 +1,6 @@
 # Model Management and Default Assembly
 
-模块根目录 [ModelContainer.swift](../../ModelContainer.swift) 拥有根、四子能力及私有默认装配；ModelScope 合并一个准备任务，最多32个等待者，配置替换拒绝重叠。ModelManager 仍是私有注册与资源机制，消费者通过公开子能力协议访问。
+ModelScope coalesces root preparation with up to 32 waiters and rejects overlapping configuration changes. The root exposes four child capabilities and keeps ModelManager private.
 
 ## Summary
 
@@ -13,7 +13,7 @@ ModelKitRuntime depends only on ModelKit. Management owns ModelState (including 
 | Target | Explicit root source ownership |
 | --- | --- |
 | ModelKitRuntime | ModelManager.swift, ModelRegistration.swift, ModelArtifactContracts.swift, ModelArtifactStore.swift, ArtifactDownloadTransport.swift, ModelArtifactDiskStorage.swift, ModelDownloadBackgroundService.swift; Config/ModelArtifactCatalog.swift and Config/model-catalog.json in the sibling directory |
-| ModelKitDefaults | 模块根 ModelContainer.swift；本目录 ChatDefaults.swift, SpeechDefaults.swift, VisionDefaults.swift, SpeechProviderSelection.swift |
+| ModelKitDefaults | ModelContainer.swift at the module root, plus ChatDefaults.swift, SpeechDefaults.swift, VisionDefaults.swift, SpeechProviderSelection.swift |
 | ModelKitHub | HuggingFace/ source files |
 
 The two targets use explicit disjoint sources/excludes; Defaults is rooted at ModelKit to include the public entry file, while Runtime is rooted at Support to include Config and Management. Registration and artifact contracts are separated by file; native archive transfer remains Runtime-owned. Each ModelContainer owns its manager/configuration; Chat, Decision, Speech and Vision have separate capability registrations. SpeechProviderSelection chooses once before admission; it never retries failed active inference on another provider.
@@ -104,29 +104,29 @@ Large local Gemma/Nemotron/MOSS/Kokoro and pose releaseWhenIdle opt into memory-
 
 [Parent design](../README.md)
 
-## 当前绑定代理
+## Current language binding
 
-ModelLanguageContainer 属于默认装配目标，按每个请求解析当前 chat binding，并转交工具/图片支持和推理会话。它不认识 App、UI、设置 schema 或业务仓库；失败的 availability 返回不可用诊断，实际 chat 错误继续抛出。SDK 仍只依赖自身目标和批准的第三方 SDK。
+ModelLanguageContainer resolves the current chat binding and forwards its capabilities, availability and requests. Provider failures reach the caller through the chat interface.
 
-## 独立制品文件所有权
+## Artifact file ownership
 
-ModelKit 自行拥有制品目录、文件存储、下载与后台恢复，不接收 Storage/FilesContainer。默认根在 Application Support/MobileHarness/Models，installed 保存安装收据和文件，staging 保存传输计划及恢复数据；原安装位置与收据兼容。关闭制品接纳后取消并加入下载、报告清理错误；App 只转交系统事件与调度启停。显式资源 URL 和协议注入用于独立装配与测试。
+ModelKit owns its own installed and staging directories, receipts and transfer recovery. The App passes system events into the same scoped transfer service.
 
-默认装配根实例独立，制品协议及托管加载／卸载不依赖应用模块；消费者不获得管理器。
+Each root owns its registration, resident resources and transfer services.
 
-模块根目录的 ModelContainer.swift 统一模型根／子能力及实例私有默认装配；旧进程入口与 CurrentChatCapability 已移除。App 同根缓存、流式错误一次观察、停止和权重保留由自动化覆盖，真实模型／硬件证据独立记录。
+ModelContainer composes the four child capabilities and their private default assembly.
 
-语言／视觉使用同一 ModelResourceControlling 协议提供 load、warmup、unload、status；语音按 recognition／synthesis／voiceActivity 选择同样操作，卸载覆盖该类别的本地和系统后端，状态反映选中的实际后端。移除合成专用卸载命名，保持接口一致。
+Language and vision share ModelResourceControlling. Speech status follows the selected provider and unloading a category drains its local and system backends.
 
-路径字符白名单缓存为不可变CharacterSet，避免资源轮询对每个路径字符重复构造集合；路径规则、安全边界及磁盘校验不变。
+Disk storage validates path components against an immutable character set before accessing the artifact root.
 
-根生命周期、配置前置校验接入统一原生错误报告，取消与 admission 错误亦保留；原始 throw 类型由 underlying 保留，复合清理错误继续包含全部底层错误。
+ModelFailure preserves the original lifecycle or configuration error and any cleanup errors.
 
-根启动／停止传播准备失败和全部清理错误；停止主动取消未完成装配时，原始 CancellationError 留在诊断，正常清理仍可完成。availability/support 的非抛错能力查询继续返回中立不可用值，原始失败同步走报告端口，不解释业务提示。
+Root stop cancels unfinished preparation, joins it and reports cleanup failures. Nonthrowing availability queries return an unavailable value and report the underlying cause.
 
-ModelScope为全部原生异常报告包装ModelFailure，根生命周期使用throws(ModelFailure)。装配／制品释放的主错误和清理错误统一分开保留，不再声明专用清理聚合类型；availability／推理流仍遵循各自领域协议，不以根容器迁移冒充所有SDK抛错已替换。
+ModelScope reports typed root failures. Streams retain their provider-specific failure contracts.
 
-warmup 提供模块自有 reportLoading(Bool) 回调；先构造后端，再由真实资源 load 区间报告开始／结束；ready／unmanaged 不报告，语音按当前选中后端统一准备。回调不包含 UI／Signal，失败结束后原样上抛。
+Warmup calls reportLoading only while a resource is actually loading. Already resident or unmanaged resources skip that interval.
 
 ## Artifact observation
 
@@ -136,9 +136,9 @@ The artifact capability exposes independent bounded newest-one revision observat
 
 Artifact revision observers are independently bounded to 16 newest-one streams. Native progress coalesces synchronously, changes wake consumers without JSON polling, and close ends observation. Current cross-module ownership is defined by the [overall design](../../../README.md).
 
-## 直连链路当前契约
+## Simulator assembly
 
-模拟器依赖闭包排除 CoreAI，真实设备保持现有模型绑定，不注入假模型。
+The simulator dependency graph excludes CoreAI. A request for an unavailable provider fails explicitly.
 
 ## Passive state reads
 
@@ -148,9 +148,9 @@ ModelState has stable raw values and finite cases for registration/resource Stat
 
 ModelManager.resourceIDs returns registry identities only. resourceStateSnapshot(id) reads one selected resource; module metadata catalogs never enumerate all resource state values. Capability parent State contains indices, with resource phase/lease reflection available only through the exact resource reader.
 
-ChatDefaults 注册工厂接受中立 ModelID，ModelScope 按固定云端配置复用注册客户端；本地使用共享 chat 注册。SerialChat 拥有一运行、默认八等待的 FIFO，满时明确拒绝；取消运行加入底层清理后推进，停止清空等待并加入运行。模拟器本地明确不可用，不伪装原生工具支持。
+ChatDefaults registers local and cloud factories by ModelID. SerialChat queues local requests behind one active request. Cloud requests reuse a configured client and have independent leases.
 
-HF 只使用当前传输计划和完成文件；不从 .hub-snapshot 搬迁旧 SDK 文件。安装收据失效应显式删除/重新下载，不自动修复旧路径。
+Transfer recovery uses the active plan and verified files. An invalid receipt requires explicit removal and a fresh download.
 
 SerialChat forwards full native calls through the existing 128-event queued session without a single-event byte ceiling. Local pending-request bounds and cancellation/cleanup FIFO are independent of argument size; backend capability and token-window errors remain explicit.
 

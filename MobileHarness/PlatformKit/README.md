@@ -1,6 +1,6 @@
 # PlatformKit — Native capabilities and system facts
 
-[开发规范](AGENTS.md)
+[Development guide](AGENTS.md)
 
 ## Responsibilities and boundaries
 
@@ -64,7 +64,7 @@ Audio/Vision/Connectivity own their native stop/join semantics; short background
 
 [Overall design](../README.md) · [App composition](../App/Composition/README.md)
 
-NexArm通用设备参数、允许误差、位置反馈观察、经验行程估算与原生恢复分类/预算由 PlatformKit 拥有；Actions 仅消费这些能力并拥有动作目标、资源、执行报告、设备选择及业务生命周期协调。硬件错误保持SDK类型，上层仅适配展示与动作结果，基础模块不依赖业务模块。
+PlatformKit owns NexArm limits, feedback tolerance, travel estimates and native recovery categories. Actions supplies targets, selects devices and reports business outcomes.
 
 ## Reflexive state reads
 
@@ -90,10 +90,10 @@ PlatformContainer injects AudioContainer's native owner reservation into VisionC
 
 PlatformContainer.systemStatus() exposes a typed read of resident power/network facts for host adapters. PlatformSystemStatus belongs to Core; reading neither starts monitoring nor samples hardware. UI types and display policy are not dependencies.
 
-Audio reports media-services reset as a native event and terminates affected PCM/playback waits with the original error. Full native stop joins work and replaces audio engines/connections; the execution owner decides whether and when to request a fresh capture. This SDK neither cancels model replies nor replays business actions. See [Audio lifecycle](Audio/README.md#原生事件错误与约束).
+Audio reports media-services reset as a native event and terminates affected PCM/playback waits with the original error. Full native stop joins work and replaces audio engines/connections; the execution owner decides whether and when to request a fresh capture. This SDK neither cancels model replies nor replays business actions. See [Audio lifecycle](Audio/README.md#playback-completion-and-failure).
 
-Audio 的语音模式复用同一采集/播放引擎并报告实际 voice-processing 能力，采集与播放分别取消；单声道对话不能启用处理器时明确失败，空间等独立后端仍报告其实际能力。双工业务策略和字幕由调用方拥有，原生图与 PCM 适配见 [Audio](Audio/README.md)。
+Voice capture and playback share the native voice-processing graph and can be cancelled independently. The mono conversation path fails explicitly if the required processing cannot be enabled.
 
-Audio 捕获事实包含实际回声消除路径。手机与耳机的单声道原生路径统一使用包含回消、降噪的双 I/O Voice Processing；输入/输出均启用且未旁路才提供全双工能力，不依据蓝牙类型降级；路由失效交由原有生命周期终止/重建。SDK 不用识别文本推断回声，具体接口见 [Audio](Audio/README.md)。
+Audio reports the active echo-cancellation path. Full duplex requires voice processing on both input and output with bypass disabled. Route changes invalidate the affected graph. [Audio](Audio/README.md)
 
 Native external inputs use the module-owned [SignalListener family](Core/README.md#module-owned-signallistener). Audio/Vision producers expose MediaSignalListener, native fact producers expose StateSignalListener, and typed scalar/vector sensors use SensorSignalListener with explicit validity metadata. Agents and execution owners consume these directly. Listener cancellation detaches one subscription; device control and capture lifetime remain source-owned.

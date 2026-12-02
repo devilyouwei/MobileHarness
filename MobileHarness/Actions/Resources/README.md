@@ -1,6 +1,8 @@
 # Actions/Resources — Action resources
 
-Static resources owned by the [Actions](../README.md) module. Actions code stays Swift-only; resources that Action functions need ship here, mirroring the Actions directory layout where applicable. The Actions SwiftPM target copies `Resources/Localization` with `.copy("Resources/Localization")` into `HarnessKit_Actions.bundle` as `Localization/`; the signature loader and domain presentation code read it through `Bundle.module`. This README is excluded from the bundle and the directory contains no Swift.
+The Actions resource bundle supplies localized descriptions for compiled functions and text for domain presentations. Action declarations provide the English source for function metadata.
+
+The Actions SwiftPM target copies `Resources/Localization` with `.copy("Resources/Localization")` into `HarnessKit_Actions.bundle` as `Localization/`; the signature loader and domain presentation code read it through `Bundle.module`. This README is excluded from the bundle and the directory contains no Swift.
 
 ## Localization
 

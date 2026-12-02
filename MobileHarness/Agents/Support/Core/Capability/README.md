@@ -1,5 +1,7 @@
 # Capability — Declarations, model catalog and execution permissions
 
+CapabilityRegistry resolves role-visible names against declarations and validates permissions. Context and documentation builders project the approved catalog into a request.
+
 ## Responsibilities and interfaces
 
 Configuration validation, Action/native-name resolution, cognitive permission checks and catalog rendering use system libraries and neutral FunctionContracts. Domain handlers validate business constraints and physical eligibility. Provider adapters own transport.

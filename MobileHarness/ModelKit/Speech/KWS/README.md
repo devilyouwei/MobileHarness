@@ -1,5 +1,7 @@
 # Zipformer keyword spotting
 
+ZipformerKeywordSpotter opens a streaming session over a resident model. Each session owns filterbank overlap, encoder state and keyword decoding history.
+
 `KeywordSpottingCapability.swift` is part of ModelKit. The provider target owns
 the CPU Core ML graphs, streaming Kaldi-compatible log-mel extraction, and the
 four-path phrase-biased transducer decoder. Management loads the pinned

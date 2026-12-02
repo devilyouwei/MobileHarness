@@ -1,8 +1,6 @@
 # Multilingual Nemotron Streaming Recognition
 
-## Summary
-
-Shared macOS/iOS multilingual 2240 ms Core ML export behind SpeechRecognitionCapability.
+NemotronASR adapts streaming PCM to the multilingual 2240 ms Core ML export. Loaded graphs are shared through a model resource and each recognition session owns its recurrent state.
 
 ## Ownership and boundaries
 

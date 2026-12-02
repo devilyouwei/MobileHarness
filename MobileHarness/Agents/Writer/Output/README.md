@@ -1,6 +1,6 @@
 # Writer output
 
-Presentation of Writer work.
+Writer output sends workspace tool calls, projects preview and island updates, publishes task events and formats persisted requests for the records UI.
 
 | File | Responsibility |
 | --- | --- |

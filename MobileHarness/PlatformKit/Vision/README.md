@@ -1,6 +1,5 @@
 # Platform Camera and Photo I/O
 
-## Summary
 
 Acquire camera preview, transport immutable native frames, capture bounded JPEG or audio/video files and export bounded media resources into Photos.
 
@@ -56,21 +55,21 @@ Input is one JPEG/PNG with explicit InputLimits: the default remains 4 MiB, 6553
 
 [Apple memory guidance](https://developer.apple.com/documentation/xcode/making-changes-to-reduce-memory-use) recommends Image I/O transforms to minimize image memory impact; [thumbnail API](https://developer.apple.com/documentation/imageio/cgimagesourcecreatethumbnailatindex(_:_:_:)) supports bounded native downsampling/orientation, and [destination API](https://developer.apple.com/library/archive/documentation/GraphicsImaging/Conceptual/ImageIOGuide/ikpg_dest/ikpg_dest.html) supports JPEG quality selection. No claim that JPEG encoding always runs on a GPU or is the fastest on every device; native latency/quality acceptance remains separate.
 
-CameraVisionRestartWorkflow 是泛型的最新意图替换工具：一个 pending 值、一个切换 worker、一个活跃任务；替换取消旧任务并加入后启动最新意图。stop 清空 pending、取消并加入旧任务；不选择摄像头、感知模型或业务反馈。
+CameraVisionRestartWorkflow retains one pending intent, a transition worker and the active task. A replacement cancels and joins old work before starting the latest intent. Stop clears the pending value and joins cleanup.
 
 Physical camera/permission/latency evidence is tracked in [validation history](../../../docs/validation/Validation-History.md). Background capture is not offered.
 
-## UI 容器与相机能力注入
+## Camera capability injection
 
-CameraCapturing 定义跨平台相机操作、枚举与错误。AppleCamera 实现权限、帧订阅、启停、切换、照片、状态、事件和拍照方向能力。接口无 UI/业务依赖，静态权限方法保留原有原生入口，Coordinator 使用实例接口。
+CameraCapturing defines native operations and errors. AppleCamera implements permission checks, frame subscriptions, start, stop, switching, capture, status and orientation.
 
 ## Direct container contract
 
 Native data/observation capabilities remain independent of business and transport modules. Capture control stays with execution owners; read-only observation never requests permission or opens a device. Current cross-module ownership is defined by the [overall design](../../README.md).
 
-## 基础相册实施契约
+## Photo library export
 
-提供有界原生照片检查、缩略图和格式保持的Photos资源导出；JPEG／HEIC／PNG，32MiB／100百万像素，add-only权限，提交后等待真实完成。
+The native export path validates format and dimensions, requests add-only Photos access and waits for the system completion callback. Photo inputs support JPEG, HEIC and PNG with bounds of 32 MiB and 100 million pixels.
 
 ## Passive native authorization facts
 

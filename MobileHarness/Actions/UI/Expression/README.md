@@ -1,6 +1,8 @@
 # Expression Actions
 
-The UI module binds expression handlers to an injected presentation capability. Shell owns the source and business queues. Agents grants access and selects the binding. Presentation belongs to the UI conversation container.
+Expression actions validate a requested expression and submit it to the injected presentation port. The UI owns the displayed state and any finite animation receipt.
+
+Shell owns the source and business queues. Agents grants access and selects the binding. Presentation belongs to the UI conversation container.
 
 | File | Responsibility |
 | --- | --- |

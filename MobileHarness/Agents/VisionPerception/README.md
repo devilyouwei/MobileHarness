@@ -1,37 +1,21 @@
-# VisionPerception
+# Camera requests and visual perception
 
-VisionPerception 是相机、相册、姿态推理、视觉展示与机械跟踪的常驻感知角色。根容器注册一个身份，绑定一个角色执行端。相机和相册请求可在姿态模型关闭时使用。Actions 拥有相机、图库和机械设备的实际操作，ModelKit 提供姿态模型与推理租约。
-
-## 接口与生命周期
+VisionPerception receives camera and album requests, consumes native frames and publishes visual observations. Its camera transaction issues authorized tools and checks the actual execution result. A camera or album request can run without a pose model.
 
 ```mermaid
 flowchart LR
-    UI[相机与相册请求] --> V[VisionPerception]
-    Frames[PlatformKit 原生帧] --> V
-    V <--> Model[ModelKit 姿态推理]
-    V <-->|Tool 请求与执行回执| Gateway
-    V -->|姿态发布与固定任务事件| Gateway
+    Request["Camera request"] --> Tx["Camera transaction"] --> Tool["Authorized tool"]
+    Frame["Latest frame"] --> Model["Pose inference"]
+    Model --> Overlay["Frame-matched overlay"]
+    Model --> Aim["Tracking target"]
+    Model --> Signal["Published observation"]
 ```
 
-[VisionPerceptionContainer](VisionPerceptionContainer.swift) 投影摄影任务与运行状态，working 表示视觉采集代正在运行。常驻执行会话绑定相机与相册 UI。[VisionAgentSession](VisionAgentSession.swift) 按采集代绑定跟踪并启动帧订阅、推理、呈现和健康监控。打开视觉的调用与持续运行的采集任务拥有独立的请求链。关闭时取消并加入推理、发布、跟踪和该代输出，常驻角色继续受理相机事务。
-
-## 职责与工作流
-
-```mermaid
-flowchart LR
-    Camera[相机请求] --> Transaction[相机事务] --> Tool[绑定的 Tool 调用]
-    Tool -->|实际回执| Transaction
-    Frame[最新帧] --> Pose[姿态推理]
-    Pose --> Tracking[本地跟踪策略] --> Aim[最新目标派发]
-    Pose --> Overlay[同帧骨架与视线]
-    Pose --> Publication[对外姿态观察]
-```
-
-- [Input](Input/) 接纳相机、相册、固定任务与原生帧，订阅低频相机事实。
-- [Workflow](Workflow/) 管理独立采集代、姿态推理、采样、视线和跟踪策略，以及具有请求身份的摄影事务。跟踪仅保留一个执行中的设备调用和一个待发送的最新目标。
-- [Output](Output/) 绑定执行端、派发摄影与跟踪工具、编码骨架载荷。摄影岛依据真实相机事实更新。相机请求按请求 ID 对应结果，保留预览、录像及已保存媒体的身份。
+Inference workers replace pending frames with the latest eligible input. Frame and capture identities tie pose, gaze and target updates to their source. The role owns tracking policy, while Actions checks resources and PlatformKit performs device writes. Suspending vision closes intake and joins workers before a replacement capture can publish results.
 
 VisionPerception sends Tool requests on `tool.call.v1` and receives completions on `tool.call.result.v1`. Fixed tasks arrive on `agent.task.v1` and report through `agent.task.events.v1`. The role publishes `perception.vision.pose.v1`, tracks poses accepted for the current generation locally and reports device failures independently.
+
+<a id="输入订阅与输出契约"></a>
 
 ## Input, workers and freshness
 
@@ -80,28 +64,11 @@ FaceGazeTracker requires two confident nose/eye points, prefers large reliable c
 
 OutputMailbox has 18 total slots shared by discrete output and the overlay/gaze/pose-publication replacement keys; there is no per-kind reservation. Same-key state replaces its pending predecessor with counted coalescing. New entries at full capacity reject explicitly; accepted discrete entries are never replaced. Evidence retains 256 summaries. Stop cancels/joins inference and publication, closes receipts and never restores inference on restart.
 
-## 健康、失败与生命周期
-
-仅模型 estimatePose 运行错误允许继续后续最新帧：记录原始错误，等待 250 ms，连续第三次失败终止；成功重置计数。invalidRequest/sessionClosed/multipleConsumers 等永久契约错误立即终止。取消加入同步模型工作，不启动重叠推理。
-
-接纳、推理开始／完成与新鲜结果时间形成健康快照；超过 3 秒推理未返回、输入结束或持续没有新鲜结果给出带序号／计数／最后模型错误的诊断。呈现实际失败也进入健康快照，由现有监视报告；同一连续故障只报告一次，成功呈现清除该项。
-
-图像接纳只校验类型、会话、新鲜度与单调序号并原子替换 latest；实际推理读取已提交 Context。角色邮箱和会话绑定输出消费使用相同 overlay/gaze/pose 最新替换规则，离散结果不被状态更新挤掉。停止加入输入、推理、发布及回执，旧代结果不更新新代。
-
-通信见 [Agent.json](../Resources/Agents/VisionPerception/Agent.json)。
-
-
-## 基础相册实施契约
-
-订阅UI.album并经身份绑定Gateway执行内部Album操作，根持有导入导出任务，停止取消并加入；相册不依赖相机开启。
-
 ## Execution ownership and lifecycle
 
 Camera/device execution and CameraInteractionWorkflow belong to ActionsContainer. VisionPerception receives narrow App-bound access interfaces and UI-owned controls, owns authorization/tracking intent and cancels its execution scopes explicitly. Private album attachments validate request/session independently of role permission.
 
 ## Passive container state
-
-当前角色在 `agents.visionperception` 同时暴露常驻角色状态和采集代的 `working`。AgentRuntime 为每次运行创建新的 Context scope，摄影事务与帧推理使用各自的私有 Context。持久化日志中的旧 `photographer` 来源保留事件发生时的身份。
 
 stateSnapshot projects local installation/closure, Agent lifecycle/queue counters and initialized committed task/Skill fields without message content. residentContext() reads the repository’s last committed memory only; context fields are unknown before initialization. Agent start owns initialization/restoration and its failures. The root catalog binds independent readers without sampling roles or maintaining another mutable role-state registry.
 
@@ -112,7 +79,3 @@ Typed camera intent also includes perceptionOpen/perceptionClose/perceptionFlip/
 ## Capture enhancement requests
 
 CameraInput maps to a bounded CameraCaptureIntent containing optional complete CameraCaptureSettings or a UUID recordingID. Intent validation enforces operation-specific fields before the role invokes fixed Capture.configure/cancelCapture or Video.startRecording/stopRecording/saveVideo/ignoreVideo. For startRecording the fixed Tool supplies waitForCompletion=false, acknowledging native startup without retaining the request until the movie ends. UI stop remains a separate ToolCall; it does not enter ChannelScheduler or model inference and can stop an Assistant's scheduled recording whose default completion waits for the ready file. The single pending request and source/session checks are shared with photo/lens controls; file/native work remains in Actions. UI countdown cancellation cancels and joins its existing request, or submits the fixed cancelCapture operation when the countdown was started elsewhere.
-
-容器快照的 `business.lifecyclePhase` 公开本角色生命周期，取值见[角色 State 契约](../README.md#reflexive-state-reads-and-disclosure)。
-
-[Input](Input/) 订阅相机、相册与帧输入，选择相机信号和推理帧。[Workflow](Workflow/) 推进相机操作、姿态推理与机械跟踪。[Output](Output/) 派发相册和视觉 Tool，接收调用回执并生成叠加层及灵动岛呈现。VisionPerceptionExecutionSession 在角色根目录管理注册和输出消费者的生命周期。

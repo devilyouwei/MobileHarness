@@ -1,5 +1,7 @@
 # DeepFilterNet3
 
+DeepFilterNet3 transforms a complete utterance into spectral features, applies a Core ML mask and complex filter, then reconstructs PCM with the original sample count.
+
 `ModelKitDeepFilterNet3` depends on ModelKit contracts/resource management and the CoreML graph backend. `DeepFilterNet3(context:artifacts:)` loads `DeepFilterNet3.mlmodelc` and `auxiliary.npz` through a managed resource. Availability checks installation; loading and inference surface actual artifact/runtime failures. The actor admits one request, rejects overlap and holds its resource lease until native work finishes. Resource shutdown and caller cancellation cancel the task; cancellation checks bracket DSP and synchronous Core ML prediction. No unbounded queue is used.
 
 ```mermaid

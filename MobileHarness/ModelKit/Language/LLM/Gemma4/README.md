@@ -1,6 +1,5 @@
 # Gemma 4 E2B Chat Adapter
 
-## Summary
 
 Local text and native-tool ChatCapability using managed Gemma QAT CoreAI resource and caller-owned history.
 
@@ -23,7 +22,7 @@ flowchart LR
 
 ## Request and output bounds
 
-原请求仍限制64条／64 KiB并在裁剪前拒绝图片；无工具请求校验最后一条非system消息必须是非空user，避免丢弃空当前输入后误用历史。推理副本过滤空白历史并完全移除system，允许原请求末尾system事实；错误分别指出边界、当前角色或空输入，不包含消息正文。
+The adapter validates the original request before clipping. It rejects images and checks that a tool-free request ends in a nonempty user input after excluding system messages. Empty history entries are filtered from the inference copy.
 
 The source request accepts up to 64 messages and 64 KiB. The inference copy filters system and empty history messages, keeps up to five recent nonempty dialogue messages including the complete current user input, and drops oldest history to fit actual template tokens plus the generation budget. Images fail validation before tokenization. Tool requests use the complete-history path described below.
 
@@ -31,7 +30,7 @@ Each request resets backend cache. Event stream currently retains 4096 events of
 
 ## Admission and timing
 
-One model lease rejects overlap; cancellation joins backend cleanup before release; unload drains the lease. Provider 直接调用仍拒绝重叠；ModelLanguageContainer 的本地请求由根拥有的 SerialChat FIFO 统一排队。 Sample optional model-interface start immediately before native generate after resource/tokenization, then first nonempty delta before emission. Tool-mode timing records the first validated public output at completion, not raw private generation latency. Loading, tokenization, persistence/UI/voice are excluded; missing timing is not fabricated.
+Direct provider calls take an exclusive lease. SerialChat queues local calls at the root. Generation timing starts after tokenization and resource preparation. Tool mode records the first validated public output.
 
 ## Related design
 
@@ -57,11 +56,11 @@ The effective window is the smaller of the model declaration and the native limi
 
 Native signposts record engine loading, generation, first native token and first visible text. Their metadata carries budgets and counts.
 
-## 直连链路当前契约
+## Platform and dispatch
 
-显式模拟器构建变体不链接 CoreAI 后端，返回能力不可用；真机和 macOS 固定后端不变。
+Simulator builds that omit CoreAI return unavailable.
 
-上下文预算和资源准备完成后，在实际 generate 前调用 ChatRequest.onDispatch；准备阶段失败不报告推理开始。
+The adapter calls onDispatch after validating the context budget and preparing the resource, immediately before generation.
 
 ## Native tool protocol
 

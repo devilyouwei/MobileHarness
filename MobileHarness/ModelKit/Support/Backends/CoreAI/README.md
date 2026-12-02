@@ -1,5 +1,7 @@
 # CoreAI Stateless Graph Execution
 
+GraphModel executes CoreAI graphs using named tensor inputs and outputs. TensorValue and SafeTensorArchive handle the representation and validation of tensor data.
+
 ## Purpose and boundaries
 
 ModelKitCoreAI owns GraphModel, TensorValue and CoreAIGraphError through public CoreAI APIs. The target has no package/product dependencies. Stateful model execution, Gemma tokenizer/cache/pipelining and the CoreAILM/Tokenizers dependencies belong to [Gemma4](../../../Language/LLM/Gemma4/README.md). No download, default selection or business policy lives here.

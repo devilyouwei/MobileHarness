@@ -1,8 +1,10 @@
 # Shared UI mechanisms
 
+Shared supplies request sources, presentation admission, signals and capture utilities for UI features. PresentationCapture uses UIKit and SwiftUI on supported platforms.
+
 ## Responsibilities and relationships
 
-Shared provides nonvisual mechanisms for the UI root, components and feature containers within one Swift target. It depends only on Foundation and Synchronization.
+Shared provides nonvisual mechanisms for the UI root, components and feature containers within one Swift target.
 
 | File | Responsibility |
 | --- | --- |
@@ -42,3 +44,9 @@ Model settings share the translated role names Assistant, Writer and Decision. S
 ## UI-owned SignalListener
 
 SignalListener.swift provides RequestSignalListener<Value,Reply> and StateSignalListener<Value>. UIRequests.listen/listenControls expose one typed request consumer with source-owned accept/complete/cancellation. Request capacity is 64 and control capacity is one. Camera facts use a generation-bound state listener. Iterators are single-consumer across copied handles. cancel/join close the matching source token and outstanding receipts; the business owner separately joins processing. Source producer labels are supplied by the owning UI subcontainer. The contract depends only on Foundation/Synchronization and imports no other project module.
+
+## Presentation capture and input
+
+`PresentationSurface` captures the mounted App window and its App-owned overlay windows within the target bounds. It renders on the main actor, uses bounded image dimensions and returns an incomplete-capture error if UIKit reports missing content. A smaller target captures only its visible rectangle. `PresentationImage` carries the image and the geometry used to interpret its coordinates.
+
+Views opt into model-driven activation with `presentationTap`, using the same handler as their visible control. The surface confirms the recorded control identity and frame before activation. Vertical swipes resolve the live UIKit hit view and its nearest eligible scroll container. They preserve the horizontal offset, report the boundary, and disallow input into excluded WebKit content. Page and window identity checks belong to their owners.

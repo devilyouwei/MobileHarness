@@ -1,6 +1,8 @@
 # Assistant controls
 
-Control library and execution. Declarations load from [Agents/Resources/Agents/Assistant/Controls](../../Resources/Agents/Assistant/Controls) (`Controls*.json` declarations, `Controls*.md` usage guide); see [Agent controls](../../Support/Core/Capability/README.md#agent-controls) for the shared mechanism.
+AssistantControls loads the role's control declarations. AssistantControlExecution handles calls against the current request and role state, including reads, writes and task changes.
+
+Declarations load from [Agents/Resources/Agents/Assistant/Controls](../../Resources/Agents/Assistant/Controls) (`Controls*.json` declarations, `Controls*.md` usage guide); see [Agent controls](../../Support/Core/Capability/README.md#agent-controls) for the shared mechanism.
 
 | File | Responsibility |
 | --- | --- |
@@ -22,6 +24,8 @@ The late-bound link also forwards speech publication failures to the Assistant's
 A thrown error becomes a `controlFailed` tool result and a value result is business output, so both continue the decision through the existing `requiresReasoning` rule; a void success does not. Cancellation propagates unchanged.
 
 The shared control entry records the terminal status, elapsed time, bounded arguments and result for authenticated calls. The Action tab shows the control alias and `Control` label. Model-generated calls reuse their original call ID. See [RuntimeLog](../../../UI/Components/RuntimeLog/README.md).
+
+<a id="state-writes"></a>
 
 ## State reads and writes
 

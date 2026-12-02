@@ -1,5 +1,7 @@
 # AgentCore — Independent cognitive contracts
 
+AgentCore defines the role, input, messaging, output and runtime contracts shared by the Agents target. Its project dependency is FunctionContracts.
+
 ## Ownership and compilation
 
 This directory compiles as AgentCore, depending only on Foundation and FunctionContracts. It defines generic role identity, local input, communication permissions, parsing, output evidence and runtime coordination. It imports no UI, PlatformKit, ModelKit, Storage, Agents implementation or Gateway implementation. Its physical location does not change that target boundary.

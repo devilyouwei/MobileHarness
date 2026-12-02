@@ -1,5 +1,7 @@
 # Generic Native Inference Backends
 
+CoreAI and CoreML compile as separate backends. Both expose graph execution to model adapters, which supply model-specific names, layouts and decoding.
+
 ## Purpose and ownership
 
 Independent ModelKitCoreAI and ModelKitCoreML targets own reusable platform graph/tensor execution. Their interfaces carry native graph names, tensor values and execution results, with no model catalog, default selection or application policy. Concrete models own preprocessing, tokenizer/cache state, prompt formats and output decoding. Sharing an SDK does not create shared ownership of distinct models.

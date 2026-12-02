@@ -1,8 +1,6 @@
 # Kokoro Bilingual Synthesis
 
-## Summary
-
-Local Mandarin and English synthesis, selectable by model ID `kokoro-82m`.
+KokoroSpeechSynthesis selects the language frontend and voice pack, runs the local graph and emits PCM frames under consumer backpressure.
 
 ## Ownership and boundaries
 

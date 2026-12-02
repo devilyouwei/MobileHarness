@@ -1,8 +1,10 @@
 # Camera — Capture and media execution
 
+CameraCoordinator owns the camera session and its captured media. Requests reach it through CameraExecutionEndpoint. A preview, a capture receipt and a collected album record have separate identities and lifetimes.
+
 ## Responsibilities and relationships
 
-Camera owns capture, cached previews and disposition. CameraModule binds twelve Capture functions, four Video functions, four Perception functions and private Album.perform. CameraExecutionEndpoint validates invocation scope; CameraCoordinator owns native capture and CameraPreviewStore owns temporary image state.
+Camera owns capture, cached previews and disposition. CameraModule binds eleven Capture functions, four Video functions, four Perception functions and private Album.perform. CameraExecutionEndpoint validates invocation scope; CameraCoordinator owns native capture and CameraPreviewStore owns temporary image state.
 
 Gateway delivers calls to registered functions. Agents chooses requests and policy, and App injects the foundation capabilities and manages the root lifecycle. Camera consumes FunctionContracts and selected foundation interfaces. Its implementation compiles in the Actions target.
 

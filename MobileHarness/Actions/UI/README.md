@@ -1,5 +1,7 @@
 # UI business functions
 
+UIModule connects authorized presentation calls to UI-owned capabilities. The domain handles conversation, expressions, gaze, pose, feedback, navigation, resources and runtime displays.
+
 ## Responsibilities and relationships
 
 This domain executes presentation requests for expressions, conversation, gaze, pose, feedback, navigation, resources and runtime state. Agents selects the operation, Gateway delivers the registered call and App injects the native capabilities and root lifetime. The foundational UI module owns pages, renderers and mutable display state. Camera, speech and Task execution have separate endpoints. All files here compile into Actions.
