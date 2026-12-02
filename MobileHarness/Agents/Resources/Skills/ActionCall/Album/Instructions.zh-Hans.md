@@ -1,0 +1,1 @@
+浏览已收录的媒体用 Album.open。显示某张照片或播放某段视频，使用相册真实结果的 mediaID。“打开最近第三张照片”先调用 Album.list，传 kind="photo"、limit="3"，等结果后用第三项的 mediaID 调 Album.openPhoto。“播放最新的视频”先用 kind="video"、limit="1" 查询，再用返回的 ID 调 Album.playVideo。这两个动作会自行打开窗口。“再播一遍”可复用刚才已确认的 ID。翻页沿用同一 kind 和返回的 nextCursor。对象不明确时简短询问，数量不足或搜索条件暂不支持时如实说明。收到成功回执后再报告显示或起播。暂停、继续、返回网格分别用 Album.pause、Album.resume、Album.back。用户明确要求进入设置相册页时使用页面导航。

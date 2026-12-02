@@ -442,6 +442,8 @@ native_ui_imports = {
     'Components/Island/IslandActivityAttributes.swift': {'ActivityKit'},
     'Components/Island/IslandSystemPresentation.swift': {'ActivityKit'},
     'Components/Island/IslandActivityWidget.swift': {'ActivityKit', 'WidgetKit'},
+    'Album/AlbumWindowView.swift': {'AVKit'},
+    'Album/AlbumBrowser.swift': {'AVFoundation', 'ImageIO'},
     'Components/LocalVideoPlayer.swift': {'AVKit'},
     'Components/Island/IslandState.swift': {'ImageIO'},
     'Settings/AlbumView.swift': {'PhotosUI', 'CoreTransferable', 'UniformTypeIdentifiers', 'ImageIO'},
@@ -572,7 +574,7 @@ if 'ToolHandler' in macro_implementation or 'ToolCompletionHandler' in macro_imp
     errors.append('@Action factories must bind canonical handlers only')
 if (actions_root / 'ToolMacro.swift').exists():
     errors.append('Retired @Tool macro must not be recreated')
-expected_domains = {'Shell', 'UI', 'Speech', 'Camera', 'History', 'System', 'NexArm', 'Web', 'Artifacts'}
+expected_domains = {'Album', 'Shell', 'UI', 'Speech', 'Camera', 'History', 'System', 'NexArm', 'Web', 'Artifacts'}
 domains = {p.name for p in actions_root.iterdir() if p.is_dir()} - {'Support', 'Composition', 'Resources'}
 if domains != expected_domains:
     errors.append(f'Executable business domains must be classified explicitly: {domains}')
@@ -601,6 +603,8 @@ for name in sorted(expected_domains):
         for function in re.findall(r'public static func (\w+)\(', content):
             entries.setdefault(function, []).append(source)
         expected_module = source.stem.removesuffix('Actions')
+        if name == 'Album' and expected_module == 'AlbumWindow':
+            expected_module = 'Window'
         for declared_domain, declared_module in re.findall(r'@Action\(\s*domain: "([^"]+)", module: "([^"]+)"', content):
             expected_domain = 'Agent' if name == 'System' and expected_module == 'Task' else ('UI' if source.stem == 'HistoryPresentationActions' else name)
             if (declared_domain, declared_module) != (expected_domain, expected_module):

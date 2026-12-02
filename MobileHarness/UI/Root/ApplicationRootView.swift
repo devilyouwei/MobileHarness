@@ -70,9 +70,11 @@
                     }
                 }
                 .environment(\.navigationContext, assembly.navigation)
+                .background { PresentationWindowAnchor(navigation: assembly.navigation).allowsHitTesting(false) }
                 .onChange(of: assembly.navigation.path, initial: true) { _, path in
                     if !path.contains(.language) { brainProviderDraft = nil }
                     assembly.cameraState.windows = assembly.windows
+                    if !path.isEmpty { assembly.album.browser.suspend() }
                     assembly.cameraState.faceVisible = path.isEmpty
                     assembly.navigationChanged()
                 }
@@ -141,6 +143,8 @@
                             camera: assembly.cameraState, controls: assembly.cameraControls,
                             rendersPreview: !assembly.windows.isCovered(item.id)
                         ) { assembly.cameraPreview() })
+                } else if item.content == WindowContent.album.rawValue {
+                    AnyView(AlbumWindowView(album: assembly.album).environment(\.locale, appCopyLocale))
                 } else if item.content == WindowContent.artifact.rawValue || item.content == WindowContent.web.rawValue
                 {
                     AnyView(
@@ -285,6 +289,31 @@
             }
         }
 
+    }
+
+    @MainActor private struct PresentationWindowAnchor: UIViewRepresentable {
+        let navigation: NavigationState
+        func makeUIView(context: Context) -> Anchor { Anchor() }
+        func updateUIView(_ view: Anchor, context: Context) {
+            view.navigation = navigation
+            view.bindWindow()
+        }
+        final class Anchor: UIView {
+            weak var navigation: NavigationState?
+            private weak var attached: UIWindow?
+            override func didMoveToWindow() {
+                super.didMoveToWindow()
+                bindWindow()
+            }
+            func bindWindow() {
+                if let window {
+                    attached = window
+                    navigation?.captureWindow = window
+                } else if navigation?.captureWindow === attached {
+                    navigation?.captureWindow = nil
+                }
+            }
+        }
     }
 
 #endif

@@ -84,9 +84,17 @@ import UI
 
 @MainActor private final class WebWindowPageProbe: WebPagePresenting {
     let text: String
+    var taps = 0
+    func tap(inputID: String, x: Double, y: Double) async throws { taps += 1 }
+    func snapshot(inputID: String?) async throws -> Data { try await snapshot() }
     var snapshots = 0
     var reads = 0
     var navigation: [String] = []
+    var scrollResult: Result<WebScrollResult, WebPageError> = .success(.init(deltaY: 200, atBoundary: false))
+    func scroll(_ command: WebScrollCommand) async throws -> WebScrollResult {
+        navigation.append(command.rawValue)
+        return try scrollResult.get()
+    }
     var remote: URL?
     var closed = false
     var identity: String? = UUID().uuidString
@@ -251,6 +259,50 @@ private func webWindowInput(_ command: String, windowID: String? = nil, extra: [
         createPage: { _, _ in throw WebPageError.unavailable }, removePage: { _ in page.close() },
         prepareImage: prepare)
     return (windows, page, service, try #require(windows.reference(for: id)))
+}
+
+@Test @MainActor func webTapConsumesOnlyTheMatchingWebCapture() async throws {
+    let (windows, page, service, window) = try await currentWebScreenshotFixture()
+    _ = try await service.perform("snapshot", invocation: webWindowInput("snapshot", windowID: window))
+    let id = try #require(service.screenshotSnapshot(scope: "fixture").images.first?.id)
+    func tap(_ id: String) async throws -> String {
+        try await service.perform(
+            "tap", invocation: webWindowInput("tap", extra: ["snapshotID": id, "x": "0.4", "y": "0.46"]))
+    }
+    await #expect(throws: WebPageError.staleSnapshot) { try await tap("wrong") }
+    #expect(try await tap(id).contains("activated"))
+    await #expect(throws: WebPageError.staleSnapshot) { try await tap(id) }
+    #expect(page.taps == 1)
+    await service.stop()
+    await windows.stop()
+}
+
+@Test @MainActor func webScrollReportsMovementWithoutObservationOrCapture() async throws {
+    let (windows, page, service, window) = try await currentWebScreenshotFixture()
+    _ = try await service.perform("snapshot", invocation: webWindowInput("snapshot", windowID: window))
+    page.identity = nil
+    for (command, delta, edge) in [
+        ("down", 200.0, false), ("bottom", 0.0, true), ("up", -200.0, true), ("top", 0.0, true),
+    ] {
+        page.scrollResult = .success(.init(deltaY: delta, atBoundary: edge))
+        let request = webWindowInput("navigate", windowID: window, extra: ["command": command])
+        let json = try await service.perform("navigate", invocation: request)
+        let receipt = try #require(JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
+        let scroll = try #require(receipt["scroll"] as? [String: Any])
+        #expect(receipt["windowID"] as? String == window && receipt["command"] as? String == command)
+        #expect(scroll["deltaY"] as? Double == delta && scroll["atBoundary"] as? Bool == edge)
+        #expect(receipt["screenshotID"] == nil)
+    }
+    #expect(page.navigation == ["down", "bottom", "up", "top"])
+    #expect(page.reads == 1 && page.snapshots == 1)
+    #expect(try service.screenshotSnapshot(scope: "fixture").images.isEmpty)
+    page.scrollResult = .failure(.unavailable)
+    await #expect(throws: WebPageError.unavailable) {
+        try await service.perform(
+            "navigate", invocation: webWindowInput("navigate", windowID: window, extra: ["command": "down"]))
+    }
+    await service.stop()
+    await windows.stop()
 }
 
 @Test @MainActor func webScreenshotStateKeepsOnlyCurrentImageAndScopesReads() async throws {

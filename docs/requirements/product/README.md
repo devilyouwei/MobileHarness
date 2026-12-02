@@ -4,6 +4,7 @@ This directory tracks user scenarios, features and pages with outstanding work. 
 
 | Requirement | Scope |
 | --- | --- |
+| Voice album window | Open the Home library, select a photo and control a saved video through conversation. [Window and query scope](Voice-Album-Window.md) |
 | User album | A page in the User section for captured images, videos and sources. The wider scope includes Skill and LLM photography, home window orientation, image analysis and natural-language search. [Album](User-Album-Memory-Plan.md#1-用户相册) · [Extended scope](User-Album-Memory-Plan.md#3-扩展范围摄影组件影像理解与自然语言检索) |
 | User memory | An independent page in the same section for periodic incremental summaries, keywords, embeddings and source conversation indices. [Memory](User-Album-Memory-Plan.md#2-用户记忆) |
 

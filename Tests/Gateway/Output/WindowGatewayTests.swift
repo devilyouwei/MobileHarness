@@ -63,7 +63,7 @@ private struct WindowToolsFixture: ToolModule { let definitions: [ActionBinding]
     let configuration = try AgentConfigurations.load(named: "Assistant")
     let shared = try AgentSkillLoader.registry(
         ["camera-and-vision", "application-control"], fixed: configuration.capabilities)
-    #expect(shared.actions.filter { $0.path.description.hasPrefix("UI.Window.") }.count == 6)
+    #expect(shared.actions.filter { $0.path.description.hasPrefix("UI.Window.") }.count == 9)
     let base = try AgentSkillLoader.registry(["basic-interaction"], fixed: configuration.capabilities)
     #expect(!base.actions.contains { $0.path.description.hasPrefix("UI.Window.") })
 }
@@ -86,6 +86,21 @@ private struct WindowToolsFixture: ToolModule { let definitions: [ActionBinding]
     #expect(openCamera.defaultChannel == "Camera")
     #expect(camera.actions.first { $0.alias == "takePhoto" }?.path.description == "Camera.Capture.takePhoto")
     #expect(!application.actions.contains { $0.path.description.hasPrefix("Camera.") })
-    #expect(try AgentSkillLoader.useStates(["application-control"]) == ["ui.windows"])
+    #expect(
+        try AgentSkillLoader.useStates(["application-control"]) == [
+            "actions.ui.screenshot", "ui.navigation", "ui.windows",
+        ])
     #expect(!base.actions.contains { $0.path.description.hasPrefix("Camera.") })
+}
+
+@Test(.actionCatalog) func albumSkillUsesCollectedMediaAndWindowActions() throws {
+    let fixed = try AgentConfigurations.load(named: "Assistant").capabilities
+    let registry = try AgentSkillLoader.registry(["album"], fixed: fixed)
+    #expect(
+        Set(registry.actions.map { $0.path.description }) == [
+            "Album.Library.list", "Album.Window.open", "Album.Window.openPhoto", "Album.Window.playVideo",
+            "Album.Window.pause", "Album.Window.resume", "Album.Window.back",
+        ])
+    #expect(registry.actions.allSatisfy { $0.defaultChannel == "Album" })
+    #expect(registry.tools.isEmpty)
 }

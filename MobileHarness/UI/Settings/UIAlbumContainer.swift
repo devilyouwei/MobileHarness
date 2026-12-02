@@ -61,6 +61,7 @@ public enum AlbumReply: Sendable {
             ])
     }
 
+    public let browser = AlbumBrowser()
     public let requests = UIRequests<AlbumInput, AlbumReply>(producer: "ui.album")
     public private(set) var items: [AlbumPhoto] = []
     public private(set) var next: AlbumPageToken?
@@ -180,6 +181,7 @@ public enum AlbumReply: Sendable {
         }
     }
     func stop() async {
+        browser.close()
         mutation?.cancel()
         await mutation?.value
         requests.stop()

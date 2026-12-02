@@ -20,7 +20,7 @@
       }
     },
     "navigate": {
-      "description": "在现有网页窗口执行历史导航、刷新或滚动。",
+      "description": "执行历史导航、刷新或滚动。滚动返回实际位移 deltaY（CSS 像素）及是否到达目标边界 atBoundary。需要图像时单独截图。",
       "parameters": {
         "command": {
           "description": "导航或滚动指令，使用当前目录中的取值。"
@@ -35,6 +35,20 @@
       "parameters": {
         "windowID": {
           "description": "State 或回执返回的实际窗口 ID。"
+        }
+      }
+    },
+    "tap": {
+      "description": "按当前网页截图的坐标激活可见链接或按钮。",
+      "parameters": {
+        "snapshotID": {
+          "description": "当前网页截图的实际 web_snapshot_ ID。"
+        },
+        "x": {
+          "description": "距图像左边的比例，0 到 1（不含 1）。"
+        },
+        "y": {
+          "description": "距图像上边的比例，0 到 1（不含 1）。"
         }
       }
     }

@@ -9,6 +9,9 @@ public struct WebModule: CapabilityModule {
             WebActions.browseDefinition(completing: { [web] in
                 .value(try await WebActions.browse(invocation: $0, using: web))
             }),
+            WebActions.tapDefinition(completing: { [web] in
+                .value(try await WebActions.tap(invocation: $0, using: web))
+            }),
             WebActions.snapshotDefinition(completing: { [web] in
                 .value(try await WebActions.snapshot(invocation: $0, using: web))
             }),

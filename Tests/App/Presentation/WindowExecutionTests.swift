@@ -1,8 +1,9 @@
-import Actions
 import Foundation
 import FunctionContracts
 import Testing
 import UI
+
+@testable import Actions
 
 @MainActor private final class WindowLifecycleProbe: WindowContentLifecycle {
     var events: [String] = []
@@ -145,4 +146,38 @@ private func windowInput(_ operation: String = "minimize", parameters: [String: 
     let text = String(decoding: try JSONEncoder().encode(snapshot), as: UTF8.self)
     #expect(text.contains("window_1") && !text.contains(first.uuidString) && !text.contains(second.uuidString))
     await state.stop()
+}
+
+@Test @MainActor func windowAndPageCaptureRejectMalformedRequestsBeforePresentation() async throws {
+    let windows = WindowState()
+    let navigation = NavigationState()
+    let execution = WindowExecutionService(state: windows, lifecycles: [:])
+    let interaction = PresentationInteraction(windows: windows, navigation: navigation, windowExecution: execution)
+    await #expect(throws: ActionArguments.ValidationError.invalidValue("windowID")) {
+        try await WindowActions.snapshot(
+            invocation: windowInput("snapshot", parameters: ["windowID": "window_0001"]), using: interaction)
+    }
+    do {
+        _ = try await WindowActions.tap(
+            invocation: windowInput("tap", parameters: ["snapshotID": "web_snapshot_fixture", "x": "0.4", "y": "0.46"]),
+            using: interaction)
+        Issue.record("Web viewport ID accepted by a window gesture")
+    } catch let failure as ActionExecutionFailure {
+        #expect(failure.executionFailureCode.rawValue == "uiCapture.wrongSnapshotSource")
+        #expect(failure.errorDescription?.contains("Web.tap") == true)
+    }
+    await #expect(throws: ActionArguments.ValidationError.invalidValue("position")) {
+        try await WindowActions.tap(
+            invocation: windowInput("tap", parameters: ["snapshotID": "capture", "x": "1", "y": "0.5"]),
+            using: interaction)
+    }
+    await #expect(throws: ActionArguments.ValidationError.invalidValue("direction")) {
+        try await AppPageActions.swipe(
+            invocation: windowInput(
+                "swipe", parameters: ["snapshotID": "capture", "x": "0.5", "y": "0.5", "direction": "left"]),
+            using: interaction)
+    }
+    #expect(navigation.path.isEmpty)
+    #expect(windows.windows.isEmpty)
+    #expect(try interaction.snapshots(scope: "fixture").images.isEmpty)
 }

@@ -98,6 +98,7 @@
                     }
                     .accessibilityLabel(appCopy.text("Settings"))
                     .accessibilityIdentifier("app.settings")
+                    .presentationTap(openSettings)
                 }
                 .font(.system(size: 20, weight: .medium))
                 .buttonStyle(.plain)
@@ -292,7 +293,9 @@
                     HStack(spacing: 24) {
                         Button(action: controls.switchCamera) {
                             Image(systemName: "arrow.triangle.2.circlepath.camera").frame(width: 48, height: 48)
-                        }.accessibilityLabel(appCopy.text("Switch camera")).disabled(!camera.canSwitchCamera)
+                        }.accessibilityLabel(appCopy.text("Switch camera"))
+                            .presentationTap(controls.switchCamera)
+                            .disabled(!camera.canSwitchCamera)
                         shutter
                         Menu {
                             ForEach([1.0, 2.0, 3.0, 6.0].filter { $0 <= camera.settings.maximumZoom }, id: \.self) {
@@ -365,13 +368,13 @@
                     RoundedRectangle(cornerRadius: 5).fill(.red).frame(width: 28, height: 28)
                         .frame(width: 64, height: 64).overlay(Circle().stroke(.white, lineWidth: 2))
                 }.accessibilityLabel(appCopy.text("Stop recording")).accessibilityIdentifier("camera.record.stop")
+                    .presentationTap(controls.stopRecording)
                     .disabled(camera.controlBusy)
             } else if camera.countdown != nil {
                 Button(appCopy.text("Cancel"), action: controls.cancelCapture).frame(width: 64, height: 64)
+                    .presentationTap(controls.cancelCapture)
             } else if camera.isEnabled && camera.isVisible {
-                Button {
-                    if camera.settings.mode == "video" { controls.startRecording() } else { controls.takePhoto() }
-                } label: {
+                Button(action: runShutter) {
                     Circle().fill(camera.settings.mode == "video" ? .red : .white).frame(width: 54, height: 54).padding(
                         5
                     )
@@ -379,15 +382,19 @@
                 }.accessibilityLabel(
                     camera.settings.mode == "video" ? appCopy.text("Start recording") : appCopy.text("Take photo")
                 )
-                .accessibilityIdentifier("camera.capture").disabled(settingsLocked)
+                .accessibilityIdentifier("camera.capture").presentationTap(runShutter).disabled(settingsLocked)
             } else if camera.needsSettings {
                 Button(appCopy.text("Open System Settings")) {
                     if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
                 }.frame(minHeight: 44)
             } else {
-                Button(appCopy.text("Start camera"), action: controls.open).frame(minHeight: 44).disabled(
-                    camera.controlBusy || camera.isBusy)
+                Button(appCopy.text("Start camera"), action: controls.open).frame(minHeight: 44)
+                    .presentationTap(controls.open).disabled(camera.controlBusy || camera.isBusy)
             }
+        }
+
+        private func runShutter() {
+            if camera.settings.mode == "video" { controls.startRecording() } else { controls.takePhoto() }
         }
     }
 #endif

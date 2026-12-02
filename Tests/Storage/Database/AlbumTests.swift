@@ -1,4 +1,3 @@
-import Actions
 import AgentCore
 import CallRuntime
 import ExecutionRuntime
@@ -12,6 +11,7 @@ import StorageMedia
 import Testing
 import UI
 
+@testable import Actions
 @testable import Agents
 @testable import StorageSQLite
 
@@ -312,3 +312,51 @@ func albumUIRequestsExecuteThroughPhotographerAndGateway() async throws {
 }
 
 private struct AlbumTools: ToolModule { let definitions: [ActionBinding] }
+
+@Test @MainActor func albumVoicePagesFilterBeforeCountingAndBindCursorToKind() async throws {
+    struct Page: Decodable {
+        struct Item: Decodable { let mediaID: String }
+        let items: [Item]
+        let nextCursor: String?
+    }
+    let records = try SQLiteRepositories.temporary()
+    let store = MediaStore(repository: records.media, files: try MemoryFileStore())
+    let date = Date(timeIntervalSince1970: 1000)
+    var photos: [String] = []
+    var videos: [String] = []
+    for mime in ["image/png", "video/quicktime", "image/jpeg", "video/quicktime", "image/heic"] {
+        let metadata = albumMetadata(mime, date: date)
+        if mime.hasPrefix("video/") {
+            let reserve: (Int, StorageOwner, MediaMetadata, Date) throws -> MediaFileRecord = records.media.reserveVideo
+            let item = try reserve(1, albumOwner, metadata, date)
+            try records.media.setMedia(item.id, state: "ready", failure: nil)
+            try records.media.collectPhoto(item.id, metadata: nil, at: date)
+            videos.append(item.id)
+        } else {
+            photos.append(try await store.importPhoto(Data([1]), owner: albumOwner, metadata: metadata))
+        }
+    }
+    let album = AlbumWindowService(windows: WindowState(), browser: AlbumBrowser(), store: store)
+    let first = try JSONDecoder().decode(
+        Page.self, from: Data(try await album.list(.init(kind: .photo), cursor: nil, limit: 2).utf8))
+    #expect(first.items.map(\.mediaID) == Array(photos.reversed().prefix(2)))
+    let cursor = try #require(first.nextCursor)
+    let second = try JSONDecoder().decode(
+        Page.self, from: Data(try await album.list(.init(kind: .photo), cursor: cursor, limit: 2).utf8))
+    #expect(second.items.map(\.mediaID) == [photos[0]] && second.nextCursor == nil)
+    let videoPage = try JSONDecoder().decode(
+        Page.self, from: Data(try await album.list(.init(kind: .video), cursor: nil, limit: 1).utf8))
+    #expect(videoPage.items.first?.mediaID == videos.last)
+    await #expect(throws: ActionArguments.ValidationError.self) {
+        try await album.list(.init(kind: .video), cursor: cursor, limit: 1)
+    }
+    var future = AlbumQuery()
+    future.keywords = ["park"]
+    await #expect(throws: ActionArguments.ValidationError.self) {
+        try await album.list(future, cursor: nil, limit: 1)
+    }
+    await #expect(throws: ActionArguments.ValidationError.self) {
+        try await album.show(photos[0], video: true)
+    }
+    try await records.shutdown()
+}

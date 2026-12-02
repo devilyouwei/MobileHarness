@@ -79,6 +79,16 @@ public struct WindowPresentation: Identifiable, Sendable {
 
 /// One root-owned presentation state. Business lifecycle is supplied by Actions, never owned here.
 @Observable @MainActor public final class WindowState {
+    #if os(iOS)
+        @ObservationIgnored weak var presentationHost: WindowHostView?
+
+        public func captureSurface(id: UUID) -> PresentationSurface? {
+            guard available, isHostVisible, let item = try? find(id), item.phase == .settled,
+                item.mode != .minimized, focusedID == id
+            else { return nil }
+            return presentationHost?.captureSurface(id: id, revision: item.revision)
+        }
+    #endif
     public private(set) var windows: [WindowPresentation] = []
     public private(set) var focusedID: UUID?
     public private(set) var generation = UUID()
@@ -450,6 +460,7 @@ public struct WindowContent: RawRepresentable, Sendable, Equatable {
     }
     public static let artifact = Self(rawValue: "artifact", singleInstance: false)
     public static let web = Self(rawValue: "web")
+    public static let album = Self(rawValue: "album", singleInstance: true)
     public static let camera = Self(rawValue: "camera", singleInstance: true)
 }
 public struct WindowInput: Sendable {

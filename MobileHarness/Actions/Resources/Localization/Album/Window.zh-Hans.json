@@ -1,0 +1,36 @@
+{
+  "entries": {
+    "open": {
+      "description": "打开相册窗口或将它置于前台。",
+      "parameters": {}
+    },
+    "openPhoto": {
+      "description": "按媒体 ID 打开照片。",
+      "parameters": {
+        "mediaID": {
+          "description": "已收录媒体的真实 ID。"
+        }
+      }
+    },
+    "playVideo": {
+      "description": "按媒体 ID 播放视频并等待实际起播。",
+      "parameters": {
+        "mediaID": {
+          "description": "已收录媒体的真实 ID。"
+        }
+      }
+    },
+    "pause": {
+      "description": "暂停当前相册视频。",
+      "parameters": {}
+    },
+    "resume": {
+      "description": "继续播放当前相册视频。",
+      "parameters": {}
+    },
+    "back": {
+      "description": "返回相册网格。",
+      "parameters": {}
+    }
+  }
+}

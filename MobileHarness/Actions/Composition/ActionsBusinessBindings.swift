@@ -116,6 +116,7 @@
     }
     @MainActor public struct ActionsBusinessBindings {
         public let readWebScreenshot: @Sendable (String) async throws -> MultimodalContextSnapshot
+        public let readPresentationSnapshots: @Sendable (String) async throws -> MultimodalContextSnapshot
         public let artifactStreaming: (any ArtifactStreaming)?
         public let writerArtifacts: (any WriterArtifactsControlling)?
         public let writerModel: (@Sendable () async throws -> ChatModel)?
@@ -145,6 +146,7 @@
         public init(
             catalog: ActionCatalogSnapshot,
             readWebScreenshot: @escaping @Sendable (String) async throws -> MultimodalContextSnapshot,
+            readPresentationSnapshots: @escaping @Sendable (String) async throws -> MultimodalContextSnapshot,
             artifactStreaming: (any ArtifactStreaming)? = nil,
             writerArtifacts: (any WriterArtifactsControlling)? = nil,
             writerModel: (@Sendable () async throws -> ChatModel)? = nil,
@@ -176,6 +178,7 @@
             makeVoice: @escaping @MainActor (ActionsVoiceHost) throws -> ActionsVoiceExecution
         ) {
             self.readWebScreenshot = readWebScreenshot
+            self.readPresentationSnapshots = readPresentationSnapshots
             self.artifactStreaming = artifactStreaming
             self.writerArtifacts = writerArtifacts
             self.writerModel = writerModel

@@ -75,6 +75,7 @@ final class ApplicationActionAssembly {
         selectHomeModels = ports.homeModelSelections
         return AgentBusinessBindings(
             catalog: ports.catalog, readWebScreenshot: ports.readWebScreenshot,
+            readPresentationSnapshots: ports.readPresentationSnapshots,
             artifactStreaming: ports.artifactStreaming,
             writerArtifacts: ports.writerArtifacts,
             writerModel: ports.writerModel, decisionConfiguration: ports.decisionConfiguration,

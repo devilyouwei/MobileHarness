@@ -449,3 +449,43 @@ func windowMaximizedShellTouchesScreenEdgesAndReservesOnlyTop(_ viewport: CGRect
     #expect(try state.find(first).subtitle == "Saved while scene is hidden")
     await state.stop()
 }
+
+@Test @MainActor func albumWindowIsIndependentAndReopensWithItsExistingIdentity() async throws {
+    let state = WindowState()
+    state.layout(width: 390, height: 750)
+    state.setAvailable(true)
+    let camera = try await presentFixture(state, "camera")
+    let task = Task { try await state.presentAlbum() }
+    try await windowEventually { state.windows.count == 2 }
+    let album = try #require(state.windows.last?.id)
+    try acknowledge(state, album)
+    #expect(try await task.value == album && album != camera)
+    try state.focus(camera)
+    #expect(try await state.presentAlbum() == album)
+    #expect(state.focusedID == album && state.windows.count == 2)
+    await state.stop()
+}
+
+@Test @MainActor func albumPhotoWaitsForMountedSelectionAndBackInvalidatesLateRead() async throws {
+    let browser = AlbumBrowser()
+    let space = CGColorSpaceCreateDeviceRGB()
+    let context = try #require(
+        CGContext(
+            data: nil, width: 2, height: 2, bitsPerComponent: 8, bytesPerRow: 8, space: space,
+            bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+    let image = try #require(context.makeImage())
+    let open = Task { try await browser.show(id: "media_1") { .photo(image) } }
+    try await windowEventually { browser.selection == "media_1" }
+    browser.acknowledge(browser.revision)
+    try await open.value
+    #expect(browser.image != nil && browser.player == nil)
+    let stale = Task {
+        try await browser.show(id: "media_2") {
+            browser.grid()
+            return .photo(image)
+        }
+    }
+    await #expect(throws: CancellationError.self) { try await stale.value }
+    #expect(browser.selection == nil && browser.image == nil)
+    #expect(throws: WindowError.missing) { try browser.pause() }
+}

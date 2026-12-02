@@ -79,6 +79,7 @@
                     Image(systemName: "chevron.right").foregroundStyle(.secondary)
                 }
             }.accessibilityIdentifier(identifier)
+                .presentationTap { navigate(page) }
         }
     }
 

@@ -202,19 +202,25 @@
                 removePage: { [pages = ui.web] id in pages.removeSession(windowID: id) },
                 prepareImage: WebScreenshotImage.prepare)
             observedWeb = web
+            let albumWindow = AlbumWindowService(windows: ui.windows, browser: ui.album.browser, store: photos)
             let windowExecution = WindowExecutionService(
                 state: ui.windows,
                 lifecycles: [
+                    WindowContent.album.rawValue: albumWindow,
                     WindowContent.camera.rawValue: camera, WindowContent.web.rawValue: web,
                     WindowContent.artifact.rawValue: artifactPresentation,
                 ])
+            let presentationInteraction = PresentationInteraction(
+                windows: ui.windows, navigation: ui.navigation.state, windowExecution: windowExecution)
             let assembly = try BehaviorAssembly(
                 presentation: presentation, playback: endpoints.speech, pose: presentation,
                 historyPresentation: history, camera: endpoints.camera,
                 history: HistoryQueryService(store: request.conversations),
                 historyMutations: mutations,
                 fullHistory: HistoryFullReadService(store: request.conversations),
-                album: album, windows: windowExecution, web: web, artifacts: artifacts, island: island,
+                album: album, albumWindow: albumWindow, windows: windowExecution,
+                presentationInteraction: presentationInteraction,
+                web: web, artifacts: artifacts, island: island,
                 modelResources: resourceAdapter,
                 resourcePreferences: preferences,
                 resourceInventory: resourceAdapter,
@@ -235,6 +241,7 @@
                 assembly,
                 cleanup: [
                     { await mutations.shutdown() }, { await windowExecution.stop() }, { await web.stop() },
+                    { presentationInteraction.stop() }, { [browser = ui.album.browser] in browser.close() },
                     { try await artifacts.shutdown() },
                     { await artifactPresentation.setSceneActive(false) },
                     {
@@ -245,7 +252,8 @@
                     { [camera] in await camera.observe() },
                     { [bluetooth] in await bluetooth.run() },
                 ],
-                invalidateNative: { [camera, bluetooth] in
+                invalidateNative: { [camera, bluetooth, browser = ui.album.browser] in
+                    browser.suspend()
                     camera.setForeground(false)
                     bluetooth.setForeground(false)
                 },
@@ -271,6 +279,7 @@
             return ActionsBusinessBindings(
                 catalog: try actions.catalog(),
                 readWebScreenshot: { scope in try await web.screenshotSnapshot(scope: scope) },
+                readPresentationSnapshots: { scope in try await presentationInteraction.snapshots(scope: scope) },
                 artifactStreaming: artifacts, writerArtifacts: exports,
                 writerModel: { [model] in
                     let selected = try await providerService.writerConfiguration()

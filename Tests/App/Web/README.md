@@ -1,7 +1,5 @@
 # Web tests
 
-应用工作流与组合中本目录能力的测试。测试通过真实接口及显式替身验证可观察行为、失败、取消和清理；真实模型及设备用例保留显式 gate。
+[WebWorkspaceTests.swift](WebWorkspaceTests.swift) exercises workspace operations, shared Web and Writer windows, screenshot ownership, cancellation and cleanup through production interfaces with explicit test doubles. Scroll receipt tests cover positive, negative and zero displacement, boundary reporting, screenshot invalidation and renderer errors. Native WebKit integration is covered by the [window tests](../../UI/Window/README.md).
 
-## 文件归属
-
-- [WebWorkspaceTests.swift](WebWorkspaceTests.swift)
+The tap regression checks rejection of foreign IDs and replay after a successful activation.

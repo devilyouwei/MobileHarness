@@ -55,7 +55,7 @@
                 }
                 let host = UIHostingController(rootView: content)
                 host.view.backgroundColor = .clear
-                let overlay = UIWindow(windowScene: scene)
+                let overlay = PresentationOverlayWindow(windowScene: scene)
                 overlay.windowLevel = .normal + 1
                 overlay.backgroundColor = .clear
                 overlay.isUserInteractionEnabled = false

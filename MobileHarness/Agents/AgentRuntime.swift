@@ -370,6 +370,8 @@ import StorageFiles
                 }, reset: { scope in await cameraControl.resetPreviewSelection(scope: scope) })
             try stateContext.registerMedia(
                 "actions.web.screenshot", read: business.readWebScreenshot, reset: { _ in })
+            try stateContext.registerMedia(
+                "actions.ui.screenshot", read: business.readPresentationSnapshots, reset: { _ in })
             let speechOutput = AssistantSpeechOutput()
             let decisionLog: @MainActor @Sendable (InputDecisionSnapshot, InputDecisionOutcome, Duration) -> Void = {
                 [weak home] snapshot, decision, duration in

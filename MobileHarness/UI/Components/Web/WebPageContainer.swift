@@ -2,7 +2,22 @@ import Foundation
 import Observation
 
 public enum WebPageError: String, Error, Sendable {
+    case staleSnapshot, unsupportedTapTarget
     case unavailable, invalidURL, busy, timedOut, navigationFailed, notVisible, snapshotFailed, processTerminated
+}
+
+public enum WebScrollCommand: String, Sendable {
+    case up, down, top, bottom
+}
+
+public struct WebScrollResult: Sendable, Encodable {
+    public let deltaY: Double
+    public let atBoundary: Bool
+
+    public init(deltaY: Double, atBoundary: Bool) {
+        self.deltaY = deltaY
+        self.atBoundary = atBoundary
+    }
 }
 
 public struct WebPageObservation: Sendable {
@@ -24,7 +39,10 @@ public struct WebPageObservation: Sendable {
     func observe() async throws -> WebPageObservation
     var snapshotIdentity: String? { get }
     func snapshot() async throws -> Data
+    func snapshot(inputID: String?) async throws -> Data
+    func tap(inputID: String, x: Double, y: Double) async throws
     func navigate(_ command: String) async throws -> WebPageObservation
+    func scroll(_ command: WebScrollCommand) async throws -> WebScrollResult
     func close()
 }
 
@@ -589,7 +607,48 @@ public enum WebPagePolicy {
             #endif
             return value
         }
-        public func snapshot() async throws -> Data {
+        private static let tapSelector =
+            "a[href],button,input[type=button],input[type=submit],input[type=reset],[role=button],[role=link]"
+
+        public func tap(inputID: String, x: Double, y: Double) async throws {
+            guard snapshotIdentity != nil else { throw WebPageError.staleSnapshot }
+            guard (0..<1).contains(x), (0..<1).contains(y) else { throw WebPageError.unsupportedTapTarget }
+            let script = """
+                const saved = globalThis.__mhTap;
+                if (saved?.id !== id) return 'stale';
+                delete globalThis.__mhTap;
+                const v = window.visualViewport;
+                if (v.scale !== saved.scale || v.width !== saved.width || v.height !== saved.height ||
+                    v.pageLeft !== saved.left || v.pageTop !== saved.top) return 'stale';
+                const el = document.elementFromPoint(x*v.width, y*v.height)?.closest(selector);
+                if (!(el instanceof HTMLElement) || el.matches(':disabled') ||
+                    el.closest('[inert],[aria-disabled="true"]')) return 'unsupported';
+                const info = saved.controls.get(el);
+                if (!info || saved.signature(el) !== info) return 'stale';
+                el.click();
+                return 'activated';
+                """
+            let view = webView
+            let _: Bool = try await native { finish in
+                view.callAsyncJavaScript(
+                    script, arguments: ["id": inputID, "x": x, "y": y, "selector": Self.tapSelector],
+                    in: nil, in: .defaultClient
+                ) { result in
+                    finish(
+                        result.flatMap { value in
+                            switch value as? String {
+                            case "activated": return .success(true)
+                            case "stale": return .failure(WebPageError.staleSnapshot)
+                            default: return .failure(WebPageError.unsupportedTapTarget)
+                            }
+                        })
+                }
+            }
+        }
+
+        public func snapshot() async throws -> Data { try await snapshot(inputID: nil) }
+
+        public func snapshot(inputID: String?) async throws -> Data {
             guard !documentUpdating else { throw WebPageError.busy }
             guard available, !loading, failure == nil else { throw WebPageError.unavailable }
             guard webView.window != nil, !webView.isHidden, webView.bounds.width > 1, webView.bounds.height > 1 else {
@@ -598,6 +657,26 @@ public enum WebPagePolicy {
             try Task.checkCancellation()
             let view = webView
             let token = generation
+            if let inputID {
+                let script = """
+                    const v = window.visualViewport;
+                    const controls = new WeakMap();
+                    const signature = el => {
+                        const r = el.getBoundingClientRect();
+                        return JSON.stringify([r.x,r.y,r.width,r.height,el.href,el.getAttribute('aria-label'),
+                            (el.textContent || '').slice(0,256),el.getAttribute('value')]);
+                    };
+                    for (const el of document.querySelectorAll(selector)) {
+                        const r = el.getBoundingClientRect();
+                        if (r.width && r.height && r.right > 0 && r.bottom > 0 &&
+                            r.left < innerWidth && r.top < innerHeight) controls.set(el, signature(el));
+                    }
+                    globalThis.__mhTap = {id,controls,signature,scale:v.scale,width:v.width,height:v.height,
+                        left:v.pageLeft,top:v.pageTop};
+                    return 'ready';
+                    """
+                _ = try await clientScript(script, arguments: ["id": inputID, "selector": Self.tapSelector])
+            }
             let configuration = WKSnapshotConfiguration()
             #if os(iOS)
                 let scale = view.window?.screen.scale ?? 1
@@ -629,7 +708,47 @@ public enum WebPagePolicy {
             guard available, view === nativeView, token == generation, !loading else { throw WebPageError.unavailable }
             return data
         }
+        public func scroll(_ command: WebScrollCommand) async throws -> WebScrollResult {
+            guard !documentUpdating else { throw WebPageError.busy }
+            guard available, !loading, failure == nil, let view = nativeView, view.url != nil else {
+                throw WebPageError.unavailable
+            }
+            guard view.window != nil, !view.isHidden, view.bounds.height > 1 else { throw WebPageError.notVisible }
+            try Task.checkCancellation()
+            previewRevision += 1
+            let script = """
+                const root = document.scrollingElement || document.documentElement;
+                const before = window.scrollY;
+                const towardTop = command === 'up' || command === 'top';
+                const step = window.innerHeight * 0.8;
+                const maxY = Math.max(0, root.scrollHeight - root.clientHeight);
+                const destinations = {up: before - step, down: before + step, top: 0, bottom: maxY};
+                const target = Math.min(maxY, Math.max(0, destinations[command]));
+                if (target !== before) window.scrollTo({top: target, behavior: 'instant'});
+                const after = window.scrollY;
+                const edge = towardTop ? after <= 1 : after + root.clientHeight >= root.scrollHeight - 1;
+                return {deltaY: after - before, atBoundary: edge};
+                """
+            return try await native { finish in
+                view.callAsyncJavaScript(
+                    script, arguments: ["command": command.rawValue], in: nil,
+                    in: .defaultClient
+                ) { result in
+                    finish(
+                        result.flatMap { value in
+                            guard let facts = value as? [String: Any], let delta = facts["deltaY"] as? Double,
+                                delta.isFinite, let edge = facts["atBoundary"] as? Bool
+                            else { return .failure(WebPageError.navigationFailed) }
+                            return .success(WebScrollResult(deltaY: delta, atBoundary: edge))
+                        })
+                }
+            }
+        }
         public func navigate(_ command: String) async throws -> WebPageObservation {
+            if let direction = WebScrollCommand(rawValue: command) {
+                _ = try await scroll(direction)
+                return try await observe()
+            }
             previewRevision += 1
             guard !documentUpdating else { throw WebPageError.busy }
             if command == "reload", let localEntry, let localRoot {
@@ -641,19 +760,6 @@ public enum WebPagePolicy {
             case "back": try await waitForNavigation { webView.goBack() }
             case "forward": try await waitForNavigation { webView.goForward() }
             case "reload": try await waitForNavigation { webView.reload() }
-            case "up", "down", "top", "bottom":
-                guard available, !loading, failure == nil else { throw WebPageError.unavailable }
-                let scripts = [
-                    "up": "window.scrollBy(0,-innerHeight*0.8)", "down": "window.scrollBy(0,innerHeight*0.8)",
-                    "top": "window.scrollTo(0,0)", "bottom": "window.scrollTo(0,document.documentElement.scrollHeight)",
-                ]
-                guard let script = scripts[command] else { throw WebPageError.invalidURL }
-                let view = webView
-                let _: Bool = try await native { finish in
-                    view.evaluateJavaScript(script) { _, error in
-                        if let error { finish(.failure(error)) } else { finish(.success(true)) }
-                    }
-                }
             case "stop":
                 webView.stopLoading()
                 complete(.failure(WebPageError.navigationFailed))

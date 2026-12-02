@@ -110,7 +110,7 @@ enum IslandInteraction {
         static func dismantleUIView(_ view: IslandAnchor, coordinator: ()) { view.detach() }
     }
 
-    @MainActor final class IslandOverlayWindow: UIWindow {
+    @MainActor final class IslandOverlayWindow: PresentationOverlayWindow {
         weak var renderer: IslandAnchor?
         override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
             guard renderer?.accepts(point) == true else { return nil }

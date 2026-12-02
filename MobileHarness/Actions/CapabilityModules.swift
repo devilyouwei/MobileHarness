@@ -9,12 +9,14 @@ public enum CapabilityModules {
             UIModule.declarations,
             NavigationModule.declarations,
             WindowModule.declarations,
+            WindowInteractionModule.declarations,
+            AppPageModule.declarations,
             WebModule.declarations,
             ArtifactsModule.declarations,
             IslandModule.declarations,
             ResourcePresentationModule.declarations,
             SpeechModule.declarations,
-            CameraModule.declarations,
+            CameraModule.declarations, AlbumModule.declarations,
             HistoryModule.declarations,
             ModelResourcesModule.declarations,
             ProviderModule.declarations,
@@ -29,7 +31,9 @@ public enum CapabilityModules {
         camera: any CameraControlCapability, history: any HistoryQueryCapability,
         historyMutations: any HistoryMutationCapability, fullHistory: (any HistoryFullReadCapability)? = nil,
         album: (any PhotoAlbumCapability)? = nil,
+        albumWindow: AlbumWindowService? = nil,
         windows: (any WindowControlCapability)? = nil,
+        presentationInteraction: PresentationInteraction? = nil,
         web: (any WebCapability)? = nil,
         artifacts: (any ArtifactCapability)? = nil,
         island: (any IslandControlCapability)? = nil,
@@ -65,9 +69,14 @@ public enum CapabilityModules {
             NavigationModule(presentation: resourcePresentation),
             NexArmModule(perform: gesture, move: shakeBase, aim: aim),
         ]
+        if let albumWindow { modules.append(AlbumModule(album: albumWindow)) }
         if let web { modules.append(WebModule(web: web)) }
         if let artifacts { modules.append(ArtifactsModule(artifacts: artifacts)) }
         if let windows { modules.append(WindowModule(windows: windows)) }
+        if let presentationInteraction {
+            modules.append(WindowInteractionModule(presentation: presentationInteraction))
+            modules.append(AppPageModule(presentation: presentationInteraction))
+        }
         if let island { modules.append(IslandModule(island: island)) }
         return modules
     }

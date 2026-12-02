@@ -1,6 +1,10 @@
 import Foundation
 import Observation
 
+#if os(iOS)
+    import UIKit
+#endif
+
 @MainActor
 public final class UINavigationContainer {
     public func stateSnapshot() async throws -> UIStateSnapshot {
@@ -43,6 +47,33 @@ public enum AppDestination: String, Codable, Hashable, Sendable {
 @MainActor
 @Observable
 public final class NavigationState {
+    #if os(iOS)
+        @ObservationIgnored weak var captureWindow: UIWindow?
+
+        public var presentedPageID: String? {
+            guard phase == .settled, let current else { return nil }
+            return current.itemID.map { "\(current.page.rawValue):\($0)" } ?? current.page.rawValue
+        }
+
+        public func showCapturePage(id: String) throws {
+            guard let captureWindow, PresentationSurface(captureWindow) != nil, isPresentationAvailable else {
+                throw PresentationCaptureError.unavailable
+            }
+            if presentedPageID == id { return }
+            if id == "home" {
+                show(nil)
+            } else if let destination = AppDestination(rawValue: id) {
+                show(destination)
+            } else {
+                throw PresentationCaptureError.unsupportedTarget
+            }
+        }
+
+        public func captureSurface(pageID: String) -> PresentationSurface? {
+            guard presentedPageID == pageID, let captureWindow else { return nil }
+            return PresentationSurface(captureWindow, pageID: pageID)
+        }
+    #endif
     @ObservationIgnored var presentationAdmission: UIPresentationAdmission?
     @ObservationIgnored var onHomeVisibilityChanged: ((Bool) -> Void)?
     public var isPresentationAvailable: Bool { presentationAdmission.map { $0.started && !$0.stopped } ?? true }

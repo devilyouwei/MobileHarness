@@ -1,7 +1,7 @@
 {
   "version": 5,
   "id": "application-control",
-  "revision": 26,
+  "revision": 29,
   "dependencies": [],
   "functions": [
     {
@@ -68,10 +68,42 @@
       "path": "UI.Window.close",
       "alias": "Window.close",
       "channel": "Window"
+    },
+    {
+      "path": "UI.Window.snapshot",
+      "alias": "Window.snapshot",
+      "channel": "Window"
+    },
+    {
+      "path": "UI.Window.tap",
+      "alias": "Window.tap",
+      "channel": "Window"
+    },
+    {
+      "path": "UI.Window.swipe",
+      "alias": "Window.swipe",
+      "channel": "Window"
+    },
+    {
+      "path": "UI.AppPage.snapshot",
+      "alias": "AppPage.snapshot",
+      "channel": "Window"
+    },
+    {
+      "path": "UI.AppPage.tap",
+      "alias": "AppPage.tap",
+      "channel": "Window"
+    },
+    {
+      "path": "UI.AppPage.swipe",
+      "alias": "AppPage.swipe",
+      "channel": "Window"
     }
   ],
   "useStates": [
-    "ui.windows"
+    "ui.windows",
+    "ui.navigation",
+    "actions.ui.screenshot"
   ],
   "useInstructions": [
     "Instructions.md"

@@ -53,6 +53,45 @@
           "description": "State 或回执返回的实际窗口 ID。"
         }
       }
+    },
+    "snapshot": {
+      "description": "将指定窗口置前并截取可见画面。",
+      "parameters": {
+        "windowID": {
+          "description": "实际窗口 ID。"
+        }
+      }
+    },
+    "tap": {
+      "description": "点击截图位置上的 App 自有控件。",
+      "parameters": {
+        "snapshotID": {
+          "description": "Window.snapshot 对该目标返回的 ui_snapshot_ ID。"
+        },
+        "x": {
+          "description": "从图像左边起算的横向比例。"
+        },
+        "y": {
+          "description": "从图像顶部起算的纵向比例。"
+        }
+      }
+    },
+    "swipe": {
+      "description": "在截图位置上的 App 自有区域上下滑动。",
+      "parameters": {
+        "snapshotID": {
+          "description": "Window.snapshot 对该目标返回的 ui_snapshot_ ID。"
+        },
+        "x": {
+          "description": "从图像左边起算的横向比例。"
+        },
+        "y": {
+          "description": "从图像顶部起算的纵向比例。"
+        },
+        "direction": {
+          "description": "手指方向 up 或 down。"
+        }
+      }
     }
   }
 }

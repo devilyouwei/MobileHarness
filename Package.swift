@@ -329,6 +329,7 @@ let testSources: [String: [String]] = [
         "Tests/UI/Settings/AudioDetectionStateTests.swift",
         "Tests/UI/Settings/BluetoothConnectionStateTests.swift",
         "Tests/UI/Settings/SettingsStateTests.swift",
+        "Tests/UI/Window/PresentationCaptureProbe.swift",
         "Tests/UI/Window/WebPageTests.swift",
         "Tests/UI/Window/WebSimulatorAcceptance.swift",
         "Tests/UI/Window/WindowStateTests.swift",
@@ -498,7 +499,7 @@ let package = Package(
             name: "UI", dependencies: [],
             path: "MobileHarness/UI",
             exclude: [
-                "AGENTS.md", "README.md", "Root/README.md", "Shared/README.md", "Camera/README.md",
+                "AGENTS.md", "README.md", "Root/README.md", "Shared/README.md", "Album/README.md", "Camera/README.md",
                 "Components/README.md",
                 "Conversation/README.md",
                 "Components/Island/README.md", "Components/RuntimeLog/README.md", "Components/Window/README.md",
@@ -572,7 +573,7 @@ let package = Package(
             path: "MobileHarness/Actions",
             exclude: [
                 "AGENTS.md",
-                "Camera/README.md",
+                "Camera/README.md", "Album/README.md",
                 "Web/README.md", "Artifacts/README.md",
                 "History/README.md",
                 "NexArm/Connection/README.md",

@@ -38,7 +38,10 @@ public struct NavigationLocation: Encodable, Sendable, Equatable {
         let overlay: PageOverlay?
         @State private var generation: UUID?
         func body(content view: Content) -> some View {
-            view.onAppear {
+            view.environment(
+                \.presentationInputPageID,
+                location.itemID.map { "\(location.page.rawValue):\($0)" } ?? location.page.rawValue
+            ).onAppear {
                 generation = navigation?.generation
                 report(appearing: true)
             }

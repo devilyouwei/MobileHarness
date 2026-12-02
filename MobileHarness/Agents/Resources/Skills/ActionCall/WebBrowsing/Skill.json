@@ -1,7 +1,7 @@
 {
   "version": 5,
   "id": "web-browsing",
-  "revision": 13,
+  "revision": 15,
   "dependencies": [],
   "functions": [
     {
@@ -12,6 +12,11 @@
     {
       "path": "Web.Page.snapshot",
       "alias": "Web.snapshot",
+      "channel": "Web"
+    },
+    {
+      "path": "Web.Page.tap",
+      "alias": "Web.tap",
       "channel": "Web"
     },
     {

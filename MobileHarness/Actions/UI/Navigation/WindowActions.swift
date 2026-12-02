@@ -125,4 +125,55 @@ public enum WindowActions {
         try Task.checkCancellation()
         try await windows.performWindow(.close, id: id, x: nil, y: nil, invocation: invocation)
     }
+
+    @Action(
+        domain: "UI", module: "Window", title: "snapshot",
+        doc: "Capture the visible App window after bringing it forward.",
+        parameters: [
+            .init("windowID", type: .string, required: true, description: "Actual window_N from ui.windows.")
+        ], timeout: .seconds(30))
+    static func snapshot(invocation: any FunctionInput, using presentation: PresentationInteraction) async throws
+        -> String
+    {
+        let args = ActionArguments(invocation.call.parameters)
+        try args.validateAllowedKeys(["windowID"])
+        let id = try args.requiredString("windowID", maximumUTF8Bytes: 36)
+        guard id.hasPrefix("window_"), let value = UInt64(id.dropFirst(7)), value > 0, id == "window_\(value)" else {
+            throw ActionArguments.ValidationError.invalidValue("windowID")
+        }
+        return try await presentation.snapshot(target: .window(id), invocation: invocation)
+    }
+
+    @Action(
+        domain: "UI", module: "Window", title: "tap",
+        doc: "Activate an App-owned control at a point in the identified screenshot.",
+        parameters: [
+            .init(
+                "snapshotID", type: .string, required: true,
+                description: "ui_snapshot_ ID returned by Window.snapshot for this target."),
+            .init("x", type: .number, required: true, description: "Horizontal fraction of the image."),
+            .init("y", type: .number, required: true, description: "Vertical fraction of the image."),
+        ], timeout: .seconds(30))
+    static func tap(invocation: any FunctionInput, using presentation: PresentationInteraction) async throws
+        -> String
+    {
+        try await PresentationInteraction.invokeInput(invocation, using: presentation, window: true, swipe: false)
+    }
+
+    @Action(
+        domain: "UI", module: "Window", title: "swipe",
+        doc: "Scroll the App-owned region under a point in the screenshot. Direction is the motion of the finger.",
+        parameters: [
+            .init(
+                "snapshotID", type: .string, required: true,
+                description: "ui_snapshot_ ID returned by Window.snapshot for this target."),
+            .init("x", type: .number, required: true, description: "Horizontal fraction of the image."),
+            .init("y", type: .number, required: true, description: "Vertical fraction of the image."),
+            .init("direction", type: .string, required: true, description: "up or down."),
+        ], timeout: .seconds(30))
+    static func swipe(invocation: any FunctionInput, using presentation: PresentationInteraction) async throws
+        -> String
+    {
+        try await PresentationInteraction.invokeInput(invocation, using: presentation, window: true, swipe: true)
+    }
 }

@@ -80,6 +80,7 @@ public typealias AgentBusinessRequest = ActionAssemblyRequest<
 >
 @MainActor public struct AgentBusinessBindings {
     public let readWebScreenshot: @Sendable (String) async throws -> MultimodalContextSnapshot
+    public let readPresentationSnapshots: @Sendable (String) async throws -> MultimodalContextSnapshot
     public let artifactStreaming: (any ArtifactStreaming)?
     public let writerArtifacts: (any WriterArtifactsControlling)?
     public let writerModel: (@Sendable () async throws -> ChatModel)?
@@ -106,6 +107,9 @@ public typealias AgentBusinessRequest = ActionAssemblyRequest<
     public init(
         catalog: ActionCatalogSnapshot,
         readWebScreenshot: @escaping @Sendable (String) async throws -> MultimodalContextSnapshot,
+        readPresentationSnapshots: @escaping @Sendable (String) async throws -> MultimodalContextSnapshot = { _ in
+            .init(facts: Data("{}".utf8))
+        },
         artifactStreaming: (any ArtifactStreaming)? = nil,
         writerArtifacts: (any WriterArtifactsControlling)? = nil,
         writerModel: (@Sendable () async throws -> ChatModel)? = nil,
@@ -130,6 +134,7 @@ public typealias AgentBusinessRequest = ActionAssemblyRequest<
         makeVoice: @escaping @MainActor (AgentVoiceHost) throws -> AgentVoiceExecution
     ) {
         self.readWebScreenshot = readWebScreenshot
+        self.readPresentationSnapshots = readPresentationSnapshots
         self.artifactStreaming = artifactStreaming
         self.writerArtifacts = writerArtifacts
         self.writerModel = writerModel

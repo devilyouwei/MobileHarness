@@ -2,6 +2,8 @@
     import SwiftUI
     import WebKit
 
+    extension WKWebView: PresentationInputExcluded {}
+
     public struct WebPageView: View {
         @Environment(\.locale) private var appCopyLocale
         private var appCopy: AppLanguage { AppLanguage(preferredLanguage: appCopyLocale.identifier) }

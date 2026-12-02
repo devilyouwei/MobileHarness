@@ -107,7 +107,7 @@
             }
         }
     }
-    @MainActor private struct AlbumThumbnail: View {
+    @MainActor struct AlbumThumbnail: View {
         let album: UIAlbumContainer
         let photo: AlbumPhoto
         @State private var image: UIImage?

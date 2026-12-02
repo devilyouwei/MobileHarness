@@ -27,3 +27,21 @@ public struct WindowModule: CapabilityModule {
         ]
     }
 }
+
+@ActionCatalog
+struct WindowInteractionModule: CapabilityModule {
+    let presentation: PresentationInteraction
+    var definitions: [ActionFunction] {
+        [
+            WindowActions.snapshotDefinition(completing: { [presentation] in
+                .value(try await WindowActions.snapshot(invocation: $0, using: presentation))
+            }),
+            WindowActions.tapDefinition(completing: { [presentation] in
+                .value(try await WindowActions.tap(invocation: $0, using: presentation))
+            }),
+            WindowActions.swipeDefinition(completing: { [presentation] in
+                .value(try await WindowActions.swipe(invocation: $0, using: presentation))
+            }),
+        ]
+    }
+}

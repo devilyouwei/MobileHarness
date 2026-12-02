@@ -31,7 +31,7 @@ import UI
             <link rel="stylesheet" href="style.css"></head><body><h1 id="title">Before</h1>
             <script src="app.js"></script></body></html>
             """.write(to: entry, atomically: true, encoding: .utf8)
-            try "body{background:#d4ecff}h1{color:#123456}".write(
+            try "html{scroll-behavior:smooth}body{background:#d4ecff;min-height:300vh}h1{color:#123456}".write(
                 to: root.appendingPathComponent("style.css"), atomically: true, encoding: .utf8)
             try "document.querySelector('#title').textContent='Rendered with JavaScript';".write(
                 to: root.appendingPathComponent("app.js"), atomically: true, encoding: .utf8)
@@ -56,11 +56,37 @@ import UI
                 page.close()
                 window.close()
             }
-            let bytes = try await page.snapshot()
+            _ = try await page.webView.evaluateJavaScript(
+                """
+                document.body.insertAdjacentHTML('afterbegin','<button style="position:fixed;inset:0 auto auto 0;width:50vw;height:50vh" onclick="window.hits=(window.hits||0)+1"><span>Tap me</span></button>')
+                """)
+            let bytes = try await page.snapshot(inputID: "first")
+            try await page.tap(inputID: "first", x: 0.25, y: 0.25)
+            #expect(try await page.webView.evaluateJavaScript("window.hits") as? Int == 1)
+            _ = try await page.snapshot(inputID: "second")
+            _ = try await page.webView.evaluateJavaScript(
+                "document.querySelector('button').textContent='Different action'")
+            await #expect(throws: WebPageError.staleSnapshot) {
+                try await page.tap(inputID: "second", x: 0.25, y: 0.25)
+            }
+            _ = try await page.snapshot(inputID: "third")
+            await #expect(throws: WebPageError.unsupportedTapTarget) {
+                try await page.tap(inputID: "third", x: 0.8, y: 0.8)
+            }
             #expect(NSImage(data: bytes) != nil)
             let identity = try #require(page.snapshotIdentity)
             #expect(page.snapshotIdentity == identity)
-            _ = try await page.navigate("top")
+            let moved = try await page.scroll(.down)
+            let offset = try #require(try await page.webView.evaluateJavaScript("window.scrollY") as? Double)
+            #expect(moved.deltaY == offset && offset > 0 && !moved.atBoundary)
+            let bottom = try await page.scroll(.bottom)
+            #expect(bottom.deltaY > 0 && bottom.atBoundary)
+            let end = try await page.scroll(.down)
+            #expect(end.deltaY == 0 && end.atBoundary)
+            let up = try await page.scroll(.up)
+            #expect(up.deltaY < 0 && !up.atBoundary)
+            let top = try await page.scroll(.top)
+            #expect(top.deltaY < 0 && top.atBoundary)
             #expect(page.snapshotIdentity != nil && page.snapshotIdentity != identity)
             let navigated = page.snapshotIdentity
             page.webView.pageZoom = 1.25

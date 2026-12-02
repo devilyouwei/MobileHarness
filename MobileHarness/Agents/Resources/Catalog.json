@@ -11,6 +11,7 @@
   "skills": {
     "basic-interaction": "Skills/ActionCall/BasicInteraction/Skill.json",
     "robot-interaction": "Skills/ActionCall/RobotInteraction/Skill.json",
+    "album": "Skills/ActionCall/Album/Skill.json",
     "camera-and-vision": "Skills/ActionCall/Photography/Skill.json",
     "history-query": "Skills/ActionCall/HistoryQuery/Skill.json",
     "application-control": "Skills/ActionCall/ApplicationControl/Skill.json",

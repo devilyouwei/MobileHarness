@@ -1,21 +1,15 @@
 # Window tests
 
-呈现状态与原生入口中本目录能力的测试。测试通过真实接口及显式替身验证可观察行为、失败、取消和清理；真实模型及设备用例保留显式 gate。
+These tests cover window presentation, WebKit and native capture. State tests use controlled presentation receipts. Native integration and UI automation report their results separately.
 
-## 文件归属
+| File | Level and entry point |
+| --- | --- |
+| [WindowStateTests.swift](WindowStateTests.swift) | Unit tests for window geometry, identity, modes and presentation receipts, including album singleton focus, photo mounting and stale selection. |
+| [WebPageTests.swift](WebPageTests.swift) | Unit and integration tests for URL policy, native macOS WebKit pixels, screenshot-bound button activation and stale-target rejection, scroll displacement and boundaries, and previews. |
+| [WebSimulatorAcceptance.swift](WebSimulatorAcceptance.swift) | iOS WebKit integration fixture run by [test-webkit-simulator.sh](../../../scripts/simulator/test-webkit-simulator.sh). |
+| [WriterRecordsUITests.swift](WriterRecordsUITests.swift) | XCTest UI automation run by [test-writer-records-simulator.sh](../../../scripts/simulator/test-writer-records-simulator.sh) with the `WRITER_UI_ACCEPTANCE` flag. |
+| [PresentationCaptureProbe.swift](PresentationCaptureProbe.swift) | Isolated iOS capture probe. Build with [PresentationCapture.swift](../../../MobileHarness/UI/Shared/PresentationCapture.swift), `PRESENTATION_CAPTURE_PROBE`, a scene manifest and a dedicated test bundle ID. |
 
-- [WebPageTests.swift](WebPageTests.swift)
-- [WebSimulatorAcceptance.swift](WebSimulatorAcceptance.swift)
-- [WindowStateTests.swift](WindowStateTests.swift)
-- [WriterRecordsUITests.swift](WriterRecordsUITests.swift)
+The capture probe renders UIKit, WebKit and Metal markers in one scene and a yellow marker in a separate overlay window. It captures the main view hierarchy and a two-window composite at each of two visual states. In the test App's Documents directory, `capture-probe.json` records the completion flags and sampled pixels. The paired PNGs preserve the complete images. UIKit, WebKit and Metal should change from red, green and blue to cyan, magenta and white. The overlay should be yellow in both composite captures. Compare these values and images with a visible screenshot from the same fixture on the same device. A completion flag alone does not establish that the expected surfaces appear. The probe uses synthetic Metal content and does not exercise the production Camera window.
 
-## 测试分层与入口
-
-| 文件 | 层级 | 边界与入口 |
-| --- | --- | --- |
-| WindowStateTests | Unit Tests | 几何、身份、模式和回执；注入呈现完成，不检查真实动画。 |
-| WebPageTests | Unit Tests / Integration Tests | URL 策略与实际 macOS WebKit 页面/像素/预览行为。 |
-| WebSimulatorAcceptance | Integration Tests | 条件编译的 iOS 原生组件宿主，由 scripts/simulator/test-webkit-simulator.sh 调用。 |
-| WriterRecordsUITests | UI Tests | XCTest/XCUIAutomation 操作实际 App；由 scripts/simulator/test-writer-records-simulator.sh 编译运行，保留 WRITER_UI_ACCEPTANCE gate 和两个原用例。 |
-
-UI 状态测试、WebKit 组件集成和实际 App 点击分别报告，不互相作为执行证据。
+The production-path check captures both the App bounds and a smaller pane. It activates a registered SwiftUI button and checks upward and downward native scrolling, rejection of stale coordinates and the scroll boundary. The result and the encoded images appear in the same Documents directory.

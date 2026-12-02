@@ -66,7 +66,7 @@
                 guard UIBezierPath(roundedRect: surface.bounds, cornerRadius: corner).contains(local),
                     let hit = surface.hitTest(local, with: event)
                 else { continue }
-                if let state, state.focusedID != entry.key {
+                if event != nil, let state, state.focusedID != entry.key {
                     do {
                         bringSubviewToFront(surface)
                         try state.focus(entry.key)
@@ -109,6 +109,7 @@
             }
         }
         public func retire() {
+            if state?.presentationHost === self { state?.presentationHost = nil }
             for pane in panes.values {
                 pane.animator?.stopAnimation(true)
                 pane.host.willMove(toParent: nil)
@@ -136,6 +137,7 @@
                 generation = state.generation
             }
             guard state.available else { return }
+            state.presentationHost = self
             for id in Array(panes.keys) where !items.contains(where: { $0.id == id }) {
                 if let pane = panes.removeValue(forKey: id) {
                     pane.animator?.stopAnimation(true)
@@ -246,6 +248,12 @@
                 }
             }
         }
+        func captureSurface(id: UUID, revision: UInt64) -> PresentationSurface? {
+            guard let pane = panes[id], pane.revision == revision, pane.animator == nil,
+                subviews.last === pane.surface, let window, pane.surface.window === window
+            else { return nil }
+            return PresentationSurface(pane.surface)
+        }
     }
 
     @MainActor private struct WindowChrome: View {
@@ -277,7 +285,7 @@
                     }
                     VStack(spacing: 0) {
                         Text(
-                            item.content == WindowContent.camera.rawValue || item.content == WindowContent.web.rawValue
+                            [WindowContent.camera, .web, .album].contains { $0.rawValue == item.content }
                                 ? appCopy.text(item.title) : item.title
                         )
                         .font(
@@ -341,7 +349,9 @@
                                     state.answer(item.id, promptID: prompt.id, choice: choice.id)
                                 }
                                 .frame(
-                                    minWidth: 44, minHeight: 44)
+                                    minWidth: 44, minHeight: 44
+                                )
+                                .presentationTap { state.answer(item.id, promptID: prompt.id, choice: choice.id) }
                             }
                         }
                     }.padding(8).background(.black)
@@ -364,6 +374,7 @@
                     .foregroundStyle(.black).frame(width: 20, height: 20).background(color, in: Circle())
                     .frame(width: 44, height: 44).contentShape(Rectangle())
             }.buttonStyle(.plain).accessibilityLabel(label)
+                .presentationTap { state.submit(item.id, command: command) }
         }
     }
 

@@ -96,15 +96,43 @@ public struct WebScreenshotImage: Sendable {
             let observation = try await selected.observe()
             return try await receipt(
                 observation, page: selected, window: id, invocation: invocation, image: operation == "snapshot")
+        case "tap":
+            try args.validateAllowedKeys(["snapshotID", "x", "y"])
+            let id = try args.requiredString("snapshotID", maximumUTF8Bytes: 64)
+            let x = try args.requiredFiniteDouble("x", range: 0...1)
+            let y = try args.requiredFiniteDouble("y", range: 0...1)
+            guard x < 1, y < 1 else { throw ActionArguments.ValidationError.invalidValue("position") }
+            guard let saved = current, saved.scope == invocation.context.sessionID, saved.image.id == id,
+                let page = pageForWindow(saved.window), ObjectIdentifier(page) == saved.page,
+                let item = try? windows.find(saved.window), item.phase == .settled, item.mode != .minimized,
+                page.snapshotIdentity == saved.identity, let windowID = windows.reference(for: saved.window)
+            else { throw WebPageError.staleSnapshot }
+            operationWindowID = saved.window
+            invalidateScreenshot()
+            try await page.tap(inputID: id, x: x, y: y)
+            return String(
+                decoding: try JSONEncoder().encode(["status": "activated", "windowID": windowID]), as: UTF8.self)
         case "navigate":
             try args.validateAllowedKeys(["command", "windowID"])
             let command = try args.requiredString("command", maximumUTF8Bytes: 16)
-            guard ["back", "forward", "reload", "up", "down", "top", "bottom"].contains(command) else {
+            let direction = WebScrollCommand(rawValue: command)
+            guard direction != nil || ["back", "forward", "reload"].contains(command) else {
                 throw WebPageError.invalidURL
             }
             let (selected, id) = try await target(invocation.call.parameters["windowID"])
             guard try windows.find(id).mode != .minimized else { throw WebPageError.notVisible }
             invalidateScreenshot()
+            if let direction {
+                struct ScrollReceipt: Encodable {
+                    let windowID: String
+                    let command: String
+                    let scroll: WebScrollResult
+                }
+                guard let reference = windows.reference(for: id) else { throw WebPageError.unavailable }
+                let result = try await selected.scroll(direction)
+                let receipt = ScrollReceipt(windowID: reference, command: command, scroll: result)
+                return String(decoding: try JSONEncoder().encode(receipt), as: UTF8.self)
+            }
             let observation = try await selected.navigate(command)
             return try await receipt(observation, page: selected, window: id, invocation: invocation, image: true)
         default: throw ActionExecutionError.invalidInvocation
@@ -159,7 +187,8 @@ public struct WebScreenshotImage: Sendable {
         if image {
             do {
                 guard let window, let identity = page.snapshotIdentity else { throw WebPageError.notVisible }
-                let bytes = try await page.snapshot()
+                let id = "web_snapshot_" + UUID().uuidString
+                let bytes = try await page.snapshot(inputID: id)
                 let prepared = try await prepareImage(bytes)
                 try Task.checkCancellation()
                 guard !stopped, page.snapshotIdentity == identity,
@@ -170,7 +199,6 @@ public struct WebScreenshotImage: Sendable {
                     (1...1568).contains(prepared.width), (1...1568).contains(prepared.height),
                     prepared.width * prepared.height <= 1_048_576
                 else { throw WebPageError.snapshotFailed }
-                let id = "web_snapshot_" + UUID().uuidString
                 let attachment = ContextImage(
                     id: id, width: prepared.width, height: prepared.height, data: prepared.data,
                     resourceScope: invocation.context.sessionID)
