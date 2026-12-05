@@ -34,7 +34,7 @@ public struct CameraPhotoReceipt: Codable, Sendable, Equatable {
     public let height: Int
     public let mimeType: String
     public init(previewID: String, width: Int, height: Int, mimeType: String = "image/jpeg") throws {
-        guard width > 0, height > 0, width <= 4096, height <= 4096, mimeType == "image/jpeg" else {
+        guard width > 0, height > 0, mimeType.hasPrefix("image/") else {
             throw CameraControlError.unavailable
         }
         self.previewID = previewID
@@ -141,16 +141,15 @@ public struct CameraCaptureSettings: Codable, Sendable, Equatable {
 }
 
 public protocol CameraControlCapability: Sendable {
+    func previewSnapshot() async throws -> MultimodalContextSnapshot
     func loadPreviewImage(_ id: String, invocation: any FunctionInput) async throws -> String
     func loadPreviewImages(_ ids: [String], invocation: any FunctionInput) async throws -> String
     func unloadPreviewImage(_ id: String, invocation: any FunctionInput) async throws
     func startRecording(durationSeconds: Int?, invocation: any FunctionInput) async throws -> CameraVideoReceipt
-    func waitForRecording(_ id: String, invocation: any FunctionInput) async throws -> CameraVideoReceipt
     func stopRecording(_ id: String, invocation: any FunctionInput) async throws -> CameraVideoReceipt
     func saveVideo(_ id: String, invocation: any FunctionInput) async throws -> CameraVideoReceipt
     func ignoreVideo(_ id: String, invocation: any FunctionInput) async throws -> CameraVideoReceipt
     func configureCapture(_ settings: CameraCaptureSettings.Update, invocation: any FunctionInput) async throws
-    func cancelCapture(invocation: any FunctionInput) async throws
 
     func setPerceptionEnabled(_ enabled: Bool, invocation: any FunctionInput) async throws
     func flipPerception(_ facing: CameraActions.Facing, invocation: any FunctionInput) async throws
@@ -198,11 +197,11 @@ public enum CameraControlError: Error, Equatable, Sendable, ActionExecutionFailu
 }
 
 extension CameraControlCapability {
-    public func startRecording(durationSeconds: Int?, invocation: any FunctionInput) async throws -> CameraVideoReceipt
-    {
+    public func previewSnapshot() async throws -> MultimodalContextSnapshot {
         throw CameraControlError.unavailable
     }
-    public func waitForRecording(_ id: String, invocation: any FunctionInput) async throws -> CameraVideoReceipt {
+    public func startRecording(durationSeconds: Int?, invocation: any FunctionInput) async throws -> CameraVideoReceipt
+    {
         throw CameraControlError.unavailable
     }
     public func stopRecording(_ id: String, invocation: any FunctionInput) async throws -> CameraVideoReceipt {
@@ -217,7 +216,6 @@ extension CameraControlCapability {
     public func configureCapture(_ settings: CameraCaptureSettings.Update, invocation: any FunctionInput) async throws {
         throw CameraControlError.unavailable
     }
-    public func cancelCapture(invocation: any FunctionInput) async throws { throw CameraControlError.unavailable }
 
     public func setPerceptionEnabled(_ enabled: Bool, invocation: any FunctionInput) async throws {
         throw CameraControlError.unavailable

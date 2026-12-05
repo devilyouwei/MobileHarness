@@ -171,10 +171,10 @@ public struct NexArmBluetoothSnapshot: Sendable, Equatable {
     public init() {}
 }
 /// Resident native facts, shared by reference; commands and event-stream consumption stay separate.
-public final class NexArmBluetoothState: Sendable {
+private final class NativeBluetoothTelemetry: Sendable {
     private let value: Mutex<NexArmBluetoothSnapshot?>
-    public init(_ initial: NexArmBluetoothSnapshot? = nil) { value = Mutex(initial) }
-    public func snapshot() -> NexArmBluetoothSnapshot? { value.withLock { $0 } }
+    init(_ initial: NexArmBluetoothSnapshot? = nil) { value = Mutex(initial) }
+    func snapshot() -> NexArmBluetoothSnapshot? { value.withLock { $0 } }
     func update(_ snapshot: NexArmBluetoothSnapshot) { value.withLock { $0 = snapshot } }
 }
 
@@ -183,7 +183,7 @@ public enum NexArmBluetoothError: Error, Sendable, Equatable {
 }
 public protocol NexArmBluetoothLink: NexArmObservableLink {
     nonisolated func listenUpdates() throws -> StateSignalListener<NexArmBluetoothSnapshot>
-    nonisolated var reflectedState: NexArmBluetoothState? { get }
+    nonisolated var currentTelemetry: NexArmBluetoothSnapshot? { get }
     func status() async -> NexArmBluetoothSnapshot
     func scan() async throws
     func stopScan() async
@@ -197,13 +197,14 @@ public protocol NexArmBluetoothLink: NexArmObservableLink {
 }
 
 extension NexArmBluetoothLink {
-    public nonisolated var reflectedState: NexArmBluetoothState? { nil }
+    public nonisolated var currentTelemetry: NexArmBluetoothSnapshot? { nil }
 }
 
 /// Actor-facing transport; CoreBluetooth objects never leave their main-actor delegate owner.
 public actor NexArmBluetooth: NexArmBluetoothLink, NexArmObservableLink {
     private nonisolated let updates = NativeInputBroadcast<NexArmBluetoothSnapshot>()
-    public nonisolated let reflectedState: NexArmBluetoothState?
+    private nonisolated let telemetryCache: NativeBluetoothTelemetry?
+    public nonisolated var currentTelemetry: NexArmBluetoothSnapshot? { telemetryCache?.snapshot() }
     private var driver: Task<NexArmBLEDriver, Never>?
     private let admission: PlatformAdmission?
     private let initialSnapshot = NexArmBluetoothSnapshot()
@@ -213,9 +214,9 @@ public actor NexArmBluetooth: NexArmBluetoothLink, NexArmObservableLink {
             if let driver { return driver }
             let continuation = updates
             let admission = admission
-            let reflectedState = reflectedState
+            let telemetryCache = telemetryCache
             let value = Task { @MainActor in
-                NexArmBLEDriver(updates: continuation, admission: admission, reflectedState: reflectedState)
+                NexArmBLEDriver(updates: continuation, admission: admission, telemetryCache: telemetryCache)
             }
             driver = value
             return value
@@ -226,7 +227,7 @@ public actor NexArmBluetooth: NexArmBluetoothLink, NexArmObservableLink {
     }
     public init(admission: PlatformAdmission? = nil) {
         self.admission = admission
-        reflectedState = NexArmBluetoothState(initialSnapshot)
+        telemetryCache = NativeBluetoothTelemetry(initialSnapshot)
     }
     public nonisolated func listenUpdates() throws -> StateSignalListener<NexArmBluetoothSnapshot> {
         try updates.listen(.latest, producer: "platform.bluetooth.nexarm")
@@ -429,7 +430,7 @@ private final class NexArmBLEDriver: NSObject, @preconcurrency CBCentralManagerD
     private static let transmit = CBUUID(string: "FFE1")
     private static let receive = CBUUID(string: "FFE2")
     private let updates: NativeInputBroadcast<NexArmBluetoothSnapshot>
-    private let reflectedState: NexArmBluetoothState?
+    private let telemetryCache: NativeBluetoothTelemetry?
     private var reportedPower: NexArmBluetoothPower?
     private var snapshot = NexArmBluetoothSnapshot()
     private let log = Logger(subsystem: "dev.mobileharness", category: "NexArmBLE")
@@ -460,11 +461,11 @@ private final class NexArmBLEDriver: NSObject, @preconcurrency CBCentralManagerD
 
     init(
         updates: NativeInputBroadcast<NexArmBluetoothSnapshot>, admission: PlatformAdmission?,
-        reflectedState: NexArmBluetoothState?
+        telemetryCache: NativeBluetoothTelemetry?
     ) {
         self.admission = admission
         self.updates = updates
-        self.reflectedState = reflectedState
+        self.telemetryCache = telemetryCache
         super.init()
         publish()
     }
@@ -478,10 +479,9 @@ private final class NexArmBLEDriver: NSObject, @preconcurrency CBCentralManagerD
         snapshot.revision &+= 1
         snapshot.queriesQuarantined = queryTimeoutLatched
         snapshot.traffic = trafficBudget.diagnostics()
-        reflectedState?.update(snapshot)
+        telemetryCache?.update(snapshot)
         if reportedPower != snapshot.power {
             reportedPower = snapshot.power
-            NotificationCenter.default.post(name: NativeStateCollection.permissionsDidChange, object: nil)
         }
         updates.send(snapshot)
     }

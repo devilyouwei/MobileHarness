@@ -29,7 +29,7 @@ Local user settings now use Storage-backed cached persistence in the application
 
 ## NexArm diagnostic
 
-✅ An opt-in macOS USB [NexArm Action](../../MobileHarness/Actions/NexArm/README.md) now supports supervised hardware validation through the gateways. ✅ Assistant declares `shakeBase(cycles: 1...3)` for supervised Mac USB sweeps; the hardware test supplies the real binding and deterministic model output. ✅ iPhone settings and foreground BLE binding are implemented. ❌ TCP, unattended robot safety and full physical acceptance remain pending.
+✅ An opt-in macOS USB [NexArm Action](../../MobileHarness/Actions/Apps/NexArm/README.md) now supports supervised hardware validation through the gateways. ✅ Assistant declares `shakeBase(cycles: 1...3)` for supervised Mac USB sweeps; the hardware test supplies the real binding and deterministic model output. ✅ iPhone settings and foreground BLE binding are implemented. ❌ TCP, unattended robot safety and full physical acceptance remain pending.
 
 ✅ iPhone Settings → 蓝牙设备 now scans NexArm, verifies/connects, remembers one device, disconnects and forgets. Return to conversation to request “让底座左右晃动一次”; supported posture and finite-motion bounds still apply. [BLE lifecycle and limits](../../MobileHarness/PlatformKit/Connectivity/NexArm/README.md) distinguish implementation/tests from physical acceptance.
 
@@ -37,7 +37,7 @@ Local user settings now use Storage-backed cached persistence in the application
 
 ✅ NexArm gesture definitions and completion execution now belong to Actions; PlatformKit remains the independent connection/protocol SDK. See [ADR0093](../adr/0093-nexarm-platform-action-boundary.md) for the enforced source and target boundary.
 
-✅ The PlatformKit responsibility audit also moved manual motion/reset policy to Actions and presentation policy to App. The [NexArm Actions README](../../MobileHarness/Actions/NexArm/README.md) now provides the consolidated English current-state design and diagrams; repository instructions explicitly enforce directory ownership.
+✅ The PlatformKit responsibility audit also moved manual motion/reset policy to Actions and presentation policy to App. The [NexArm Actions README](../../MobileHarness/Actions/Apps/NexArm/README.md) now provides the consolidated English current-state design and diagrams; repository instructions explicitly enforce directory ownership.
 
 ✅ Action/Tool entries use attached metadata macros; NexArm completion now prioritizes fresh arrival and uses centralized motor profiles and dynamic deadlines. See [ADR0094](../adr/0094-arrival-profiles-and-behavior-macros.md).
 
@@ -357,7 +357,7 @@ All arm gestures and home/reset exclude the gripper at packet level, not only ar
 
 ✅ NexArm business gestures, localized names, motion completion and error-collection policies belong to Actions/NexArm/Support. PlatformKit is the foundational connection/protocol/native-command SDK with no business dependencies. Settings and Channel consume the same injected Action controller through AppWorkflows. See [ADR0093](../adr/0093-nexarm-platform-action-boundary.md).
 
-✅ PlatformKit audit further separates native capabilities from policy: Actions owns manual jog/reset behavior; AppWorkflows owns Bluetooth presentation of structured transport failures and device ordering; App adapters own preview layout. Audio/vision acquisition and conversion remain foundational capabilities. See the current [NexArm technical design](../../MobileHarness/Actions/NexArm/README.md).
+✅ PlatformKit audit further separates native capabilities from policy: Actions owns manual jog/reset behavior; AppWorkflows owns Bluetooth presentation of structured transport failures and device ordering; App adapters own preview layout. Audio/vision acquisition and conversion remain foundational capabilities. See the current [NexArm technical design](../../MobileHarness/Actions/Apps/NexArm/README.md).
 
 
 ## Arrival completion and behavior metadata (ADR0094)

@@ -149,10 +149,10 @@ extension ActionActivityItem {
                 startedAt: execution.startedAt, endedAt: execution.endedAt),
             source: execution.source, inputID: execution.inputID,
             isInternal: [
-                "UI.Caption.print", "UI.Caption.beginReplyTurn", "UI.Caption.setTranscript",
-                "UI.Caption.finishTranscript", "UI.Expression.setReplyWaiting", "UI.VoiceState.setVoiceState",
-                "Speech.Listening.update", "UI.Island.present", "UI.Island.end",
-                "UI.Island.setPresentation",
+                "Avatar.print", "Avatar.beginReplyTurn", "Avatar.setTranscript",
+                "Avatar.finishTranscript", "Expression.setReplyWaiting", "Avatar.setVoiceState",
+                "Speech.update", "UI.presentActivity", "UI.endActivity",
+                "UI.setActivityPresentation",
             ].contains(execution.path.description),
             parameters: execution.parameters, output: mapped.output)
     }

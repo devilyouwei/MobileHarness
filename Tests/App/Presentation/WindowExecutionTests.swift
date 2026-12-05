@@ -96,10 +96,9 @@ private func windowInput(_ operation: String = "minimize", parameters: [String: 
     let second = try await windowFixture(state, content: "two")
     let service = WindowExecutionService(state: state, lifecycles: [:])
     await #expect(throws: (any Error).self) {
-        try await WindowActions.move(
+        try await HomeWindows(controls: service).move(
             invocation: windowInput(
-                "move", parameters: ["windowID": try #require(state.reference(for: first)), "x": "nan", "y": "0"]),
-            using: service)
+                "move", parameters: ["windowID": try #require(state.reference(for: first)), "x": "nan", "y": "0"]))
     }
     let a = Task {
         try await service.performWindow(
@@ -142,8 +141,8 @@ private func windowInput(_ operation: String = "minimize", parameters: [String: 
     }
     #expect(state.reference(for: first) == "window_1")
     #expect(throws: WindowError.missing) { try state.resolve(reference: first.uuidString) }
-    let snapshot = try await state.stateSnapshot()
-    let text = String(decoding: try JSONEncoder().encode(snapshot), as: UTF8.self)
+    let references = state.windows.compactMap { state.reference(for: $0.id) }
+    let text = String(decoding: try JSONEncoder().encode(references), as: UTF8.self)
     #expect(text.contains("window_1") && !text.contains(first.uuidString) && !text.contains(second.uuidString))
     await state.stop()
 }
@@ -154,30 +153,28 @@ private func windowInput(_ operation: String = "minimize", parameters: [String: 
     let execution = WindowExecutionService(state: windows, lifecycles: [:])
     let interaction = PresentationInteraction(windows: windows, navigation: navigation, windowExecution: execution)
     await #expect(throws: ActionArguments.ValidationError.invalidValue("windowID")) {
-        try await WindowActions.snapshot(
-            invocation: windowInput("snapshot", parameters: ["windowID": "window_0001"]), using: interaction)
+        try await HomeWindows(presentation: interaction).snapshot(
+            invocation: windowInput("snapshot", parameters: ["windowID": "window_0001"]))
     }
     do {
-        _ = try await WindowActions.tap(
-            invocation: windowInput("tap", parameters: ["snapshotID": "web_snapshot_fixture", "x": "0.4", "y": "0.46"]),
-            using: interaction)
+        _ = try await HomeWindows(presentation: interaction).tap(
+            invocation: windowInput(
+                "tap", parameters: ["snapshotID": "web_snapshot_fixture", "x": "0.4", "y": "0.46"]))
         Issue.record("Web viewport ID accepted by a window gesture")
     } catch let failure as ActionExecutionFailure {
         #expect(failure.executionFailureCode.rawValue == "uiCapture.wrongSnapshotSource")
         #expect(failure.errorDescription?.contains("Web.tap") == true)
     }
     await #expect(throws: ActionArguments.ValidationError.invalidValue("position")) {
-        try await WindowActions.tap(
-            invocation: windowInput("tap", parameters: ["snapshotID": "capture", "x": "1", "y": "0.5"]),
-            using: interaction)
+        try await HomeWindows(presentation: interaction).tap(
+            invocation: windowInput("tap", parameters: ["snapshotID": "capture", "x": "1", "y": "0.5"]))
     }
     await #expect(throws: ActionArguments.ValidationError.invalidValue("direction")) {
-        try await AppPageActions.swipe(
+        try await HomeWindows(presentation: interaction).swipe(
             invocation: windowInput(
-                "swipe", parameters: ["snapshotID": "capture", "x": "0.5", "y": "0.5", "direction": "left"]),
-            using: interaction)
+                "swipe", parameters: ["snapshotID": "capture", "x": "0.5", "y": "0.5", "direction": "left"]))
     }
     #expect(navigation.path.isEmpty)
     #expect(windows.windows.isEmpty)
-    #expect(try interaction.snapshots(scope: "fixture").images.isEmpty)
+    #expect(try interaction.snapshots().images.isEmpty)
 }

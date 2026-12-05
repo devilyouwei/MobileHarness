@@ -10,7 +10,6 @@ public actor AssistantExecutionSession {
     public nonisolated let agent: AssistantAgent
     public private(set) var cleanupFailure: AgentFailure?
     let speech: AssistantSpeechOutput?
-    private let island = AgentIslandPublication()
     private let waitingIsland = AgentIslandPublication()
     private let decisionIsland = AgentIslandPublication()
     private var decisionExpiry: Task<Void, Never>?
@@ -19,7 +18,7 @@ public actor AssistantExecutionSession {
     public var presentationFailure: String? {
         get async {
             let failures = [
-                await island.lastFailure, await waitingIsland.lastFailure, await decisionIsland.lastFailure,
+                await waitingIsland.lastFailure, await decisionIsland.lastFailure,
                 await speech?.snapshot().presentationFailure,
             ]
             .compactMap { $0 }
@@ -28,7 +27,7 @@ public actor AssistantExecutionSession {
     }
     private var registeredForCleanup = false
     private let manager: AgentManager
-    private let output: OutputGateway
+    private let output: AgentOutputRouter
     private let report: @Sendable (String) async -> Void
     private var starting: Task<Void, Error>?
     private var closing: Task<Void, Never>?
@@ -37,7 +36,7 @@ public actor AssistantExecutionSession {
     private var closed = false
 
     public init(
-        agent: AssistantAgent, manager: AgentManager, output: OutputGateway,
+        agent: AssistantAgent, manager: AgentManager, output: AgentOutputRouter,
         report: @escaping @Sendable (String) async -> Void = { _ in }
     ) {
         self.speech = nil
@@ -48,7 +47,7 @@ public actor AssistantExecutionSession {
     }
 
     init(
-        agent: AssistantAgent, manager: AgentManager, output: OutputGateway, speech: AssistantSpeechOutput,
+        agent: AssistantAgent, manager: AgentManager, output: AgentOutputRouter, speech: AssistantSpeechOutput,
         report: @escaping @Sendable (String) async -> Void
     ) {
         self.agent = agent
@@ -71,40 +70,23 @@ public actor AssistantExecutionSession {
             do {
                 try Task.checkCancellation()
                 try await manager.start(.assistant)
-                let consumer = try await output.consumer(for: agent)
+                let binding = try await output.bindOutput(for: agent)
+                let execution = binding.execution
                 await agent.bindInputInterruption { [weak self] session, id in
                     guard let self else { throw CommunicationError.unavailableTarget }
                     try await self.performInterruption(sessionID: session, id: id)
                 }
-                await island.bind { operation, parameters, session in
-                    let result = try await consumer.callInternalTool(
-                        .init(
-                            source: .assistant, context: .init(sessionID: session, source: "assistant"),
-                            output: .toolCall(
-                                .init(id: UUID().uuidString, toolPath: "UI.Island." + operation, arguments: parameters)),
-                            sequence: UInt64(parameters["revision"] ?? "") ?? 0))
-                    if result.isCancellationOnly { throw CancellationError() }
-                    guard !result.isError, result.tool != nil else {
-                        throw AgentFailure(
-                            component: "assistant", operation: "island." + operation,
-                            underlying: NSError(
-                                domain: "Island", code: 1,
-                                userInfo: [NSLocalizedDescriptionKey: result.failure ?? "Island presentation rejected"])
-                        )
-                    }
-                }
-                await island.start()
-                await waitingIsland.bind(consumer: consumer, source: .assistant)
+                await waitingIsland.bind(consumer: execution, source: .assistant)
                 await waitingIsland.start()
-                await decisionIsland.bind(consumer: consumer, source: .assistant)
+                await decisionIsland.bind(consumer: execution, source: .assistant)
                 await decisionIsland.start()
                 await agent.bindInterruptionFeedback { [weak self] id in
                     await self?.presentInputDecision(id: id)
                 }
-                await speech?.bindPresentation(consumer)
+                await speech?.bindPresentation(execution)
                 await agent.bindReplyWaiting(deliver: { [report] envelope in
                     do {
-                        let result = try await consumer.callInternalTool(envelope)
+                        let result = try await execution.callInternalTool(envelope)
                         if result.isError {
                             await report(result.failure ?? result.tool?.value ?? "Request wait failed")
                         }
@@ -122,12 +104,12 @@ public actor AssistantExecutionSession {
                                 if case .toolCall(let call) = envelope.output, envelope.roundID == nil,
                                     call.toolPath == AssistantAgent.wakePlayback.path
                                 {
-                                    outcome = try await consumer.callInternalTool(envelope, ifAvailable: true)
+                                    outcome = try await execution.callInternalTool(envelope, ifAvailable: true)
                                     if outcome.isResourceBusy { return }
                                 } else if case .toolCall = envelope.output {
-                                    outcome = try await self.agent.executeNativeTool(envelope, using: consumer)
+                                    outcome = try await self.agent.executeNativeTool(envelope, using: execution)
                                 } else {
-                                    outcome = try await consumer.execute(envelope)
+                                    outcome = try await binding.route(envelope)
                                 }
                                 if outcome.isError {
                                     await self.report(
@@ -155,7 +137,6 @@ public actor AssistantExecutionSession {
                 await speech?.stop()
                 await decisionIsland.stop()
                 await waitingIsland.stop()
-                await island.stop()
                 await removeRegistration()
                 pump?.cancel()
                 await pump?.value
@@ -206,29 +187,6 @@ public actor AssistantExecutionSession {
         try await sendControl(.interruptSession, sessionID: sessionID)
         try await agent.interruptionGenerationJoined(id)
         try await calls
-    }
-
-    /// Receives the existing role-owned Skill snapshot; task logs are not a presentation authority.
-    func presentTaskState(_ skills: AgentTaskSkillState) async {
-        guard !closed else { return }
-        await island.submit(Self.taskContent(skills))
-    }
-    static func taskContent(_ skills: AgentTaskSkillState) -> IslandContent? {
-        guard let task = skills.tasks.first(where: { $0.id == skills.activeTaskID }),
-            !["completed", "succeeded", "cancelled", "failed", "interrupted"].contains(task.status)
-        else { return nil }
-        let status: String
-        switch task.status {
-        case "waitingUser": status = "Waiting for your action"
-        case "finishing": status = "Finishing"
-        default: status = "In progress"
-        }
-        return .init(
-            title: String(task.goal.prefix(80)), subtitle: status,
-            primary: .symbol(name: "scope"), tone: .blue, priority: .normal,
-            secondary: task.status == "waitingUser" ? nil : .loading,
-            liveActivity: true, expansionID: task.id,
-            detail: .init(text: String(task.goal.prefix(320))))
     }
 
     private func presentInputDecision(id: String) async {
@@ -297,7 +255,6 @@ public actor AssistantExecutionSession {
             await clearInputDecision()
             await decisionIsland.stop()
             await waitingIsland.stop()
-            await island.stop()
             await removeRegistration()
             pump?.cancel()
             await pump?.value

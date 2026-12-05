@@ -52,25 +52,9 @@ public struct CommunicationContract: Sendable {
     }
 }
 
-/// Execution wire protocols. Role-local projections are selected separately by role code.
-public enum ExecutionSignalChannels {
-    public static let requests = [ActionCallSignal.contract, ToolCallSignal.contract, ActionControl.contract]
-    public static let results = [
-        ExecutionResult.contract, ToolExecutionResult.contract, ActionExecutionEventSignal.contract,
-    ]
-    public static let protocols = Set(requests + results)
-}
-
 public struct CommunicationContracts: Sendable {
     private let entries: [String: CommunicationContract]
-    public static let runtimeDelivery = "runtime.delivery.v1"
-    public static let standard = CommunicationContracts(standard: [
-        .init(name: runtimeDelivery, kind: .event),
-        .init(name: ExecutionFeedback.actionResultContract, kind: .actionResult),
-        .init(name: ExecutionFeedback.toolResultContract, kind: .toolResult),
-        .init(name: ExecutionFeedback.controlResultContract, kind: .executionFeedback),
-        .init(name: ExecutionFeedback.contract, kind: .executionFeedback),
-    ])
+    public static let standard = CommunicationContracts(standard: [])
     private init(standard: [CommunicationContract]) {
         entries = Dictionary(uniqueKeysWithValues: standard.map { ($0.name, $0) })
     }
@@ -78,7 +62,8 @@ public struct CommunicationContracts: Sendable {
         guard additional.count + Self.standard.entries.count <= 128 else { throw CommunicationError.capacityExceeded }
         var entries = Self.standard.entries
         for contract in additional {
-            guard SignalIdentifier.protocol(contract.name), (1...262_144).contains(contract.maximumBytes),
+            guard SignalIdentifier.protocol(contract.name), !ExecutionFeedback.protocols.contains(contract.name),
+                (1...262_144).contains(contract.maximumBytes),
                 contract.kind == .observation, contract.validateMessage != nil, entries[contract.name] == nil,
                 contract.isPublication || contract.events.isEmpty,
                 contract.events.allSatisfy({ CapabilityRegistry.validName($0) })
@@ -155,11 +140,10 @@ public struct CommunicationDeclaration: Decodable, Sendable {
         Dictionary(publications.map { ($0.protocol, $0.channel) }, uniquingKeysWith: { first, _ in first })
     }
     public let requests: [String]
-    public let feedback: [String]
     public let publications: [Publication]
     public let subscriptions: [Subscription]
     public init(
-        requests: [String], feedback: [String], publications: [Publication], subscriptions: [Subscription],
+        requests: [String], publications: [Publication], subscriptions: [Subscription],
         sendChannels: [String: String]? = nil, eventChannels: [String: String]? = nil
     ) {
         self.eventChannels =
@@ -170,24 +154,17 @@ public struct CommunicationDeclaration: Decodable, Sendable {
         self.sendChannels =
             sendChannels ?? Dictionary(requests.map { ($0, $0) }, uniquingKeysWith: { first, _ in first })
         self.requests = requests
-        self.feedback = feedback
         self.publications = publications
         self.subscriptions = subscriptions
     }
-    public init(channels: [String: AgentChannelBinding], feedback: [String], contracts: CommunicationContracts) throws {
+    public init(channels: [String: AgentChannelBinding], contracts: CommunicationContracts) throws {
         var sends: [String: String] = [:]
         var requests: [String] = []
         var publications: [Publication] = []
         var subscriptions: [Subscription] = []
         for (key, binding) in channels.sorted(by: { $0.key < $1.key }) {
-            if ExecutionSignalChannels.protocols.contains(key) {
-                guard binding.type == .send, (binding.receive == true) == ExecutionSignalChannels.results.contains(key)
-                else { throw AgentConfigurationError.invalidField("channels." + key) }
-                sends[key] = binding.name
-                continue
-            }
             guard let contract = contracts[key],
-                contract.kind == .observation || key == CommunicationContracts.runtimeDelivery,
+                contract.kind == .observation,
                 contract.isPublication == (binding.type == .pubSub)
             else {
                 throw AgentConfigurationError.invalidField("channels." + key)
@@ -195,9 +172,7 @@ public struct CommunicationDeclaration: Decodable, Sendable {
             switch binding.type {
             case .send:
                 sends[key] = binding.name
-                if key == CommunicationContracts.runtimeDelivery {
-                    guard binding.receive == true else { throw AgentConfigurationError.invalidField("channels." + key) }
-                } else if binding.receive == true {
+                if binding.receive == true {
                     requests.append(key)
                 }
             case .pubSub:
@@ -208,28 +183,12 @@ public struct CommunicationDeclaration: Decodable, Sendable {
                 }
             }
         }
-        let executionNames = sends.filter { ExecutionSignalChannels.protocols.contains($0.key) }.values
-        guard Set(executionNames).count == executionNames.count else {
-            throw AgentConfigurationError.invalidField("channels.execution")
-        }
         self.init(
-            requests: requests, feedback: feedback, publications: publications,
+            requests: requests, publications: publications,
             subscriptions: subscriptions, sendChannels: sends,
             eventChannels: channels.filter { $0.value.type == .pubSub }.mapValues(\.name))
     }
-    public static let empty = CommunicationDeclaration(requests: [], feedback: [], publications: [], subscriptions: [])
-    public var inputKinds: Set<InputKind> {
-        // Every role has the unified entry for authenticated dynamic Task observations.
-        var kinds: Set<InputKind> = [.observation]
-        if feedback.contains(ExecutionFeedback.actionResultContract) {
-            kinds.insert(.actionResult)
-        }
-        if feedback.contains(ExecutionFeedback.toolResultContract) { kinds.insert(.toolResult) }
-        if feedback.contains(ExecutionFeedback.contract) || feedback.contains(ExecutionFeedback.controlResultContract) {
-            kinds.insert(.executionFeedback)
-        }
-        return kinds
-    }
+    public static let empty = CommunicationDeclaration(requests: [], publications: [], subscriptions: [])
     public func validate(contracts: CommunicationContracts = .standard, agentID: AgentID = .init(rawValue: "unbound"))
         throws
     {
@@ -237,22 +196,12 @@ public struct CommunicationDeclaration: Decodable, Sendable {
             throw AgentProtocolStartupError(
                 agentID: agentID, field: "channels." + protocolID, protocolID: protocolID, reason: .unknownProtocol)
         }
-        for (index, protocolID) in feedback.enumerated() where contracts[protocolID] == nil {
-            throw AgentProtocolStartupError(
-                agentID: agentID, field: "feedback[\(index)]", protocolID: protocolID, reason: .unknownProtocol)
-        }
-        guard requests.count <= 32, feedback.count <= 16, publications.count <= 64, subscriptions.count <= 16,
-            Set(requests).count == requests.count, Set(feedback).count == feedback.count,
+        guard requests.count <= 32, publications.count <= 64, subscriptions.count <= 16,
+            Set(requests).count == requests.count,
             Set(publications).count == publications.count, Set(subscriptions).count == subscriptions.count,
             requests.allSatisfy({
                 SignalIdentifier.protocol($0) && contracts[$0]?.kind == .observation
                     && contracts[$0]?.isPublication == false
-            }),
-            feedback.allSatisfy({
-                [
-                    ExecutionFeedback.actionResultContract, ExecutionFeedback.toolResultContract,
-                    ExecutionFeedback.controlResultContract, ExecutionFeedback.contract,
-                ].contains($0) && contracts[$0] != nil
             }),
             publications.allSatisfy({
                 SignalIdentifier.channel($0.channel) && contracts[$0.protocol]?.isPublication == true
@@ -280,26 +229,16 @@ public struct CommunicationDeclaration: Decodable, Sendable {
 public struct CommunicationPolicy: Sendable {
     public let agents: [AgentID: CommunicationDeclaration]
     public let contracts: CommunicationContracts
-    private let legacyRoles: Set<AgentID>
     public init(contracts: CommunicationContracts = .standard, configurations: [AgentConfiguration]) throws {
         self.contracts = contracts
-        legacyRoles = Set(configurations.filter { $0.version == 9 }.map(\.agentID))
         guard configurations.count <= 64, Set(configurations.map(\.agentID)).count == configurations.count else {
             throw CommunicationError.capacityExceeded
         }
         agents = Dictionary(uniqueKeysWithValues: configurations.map { ($0.agentID, $0.communication) })
         var channels = Set<String>()
         var subscribers: [String: Int] = [:]
-        var executionContracts: [String: String] = [:]
         for declaration in agents.values {
             try declaration.validate(contracts: contracts)
-            for (contract, channel) in declaration.sendChannels
-            where ExecutionSignalChannels.protocols.contains(contract) {
-                guard executionContracts[channel].map({ $0 == contract }) ?? true else {
-                    throw AgentConfigurationError.invalidField("channels." + contract)
-                }
-                executionContracts[channel] = contract
-            }
             channels.formUnion(declaration.publications.map(\.channel))
             for sub in declaration.subscriptions {
                 channels.insert(sub.channel)
@@ -317,28 +256,14 @@ public struct CommunicationPolicy: Sendable {
             throw CommunicationError.capacityExceeded
         }
     }
-    public func runtimeChannel(for target: AgentID) -> String? {
-        if legacyRoles.contains(target) { return CommunicationContracts.runtimeDelivery }
-        return agents[target]?.sendChannels[CommunicationContracts.runtimeDelivery]
-    }
 
-    /// Project v9 protocol-only routing into explicit sender grants at endpoint binding.
-    public func legacyRequestChannels(for source: AgentID) -> [(contract: String, channel: String)] {
-        guard legacyRoles.contains(source) else { return [] }
-        return agents.values.flatMap { target in
-            target.requests.compactMap { key in target.sendChannels[key].map { (key, $0) } }
-        }
-    }
-
-    /// Older compiled callers selected the receiving endpoint by protocol alone.
-    public func sendChannel(for key: String, from source: AgentID, to target: AgentID) -> String? {
-        if legacyRoles.contains(source) { return agents[target]?.sendChannels[key] }
+    /// A sender declares its own channel for each addressed request.
+    public func sendChannel(for key: String, from source: AgentID) -> String? {
         guard let declaration = agents[source], !declaration.requests.contains(key) else { return nil }
         return declaration.sendChannels[key]
     }
     public func permitsScopedSubscription(_ filter: AgentEventFilter, consumer: AgentID) -> Bool {
-        guard legacyRoles.contains(consumer) || agents[consumer]?.eventChannels[filter.protocolID] == filter.channel
-        else {
+        guard agents[consumer]?.eventChannels[filter.protocolID] == filter.channel else {
             return false
         }
         return filter.sources.allSatisfy { source in
@@ -364,14 +289,9 @@ public struct CommunicationPolicy: Sendable {
     public func accepts(_ input: AgentInput, target: AgentID) -> Bool {
         guard input.metadata.version == 1, let declaration = agents[target] else { return false }
         switch input.payload.kind {
-        case .actionResult: return declaration.feedback.contains(ExecutionFeedback.actionResultContract)
-        case .toolResult: return declaration.feedback.contains(ExecutionFeedback.toolResultContract)
-        case .executionFeedback: return declaration.feedback.contains(input.metadata.contract)
-        case .activityEvent: return input.metadata.origin == .runtime
         case .observation:
-            // Host feedback is authenticated by its execution-owner delivery port.
             // Agent publications use broker subscriptions, independently of request admission.
-            return input.metadata.origin == .runtime || declaration.requests.contains(input.metadata.contract)
+            return input.metadata.origin == .agent && declaration.requests.contains(input.metadata.contract)
         default: return false
         }
     }
@@ -392,16 +312,15 @@ private func checkSignalFields(_ decoder: any Decoder, required: Set<String>, op
 }
 extension CommunicationDeclaration {
     public init(from decoder: any Decoder) throws {
-        try checkSignalFields(decoder, required: ["requests", "feedback", "publications", "subscriptions"])
+        try checkSignalFields(decoder, required: ["requests", "publications", "subscriptions"])
         struct Fields: Decodable {
             let requests: [String]
-            let feedback: [String]
             let publications: [Publication]
             let subscriptions: [Subscription]
         }
         let fields = try Fields(from: decoder)
         self.init(
-            requests: fields.requests, feedback: fields.feedback, publications: fields.publications,
+            requests: fields.requests, publications: fields.publications,
             subscriptions: fields.subscriptions)
     }
 }

@@ -1,0 +1,566 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "Files.edit.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Write a new file or an empty entry, or rewrite the range of a fresh read. Pass an instruction; source streams separately."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "生成新文件或用实际读取引用编辑现有文件的指定范围。"
+          }
+        }
+      }
+    },
+    "Files.edit.parameters.contextReferences.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Comma-separated fresh read references for related files. Omit when no extra file context is needed."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "相关文件的新鲜读取引用，以逗号分隔。"
+          }
+        }
+      }
+    },
+    "Files.edit.parameters.end.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exclusive absolute Unicode character offset as a decimal string within the read range. Defaults to the end of that range."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "读区中的绝对结束字符偏移，不含此位置。"
+          }
+        }
+      }
+    },
+    "Files.edit.parameters.instruction.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nonempty instruction describing what to write or change. The content writer generates the source."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "简短、具体的编辑要求。"
+          }
+        }
+      }
+    },
+    "Files.edit.parameters.path.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Workspace-relative file path, such as docs/flowchart.md."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "工作区相对文件路径。"
+          }
+        }
+      }
+    },
+    "Files.edit.parameters.reference.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fresh read reference. Omit for a new file or empty entry."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新鲜的 read_N 引用。新文件或空入口可省略。"
+          }
+        }
+      }
+    },
+    "Files.edit.parameters.start.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Absolute Unicode character offset as a decimal string within the read range. Defaults to the start of that range."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "读区中的绝对起始字符偏移。"
+          }
+        }
+      }
+    },
+    "Files.edit.parameters.title.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New display title for the work. Omit to keep the current title."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新显示标题。省略保留原标题。"
+          }
+        }
+      }
+    },
+    "Files.list.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "List files in the active workspace."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "列出当前工作区的文件。"
+          }
+        }
+      }
+    },
+    "Files.list.parameters.path.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Relative file or directory prefix. Omit to include all paths."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "相对目录或文件前缀。省略时列出所有路径。"
+          }
+        }
+      }
+    },
+    "Files.move.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Move a file or directory after reading every affected file."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移动当前工作区的文件。"
+          }
+        }
+      }
+    },
+    "Files.move.parameters.destination.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unused workspace-relative destination file or directory path."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未使用的工作区相对目标路径。"
+          }
+        }
+      }
+    },
+    "Files.move.parameters.path.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exact workspace-relative file or directory path."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "确切的工作区相对文件或目录路径。"
+          }
+        }
+      }
+    },
+    "Files.read.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Read a file range and return a fresh edit reference."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "读取当前工作区文件或指定范围，生成可用于编辑的真实引用。"
+          }
+        }
+      }
+    },
+    "Files.read.parameters.limit.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Positive decimal count of characters, or lines when line is supplied. Defaults to 2500 characters or 60 lines."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正整数，限制字符数或行数。默认 2500 字符或 60 行。"
+          }
+        }
+      }
+    },
+    "Files.read.parameters.line.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "One-based decimal starting line. Omit to read by character offset."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "从一开始的读取行号。省略时按字符读取。"
+          }
+        }
+      }
+    },
+    "Files.read.parameters.offset.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zero-based character offset. Omit to start at zero. Ignored when line is supplied."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "从零起算的字符偏移。给出 line 时忽略。"
+          }
+        }
+      }
+    },
+    "Files.read.parameters.path.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Workspace-relative file path, such as docs/flowchart.md."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "工作区相对文件路径。"
+          }
+        }
+      }
+    },
+    "Files.remove.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete a file after reading it. The entry file is protected."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移除当前工作区指定文件。"
+          }
+        }
+      }
+    },
+    "Files.remove.parameters.path.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Workspace-relative file path, such as docs/flowchart.md."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "工作区相对文件路径。"
+          }
+        }
+      }
+    },
+    "Files.remove.parameters.reference.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fresh read_N reference for this file."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "本文件新鲜的 read_N 引用。"
+          }
+        }
+      }
+    },
+    "Files.removeTree.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete a directory after reading every affected file. The entry file is protected."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移除当前工作区指定子目录及其内容。"
+          }
+        }
+      }
+    },
+    "Files.removeTree.parameters.path.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exact workspace-relative file or directory path."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "工作区下确切的目录路径。"
+          }
+        }
+      }
+    },
+    "Files.replace.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apply an exact patch within a fresh read range. The old text must match once."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用实际读引用执行明确的精确替换。"
+          }
+        }
+      }
+    },
+    "Files.replace.parameters.newText.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exact replacement. Empty deletes the match."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "准确替换文本。空字符串删除匹配内容。"
+          }
+        }
+      }
+    },
+    "Files.replace.parameters.oldText.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exact nonempty old text."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "必须准确匹配一次的非空文本。"
+          }
+        }
+      }
+    },
+    "Files.replace.parameters.path.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Workspace-relative file path, such as docs/flowchart.md."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "工作区相对文件路径。"
+          }
+        }
+      }
+    },
+    "Files.replace.parameters.reference.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fresh read_N reference for this file."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "本文件新鲜的 read_N 引用。"
+          }
+        }
+      }
+    },
+    "Files.search.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Find literal text in active workspace files. Returns up to 16 matching lines per page and nextOffset when more remain."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "搜索当前工作区的文件内容。"
+          }
+        }
+      }
+    },
+    "Files.search.parameters.offset.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zero-based decimal offset in matches. Use nextOffset to continue or omit to start at zero."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "从零起算，用先前的 nextOffset 继续。"
+          }
+        }
+      }
+    },
+    "Files.search.parameters.path.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Relative file or directory prefix. Omit to include all paths."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "工作区相对路径前缀。"
+          }
+        }
+      }
+    },
+    "Files.search.parameters.query.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nonempty case-sensitive literal text."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "非空且区分大小写的字面搜索。"
+          }
+        }
+      }
+    },
+    "Artifacts.Files.summary": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Read, search and edit files in the active workspace."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "读取、搜索并编辑当前工作区的文件。"
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

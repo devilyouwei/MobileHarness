@@ -1,0 +1,668 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "Device.summary": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Read local host time, language, power, network, permissions, audio and accessibility facts."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "读取本机时间、语言、电量、网络、权限、音频与辅助功能状态。"
+          }
+        }
+      }
+    },
+    "accessibility.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Read accessibility settings without changing them."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "读取辅助功能设置，不修改它们。"
+          }
+        }
+      }
+    },
+    "accessibility.fields.closedCaptions.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Whether closed captions are enabled."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "是否启用隐藏式字幕。"
+          }
+        }
+      }
+    },
+    "accessibility.fields.monoAudio.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Whether mono audio is enabled."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "是否启用单声道音频。"
+          }
+        }
+      }
+    },
+    "accessibility.fields.reduceMotion.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Whether reduced motion is enabled."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "是否启用减弱动态效果。"
+          }
+        }
+      }
+    },
+    "accessibility.fields.voiceOver.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Whether VoiceOver is enabled."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "是否启用旁白。"
+          }
+        }
+      }
+    },
+    "applicationLanguage.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The selected application language; null means unavailable, not the system language."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "应用所选语言；null 表示未知，不自动代用系统语言。"
+          }
+        }
+      }
+    },
+    "audio.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Read audio route, mute and interruption facts."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "读取音频路由、静音与中断状态。"
+          }
+        }
+      }
+    },
+    "audio.fields.inputMuted.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Whether native audio input is muted; null means unavailable."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "原生音频输入是否静音；不可用时为空。"
+          }
+        }
+      }
+    },
+    "audio.fields.inputs.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Current native input route types."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前原生音频输入路由类型。"
+          }
+        }
+      }
+    },
+    "audio.fields.interrupted.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Latest observed interruption state; null means unknown."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最近观测到的音频中断状态；未知时为空。"
+          }
+        }
+      }
+    },
+    "audio.fields.outputs.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Current native output route types."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前原生音频输出路由类型。"
+          }
+        }
+      }
+    },
+    "battery.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Battery level is a fraction from 0 to 1; null means unknown, not empty."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "电量为 0 到 1 的比例；null 表示未知，不表示没电。"
+          }
+        }
+      }
+    },
+    "battery.fields.batteryLevel.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Battery charge from zero to one; null means unknown."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "电量比例，范围为零到一；未知时为空。"
+          }
+        }
+      }
+    },
+    "battery.fields.batteryState.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Observed charging state."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "观测到的充电状态。"
+          }
+        }
+      }
+    },
+    "battery.fields.lowPowerMode.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Whether low power mode is enabled."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "是否启用低电量模式。"
+          }
+        }
+      }
+    },
+    "clock.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Current local time, UTC offset and time zone from one observation."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "同一次观测的本地时间、UTC 偏移和时区。"
+          }
+        }
+      }
+    },
+    "clock.fields.localDateTime.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Local date and time with UTC offset."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "包含 UTC 偏移的本地日期和时间。"
+          }
+        }
+      }
+    },
+    "clock.fields.timeZone.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "System time zone identifier."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "系统时区标识。"
+          }
+        }
+      }
+    },
+    "clock.fields.weekday.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Local weekday."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "本地星期。"
+          }
+        }
+      }
+    },
+    "locale.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Operating-system locale; this may differ from the selected application language."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "操作系统区域与语言，可能不同于应用所选语言。"
+          }
+        }
+      }
+    },
+    "locale.fields.identifier.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "System locale identifier."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "系统地区格式标识。"
+          }
+        }
+      }
+    },
+    "locale.fields.preferredLanguage.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "First preferred system language, when available."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "系统首选语言，未知时为空。"
+          }
+        }
+      }
+    },
+    "locale.fields.region.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "System region code, when available."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "系统地区代码，未知时为空。"
+          }
+        }
+      }
+    },
+    "network.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Observed native network path, not proof of service reachability. Check observedAt for freshness."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已观测的原生网络路径，不代表服务可达；通过 observedAt 判断时效。"
+          }
+        }
+      }
+    },
+    "network.fields.constrained.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Whether low data mode constrains the current path."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前路径是否受低数据模式限制。"
+          }
+        }
+      }
+    },
+    "network.fields.expensive.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Whether the observed connection has a cost constraint."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "观测到的连接是否有费用限制。"
+          }
+        }
+      }
+    },
+    "network.fields.interfaces.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Interfaces reported by the current path."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前网络路径报告的接口。"
+          }
+        }
+      }
+    },
+    "network.fields.observedAt.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Timestamp of the latest native path observation."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最近一次原生网络路径观测的时间。"
+          }
+        }
+      }
+    },
+    "network.fields.status.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Observed network path status; this does not prove Internet reachability."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "观测到的网络路径状态，不代表互联网一定可达。"
+          }
+        }
+      }
+    },
+    "permissions.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Existing native permissions; reading does not request authorization."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已有的原生授权状态；读取不会请求授权。"
+          }
+        }
+      }
+    },
+    "permissions.fields.bluetooth.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bluetooth permission status."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "蓝牙权限状态。"
+          }
+        }
+      }
+    },
+    "permissions.fields.camera.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Camera permission status."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "相机权限状态。"
+          }
+        }
+      }
+    },
+    "permissions.fields.microphone.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Microphone permission status."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "麦克风权限状态。"
+          }
+        }
+      }
+    },
+    "permissions.fields.photosAddOnly.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Photo addition permission status."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "照片添加权限状态。"
+          }
+        }
+      }
+    },
+    "permissions.fields.photosReadWrite.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Photo library read/write permission status."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "照片库读写权限状态。"
+          }
+        }
+      }
+    },
+    "thermal.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Current system thermal classification."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前系统温度等级。"
+          }
+        }
+      }
+    },
+    "thermal.fields.state.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Current system thermal classification."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前系统温度等级。"
+          }
+        }
+      }
+    },
+    "Device.doc": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Passive facts from existing native capabilities. Reading does not request permission, start audio, connect a device or activate a monitor. Unknown observations remain unknown; native failures propagate."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "来自已有原生能力的被动事实。读取不会请求授权、启动音频、连接设备或激活监视器；未知观测保持未知，原生失败向外传递。"
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

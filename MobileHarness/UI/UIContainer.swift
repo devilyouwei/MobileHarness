@@ -15,44 +15,9 @@ public struct UIConfiguration: Sendable {
 
 @MainActor
 public final class UIContainer {
-    public func stateSnapshot() async throws -> UIStateSnapshot {
-        try Task.checkCancellation()
-        return UIStateSnapshot(
-            path: "ui",
-            runtime: [
-                "started": .flag(admission.started), "stopped": .flag(admission.stopped),
-                "cleanupJoined": .flag(cleanupJoined),
-                "available": .flag(isAvailable), "rejectedUpdates": .unsigned(rejectedUpdates),
-            ],
-            children: [
-                .init(path: "ui.island"), .init(path: "ui.windows"), .init(path: "ui.web"), .init(path: "ui.home"),
-                .init(path: "ui.camera"),
-                .init(path: "ui.settings"),
-                .init(path: "ui.modelresources"), .init(path: "ui.navigation"), .init(path: "ui.album"),
-                .init(path: "ui.history"), .init(path: "ui.devices"), .init(path: "ui.diagnostics"),
-            ])
-    }
 
-    public func stateReaders() async throws -> [String: UIStateSnapshot.Reader] {
-        var readers: [String: UIStateSnapshot.Reader] = [
-            "ui": UIStateSnapshot.reader(of: self) { try await $0.stateSnapshot() }
-        ]
-        readers["ui.island"] = UIStateSnapshot.reader(of: island) { try await $0.stateSnapshot() }
-        readers["ui.web"] = UIStateSnapshot.reader(of: web) { try await $0.stateSnapshot() }
-        readers["ui.windows"] = UIStateSnapshot.reader(of: windows) { try await $0.stateSnapshot() }
-        readers["ui.camera"] = UIStateSnapshot.reader(of: camera) { try await $0.stateSnapshot() }
-        readers["ui.settings"] = UIStateSnapshot.reader(of: settings) { try await $0.stateSnapshot() }
-        readers["ui.modelresources"] = UIStateSnapshot.reader(of: modelResources) { try await $0.stateSnapshot() }
-        readers["ui.navigation"] = UIStateSnapshot.reader(of: navigation) { try await $0.stateSnapshot() }
-        readers["ui.album"] = UIStateSnapshot.reader(of: album) { try await $0.stateSnapshot() }
-        readers["ui.history"] = UIStateSnapshot.reader(of: history) { try await $0.stateSnapshot() }
-        readers["ui.devices"] = UIStateSnapshot.reader(of: devices) { try await $0.stateSnapshot() }
-        readers.merge(try await home.stateReaders()) { _, new in new }
-        readers.merge(try await diagnostics.stateReaders()) { _, new in new }
-        return readers
-    }
     public let island: IslandState
-    public let windows: WindowState = WindowState()
+    public let windows: WindowState
     public let web = WebPageContainer()
     public let runtimeLog: RuntimeLogState
     public let home: UIHomeContainer
@@ -72,6 +37,11 @@ public final class UIContainer {
         configuration: UIConfiguration = .init(), systemStatus: IslandDeviceStatusReading? = nil,
         onFailure: @escaping UIFailureReporting = { _, _, _ in }
     ) {
+        #if os(iOS)
+            windows = WindowState(renderers: [WindowContent.album.rawValue: album.windowRenderer])
+        #else
+            windows = WindowState()
+        #endif
         island = IslandState(systemStatus: systemStatus, onFailure: onFailure)
         self.onFailure = onFailure
         runtimeLog = RuntimeLogState()
@@ -104,6 +74,9 @@ public final class UIContainer {
         diagnostics.audioDetection.wakeNameRequests.setAvailable(value)
         diagnostics.audioDetection.interruptionKeywordRequests.setAvailable(value)
     }
+    public var isStarted: Bool { admission.started }
+    public var isStopped: Bool { admission.stopped }
+    public var hasJoinedCleanup: Bool { cleanupJoined }
     public var isAvailable: Bool { admission.active }
     public var rejectedUpdates: UInt64 { admission.rejected }
     public func start() throws(UIFailure) {
@@ -162,6 +135,9 @@ public final class UIContainer {
         admission.close()
         web.closeSessions()
         web.close()
+        #if os(iOS)
+            navigation.state.removePageRenderers()
+        #endif
         await windows.stop()
         await island.stop()
         home.requests.stop()

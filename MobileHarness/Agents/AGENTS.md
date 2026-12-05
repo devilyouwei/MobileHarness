@@ -1,52 +1,55 @@
-# Agents 开发规范
+# Agents development guide
 
-适用于本目录及其子目录。先读[仓库规则](../../AGENTS.md)、[模块设计](README.md)和受影响角色的 README。
+Read the [repository rules](../../AGENTS.md), [module design](README.md) and each affected role README.
 
-## 职责归属
+## Ownership
 
-| 位置 | 开发职责 |
+| Area | Responsibility |
 | --- | --- |
-| 模块根 | 角色注册、生命周期、总装配接口和跨角色契约。 |
-| [Assistant](Assistant/README.md)、[Writer](Writer/README.md)、[Memory](Memory/README.md) | 对话与决策、委托作品工作流、历史和记忆请求，由各角色独立拥有。 |
-| [ApplicationControl](ApplicationControl/README.md)、[VisionPerception](VisionPerception/README.md)、[SpeechPerception](SpeechPerception/README.md) | 应用设备与设置请求、相机与视觉跟踪、聆听与语音感知。 |
-| [Support](Support/README.md) | 通用认知与通信机制、授权适配、上下文和 Chat。 |
-| [Resources](Resources/README.md) | Agent、Skill、目录、提示词及本地化声明。 |
+| Root | Role registration, lifecycle, composition interfaces and cross-role contracts. |
+| [Assistant](Assistant/README.md), [Writer](Writer/README.md), [Memory](Memory/README.md) | Role-owned conversation/decisions, delegated artifacts, history and memory. |
+| [ApplicationControl](ApplicationControl/README.md), [VisionPerception](VisionPerception/README.md), [SpeechPerception](SpeechPerception/README.md) | Application/device/settings requests, visual observations and speech perception. |
+| [Support](Support/README.md) | Neutral cognition, communication, execution adapters, private context and Chat. |
 
-## 开发边界
+## Development boundaries
 
-- 把角色的输入、业务工作流和输出放在相应角色目录。跨角色能力通过公开契约和认证消息交互，禁止直接访问同伴的私有状态。AgentCore 只依赖中立 FunctionContracts，禁止向共享机制放入角色特判。
-- 角色通过被授权的执行接口发起业务动作。禁止导入 Actions、CallRuntime 或 ExecutionRuntime，也不要从角色绕过注册执行链路去调用原生副作用。消费注入的只读原生事实和模型能力。
-- 领域 Signal 的类型、负载和业务授权由对应端点所有者定义。由 Agents 组装角色通信负载，Gateway 负责注册后的传输。接收角色决定接纳、推进和完成。
-- 冻结每轮可见权限和 Skill 快照。把工具回执与原调用、会话和轮次关联。只有具有执行反馈语义的结果能推进认知。角色通过其授权接口选择 ActionCall 或 ToolCall。需要串行的 Tool 工作流自行等待前一项完成。灵动岛走固定内部 Tool 权限，禁止在 Skill 注册或教学。
-- `useStates` 选择精确的公开状态源。只读采样已发布事实，禁止读取同伴私有 Context 或因读状态创建资源。长期感知、输出和后台任务由角色或会话持有，随角色生命周期取消并加入。
+- Keep role inputs, workflows, model bindings, output grammar and packaged assets with that role. Document each cognitive or deterministic stage in its own README. The common template covers ownership and runtime integration. Use explicit contracts and authenticated messages across roles; never read peer private context. AgentCore depends only on neutral FunctionContracts and contains no role special cases.
+- Bind ActionsContainer at the Agents root. Role workflows use AgentExecutionPort for local Actions and AgentActionsContext for mounted prompts and installed State. Use AgentPeerOutputPort or typed AgentMessaging for peer communication. Reserve the mixed AgentOutputBinding for role stream pumps. Keep CallRuntime and ExecutionRuntime out of role implementations.
+- Endpoint owners define domain Signal payloads, validation and authority. Agents constructs role messages; Gateway transports registered envelopes. The receiving role owns admission, progress and completion.
+- Freeze each request’s model-visible tool and Action declarations. Correlate feedback with its original call, session and round. Only execution-semantic feedback advances cognition. Join Tool calls when serial ordering is required. Island uses fixed internal Tool authority.
+- Dispatch XML Action calls using the route supplied by their Actions declaration. Keep caller and round correlation in the role. Put business transitions and channel choices in the owning Actions App.
+- Declare model-facing State in the owning Actions App using `@State` readers. Implement mutations with the App’s `@Action` operations. Keep private workflow data typed inside the role and omit it from State reflection.
+- Long-lived perception/output/background work belongs to a role or session owner; cancel and join it during shutdown. AgentRoleActivity exposes native lifecycle/queue counts without private reasoning. Diagnostic State metadata belongs to Actions.
+- Define Trigger rules in the owning role. Keep State predicates side-effect free, declare their paths explicitly, and start work through the role's typed admission. Use the shared foreground runtime and give each rule a finite retry deadline. [Assistant admission](Assistant/Trigger/README.md)
 
-## Skill 编写与评审
+## Role template
 
-1. 先检查现有 Skill 及依赖。用 [Skill 资源契约](Resources/SkillAuthoring.md)核对 ID、revision、目录映射、canonical path、alias、Channel 和事实来源。按流程授权并同步各语言资源。
-2. 在 Instructions.md 写可复用流程。说明用途、所需权限和事实、调用顺序、等待点、用户交互、取消、失败及清理。未知事实通过已声明来源或能力确认。业务状态、用户原文和实际媒体身份来自运行时。共享协议、角色身份与 Task 控制由其所有者维护。
-3. 示例按条件、当前输出、真实反馈后的后续步骤组织。XML 示例把实际模型输出放在独立代码块。使用已注册别名和有效参数，虚构 ID 或反馈只用于标明的示例。重复调用以真实效果为准，尤其是已提交副作用的操作。
-4. 核对依赖环、容量、组合冲突、非法或重复绑定、加载失败的原子性和后续轮次的目录可见性。历史使用当轮修订号及目录证据。用 [Agents 测试](../../Tests/Agents/README.md)验证请求快照、回执关联、等待用户和结束流程。配置行为变更还要核对最终随包资源。
-
-例如，[相机与视觉配置](Resources/Skills/ActionCall/Photography/Skill.json)绑定 `Camera.Capture.takePhoto`，由实际回执提供预览身份。业务教学维护在[摄影指令](Resources/Skills/ActionCall/Photography/Instructions.md)及简体中文对应资源。
-
-公开简介分别写在 Description.md 与 Description.zh-Hans.md，使用方法写在对应语言的 Instructions.md。以下配置仅演示就绪相机的拍照绑定。完整流程按实际目标组合打开、拍摄、保存和关闭能力。
-
-```json
-{
-  "version": 5,
-  "id": "capture-only",
-  "revision": 1,
-  "dependencies": [],
-  "functions": [
-    {
-      "path": "Camera.Capture.takePhoto",
-      "alias": "takePhoto",
-      "channel": "Camera"
-    }
-  ],
-  "useStates": ["actions.camera"],
-  "useInstructions": ["Instructions.md"]
-}
+```text
+Agents/
+  Example/
+    ExampleAgent.swift
+    README.md
+    Input/                         # Split when admission has its own design
+    Workflow/                      # Role-specific decisions and processing
+    Output/                        # Effects, call projection, and results
+    Resources/
+      Example.bundle/
+        Agent.json
+        Description.md
+        Description.zh-Hans.md
+        Instructions.md            # Optional, for a role that loads it
+        Instructions.zh-Hans.md
 ```
 
-指令先确认就绪，调用 takePhoto 后等待实际结果。收到成功回执后才报告照片已拍摄。
+List the bundle once under the Agents target in [Package.swift](../../Package.swift). Wire the implementation in AgentRuntime and register peer contracts in AgentContracts when the role communicates with peers. Document the stages and model bindings in the role README.
+
+## Resource authoring and review
+
+Keep each role’s Agent.json, localized prompts and supporting files in its own `Resources/<Role>.bundle`. Use the base filename and `.zh-Hans` variant. Match template keys and placeholders in both languages.
+
+1. Review startup paths and peer channels against [resource contracts](README.md#role-configuration). Check dotted paths, XML syntax, native tool names and translations.
+2. App-owned Instructions teach multi-operation workflows. Role prompts own identity and cognitive policy. Use runtime user text, actual media identity and real completion evidence.
+3. Organize examples around conditions, emitted calls and follow-up after actual feedback. Put XML output in separate code blocks. Mark invented IDs as examples and do not repeat committed effects after unrelated failures.
+4. Check cycles, bounds, conflicting bindings, transition atomicity, visibility on the next request and request/receipt correlation in [Agents tests](../../Tests/Agents/README.md). Check packaged resources when configuration changes.
+
+For capture workflows, call Camera.takePhoto after the camera is ready and report capture after its actual receipt. Public observations come from the loaded Camera App tree.

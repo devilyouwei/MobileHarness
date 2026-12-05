@@ -3,7 +3,7 @@ import Foundation
 public struct ActionExecutionDescriptor: Sendable {
     public enum ExecutionPolicy: Sendable {
         case direct
-        case scheduled(channel: String)
+        case scheduled
     }
     public enum CallProtocol: String, Sendable { case action, tool }
     public enum DirectResultPolicy: Sendable { case completionOnly, returning }
@@ -64,7 +64,7 @@ public struct PreparedAction: Sendable {
     }
 }
 
-/// App injects this port into Gateway. It carries no Agent, Skill or concrete registry.
+/// The coordinator uses this port for preparation and execution. It carries no Agent, Skill or concrete registry.
 public struct ActionsExecutionPort: Sendable {
     public let catalog: @Sendable () async throws -> ActionCatalogSnapshot
     public let prepare:

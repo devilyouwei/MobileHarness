@@ -1,4 +1,3 @@
-import Actions
 import AgentCore
 import CallRuntime
 import ExecutionRuntime
@@ -9,6 +8,7 @@ import PlatformKit
 import StorageCore
 import Testing
 
+@testable import Actions
 @testable import Agents
 
 private struct UnifiedFixtureModule: ActionBindingModule {
@@ -44,7 +44,7 @@ private actor UnifiedFixtureLog {
     let actionRegistry = try ActionRegistry(definitions: [actionBinding])
     let toolRegistry = try ToolRegistry(modules: [UnifiedFixtureModule(definitions: [toolBinding]).tools])
     let scheduled = ActionInvocation(
-        call: .init(actionPath: path, channel: "main", parameters: ["target": "one"]),
+        call: .init(actionPath: path, parameters: ["target": "one"]),
         context: context, executionID: UUID().uuidString)
     #expect(try await ActionExecutor(registry: actionRegistry).execute(scheduled) == .value("one"))
     let call = ToolRequest(id: UUID().uuidString, toolPath: path.description, arguments: ["target": "one"])
@@ -63,10 +63,14 @@ private actor UnifiedFixtureLog {
 @Test(.actionCatalog) func oneGazeFunctionRunsScheduledAndDirectWithPreservedContext() async throws {
     let log = UnifiedFixtureLog()
     let definition = ActionBinding(
-        function: UIActions.moveEyesDefinition(handler: { invocation in
-            try await UIActions.moveEyes(invocation: invocation) { _, invocation in
-                await log.record(invocation.context.source + ":" + String(invocation.context.sequence))
-            }
+        function: AvatarActionApp.moveEyesDefinition(handler: { invocation in
+            try await AvatarActionApp(
+                gaze: GazeControl(
+                    updates: ClosureAvatarUpdates(onGaze: { _, invocation in
+                        await log.record(invocation.context.source + ":" + String(invocation.context.sequence))
+                    })
+                )
+            ).moveEyes(invocation: invocation)
         }), protocols: [.action, .tool], executionPolicy: .direct
     ).exposed(as: [.action, .tool])
     let module = UnifiedFixtureModule(definitions: [definition])
@@ -74,8 +78,7 @@ private actor UnifiedFixtureLog {
     let input = AgentInput(
         id: UUID().uuidString, sessionID: UUID().uuidString, payload: .event("fixture"))
     let call = ActionCall(
-        actionPath: .init(domain: "UI", module: "Gaze", function: "moveEyes"),
-        channel: "Display", parameters: ["x": "0.2", "y": "0.3"])
+        actionPath: .init(domain: "Avatar", module: "", function: "moveEyes"), parameters: ["x": "0.2", "y": "0.3"])
     let agent = AgentID(rawValue: "fixture")
     try await scheduler.enqueue(invocation: ActionInvocation(source: agent, input: input, call: call, sequence: 7))
     try await scheduler.finish(scope: .input(input.id), source: agent)
@@ -94,7 +97,7 @@ private actor UnifiedFixtureLog {
         ActionBinding(path: path.description, handler: { _ in "ok" })
     ])
     let permissions = try CapabilityRegistry(internalActions: [
-        InternalAction(domain: "Fixture", module: "Query", function: "read", channel: "main")
+        InternalAction(domain: "Fixture", module: "Query", function: "read")
     ])
     #expect(throws: HarnessError.forbiddenFunction) {
         try CapabilityCoverage.validate(
@@ -132,6 +135,7 @@ private actor UnifiedReceiptAgent: Agent {
     func resume() { lifecycle = .running }
     func stop() { lifecycle = .stopped }
     func status() -> AgentStatus { .init(lifecycle: lifecycle, queuedInputs: 0, processedInputs: receipts.count) }
+    func receiveExecution(_ input: AgentInput) throws { try receive(input) }
     func receive(_ input: AgentInput) throws {
         guard lifecycle == .running, case .toolResult(let result) = input.payload else {
             throw HarnessError.unsupportedInput
@@ -179,15 +183,15 @@ private actor UnifiedReceiptAgent: Agent {
     let permissions = try CapabilityRegistry(
         tools: [ToolRegistration(alias: "run", path: path.description, requiredParameters: ["mode"])],
         internalActions: [
-            InternalAction(domain: "Fixture", module: "Work", function: "run", channel: "main", required: ["mode"])
+            InternalAction(domain: "Fixture", module: "Work", function: "run", required: ["mode"])
         ])
     let agent = UnifiedReceiptAgent(capabilities: permissions)
     let manager = AgentManager()
     let session = UUID().uuidString
     try await manager.register(agent, sessionID: session)
     try await manager.start(agent.descriptor.id)
-    let gateway = await OutputGateway(
-        manager: manager, requests: InputGateway(manager: manager),
+    let gateway = await AgentOutputRouter(
+        manager: manager, requests: AgentPeerTransport(manager: manager),
         tools: try ToolRegistry(modules: [module.tools]), actions: scheduler, sink: { _ in })
     let first = AgentInput(id: UUID().uuidString, sessionID: session, payload: .event("fixture"))
     try await gateway.dispatch(
@@ -196,7 +200,7 @@ private actor UnifiedReceiptAgent: Agent {
             output: .actionCall(
                 .init(
                     actionPath: .init(domain: path.domain, module: path.module, function: path.function),
-                    channel: "main", parameters: ["mode": "first"])), sequence: 1))
+                    parameters: ["mode": "first"])), sequence: 1))
     await started.wait()
     let executionOwner = ExecutionOwner(
         agent: agent.descriptor.id, incarnation: try await manager.identity(agent.descriptor.id), sessionID: session)
@@ -308,12 +312,15 @@ private struct PureFunctionFixture: CapabilityModule {
 
 @Test(.actionCatalog) func producerFailureCodeIsIndependentOfCallProtocol() async throws {
     let log = UnifiedFixtureLog()
-    let function = UIActions.moveEyesDefinition(handler: { invocation in
-        try await UIActions.moveEyes(invocation: invocation) { _, _ in await log.record("effect") }
+    let function = AvatarActionApp.moveEyesDefinition(handler: { invocation in
+        try await AvatarActionApp(
+            gaze: GazeControl(updates: ClosureAvatarUpdates(onGaze: { _, _ in await log.record("effect") }))
+        ).moveEyes(
+            invocation: invocation)
     })
     let path = function.path
     let invocation = ActionInvocation(
-        call: .init(actionPath: path, channel: "main", parameters: ["x": "2", "y": "0"]),
+        call: .init(actionPath: path, parameters: ["x": "2", "y": "0"]),
         context: .init(
             source: "fixture", sessionID: UUID().uuidString, inputID: UUID().uuidString),
         executionID: UUID().uuidString)
@@ -357,7 +364,7 @@ private struct PureFunctionFixture: CapabilityModule {
         function: shadow, protocols: [.tool], executionPolicy: .direct, directResultPolicy: .returning)
     let tools = try ToolRegistry(modules: [UnifiedFixtureModule(definitions: [native]).tools], functions: functions)
     let invocation = ActionInvocation(
-        call: .init(actionPath: path, channel: "main"),
+        call: .init(actionPath: path),
         context: .init(
             source: "fixture", sessionID: UUID().uuidString, inputID: UUID().uuidString),
         executionID: UUID().uuidString)
@@ -397,8 +404,8 @@ private struct PureFunctionFixture: CapabilityModule {
     try await manager.register(agent, sessionID: session)
     try await manager.start(agent.descriptor.id)
     let scheduler = ChannelScheduler(registry: try ActionRegistry(modules: [module.actions]))
-    let gateway = await OutputGateway(
-        manager: manager, requests: InputGateway(manager: manager),
+    let gateway = await AgentOutputRouter(
+        manager: manager, requests: AgentPeerTransport(manager: manager),
         tools: try ToolRegistry(modules: [module.tools]), actions: scheduler, sink: { _ in })
     let failed = try await gateway.dispatch(
         .init(
@@ -464,8 +471,9 @@ private struct PureFunctionFixture: CapabilityModule {
     let session = UUID().uuidString
     try await manager.register(agent, sessionID: session)
     try await manager.start(agent.descriptor.id)
-    let gateway = await OutputGateway(
-        manager: manager, requests: InputGateway(manager: manager), tools: try ToolRegistry(modules: [module.tools]),
+    let gateway = await AgentOutputRouter(
+        manager: manager, requests: AgentPeerTransport(manager: manager),
+        tools: try ToolRegistry(modules: [module.tools]),
         sink: { _ in })
     let input = AgentInput(id: UUID().uuidString, sessionID: session, payload: .event("fixture"))
     let execution = Task {
@@ -509,11 +517,11 @@ private struct PureFunctionFixture: CapabilityModule {
     let session = UUID().uuidString
     try await manager.register(agent, sessionID: session)
     try await manager.start(agent.descriptor.id)
-    let gateway = await OutputGateway(
-        manager: manager, requests: InputGateway(manager: manager),
+    let gateway = await AgentOutputRouter(
+        manager: manager, requests: AgentPeerTransport(manager: manager),
         tools: try ToolRegistry(modules: [UnifiedFixtureModule(definitions: [binding]).tools]),
         actions: ChannelScheduler(registry: ActionRegistry()), sink: { _ in })
-    let consumer = try await gateway.consumer(for: agent)
+    let consumer = try await gateway.bindOutput(for: agent)
     func envelope(_ mode: String = "ok", round: String? = nil, path value: String? = nil) -> OutputEnvelope {
         .init(
             source: agent.descriptor.id,
@@ -522,19 +530,19 @@ private struct PureFunctionFixture: CapabilityModule {
                 .init(id: UUID().uuidString, toolPath: value ?? path.description, arguments: ["mode": mode])),
             roundID: round)
     }
-    let success = try await consumer.callInternalTool(envelope())
+    let success = try await consumer.execution.callInternalTool(envelope())
     #expect(!success.isError && success.tool?.value == "accepted")
-    let failure = try await consumer.callInternalTool(envelope("fail"))
+    let failure = try await consumer.execution.callInternalTool(envelope("fail"))
     #expect(failure.isError && failure.tool?.isError == true)
     #expect(await agent.receipts.isEmpty)
-    await #expect(throws: GatewayOutputConsumer.AdmissionError.internalCallRequired) {
-        try await consumer.callInternalTool(envelope(round: UUID().uuidString))
+    await #expect(throws: AgentExecutionPort.AdmissionError.internalCallRequired) {
+        try await consumer.execution.callInternalTool(envelope(round: UUID().uuidString))
     }
-    await #expect(throws: GatewayOutputConsumer.AdmissionError.internalCallRequired) {
-        try await consumer.callInternalTool(envelope(path: "Fixture.Other.run"))
+    await #expect(throws: AgentExecutionPort.AdmissionError.internalCallRequired) {
+        try await consumer.execution.callInternalTool(envelope(path: "Fixture.Other.run"))
     }
     #expect(await log.values.count == 2)
-    let ordinary = try await consumer.executeReturning(envelope())
+    let ordinary = try await consumer.execution.executeReturning(envelope())
     #expect(!ordinary.isError)
     #expect(await agent.receipts.count == 1)
     await gateway.shutdown()

@@ -1,5 +1,6 @@
 import AgentCore
 import Foundation
+import FunctionContracts
 import ModelKit
 import ModelKitDefaults
 import ModelKitRuntime
@@ -9,6 +10,7 @@ import StorageTasks
 import Synchronization
 import Testing
 
+@testable import Actions
 @testable import Agents
 
 /// Answers each request with the next scripted reply; an `Error` entry fails that request.
@@ -111,8 +113,12 @@ private func until(_ condition: @Sendable () async -> Bool) async throws {
     }
     for model in [first, second] {
         try #require(model.requests.count == 2)
-        #expect(model.requests[0].text == "You are saying: “My answer is…”\nNew input received while you are speaking: “Hold on.”\n")
-        #expect(model.requests[0].instructions.contains("If the addressee, transcription, or intent is unclear, return false."))
+        #expect(
+            model.requests[0].text
+                == "You are saying: “My answer is…”\nNew input received while you are speaking: “Hold on.”\n")
+        #expect(
+            model.requests[0].instructions.contains(
+                "If the addressee, transcription, or intent is unclear, return false."))
         #expect(model.requests[1].text == "Go ahead.")
         #expect(model.requests[1].instructions.contains("inviting you to talk again"))
     }
@@ -196,7 +202,7 @@ func quietEpisodeEnablesListeningOnExitAndRecordsEveryJudgment() async throws {
 func modelCanEnterQuietAndSettleBeforeTheNextSpeechInput(literal: Bool) async throws {
     let condition = literal ? "literal:秦始皇" : "Wait for 秦始皇"
     let repositories = try SQLiteRepositories.temporary()
-    let judge = ScriptedDecision([.success(false), .success(true)])
+    let judge = ScriptedDecision([.success(false), .success(false), .success(true)])
     let decision = localDecision(judge)
     let coordinator = ListeningCoordinator(
         judge: QuietExitJudge(decision: decision),
@@ -205,23 +211,59 @@ func modelCanEnterQuietAndSettleBeforeTheNextSpeechInput(literal: Bool) async th
         agent: .assistant, scope: UUID().uuidString, state: AssistantContextState())
     let model = ScriptedChat([
         .success(
-            "Okay. <state.set name=\"speaking\" value=\"false\" wakeCondition=\"\(condition)\"/> This should stay silent."
+            "Okay. <Speech.setSpeaking enabled=\"false\" wakeCondition=\"\(condition)\"/>"
         ),
         .success("I can speak again."),
     ])
+    let link = await AssistantActionBindings()
+    let speechApp = SpeechActionApp(speaking: link)
+    let speechDeclarations = speechApp.definitions.compactMap(\.declaration)
+    let speechNode = try ActionCapabilityNode(
+        path: "Speech", summary: "Speech",
+        children: ActionCapabilityNode.modules(for: "Speech", actions: speechDeclarations, states: speechApp.appStates))
+    let otherStartupNodes = try ["Expression", "Device", "UI", "Task"].map {
+        try ActionCapabilityNode(path: $0, summary: $0)
+    }
+    let mounted = AgentActionsContext()
+    try mounted.registerAppStates(
+        in: ActionCapabilityNode(path: "", summary: "System", children: otherStartupNodes + [speechNode]))
     let agent = try AssistantAgent(
-        stateContext: try publicStateFixture(), inputDecision: decision, fullDuplex: true, speechSessionID: "s",
+        stateContext: mounted, inputDecision: decision, fullDuplex: true, speechSessionID: "s",
         chat: model, listening: coordinator, context: context)
+    link.bind(agent)
     let speech = try await bindSpeechRequests(agent)
     let interruptions = Mutex(0)
     coordinator.bind(
         cancelReply: { interruptions.withLock { $0 += 1 } },
         enableListening: { [weak agent] in
-            try await agent?.setHostState("speaking", to: "true")
+            try await agent?.updateSpeakingFromHost(true)
         },
-        release: { [weak agent] in try await agent?.receiveAwakeningSpeech($0) })
+        release: { [weak agent] in try await agent?.receiveAwakeningInput($0) })
     try await agent.start()
-    let pump = Task { for try await _ in FixtureGenerationOutputs(agent: agent) {} }
+    let pump = Task {
+        let outputs = FixtureGenerationOutputs(
+            agent: agent,
+            observer: { envelope in
+                guard case .actionCall(let call) = envelope.output, call.actionPath.description == "Speech.setSpeaking",
+                    let roundID = envelope.roundID
+                else { return }
+                let invocation = FunctionInvocation(
+                    call: .init(actionPath: call.actionPath.executionIdentifier, parameters: call.parameters),
+                    context: .init(
+                        source: "assistant", sessionID: envelope.sessionID, inputID: envelope.inputID,
+                        replyRequestID: roundID),
+                    executionID: UUID().uuidString, results: ActionReportStore(),
+                    executionOwner: .init(endpoint: "assistant", incarnation: "fixture", sessionID: envelope.sessionID))
+                do { try await speechApp.setSpeaking(invocation) } catch {
+                    Issue.record("Speech Action failed: \(error)")
+                }
+            },
+            actionCompletion: { call in
+                call.actionPath.description == "Speech.setSpeaking"
+                    ? (.value("Quiet mode entered"), nil) : (.completed, nil)
+            })
+        for try await _ in outputs {}
+    }
     defer { pump.cancel() }
 
     try await agent.receive(.init(id: "enter", sessionID: "s", payload: .text("Listen quietly.")))
@@ -229,10 +271,9 @@ func modelCanEnterQuietAndSettleBeforeTheNextSpeechInput(literal: Bool) async th
     try #require(!coordinator.isSpeaking)
     #expect(try await context.snapshot().work["enter"]?.state == .completed)
     #expect(try await context.snapshot().state.history.current.turns.last?.modelRequests?.last?.state == .completed)
-    #expect(try await context.snapshot().state.variables.value("speaking") == "false")
+    #expect(try await !context.snapshot().state.speakingPolicy.enabled)
     #expect(interruptions.withLock { $0 } == 0)
     #expect(await speech.cancelledInputs.contains("enter"))
-    #expect(await speech.requests.values.allSatisfy { !$0.contains("stay silent") })
 
     func receive(_ text: String, id: String) async throws {
         let payload = InputPayload.observation(.transcript(text, final: true))
@@ -241,23 +282,25 @@ func modelCanEnterQuietAndSettleBeforeTheNextSpeechInput(literal: Bool) async th
                 id: id, sessionID: "s", payload: payload,
                 metadata: .init(payload: payload, source: "speechPerception", origin: .agent, rootID: id)))
     }
-    let beforeWake = await agent.stateVariables().first { $0.path == "agents.assistant.speaking" }
-    let beforeJSON = try #require(beforeWake?.value)
-    let state = try #require(JSONSerialization.jsonObject(with: Data(beforeJSON.utf8)) as? [String: Any])
-    #expect(state["speaking"] as? Bool == false)
-    #expect(state["wakeCondition"] as? String == condition)
+    let beforeWake = try await context.snapshot().state.speakingPolicy
+    #expect(!beforeWake.enabled && beforeWake.wakeCondition == condition)
     try await receive("你是谁？", id: "greeting")
     try await until { (try? await repositories.listeningDialogs.recentListeningDialogs(limit: 10).count) == 1 }
     #expect(!coordinator.isSpeaking)
     #expect(try await context.snapshot().work["greeting"] == nil)
+    try await agent.receive(.init(id: "typed", sessionID: "s", payload: .text("还在吗？")))
+    try await until { (try? await repositories.listeningDialogs.recentListeningDialogs(limit: 10).count) == 2 }
+    #expect(try await context.snapshot().work["typed"] == nil)
+    #expect(model.requests.count == 1)
     try await receive("秦始皇", id: "wake")
     try await until { (try? await context.snapshot().work["wake"]?.state) == .completed }
     #expect(try await context.snapshot().work["wake"]?.state == .completed)
     let rows = try await repositories.listeningDialogs.recentListeningDialogs(limit: 10)
-    #expect(rows.map(\.decision) == [.exit, .stay])
-    #expect(rows.map(\.modelTier) == ["local", "local"])
-    #expect(judge.requests.count == 2)
-    for (request, text) in zip(judge.requests, ["你是谁？", "秦始皇"]) {
+    #expect(rows.map(\.decision) == [.exit, .stay, .stay])
+    #expect(rows.map(\.modelTier) == ["local", "local", "local"])
+    #expect(judge.requests.count == 3)
+    #expect(model.requests.count == 2)
+    for (request, text) in zip(judge.requests, ["你是谁？", "还在吗？", "秦始皇"]) {
         #expect(request.instructions.contains("satisfy the agreement"))
         let fields = try JSONDecoder().decode([String: String].self, from: Data(request.text.utf8))
         #expect(
@@ -266,11 +309,8 @@ func modelCanEnterQuietAndSettleBeforeTheNextSpeechInput(literal: Bool) async th
                 "latestUtterance": text,
             ])
     }
-    let afterWake = await agent.stateVariables().first { $0.path == "agents.assistant.speaking" }
-    let afterJSON = try #require(afterWake?.value)
-    let awakenedState = try #require(JSONSerialization.jsonObject(with: Data(afterJSON.utf8)) as? [String: Any])
-    #expect(awakenedState["speaking"] as? Bool == true)
-    #expect(awakenedState["wakeCondition"] is NSNull)
+    let afterWake = try await context.snapshot().state.speakingPolicy
+    #expect(afterWake.enabled && afterWake.wakeCondition == nil)
     #expect(coordinator.isSpeaking)
     #expect(await speech.requests.values.contains("I can speak again."))
     await agent.stop()
@@ -316,17 +356,13 @@ func judgeFailuresStayInQuietAreRecordedAndSurfacedOnce() async throws {
     #expect(rows.allSatisfy { $0.decision == .error && $0.error != nil })
 }
 
-@Test(.actionCatalog, arguments: ["quiet", "full", "half", "true", "false"])
-func assistantDecodesLegacyListeningState(value: String) throws {
-    let data = try JSONEncoder().encode(AssistantContextState())
-    var archive = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
-    archive["variables"] = ["entries": ["listening": ["value": value, "writtenAt": 0, "sequence": 1]], "sequence": 1]
-    if value == "quiet" { archive["listeningWakeCondition"] = "literal:继续" }
-    let restored = try JSONDecoder().decode(
-        AssistantContextState.self, from: JSONSerialization.data(withJSONObject: archive))
+@Test func assistantPersistsTypedSpeakingPolicy() throws {
+    var saved = AssistantContextState()
+    saved.speakingPolicy = .init(enabled: false, wakeCondition: "literal:继续")
+    let restored = try JSONDecoder().decode(AssistantContextState.self, from: JSONEncoder().encode(saved))
     try restored.validateContextState()
-    #expect(restored.variables.value("speaking") == String(!["quiet", "false"].contains(value)))
-    #expect(restored.listeningWakeCondition == (value == "quiet" ? "literal:继续" : nil))
+    #expect(!restored.speakingPolicy.enabled)
+    #expect(restored.speakingPolicy.wakeCondition == "literal:继续")
 }
 
 @Test(.actionCatalog, .timeLimit(.minutes(1)))
@@ -381,7 +417,7 @@ func cancellingWakeJudgmentPreservesQuietState() async throws {
         chat: ScriptedChat([]), listening: coordinator, wakeIdentity: { ("阿洛", revision, wake, true) }, context: context
     )
     try await agent.start()
-    try await agent.setHostState("speaking", to: "false")
+    try await agent.updateSpeakingFromHost(false)
     let turn = AgentTurn(id: "utterance", ordinal: 1)
     let input = AgentInput(id: "name", sessionID: "s", payload: .event("speech.keyword"), turn: turn)
     try await agent.receiveSpeechActivity(input, .init(.captureStarted, generation: "live"))
@@ -395,7 +431,7 @@ func cancellingWakeJudgmentPreservesQuietState() async throws {
     #expect(!coordinator.isSpeaking)
     try await agent.receiveSpeechKeyword(input, match("live", revision))
     #expect(coordinator.isSpeaking == wake)
-    try await agent.setHostState("speaking", to: "false")
+    try await agent.updateSpeakingFromHost(false)
     try await agent.receiveSpeechKeyword(input, match("live", revision))
     #expect(!coordinator.isSpeaking)
     await agent.stop()
@@ -425,7 +461,7 @@ func wakeNameFinalAndKeywordDeliverOneResponse(command: Bool) async throws {
         }
     }
     defer { pump.cancel() }
-    try await assistant.setHostState("speaking", to: "false")
+    try await assistant.updateSpeakingFromHost(false)
     let turn = AgentTurn(id: "utterance", ordinal: 1)
     let match = SpeechKeywordMatch(
         generation: "g", utterance: turn.id, label: "wake-name", keyword: "阿洛",
@@ -542,8 +578,8 @@ func wakeNameOrEditedKeywordInterruptsTheReplyAlreadyInProgressOnce(personalName
     #expect(coordinator.isSpeaking)
     try await agent.receiveSpeechActivity(input, .init(.vadProgress, generation: "one", sequence: 1838))
     #expect(!coordinator.isSpeaking)
-    #expect(try await context.snapshot().state.variables.value("speaking") == "false")
-    try await agent.setHostState("speaking", to: "true")
+    #expect(try await !context.snapshot().state.speakingPolicy.enabled)
+    try await agent.updateSpeakingFromHost(true)
     try await agent.receiveSpeechActivity(input, .init(.vadProgress, generation: "one", sequence: 1842))
     #expect(coordinator.isSpeaking)
     try await agent.receiveSpeechActivity(input, .init(.captureStopped, generation: "one"))

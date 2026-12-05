@@ -1,14 +1,16 @@
-import Actions
 import AgentCore
 import CallRuntime
 import ExecutionRuntime
 import Foundation
 import FunctionContracts
+import PlatformKit
 import StorageCache
 import StorageCore
 import StorageFiles
+import Synchronization
 import Testing
 
+@testable import Actions
 @testable import Agents
 
 private actor SpeechEntryProbe {
@@ -21,7 +23,7 @@ private func authoringInvocation(_ parameters: [String: String]) -> ActionInvoca
         input: AgentInput(
             id: UUID().uuidString, sessionID: UUID().uuidString, payload: .event("test")),
         call: ActionCall(
-            actionPath: ActionPath(domain: "Speech", module: "Playback", function: "speak"), channel: "Voice",
+            actionPath: ActionPath(domain: "Speech", module: "Playback", function: "speak"),
             parameters: parameters))
 }
 
@@ -34,15 +36,16 @@ private func authoringInvocation(_ parameters: [String: String]) -> ActionInvoca
         ["audioID": String(repeating: "a", count: 37)],
     ] {
         await #expect(throws: SpeechActionError.missingAudio) {
-            try await SpeechActions.speak(invocation: authoringInvocation(parameters)) { id, _ in await probe.accept(id)
+            try await SpeechPlaybackOperation.play(invocation: authoringInvocation(parameters)) { id, _ in
+                await probe.accept(id)
             }
         }
     }
     #expect(await probe.ids.isEmpty)
-    try await SpeechActions.speak(invocation: authoringInvocation(["audioID": id])) { id, _ in
+    try await SpeechPlaybackOperation.play(invocation: authoringInvocation(["audioID": id])) { id, _ in
         await probe.accept(id)
     }
-    try await SpeechActions.speak(invocation: authoringInvocation(["fileID": id])) { source, _ in
+    try await SpeechPlaybackOperation.play(invocation: authoringInvocation(["fileID": id])) { source, _ in
         await probe.accept(source)
     }
     #expect(await probe.ids == [.cached(id), .file(try #require(UUID(uuidString: id)))])
@@ -71,11 +74,11 @@ private enum AuthoringFailure: Error { case device }
 @Test(.actionCatalog) func speechEntryPreservesDependencyFailureAndPostEffectCancellation() async throws {
     let invocation = authoringInvocation(["audioID": UUID().uuidString])
     await #expect(throws: AuthoringFailure.self) {
-        try await SpeechActions.speak(invocation: invocation) { _, _ in throw AuthoringFailure.device }
+        try await SpeechPlaybackOperation.play(invocation: invocation) { _, _ in throw AuthoringFailure.device }
     }
     let probe = SpeechEntryProbe()
     let task = Task {
-        try await SpeechActions.speak(invocation: invocation) { id, _ in
+        try await SpeechPlaybackOperation.play(invocation: invocation) { id, _ in
             await probe.accept(id)
             withUnsafeCurrentTask { $0?.cancel() }
         }
@@ -88,16 +91,65 @@ private struct UnifiedAuthoringToolModule: ToolModule {
     let definitions: [ActionBinding]
 }
 
-private enum UnifiedAuthoringFixture {
+@Node(path: "Fixture.Control", doc: "Fixture")
+private final class UnifiedAuthoringFixture: Sendable {
+
     @Action(
-        domain: "Fixture", module: "Control", title: "Shared native value",
+        name: "shared",
+        doc: .init(
+            name: "Fixture",
+            strings: [
+                "en": ["Control.shared.title": "Shared native value", "Control.shared.doc": "Shared native value"]
+            ]),
         resources: [.init(rawValue: "fixtureResource")], timeout: .seconds(2))
-    public static func shared() {}
+    public func handleShared() {}
+
+    @Node(path: "Fixture.Control.Session", doc: "Fixture")
+    final class Session: Sendable {
+        @State(name: "current", type: .string)
+        let value: String
+        init(value: String) { self.value = value }
+    }
+
+}
+
+@Node(path: "Fixture.Reader", doc: .init(name: "Fixture", strings: [:]))
+private final class ReaderFixture: Sendable {
+    @State(name: "title")
+    let title: String
+
+    init(_ title: String) { self.title = title }
+
+    @Action(name: "read")
+    func read(limit: Int?) -> String {
+        String(title.prefix(limit ?? title.count))
+    }
+
+    private func internalTitle() -> String { title }
+}
+
+@Test @MainActor func instanceNodeBindsOnlyAnnotatedMembersToTheSameOwner() async throws {
+    let owner = ReaderFixture("window A")
+    let function = try #require(owner.nodeFunctions.first)
+    #expect(owner.nodeFunctions.count == 1)
+    #expect(function.path.description == "Fixture.Reader.read")
+    #expect(function.declaration?.parameters == [.init("limit", type: .integer, required: false)])
+    #expect(function.declaration?.resultType == "String")
+    let reader = try #require(owner.nodeStates.first)
+    #expect(reader.declaration.path.description == "Fixture.Reader.title")
+    let snapshot = try await reader.read()
+    #expect(try JSONDecoder().decode(String.self, from: snapshot.facts) == "window A")
+}
+
+@Test func macroPathsRemainIndependentOfSwiftNames() {
+    #expect(UnifiedAuthoringFixture.handleSharedDeclaration.path.description == "Fixture.Control.shared")
+    #expect(
+        UnifiedAuthoringFixture.Session.valueState.declaration.path.description == "Fixture.Control.Session.current")
 }
 
 @Test(.actionCatalog) func unifiedActionAttributeExecutesOneNativeHandlerThroughBothProtocols() async throws {
     let definition = ActionBinding(
-        function: UnifiedAuthoringFixture.sharedDefinition(completing: { invocation in
+        function: UnifiedAuthoringFixture.handleSharedDefinition(completing: { invocation in
             .value(try ActionArguments(invocation.call.parameters).requiredString("value", maximumUTF8Bytes: 32))
         }), protocols: [.action, .tool], executionPolicy: .direct, directResultPolicy: .returning
     )
@@ -108,7 +160,7 @@ private enum UnifiedAuthoringFixture {
     let invocation = ActionInvocation(
         source: .assistant, input: input,
         call: ActionCall(
-            actionPath: .init(domain: "Fixture", module: "Control", function: "shared"), channel: "Fixture",
+            actionPath: .init(domain: "Fixture", module: "Control", function: "shared"),
             parameters: ["value": "same outcome"]))
     let scheduled = try await ActionExecutor(registry: actionRegistry).execute(invocation)
     let native = try #require(
@@ -138,28 +190,297 @@ private actor ListeningEntryProbe: SpeechListeningCapability {
     ) throws { throw AuthoringFailure.device }
 }
 
-@Test(.actionCatalog) func listeningActionsRejectPolicyArgumentsAndPreserveFailuresAndCancellation() async throws {
+@Test(.actionCatalog) func listeningActionRejectsPolicyArgumentsAndPreservesFailuresAndCancellation() async throws {
     let probe = ListeningEntryProbe()
-    for parameters in [["enabled": "true"], ["revision": "1"], ["paused": "false"]] {
+    for parameters in [
+        [:], ["enabled": "maybe"], ["enabled": "true", "revision": "1"],
+        ["enabled": "false", "paused": "false"],
+    ] {
         await #expect(throws: ActionArguments.ValidationError.self) {
-            try await SpeechActions.startListening(invocation: authoringInvocation(parameters), using: probe)
-        }
-        await #expect(throws: ActionArguments.ValidationError.self) {
-            try await SpeechActions.stopListening(invocation: authoringInvocation(parameters), using: probe)
+            try await SpeechListeningOperation.setListening(invocation: authoringInvocation(parameters), using: probe)
         }
     }
     #expect(await probe.enabled.isEmpty)
-    let input = authoringInvocation([:])
-    try await SpeechActions.startListening(invocation: input, using: probe)
-    try await SpeechActions.stopListening(invocation: input, using: probe)
+    let start = authoringInvocation(["enabled": "true"])
+    let stop = authoringInvocation(["enabled": "false"])
+    try await SpeechListeningOperation.setListening(invocation: start, using: probe)
+    try await SpeechListeningOperation.setListening(invocation: stop, using: probe)
     #expect(await probe.enabled == [true, false])
     await #expect(throws: AuthoringFailure.self) {
-        try await SpeechActions.stopListening(invocation: input, using: ListeningEntryProbe(failure: true))
+        try await SpeechListeningOperation.setListening(invocation: stop, using: ListeningEntryProbe(failure: true))
     }
     let cancelled = Task {
         withUnsafeCurrentTask { $0?.cancel() }
-        try await SpeechActions.startListening(invocation: input, using: probe)
+        try await SpeechListeningOperation.setListening(invocation: start, using: probe)
     }
     await #expect(throws: CancellationError.self) { try await cancelled.value }
     #expect(await probe.enabled == [true, false])
+}
+
+@Node(path: "Fixture.Pausable", doc: .init(name: "Fixture", strings: [:]))
+private final class PausableOwner: Sendable {
+    let events = Mutex<[String]>([])
+
+    @Action(name: "run", pause: Self.pause, resume: Self.resume)
+    func run(_ input: any FunctionInput) async throws {
+        events.withLock { $0.append("run") }
+    }
+
+    private func pause(_ input: any FunctionInput) async throws {
+        events.withLock { $0.append("pause:" + (ActionTagRuntime.current.owner ?? "missing")) }
+    }
+
+    private func resume(_ input: any FunctionInput) async throws {
+        events.withLock { $0.append("resume:" + (ActionTagRuntime.current.owner ?? "missing")) }
+    }
+}
+
+@Test func macroControlCallbacksBindOwnerAndOriginalScope() async throws {
+    let owner = PausableOwner()
+    let function = try #require(owner.nodeFunctions.first)
+    #expect(function.controlCapabilities == ["pause", "resume"])
+    #expect(function.declaration?.controls == ["pause", "resume"])
+    let captured = Mutex<(any ActionPauseControl)?>(nil)
+    try await ActionTagRuntime.$current.withValue(.init(owner: "invocation-A")) {
+        try await ActionControlRegistration.$register.withValue({ control in
+            captured.withLock { $0 = control }
+        }) {
+            _ = try await function.handler(authoringInvocation([:]))
+        }
+    }
+    let control = try #require(captured.withLock { $0 })
+    try await control.pause()
+    try await control.resume()
+    #expect(owner.events.withLock { $0 } == ["run", "pause:invocation-A", "resume:invocation-A"])
+}
+
+@Test func waitWithoutTimeCompletesWithoutSleeping() async throws {
+    let durations = Mutex<[Duration]>([])
+    let sleep: @Sendable (Duration) async throws -> Void = { duration in
+        durations.withLock { $0.append(duration) }
+    }
+    let node = SystemActions(sleep: sleep)
+    try await node.wait(authoringInvocation([:]))
+    try await node.wait(authoringInvocation(["unused": "ignored"]))
+    #expect(durations.withLock { $0.isEmpty })
+    try await node.wait(authoringInvocation(["time": "0.5", "unused": "ignored"]))
+    #expect(durations.withLock { $0 } == [.milliseconds(500)])
+    await #expect(throws: ActionArguments.ValidationError.self) {
+        try await node.wait(authoringInvocation(["time": "bad"]))
+    }
+    #expect(durations.withLock { $0.count } == 1)
+    let function = try #require(node.nodeFunctions.first { $0.path == SystemActions.waitDeclaration.path })
+    try await ActionTagRuntime.$current.withValue(.init(boundary: .start)) {
+        _ = try await function.handler(authoringInvocation(["time": "1"]))
+    }
+    #expect(durations.withLock { $0 } == [.milliseconds(500), .seconds(1)])
+}
+
+@Test @MainActor func systemUsesGeneratedInstanceFunctionsAndPropertyState() async throws {
+    let node = SystemActions()
+    #expect(Set(node.nodeFunctions.map { $0.path.description }) == ["load", "unload", "set", "unset", "wait", "send"])
+    #expect(SystemActions.nodeDefinition.declarations().count == 6)
+    let state = try #require(node.nodeStates.first)
+    #expect(node.nodeStates.count == 1)
+    #expect(state.declaration.path.description == "GlobalState")
+    let value = try await state.read()
+    #expect(try JSONDecoder().decode([String: String].self, from: value.facts).isEmpty)
+    #expect(throws: ActionExecutionError.invalidInvocation) { try node.load(["path": ""]) }
+    #expect(throws: CapabilityTreeError.invalidArguments) { try node.set(["key": "missing-value"]) }
+}
+
+@Node(path: "Fixture.Media", doc: .init(name: "Fixture", strings: [:]))
+private final class MediaStateOwner: Sendable {
+    private let image = ContextImage(id: "capture", width: 1, height: 1, data: Data([8]), description: "Preview")
+
+    @State(name: "latest", type: .image)
+    var latest: MultimodalContextSnapshot {
+        .init(facts: Data("null".utf8), images: [image])
+    }
+
+    @State(name: "stored", type: .image)
+    func stored() async throws -> MultimodalContextSnapshot { latest }
+
+    @State(name: "observed", type: .image)
+    func observed() async throws -> MultimodalContextSnapshot {
+        .init(facts: try JSONEncoder().encode("shared"), images: [image])
+    }
+}
+
+@Test @MainActor func instanceMediaStatesShareRawBytesAcrossConsumers() async throws {
+    let owner = MediaStateOwner()
+    #expect(owner.nodeStates.count == 3)
+    let latest = try #require(owner.nodeStates.first { $0.declaration.path.function == "latest" })
+    let stored = try #require(owner.nodeStates.first { $0.declaration.path.function == "stored" })
+    #expect(try await stored.read().images.first?.data == Data([8]))
+    let observed = try #require(owner.nodeStates.first { $0.declaration.path.function == "observed" })
+    #expect(try await latest.read().images.first?.data == Data([8]))
+    let sample = try await observed.read()
+    #expect(try JSONDecoder().decode(String.self, from: sample.facts) == "shared")
+    #expect(sample.images.first?.description == "Preview")
+}
+
+@Test(.actionCatalog) func appEntriesPublishAnnotatedMembersFromRootAndChildNodes() throws {
+    for app in CapabilityModules.apps {
+        #expect(Set(app.actions.map(\.path)).count == app.actions.count)
+        #expect(app.actions.allSatisfy { $0.path.domain == app.id && $0.path.isValid })
+    }
+    #expect(AlbumActionApp.actions.contains(AlbumActionApp.zoomPhotoDeclaration))
+    let settings = try #require(CapabilityModules.apps.first { $0.id == "Settings" })
+    #expect(settings.actions.contains { $0.path == SettingsBluetooth.controlDeclaration.path })
+    let history = try #require(CapabilityModules.apps.first { $0.id == "History" })
+    #expect(history.actions.contains { $0.path == HistoryActionApp.listDeclaration.path })
+    let tree = try CapabilityModules.tree(for: fixtureActionAssembly())
+    for app in CompiledAppIndex.apps {
+        for node in [app.nodeDefinition] + app.childDefinitions {
+            let declared = Set(node.declarations().map(\.path))
+            guard !declared.isEmpty else { continue }
+            var mount = try ActionCapabilityMount(root: tree)
+            try mount.load(node.path)
+            let view = mount.view()
+            let reflected = try ActionCapabilityPrompt(view: view)
+            #expect(declared.isSubset(of: reflected.actions))
+            let registry = try CapabilityRegistry(
+                actions: view.loadedDeclarations.map { .init(alias: $0.path.description, declaration: $0) })
+            for member in node.declarations() {
+                let arguments = Dictionary(
+                    uniqueKeysWithValues: member.parameters.filter(\.required).map { ($0.name, "fixture") })
+                let call = try registry.resolveAction(member.path.description, parameters: arguments)
+                #expect(call.actionPath.description == member.path.description)
+            }
+        }
+    }
+    #expect(
+        Set(UIActionApp.nodeDefinition.declarations().map(\.path.function)).isSuperset(of: [
+            "inspect", "showToast", "dismissToast", "inspectToast",
+        ]))
+}
+
+/// Native facts only; the fixture starts no monitor, permissions, audio or device work.
+@MainActor private final class DeviceFactsFixture: NativeDeviceCapabilities {
+    enum Failure: Error { case unavailable }
+    var calls: [String] = []
+    var failNetwork = false
+    var invalidClock = false
+    func readClock() throws -> NativeClockReading {
+        calls.append("clock")
+        return .init(
+            date: Date(timeIntervalSince1970: invalidClock ? .infinity : 1_796_356_800),
+            timeZone: TimeZone(identifier: "Asia/Shanghai")!)
+    }
+    func readBattery() throws -> NativeBatteryReading {
+        calls.append("battery")
+        return .init(level: nil, condition: "unknown", lowPowerMode: false)
+    }
+    func readThermalPressure() throws -> String {
+        calls.append("thermal")
+        return "nominal"
+    }
+    func readLocale() throws -> NativeLocaleReading {
+        calls.append("locale")
+        return .init(identifier: "en_US", preferredLanguages: ["en-US"], region: "US")
+    }
+    func readNetworkPath() throws -> NativeNetworkPath {
+        calls.append("network")
+        if failNetwork { throw Failure.unavailable }
+        return .init(status: "unknown", interfaces: [], expensive: nil, constrained: nil, observedAt: nil)
+    }
+    func readPermissions() throws -> NativePermissionReading { throw Failure.unavailable }
+    func readAudioRoute() throws -> NativeAudioRoute { throw Failure.unavailable }
+    func readAccessibility() throws -> NativeAccessibilityReading { throw Failure.unavailable }
+}
+
+@Test(.actionCatalog) @MainActor func deviceStatesLoadIndependentlyWithoutStartupPolicyOrActionGrants() async throws {
+    let native = DeviceFactsFixture()
+    let catalog = try CapabilityCatalog(modules: [
+        DeviceActionApp(clock: DeviceClock(native: native)),
+        DeviceActionApp(locale: DeviceLocale(native: native, applicationLanguage: { "zh-Hans" })),
+        DeviceActionApp(power: DevicePower(native: native)), DeviceActionApp(network: DeviceNetwork(native: native)),
+    ])
+    #expect(catalog.definitions.isEmpty)
+    #expect(native.calls.isEmpty)
+    let children = try ActionCapabilityNode.modules(for: "Device", actions: [], states: catalog.appStates)
+    let device = try ActionCapabilityNode(path: "Device", summary: "Local host", children: children)
+    let root = try ActionCapabilityNode(path: "", summary: "System", children: [device])
+    var mount = try ActionCapabilityMount(root: root)
+    #expect(try mount.toMarkdown().contains("Unexpanded. Call `<load path=\"Device\"/>`"))
+    #expect(native.calls.isEmpty)
+    try mount.load("Device.clock")
+    let clock = try await mount.context()
+    #expect(clock.toMarkdown().contains("2026-12-04T12:00:00+08:00"))
+    #expect(native.calls == ["clock"])
+    try mount.load("Device.locale")
+    try mount.load("Device.applicationLanguage")
+    let localized = try await mount.context()
+    #expect(localized.toMarkdown().contains("en-US"))
+    #expect(localized.toMarkdown().contains("zh-Hans"))
+    #expect(localized.media.isEmpty)
+    let before = native.calls.count
+    try mount.unload("Device")
+    _ = try await mount.context()
+    #expect(native.calls.count == before)
+}
+
+@Test(.actionCatalog) @MainActor func deviceUnknownValuesAndReadFailuresRemainExplicit() async throws {
+    let native = DeviceFactsFixture()
+    let power = DeviceActionApp(power: DevicePower(native: native))
+    let battery = try #require(power.appStates.first { $0.declaration.path.function == "battery" })
+    let facts = try JSONSerialization.jsonObject(with: await battery.read().facts) as? [String: Any]
+    #expect(facts?["batteryLevel"] == nil)
+    #expect(facts?["batteryState"] as? String == "unknown")
+    let network = try #require(DeviceActionApp(network: DeviceNetwork(native: native)).appStates.first)
+    let value = try JSONSerialization.jsonObject(with: await network.read().facts) as? [String: Any]
+    #expect(value?["observedAt"] == nil)
+    native.failNetwork = true
+    await #expect(throws: DeviceFactsFixture.Failure.unavailable) { _ = try await network.read() }
+    native.invalidClock = true
+    let clock = try #require(DeviceActionApp(clock: DeviceClock(native: native)).appStates.first)
+    await #expect(throws: NativeClockError.invalidTimestamp) { _ = try await clock.read() }
+}
+
+@Test(.actionCatalog) @MainActor func diagnosticsAreStateOnlyLazyAndPropagateOwnerFailure() async throws {
+    let reads = Mutex(0)
+    let agents = DiagnosticsAgents {
+        reads.withLock { $0 += 1 }
+        return .init(
+            available: true, stopped: false, foregroundRequested: true, failureCode: nil,
+            roles: [
+                .init(
+                    id: "writer", phase: "running", queuedInputs: 2, processedInputs: 3, installed: true, closed: false)
+            ])
+    }
+    let node = DiagnosticsActionApp(agents: agents)
+    #expect(node.definitions.isEmpty && DiagnosticsActionApp.actions.isEmpty)
+    #expect(DiagnosticsActionApp.requiredModules.isEmpty)
+    let catalog = try CapabilityCatalog(modules: [node])
+    let app = try ActionCapabilityNode(
+        path: "Diagnostics", summary: "Operational observations.",
+        children: ActionCapabilityNode.modules(for: "Diagnostics", actions: [], states: catalog.appStates))
+    let root = try ActionCapabilityNode(path: "", summary: "System", children: [app])
+    var mount = try ActionCapabilityMount(root: root)
+    _ = try await mount.context()
+    #expect(reads.withLock { $0 } == 0)
+    try mount.load("Diagnostics.agents")
+    let context = try await mount.context()
+    #expect(context.toMarkdown().contains("writer"))
+    #expect(context.toMarkdown().contains("queuedInputs"))
+    #expect(!context.toMarkdown().contains("privateContext"))
+    #expect(context.media.isEmpty && reads.withLock { $0 } == 1)
+    try mount.unload("Diagnostics")
+    _ = try await mount.context()
+    #expect(reads.withLock { $0 } == 1)
+    let failed = DiagnosticsModel { throw DiagnosticsReadError.unavailable }
+    await #expect(throws: DiagnosticsReadError.unavailable) {
+        _ = try await DiagnosticsActionApp(model: failed).model()
+    }
+}
+
+@Test func deviceClockFormattingPreservesOffsetWeekdayAndDSTRepetition() throws {
+    let zone = try #require(TimeZone(identifier: "America/New_York"))
+    let date = try #require(ISO8601DateFormatter().date(from: "2024-11-03T05:30:00Z"))
+    let first = try DeviceNativeProjection.clock(.init(date: date, timeZone: zone))
+    let second = try DeviceNativeProjection.clock(.init(date: date.addingTimeInterval(3600), timeZone: zone))
+    #expect(first.localDateTime == "2024-11-03T01:30:00-04:00")
+    #expect(second.localDateTime == "2024-11-03T01:30:00-05:00")
+    #expect(first.weekday == "Sunday" && second.weekday == "Sunday")
 }

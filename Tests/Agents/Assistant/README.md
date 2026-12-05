@@ -6,7 +6,7 @@ PromptTemplateTests bounds the assembled Assistant static instruction/catalog te
 
 ## Prompt ownership coverage
 
-AgentConfigurationTests cover localized role and Skill Markdown, structured role metadata, unknown fields and identity mismatch. PromptTemplateTests cover instance-permission filtering, exclusion of unsupported peers and private instructions, generic peer Task teaching, and Writer format/retry templates. The expression and wait regression parses the English and Simplified Chinese BasicInteraction examples through the Assistant generator and checks the order of speech, expressions, standalone timers and paired boundaries. It checks that one expression encloses an entire count, each expression in a spoken sequence encloses its own speech and captions, and a silent sequence uses one-shot Actions. Existing task, cancellation, library and Writer workflow tests exercise the execution boundary independently of public descriptions.
+AgentConfigurationTests check packaged role metadata, unknown fields and identity mismatches. The resource coverage in PromptTemplateTests matches each role package, including Assistant’s delegation and State media templates to the bytes read from the Agents bundle and compiles packaged templates. Writer prompt cases check content and recovery templates. Task, cancellation, library and Writer workflow tests cover execution independently of prompt assets.
 
 ## Files
 

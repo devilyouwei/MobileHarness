@@ -1,4 +1,3 @@
-import Actions
 import AgentCore
 import CallRuntime
 import ExecutionRuntime
@@ -8,6 +7,7 @@ import Gateway
 import StorageCore
 import Testing
 
+@testable import Actions
 @testable import Agents
 
 private actor CompositionCounter {
@@ -77,7 +77,7 @@ private actor CompositionCounter {
     for first in [true, false] {
         let envelope = OutputEnvelope(
             source: .assistant, context: input.context,
-            output: .actionCall(ActionCall(actionPath: path, channel: "Robot", parameters: ["first": String(first)])),
+            output: .actionCall(ActionCall(actionPath: path, parameters: ["first": String(first)])),
             taskScope: input.taskScope)
         try await scheduler.enqueue(invocation: ScheduledAction(envelope: envelope, owner: owner, feedback: .terminal))
     }

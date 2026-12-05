@@ -1,4 +1,3 @@
-import Actions
 import AgentCore
 import CallRuntime
 import ExecutionRuntime
@@ -12,6 +11,7 @@ import StorageSQLite
 import StorageTasks
 import Testing
 
+@testable import Actions
 @testable import Agents
 @testable import PlatformKit
 @testable import UI
@@ -235,7 +235,7 @@ import Testing
         _ markup: String, workflow: BluetoothWorkflow, expected: ActionExecutionRecord.Phase
     ) async throws {
         let assistant = try AssistantChatWorker<AssistantContextState>(
-            stateContext: try publicStateFixture(),
+            stateContext: try fixtureActionsContext(startupPaths: ["NexArm"]),
             chat: FixedTextChat(text: markup),
             context: try AgentContextRepository(
                 agent: AgentID(rawValue: "assistant"), scope: UUID().uuidString, state: loadedRobotAssistantContext())
@@ -246,7 +246,9 @@ import Testing
         let policy = try CommunicationPolicy(
             contracts: AgentContracts.communication,
             configurations: AgentConfigurations.all())
-        let input = InputGateway(manager: manager, policy: policy)
+        let input = AgentPeerTransport(manager: manager, policy: policy)
+        let resultDelivery = AgentExecutionFeedbackDelivery(
+            manager: manager)
         let assembly = try BehaviorAssembly(
             actionModules: [
                 ScheduledFunctionFixture(
@@ -293,8 +295,8 @@ import Testing
         let scheduler = ChannelScheduler(
             registry: assembly.actions, capacityPerChannel: 4, maximumTrackedScopes: 2,
             resources: try nexArmTestResources()
-        ) { await input.deliverActionResult($0) }
-        let output = await OutputGateway(
+        ) { await resultDelivery.deliverActionResult($0) }
+        let output = await AgentOutputRouter(
             manager: manager, requests: input, tools: assembly.tools, actions: scheduler, policy: policy,
             actionFeedback: .terminal, sink: { _ in })
         do {
@@ -344,45 +346,21 @@ import Testing
             defer { try? FileManager.default.removeItem(at: file) }
             let link = SerialSettingsLink(path: path)
             let workflow = BluetoothWorkflow(
-                state: BluetoothSettingsState(), link: link,
+                link: link,
                 makeDeviceRepository: { try SQLiteRepositories(url: file).devices })
             let observer = Task { await workflow.run() }
             let resources = try ResourceCoordinator(
                 definitions: (1...6).map {
                     ResourceDefinition(
-                        id: ResourceID(rawValue: "nexarm.motor.\($0)"), allowedOwners: [.assistant, .visionPerception]
+                        id: ResourceID(rawValue: "nexarm.motor.\($0)"),
+                        allowedOwners: ["assistant", NexArmRegistration.trackingOwner]
                     ) {}
                 })
-            let manager = AgentManager()
             let session = UUID().uuidString
-            let visionPerception = try VisionPerceptionAgent(
-                sessionID: session, controlsArm: true, controlAvailable: { await workflow.trackingAvailable },
-                context: try AgentContextRepository(
-                    agent: AgentID(rawValue: "visionPerception"), scope: UUID().uuidString,
-                    state: CameraTransactionContextState())
-            )
-            try await manager.register(visionPerception, sessionID: session)
-            let policy = try CommunicationPolicy(
-                contracts: AgentContracts.communication,
-                configurations: AgentConfigurations.all())
-            let input = InputGateway(manager: manager, policy: policy)
             let failures = SerialControlFailureProbe()
-            let tools = try ToolRegistry(modules: [
-                NexArmTrackingModule { base, pitch, invocation in
-                    try await workflow.aim(
-                        base: base, pitch: pitch,
-                        origin: .init(
-                            source: invocation.context.source, sessionID: invocation.context.sessionID,
-                            inputID: invocation.context.inputID, callID: invocation.executionID),
-                        failed: { await failures.record($0) })
-                }
-            ])
-            let output = await OutputGateway(
-                manager: manager, requests: input, tools: tools,
-                actions: ChannelScheduler(registry: ActionRegistry(), resources: resources), policy: policy,
-                sink: { _ in })
+            workflow.service.personTrackingFailure = { await failures.record($0) }
             do {
-                workflow.openPage()
+                _ = try workflow.service.beginScan(owner: .discoveryFixture)
                 try await serialWait("discovery") { !workflow.state.nearby.isEmpty }
                 workflow.connect(try link.businessID)
                 await workflow.waitUntilIdle()
@@ -390,12 +368,12 @@ import Testing
                 // Tracking setup explicitly selects its own rest; ordinary reset keeps the legacy home.
                 for (index, target) in NexArmJointCommand.armHome.enumerated() {
                     try await serialAssistant(
-                        "<moveMotor motor=\"\(index + 1)\" target=\"\(target)\" speed=\"400\" acceleration=\"30\"/>",
+                        "<NexArm.moveMotor motor=\"\(index + 1)\" target=\"\(target)\" speed=\"400\" acceleration=\"30\"/>",
                         workflow: workflow, expected: .succeeded)
                 }
                 workflow.withMotorResources = bluetoothResourceGuard(resources)
-                try await visionPerception.start()
-                var iterator = visionPerception.outputs.makeAsyncIterator()
+                try await workflow.service.receivePersonPose(.opened(session: session))
+                try await workflow.service.setTracking(enabled: true, target: "person")
                 let baseline = workflow.state.joints
                 let before = await link.writes
                 for index in 1...6 {
@@ -403,20 +381,8 @@ import Testing
                     let pose = try PoseObservation(
                         width: 100, height: 100, sequence: sequence, timestamp: Double(index) * 0.25, rotation: 1,
                         people: [Array(repeating: .init(x: 35, y: 50, confidence: 0.9), count: 17)])
-                    let payload = InputPayload.observation(.pose(pose))
-                    let delivery = try await manager.receiveLocally(
-                        AgentInput(
-                            id: UUID().uuidString,
-                            sessionID: session, payload: payload,
-                            metadata: InputMetadata(
-                                payload: payload, source: "runtime", sequence: sequence,
-                                rootID: UUID().uuidString)),
-                        to: .visionPerception)
-                    try #require(delivery.rejected.isEmpty)
-                    let envelope = try #require(await iterator.next())
-                    print("SERIAL PHOTOGRAPHER TOOL \(envelope.output)")
-                    let result = try await output.execute(envelope)
-                    try #require(!result.isError)
+                    try await workflow.service.receivePersonPose(
+                        .observation(pose, session: session, capturedAt: ProcessInfo.processInfo.systemUptime))
                     try await Task.sleep(for: .milliseconds(250))
                 }
                 await workflow.waitUntilIdle()
@@ -425,17 +391,12 @@ import Testing
                 try #require(baseline[0] - workflow.state.joints[0] >= 30)
                 try #require(abs(baseline[4] - workflow.state.joints[4]) <= 4)
                 try #require(abs(baseline[5] - workflow.state.joints[5]) <= 4)
-                let results = await output.executionResults(source: .visionPerception)
-                try #require(results.outputs.count == 6 && results.outputs.allSatisfy { !$0.isError })
                 try #require(await failures.failure == nil)
                 print(
                     "SERIAL TOOL PASS writes=\(await link.writes - before) start=\(baseline) actual=\(workflow.state.joints)"
                 )
 
                 if ProcessInfo.processInfo.environment["NEXARM_SERIAL_AIM_STRESS"] == "1" {
-                    // Explicit Tool fixtures isolate publication rate from YOLO/Photographer policy.
-                    // Centered observations still cross InputGateway and keep the real freshness guard active.
-                    let permission = InternalTool(path: "NexArm.Tracking.aim", required: ["base", "pitch"])
                     var sequence: UInt64 = 6
                     for phase in 0..<3 {
                         let count = phase == 1 ? 300 : 30
@@ -445,31 +406,20 @@ import Testing
                         print("SERIAL STRESS BEGIN phase=\(phase) calls=\(count) interval=\(interval)")
                         for index in 0..<count {
                             sequence += 1
-                            let pose = try PoseObservation(
-                                width: 100, height: 100, sequence: sequence,
-                                timestamp: Double(sequence), rotation: 1,
-                                people: [Array(repeating: .init(x: 50, y: 50, confidence: 0.9), count: 17)])
-                            let payload = InputPayload.observation(.pose(pose))
-                            let observation = AgentInput(
-                                id: UUID().uuidString,
-                                sessionID: session, payload: payload,
-                                metadata: InputMetadata(
-                                    payload: payload, source: "runtime", sequence: sequence,
-                                    rootID: UUID().uuidString))
-                            let delivery = try await manager.receiveLocally(observation, to: .visionPerception)
-                            try #require(delivery.rejected.isEmpty)
                             let base: Double
                             switch phase {
                             case 0: base = -0.08 + 0.16 * Double(index) / Double(count - 1)
                             case 1: base = 0.08
                             default: base = 0.08 + (index.isMultiple(of: 2) ? -0.01 : 0.01)
                             }
-                            let call = try permission.call(["base": String(base), "pitch": "0"])
-                            let envelope = OutputEnvelope(
-                                source: .visionPerception, context: observation.context, output: .toolCall(call),
-                                sequence: sequence, taskScope: observation.taskScope)
-                            let result = try await output.execute(envelope)
-                            try #require(!result.isError)
+                            let pose = try PoseObservation(
+                                width: 100, height: 100, sequence: sequence,
+                                timestamp: Double(sequence), rotation: 1,
+                                people: [
+                                    Array(repeating: .init(x: Float(50 + 100 * base), y: 50, confidence: 1), count: 17)
+                                ])
+                            try await workflow.service.receivePersonPose(
+                                .observation(pose, session: session, capturedAt: ProcessInfo.processInfo.systemUptime))
                             try #require(await failures.failure == nil)
                             try await Task.sleep(for: interval)
                         }
@@ -500,8 +450,7 @@ import Testing
                     print("SERIAL TAKEOVER PASS manual bypassed Agent lease; no old preset replay")
                 }
 
-                await output.shutdown()
-                await visionPerception.stop()
+                try await workflow.service.receivePersonPose(.closed(session: session))
                 workflow.disconnect()
                 await workflow.waitUntilIdle()
                 observer.cancel()
@@ -510,8 +459,7 @@ import Testing
                 print("SERIAL TRACKING STOP error=\(error) joints=\(workflow.state.joints)")
                 workflow.stopMotorControl()
                 await workflow.stopActions()
-                await output.shutdown()
-                await visionPerception.stop()
+                try await workflow.service.receivePersonPose(.closed(session: session))
                 workflow.disconnect()
                 await workflow.waitUntilIdle()
                 observer.cancel()
@@ -533,16 +481,16 @@ import Testing
             defer { try? FileManager.default.removeItem(at: file) }
             let link = SerialSettingsLink(path: path)
             let workflow = BluetoothWorkflow(
-                state: BluetoothSettingsState(), link: link,
+                link: link,
                 makeDeviceRepository: { try SQLiteRepositories(url: file).devices })
             let observer = Task { await workflow.run() }
             do {
-                workflow.openPage()
+                _ = try workflow.service.beginScan(owner: .discoveryFixture)
                 try await serialWait("discovery") { !workflow.state.nearby.isEmpty }
                 let row = try #require(workflow.state.nearby.first)
                 workflow.connect(row.id)
                 await workflow.waitUntilIdle()
-                try #require(workflow.state.isConnected(try link.businessID))
+                try #require(workflow.state.phase == .connected && workflow.state.selected?.id == (try link.businessID))
                 try await serialWait(seconds: 5, "real passive feedback") { workflow.state.joints.count == 6 }
                 let initial = workflow.state.joints
                 print("SERIAL APP CONNECTED joints=\(initial)")
@@ -550,12 +498,12 @@ import Testing
                 // Small supervised single-motor motion first; actual terminal feedback is required.
                 let target = initial[4] + (initial[4] < 3000 ? 80 : -80)
                 try await serialAssistant(
-                    "<moveMotor motor=\"5\" target=\"\(target)\" speed=\"400\" acceleration=\"30\"/>",
+                    "<NexArm.moveMotor motor=\"5\" target=\"\(target)\" speed=\"400\" acceleration=\"30\"/>",
                     workflow: workflow, expected: .succeeded)
                 try #require(abs(workflow.state.joints[4] - target) <= 16)
                 try #require(abs(workflow.state.joints[4] - initial[4]) >= 40)
                 try await serialAssistant(
-                    "<moveMotor motor=\"5\" target=\"\(initial[4])\" speed=\"400\" acceleration=\"30\"/>",
+                    "<NexArm.moveMotor motor=\"5\" target=\"\(initial[4])\" speed=\"400\" acceleration=\"30\"/>",
                     workflow: workflow, expected: .succeeded)
 
                 for action in [BluetoothArmAction.nod, .shakeHead] {
@@ -591,18 +539,18 @@ import Testing
                 // Invalid arguments must fail through the actual scheduler without a native write.
                 let beforeInvalid = await link.writes
                 try await serialAssistant(
-                    "<moveMotor motor=\"5\" target=\"5000\"/>", workflow: workflow, expected: .failed)
+                    "<NexArm.moveMotor motor=\"5\" target=\"5000\"/>", workflow: workflow, expected: .failed)
                 try #require(await link.writes == beforeInvalid)
                 try #require(workflow.state.transportIssue == nil)
 
                 workflow.disconnect()
                 await workflow.waitUntilIdle()
-                try #require(!workflow.state.canControl(try link.businessID))
+                try #require(!bluetoothPageSnapshot(workflow).canControl(try link.businessID))
                 let beforeOffline = await link.writes
                 workflow.tryAction(.nod)
                 workflow.setMotorVelocity(id: 5, value: 0.5)
                 try await serialAssistant(
-                    "<moveMotor motor=\"5\" target=\"2048\"/>", workflow: workflow, expected: .failed)
+                    "<NexArm.moveMotor motor=\"5\" target=\"2048\"/>", workflow: workflow, expected: .failed)
                 try #require(await link.writes == beforeOffline)
                 print("SERIAL OFFLINE PASS disabled controls and failed Agent result")
                 observer.cancel()
@@ -635,22 +583,22 @@ import Testing
             defer { try? FileManager.default.removeItem(at: file) }
             let link = SerialSettingsLink(path: path)
             let workflow = BluetoothWorkflow(
-                state: BluetoothSettingsState(), link: link,
+                link: link,
                 makeDeviceRepository: { try SQLiteRepositories(url: file).devices })
             let observer = Task { await workflow.run() }
             let presets: [(BluetoothArmAction, NexArmGesture, String)] = [
-                (.nod, .nod, "<nodHead cycles=\"1\"/>"),
-                (.shakeHead, .shakeHead, "<shakeHead cycles=\"1\"/>"),
-                (.shakeBase, .baseSway, "<shakeBase cycles=\"1\"/>"),
-                (.wave, .wave, "<waveWrist count=\"1\"/>"),
-                (.tiltLeft, .tiltLeft, "<tiltWrist direction=\"left\"/>"),
-                (.tiltRight, .tiltRight, "<tiltWrist direction=\"right\"/>"),
-                (.lookAround, .lookAround, "<lookAround cycles=\"1\"/>"),
-                (.celebrate, .celebrate, "<celebrate cycles=\"1\"/>"),
-                (.dance, .dance, "<dance cycles=\"1\"/>"),
+                (.nod, .nod, "<NexArm.nodHead cycles=\"1\"/>"),
+                (.shakeHead, .shakeHead, "<NexArm.shakeHead cycles=\"1\"/>"),
+                (.shakeBase, .baseSway, "<NexArm.shakeBase cycles=\"1\"/>"),
+                (.wave, .wave, "<NexArm.waveWrist count=\"1\"/>"),
+                (.tiltLeft, .tiltLeft, "<NexArm.tiltWrist direction=\"left\"/>"),
+                (.tiltRight, .tiltRight, "<NexArm.tiltWrist direction=\"right\"/>"),
+                (.lookAround, .lookAround, "<NexArm.lookAround cycles=\"1\"/>"),
+                (.celebrate, .celebrate, "<NexArm.celebrate cycles=\"1\"/>"),
+                (.dance, .dance, "<NexArm.dance cycles=\"1\"/>"),
             ]
             do {
-                workflow.openPage()
+                _ = try workflow.service.beginScan(owner: .discoveryFixture)
                 try await serialWait("discovery") { !workflow.state.nearby.isEmpty }
                 workflow.connect(try link.businessID)
                 await workflow.waitUntilIdle()
@@ -681,7 +629,7 @@ import Testing
                             abs(pair.0 - pair.1) <= NexArmMotorProfiles.profile(for: index + 1).tolerance
                         })
                 print("SERIAL FULL SETTINGS RESET PASS actual=\(workflow.state.joints)")
-                try await serialAssistant("<resetArm/>", workflow: workflow, expected: .succeeded)
+                try await serialAssistant("<NexArm.reset/>", workflow: workflow, expected: .succeeded)
                 workflow.disconnect()
                 await workflow.waitUntilIdle()
                 observer.cancel()

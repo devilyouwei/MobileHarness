@@ -2,38 +2,7 @@ import Foundation
 
 @MainActor
 public final class VisionContainer {
-    public func stateSnapshot() async throws -> PlatformStateSnapshot {
-        try Task.checkCancellation()
-        let facts = try authorizationSnapshot().mapValues { PlatformStateSnapshot.Value.text($0) }
-        var runtime: [String: PlatformStateSnapshot.Value] = ["available": .flag(admission.isOpen)]
-        #if os(iOS)
-            runtime["cameraCreated"] = .flag(nativeCamera != nil)
-            runtime["photoImporting"] = .flag(photoImport != nil)
-        #endif
-        return PlatformStateSnapshot(
-            path: "platform.vision", business: facts, runtime: runtime,
-            children: [.init(path: "platform.vision.camera")])
-    }
-    public func cameraStateSnapshot() async throws -> PlatformStateSnapshot {
-        try Task.checkCancellation()
-        var value = CameraHardwareSnapshot()
-        var created = false
-        #if os(iOS)
-            if let camera = nativeCamera {
-                value = camera.hardwareSnapshot
-                created = true
-            }
-        #endif
-        return .init(
-            path: "platform.vision.camera",
-            business: [
-                "recording": .flag(value.recording), "zoom": value.zoom.map { .number($0) } ?? .unknown,
-                "running": .flag(value.running), "phase": .text(value.phase.rawValue),
-                "facing": value.facing.map { .text($0 == .front ? "front" : "back") } ?? .unknown,
-                "photoWidth": value.photoWidth.map { .number(Double($0)) } ?? .unknown,
-                "photoHeight": value.photoHeight.map { .number(Double($0)) } ?? .unknown,
-            ], runtime: ["created": .flag(created)])
-    }
+
     private let admission: PlatformAdmission
     private let audio: AudioContainer?
     var readAuthorization: () throws -> [String: String] = {
@@ -90,6 +59,20 @@ public final class VisionContainer {
             _ = await photoImport?.result
         }
     #endif
+    public var currentCameraTelemetry: CameraHardwareSnapshot? {
+        #if os(iOS)
+            nativeCamera?.hardwareSnapshot
+        #else
+            nil
+        #endif
+    }
+    public var isImportingMedia: Bool {
+        #if os(iOS)
+            photoImport != nil
+        #else
+            false
+        #endif
+    }
     public init(admission: PlatformAdmission, audio: AudioContainer? = nil) {
         self.admission = admission
         self.audio = audio

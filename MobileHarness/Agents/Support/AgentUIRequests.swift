@@ -128,13 +128,12 @@ extension Agent {
 
 }
 
-/// Bounded output staging inside the owning Agent, not an input router or execution service.
-/// UI fixed calls use the same identity-bound Gateway consumer as all other role outputs.
+/// Bounded staging for UI transactions using the role's identity-bound local execution port.
 struct AgentUIExecution {
-    var consumer: GatewayOutputConsumer?
+    var consumer: AgentExecutionPort?
     private var outputs: [String: [OutputEnvelope]] = [:]
     private var callIDs: [String: Set<String>] = [:]
-    mutating func begin(_ id: String) throws -> GatewayOutputConsumer {
+    mutating func begin(_ id: String) throws -> AgentExecutionPort {
         guard let consumer else { throw UIRequestError.unavailable }
         guard outputs[id] == nil, outputs.count < 64 else { throw UIRequestError.capacityExceeded }
         outputs[id] = []
@@ -143,6 +142,7 @@ struct AgentUIExecution {
     }
     mutating func capture(_ envelope: OutputEnvelope) throws -> Bool {
         guard outputs[envelope.inputID] != nil else { return false }
+        if case .communication = envelope.output { return false }
         guard (outputs[envelope.inputID]?.count ?? 0) < 64 else { throw UIRequestError.capacityExceeded }
         outputs[envelope.inputID]?.append(envelope)
         return true

@@ -22,7 +22,8 @@ struct SpeechKeywordLexicon: Codable, Sendable {
     private let version: Int
     private var keywords: [Entry]
     private static let bundled = Result {
-        try decode(AgentConfigurations.data("Agents/SpeechPerception/ZipformerKeywords.json"))
+        let path = try AgentConfigurations.roleAsset("SpeechPerception", "ZipformerKeywords.json")
+        return try decode(AgentConfigurations.data(path))
     }
 
     static func load() throws -> Self { try bundled.get() }
@@ -109,9 +110,8 @@ actor InterruptionKeywordSettings {
 /// Zipformer's bilingual vocabulary uses stressed ARPAbet and tone-marked Mandarin initials/finals.
 private enum InterruptionPronunciation {
     private static let dictionary: Result<[Substring: Substring], any Error> = Result {
-        let root = try AgentConfigurations.resourceRoot(in: Bundle.module)
-        let text = try String(
-            contentsOf: root.appendingPathComponent("Agents/SpeechPerception/cmudict.dict"), encoding: .utf8)
+        let path = try AgentConfigurations.roleAsset("SpeechPerception", "cmudict.dict")
+        let text = try String(contentsOf: AgentConfigurations.assetURL(path), encoding: .utf8)
         var entries: [Substring: Substring] = [:]
         for line in text.split(separator: "\n") {
             guard let space = line.firstIndex(of: " ") else { continue }
@@ -121,9 +121,9 @@ private enum InterruptionPronunciation {
         return entries
     }
     private static let symbols = Result {
-        try Set(
-            String(decoding: AgentConfigurations.data("Agents/SpeechPerception/ZipformerSymbols.txt"), as: UTF8.self)
-                .split(whereSeparator: \.isWhitespace).map(String.init))
+        let path = try AgentConfigurations.roleAsset("SpeechPerception", "ZipformerSymbols.txt")
+        let text = try String(decoding: AgentConfigurations.data(path), as: UTF8.self)
+        return Set(text.split(whereSeparator: \.isWhitespace).map(String.init))
     }
 
     static func tokens(for phrase: String) throws -> [String] {

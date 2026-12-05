@@ -3,26 +3,6 @@ import Foundation
 
 /// Pure resource-result validation and error projection; no runtime or native effects.
 enum ApplicationControlResourcePolicy {
-    static func preferenceFailureReason(_ code: String?) -> String {
-        switch code {
-        case "resource.selection.recognition": "recognitionRequired"
-        case "resource.selection.keywordInterrupt": "keywordInterruptRequired"
-        case "resource.selection.synthesis": "synthesisRequired"
-        case "resource.source.invalid": "invalidSource"
-        default: "execution"
-        }
-    }
-    static func isResourceCommand(_ intent: ModelResourceIntent) -> Bool {
-        switch intent {
-        case .download, .cancel, .remove: true
-        default: false
-        }
-    }
-    static func failureMessage(_ raw: String) -> String {
-        var bytes = Array(raw.utf8.prefix(2048))
-        while String(bytes: bytes, encoding: .utf8) == nil { bytes.removeLast() }
-        return String(decoding: bytes, as: UTF8.self)
-    }
     struct PreferenceValue: Decodable {
         let endpoint: String
         let allowsCellular: Bool

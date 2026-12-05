@@ -10,21 +10,21 @@
 
 _You can now use **MobileHarness** to connect your iPhone to a **NexArm** robotic arm and control it to carry out grounded tasks._
 
-For humans, interaction is full-duplex: receiving multi-channel Signal input while producing multi-channel Action output. In MobileHarness, _every input is a Signal; every output is an Action_. The diagram below shows how this bio-inspired design works in practice.
+Human interaction is full-duplex. People can listen and observe while speaking or moving. MobileHarness applies this idea by letting Agents receive Signals and issue Actions across independent channels.
 
 <p align="center">
   <img src="imgs/full-duplex-signal-action-timing.svg" alt="Multichannel timeline showing text Signal T2 arriving while speech Action B1 is playing. A red arrow carries the Interrupt Signal to the Agent, and a dashed loop returns Action results as Signals.">
 </p>
 
-Signals arrive as independent streams, and Actions run across multiple channels. Each channel advances at its own pace, so new Signals can arrive while several Actions are still running. Action results flow back as Signals, closing the [**Perception → Cognition → Action** loop](imgs/perception-cognition-action.svg).
+New Signals can arrive while several Actions are still running. Results return to the initiating Agent and inform its next decision in the [**Perception → Cognition → Action** loop](imgs/perception-cognition-action.svg).
 
 <p align="center">
-  <img src="imgs/agent-state-skill-capabilities.svg" alt="An Agent keeps its own State variables and loads Skills. Each Skill declares Actions, read-only States, Instructions and dependencies on other Skills.">
+  <img src="imgs/agent-actions-capability-tree.svg" alt="An Agent makes Action or Tool calls directly through ActionsContainer and receives results. The capability tree starts at System. The Artifacts App Node illustrates Instruction, Action, State and Resource.">
 </p>
 
-Each Agent keeps its own **State variables**, named text values such as a goal carried across turns, a mood or a style note, written with state controls and shown on every model request. State shapes reasoning but grants no authority. **Skills** are independent of it and provide the capabilities needed to pursue a goal. Each Skill declares **Actions** (operations), **States** (current facts), **Instructions** (workflow guidance) and **dependencies** (other Skills). Agents load Skills as needed and use actual results to guide their next decisions.
+Agents call **Actions** directly through `ActionsContainer` using Action Calls or native Tool Calls. Capabilities form a tree rooted at **System**. Each App is a **Node** that groups its **Actions** with the **States**, **Instructions** and **Resources** it owns. Actions expose operations, States expose live data, Instructions explain workflows, and Resources supply localized documentation and assets. An App can group related capabilities in child Nodes such as `Artifacts.Files` or `Settings.Bluetooth`.
 
-**States** give Agents a form of **proprioception**: awareness of current capabilities and conditions, such as camera activity or a robotic arm's target and measured position. Selected facts refresh on each model request; the underlying modules retain ownership of live state.
+Agents can use `load` and `unload` to expand or collapse branches in the model's capability context. Actions supplies the resulting Markdown and any State media, and the Agent includes them in its model request. Agents can also read an individual State by path. App-owned States give Agents a form of **proprioception**, such as awareness of camera activity or a robotic arm's target and measured position.
 
 <p align="center">
   <img src="imgs/multi-agent-communication.svg" alt="Assistant delegates a goal and sends follow-up input to Writer through Gateway. Writer returns progress, questions and completion or failure while each Agent retains its own context and responsibilities.">
@@ -32,7 +32,7 @@ Each Agent keeps its own **State variables**, named text values such as a goal c
 
 **Multi-Agent collaboration** lets specialized Agents exchange messages and delegate work through **Gateway**, within their declared communication permissions. For example, **Assistant** can relay a request to write an illustrated article to **Writer**, which decides whether to take it on and owns the creation workflow, context and workspace. Assistant remains available for conversation and can relay follow-ups or a request to stop. Writer reports acceptance, selected milestones, questions and the final outcome. Message delivery, work acceptance and work completion each have their own confirmation.
 
-Biological inspiration runs throughout MobileHarness. **Agents** resemble specialized parts of the human brain, processing observations and **Signals** through capabilities such as speech recognition, visual pose detection and reasoning. **Gateway** serves as the nervous-system Signal channel, routing messages between Agents and carrying invocations and results between Agents and Actions. **Actions** independently schedules execution and manages resources. **UI**, **PlatformKit**, **ModelKit** and **Storage** provide independent presentation, native I/O, inference and storage capabilities. **App** assembles the modules and owns their lifetimes.
+**Agents** resemble specialized parts of the human brain, processing observations and **Signals** through capabilities such as speech recognition, visual pose detection and reasoning. **Gateway** routes peer messages between Agents. **Actions** schedules execution and manages execution resources. **UI**, **PlatformKit**, **ModelKit** and **Storage** provide presentation, native I/O, inference and storage capabilities. **App** assembles the modules and owns their lifetimes.
 
 [Quick Start](#quick-start) · [Documentation](docs/README.md) · [Technical Design](MobileHarness/README.md) · [Contributing](CONTRIBUTING.md)
 
@@ -81,7 +81,7 @@ For full device compatibility, simulator variant limits, model download sources,
 ./scripts/build-ios.sh
 ```
 
-Run these commands from the repository root. `check.sh` runs engineering boundary checks, Python tooling regressions, Swift formatting, package tests and project metadata checks. Timing-sensitive runtime tests run in a separate serial phase. `build-ios.sh` builds five unsigned simulator schemes and verifies packaged Agent/Skill, Island and localization resources.
+Run these commands from the repository root. `check.sh` runs engineering boundary checks, Python tooling regressions, Swift formatting, package tests and project metadata checks. Timing-sensitive runtime tests run in a separate serial phase. `build-ios.sh` builds five unsigned simulator schemes and verifies packaged Agent resources, Action translations, Island resources and app localizations.
 
 Research runner checks and model evaluations run separately from `check.sh`; use the commands in [experiments](experiments/README.md) and its task directories. For focused module tests, model communication checks and simulator acceptance, use the [Tests guide](Tests/README.md) and [script inventory](scripts/README.md). Report engineering tests, builds and real-model/native/device acceptance separately in [validation reports](docs/validation/README.md).
 

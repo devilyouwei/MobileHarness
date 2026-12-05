@@ -12,7 +12,7 @@ ModelResourcesState 使用 refreshGeneration 防止迟到结果覆盖新状态�
 - UI.ResourcePresentation.showResources 仍返回实际读到的清单；返回清单不承诺覆盖已更新的 UI。showResourceFailure 对已被替代的投影无需展示，正常完成仅代表呈现请求已处理，不代表原始业务失败变为成功。
 - 不将所有 staleGeneration 或 handlerFailed 统一吞掉，不修改 Gateway 通用错误映射，也不取消已接纳的保存事务。最新有效刷新查询失败、保存失败仍保留原始失败与提示。
 - Tests/Agents/Assistant/ResourcePresentationTests.swift：使用真实 UI 状态和呈现适配器，覆盖旧快照/旧错误不覆盖新状态、最新错误可见、未来/外来会话拒绝；以可控在途查询经 ApplicationControl/Gateway 复现 newer generation 先完成的竞争，验证无二次失败调用且后续请求可用。
-- 同步 Actions/System/ModelResources、Actions/UI/Resources 和测试目录 README；验证报告单列自动测试、构建与真机复现边界。不新增目录，不修改资源提示词。
+- 同步 Actions/System/ModelResources、Actions/Apps/UI/Resources 和测试目录 README；验证报告单列自动测试、构建与真机复现边界。不新增目录，不修改资源提示词。
 
 执行 scripts/check.sh 和 scripts/build-ios.sh；相关定向回归与完整检查结果分别记录。原计划验证后交付真机；检查期间发现工作区同时正在实施 Photo-Countdown-And-Explicit-Open，拍照行为与提示词测试出现未通过项，因此本轮不覆盖安装混合版本。保留其他工作，不回滚或修复其内容；真机安装需待整合验证通过。
 

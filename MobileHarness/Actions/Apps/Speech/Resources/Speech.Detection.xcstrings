@@ -1,0 +1,380 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "Detection.status.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Retained observations. Reading neither opens pages nor starts an operation."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保留的观测。读取不会打开页面或启动操作。"
+          }
+        }
+      }
+    },
+    "Detection.status.fields.available.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Audio diagnostic presentation accepts updates."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "音频诊断呈现是否接受更新。"
+          }
+        }
+      }
+    },
+    "Detection.status.fields.azimuthDegrees.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Azimuth in degrees."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "方位角，单位为度。"
+          }
+        }
+      }
+    },
+    "Detection.status.fields.capture.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Native capture mode."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "原生采集模式。"
+          }
+        }
+      }
+    },
+    "Detection.status.fields.direction.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Retained direction; check directionFresh before using it."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保留的方向，使用前需检查方向新鲜度。"
+          }
+        }
+      }
+    },
+    "Detection.status.fields.directionFresh.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Active direction has not expired."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "活跃方向是否尚未过期。"
+          }
+        }
+      }
+    },
+    "Detection.status.fields.elevationDegrees.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elevation in degrees."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仰角，单位为度。"
+          }
+        }
+      }
+    },
+    "Detection.status.fields.fallback.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Native capture fallback reason."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "原生采集回退原因。"
+          }
+        }
+      }
+    },
+    "Detection.status.fields.input.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Observed audio input kind."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "观测到的音频输入类别。"
+          }
+        }
+      }
+    },
+    "Detection.status.fields.keyword.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Most recent detected keyword."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最近检测到的关键词。"
+          }
+        }
+      }
+    },
+    "Detection.status.fields.keywordInputSeconds.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keyword input duration at 16 kHz."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "以16kHz采样的关键词输入秒数。"
+          }
+        }
+      }
+    },
+    "Detection.status.fields.keywordSilentTail.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Detected keyword has a silent tail."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "检测到的关键词是否带静音尾段。"
+          }
+        }
+      }
+    },
+    "Detection.status.fields.keywordTest.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keyword test is enabled."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关键词测试是否启用。"
+          }
+        }
+      }
+    },
+    "Detection.status.fields.level.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Displayed input level; freshness is reported separately."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "显示的输入电平，新鲜度单独报告。"
+          }
+        }
+      }
+    },
+    "Detection.status.fields.permissionGranted.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Observed microphone permission, null before inquiry."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "观测到的麦克风权限，查询前为空。"
+          }
+        }
+      }
+    },
+    "Detection.status.fields.phase.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diagnostic workflow phase, not user speech phase."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "诊断流程阶段，不是用户语音阶段。"
+          }
+        }
+      }
+    },
+    "Detection.status.fields.sampleAgeSeconds.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seconds since the last sample receipt, null before receipt."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最近样本接收后的秒数，接收前为空。"
+          }
+        }
+      }
+    },
+    "Detection.status.fields.sampleRate.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Observed sample rate in Hz."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "观测到的采样率，单位Hz。"
+          }
+        }
+      }
+    },
+    "Detection.status.fields.signal.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Retained signal observation."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保留的信号观测。"
+          }
+        }
+      }
+    },
+    "Detection.status.fields.signalFresh.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A sample was received within one second."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "是否在一秒内接收到样本。"
+          }
+        }
+      }
+    },
+    "Detection.status.fields.support.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Input spatial capture support."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "输入的空间采集支持情况。"
+          }
+        }
+      }
+    },
+    "Speech.Detection.summary": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inspect retained microphone diagnostic observations."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "查看保留的麦克风诊断观测。"
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

@@ -1,4 +1,3 @@
-import Actions
 import AgentCore
 import CallRuntime
 import ExecutionRuntime
@@ -9,6 +8,7 @@ import StorageCore
 import Synchronization
 import Testing
 
+@testable import Actions
 @testable import Agents
 
 private actor ActionTestGate {
@@ -35,23 +35,24 @@ private actor ActionTestLog {
 
 private let actionTestAgent = AgentID.assistant
 private let sayPath = ActionPath(domain: "Speech", module: "Playback", function: "speak")
-private let printPath = ActionPath(domain: "UI", module: "Caption", function: "print")
+private let printPath = ActionPath(domain: "Avatar", module: "", function: "print")
 
 private func actionInvocation(
-    _ text: String, input: AgentInput, source: AgentID = actionTestAgent, path: ActionPath = sayPath,
-    channel: String? = nil
+    _ text: String, input: AgentInput, source: AgentID = actionTestAgent, path: ActionPath = sayPath
 ) -> ActionInvocation {
-    let token = ActionCall(actionPath: path, channel: channel ?? path.domain, parameters: ["text": text])
+    let token = ActionCall(actionPath: path, parameters: ["text": text])
     return ActionInvocation(source: source, input: input, call: token)
 }
 
 @Test(.actionCatalog, .timeLimit(.minutes(1))) func captionsFinishInOrderWhileAnExpressionIsRunning() async throws {
-    let catalog = try AgentSkillLoader.registry(["basic-interaction"], fixed: CapabilityRegistry())
-    let smile = try catalog.resolveAction("express", parameters: ["emotion": "smile"])
+    let catalog = try fixtureAssistantRegistry()
+    let smile = try catalog.resolveAction("Expression.express", parameters: ["emotion": "smile"])
     let begin = try AssistantAgent.beginReply.call()
     let printText = try AssistantAgent.caption.call(["text": "hello"])
-    try #require(smile.channel == "Expression" && begin.channel == "Caption" && printText.channel == begin.channel)
-    #expect(try catalog.resolveAction("setExpression", parameters: ["emotion": "clear"]).channel == smile.channel)
+    try #require(smile.channel == "Expression" && begin.channel == "Avatar" && printText.channel == begin.channel)
+    #expect(
+        try catalog.resolveAction("Expression.setExpression", parameters: ["emotion": "clear"]).channel == smile.channel
+    )
     let started = ActionTestGate()
     let release = ActionTestGate()
     let printed = ActionTestGate()
@@ -127,7 +128,7 @@ private func actionInvocation(
     let second = AgentInput(
         id: UUID().uuidString, sessionID: UUID().uuidString, payload: .text("second"))
     try await executor.enqueue(invocation: actionInvocation("one", input: first))
-    await #expect(throws: ActionSchedulingError.channelCapacityExceeded("Speech")) {
+    await #expect(throws: ActionSchedulingError.channelCapacityExceeded("Speech.Playback")) {
         try await executor.enqueue(invocation: actionInvocation("two", input: first))
     }
     await #expect(throws: ActionSchedulingError.inputCapacityExceeded) {
@@ -153,7 +154,7 @@ private func actionInvocation(
         registry: try testActionRegistry(handlers: [sayPath: { _ in await gate.wait() }]),
         maximumTrackedScopes: 1)
     let input = AgentInput(id: "shared", sessionID: "session", payload: .text("fixture"))
-    let call = ActionCall(actionPath: sayPath, channel: "Speech", parameters: ["text": "fixture"])
+    let call = ActionCall(actionPath: sayPath, parameters: ["text": "fixture"])
     let round = try ScheduledAction(
         envelope: OutputEnvelope(
             source: .assistant, context: input.context, output: .actionCall(call), roundID: input.id))
@@ -406,83 +407,21 @@ private enum ActionTestFailure: Error, Equatable { case playback }
     #expect(values.first == "fail")
 }
 
-@Test(.actionCatalog) func explicitChannelSerializesDifferentModulesAndRestoresIndependentDefaults() async throws {
-    let started = ActionTestGate()
-    let release = ActionTestGate()
-    let independent = ActionTestGate()
-    let log = ActionTestLog()
-    let executor = ChannelScheduler(
-        registry: try testActionRegistry(handlers: [
-            sayPath: { _ in
-                await log.append("say:start")
-                await started.open()
-                await release.wait()
-                await log.append("say:end")
-            },
-            printPath: { invocation in
-                let text = invocation.call.parameters["text"] ?? ""
-                await log.append(text)
-                if text == "default" { await independent.open() }
-            },
-        ]))
-    let input = AgentInput(
-        id: UUID().uuidString, sessionID: UUID().uuidString, payload: .text("test"))
-    try await executor.enqueue(invocation: actionInvocation("hello", input: input, channel: "main"))
-    await started.wait()
-    try await executor.enqueue(
-        invocation: actionInvocation("same-channel", input: input, path: printPath, channel: "main"))
-    try await executor.enqueue(invocation: actionInvocation("default", input: input, path: printPath))
-    await independent.wait()
-    #expect(await log.values == ["say:start", "default"])
-    await release.open()
-    try await executor.finish(scope: .input(input.id), source: AgentID(rawValue: "assistant"))
-    #expect(await log.values == ["say:start", "default", "say:end", "same-channel"])
-}
-
 @Test(.actionCatalog) func channelCountBoundRejectsNewLaneWithoutDroppingExistingWork() async throws {
     let release = ActionTestGate()
     let executor = ChannelScheduler(
-        registry: try testActionRegistry(handlers: [sayPath: { _ in await release.wait() }]), maximumChannels: 1)
+        registry: try testActionRegistry(handlers: [sayPath: { _ in await release.wait() }, printPath: { _ in }]),
+        maximumChannels: 1)
     let input = AgentInput(
         id: UUID().uuidString, sessionID: UUID().uuidString, payload: .text("test"))
-    try await executor.enqueue(invocation: actionInvocation("one", input: input, channel: "main"))
+    try await executor.enqueue(invocation: actionInvocation("one", input: input))
     await #expect(throws: ActionSchedulingError.channelCountExceeded) {
-        try await executor.enqueue(invocation: actionInvocation("two", input: input, channel: "other"))
+        try await executor.enqueue(invocation: actionInvocation("two", input: input, path: printPath))
     }
     await release.open()
     try await executor.finish(scope: .input(input.id), source: AgentID(rawValue: "assistant"))
-    try await executor.enqueue(invocation: actionInvocation("three", input: input, channel: "other"))
+    try await executor.enqueue(invocation: actionInvocation("three", input: input, path: printPath))
     try await executor.finish(scope: .input(input.id), source: AgentID(rawValue: "assistant"))
-}
-
-@Test(.actionCatalog, .timeLimit(.minutes(1))) func sameFunctionRunsConcurrentlyAcrossDifferentChannels() async throws {
-    let started = ActionTestGate()
-    let release = ActionTestGate()
-    let secondFinished = ActionTestGate()
-    let log = ActionTestLog()
-    let executor = ChannelScheduler(
-        registry: try testActionRegistry(handlers: [
-            sayPath: { invocation in
-                let text = invocation.call.parameters["text"] ?? ""
-                await log.append("\(text):start")
-                if text == "first" {
-                    await started.open()
-                    await release.wait()
-                }
-                await log.append("\(text):end")
-                if text == "second" { await secondFinished.open() }
-            }
-        ]))
-    let input = AgentInput(
-        id: UUID().uuidString, sessionID: UUID().uuidString, payload: .text("test"))
-    try await executor.enqueue(invocation: actionInvocation("first", input: input, channel: "main"))
-    await started.wait()
-    try await executor.enqueue(invocation: actionInvocation("second", input: input, channel: "Speech"))
-    await secondFinished.wait()
-    #expect(await log.values == ["first:start", "second:start", "second:end"])
-    await release.open()
-    try await executor.finish(scope: .input(input.id), source: .assistant)
-    #expect(await log.values == ["first:start", "second:start", "second:end", "first:end"])
 }
 
 @Test(.actionCatalog, .timeLimit(.minutes(1))) func assistantSameChannelAcrossInputsWaitsForEarlierExecution()
@@ -508,9 +447,9 @@ private enum ActionTestFailure: Error, Equatable { case playback }
     let session = UUID().uuidString
     let first = AgentInput(id: UUID().uuidString, sessionID: session, payload: .text("first"))
     let second = AgentInput(id: UUID().uuidString, sessionID: session, payload: .text("second"))
-    try await scheduler.enqueue(invocation: actionInvocation("first", input: first, channel: "shared"))
+    try await scheduler.enqueue(invocation: actionInvocation("first", input: first))
     await started.wait()
-    try await scheduler.enqueue(invocation: actionInvocation("second", input: second, channel: "shared"))
+    try await scheduler.enqueue(invocation: actionInvocation("second", input: second))
     #expect(await log.values == ["first"])
     await release.open()
     await secondFinished.wait()
@@ -535,7 +474,7 @@ func resourceConflictFailsWithoutWaitingAndAdvancesItsChannel(sharedWriterGroup:
                 executionGroup: sharedWriterGroup ? ResourceID(rawValue: "fixture.writer") : nil
             ) {}
         })
-    let firstPath = ActionPath(domain: "Fixture", module: "Work", function: "first")
+    let firstPath = ActionPath(domain: "Fixture", module: "First", function: "first")
     let secondPath = ActionPath(domain: "Fixture", module: "Work", function: "second")
     let followingPath = ActionPath(domain: "Fixture", module: "Work", function: "following")
     let registry = try ActionRegistry(definitions: [
@@ -561,11 +500,11 @@ func resourceConflictFailsWithoutWaitingAndAdvancesItsChannel(sharedWriterGroup:
     let scheduler = ChannelScheduler(registry: registry, resources: coordinator)
     let input = AgentInput(
         id: UUID().uuidString, sessionID: UUID().uuidString, payload: .event("resource conflict"))
-    try await scheduler.enqueue(invocation: actionInvocation("first", input: input, path: firstPath, channel: "one"))
+    try await scheduler.enqueue(invocation: actionInvocation("first", input: input, path: firstPath))
     await started.wait()
-    try await scheduler.enqueue(invocation: actionInvocation("second", input: input, path: secondPath, channel: "two"))
+    try await scheduler.enqueue(invocation: actionInvocation("second", input: input, path: secondPath))
     try await scheduler.enqueue(
-        invocation: actionInvocation("following", input: input, path: followingPath, channel: "two"))
+        invocation: actionInvocation("following", input: input, path: followingPath))
     await followingFinished.wait()
     #expect(await log.values == ["first:start", "following"])
     let snapshot = await scheduler.executionSnapshot()
@@ -587,7 +526,7 @@ extension ChannelScheduler {
     {
         let invocation = try ScheduledAction(
             envelope: envelope,
-            call: .init(actionPath: ShellActions.waitDeclaration.path, parameters: time.map { ["time": $0] } ?? [:]),
+            call: .init(actionPath: SystemActions.waitDeclaration.path, parameters: time.map { ["time": $0] } ?? [:]),
             owner: owner, scope: phase)
         try await enqueue(invocation: invocation)
     }
@@ -596,8 +535,10 @@ extension ChannelScheduler {
 private func timedScheduler(
     _ actions: [ActionBinding], sleep: @escaping @Sendable (Duration) async throws -> Void
 ) -> ChannelScheduler {
-    let wait = ShellActions.waitDefinition(handler: { try await ShellActions.wait(invocation: $0, sleep: sleep) })
-    return ChannelScheduler(executor: fixtureExecutionPort(actions: actions + [ActionBinding(function: wait)]))
+    let node = SystemActions(sleep: sleep)
+    let functions = node.nodeFunctions.filter { $0.path == SystemActions.waitDeclaration.path }
+    return ChannelScheduler(
+        executor: fixtureExecutionPort(actions: actions + functions.map { ActionBinding(function: $0) }))
 }
 
 private func boundary(_ input: AgentInput) -> ExecutionEnvelope {
@@ -825,7 +766,7 @@ private func boundary(_ input: AgentInput) -> ExecutionEnvelope {
     try await bounded.enqueue(invocation: actionInvocation("dormant", input: input, path: printPath))
     let other = AgentInput(
         id: UUID().uuidString, sessionID: UUID().uuidString, payload: .text("other"))
-    await #expect(throws: ActionSchedulingError.channelCapacityExceeded("UI")) {
+    await #expect(throws: ActionSchedulingError.channelCapacityExceeded("Avatar")) {
         try await bounded.enqueue(invocation: actionInvocation("overflow", input: other, path: printPath))
     }
     await release.open()
@@ -865,7 +806,7 @@ private func boundary(_ input: AgentInput) -> ExecutionEnvelope {
         ]))
     let parent = AgentInput(id: "input-a", sessionID: "session-a", payload: .text("parent"))
     let child = AgentInput(id: "input-b", sessionID: "session-b", payload: .text("child"))
-    let call = ActionCall(actionPath: sayPath, channel: "Speech", parameters: ["text": "fixture"])
+    let call = ActionCall(actionPath: sayPath, parameters: ["text": "fixture"])
     let first = OutputEnvelope(source: .assistant, context: parent.context, output: .actionCall(call), roundID: "r1")
     let second = OutputEnvelope(
         source: .visionPerception, context: child.context, output: .actionCall(call), roundID: "r2")
@@ -886,25 +827,24 @@ private func boundary(_ input: AgentInput) -> ExecutionEnvelope {
     let started = ActionTestGate()
     let release = ActionTestGate()
     let log = ActionTestLog()
+    let handler: ActionHandler = { invocation in
+        let value = invocation.call.parameters["text"]!
+        await log.append(value + ":start")
+        if value == "before" {
+            await started.open()
+            await release.wait()
+        }
+        await log.append(value + ":end")
+    }
     let scheduler = ChannelScheduler(
-        registry: try testActionRegistry(handlers: [
-            sayPath: { invocation in
-                let value = invocation.call.parameters["text"]!
-                await log.append(value + ":start")
-                if value == "before" {
-                    await started.open()
-                    await release.wait()
-                }
-                await log.append(value + ":end")
-            }
-        ]))
+        registry: try testActionRegistry(handlers: [sayPath: handler, printPath: handler]))
     let input = AgentInput(id: UUID().uuidString, sessionID: UUID().uuidString, payload: .text("pause"))
     try await scheduler.enqueue(invocation: actionInvocation("before", input: input))
     await started.wait()
     let gate = boundary(input)
     let start = ContinuousClock.now
     try await scheduler.enqueueWait(time: "0.2", envelope: gate)
-    _ = try await scheduler.enqueue(invocation: actionInvocation("after", input: input, channel: "other"))
+    _ = try await scheduler.enqueue(invocation: actionInvocation("after", input: input, path: printPath))
     #expect(await log.values == ["before:start"])
     // A still owns its Channel when B finishes on a different Channel.
     while !(await log.values.contains("after:end")) { try await Task.sleep(for: .milliseconds(2)) }
@@ -920,17 +860,9 @@ private func boundary(_ input: AgentInput) -> ExecutionEnvelope {
     let envelope = boundary(input)
     let owner = ExecutionOwner(endpoint: "assistant", incarnation: "first", sessionID: input.sessionID)
     for _ in 0..<3 { try await scheduler.enqueueWait(time: "60", envelope: envelope, owner: owner) }
-    for invalid in ["0", "-1", "60.001", "1e1", ".5", "0.0001", "bad"] {
-        await #expect(throws: ActionArguments.ValidationError.invalidValue("time")) {
-            try await scheduler.enqueueWait(time: invalid, envelope: envelope, owner: owner)
-        }
-    }
-    await #expect(throws: ActionArguments.ValidationError.missing("time")) {
-        try await scheduler.enqueueWait(envelope: envelope, owner: owner)
-    }
     #expect(try await scheduler.stateSnapshot().runtime["pendingMainAndGroupPhases"] == .count(3))
     let open = try ScheduledAction(
-        envelope: envelope, call: .init(actionPath: ShellActions.waitDeclaration.path), owner: owner,
+        envelope: envelope, call: .init(actionPath: SystemActions.waitDeclaration.path), owner: owner,
         scope: .start)
     _ = try await scheduler.enqueue(invocation: open)
     _ = try await scheduler.enqueue(invocation: open)
@@ -954,16 +886,15 @@ private func boundary(_ input: AgentInput) -> ExecutionEnvelope {
     let thirdTimer = ActionTestGate()
     let wakes = ActionTestLog()
     let effects = ActionTestLog()
-    let registry = try testActionRegistry(handlers: [
-        sayPath: { invocation in
-            let name = invocation.call.parameters["text"]!
-            await effects.append(name)
-            if name == "A" {
-                await started.open()
-                await release.wait()
-            }
+    let handler: ActionHandler = { invocation in
+        let name = invocation.call.parameters["text"]!
+        await effects.append(name)
+        if name == "A" {
+            await started.open()
+            await release.wait()
         }
-    ])
+    }
+    let registry = try testActionRegistry(handlers: [sayPath: handler, printPath: handler])
     let scheduler = timedScheduler(
         registry.bindings,
         sleep: { _ in
@@ -977,15 +908,15 @@ private func boundary(_ input: AgentInput) -> ExecutionEnvelope {
     let input = AgentInput(id: "original", sessionID: "s", payload: .text("original"))
     let other = AgentInput(id: "other", sessionID: "t", payload: .text("other"))
     let envelope = boundary(input)
-    _ = try await scheduler.enqueue(invocation: actionInvocation("A", input: input, channel: "a"))
+    _ = try await scheduler.enqueue(invocation: actionInvocation("A", input: input))
     await started.wait()
     try await scheduler.enqueueWait(.start, envelope: envelope)
     for _ in 0..<2 { try await scheduler.enqueueWait(time: "0.001", envelope: envelope) }
-    _ = try await scheduler.enqueue(invocation: actionInvocation("B", input: input, channel: "b"))
+    _ = try await scheduler.enqueue(invocation: actionInvocation("B", input: input, path: printPath))
     try await scheduler.enqueueWait(.end, envelope: envelope)
     try await scheduler.enqueueWait(time: "0.001", envelope: envelope)
-    _ = try await scheduler.enqueue(invocation: actionInvocation("C", input: other, channel: "b"))
-    _ = try await scheduler.enqueue(invocation: actionInvocation("D", input: other, source: .writer, channel: "b"))
+    _ = try await scheduler.enqueue(invocation: actionInvocation("C", input: other, path: printPath))
+    _ = try await scheduler.enqueue(invocation: actionInvocation("D", input: other, source: .writer, path: printPath))
     try await scheduler.finish(scope: .input(other.id), source: .writer)
     #expect(await wakes.values.isEmpty)
     #expect(await effects.values == ["A", "D"])
@@ -1035,11 +966,11 @@ func registeredMainIsSharedAcrossItsInputsAndIsolatedFromReplacementIncarnations
     func job(_ name: String, incarnation: String) throws -> ScheduledAction {
         try ScheduledAction(
             envelope: envelope(name), call: .init(actionPath: sayPath.executionIdentifier, parameters: ["text": name]),
-            channel: "Camera", owner: owner(incarnation))
+            owner: owner(incarnation))
     }
     let wait = try ScheduledAction(
         envelope: envelope("timed"),
-        call: .init(actionPath: ShellActions.waitDeclaration.path, parameters: ["time": "60"]),
+        call: .init(actionPath: SystemActions.waitDeclaration.path, parameters: ["time": "60"]),
         owner: owner("original"))
     try await scheduler.enqueue(invocation: wait)
     try await scheduler.enqueue(invocation: job("buffered", incarnation: "original"))
@@ -1070,17 +1001,16 @@ private func threeSecondWaitWithFiveSecondAction(_ order: WaitTiming) async thro
     let finishA = ActionTestGate()
     let startedB = ActionTestGate()
     let observed = Mutex<ContinuousClock.Instant?>(nil)
-    let registry = try testActionRegistry(handlers: [
-        sayPath: { invocation in
-            if invocation.call.parameters["text"] == "A" {
-                await startedA.open()
-                await finishA.wait()
-            } else {
-                observed.withLock { $0 = clock.withLock { $0 } }
-                await startedB.open()
-            }
+    let handler: ActionHandler = { invocation in
+        if invocation.call.parameters["text"] == "A" {
+            await startedA.open()
+            await finishA.wait()
+        } else {
+            observed.withLock { $0 = clock.withLock { $0 } }
+            await startedB.open()
         }
-    ])
+    }
+    let registry = try testActionRegistry(handlers: [sayPath: handler, printPath: handler])
     let joinsA = order == .groupAroundA || order == .timerInsideGroup || order == .timedOpening
     let scheduler = timedScheduler(
         registry.bindings,
@@ -1093,21 +1023,21 @@ private func threeSecondWaitWithFiveSecondAction(_ order: WaitTiming) async thro
     let input = AgentInput(id: "clock", sessionID: "s", payload: .text("timing"))
     let envelope = boundary(input)
     if order == .groupAroundA { try await scheduler.enqueueWait(.start, envelope: envelope) }
-    try await scheduler.enqueue(invocation: actionInvocation("A", input: input, channel: "a"))
+    try await scheduler.enqueue(invocation: actionInvocation("A", input: input))
     await startedA.wait()
     if order == .groupAroundA { try await scheduler.enqueueWait(.end, envelope: envelope) }
     if order == .timerInsideGroup { try await scheduler.enqueueWait(.start, envelope: envelope) }
     if order == .timedOpening {
         let opening = try ScheduledAction(
-            envelope: envelope, call: .init(actionPath: ShellActions.waitDeclaration.path, parameters: ["time": "3"]),
+            envelope: envelope, call: .init(actionPath: SystemActions.waitDeclaration.path, parameters: ["time": "3"]),
             scope: .start)
         try await scheduler.enqueue(invocation: opening)
         try await scheduler.enqueue(invocation: opening)  // Retry of the same receipt.
     } else {
         try await scheduler.enqueueWait(time: "3", envelope: envelope)
     }
-    let channel = order == .bareTimerSameChannel ? "a" : "b"
-    try await scheduler.enqueue(invocation: actionInvocation("B", input: input, channel: channel))
+    let path = order == .bareTimerSameChannel ? sayPath : printPath
+    try await scheduler.enqueue(invocation: actionInvocation("B", input: input, path: path))
     if order == .timerInsideGroup || order == .timedOpening {
         try await scheduler.enqueueWait(.end, envelope: envelope)
     }
@@ -1141,7 +1071,7 @@ private func threeSecondWaitWithFiveSecondAction(_ order: WaitTiming) async thro
 
 @Test(.actionCatalog) func directWaitSleepsWithoutAScheduler() async throws {
     let binding = ActionBinding(
-        function: try #require(ShellModule().definitions.first), protocols: [.tool], executionPolicy: .direct)
+        function: try #require(SystemActionApp.functions.first), protocols: [.tool], executionPolicy: .direct)
     let port = fixtureExecutionPort(actions: [], tools: [binding])
     let input = AgentInput(id: "direct", sessionID: "session", payload: .text("fixture"))
     let invocation = FunctionInvocation(
@@ -1165,21 +1095,30 @@ private func threeSecondWaitWithFiveSecondAction(_ order: WaitTiming) async thro
     await scheduler.shutdown()
 }
 
-@Test(.actionCatalog) func rejectedTimedOpeningLeavesNoFrameOrTimer() async throws {
+@Test(.actionCatalog) func invalidTimedOpeningReportsFailureAndSettlesItsFrame() async throws {
     let scheduler = ChannelScheduler(registry: try testActionRegistry(handlers: [:]))
     let input = AgentInput(id: "limit", sessionID: "session", payload: .text("fixture"))
     let envelope = boundary(input)
     let opening = try ScheduledAction(
-        envelope: envelope, call: .init(actionPath: ShellActions.waitDeclaration.path, parameters: ["time": "61"]),
+        envelope: envelope, call: .init(actionPath: SystemActions.waitDeclaration.path, parameters: ["time": "61"]),
         scope: .start)
-    await #expect(throws: ActionArguments.ValidationError.invalidValue("time")) {
-        try await scheduler.enqueue(invocation: opening)
-    }
+    let executionID = try await scheduler.enqueue(invocation: opening)
+    try await scheduler.enqueueWait(.end, envelope: envelope)
+    try await scheduler.finish(scope: .input(input.id), source: .assistant)
+    let result = await scheduler.executionSnapshot().records.first { $0.id == executionID }
+    #expect(result?.phase == .failed)
     #expect(try await scheduler.stateSnapshot().runtime["pendingMainAndGroupPhases"] == .count(0))
-    await #expect(throws: ActionSchedulingError.invalidSchedule) {
-        try await scheduler.enqueueWait(.end, envelope: envelope)
-    }
     await scheduler.shutdown()
+}
+
+@Test(arguments: ["0", "-1", "60.001", "1e1", ".5", "0.0001", "bad"])
+func waitValidatesTimeBeforeSleeping(_ time: String) async {
+    let system = SystemActions(sleep: { _ in Issue.record("Invalid wait reached the timer") })
+    let input = FunctionInvocation(
+        call: .init(actionPath: SystemActions.waitDeclaration.path, parameters: ["time": time]),
+        context: .init(source: "assistant", sessionID: "session", inputID: "wait"),
+        executionID: "wait", results: ActionReportStore())
+    await #expect(throws: ActionArguments.ValidationError.invalidValue("time")) { try await system.wait(input) }
 }
 
 @Test(.actionCatalog) func fullMainTrackStillAcceptsCloseAndJoinsWaitOnlyInterruption() async throws {
@@ -1188,7 +1127,7 @@ private func threeSecondWaitWithFiveSecondAction(_ order: WaitTiming) async thro
     let envelope = boundary(input)
     let owner = ExecutionOwner(endpoint: "assistant", incarnation: "first", sessionID: input.sessionID)
     let timer = try ScheduledAction(
-        envelope: envelope, call: .init(actionPath: ShellActions.waitDeclaration.path, parameters: ["time": "60"]),
+        envelope: envelope, call: .init(actionPath: SystemActions.waitDeclaration.path, parameters: ["time": "60"]),
         owner: owner)
     _ = try await scheduler.enqueue(invocation: timer)
     _ = try await scheduler.enqueue(invocation: timer)
@@ -1197,12 +1136,12 @@ private func threeSecondWaitWithFiveSecondAction(_ order: WaitTiming) async thro
         let sibling = AgentInput(id: "buffer-\(index / 100)", sessionID: input.sessionID, payload: .text("buffer"))
         let job = try ScheduledAction(
             envelope: boundary(sibling),
-            call: .init(actionPath: ShellActions.waitDeclaration.path, parameters: ["time": "0.001"]),
+            call: .init(actionPath: SystemActions.waitDeclaration.path, parameters: ["time": "0.001"]),
             owner: owner)
         try await scheduler.enqueue(invocation: job)
     }
     let timedOpening = try ScheduledAction(
-        envelope: envelope, call: .init(actionPath: ShellActions.waitDeclaration.path, parameters: ["time": "1"]),
+        envelope: envelope, call: .init(actionPath: SystemActions.waitDeclaration.path, parameters: ["time": "1"]),
         owner: owner, scope: .start)
     try await scheduler.enqueue(invocation: timedOpening)
     await #expect(throws: ActionSchedulingError.inputCapacityExceeded) {
@@ -1240,7 +1179,7 @@ private func threeSecondWaitWithFiveSecondAction(_ order: WaitTiming) async thro
             }, execute: backing.execute, discard: backing.discard))
     let input = AgentInput(id: "in-flight", sessionID: "s", payload: .text("fixture"))
     let owner = ExecutionOwner(endpoint: "assistant", incarnation: "current", sessionID: input.sessionID)
-    let call = ActionCall(actionPath: sayPath, channel: "speech", parameters: ["text": "fixture"])
+    let call = ActionCall(actionPath: sayPath, parameters: ["text": "fixture"])
     let envelope = OutputEnvelope(source: .assistant, context: input.context, output: .actionCall(call))
     let first = try ScheduledAction(envelope: envelope, owner: owner)
     let later = try ScheduledAction(envelope: envelope, owner: owner)
@@ -1307,23 +1246,32 @@ private struct ScopedFixture {
     let scheduler: ChannelScheduler
     let input = AgentInput(id: "input", sessionID: "s", payload: .text("scope"))
     init(
-        handler: @escaping ActionHandler,
+        function supplied: ActionFunction? = nil,
+        phases: ActionTagPhases? = nil, handler: @escaping ActionHandler,
         deliver: @escaping @Sendable (ExecutionResult) async -> ActionResultDelivery = { _ in .accepted }
     ) {
-        let function = ActionFunction(
-            path: Self.path,
-            declaration: .init(path: Self.path, doc: "Scoped fixture.", tagForm: .both),
-            displayName: "Effect", kind: .finite, completion: "Effect reached its phase.", handler: handler)
+        let functions =
+            supplied.map { [$0] }
+            ?? ["Expression", "Speech", "Caption", ""].map { node in
+                let path = Self.path(for: node)
+                return ActionFunction(
+                    path: path, declaration: .init(path: path, doc: "Scoped fixture.", tagForm: .both),
+                    displayName: "Effect", kind: .finite, completion: "Effect reached its phase.", phases: phases,
+                    handler: handler)
+            }
         scheduler = ChannelScheduler(
-            executor: fixtureExecutionPort(actions: [.init(function: function)]), deliverResult: deliver)
+            executor: fixtureExecutionPort(actions: functions.map { .init(function: $0) }), deliverResult: deliver)
+    }
+    static func path(for node: String) -> ActionIdentifier {
+        node == "Scene" ? path : ActionIdentifier(domain: node, module: "", function: "effect")
     }
     var owner: ExecutionOwner { .init(endpoint: "assistant", incarnation: "test", sessionID: input.sessionID) }
     func request(_ label: String, _ channel: String, _ phase: CallScope? = nil) throws -> ScheduledAction {
         try ScheduledAction(
             envelope: boundary(input),
             call: .init(
-                actionPath: Self.path,
-                parameters: phase == .end ? [:] : ["label": label]), channel: channel,
+                actionPath: Self.path(for: channel),
+                parameters: phase == .end ? [:] : ["label": label]),
             owner: owner,
             feedback: .terminal, scope: phase)
     }
@@ -1334,6 +1282,60 @@ private struct ScopedFixture {
         try await scheduler.finish(scope: .input(input.id), source: .endpoint(owner))
         await scheduler.finishResultDelivery()
     }
+}
+
+/// Business values belong to the Node instance, not to the shared tag runtime.
+@Node(path: "Fixture.Scopes", doc: "System")
+private final class NestedScopeOwner: Sendable {
+    private let values = Mutex<[String: String]>([:])
+    let log = ActionTestLog()
+
+    @Action(name: "effect", start: Self.start, end: Self.end)
+    func run(_ input: any FunctionInput) async throws {
+        await log.append(currentValue() ?? "outside")
+    }
+
+    private func start(_ input: any FunctionInput) async throws {
+        let id = try #require(ActionTagRuntime.current.owner)
+        let value = try #require(input.call.parameters["label"])
+        try values.withLock { values in
+            guard values.count < 64, values[id] == nil else { throw CapabilityTreeError.stateCapacity }
+            values[id] = value
+        }
+    }
+
+    private func end(_ input: any FunctionInput) async throws {
+        let id = try #require(ActionTagRuntime.current.owner)
+        let value = try #require(values.withLock { $0.removeValue(forKey: id) })
+        await log.append("end " + value)
+    }
+
+    private func currentValue() -> String? {
+        let context = ActionTagRuntime.current
+        return values.withLock { values in
+            ([context.owner].compactMap { $0 } + context.ancestors.reversed())
+                .compactMap { values[$0] }.first
+        }
+    }
+
+    var isEmpty: Bool { values.withLock { $0.isEmpty } }
+}
+
+@Test(.timeLimit(.minutes(1))) func sameNameClosingsRestoreTheEnclosingValue() async throws {
+    let owner = NestedScopeOwner()
+    let function = try #require(owner.nodeFunctions.first)
+    #expect(function.declaration?.tagForm == .both)
+    let fixture = ScopedFixture(function: function, handler: { _ in })
+    try await fixture.send("outer", "Scene", .start)
+    try await fixture.send("inner", "Scene", .start)
+    try await fixture.send("inspect", "Scene")
+    try await fixture.send("", "Scene", .end)
+    try await fixture.send("inspect", "Scene")
+    try await fixture.send("", "Scene", .end)
+    try await fixture.send("inspect", "Scene")
+    try await fixture.finish()
+    #expect(await owner.log.values == ["inner", "end inner", "outer", "end outer", "outside"])
+    #expect(owner.isEmpty)
 }
 
 @Test(.timeLimit(.minutes(1))) func pairedBusinessEndJoinsItsBodyWithoutReservingTheLane() async throws {
@@ -1366,8 +1368,8 @@ private struct ScopedFixture {
         source: .writer, context: fixture.input.context,
         output: .actionCall(
             .init(
-                actionPath: .init(domain: "Fixture", module: "Scopes", function: "effect"),
-                channel: "Expression", parameters: ["label": "peer"])), sequence: 1)
+                actionPath: .init(domain: "Caption", module: "", function: "effect"),
+                parameters: ["label": "peer"])), sequence: 1)
     try await fixture.scheduler.enqueue(invocation: ScheduledAction(envelope: peer))
     try await fixture.scheduler.finish(scope: .input(fixture.input.id), source: .writer)
     #expect((await log.values).contains("peer.single"))

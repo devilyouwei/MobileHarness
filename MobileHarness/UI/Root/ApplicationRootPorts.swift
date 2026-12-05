@@ -36,7 +36,6 @@
         var modelResourceControls: any ModelResourcesControlling { get }
         var album: UIAlbumContainer { get }
         var recordDestinations: [AgentRecordDestination] { get }
-        func navigate(_ destination: AppDestination?)
         func cameraPreview() -> AnyView
         func navigationChanged()
         func prepare(progress: @MainActor (String) -> Void) async throws

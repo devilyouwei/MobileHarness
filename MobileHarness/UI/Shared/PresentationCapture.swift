@@ -1,7 +1,8 @@
 import Foundation
 
 public enum PresentationCaptureError: String, Error, Sendable {
-    case unavailable, unsupportedTarget, timedOut, incompleteCapture, staleSnapshot, unsupportedInput, busy
+    case unavailable, unsupportedTarget, timedOut, incompleteCapture, staleSnapshot, unsupportedInput, invalidValue,
+        busy
 }
 
 public enum PresentationSwipeDirection: String, Sendable { case up, down }
@@ -19,11 +20,11 @@ public enum PresentationSwipeDirection: String, Sendable { case up, down }
         let window: UIWindow
         let view: UIView
         let bounds: CGRect
-        let pageID: String?
         public var identity: ObjectIdentifier { ObjectIdentifier(view) }
 
-        init?(_ view: UIView, pageID: String? = nil) {
+        init?(_ view: UIView) {
             guard let window = (view as? UIWindow) ?? view.window, !window.isHidden, !view.isHidden,
+                window.rootViewController?.presentedViewController == nil,
                 window.windowScene?.activationState == .foregroundActive
             else { return nil }
             let bounds = window.convert(view.bounds, from: view).intersection(window.bounds)
@@ -31,14 +32,22 @@ public enum PresentationSwipeDirection: String, Sendable { case up, down }
             self.window = window
             self.view = view
             self.bounds = bounds
-            self.pageID = pageID
+        }
+
+        /// Observe current controls without rendering pixels or consuming an input receipt.
+        public var visibleComponents: [PresentationComponent] {
+            controls.values.compactMap { $0.view.component }.sorted { $0.id < $1.id }
         }
 
         public func screenshot() throws -> PresentationImage {
+            guard window.rootViewController?.presentedViewController == nil else {
+                throw PresentationCaptureError.unavailable
+            }
             let format = UIGraphicsImageRendererFormat()
             format.scale = min(window.screen.scale, 1400 / max(bounds.width, bounds.height))
             let renderer = UIGraphicsImageRenderer(size: bounds.size, format: format)
             var complete = true
+            let registered = controls
             let image = renderer.image { context in
                 context.cgContext.translateBy(x: -bounds.minX, y: -bounds.minY)
                 for layer in sceneWindows {
@@ -47,28 +56,69 @@ public enum PresentationSwipeDirection: String, Sendable { case up, down }
                         complete = false
                     }
                 }
+                // Secure text may transiently show the last typed character.
+                context.cgContext.setFillColor(UIColor.black.cgColor)
+                visit(view) { child, frame in
+                    if (child as? UITextField)?.isSecureTextEntry == true
+                        || (child as? PresentationTapView)?.component?.role == .secureField
+                    {
+                        context.cgContext.fill(frame)
+                    }
+                }
             }
             guard complete, let pixels = image.cgImage, let data = image.jpegData(compressionQuality: 0.85),
                 !data.isEmpty, data.count <= 1_048_576
             else { throw PresentationCaptureError.incompleteCapture }
             return .init(
                 data: data, width: pixels.width, height: pixels.height, surface: self,
-                controls: controls.mapValues(\.frame), scrollOffsets: scrollOffsets)
+                controls: registered.mapValues(\.frame), components: registered.compactMapValues { $0.view.component },
+                scrollOffsets: scrollOffsets)
         }
 
         public func tap(_ image: PresentationImage, x: Double, y: Double) throws {
             let point = try livePoint(image, x: x, y: y)
-            let matches = image.controls.filter { $0.value.contains(point) }
+            let matches = image.controls.filter { entry in
+                entry.value.contains(point) && (image.components[entry.key]?.operations.contains(.activate) ?? true)
+            }
             guard matches.count == 1, let recorded = matches.first else {
                 throw PresentationCaptureError.unsupportedInput
             }
-            guard let control = controls[recorded.key], control.frame == recorded.value else {
-                throw PresentationCaptureError.staleSnapshot
+            let control = try liveControl(image, id: recorded.key, point: point)
+            try control.perform(.activate, nil)
+        }
+
+        public func operate(
+            _ image: PresentationImage, id: String, operation: PresentationComponent.Operation,
+            value: String?
+        ) throws {
+            let matches = image.components.filter { $0.value.id == id }
+            guard matches.count == 1, let match = matches.first, let frame = image.controls[match.key],
+                match.value.operations.contains(operation), match.value.enabled
+            else { throw PresentationCaptureError.unsupportedInput }
+            guard operation == .activate ? value == nil : value != nil else {
+                throw PresentationCaptureError.invalidValue
             }
-            guard let hit = window.hitTest(point, with: nil), hit === view || hit.isDescendant(of: view),
+            let point = try livePoint(
+                image, x: (frame.midX - bounds.minX) / bounds.width,
+                y: (frame.midY - bounds.minY) / bounds.height)
+            let overlapped = controls.contains { key, candidate in
+                guard key != match.key, candidate.frame.contains(point), candidate.view.enabled else { return false }
+                return candidate.view.component.map { !$0.operations.isEmpty } ?? true
+            }
+            guard !overlapped else { throw PresentationCaptureError.unsupportedInput }
+            let control = try liveControl(image, id: match.key, point: point)
+            try control.perform(operation, value)
+        }
+
+        private func liveControl(_ image: PresentationImage, id: ObjectIdentifier, point: CGPoint) throws
+            -> PresentationTapView
+        {
+            guard let control = controls[id], control.view.enabled, control.frame == image.controls[id],
+                control.view.component == image.components[id],
+                let hit = window.hitTest(point, with: nil), hit === view || hit.isDescendant(of: view),
                 let owner = controller(for: control.view), controller(for: hit) === owner
             else { throw PresentationCaptureError.staleSnapshot }
-            control.view.action()
+            return control.view
         }
 
         public func swipe(_ image: PresentationImage, x: Double, y: Double, direction: PresentationSwipeDirection)
@@ -106,7 +156,8 @@ public enum PresentationSwipeDirection: String, Sendable { case up, down }
 
         private func livePoint(_ image: PresentationImage, x: Double, y: Double) throws -> CGPoint {
             try Task.checkCancellation()
-            guard image.identity == identity, image.bounds == bounds, image.scrollOffsets == scrollOffsets,
+            guard window.rootViewController?.presentedViewController == nil,
+                image.identity == identity, image.bounds == bounds, image.scrollOffsets == scrollOffsets,
                 x.isFinite, y.isFinite, (0..<1).contains(x), (0..<1).contains(y)
             else { throw PresentationCaptureError.staleSnapshot }
             let point = CGPoint(x: bounds.minX + x * bounds.width, y: bounds.minY + y * bounds.height)
@@ -122,8 +173,9 @@ public enum PresentationSwipeDirection: String, Sendable { case up, down }
         private var controls: [ObjectIdentifier: (view: PresentationTapView, frame: CGRect)] {
             var result: [ObjectIdentifier: (view: PresentationTapView, frame: CGRect)] = [:]
             visit(view) { child, frame in
-                if let tap = child as? PresentationTapView, tap.enabled,
-                    pageID == nil || tap.pageID == pageID || (pageID == "home" && tap.pageID == nil)
+                if let tap = child as? PresentationTapView, tap.enabled || tap.component != nil,
+                    let hit = window.hitTest(CGPoint(x: frame.midX, y: frame.midY), with: nil),
+                    let owner = controller(for: tap), controller(for: hit) === owner
                 {
                     result[ObjectIdentifier(tap)] = (tap, frame)
                 }
@@ -189,44 +241,41 @@ public enum PresentationSwipeDirection: String, Sendable { case up, down }
         public let height: Int
         fileprivate let identity: ObjectIdentifier
         fileprivate let bounds: CGRect
+        fileprivate let components: [ObjectIdentifier: PresentationComponent]
+        public var visibleComponents: [PresentationComponent] {
+            components.values.sorted { $0.id < $1.id }
+        }
         fileprivate let controls: [ObjectIdentifier: CGRect]
         fileprivate let scrollOffsets: [ObjectIdentifier: CGPoint]
 
         fileprivate init(
             data: Data, width: Int, height: Int, surface: PresentationSurface,
-            controls: [ObjectIdentifier: CGRect], scrollOffsets: [ObjectIdentifier: CGPoint]
+            controls: [ObjectIdentifier: CGRect], components: [ObjectIdentifier: PresentationComponent],
+            scrollOffsets: [ObjectIdentifier: CGPoint]
         ) {
             self.data = data
             self.width = width
             self.height = height
             identity = surface.identity
             bounds = surface.bounds
+            self.components = components
             self.controls = controls
             self.scrollOffsets = scrollOffsets
         }
     }
 
     @MainActor private final class PresentationTapView: UIView {
-        var action: () -> Void = {}
-        var enabled = false
-        var pageID: String?
-    }
-
-    private struct PresentationInputPageKey: EnvironmentKey {
-        static let defaultValue: String? = nil
-    }
-
-    extension EnvironmentValues {
-        var presentationInputPageID: String? {
-            get { self[PresentationInputPageKey.self] }
-            set { self[PresentationInputPageKey.self] = newValue }
+        var component: PresentationComponent?
+        var perform: (PresentationComponent.Operation, String?) throws -> Void = { _, _ in
+            throw PresentationCaptureError.unsupportedInput
         }
+        var enabled = false
     }
 
     @MainActor private struct PresentationTapMarker: UIViewRepresentable {
         @Environment(\.isEnabled) private var enabled
-        @Environment(\.presentationInputPageID) private var pageID
-        let action: () -> Void
+        let component: PresentationComponent?
+        let perform: (PresentationComponent.Operation, String?) throws -> Void
         func makeUIView(context: Context) -> UIView {
             let marker = PresentationTapView()
             marker.isUserInteractionEnabled = false
@@ -235,15 +284,32 @@ public enum PresentationSwipeDirection: String, Sendable { case up, down }
         }
         func updateUIView(_ view: UIView, context: Context) {
             guard let marker = view as? PresentationTapView else { return }
-            marker.action = action
-            marker.enabled = enabled
-            marker.pageID = pageID
+            marker.perform = perform
+            marker.enabled = enabled && (component?.enabled ?? true)
+            marker.component = component
+            marker.component?.enabled = marker.enabled
         }
     }
 
     extension View {
+        @MainActor public func presentationComponent(
+            _ component: PresentationComponent,
+            perform: @escaping (PresentationComponent.Operation, String?) throws -> Void
+        ) -> some View {
+            background { PresentationTapMarker(component: component, perform: perform).allowsHitTesting(false) }
+        }
+
+        /// A descriptive marker for a passive view. It cannot receive input.
+        @MainActor public func presentationComponent(id: String, role: PresentationComponent.Role, label: String)
+            -> some View
+        {
+            presentationComponent(.init(id: id, role: role, label: label)) { _, _ in
+                throw PresentationCaptureError.unsupportedInput
+            }
+        }
+
         @MainActor func presentationTap(_ action: @escaping () -> Void) -> some View {
-            background { PresentationTapMarker(action: action).allowsHitTesting(false) }
+            background { PresentationTapMarker(component: nil) { _, _ in action() }.allowsHitTesting(false) }
         }
     }
 #endif

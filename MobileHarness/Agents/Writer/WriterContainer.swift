@@ -29,12 +29,19 @@ public struct WriterBackgroundExecution: Sendable {
 
 /// Root-owned role lifecycle. It never shuts down the borrowed Gateway roots.
 @MainActor public final class WriterContainer {
+    public func activity() async -> AgentRoleActivity {
+        let status = await agent?.status()
+        return .init(
+            id: "writer", phase: status?.lifecycle.rawValue, queuedInputs: status?.queuedInputs,
+            processedInputs: status?.processedInputs, installed: agent != nil, closed: closed)
+    }
+
     private var agent: WriterAgent?
     private var executions: (any WriterExecutionRepository)?
     private var communications: (any AgentMessageRepository)?
     private var historyStore: WriterHistoryStore?
     private var manager: AgentManager?
-    private var output: OutputGateway?
+    private var output: AgentOutputRouter?
     private var registered = false
     private var closed = false
     private var startBackground: WriterBackgroundExecution.Start?
@@ -60,14 +67,14 @@ public struct WriterBackgroundExecution: Sendable {
         records = WriterRecords(executions: executions, historyStore: historyStore)
     }
     func install(
-        manager: AgentManager, output: OutputGateway, model: @escaping @Sendable () async throws -> ChatModel,
-        streaming: any ArtifactStreaming, language: @escaping @Sendable () -> String
+        manager: AgentManager, output: AgentOutputRouter, model: @escaping @Sendable () async throws -> ChatModel,
+        streaming: any ArtifactStreaming, tree: ActionCapabilityNode, language: @escaping @Sendable () -> String
     ) throws {
         guard !closed, agent == nil, let historyStore, let executions, let communications else {
             throw WriterFailure.unavailable
         }
         agent = try WriterAgent(
-            model: model, streaming: streaming, history: historyStore, executions: executions,
+            tree: tree, model: model, streaming: streaming, history: historyStore, executions: executions,
             communications: communications,
             startBackground: startBackground, language: language)
         records?.language = language
@@ -80,7 +87,9 @@ public struct WriterBackgroundExecution: Sendable {
         try await manager.register(agent)
         registered = true
         do {
-            await agent.bind(try await output.consumer(for: agent), messaging: try await output.messaging(for: .writer))
+            let binding = try await output.bindOutput(for: agent)
+            await agent.bind(
+                execution: binding.execution, peer: binding.peer, messaging: try await output.messaging(for: .writer))
             try await manager.start(.writer)
         } catch {
             let primary = error
@@ -105,10 +114,5 @@ public struct WriterBackgroundExecution: Sendable {
             registered = false
         }
     }
-    public func stateSnapshot() async throws -> AgentStateSnapshot {
-        if let agent { return await agent.observationSnapshot() }
-        return .init(
-            path: "agents.writer", business: ["lifecyclePhase": .lifecyclePhase(nil, closed: closed)],
-            runtime: ["installed": .flag(false)])
-    }
+
 }

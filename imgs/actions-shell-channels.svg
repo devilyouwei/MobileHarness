@@ -31,7 +31,7 @@
     <text x="120" y="156">Writer main</text>
     <text x="377" y="110">Release to channel</text>
     <text x="639" y="28">Speech FIFO</text>
-    <text x="639" y="82">Caption FIFO</text>
+    <text x="639" y="82">Avatar FIFO</text>
     <text x="639" y="136">Expression FIFO</text>
     <text x="639" y="190">Camera FIFO</text>
   </g>

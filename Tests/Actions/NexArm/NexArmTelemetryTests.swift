@@ -1,4 +1,3 @@
-import Actions
 import AgentCore
 import CallRuntime
 import ExecutionRuntime
@@ -9,6 +8,7 @@ import PlatformKit
 import StorageCore
 import Testing
 
+@testable import Actions
 @testable import Agents
 
 private func telemetryPacket(_ pose: [Int]) throws -> NexArmPacket {
@@ -381,11 +381,8 @@ extension LiveRuntimeTests {
                 invocation: ActionInvocation(
                     source: .assistant, input: input,
                     call: ActionCall(
-                        actionPath: ActionPath(
-                            domain: "NexArm",
-                            module: ["shakeBase", "reset", "moveMotor", "resetMotor"].contains(function)
-                                ? "Motion" : "Gesture", function: function),
-                        channel: channel, parameters: ["cycles": "1"])))
+                        actionPath: ActionPath(domain: "NexArm", module: "", function: function),
+                        parameters: ["cycles": "1"])))
         }
         try await scheduler.finish(scope: .input(input.id), source: AgentID(rawValue: "assistant"))
         #expect(await link.writes == 14)
@@ -425,7 +422,7 @@ extension LiveRuntimeTests {
 
 @Test(.actionCatalog) func nexArmMotorScopeFreshnessAndFeedbackWatchdogAreIndependent() {
     let start = ContinuousClock.now
-    var tracker = NexArmSegmentTracker(
+    var tracker = NexArmPositionObservation(
         targets: [4: 1500], started: start,
         deadline: start.advanced(by: .seconds(1)))
     var joints = NexArmGesture.referenceHomeJoints
@@ -439,7 +436,7 @@ extension LiveRuntimeTests {
     joints[5] -= 300
     tracker.observe(joints: joints, at: start.advanced(by: .milliseconds(200)))
     #expect(tracker.outcome(at: start.advanced(by: .milliseconds(200))) == .arrived)
-    var stuck = NexArmSegmentTracker(
+    var stuck = NexArmPositionObservation(
         targets: [4: 1600], started: start,
         deadline: start.advanced(by: .seconds(1)))
     var health = NexArmFeedbackWatchdog(started: start)

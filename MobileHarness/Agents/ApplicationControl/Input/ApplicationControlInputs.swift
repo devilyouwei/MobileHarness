@@ -1,8 +1,8 @@
 import AgentCore
 import Foundation
 
-/// Small model-facing projection of admitted application observations, independent of execution results.
-public struct ApplicationStateSnapshot: Codable, Sendable, Equatable {
+/// Role-private admitted environment observations, independent of execution results.
+struct ApplicationEnvironmentSnapshot: Codable, Sendable, Equatable {
     public let scene: String
     public let modelPreparation: String
     public let sceneSequence: UInt64?
@@ -40,7 +40,7 @@ extension AgentMessage { public var appEnvironment: AppEnvironmentFact? { conten
 
 public struct AppInteractionIntent: Codable, Sendable, Equatable {
     public static let contract = "app.interaction"
-    public enum Kind: String, Codable, Sendable { case device, navigation }
+    public enum Kind: String, Codable, Sendable { case device }
     public let kind: Kind
     public let parameters: [String: String]
     public init(kind: Kind, parameters: [String: String]) {
@@ -52,11 +52,12 @@ public struct AppInteractionIntent: Codable, Sendable, Equatable {
             AgentMessage(contract: Self.contract, content: self, maximumBytes: 2048, validate: { try $0.validate() }))
         return ProcessingContext(sessionID: sessionID, source: "user").input(payload)
     }
+    var operation: DeviceControlRequest.Operation? {
+        parameters["operation"].flatMap(DeviceControlRequest.Operation.init(rawValue:))
+    }
     public func validate() throws {
-        let keys: Set<String> =
-            kind == .navigation
-            ? ["destination"] : ["operation", "id", "value", "action", "fence"]
-        guard Set(parameters.keys).isSubset(of: keys), parameters.count <= 5,
+        let keys: Set<String> = ["operation", "id", "value", "action", "fence"]
+        guard operation != nil, Set(parameters.keys).isSubset(of: keys), parameters.count <= 5,
             parameters.values.allSatisfy({ $0.utf8.count <= 128 })
         else { throw CommunicationError.invalidPayload }
     }
@@ -70,23 +71,9 @@ enum ApplicationControlTaskInput {
         switch contract {
         case AppInteractionIntent.contract:
             let value = try JSONDecoder().decode(AppInteractionIntent.self, from: signal.data)
+            guard value.operation?.isConnectionOperation == true else { throw CommunicationError.unsupportedContract }
             return AgentMessage(
                 contract: contract, content: value, maximumBytes: 2048, validate: { try $0.validate() })
-        case ModelResourceIntent.contract:
-            let value = try JSONDecoder().decode(ModelResourceIntent.self, from: signal.data)
-            if case .retire = value { throw CommunicationError.unauthorized }
-            return AgentMessage(
-                contract: contract, content: value, maximumBytes: 2048, validate: { try $0.validate() })
-        case ProviderSettingsIntent.contract:
-            return AgentMessage(
-                contract: contract,
-                content: try JSONDecoder().decode(ProviderSettingsIntent.self, from: signal.data), maximumBytes: 512,
-                validate: { try $0.validate() })
-        case ProviderDiscoveryIntent.contract:
-            return AgentMessage(
-                contract: contract,
-                content: try JSONDecoder().decode(ProviderDiscoveryIntent.self, from: signal.data), maximumBytes: 512,
-                validate: { try $0.validate() })
         default: throw CommunicationError.unsupportedContract
         }
     }

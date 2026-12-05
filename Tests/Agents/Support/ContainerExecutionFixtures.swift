@@ -11,7 +11,7 @@ import Testing
 @testable import Gateway
 
 extension ActionCall {
-    static let waitPath = ActionPath(domain: "Shell", module: "Scheduler", function: "wait")
+    static let waitPath = ActionPath(domain: "", module: "", function: "wait")
     var isWait: Bool { actionPath == Self.waitPath }
 }
 
@@ -34,7 +34,7 @@ func fixtureDescriptor(_ binding: ActionBinding) -> ActionExecutionDescriptor {
 func fixtureExecutionPort(actions: [ActionBinding], tools: [ActionBinding] = []) -> ActionsExecutionPort {
     let actions =
         actions
-        + ShellModule().definitions.filter { function in
+        + SystemActionApp.functions.filter { function in
             !actions.contains { $0.path == function.path }
         }.map { ActionBinding(function: $0) }
     let instance = Task { @MainActor in
@@ -92,7 +92,7 @@ extension ChannelScheduler {
     }
 }
 
-extension InputGateway {
+extension AgentPeerTransport {
     init(
         manager: AgentManager, policy: CommunicationPolicy? = nil,
         signalAggregation: @escaping @Sendable (AgentInput) -> Bool = {
@@ -162,12 +162,12 @@ private struct FixtureExecutionEngine: ActionExecutionEngine {
         try await resources.close(endpoint: endpoint, incarnation: incarnation)
     }
     func closeResources(sessionID: String) async throws { try await resources.close(sessionID: sessionID) }
-    func bindSignals(_ binding: ActionSignalBinding) throws {}
+    func bindFeedback(_ binding: ActionExecutionFeedback) throws {}
 }
 
-extension OutputGateway {
+extension AgentOutputRouter {
     init(
-        manager: AgentManager, requests: InputGateway, tools: ToolRegistry,
+        manager: AgentManager, requests: AgentPeerTransport, tools: ToolRegistry,
         actions: ChannelScheduler? = nil, policy: CommunicationPolicy? = nil,
         actionFeedback: ActionFeedback = .failuresOnly, observedContracts: Set<String> = [],
         observeEvent: (@Sendable (AgentInput) async throws -> Void)? = nil,
@@ -203,11 +203,10 @@ extension CapabilityCoverage {
     static func validate(actions: ActionRegistry, toolPaths: Set<String>, capabilities: [CapabilityRegistry]) throws {
         var entries = actions.bindings.map(fixtureDescriptor)
         for path in toolPaths {
-            let pieces = path.split(separator: ".").map(String.init)
-            guard pieces.count == 3 else { throw HarnessError.forbiddenTool }
+            guard let identifier = ActionIdentifier(path: path) else { throw HarnessError.forbiddenTool }
             entries.append(
                 .init(
-                    path: .init(domain: pieces[0], module: pieces[1], function: pieces[2]), declaration: nil,
+                    path: identifier, declaration: nil,
                     displayName: path, kind: .finite, protocols: [.tool], executionPolicy: .direct,
                     directResultPolicy: .returning))
         }

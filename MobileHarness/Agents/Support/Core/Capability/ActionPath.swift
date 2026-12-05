@@ -1,4 +1,6 @@
-/// An explicitly registered three-level capability address; never a reflected source path.
+import FunctionContracts
+
+/// An explicitly registered capability address; never a reflected source path.
 public struct ActionPath: Codable, Hashable, Sendable, CustomStringConvertible {
     public let domain: String
     public let module: String
@@ -10,14 +12,8 @@ public struct ActionPath: Codable, Hashable, Sendable, CustomStringConvertible {
         self.function = function
     }
 
-    public var isValid: Bool {
-        [domain, module, function].allSatisfy { segment in
-            let bytes = Array(segment.utf8)
-            func letter(_ b: UInt8) -> Bool { (65...90).contains(b) || (97...122).contains(b) || b == 95 }
-            guard let first = bytes.first, bytes.count <= 64, letter(first) else { return false }
-            return bytes.dropFirst().allSatisfy { letter($0) || (48...57).contains($0) || $0 == 45 }
-        }
-    }
-
-    public var description: String { "\(domain).\(module).\(function)" }
+    private var identifier: ActionIdentifier { .init(domain: domain, module: module, function: function) }
+    public var nodePath: String { identifier.nodePath }
+    public var isValid: Bool { identifier.isValid }
+    public var description: String { identifier.description }
 }

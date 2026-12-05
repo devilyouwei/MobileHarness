@@ -26,6 +26,7 @@
         private let scroll = UIScrollView()
         private weak var tap: UIView?
         private var activations = 0
+        private var settingsOpened = false
         private var task: Task<Void, Never>?
 
         func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
@@ -62,6 +63,11 @@
             native.addSubview(tapView)
             tapHost.didMove(toParent: controller)
             tap = tapView
+            let settings = UIHostingController(rootView: Button("Settings") { self.settingsOpened = true })
+            controller.addChild(settings)
+            settings.view.frame = CGRect(x: 155, y: 0, width: 90, height: 44)
+            native.addSubview(settings.view)
+            settings.didMove(toParent: controller)
             metal.backgroundColor = .black
             let appWindow = UIWindow(windowScene: scene)
             appWindow.rootViewController = controller
@@ -98,7 +104,7 @@
                     let second = try await capture(
                         pass: "updated", metalColor: .init(red: 1, green: 1, blue: 1, alpha: 1),
                         expected: ["native": [0, 255, 255], "web": [255, 0, 255], "metal": [255, 255, 255]])
-                    let interaction = try checkProductionCaptureAndInput()
+                    let interaction = try await checkProductionCaptureAndInput()
                     try writeJSON(["initial": first, "updated": second, "production": interaction])
                 } catch {
                     try? writeJSON(["error": String(describing: error)])
@@ -106,7 +112,7 @@
             }
         }
 
-        private func checkProductionCaptureAndInput() throws -> [String: Any] {
+        private func checkProductionCaptureAndInput() async throws -> [String: Any] {
             guard let window, let tap, let page = PresentationSurface(window),
                 let pane = PresentationSurface(native)
             else {
@@ -157,9 +163,29 @@
             guard activations == 1, moved, staleRejected, movedBack, atBoundary,
                 crop.width < full.width || crop.height < full.height
             else { throw ProbeFailure.interactionFailed }
+            do {
+                try pane.tap(atStart, x: 200 / native.bounds.width, y: 22 / native.bounds.height)
+                throw ProbeFailure.interactionFailed
+            } catch PresentationCaptureError.unsupportedInput {}
+            guard !settingsOpened, let controller = window.rootViewController else {
+                throw ProbeFailure.interactionFailed
+            }
+            await withCheckedContinuation { done in
+                controller.present(UIViewController(), animated: false) { done.resume() }
+            }
+            guard PresentationSurface(native) == nil else { throw ProbeFailure.interactionFailed }
+            do {
+                try pane.tap(atStart, x: tapCenter.x, y: tapCenter.y)
+                throw ProbeFailure.interactionFailed
+            } catch PresentationCaptureError.staleSnapshot {}
+            do {
+                _ = try pane.screenshot()
+                throw ProbeFailure.interactionFailed
+            } catch PresentationCaptureError.unavailable {}
             try full.data.write(to: documents.appendingPathComponent("production-page.jpg"), options: .atomic)
             try crop.data.write(to: documents.appendingPathComponent("production-window.jpg"), options: .atomic)
             return [
+                "manualSettingsRejected": !settingsOpened, "modalRejected": true,
                 "tapCount": activations, "scrollUp": moved, "scrollDown": movedBack,
                 "staleRejected": staleRejected, "boundary": atBoundary,
                 "pagePixels": pagePixels, "windowPixels": panePixels,

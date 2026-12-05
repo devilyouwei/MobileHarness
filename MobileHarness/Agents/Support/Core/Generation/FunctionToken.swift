@@ -13,13 +13,13 @@ public enum FunctionToken: Equatable, Sendable {
 public enum GenerationError: Error, Equatable, Sendable {
     case malformedMarkup, invalidUTF8, invalidEntity, incompleteDocument, closed, limitExceeded
     case unknownCapability, duplicateAlias, invalidParameters
-    /// Control functions are sequential Agent decisions, so they cannot join an Action scope.
-    case controlInsideGroup
+    /// A mount mutation must finish in emission order outside scheduled Action groups.
+    case mountedActionInsideGroup
 }
 
 /// A rejected model invocation carries no executable path or arguments.
 public struct CallRejection: Error, Equatable, Sendable {
-    public enum Kind: Equatable, Sendable { case action, control, tool }
+    public enum Kind: Equatable, Sendable { case action, tool }
     public let kind: Kind
     public let alias: String
     public let callID: String?
@@ -40,8 +40,6 @@ public enum GenerationEvent: Equatable, Sendable {
     /// Code-generated execution, including natural-text presentation. Never model feedback.
     case runtimeAction(ActionCall)
     case tool(ToolCall)
-    /// Control request run by the owning Agent (`self` or `peer`); never forwarded to Actions.
-    case control(ControlCall)
 
     public var actionCall: ActionCall? {
         switch self {

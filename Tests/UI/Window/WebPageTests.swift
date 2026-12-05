@@ -41,9 +41,8 @@ import UI
             #expect(observation.title == "Native Web Fixture")
             #expect(observation.text.contains("Rendered with JavaScript"))
             #expect(observation.diagnostics.isEmpty)
-            let state = try await page.stateSnapshot()
-            #expect(state.business["content"] == .text("local"))
-            #expect(state.business["url"] == .unknown)
+            #expect(URL(string: observation.url)?.isFileURL == true)
+            #expect(page.lastObservation?.title == observation.title)
             #expect(page.snapshotIdentity == nil)
             await #expect(throws: WebPageError.notVisible) { try await page.snapshot() }
             let window = NSWindow(
@@ -95,11 +94,10 @@ import UI
             #expect(page.snapshotIdentity == nil)
             await #expect(throws: WebPageError.unavailable) { try await page.snapshot() }
             page.close()
-            let closed = try await page.stateSnapshot()
-            #expect(closed.business["content"] == .text("empty") && closed.business["url"] == .unknown)
+            #expect(page.lastObservation == nil && page.address.isEmpty)
         }
 
-        @Test @MainActor func webSessionStateListsAllOwnersAndHidesLocalPaths() async throws {
+        @Test @MainActor func webSessionsRetainIndependentNativeObservations() async throws {
             let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
             try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
             defer { try? FileManager.default.removeItem(at: root) }
@@ -119,24 +117,13 @@ import UI
                 try "<title>\(title)</title><h1>\(title)</h1>".write(to: entry, atomically: true, encoding: .utf8)
                 _ = try await page.loadLocal(entry)
             }
-            let state = try await pages.stateSnapshot()
-            #expect(state.business["content"] == .text("empty"))
-            guard case .array(let sessions) = state.business["sessions"] else {
-                Issue.record("Missing session facts")
-                return
-            }
-            #expect(sessions.count == 2)
-            let json = String(decoding: try JSONEncoder().encode(state), as: UTF8.self)
-            for reference in references { #expect(json.contains(reference)) }
-            for id in ids { #expect(!json.contains(id.uuidString)) }
-            #expect(json.contains("Writer A") && json.contains("Writer B"))
-            #expect(!json.contains(root.path) && !json.contains("file:"))
+            #expect(pages.lastObservation == nil)
+            #expect(pages.sessions.count == 2)
+            #expect(ids.compactMap { pages.reference(for: $0) } == references)
+            #expect(ids.compactMap { pages.sessions[$0]?.lastObservation?.title } == ["Writer A", "Writer B"])
             pages.removeSession(windowID: ids[0])
-            guard case .array(let remaining) = try await pages.stateSnapshot().business["sessions"] else {
-                Issue.record("Missing remaining page")
-                return
-            }
-            #expect(remaining.count == 1)
+            #expect(pages.sessions.count == 1 && pages.reference(for: ids[0]) == nil)
+
         }
 
         @Test @MainActor func webNavigationPreemptsInFlightInspectionInsteadOfRejectingRender() async throws {

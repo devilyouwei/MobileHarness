@@ -92,15 +92,53 @@ public actor AgentContextRepository<State: AgentContextState> {
         return result
     }
 
+    public func recordExecution(
+        _ input: AgentInput, retainingLast: Int,
+        mutation: @Sendable (inout AgentContext<State>) throws -> Void = { _ in }
+    ) async throws {
+        let data: Data
+        let encoder = JSONEncoder()
+        switch input.payload {
+        case .actionResult(let result): data = try encoder.encode(result)
+        case .toolResult(let result): data = try encoder.encode(result)
+        case .executionFeedback(let feedback): data = try encoder.encode(feedback)
+        case .activityEvent(let event): data = try encoder.encode(event)
+        default: throw CommunicationError.invalidPayload
+        }
+        let record = try AgentContext<State>.Record(
+            taskID: input.taskScope?.id ?? input.metadata.parentID ?? input.id,
+            kind: input.metadata.contract, data: data)
+        try await update { context in
+            try context.append(record, retainingLast: retainingLast)
+            try mutation(&context)
+        }
+    }
+
+    /// A producer can prepare an output before transport admission or delivery.
+    public func recordOutgoing(_ output: OutgoingAgentMessage, parent: AgentInput, retainingLast: Int? = nil)
+        async throws
+    {
+        let evidence = OutgoingMessageEvidence(
+            messageID: output.id, sessionID: parent.sessionID, rootID: parent.metadata.rootID, parentID: parent.id,
+            source: agentID, target: output.target, contract: output.message.contract, content: output.content)
+        let data = try JSONEncoder().encode(evidence)
+        try await update {
+            try $0.append(
+                .init(
+                    id: output.id, taskID: parent.taskScope?.id ?? parent.id, kind: "communication.output", data: data),
+                retainingLast: retainingLast)
+        }
+    }
+
     /// The caller owns classification, ordering, consumption and retention policy.
     public func recordSignal(
-        _ input: AgentInput, disposition: SignalDisposition, admissionSequence: UInt64,
+        _ input: AgentInput, disposition _: SignalDisposition, admissionSequence: UInt64,
         consumed: Bool, retainingLast: Int? = nil,
         mutation: @Sendable (inout AgentContext<State>) throws -> Void = { _ in }
     ) async throws {
         let data = try JSONEncoder().encode(SignalEvidence(input))
         let record = try AgentContext<State>.Record(
-            taskID: input.taskScope?.id ?? (disposition == .feedback ? input.metadata.parentID ?? input.id : input.id),
+            taskID: input.taskScope?.id ?? input.id,
             kind: input.metadata.contract, data: data)
         let batch = try SignalBatch(
             taskID: input.taskScope?.id ?? input.id, signalIDs: [input.id], admissionSequence: admissionSequence)
@@ -113,13 +151,24 @@ public actor AgentContextRepository<State: AgentContextState> {
 }
 
 /// Neutral durable evidence; domain records are encoded by the owning preprocessor.
+public struct OutgoingMessageEvidence: Codable, Sendable {
+    public let messageID: String
+    public let sessionID: String
+    public let rootID: String
+    public let parentID: String
+    public let source: AgentID
+    public let target: AgentID?
+    public let contract: String
+    public let content: Data
+}
+
 public struct SignalEvidence: Codable, Sendable {
     public let signalID: String
     public let sessionID: String
     public let rootID: String
     public let parentID: String?
     public let source: String
-    public let origin: SignalOrigin
+    public let origin: InputOrigin
     public let contract: String
     public let sequence: UInt64
     public let content: Data?
@@ -135,9 +184,7 @@ public struct SignalEvidence: Codable, Sendable {
         switch input.payload {
         case .text(let text): content = Data(text.utf8)
         case .observation(let message): content = try message.encodedContent()
-        case .toolResult(let result): content = try JSONEncoder().encode(result)
-        case .actionResult(let result): content = try JSONEncoder().encode(result)
-        case .executionFeedback(let result): content = try JSONEncoder().encode(result)
+        case .toolResult, .actionResult, .executionFeedback, .activityEvent: throw CommunicationError.invalidPayload
         default: content = nil
         }
     }

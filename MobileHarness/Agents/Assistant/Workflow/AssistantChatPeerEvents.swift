@@ -9,24 +9,24 @@ import UI
 
 extension AssistantChatWorker {
     func receivePeerEvent(
-        _ signal: AgentTaskSignal, content: AgentTaskContent, event: AgentTaskEvent, input: AgentInput
+        scope: AgentTaskScope, content: AgentTaskContent, event: AgentTaskEvent, input: AgentInput
     ) async throws {
         let snapshot = try await contextRepository.snapshot()
-        let prior = snapshot.state.taskViews?[signal.scope.id]
-        if let prior, prior.scope != signal.scope { throw CommunicationError.scopeClosed }
+        let prior = snapshot.state.taskViews?[scope.id]
+        if let prior, prior.scope != scope { throw CommunicationError.scopeClosed }
         if prior?.terminal == true || (prior?.stage == .waitingUser && event.kind.isMilestone)
             || prior?.event?.eventID == event.eventID
             || event.sequence <= (prior?.event?.sequence ?? 0)
         {
             return
         }
-        let origin = trackedTasks[signal.scope.id]?.originDialog
+        let origin = trackedTasks[scope.id]?.originDialog
         try await contextRepository.recordSignal(
             input, disposition: .control, admissionSequence: snapshot.revision + 1, consumed: true,
             retainingLast: 4096
         ) { context in
-            let prior = context.state.taskViews?[signal.scope.id]
-            if let prior, prior.scope != signal.scope { throw CommunicationError.scopeClosed }
+            let prior = context.state.taskViews?[scope.id]
+            if let prior, prior.scope != scope { throw CommunicationError.scopeClosed }
             if prior?.terminal == true || (prior?.stage == .waitingUser && event.kind.isMilestone)
                 || prior?.event?.eventID == event.eventID
                 || event.sequence <= (prior?.event?.sequence ?? 0)
@@ -38,7 +38,7 @@ extension AssistantChatWorker {
                 else { throw CommunicationError.capacityExceeded }
                 context.state.taskViews?[retired] = nil
             }
-            var view = AgentTaskView(scope: signal.scope, content: content)
+            var view = AgentTaskView(scope: scope, content: content)
             view.goal = event.goal ?? prior?.goal
             view.originDialog = prior?.originDialog ?? origin
             view.createdAt = prior?.createdAt ?? Date()
@@ -48,10 +48,10 @@ extension AssistantChatWorker {
                 view.retainFacts(from: prior)
             }
             if context.state.taskViews == nil { context.state.taskViews = [:] }
-            context.state.taskViews?[signal.scope.id] = view
+            context.state.taskViews?[scope.id] = view
         }
         if event.kind != .inputAccepted,
-            let view = (try await contextRepository.snapshot()).state.taskViews?[signal.scope.id],
+            let view = (try await contextRepository.snapshot()).state.taskViews?[scope.id],
             view.event?.eventID == event.eventID
         {
             try await enqueuePeerTaskNotice(view, input: input)
@@ -134,7 +134,7 @@ extension AssistantChatWorker {
         if fullDuplex {
             let snapshot = try await contextRepository.snapshot()
             guard view.originDialog == snapshot.state.history.current.id else { return }
-            if snapshot.state.variables.value("speaking") == "false" {
+            if !snapshot.state.speakingPolicy.enabled {
                 // A report is kept in the conversation but never admitted as input, which would make the Assistant speak.
                 if let event = view.event, let originDialog = view.originDialog {
                     try await recordPeerTurn(id: event.eventID, text: view.text, originDialog: originDialog)
@@ -200,7 +200,7 @@ extension AssistantChatWorker {
             try Task.checkCancellation()
             guard lifecycle == .running, snapshot.state.history.current.id == notice.originDialog else { return }
             // `quiet` silences every unsolicited announcement, including peer reports.
-            guard snapshot.state.variables.value("speaking") != "false" else { return }
+            guard snapshot.state.speakingPolicy.enabled else { return }
             if notice.kind == .userInput || notice.kind?.isMilestone == true {
                 let view = snapshot.state.taskViews?[notice.scopeID]
                 guard view?.terminal == false else { return }

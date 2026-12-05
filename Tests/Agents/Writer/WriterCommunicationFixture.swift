@@ -228,6 +228,12 @@ actor WriterEvaluationSink: Agent {
         outputs: [.communication])
     nonisolated let outputs = AsyncStream<OutputEnvelope> { $0.finish() }
     var signals: [AgentTaskSignal] = []
+    func receiveRequest(_ request: AgentProtocolRequest) throws -> AgentRequestReply {
+        guard case .custom(let message) = request.body, let question = message.content(as: AgentTaskQuestion.self)
+        else { throw CommunicationError.unsupportedContract }
+        signals.append(try question.content.signal(.progress, scope: question.scope))
+        return .init(requestID: request.input.id, reference: question.scope.id, state: "received")
+    }
     func start() {}
     func pause() {}
     func resume() {}
@@ -405,7 +411,8 @@ func writerPromptCase(_ scenario: WriterPromptCase, env: [String: String], root:
     let journal = WriterHistoryStore(
         records: try WriterRecordStore(repository: records.writerMessages, logs: records.logs))
     let writer = try WriterAgent(
-        model: { ChatModel(capability: model, modelName: modelID) }, streaming: artifacts, history: journal,
+        tree: writerFixtureTree(), model: { ChatModel(capability: model, modelName: modelID) }, streaming: artifacts,
+        history: journal,
         executions: records.writerExecutions, communications: records.agentMessages)
     let sink = WriterEvaluationSink()
     let island = await IslandState()
@@ -417,16 +424,18 @@ func writerPromptCase(_ scenario: WriterPromptCase, env: [String: String], root:
     try await manager.register(writer)
     let policy = try CommunicationPolicy(
         contracts: AgentContracts.communication, configurations: AgentConfigurations.all())
-    let input = InputGateway(manager: manager, policy: policy)
+    let input = AgentPeerTransport(manager: manager, policy: policy)
     let assembly = try BehaviorAssembly(capabilityModules: [
-        ArtifactsModule(artifacts: artifacts), IslandModule(island: islandService),
+        ArtifactsActionApp(workspace: artifacts), UIActionApp(activities: IslandActivities(island: islandService)),
     ])
-    let output = await OutputGateway(
+    let output = await AgentOutputRouter(
         manager: manager, requests: input, tools: assembly.tools, policy: policy, sink: { _ in })
     try await output.bindCommunications(records.agentMessages)
-    await writer.bind(try await output.consumer(for: writer), messaging: try await output.messaging(for: .writer))
+    let writerOutput = try await output.bindOutput(for: writer)
+    await writer.bind(
+        execution: writerOutput.execution, peer: writerOutput.peer, messaging: try await output.messaging(for: .writer))
     try await manager.start(.writer)
-    _ = try await output.consumer(for: sink)
+    _ = try await output.bindOutput(for: sink)
     let messaging = WriterTestRequester(
         port: try await output.messaging(for: .assistant), receiver: sink, records: records)
     var issues: [String] = []
@@ -472,14 +481,14 @@ func writerPromptCase(_ scenario: WriterPromptCase, env: [String: String], root:
         var waitingSeen = false
         var busyChecked = false
         while true {
-            let phase = await writer.observationSnapshot().business["phase"]
-            if !busyChecked, scenario.expectCancelled == true, phase == .text("running") {
+            let phase = await writer.phases[scope.id]
+            if !busyChecked, scenario.expectCancelled == true, phase == "running" {
                 let competing = AgentTaskRequest(text: "Create a separate, independent new document")
                 _ = try await sendWriterMessage(competing, through: messaging, records: records, session: session)
                 item["busyMessageID"] = competing.id
                 busyChecked = true
             }
-            if phase == .text("waitingUser") {
+            if phase == "waitingUser" {
                 waitingSeen = true
                 if let answer = scenario.answer, !answered {
                     let signals = await sink.signals

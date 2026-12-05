@@ -9,6 +9,7 @@ import UI
 
 extension SpeechPerceptionAgent {
     func preview(_ text: String) async throws {
+        guard acceptsRecognition(vadGeneration) else { return }
         guard lifecycle == .running || lifecycle == .paused, let parent = activeInput else {
             throw CancellationError()
         }
@@ -177,7 +178,7 @@ extension SpeechPerceptionAgent {
                 id: parent.id, sessionID: interactionSessionID, payload: parent.payload,
                 metadata: parent.metadata, turn: parent.turn, taskScope: parent.taskScope)
         }
-        let action = try CommunicationAction(message: message)
+        let action = try OutgoingAgentMessage(message: message)
         if evidence == .beforePublication {
             try await recordCommunication(action, parent: parent)
             try Task.checkCancellation()
@@ -195,17 +196,8 @@ extension SpeechPerceptionAgent {
         }
     }
 
-    private func recordCommunication(_ action: CommunicationAction, parent: AgentInput) async throws {
-        let input = AgentInput(
-            id: action.id, sessionID: parent.sessionID, payload: .observation(action.message),
-            metadata: parent.metadata, turn: parent.turn, taskScope: parent.taskScope)
-        let evidence = try JSONEncoder().encode(SignalEvidence(input))
-        try await contextRepository.update {
-            try $0.append(
-                .init(
-                    id: action.id, taskID: parent.taskScope?.id ?? parent.id,
-                    kind: "communication.output", data: evidence),
-                retainingLast: SpeechPerceptionSignalPreprocessor.evidenceCapacity)
-        }
+    private func recordCommunication(_ action: OutgoingAgentMessage, parent: AgentInput) async throws {
+        try await contextRepository.recordOutgoing(
+            action, parent: parent, retainingLast: SpeechPerceptionSignalPreprocessor.evidenceCapacity)
     }
 }

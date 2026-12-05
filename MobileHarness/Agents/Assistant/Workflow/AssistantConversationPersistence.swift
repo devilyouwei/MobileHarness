@@ -7,6 +7,8 @@ import StorageCore
 import StorageTasks
 import UI
 
+import struct Actions.ForegroundTaskJournal
+
 /// Metadata-only UI projection. Exact capability requests and native pairs are retained in modelRequests.
 public enum ConversationContextBuilder {
     public static func request(system: String, user: String, conversation: AssistantConversation) throws
@@ -33,7 +35,7 @@ public enum AssistantConversationStorage {
         return AssistantHistoryStore(
             contextIdentity: repository.scopeID, records: records,
             canArchive: {
-                guard try await repository.snapshot().state.skillState?.activeTaskID == nil else {
+                guard try await repository.snapshot().state.taskState?.activeTaskID == nil else {
                     throw CommunicationError.scopeClosed
                 }
             },
@@ -73,51 +75,44 @@ extension AssistantChatWorker {
     func finishLocalDecision(
         input: AgentInput, finishRequested: Bool = true, interrupted: Bool = false, taskBoundaryOnly: Bool = false
     ) async throws {
-        guard usesSkills else { return }
-        let completed = try await contextRepository.transaction { context -> AgentTaskSkillState.TaskRecord? in
-            guard var skills = context.state.skillState,
-                skills.activeTaskID == nil || skills.taskID(for: input.id) == skills.activeTaskID
+        guard usesActionTree else { return }
+        let completed = try await contextRepository.transaction { context -> ForegroundTaskJournal.TaskRecord? in
+            guard var tasks = context.state.taskState,
+                tasks.activeTaskID == nil || tasks.taskID(for: input.id) == tasks.activeTaskID
             else {
-                context.state.skillState?.discardDecision(input.id)
                 return nil
             }
-            let activeTaskID = skills.activeTaskID
+            let activeTaskID = tasks.activeTaskID
             if interrupted {
-                try skills.settleTask(finishRequested: false)
-                skills.discardDecision(input.id)
+                try tasks.settleTask(finishRequested: false)
             } else if taskBoundaryOnly {
-                try skills.settleTask()
+                try tasks.settleTask()
             } else {
-                try skills.decisionCompleted(inputID: input.id, finishRequested: finishRequested)
+                try tasks.settleTask(finishRequested: finishRequested)
             }
-            context.state.skillState = skills
+            context.state.taskState = tasks
             context.state.reconcileTaskCompressions()
-            return skills.tasks.first { $0.id == activeTaskID && $0.status == "completed" }
+            return tasks.tasks.first { $0.id == activeTaskID && $0.status == "completed" }
         }
         if let completed {
             try await taskRecords?.endTask(
                 completed.id, status: "completed", failure: nil, finishedAt: completed.updatedAt ?? Date())
         }
-        if let skills = try await contextRepository.snapshot().state.skillState {
-            skillContinuation.yield(skills)
+        if let tasks = try await contextRepository.snapshot().state.taskState {
+            await publishTaskState(tasks)
         }
     }
-    func decisionMetadata(skills: AgentTaskSkillState?, states: [String]? = nil)
+    func decisionMetadata(tasks: ForegroundTaskJournal?, states: [String]? = nil)
         throws
         -> AssistantDecisionMetadata?
     {
-        guard let skills else { return nil }
+        guard let tasks else { return nil }
         let registry = requestCatalog ?? modelCapabilities
         let catalog: [String: Any] = [
             "actions": registry.actions.map {
                 [
                     "path": $0.path.description, "alias": $0.alias, "channel": $0.defaultChannel,
-                    "required": $0.requiredParameters.sorted(), "optional": $0.optionalParameters.sorted(),
-                ] as [String: Any]
-            },
-            "controls": registry.controls.map {
-                [
-                    "path": $0.path.description, "alias": $0.alias, "destination": $0.destination.rawValue,
+                    "usesMount": $0.usesMount,
                     "required": $0.requiredParameters.sorted(), "optional": $0.optionalParameters.sorted(),
                 ] as [String: Any]
             },
@@ -132,14 +127,12 @@ extension AssistantChatWorker {
             },
         ]
         var metadata = AssistantDecisionMetadata(
-            taskID: skills.activeTaskID,
-            mode: skills.mode,
-            skills: try Dictionary(
-                uniqueKeysWithValues: skills.loaded.map { ($0, try AgentConfigurations.skill($0).revision) }),
+            taskID: tasks.activeTaskID,
+            mode: tasks.mode,
             catalogJSON: String(
                 decoding: try JSONSerialization.data(withJSONObject: catalog, options: [.sortedKeys]), as: UTF8.self),
-            taskGoal: skills.tasks.first(where: { $0.id == skills.activeTaskID })?.goal,
-            execution: skills.activeTaskID == nil ? nil : "foreground")
+            taskGoal: tasks.tasks.first(where: { $0.id == tasks.activeTaskID })?.goal,
+            execution: tasks.activeTaskID == nil ? nil : "foreground")
         metadata.states = states
         return metadata
     }

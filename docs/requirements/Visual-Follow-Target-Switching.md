@@ -19,7 +19,7 @@ The visual follow feature uses YOLO body pose. The Face display can estimate gaz
 
 - Assistant uses its existing Agent and Skill calls for follow intent. Extend the ApplicationControl Vision instructions and bilingual examples. Map “人” and “全身” to the same target. Submit a clear intent as an Action and ask for clarification when the target is ambiguous.
 - Add a typed camera perception Action with the proposed model alias `Vision.setFollowTarget`. Accept hand, face, person, and animal, with an optional supported category for animals. Use the existing Vision permission, execution and receipt path. Reject invalid arguments. The receipt distinguishes searching, locked, unavailable and failed, and reports the effective target. Repeated requests for the same target preserve healthy capture.
-- Actions owns the active mode and switch transaction. Observations and failures use the protected ports and Gateway. Public state includes the effective target, mode and model availability or failure. Invalidate old observations and motion output during the switch. [Camera Actions](../../MobileHarness/Actions/Camera/README.md)
+- Actions owns the active mode and switch transaction. Observations and failures use the protected ports and Gateway. Public state includes the effective target, mode and model availability or failure. Invalidate old observations and motion output during the switch. [Camera Actions](../../MobileHarness/Actions/Apps/Camera/README.md)
 
 ## ModelKit and Vision settings
 

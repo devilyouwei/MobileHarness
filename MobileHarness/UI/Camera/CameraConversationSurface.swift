@@ -98,7 +98,6 @@
                     }
                     .accessibilityLabel(appCopy.text("Settings"))
                     .accessibilityIdentifier("app.settings")
-                    .presentationTap(openSettings)
                 }
                 .font(.system(size: 20, weight: .medium))
                 .buttonStyle(.plain)
@@ -229,20 +228,17 @@
             ZStack(alignment: .bottom) {
                 ZStack {
                     Color.black
-                    if rendersPreview && camera.isEnabled && camera.isVisible && camera.recordedVideo == nil {
+                    if rendersPreview && camera.isEnabled && camera.isVisible
+                        && (camera.recordedVideo == nil || camera.settings.mode == "photo")
+                    {
                         preview().frame(maxWidth: .infinity, maxHeight: .infinity).allowsHitTesting(false)
                     }
-                    if let video = camera.recordedVideo, rendersPreview {
+                    if let video = camera.recordedVideo, rendersPreview, camera.settings.mode == "video" {
                         LocalVideoPlayer(file: video.file)
                     }
                     if let count = camera.countdown {
-                        VStack(spacing: 16) {
-                            Text("\(count)").font(.system(size: 72, weight: .medium, design: .rounded))
-                                .monospacedDigit()
-                            Button(appCopy.text("Cancel countdown"), action: controls.cancelCapture).padding(12)
-                                .background(
-                                    .black.opacity(0.6), in: Capsule())
-                        }
+                        Text("\(count)").font(.system(size: 72, weight: .medium, design: .rounded))
+                            .monospacedDigit()
                     }
                     if camera.isBusy || camera.recording.phase == .starting || camera.recording.phase == .finishing {
                         ProgressView().tint(.white)
@@ -370,9 +366,6 @@
                 }.accessibilityLabel(appCopy.text("Stop recording")).accessibilityIdentifier("camera.record.stop")
                     .presentationTap(controls.stopRecording)
                     .disabled(camera.controlBusy)
-            } else if camera.countdown != nil {
-                Button(appCopy.text("Cancel"), action: controls.cancelCapture).frame(width: 64, height: 64)
-                    .presentationTap(controls.cancelCapture)
             } else if camera.isEnabled && camera.isVisible {
                 Button(action: runShutter) {
                     Circle().fill(camera.settings.mode == "video" ? .red : .white).frame(width: 54, height: 54).padding(
@@ -382,7 +375,8 @@
                 }.accessibilityLabel(
                     camera.settings.mode == "video" ? appCopy.text("Start recording") : appCopy.text("Take photo")
                 )
-                .accessibilityIdentifier("camera.capture").presentationTap(runShutter).disabled(settingsLocked)
+                .accessibilityIdentifier("camera.capture").presentationTap(runShutter).disabled(
+                    settingsLocked || camera.countdown != nil)
             } else if camera.needsSettings {
                 Button(appCopy.text("Open System Settings")) {
                     if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }

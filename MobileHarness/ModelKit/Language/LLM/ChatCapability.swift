@@ -100,13 +100,29 @@ public protocol ChatFailureProviding: Error {
 
 /// Bounded image bytes, independent of platform images and Agent storage.
 public struct ChatImage: Codable, Equatable, Sendable {
+    public static let maximumBytes = 4 * 1024 * 1024
     public let id: String
     public let mimeType: String
     public let data: Data
     public init(id: String, mimeType: String = "image/jpeg", data: Data) throws {
-        guard ["image/jpeg", "image/png"].contains(mimeType), !data.isEmpty, data.count <= 4 * 1024 * 1024 else {
+        guard ["image/jpeg", "image/png"].contains(mimeType), !data.isEmpty, data.count <= Self.maximumBytes else {
             throw CapabilityError.invalidRequest("Image attachment exceeds limits or has unsupported MIME")
         }
+        self.id = id
+        self.mimeType = mimeType
+        self.data = data
+    }
+}
+
+/// A request-only audio attachment identified by its source State.
+public struct ChatAudio: Codable, Equatable, Sendable {
+    public let id: String
+    public let mimeType: String
+    public let data: Data
+    public init(id: String, mimeType: String, data: Data) throws {
+        guard !id.isEmpty, id.utf8.count <= 512, mimeType.hasPrefix("audio/"),
+            mimeType.utf8.count <= 128, !data.isEmpty, data.count <= 16 * 1024 * 1024
+        else { throw CapabilityError.invalidRequest("Invalid audio attachment") }
         self.id = id
         self.mimeType = mimeType
         self.data = data
@@ -120,14 +136,17 @@ public struct ChatMessage: Codable, Equatable, Sendable {
     public let toolCalls: [ChatToolCall]
     public let toolCallID: String?
     public let images: [ChatImage]?
+    public let audio: [ChatAudio]?
     public init(
-        role: Role, content: String, toolCalls: [ChatToolCall] = [], toolCallID: String? = nil, images: [ChatImage] = []
+        role: Role, content: String, toolCalls: [ChatToolCall] = [], toolCallID: String? = nil,
+        images: [ChatImage] = [], audio: [ChatAudio] = []
     ) {
         self.role = role
         self.content = content
         self.toolCalls = toolCalls
         self.toolCallID = toolCallID
         self.images = images.isEmpty ? nil : images
+        self.audio = audio.isEmpty ? nil : audio
     }
 }
 
@@ -195,6 +214,8 @@ public enum ChatToolChoice: Sendable, Equatable {
 
 public struct ChatRequest: Sendable {
     public static let maximumImageCount = 5
+    public static let maximumAudioCount = 16
+    public static let maximumBytesPerMediaKind = 16 * 1024 * 1024
     /// Called after provider preparation, immediately before HTTP dispatch or native inference.
     public var onDispatch: (@Sendable () async throws -> Void)?
     public var onModelDispatch: (@Sendable (InferenceModelIdentity) async throws -> Void)?
@@ -221,10 +242,23 @@ public struct ChatRequest: Sendable {
         var callIDs: Set<String> = []
         var bytes = 0
         var imageCount = 0
+        var audioCount = 0
+        var audioBytes = 0
         var imageBytes = 0
         guard messages.count <= 64 else { throw CapabilityError.invalidRequest("Chat transcript exceeds bounds") }
         for message in messages {
             bytes += message.content.utf8.count
+            if let audio = message.audio {
+                guard message.role == .user else { throw CapabilityError.invalidRequest("Audio requires user role") }
+                for clip in audio {
+                    _ = try ChatAudio(id: clip.id, mimeType: clip.mimeType, data: clip.data)
+                    audioCount += 1
+                    audioBytes += clip.data.count
+                }
+                guard audioCount <= Self.maximumAudioCount, audioBytes <= Self.maximumBytesPerMediaKind else {
+                    throw CapabilityError.invalidRequest("Audio attachments exceed request capacity")
+                }
+            }
             if let images = message.images {
                 guard message.role == .user else { throw CapabilityError.invalidRequest("Images require user role") }
                 for image in images {
@@ -257,7 +291,8 @@ public struct ChatRequest: Sendable {
                 }
             }
         }
-        guard pending.isEmpty, bytes <= 65_536, imageCount <= Self.maximumImageCount, imageBytes <= 16 * 1024 * 1024
+        guard pending.isEmpty, bytes <= 65_536, imageCount <= Self.maximumImageCount,
+            imageBytes <= Self.maximumBytesPerMediaKind
         else {
             throw CapabilityError.invalidRequest("Incomplete or oversized tool transcript")
         }
@@ -339,6 +374,7 @@ public enum ChatEvent: Equatable, Sendable {
 public protocol ChatCapability: Capability {
     var supportsToolCalls: Bool { get async }
     var supportsImages: Bool { get async }
+    var supportsAudioInput: Bool { get async }
     /// Each call owns its generation state. History is supplied by the caller, never shared implicitly.
     func chat(_ request: ChatRequest) async throws -> InferenceSession<ChatEvent>
 }
@@ -346,6 +382,7 @@ public protocol ChatCapability: Capability {
 extension ChatCapability {
     public var supportsToolCalls: Bool { get async { false } }
     public var supportsImages: Bool { get async { false } }
+    public var supportsAudioInput: Bool { get async { false } }
 }
 
 /// Immutable model selection handle. Inference resources and concurrency belong to the SDK.

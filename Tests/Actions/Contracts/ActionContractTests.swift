@@ -1,4 +1,3 @@
-import Actions
 import AgentCore
 import CallRuntime
 import ExecutionRuntime
@@ -8,6 +7,7 @@ import Gateway
 import StorageCore
 import Testing
 
+@testable import Actions
 @testable import Agents
 
 private actor ContractGate {
@@ -51,7 +51,7 @@ private func contractInvocation(path: ActionPath = contractPath) -> ActionInvoca
         source: .assistant,
         input: AgentInput(
             id: UUID().uuidString, sessionID: UUID().uuidString, payload: .event("contract")),
-        call: ActionCall(actionPath: path, channel: "Ordered"))
+        call: ActionCall(actionPath: path))
 }
 
 private func contractDefinition(
@@ -93,10 +93,10 @@ private func contractDefinition(
     }
     let registry = try ActionRegistry(definitions: [definition])
     let model = try CapabilityRegistry(actions: [
-        ActionRegistration(alias: "run", path: contractPath, defaultChannel: "Ordered")
+        ActionRegistration(alias: "run", path: contractPath)
     ])
     try registry.validate(capabilities: model)
-    let missing = InternalAction(domain: "Fixture", module: "Control", function: "missing", channel: "Ordered")
+    let missing = InternalAction(domain: "Fixture", module: "Control", function: "missing")
     #expect(throws: ActionExecutionError.missingHandler(missing.path.executionIdentifier)) {
         try registry.validate(capabilities: model.adding(internalActions: [missing]))
     }
@@ -113,11 +113,12 @@ private func contractDefinition(
     let catalogs = [assistant, speech, vision]
     let paths = Set(catalogs.flatMap { $0.actions.map(\.path) + $0.internalActions.map(\.path) })
     #expect(paths.contains(ActionPath(domain: "Speech", module: "Playback", function: "speak")))
-    #expect(!paths.contains(ActionPath(domain: "UI", module: "Gaze", function: "moveEyes")))
+    #expect(!paths.contains(ActionPath(domain: "Avatar", module: "", function: "moveEyes")))
     let visualTools = Set(vision.internalTools.map(\.path))
     #expect(
-        ["UI.Gaze.moveEyes", "UI.Pose.showPose", "Camera.Album.perform", "NexArm.Tracking.aim"].allSatisfy(
+        ["Avatar.moveEyes", "Camera.showPose", "Camera.performAlbum"].allSatisfy(
             visualTools.contains))
+    #expect(visualTools.allSatisfy { !$0.hasPrefix("NexArm.") })
     let registry = try ActionRegistry(definitions: paths.map { contractDefinition(path: $0) })
     for catalog in catalogs { try registry.validate(capabilities: catalog) }
 }
@@ -130,13 +131,13 @@ private func contractDefinition(
             envelope: OutputEnvelope(
                 source: .assistant, context: input.context, output: .control("finish"), taskScope: input.taskScope))
     }
-    let call = ActionCall(actionPath: contractPath, channel: "Ordered", parameters: ["count": "2"])
+    let call = ActionCall(actionPath: contractPath, parameters: ["count": "2"])
     let invocation = try ActionInvocation(
         envelope: OutputEnvelope(
             source: .assistant, context: input.context, output: .actionCall(call), sequence: 7,
             taskScope: input.taskScope))
     #expect(invocation.call == call.executionRequest.functionRequest)
-    #expect(invocation.channel == "Ordered")
+    #expect(invocation.channel == "Fixture.Control")
     #expect(invocation.testEnvelope.inputID == input.id && invocation.testEnvelope.sequence == 7)
 }
 
@@ -169,16 +170,18 @@ private func contractDefinition(
     }
 }
 
-@Test(.actionCatalog) func presentationRejectsUnknownArgumentsBeforeEffects() async throws {
+@Test(.actionCatalog) func presentationRejectsInvalidEmotionBeforeEffects() async throws {
     let invocation = ActionInvocation(
         source: .assistant,
         input: AgentInput(
             id: UUID().uuidString, sessionID: UUID().uuidString, payload: .event("contract")),
         call: ActionCall(
-            actionPath: .init(domain: "UI", module: "Expression", function: "express"), channel: "Expression",
-            parameters: ["emotion": "smile", "unexpected": "value"]))
+            actionPath: .init(domain: "Expression", module: "", function: "express"),
+            parameters: ["emotion": "shut", "unexpected": "value"]))
     await #expect(throws: UIActions.ExpressionError.invalidEmotion) {
-        try await UIActions.setExpression(invocation: invocation) { _, _ in Issue.record("Unexpected effect") }
+        try await ExpressionActionApp(
+            presentation: ClosureExpressionPort(onSet: { _, _ in Issue.record("Unexpected effect") })
+        ).setExpression(invocation: invocation)
     }
 }
 
@@ -188,25 +191,28 @@ private func contractDefinition(
     let started = ContractGate()
     let release = ContractGate()
     let state = ContractState()
-    let setPath = ActionPath(domain: "UI", module: "Expression", function: "setExpression")
+    let finitePath = ActionPath(domain: "Expression", module: "", function: "express")
+    let setPath = ActionPath(domain: "Expression", module: "", function: "setExpression")
     let registry = try ActionRegistry(definitions: [
-        contractDefinition { _ in
+        contractDefinition(path: finitePath) { _ in
             await started.release()
             await release.wait()
         },
         contractDefinition(path: setPath, kind: .state) { invocation in
-            try await UIActions.setExpression(invocation: invocation) { _, _ in await state.setExpression() }
+            try await ExpressionActionApp(
+                presentation: ClosureExpressionPort(onSet: { _, _ in await state.setExpression() })
+            ).setExpression(invocation: invocation)
         },
     ])
     let scheduler = ChannelScheduler(registry: registry)
-    let first = contractInvocation()
+    let first = contractInvocation(path: finitePath)
     let second = try ActionInvocation(
         envelope: OutputEnvelope(
             source: .assistant,
             context: (AgentInput(
                 id: first.testEnvelope.inputID, sessionID: first.testEnvelope.sessionID,
                 payload: .event("contract"))).context,
-            output: .actionCall(ActionCall(actionPath: setPath, channel: "Ordered", parameters: ["emotion": "smile"]))))
+            output: .actionCall(ActionCall(actionPath: setPath, parameters: ["emotion": "smile"]))))
     let firstID = try await scheduler.enqueue(invocation: first)
     await started.wait()
     let secondID = try await scheduler.enqueue(invocation: second)
@@ -315,22 +321,26 @@ private enum ContractFailure: Error, Equatable { case failed }
     let restoring = ContractGate()
     let restored = ContractGate()
     let state = ContractState()
+    let expression = ExpressionActionApp(
+        presentation: ClosureExpressionPort(
+            onPresent: { _, _ in
+                await entered.release()
+                await animation.wait()
+            },
+            onRestore: { _ in
+                await restoring.release()
+                await restored.wait()
+            }))
     let definition = ActionBinding(
-        function: UIActions.expressDefinition(handler: { invocation in
-            try await UIActions.express(
-                invocation: invocation,
-                using: { _, _ in
-                    await entered.release()
-                    await animation.wait()
-                },
-                restoring: { _ in
-                    await restoring.release()
-                    await restored.wait()
-                })
-        }))
+        function: try #require(
+            expression.definitions.first {
+                $0.path == ExpressionActionApp.expressDeclaration.path
+            }))
     let setter = ActionBinding(
-        function: UIActions.setExpressionDefinition(handler: { invocation in
-            try await UIActions.setExpression(invocation: invocation) { _, _ in await state.setExpression() }
+        function: ExpressionActionApp.setExpressionDefinition(handler: { invocation in
+            try await ExpressionActionApp(
+                presentation: ClosureExpressionPort(onSet: { _, _ in await state.setExpression() })
+            ).setExpression(invocation: invocation)
         }))
     let scheduler = ChannelScheduler(registry: try ActionRegistry(definitions: [definition, setter]))
     let input = AgentInput(
@@ -338,12 +348,12 @@ private enum ContractFailure: Error, Equatable { case failed }
     let perform = ActionInvocation(
         source: .assistant, input: input,
         call: ActionCall(
-            actionPath: .init(domain: "UI", module: "Expression", function: "express"), channel: "Expression",
+            actionPath: .init(domain: "Expression", module: "", function: "express"),
             parameters: ["emotion": "smile"]))
     let set = ActionInvocation(
         source: .assistant, input: input,
         call: ActionCall(
-            actionPath: .init(domain: "UI", module: "Expression", function: "setExpression"), channel: "Expression",
+            actionPath: .init(domain: "Expression", module: "", function: "setExpression"),
             parameters: ["emotion": "thinking"]))
     _ = try await scheduler.enqueue(invocation: perform)
     await entered.wait()
@@ -367,19 +377,20 @@ private enum ContractFailure: Error, Equatable { case failed }
         input: AgentInput(
             id: UUID().uuidString, sessionID: UUID().uuidString, payload: .event("expression")),
         call: ActionCall(
-            actionPath: .init(domain: "UI", module: "Expression", function: "express"), channel: "Expression",
+            actionPath: .init(domain: "Expression", module: "", function: "express"),
             parameters: ["emotion": "smile"]))
     let task = Task {
-        try await UIActions.express(
-            invocation: invocation,
-            using: { _, _ in
-                throw CancellationError()
-            },
-            restoring: { _ in
-                await cleanupEntered.release()
-                await cleanupFinished.wait()
-                await state.setExpression()
-            })
+        try await ExpressionActionApp(
+            presentation: ClosureExpressionPort(
+                onPresent: { _, _ in
+                    throw CancellationError()
+                },
+                onRestore: { _ in
+                    await cleanupEntered.release()
+                    await cleanupFinished.wait()
+                    await state.setExpression()
+                })
+        ).express(invocation: invocation)
     }
     await cleanupEntered.wait()
     #expect(await state.effects == 0)
@@ -394,14 +405,15 @@ private enum ContractFailure: Error, Equatable { case failed }
         input: AgentInput(
             id: UUID().uuidString, sessionID: UUID().uuidString, payload: .event("expression")),
         call: ActionCall(
-            actionPath: .init(domain: "UI", module: "Expression", function: "express"), channel: "Expression",
+            actionPath: .init(domain: "Expression", module: "", function: "express"),
             parameters: ["emotion": "smile"]))
     do {
-        try await UIActions.express(
-            invocation: invocation,
-            using: { _, _ in
-                throw CancellationError()
-            }, restoring: { _ in throw UIActions.ExpressionError.rendererUnavailable })
+        try await ExpressionActionApp(
+            presentation: ClosureExpressionPort(
+                onPresent: { _, _ in
+                    throw CancellationError()
+                }, onRestore: { _ in throw UIActions.ExpressionError.rendererUnavailable })
+        ).express(invocation: invocation)
         Issue.record("Expected cleanup failure")
     } catch let failure as UIActions.ExpressionCleanupFailure {
         #expect(failure.primary is CancellationError)
@@ -551,53 +563,48 @@ func actionStoredResultsRetainSubsequentHandlerFailure(_ reported: Bool) async t
         .init(
             source: .assistant, input: input,
             call: .init(
-                actionPath: .init(domain: "UI", module: "Expression", function: function), channel: "Expression",
+                actionPath: .init(domain: "Expression", module: "", function: function),
                 parameters: ["emotion": emotion]))
     }
     let state = ContractState()
-    try await UIActions.express(
-        invocation: invocation("express"),
-        using: { emotion, _ in
+    try await ExpressionActionApp(
+        presentation: ClosureExpressionPort(
+            onPresent: { emotion, _ in
+                #expect(emotion == .closed)
+                await state.setExpression()
+            }, onRestore: { _ in await state.setExpression() })
+    ).express(invocation: invocation("express"))
+    #expect(await state.effects == 2)
+    try await ExpressionActionApp(
+        presentation: ClosureExpressionPort(onSet: { emotion, _ in
             #expect(emotion == .closed)
             await state.setExpression()
-        }, restoring: { _ in await state.setExpression() })
-    #expect(await state.effects == 2)
-    try await UIActions.setExpression(invocation: invocation("setExpression")) { emotion, _ in
-        #expect(emotion == .closed)
-        await state.setExpression()
-    }
+        })
+    ).setExpression(invocation: invocation("setExpression"))
     #expect(await state.effects == 3)
-    #expect(UIActions.expressDeclaration.parameters.first?.constraints.contains("closed") == true)
-    #expect(UIActions.setExpressionDeclaration.parameters.first?.constraints.contains("closed") == true)
+    #expect(ExpressionActionApp.expressDeclaration.parameters.first?.constraints.contains("closed") == true)
+    #expect(ExpressionActionApp.setExpressionDeclaration.parameters.first?.constraints.contains("closed") == true)
     for emotion in ["clear", "shut"] {
         await #expect(throws: UIActions.ExpressionError.invalidEmotion) {
-            try await UIActions.express(
-                invocation: invocation("express", emotion: emotion),
-                using: { _, _ in Issue.record("Invalid emotion reached renderer") }, restoring: { _ in })
+            try await ExpressionActionApp(
+                presentation: ClosureExpressionPort(
+                    onPresent: { _, _ in Issue.record("Invalid emotion reached renderer") }, onRestore: { _ in })
+            ).express(invocation: invocation("express", emotion: emotion))
         }
     }
 }
 
-@Test(.actionCatalog) func deviceControlDeclarationAdmitsTrustedUIOperationsAndRejectsUnknownInputs() throws {
-    let definition = SystemActions.controlDefinition(completing: { _ in .value("accepted") })
-    for operation in [
-        "scan", "stopScan", "connect", "reconnect", "disconnect", "forget", "refresh", "preset",
-        "motorVelocity", "stopMotorControl", "openPage", "closePage", "openSystemSettings",
-    ] {
-        let call = FunctionRequest(
-            actionPath: ActionIdentifier(domain: "System", module: "Device", function: "control"),
-            parameters: [
-                "operation": operation, "id": UUID().uuidString, "fence": UUID().uuidString,
-                "value": "0.5", "action": "reset",
-            ])
-        try definition.validateInput(call)
+@Test(.actionCatalog) func deviceControlDeclarationSeparatesConnectionsFromArmAndPageOperations() throws {
+    let connection = try #require(SettingsBluetooth.controlDeclaration.parameters.first { $0.name == "operation" })
+    let manual = try #require(NexArmActionApp.controlDeclaration.parameters.first { $0.name == "operation" })
+    for op in ["scan", "stopScan", "disconnect", "forget"] {
+        #expect(connection.values.contains(op))
     }
-    for parameters in [["operation": "connect", "unexpected": "value"], ["operation": "unsupported"]] {
-        let call = FunctionRequest(
-            actionPath: ActionIdentifier(domain: "System", module: "Device", function: "control"),
-            parameters: parameters)
-        #expect(throws: (any Error).self) { try definition.validateInput(call) }
+    for op in ["refresh", "preset", "motorVelocity", "openPage", "closePage", "openSystemSettings"] {
+        #expect(!connection.values.contains(op))
     }
+    #expect(manual.values.contains("stopMotorControl"))
+    #expect(!manual.values.contains("openPage"))
 }
 
 @Test func actionContractDoesNotImposeASourceParameterByteLimit() throws {
@@ -612,4 +619,56 @@ func actionStoredResultsRetainSubsequentHandlerFailure(_ reported: Bool) async t
 @Test func functionValueCompletionDoesNotImposeAnObservationByteLimit() throws {
     let value = String(repeating: "result", count: 20000)
     try FunctionExecutor.validate(completion: .value(value), kind: .finite)
+}
+
+@Test func expressionNodePairedHandlersRestoreNearestAncestorAndReleaseTheirValues() async throws {
+    let effects = ContractState()
+    let node = ExpressionActionApp(
+        presentation: ClosureExpressionPort(
+            onPresent: { _, _ in await effects.setExpression() },
+            onRestore: { _ in await effects.setExpression() }))
+    let function = try #require(node.definitions.first { $0.path == ExpressionActionApp.expressDeclaration.path })
+    func input(_ emotion: String) -> FunctionInvocation {
+        .init(
+            call: .init(actionPath: function.path, parameters: ["emotion": emotion]),
+            context: .init(source: "fixture", sessionID: "expression-tree", inputID: "nested"),
+            executionID: UUID().uuidString, results: ActionReportStore())
+    }
+    try await ActionTagRuntime.$current.withValue(.init(boundary: .start, owner: "outer")) {
+        _ = try await function.handler(input("smile"))
+        #expect(node.heldExpression == .smile)
+    }
+    try await ActionTagRuntime.$current.withValue(.init(boundary: .start, owner: "inner", ancestors: ["outer"])) {
+        _ = try await function.handler(input("happy"))
+        #expect(node.heldExpression == .happy)
+    }
+    try await ActionTagRuntime.$current.withValue(.init(boundary: .end, owner: "inner", ancestors: ["outer"])) {
+        // End uses the captured opening identity; it needs no emotion parameter.
+        _ = try await function.handler(input("unused"))
+        #expect(node.heldExpression == .smile)
+    }
+    try await ActionTagRuntime.$current.withValue(.init(boundary: .end, owner: "outer")) {
+        _ = try await function.handler(input("unused"))
+        #expect(node.heldExpression == nil)
+    }
+    #expect(await effects.effects == 4)
+}
+
+@Test func failedExpressionOpeningReleasesItsOwnerBeforeRetry() async throws {
+    let node = ExpressionActionApp(
+        presentation: ClosureExpressionPort(
+            onPresent: { _, _ in throw UIActions.ExpressionError.rendererUnavailable }, onRestore: { _ in }))
+    let function = try #require(node.definitions.first { $0.path == ExpressionActionApp.expressDeclaration.path })
+    let invocation = FunctionInvocation(
+        call: .init(actionPath: function.path, parameters: ["emotion": "smile"]),
+        context: .init(source: "fixture", sessionID: "expression-tree", inputID: "retry"),
+        executionID: "retry", results: ActionReportStore())
+    try await ActionTagRuntime.$current.withValue(.init(boundary: .start, owner: "same-owner")) {
+        for _ in 0..<2 {
+            await #expect(throws: UIActions.ExpressionError.rendererUnavailable) {
+                _ = try await function.handler(invocation)
+            }
+            #expect(node.heldExpression == nil)
+        }
+    }
 }

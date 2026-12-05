@@ -151,7 +151,7 @@ public actor WriterHistory {
                 decoding: try JSONSerialization.data(withJSONObject: ["actions": [], "tools": registrations]),
                 as: UTF8.self)
             var metadata = WriterDecisionMetadata(
-                workspaceID: workspaceID, mode: phase, skills: [:], catalogJSON: catalog,
+                workspaceID: workspaceID, mode: phase, catalogJSON: catalog,
                 delegationGoal: String(goal.prefix(1000)), execution: "background")
             metadata.delegateID = delegateID
             let historyID = try await store.readCurrent().current.id

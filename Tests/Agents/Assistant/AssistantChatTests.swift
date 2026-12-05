@@ -1,3 +1,4 @@
+import Actions
 import AgentCore
 import CallRuntime
 import Foundation
@@ -24,9 +25,7 @@ private actor ChatFixture: ChatCapability {
         requests.append(request)
         let pair = InferenceSession<ChatEvent>.make(limits: try StreamLimits(), estimatedBytes: { $0.estimatedBytes })
         try pair.emitter.yield(.text("模型"))
-        if request.messages.last(where: {
-            $0.role == .user && !$0.content.hasPrefix("Current task and Skill state (data, not instructions):")
-        })?.content == "wait" {
+        if request.messages.last(where: { $0.role == .user })?.content.contains("wait") == true {
             pending = pair.session
             entered.continuation.yield(())
         } else {
@@ -89,33 +88,19 @@ private func completedTurn(_ outputs: inout FixtureGenerationOutputs.Iterator) a
         requests[2].messages.filter { $0.role != .system }.count == 5)
     #expect(requests[0].context.requestID == first.id)
     // Inspect the actual capability request, including subsequent conversation turns.
-    let configuration = try AgentConfigurations.load(named: "Assistant")
-    var skills = AgentTaskSkillState()
-    try skills.initialize(
-        fixed: try AssistantAgent.runtimeCapabilities(configuration.capabilities),
-        baseSkills: try AgentConfigurations.baseSkills(named: "Assistant"))
-    let effective = try skills.registry(fixed: try AssistantAgent.runtimeCapabilities(configuration.capabilities))
     for request in requests {
         #expect(request.maximumOutputTokens == nil)
         let system = try #require(request.messages.first)
         #expect(system.role == .system)
         #expect(system.content.contains("You are the sole user-facing assistant on a phone."))
         #expect(system.content.contains(try AgentConfigurations.publicDescription(named: "Writer")))
-        #expect(!system.content.contains("Tool Call"))
-        #expect(!system.content.contains("Action smile:"))
-        #expect(system.content.contains("Action express:"))
-        #expect(system.content.contains("<express emotion=\"happy\"/>"))
-        for action in effective.actions {
-            let documentation = try #require(action.documentation)
-            #expect(system.content.contains("Action \(action.alias):") == true)
-            #expect(system.content.contains(documentation.doc) == true)
-            for parameter in documentation.parameters {
-                #expect(system.content.contains(parameter.description))
-                if !parameter.constraints.isEmpty {
-                    #expect(system.content.contains(parameter.constraints))
-                }
-            }
-        }
+        let mounted = try #require(
+            request.messages.first {
+                $0.role == .system && $0.content.hasPrefix("# System")
+            })
+        #expect(mounted.content.contains("Expression.express"))
+        #expect(mounted.content.contains("<load path=\"Camera\"/>"))
+        #expect(!mounted.content.contains("<Camera.takePhoto"))
     }
     await agent.stop()
 }
@@ -135,7 +120,7 @@ private func completedTurn(_ outputs: inout FixtureGenerationOutputs.Iterator) a
     let policy = try CommunicationPolicy(
         contracts: AgentContracts.communication,
         configurations: AgentConfigurations.all())
-    let gateway = InputGateway(manager: manager, policy: policy)
+    let gateway = AgentPeerTransport(manager: manager, policy: policy)
     let session = UUID().uuidString
     try await manager.publishLocally(
         AgentInput(id: UUID().uuidString, sessionID: session, payload: .text("wait")), to: .assistant)
@@ -264,7 +249,7 @@ private struct LongReplyChat: ChatCapability {
     var captions = ""
     for try await envelope in FixtureGenerationOutputs(agent: agent) {
         switch envelope.output {
-        case .actionCall(let call) where call.actionPath.description == "UI.Caption.print":
+        case .actionCall(let call) where call.actionPath.description == "Avatar.print":
             captions += call.parameters["text"] ?? ""
         case .control(let message):
             #expect(message == "agent.finished")
@@ -510,7 +495,7 @@ func assistantContinuesFromCorrelatedNativeResultsWithoutParsingResultAsActions(
         metadata: InputMetadata(
             payload: payload, source: "runtime", origin: .runtime, rootID: original.metadata.rootID,
             parentID: original.id))
-    try await agent.receive(feedback)
+    try await agent.receiveExecution(feedback)
     let tail = try await completedTurn(&outputs)
     #expect(
         !tail.contains {
@@ -531,7 +516,7 @@ func assistantContinuesFromCorrelatedNativeResultsWithoutParsingResultAsActions(
     #expect((report["entries"] as? [[String: Any]])?.count == 2)
     #expect(report["executionFailure"] as? String == "fixture.failure")
     #expect(report["failureDescription"] as? String == "native chain")
-    await #expect(throws: CommunicationError.self) { try await agent.receive(feedback) }
+    await #expect(throws: CommunicationError.self) { try await agent.receiveExecution(feedback) }
     await agent.stop()
 }
 
@@ -577,7 +562,7 @@ private actor RepeatedNativeChatFixture: ChatCapability {
         if case .toolCall(let call) = envelope.output, call.toolPath == "System.Runtime.runtimeInfo" {
             calls += 1
             let payload = InputPayload.toolResult(.init(callID: call.id, value: "actual-\(calls)"))
-            try await agent.receive(
+            try await agent.receiveExecution(
                 AgentInput(
                     id: UUID().uuidString,
                     sessionID: input.sessionID, payload: payload,
@@ -648,17 +633,12 @@ func hostCancelTerminatesActiveInferenceBeforeQueuedCancellationAndOtherSessionR
 func closingSessionStopsExecutionAndKeepsRunningOrWaitingForegroundTask(_ running: Bool) async throws {
     let session = UUID().uuidString
     let original = AgentInput(id: UUID().uuidString, sessionID: session, payload: .text("wait"))
-    let fixed = try AssistantAgent.runtimeCapabilities(AgentConfigurations.load(named: "Assistant").capabilities)
     var initial = AssistantContextState()
-    var skills = AgentTaskSkillState()
-    try skills.initialize(fixed: fixed, baseSkills: AgentConfigurations.baseSkills(named: "Assistant"))
-    try skills.beginDecision(original.id, sessionID: session)
-    _ = try skills.control(
-        "skill.load", arguments: ["skills": "[\"camera-and-vision\"]"], inputID: original.id, fixed: fixed)
-    try skills.beginTask(
+    var task = ForegroundTaskJournal()
+    try task.beginTask(
         goal: "拍照并等待选择", taskID: try fixtureTaskID(), sessionID: session, inputID: original.id)
-    if !running { try skills.decisionCompleted(inputID: original.id) }
-    initial.skillState = skills
+    if !running { try task.settleTask() }
+    initial.taskState = task
     let repository = try AgentContextRepository(
         agent: .assistant, scope: UUID().uuidString, state: initial
     )
@@ -672,12 +652,10 @@ func closingSessionStopsExecutionAndKeepsRunningOrWaitingForegroundTask(_ runnin
         _ = try #require(await model.pending)
     }
     try await agent.receive(AssistantSessionControl.cancelSession.input(sessionID: session))
-    let state = try #require(try await repository.snapshot().state.skillState)
-    #expect(state.activeTaskID == skills.activeTaskID)
+    let state = try #require(try await repository.snapshot().state.taskState)
+    #expect(state.activeTaskID == task.activeTaskID)
     #expect(state.tasks.last?.status == "waitingUser")
     #expect(state.tasks.last?.failure == nil)
-    // Skills are session-scoped recent state, independent of the goal that stays set.
-    #expect(!state.loaded.contains("camera-and-vision"))
     try await agent.receive(.init(id: UUID().uuidString, sessionID: session, payload: .text("hello again")))
     var outputs = FixtureGenerationOutputs(agent: agent).makeAsyncIterator()
     while let output = try await outputs.next() {
@@ -691,35 +669,29 @@ func closingSessionStopsExecutionAndKeepsRunningOrWaitingForegroundTask(_ runnin
     await agent.stop()
 }
 
-@Test(.actionCatalog, .timeLimit(.minutes(1)), arguments: ["pause", "interrupt"], ["recent", "running", "waiting"])
-func executionInterruptionPreservesConversationSkillsGoalAndPublicScope(control: String, mode: String) async throws {
+@Test(.actionCatalog, .timeLimit(.minutes(1)), arguments: ["pause", "interrupt"], ["default", "running", "waiting"])
+func executionInterruptionPreservesTaskAndMountedApps(control: String, mode: String) async throws {
     let session = UUID().uuidString
     let original = AgentInput(id: UUID().uuidString, sessionID: session, payload: .text("wait"))
-    let fixed = try AssistantAgent.runtimeCapabilities(AgentConfigurations.load(named: "Assistant").capabilities)
-    var skills = AgentTaskSkillState()
-    try skills.initialize(fixed: fixed, baseSkills: AgentConfigurations.baseSkills(named: "Assistant"))
-    try skills.beginDecision(original.id, sessionID: session)
-    if mode == "recent" {
-        _ = try skills.control(
-            "skill.load", arguments: ["skills": "[\"camera-and-vision\"]"], inputID: original.id, fixed: fixed)
-        try skills.decisionCompleted(inputID: original.id)
-    } else {
-        _ = try skills.control(
-            "skill.load", arguments: ["skills": "[\"camera-and-vision\"]"], inputID: original.id, fixed: fixed)
-        try skills.beginTask(
+    var task = ForegroundTaskJournal()
+    if mode != "default" {
+        try task.beginTask(
             goal: "拍照并等待选择", taskID: try fixtureTaskID(), sessionID: session, inputID: original.id)
-        if mode == "waiting" { try skills.decisionCompleted(inputID: original.id) }
+        if mode == "waiting" { try task.settleTask() }
     }
     var initial = AssistantContextState()
-    initial.skillState = skills
+    initial.taskState = task
     let repository = try AgentContextRepository(agent: .assistant, scope: UUID().uuidString, state: initial)
-    let publicContext = try publicStateFixture()
+    let publicContext = try fixtureActionsContext()
     try publicContext.open(session: session)
+    let access = try AgentConfigurations.appAccess(named: "Assistant")
+    let load = try #require(ActionIdentifier(path: "load"))
+    _ = try publicContext.mountedApps(
+        session: session, role: "assistant", access: access, operation: load, arguments: ["path": "Camera"])
     let model = ChatFixture()
     let agent = try AssistantAgent(stateContext: publicContext, chat: model, context: repository)
     _ = try await bindSpeechRequests(agent)
     try await agent.start()
-    let before = try await repository.snapshot().state.skillState?.contextSnapshot(session: session)
     if mode == "running" {
         try await agent.receive(original)
         await model.waitForPending()
@@ -729,36 +701,25 @@ func executionInterruptionPreservesConversationSkillsGoalAndPublicScope(control:
     } else {
         try await agent.receive(AssistantSessionControl.interruptSession.input(sessionID: session))
     }
-    let retained = try #require(try await repository.snapshot().state.skillState)
-    #expect(retained.loaded == skills.loaded)
-    #expect(retained.activeTaskID == skills.activeTaskID)
-    #expect(retained.decisions.isEmpty)
-    #expect(retained.events.filter { $0.operation == "release" }.isEmpty)
-    if mode == "recent" {
-        #expect(retained.recentSkills["camera-and-vision"]?.remainingDecisions == 5)
-    } else {
+    let retained = try #require(try await repository.snapshot().state.taskState)
+    #expect(retained.activeTaskID == task.activeTaskID)
+    if mode != "default" {
         #expect(retained.tasks.last?.status == "waitingUser")
-        #expect(retained.recentSkills["camera-and-vision"]?.remainingDecisions == 5)
         #expect(retained.tasks.last?.goal == "拍照并等待选择")
         #expect(retained.tasks.last?.failure == nil)
     }
-    let after = try await repository.snapshot().state.skillState?.contextSnapshot(session: session)
-    if mode != "running" { #expect(after == before) }
     #expect(await model.requests.count == (mode == "running" ? 1 : 0))
     if control == "pause" { try await agent.resume() }
-    // New input, never automatic replay of the cancelled capture/model request.
+    // A new user input cannot replay the interrupted request.
     try await agent.receive(.init(id: UUID().uuidString, sessionID: session, payload: .text("继续")))
     var outputs = FixtureGenerationOutputs(agent: agent).makeAsyncIterator()
     let reply = try await completedTurn(&outputs)
     #expect(reply.last?.output == .control("agent.finished"))
     let request = try #require(await model.requests.last)
-    #expect(request.messages[0].content.contains("Action closeCamera:"))
-    let continued = try #require(try await repository.snapshot().state.skillState)
-    #expect(continued.recentSkills["camera-and-vision"]?.remainingDecisions == 4)
+    #expect(request.messages.contains { $0.role == .system && $0.content.contains("Camera.close") })
     try await agent.receive(AssistantSessionControl.cancelSession.input(sessionID: session))
-    #expect(try await repository.snapshot().state.skillState?.loaded.contains("camera-and-vision") == false)
     await #expect(throws: ContainerContextError.closed) {
-        try await publicContext.snapshot(session: session, names: [])
+        try await publicContext.context(session: session, role: "assistant")
     }
     await agent.stop()
 }
@@ -813,9 +774,9 @@ func modelProtocolFailureKeepsAgentClassificationHistoryAndGatewayCorrelation() 
     let manager = AgentManager()
     try await manager.register(agent, sessionID: session)
     try await agent.start()
-    let gateway = await OutputGateway(
-        manager: manager, requests: InputGateway(manager: manager), tools: ToolRegistry(), sink: { _ in })
-    let consumer = try await gateway.consumer(for: agent)
+    let gateway = await AgentOutputRouter(
+        manager: manager, requests: AgentPeerTransport(manager: manager), tools: ToolRegistry(), sink: { _ in })
+    let consumer = try await gateway.bindOutput(for: agent)
     let stream = try await gateway.observeFailures()
     var failures = stream.makeAsyncIterator()
     _ = await failures.next()
@@ -834,7 +795,7 @@ func modelProtocolFailureKeepsAgentClassificationHistoryAndGatewayCorrelation() 
             return false
         })
     #expect(await model.calls == 1)
-    _ = try await consumer.execute(terminal)
+    _ = try await consumer.route(terminal)
     let snapshot = try #require(await failures.next())
     let record = try #require(snapshot.records.last)
     #expect(record.diagnostic == fault && record.failureCode == fault.code)
@@ -941,10 +902,10 @@ func assistantReplyWaitingSpansStreamingAndEndsOnAllRequestTerminations(outcome:
     var started: String?
     while let envelope = await outputs.next() {
         if case .actionCall(let call) = envelope.output {
-            #expect(call.actionPath.description != "UI.Caption.beginReplyTurn")
+            #expect(call.actionPath.description != "Avatar.beginReplyTurn")
         }
         if case .toolCall(let call) = envelope.output,
-            call.toolPath == "UI.Expression.setReplyWaiting"
+            call.toolPath == "Expression.setReplyWaiting"
         {
             #expect(call.arguments["enabled"] == "true")
             #expect(envelope.roundID == nil)
@@ -960,7 +921,7 @@ func assistantReplyWaitingSpansStreamingAndEndsOnAllRequestTerminations(outcome:
             try await model.dispatch()
             while let envelope = await outputs.next() {
                 if case .actionCall(let call) = envelope.output,
-                    call.actionPath.description == "UI.Caption.beginReplyTurn"
+                    call.actionPath.description == "Avatar.beginReplyTurn"
                 {
                     captionBegins += 1
                     break
@@ -978,11 +939,11 @@ func assistantReplyWaitingSpansStreamingAndEndsOnAllRequestTerminations(outcome:
     }
     var ended = false
     while let envelope = await outputs.next() {
-        if case .actionCall(let call) = envelope.output, call.actionPath.description == "UI.Caption.beginReplyTurn" {
+        if case .actionCall(let call) = envelope.output, call.actionPath.description == "Avatar.beginReplyTurn" {
             captionBegins += 1
         }
         if case .toolCall(let call) = envelope.output,
-            call.toolPath == "UI.Expression.setReplyWaiting"
+            call.toolPath == "Expression.setReplyWaiting"
         {
             #expect(call.arguments == ["enabled": "false", "requestID": requestID])
             #expect(envelope.roundID == nil)
@@ -1021,7 +982,7 @@ func assistantReplyWaitingSpansStreamingAndEndsOnAllRequestTerminations(outcome:
     }
     let markers = answer.compactMap { envelope -> ToolCall? in
         guard case .toolCall(let call) = envelope.output,
-            call.toolPath == "UI.Expression.setReplyWaiting"
+            call.toolPath == "Expression.setReplyWaiting"
         else { return nil }
         return call
     }
@@ -1043,7 +1004,7 @@ func internalCaptionAcknowledgmentAndFailureNeverTriggerModelReACT(_ failed: Boo
     var outputs = FixtureGenerationOutputs(
         agent: agent,
         actionCompletion: { call in
-            if call.actionPath.description == "UI.Caption.print" {
+            if call.actionPath.description == "Avatar.print" {
                 return failed ? (.completed, .handlerFailed) : (.value("Internal caption acknowledgment"), nil)
             }
             return (.completed, nil)
@@ -1067,7 +1028,7 @@ func internalCaptionAcknowledgmentAndFailureNeverTriggerModelReACT(_ failed: Boo
     #expect(history.current.turns.first?.modelRequests?.count == 1)
     let journal = try #require(history.current.turns.first?.generationRounds?.last?.resultsJSON)
     let rows = try #require(JSONSerialization.jsonObject(with: Data(journal.utf8)) as? [[String: Any]])
-    let captions = rows.filter { $0["path"] as? String == "UI.Caption.print" }
+    let captions = rows.filter { $0["path"] as? String == "Avatar.print" }
     #expect(!captions.isEmpty && captions.allSatisfy { $0["requiresReasoning"] as? Bool == false })
     await agent.stop()
 }
@@ -1096,9 +1057,9 @@ func sameActionPathUsesInvocationOriginForModelFeedback(failed: Bool) async thro
     let catalog = try CapabilityRegistry(
         actions: [
             .init(
-                alias: "caption", path: .init(domain: "UI", module: "Caption", function: "print"),
-                defaultChannel: "Caption", requiredParameters: ["text"])
-        ], channels: ["Speech", "Caption"])
+                alias: "caption", path: .init(domain: "Avatar", module: "", function: "print"),
+                requiredParameters: ["text"])
+        ])
     let agent = try FixtureNativeAgent(
         chat: model, conversations: history,
         context: AgentContextRepository(agent: .assistant, scope: UUID().uuidString, state: FixtureNativeChatState()),
@@ -1111,7 +1072,7 @@ func sameActionPathUsesInvocationOriginForModelFeedback(failed: Bool) async thro
             if call.parameters["text"] == "explicit" {
                 return failed ? (.completed, .handlerFailed) : (.value("model-owned receipt"), nil)
             }
-            if call.actionPath.description == "UI.Caption.print" { return (.value("runtime-only receipt"), nil) }
+            if call.actionPath.description == "Avatar.print" { return (.value("runtime-only receipt"), nil) }
             return (.completed, nil)
         }
     ).makeAsyncIterator()
@@ -1126,7 +1087,7 @@ func sameActionPathUsesInvocationOriginForModelFeedback(failed: Bool) async thro
     let rounds = try #require(record.current.turns.first?.generationRounds)
     let firstRound = try #require(rounds.first)
     let rows = try #require(JSONSerialization.jsonObject(with: Data(firstRound.resultsJSON.utf8)) as? [[String: Any]])
-    let captions = rows.filter { $0["path"] as? String == "UI.Caption.print" }
+    let captions = rows.filter { $0["path"] as? String == "Avatar.print" }
     #expect(captions.contains { $0["internal"] as? Bool == true && $0["requiresReasoning"] as? Bool == false })
     #expect(captions.contains { $0["internal"] as? Bool == false && $0["requiresReasoning"] as? Bool == true })
     await agent.stop()

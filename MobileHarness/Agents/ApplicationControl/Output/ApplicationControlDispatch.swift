@@ -8,7 +8,7 @@ import StorageCore
 import UI
 
 extension ApplicationControlAgent {
-    func executeTool(_ envelope: OutputEnvelope, using consumer: GatewayOutputConsumer) async throws
+    func executeTool(_ envelope: OutputEnvelope, using consumer: AgentExecutionPort) async throws
         -> OutputExecutionResult
     {
         if case .toolCall(let call) = envelope.output, statePresentationCalls.contains(call.id) {
@@ -21,7 +21,7 @@ extension ApplicationControlAgent {
     }
 
     func acceptToolReply(_ result: OutputExecutionResult, for envelope: OutputEnvelope) async throws {
-        try await receiveSignal(result.toolReplyInput(for: envelope))
+        try await advanceTransaction(result.correlatedToolResult(for: envelope))
         await updateConnectionIsland()
     }
 
@@ -46,7 +46,7 @@ extension ApplicationControlAgent {
             OutputEnvelope(
                 source: descriptor.id, context: input.context,
                 output: envelope.output, sequence: sequence, roundID: envelope.roundID, callID: envelope.callID,
-                taskScope: input.taskScope, resourceBindings: envelope.resourceBindings))
+                taskScope: input.taskScope))
         if case .enqueued = result { return true }
         lifecycle = .failed
         continuation.finish()

@@ -146,7 +146,7 @@ ModelManager exposes registered resource state snapshots and inference-lease act
 
 ModelState has stable raw values and finite cases for registration/resource State reflection. Container Runtime and resource child descriptors share that vocabulary; no debug description is used as the State wire value.
 
-ModelManager.resourceIDs returns registry identities only. resourceStateSnapshot(id) reads one selected resource; module metadata catalogs never enumerate all resource state values. Capability parent State contains indices, with resource phase/lease reflection available only through the exact resource reader.
+ModelManager.resourceIDs lists registered identities. resourceUsage(id) reads a selected resource phase and inference lease flag; transferStatistics reads existing artifact counters. These are native operational values, not model State metadata. Actions Diagnostics.Model owns public context projection.
 
 ChatDefaults registers local and cloud factories by ModelID. SerialChat queues local requests behind one active request. Cloud requests reuse a configured client and have independent leases.
 

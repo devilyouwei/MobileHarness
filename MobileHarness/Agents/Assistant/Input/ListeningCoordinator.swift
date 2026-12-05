@@ -56,7 +56,7 @@ public final class ListeningCoordinator: ListeningControlling, Sendable {
 
     public var isSpeaking: Bool { state.withLock { $0.isSpeaking } }
 
-    public func apply(_ listening: Bool, source: AgentStateSource, wakeCondition: String?) async throws {
+    public func apply(_ listening: Bool, source: AssistantSpeakingSource, wakeCondition: String?) async throws {
         let (previous, cancelReply) = state.withLock { ($0.isSpeaking, $0.cancelReply) }
         // Only a host write can join a running generation. Model writes occur within it.
         if source == .host, !listening, previous { try await cancelReply?() }

@@ -14,8 +14,8 @@ import Testing
 
 @Test(.actionCatalog, arguments: ["valid", "nested", "shared", "label", "missing", "root", "order", "silent"])
 func qwenExpressionSequenceScoringRejectsBrokenGroups(variant: String) async throws {
-    let first = "<express emotion=\"happy\"/>这是开心。"
-    let second = "<express emotion=\"thinking\"/>这是思考。"
+    let first = "<Expression.express emotion=\"happy\"/>这是开心。"
+    let second = "<Expression.express emotion=\"thinking\"/>这是思考。"
     let valid = "<wait>\(first)</wait><wait>\(second)</wait>"
     let samples: [String: (String, String?)] = [
         "valid": (valid, nil), "nested": ("<wait>\(valid)</wait>", nil),
@@ -24,7 +24,7 @@ func qwenExpressionSequenceScoringRejectsBrokenGroups(variant: String) async thr
         "missing": ("<wait>\(first)</wait>", "expressionSequence:"),
         "root": ("\(first)\(second)", "expressionNeedsSeparateWaitGroups"),
         "order": ("<wait>\(second)</wait><wait>\(first)</wait>", "expressionSequence:"),
-        "silent": ("<express emotion=\"happy\"/><express emotion=\"thinking\"/>", nil),
+        "silent": ("<Expression.express emotion=\"happy\"/><Expression.express emotion=\"thinking\"/>", nil),
     ]
     let sample = try #require(samples[variant])
     let expected = QwenTurn(
@@ -32,9 +32,7 @@ func qwenExpressionSequenceScoringRejectsBrokenGroups(variant: String) async thr
         expressionSpeech: variant != "silent")
     let scenario = QwenCase(id: "offline", category: "expression-sequence", turns: [expected])
     let effects = QwenEffects(scenario: scenario, facts: try QwenFacts(scenario: scenario))
-    let config = try AgentConfigurations.load(named: "Assistant")
-    let catalog = try AgentSkillLoader.registry(
-        AgentConfigurations.baseSkills(named: "Assistant"), fixed: config.capabilities)
+    let catalog = try fixtureAssistantRegistry()
     var trace = GenerationTrace(capabilities: catalog, textMapping: AssistantAgent.mapText)
     try trace.append(sample.0)
     trace.finish()
@@ -70,20 +68,20 @@ func qwenExpressionSequenceScoringRejectsBrokenGroups(variant: String) async thr
         ])
     func call(_ motor: String, _ degrees: String) -> QwenCall {
         QwenCall(
-            alias: "moveMotor", path: "NexArm.Motion.moveMotor", kind: "action",
+            alias: "moveMotor", path: "NexArm.moveMotor", kind: "action",
             parameters: ["motor": motor, "deltaDegrees": degrees], channel: "Robot",
             round: "fixture", input: "fixture", waitPath: [])
     }
     let valid = [call("1", "90"), call("1", "-45")]
-    #expect(qwenIssues(expected, calls: valid, skills: .init()).isEmpty)
+    #expect(qwenIssues(expected, calls: valid).isEmpty)
     for invalid in [Array(valid.reversed()), [call("5", "90"), valid[1]], valid + [valid[0]], [valid[0]]] {
-        #expect(!qwenIssues(expected, calls: invalid, skills: .init()).isEmpty)
+        #expect(!qwenIssues(expected, calls: invalid).isEmpty)
     }
 }
 
-/// One model and one input; verifies the real Assistant/Gateway round trip, not answer quality.
+/// One model and one input; verifies the real Assistant and its in-process Actions round trip, not answer quality.
 @Test(.actionCatalog, .enabled(if: ProcessInfo.processInfo.environment["MH_ASSISTANT_SMOKE"] == "1"))
-func assistantSingleModelRequestCompletesThroughGateway() async throws {
+func assistantSingleModelRequestCompletesWithActions() async throws {
     let env = ProcessInfo.processInfo.environment
     let context = try ModelContext(loadGate: ModelLoadGate(maximumConcurrentLoads: 1), maximumLoadWaiters: 4)
     do {

@@ -54,12 +54,16 @@ public struct ActionAssemblyRequest<
     public let maintenance: ActionMaintenancePorts<Artifacts>
     public let summarizeTitle: @Sendable (Conversation) async throws -> String
     public let titlePositions: @Sendable (Int) -> [Int]
-    public let resourcePolicies: [ResourcePolicy]
+    public let foregroundTasks: (any ForegroundTaskAccess)?
+    public let speaking: (any SpeakingPolicyAccess)?
+    public let messenger: (any PeerMessageSending)?
     public init(
         sessionID: String, conversations: Conversations,
         failures: Failures, maintenance: ActionMaintenancePorts<Artifacts>,
         summarizeTitle: @escaping @Sendable (Conversation) async throws -> String,
-        titlePositions: @escaping @Sendable (Int) -> [Int], resourcePolicies: [ResourcePolicy] = []
+        titlePositions: @escaping @Sendable (Int) -> [Int], foregroundTasks: (any ForegroundTaskAccess)? = nil,
+        speaking: (any SpeakingPolicyAccess)? = nil,
+        messenger: (any PeerMessageSending)? = nil
     ) {
         self.sessionID = sessionID
         self.conversations = conversations
@@ -67,6 +71,8 @@ public struct ActionAssemblyRequest<
         self.maintenance = maintenance
         self.summarizeTitle = summarizeTitle
         self.titlePositions = titlePositions
-        self.resourcePolicies = resourcePolicies
+        self.foregroundTasks = foregroundTasks
+        self.speaking = speaking
+        self.messenger = messenger
     }
 }

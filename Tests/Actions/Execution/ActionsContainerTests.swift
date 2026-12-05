@@ -1,4 +1,3 @@
-import Actions
 import AgentCore
 import AppStorage
 import CallRuntime
@@ -6,6 +5,8 @@ import ExecutionRuntime
 import Foundation
 import FunctionContracts
 import Testing
+
+@testable import Actions
 
 private actor ContainerCounter {
     private(set) var values: [Int] = []
@@ -21,16 +22,27 @@ private actor ContainerGate {
         waiter = nil
     }
 }
-private enum ContainerFunctions {
+@Node(path: "Fixture.Container", doc: "Fixture")
+private final class ContainerFunctions: Sendable {
+    private let effect: @Sendable (Int) async -> Void
+    init(effect: @escaping @Sendable (Int) async -> Void) { self.effect = effect }
+
     @Action(
-        domain: "Fixture", module: "Container", title: "Perform",
+        name: "perform",
+        doc: .init(
+            name: "Fixture",
+            strings: [
+                "en": [
+                    "Container.perform.title": "Perform", "Container.perform.doc": "Perform",
+                    "Container.perform.parameters.value.doc": "A value from zero through nine",
+                ]
+            ]),
         parameters: [
-            .init("value", type: .integer, description: "A value from zero through nine")
+            .init("value", type: .integer)
         ])
-    static func perform(invocation: any FunctionInput, using effect: @Sendable (Int) async -> Void) async throws {
+    func perform(invocation: any FunctionInput) async throws {
         try Task.checkCancellation()
         let arguments = ActionArguments(invocation.call.parameters)
-        try arguments.validateAllowedKeys(["value"])
         let value = try arguments.requiredInt("value", range: 0...9)
         await effect(value)
     }
@@ -74,20 +86,19 @@ private func containerInput(_ parameters: [String: String] = [:], path: ActionId
     #expect(throws: ActionsContainerError.unavailable) { try root.start() }
 }
 
-@Test(.actionCatalog) @MainActor func actionsPrepareUsesTheSamePureArgumentDecoderBeforeAnyEffect() async throws {
+@Test(.actionCatalog) @MainActor func actionsPreparationIsInertAndInstanceMethodValidatesBeforeEffects() async throws {
     let counter = ContainerCounter()
-    let function = ContainerFunctions.performDefinition(handler: { invocation in
-        try await ContainerFunctions.perform(invocation: invocation, using: { await counter.record($0) })
-    })
+    let node = ContainerFunctions(effect: { await counter.record($0) })
+    let function = try #require(node.nodeFunctions.first)
     let root = try containerRoot([function])
-    await #expect(throws: ActionArguments.ValidationError.self) {
-        try await root.execution.prepare(containerInput(["value": "10"]), .action)
-    }
-    await #expect(throws: ActionArguments.ValidationError.self) {
-        try await root.execution.prepare(containerInput(["value": "1", "unknown": "x"]), .action)
+    for arguments in [[:], ["value": "10"]] {
+        let invalid = try await root.execution.prepare(containerInput(arguments), .action)
+        await #expect(throws: ActionArguments.ValidationError.self) {
+            try await root.execution.execute(invalid)
+        }
     }
     #expect(await counter.values.isEmpty)
-    let ticket = try await root.execution.prepare(containerInput(["value": "7"]), .action)
+    let ticket = try await root.execution.prepare(containerInput(["value": "7", "unused": "ignored"]), .action)
     #expect(await counter.values.isEmpty)
     #expect(try await root.execution.execute(ticket) == .completed)
     #expect(await counter.values == [7])
@@ -385,7 +396,11 @@ private let engineResource = ResourceID(rawValue: "fixture.writer")
 @MainActor private struct EngineHarness {
     let root: ActionsContainer
     let engine: ActionExecutionCoordinator
-    init(resources: [ResourceDefinition] = [], handler: @escaping ActionHandler = { _ in }) throws {
+    init(
+        resources: [ResourceDefinition] = [],
+        failNativeSuspension: Bool = false,
+        handler: @escaping ActionHandler = { _ in }
+    ) throws {
         let root = ActionsContainer()
         try root.configure(
             BehaviorAssembly(capabilityModules: [
@@ -394,7 +409,10 @@ private let engineResource = ResourceID(rawValue: "fixture.writer")
                         path: containerPath, displayName: "Fixture", kind: .finite, completion: "Joined.",
                         handler: handler)
                 ])
-            ]))
+            ]),
+            nativeForeground: { active in
+                if !active && failNativeSuspension { throw NativePauseFailure.failed }
+            })
         self.engine = try root.configureExecution(resources: resources)
         try root.start()
         self.root = root
@@ -406,11 +424,11 @@ private func engineJob(id: String = UUID().uuidString, parameters: [String: Stri
         envelope: .init(
             schedulingScope: .input(id), context: context),
         call: .init(actionPath: containerPath, parameters: parameters),
-        channel: "main", owner: .init(endpoint: "producer", incarnation: "generation", sessionID: "session"))
+        owner: .init(endpoint: "producer", incarnation: "generation", sessionID: "session"))
 }
 
 @Test(.actionCatalog, .timeLimit(.minutes(1))) @MainActor
-func callerSelectsChannelOrderingOrConcurrentDirectExecutionForTheSameFunction() async throws {
+func scheduledNodeOrdersActionsWhileDirectToolsRunConcurrently() async throws {
     let firstActionStarted = ContainerGate()
     let firstToolStarted = ContainerGate()
     let releaseAction = ContainerGate()
@@ -495,11 +513,14 @@ func actionsPauseJoinsResourceCleanupBeforeResume() async throws {
     try await harness.root.stop()
 }
 
-@Test(.actionCatalog) @MainActor func actionsRetainResourceCleanupFailureAcrossRepeatedStop() async throws {
+@Test(.actionCatalog, arguments: [false, true]) @MainActor
+func actionsRetainResourceCleanupFailureAcrossRepeatedStop(nativeFails: Bool) async throws {
     let started = ContainerGate()
-    let harness = try EngineHarness(resources: [
-        ResourceDefinition(id: engineResource, allowedOwners: Set<String>()) { throw EngineTestError.cleanup }
-    ])
+    let harness = try EngineHarness(
+        resources: [
+            ResourceDefinition(id: engineResource, allowedOwners: Set<String>()) { throw EngineTestError.cleanup }
+        ],
+        failNativeSuspension: nativeFails)
     let worker = Task {
         try await harness.engine.resources.run(resources: [engineResource], owner: nil, lease: nil) {
             await started.release()
@@ -508,7 +529,24 @@ func actionsPauseJoinsResourceCleanupBeforeResume() async throws {
     }
     await started.wait()
     harness.root.invalidate()
-    await #expect(throws: (any Error).self) { try await harness.root.setForeground(true) }
+    if nativeFails {
+        do {
+            try await harness.root.setForeground(true)
+            Issue.record("Expected both suspension failures")
+        } catch let failure as ActionsFailure {
+            #expect(failure.code == .cleanupFailed)
+            #expect(failure.operation == "suspend")
+            #expect(failure.underlying is NativeCleanupFailure)
+            #expect(failure.cleanupErrors.count == 1)
+            #expect(failure.cleanupErrors.first is NativePauseFailure)
+        }
+    } else {
+        await #expect(throws: NativeCleanupFailure.self) { try await harness.root.setForeground(true) }
+    }
+    #expect(harness.root.state == .suspended)
+    await #expect(throws: ActionsContainerError.unavailable) {
+        try await harness.root.execution.prepare(containerInput(), .action)
+    }
     await #expect(throws: ActionsFailure.self) { try await harness.root.stop() }
     await #expect(throws: ActionsFailure.self) { try await harness.root.stop() }
     _ = await worker.result
@@ -580,7 +618,7 @@ func actionsEngineReservesChannelCapacityBeforePreparation() async throws {
     let scheduler = ChannelScheduler(executor: port, capacityPerChannel: 1)
     let first = Task { try await scheduler.enqueue(invocation: engineJob()) }
     await started.wait()
-    await #expect(throws: ActionSchedulingError.channelCapacityExceeded("main")) {
+    await #expect(throws: ActionSchedulingError.channelCapacityExceeded("Fixture.Container")) {
         try await scheduler.enqueue(invocation: engineJob())
     }
     #expect(await calls.values.count == 1)

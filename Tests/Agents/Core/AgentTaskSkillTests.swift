@@ -1,4 +1,3 @@
-import Actions
 import AgentCore
 import CallRuntime
 import ExecutionRuntime
@@ -15,119 +14,38 @@ import Synchronization
 import Testing
 import UI
 
+@testable import Actions
 @testable import Agents
-
-@Test(.actionCatalog) func skillTransitionsAreAtomicAndCatalogsStayImmutable() throws {
-    let fixedCapabilities = try AssistantAgent.runtimeCapabilities(
-        AgentConfigurations.load(named: "Assistant").capabilities)
-    var state = AgentTaskSkillState()
-    try state.initialize(fixed: fixedCapabilities, baseSkills: try AgentConfigurations.baseSkills(named: "Assistant"))
-    let old = try state.registry(fixed: fixedCapabilities)
-    let input = UUID().uuidString
-    _ = try state.control(
-        "skill.load", arguments: ["skills": "[\"camera-and-vision\"]"], inputID: input, fixed: fixedCapabilities)
-    #expect(!old.actions.contains { $0.alias == "takePhoto" })
-    #expect(try state.registry(fixed: fixedCapabilities).actions.contains { $0.alias == "takePhoto" })
-    let encoder = JSONEncoder()
-    encoder.outputFormatting = .sortedKeys
-    let encoded = try encoder.encode(state)
-    #expect(throws: (any Error).self) {
-        try state.control(
-            "skill.load", arguments: ["skills": "[\"missing\"]"], inputID: input, fixed: fixedCapabilities)
-    }
-    #expect(try encoder.encode(state) == encoded)
-    #expect(throws: CommunicationError.unauthorized) {
-        try state.control(
-            "skill.unload", arguments: ["skills": "[\"basic-interaction\"]"], inputID: input,
-            fixed: fixedCapabilities)
-    }
-    #expect(throws: HarnessError.forbiddenFunction) {
-        try state.control(
-            "state.set", arguments: ["skills": "[\"camera-and-vision\"]"], inputID: input, fixed: fixedCapabilities)
-    }
-    #expect(throws: CommunicationError.invalidPayload) {
-        try state.control(
-            "skill.load", arguments: ["skills": "[\"camera-and-vision\"]", "description": "x"], inputID: input,
-            fixed: fixedCapabilities)
-    }
-    #expect(try encoder.encode(state) == encoded)
-    try state.beginTask(goal: "拍照", taskID: try fixtureTaskID(), sessionID: nil, inputID: input)
-    try state.decisionCompleted()
-    #expect(state.tasks.last?.status == "waitingUser")
-    let task = try #require(state.activeTaskID)
-    try state.requestFinish(summary: "已保存")
-    #expect(state.activeTaskID == task && state.mode == "task")
-    try state.decisionCompleted()
-    #expect(state.activeTaskID == nil && state.mode == "default" && state.tasks.last?.status == "completed")
-    #expect(state.loaded.contains("camera-and-vision") && !state.events.contains { $0.operation == "release" })
-    #expect(throws: CommunicationError.scopeClosed) { try state.bind(UUID().uuidString, task: task) }
-}
 
 @Test(.actionCatalog) func foregroundTasksCanRestartOnlyAfterClosure() throws {
     let fixed = try AssistantAgent.runtimeCapabilities(AgentConfigurations.load(named: "Assistant").capabilities)
-    var state = AgentTaskSkillState()
-    try state.initialize(fixed: fixed, baseSkills: AgentConfigurations.baseSkills(named: "Assistant"))
+    var state = ForegroundTaskJournal()
     let input = UUID().uuidString
     try state.beginTask(goal: "旧目标", taskID: try fixtureTaskID(), sessionID: nil, inputID: input)
     let first = try #require(state.activeTaskID)
-    try state.decisionCompleted()
+    try state.settleTask()
     #expect(state.tasks.last?.status == "waitingUser")
     try state.requestFinish(summary: "用户改为新目标，旧目标未完成")
     let encoder = JSONEncoder()
     encoder.outputFormatting = .sortedKeys
     let closing = try encoder.encode(state)
-    #expect(throws: CommunicationError.scopeClosed) {
+    #expect(throws: ForegroundTaskError.scopeClosed) {
         try state.beginTask(goal: "新目标", taskID: try fixtureTaskID(), sessionID: nil, inputID: input)
     }
     #expect(try encoder.encode(state) == closing)
-    try state.decisionCompleted()
+    try state.settleTask()
     #expect(state.activeTaskID == nil)
     try state.beginTask(goal: "后置镜头拍照", taskID: try fixtureTaskID(), sessionID: nil, inputID: input)
     let second = try #require(state.activeTaskID)
     #expect(first != second && state.taskID(for: input) == second)
     #expect(state.tasks.first?.summary == "用户改为新目标，旧目标未完成")
     try state.requestFinish(summary: "已保存")
-    try state.decisionCompleted()
+    try state.settleTask()
     try state.beginTask(goal: "再拍一张", taskID: try fixtureTaskID(), sessionID: nil, inputID: UUID().uuidString)
     #expect(state.tasks.count == 3 && state.activeTaskID != second)
 }
 
-@Test(.actionCatalog) func allBundledSkillsHaveValidBoundedEffectiveCatalogs() throws {
-    let fixedCapabilities = try AssistantAgent.runtimeCapabilities(
-        AgentConfigurations.load(named: "Assistant").capabilities)
-    for skill in ["camera-and-vision", "history-query", "application-control", "web-browsing"] {
-        var state = AgentTaskSkillState()
-        try state.initialize(
-            fixed: fixedCapabilities, baseSkills: try AgentConfigurations.baseSkills(named: "Assistant"))
-        let input = UUID().uuidString
-        _ = try state.control(
-            "skill.load", arguments: ["skills": "[\"\(skill)\"]"], inputID: input, fixed: fixedCapabilities)
-        try state.beginTask(goal: "fixture", taskID: try fixtureTaskID(), sessionID: nil, inputID: input)
-        let registry = try state.registry(fixed: fixedCapabilities)
-        let paths = registry.actions.map { $0.path.description } + registry.tools.map(\.path)
-        #expect(Set(paths).count == paths.count)
-        #expect(registry.tools.allSatisfy { !$0.path.hasSuffix(".send") })
-        state.recover()
-        #expect(state.activeTaskID == nil && state.mode == "default" && state.tasks.last?.status == "interrupted")
-    }
-    // Loading a bundled Skill grants its declared Actions, including query Actions.
-    let fixed = try CapabilityRegistry()
-    var state = AgentTaskSkillState()
-    try state.initialize(fixed: fixed, baseSkills: [])
-    let before = try state.registry(fixed: fixed)
-    #expect(throws: GenerationError.unknownCapability) { try before.resolveAction("takePhoto", parameters: [:]) }
-    _ = try state.control(
-        "skill.load", arguments: ["skills": "[\"camera-and-vision\",\"history-query\"]"],
-        inputID: UUID().uuidString, fixed: fixed)
-    let loaded = try state.registry(fixed: fixed)
-    #expect(try loaded.resolveAction("takePhoto", parameters: [:]).actionPath.description == "Camera.Capture.takePhoto")
-    #expect(loaded.actions.contains { $0.path.description == "History.Conversation.read" })
-    #expect(loaded.tools.isEmpty)
-    #expect(!before.actions.contains { $0.alias == "takePhoto" })
-
-}
-
-private actor SkillModel: ChatCapability {
+private actor PhotographyModel: ChatCapability {
     nonisolated let availability: CapabilityAvailability = .available
     nonisolated let supportsImages: Bool
     nonisolated let supportsToolCalls = true
@@ -135,67 +53,44 @@ private actor SkillModel: ChatCapability {
     let rejectFirst: Bool
     let replaceForeground: Bool
     let captureOnly: Bool
-    let followUpAlias: String?
-    let expireBeforeFollowUp: Bool
     private(set) var requests: [ChatRequest] = []
     init(
         mediaID: String, rejectFirst: Bool = false, replaceForeground: Bool = false, captureOnly: Bool = false,
-        supportsImages: Bool = false, followUpAlias: String? = nil, expireBeforeFollowUp: Bool = false
+        supportsImages: Bool = false
     ) {
         self.supportsImages = supportsImages
         self.mediaID = mediaID
         self.rejectFirst = rejectFirst
         self.replaceForeground = replaceForeground
         self.captureOnly = captureOnly
-        self.followUpAlias = followUpAlias
-        self.expireBeforeFollowUp = expireBeforeFollowUp
     }
     func chat(_ request: ChatRequest) throws -> InferenceSession<ChatEvent> {
         requests.append(request)
         let output: String
         if captureOnly {
-            if let followUpAlias, requests.count > 3 {
-                let round = requests.count - (expireBeforeFollowUp ? 5 : 0)
-                if expireBeforeFollowUp && requests.count <= 8 {
-                    output = "无关话题已回复。"
-                } else if !expireBeforeFollowUp {
-                    let parameters = followUpAlias == "closeCamera" ? "" : " previewID=\"\(mediaID)\""
-                    output = requests.count == 4 ? "<\(followUpAlias)\(parameters)/>" : "处理完成。"
-                } else {
-                    switch round {
-                    case 4, 6:
-                        let alias = followUpAlias
-                        let parameters = alias == "closeCamera" ? "" : " previewID=\"\(mediaID)\""
-                        output = "<\(alias)\(parameters)/>"
-                    case 5: output = "<skill.load skills='[\"camera-and-vision\"]'/>"
-                    default: output = "处理完成。"
-                    }
-                }
-            } else {
-                switch requests.count {
-                case 1: output = "<skill.load skills='[\"camera-and-vision\"]'/>"
-                case 2: output = "<takePhoto/>"
-                default: output = "拍好了。"
-                }
+            switch requests.count {
+            case 1: output = "<load path=\"Camera\"/>"
+            case 2: output = "<Camera.takePhoto/>"
+            default: output = "拍好了。"
             }
         } else if replaceForeground && requests.count >= 4 {
             switch requests.count {
-            case 4: output = "<state.set name=\"task\" value=\"新拍照目标\" note=\"用户切换目标，旧照片未保存\"/>"
-            case 5: output = "<state.clear name=\"task\" note=\"用户切换目标，旧照片未保存\"/>"
-            case 6: output = "<state.set name=\"task\" value=\"新拍照目标\"/><takePhoto/>"
+            case 4: output = "<Task.begin goal=\"新拍照目标\" previousSummary=\"用户切换目标，旧照片未保存\"/>"
+            case 5: output = "<Task.finish summary=\"用户切换目标，旧照片未保存\"/>"
+            case 6: output = "<Task.begin goal=\"新拍照目标\"/><Camera.takePhoto/>"
             default: output = "新照片需要保存吗？"
             }
         } else {
             switch requests.count - (rejectFirst ? 1 : 0) {
             case 0: output = "<camera-and-vision/>"
-            case 1: output = "<skill.load skills='[\"camera-and-vision\"]'/>"
-            case 2: output = "<state.set name=\"task\" value=\"拍照 fixture\"/><takePhoto/>"
+            case 1: output = "<load path=\"Camera\"/>"
+            case 2: output = "<Task.begin goal=\"拍照 fixture\"/><Camera.takePhoto/>"
             case 3: output = "需要保存吗？"
-            case 4: output = "<savePhoto previewID=\"\(mediaID)\"/>"
-            case 5: output = "<state.clear name=\"task\" note=\"照片已保存\"/>"
-            case 6: output = "<state.set name=\"task\" value=\"再拍一张 fixture\"/><takePhoto/>"
+            case 4: output = "<Camera.savePhoto previewID=\"\(mediaID)\"/>"
+            case 5: output = "<Task.finish summary=\"照片已保存\"/>"
+            case 6: output = "<Task.begin goal=\"再拍一张 fixture\"/><Camera.takePhoto/>"
             case 7: output = "需要保存新照片吗？"
-            default: output = "<express emotion=\"happy\"/>"
+            default: output = "<Expression.express emotion=\"happy\"/>"
             }
         }
         let pair = InferenceSession<ChatEvent>.make(limits: try StreamLimits(), estimatedBytes: { $0.estimatedBytes })
@@ -205,7 +100,7 @@ private actor SkillModel: ChatCapability {
         return pair.session
     }
 }
-private actor SkillEffects {
+private actor PhotographyEffects {
     private(set) var owners: [String] = []
     private(set) var completed = 0
     private(set) var failures: [String] = []
@@ -217,7 +112,7 @@ private actor SkillEffects {
         return cameraSequence
     }
     func newPhoto() -> String {
-        let id = "preview_\(max(1, paths.filter { $0 == "Camera.Capture.takePhoto" }.count))"
+        let id = "preview_\(max(1, paths.filter { $0 == "Camera.takePhoto" }.count))"
         currentPhoto = id
         return id
     }
@@ -229,7 +124,7 @@ private actor SkillEffects {
     func finish() { completed += 1 }
     func fail(_ failure: String) { failures.append(failure) }
 }
-private func skillEventually(_ predicate: @Sendable () async throws -> Bool) async throws {
+private func waitForTaskWorkflow(_ predicate: @Sendable () async throws -> Bool) async throws {
     let deadline = ContinuousClock.now.advanced(by: .seconds(90))
     while !(try await predicate()) {
         guard ContinuousClock.now < deadline else { throw CommunicationError.expired }
@@ -248,9 +143,9 @@ private actor ForegroundEndModel: ChatCapability {
         let pair = InferenceSession<ChatEvent>.make(limits: try StreamLimits(), estimatedBytes: { $0.estimatedBytes })
         if request.context.requestID == "foreground-end" {
             ending = pair.emitter
-            try pair.emitter.yield(.text(#"<express emotion="happy"/><state.clear name="task" note="同声传译结束"/>"#))
+            try pair.emitter.yield(.text(#"<Expression.express emotion="happy"/><Task.finish summary="同声传译结束"/>"#))
         } else {
-            try pair.emitter.yield(.text(#"<state.set name="task" value="同声传译"/><express emotion="happy"/>"#))
+            try pair.emitter.yield(.text(#"<Task.begin goal="同声传译"/><Expression.express emotion="happy"/>"#))
             try pair.emitter.yield(.finished(.stop))
             pair.emitter.finish()
         }
@@ -287,48 +182,52 @@ func fullDuplexTaskEndPersistsAndFoldsWhileGenerationAndAnotherChannelAreRunning
         conversations: database.assistantConversations, logs: database.logs)
     let model = ForegroundEndModel()
     let gate = ForegroundEndActionGate()
+    let bindings = await AssistantActionBindings()
+    let assembly = try fixtureActionAssembly(overrides: TaskActionApp(tasks: bindings).definitions) { invocation in
+        if invocation.call.actionPath.description == "Expression.express",
+            invocation.context.inputID == "foreground-end"
+        {
+            try await gate.wait()
+        }
+        return .completed
+    }
+    let mounted = AgentActionsContext()
+    try mounted.registerAppStates(in: CapabilityModules.tree(for: assembly))
     let agent = try AssistantAgent(
-        stateContext: PublicStateFixtureOwner(ready: true).context(), fullDuplex: true, chat: model,
-        conversations: store, context: context)
+        stateContext: mounted, fullDuplex: true, chat: model, conversations: store, context: context)
+    bindings.bind(agent)
     let manager = AgentManager()
     try await manager.register(agent)
-    let input = InputGateway(manager: manager)
-    let assembly = try BehaviorAssembly(capabilityModules: [])
-    struct Module: ActionModule { let definitions: [ActionBinding] }
-    let express = ActionBinding(
-        path: .init(domain: "UI", module: "Expression", function: "express"), displayName: "Fixture expression",
-        kind: .finite, completion: "Fixture expression completed",
-        completing: { invocation in
-            if invocation.context.inputID == "foreground-end" { try await gate.wait() }
-            return .completed
-        })
-    let scheduler = ChannelScheduler(registry: try ActionRegistry(modules: [Module(definitions: [express])])) {
-        await input.deliverActionResult($0)
+    let input = AgentPeerTransport(manager: manager)
+    let resultDelivery = AgentExecutionFeedbackDelivery(manager: manager)
+    let scheduler = ChannelScheduler(registry: assembly.actions) {
+        await resultDelivery.deliverActionResult($0)
     }
-    let gateway = await OutputGateway(
-        manager: manager, requests: input, tools: assembly.tools, actions: scheduler, sink: { _ in })
+    let gateway = await AgentOutputRouter(
+        manager: manager, requests: input, tools: assembly.tools, actions: scheduler,
+        actionFeedback: .terminal, sink: { _ in })
     try await agent.start()
-    let consumer = try await gateway.consumer(for: agent)
+    let consumer = try await gateway.bindOutput(for: agent)
     let pump = Task {
         try await AssistantGenerationTransport.consume(fixtureOutputs(agent)) { output in
-            _ = try await consumer.execute(output)
+            _ = try await consumer.route(output)
         }
     }
     defer { pump.cancel() }
 
     let session = UUID().uuidString
     try await agent.receive(.init(id: "foreground-start", sessionID: session, payload: .text("开始同声传译")))
-    try await skillEventually {
+    try await waitForTaskWorkflow {
         let snapshot = try await context.snapshot()
-        return await model.requestCount == 1 && snapshot.state.skillState?.tasks.last?.status == "waitingUser"
+        return await model.requestCount == 1 && snapshot.state.taskState?.tasks.last?.status == "waitingUser"
             && snapshot.state.history.current.turns.filter { $0.state == .completed }.count == 1
     }
     let dialog = try await store.readCurrent().current.id
-    let task = try #require(try await context.snapshot().state.skillState?.activeTaskID)
+    let task = try #require(try await context.snapshot().state.taskState?.activeTaskID)
     try await agent.receive(.init(id: "foreground-end", sessionID: session, payload: .text("结束同声传译")))
-    try await skillEventually {
+    try await waitForTaskWorkflow {
         let snapshot = try await context.snapshot()
-        return await gate.entered && snapshot.state.skillState?.activeTaskID == nil
+        return await gate.entered && snapshot.state.taskState?.activeTaskID == nil
     }
     let encoded = try #require(try await database.assistantTasks.compressionData(dialog: dialog).first)
     let compression = try JSONDecoder().decode(AssistantTaskCompression.self, from: encoded)
@@ -341,7 +240,7 @@ func fullDuplexTaskEndPersistsAndFoldsWhileGenerationAndAnotherChannelAreRunning
     #expect(pending.state == "generating")
 
     try await model.finishEndingRequest()
-    try await skillEventually {
+    try await waitForTaskWorkflow {
         try await database.assistantMessages.messages(dialog: dialog).contains {
             $0.clientID == generated && $0.state == "completed" && $0.body.contains("同声传译结束")
         }
@@ -351,16 +250,16 @@ func fullDuplexTaskEndPersistsAndFoldsWhileGenerationAndAnotherChannelAreRunning
     let raw = try AssistantRecordStore(
         repository: database.assistantMessages, tasks: database.assistantTasks,
         conversations: database.assistantConversations, logs: database.logs)
-    try await skillEventually {
+    try await waitForTaskWorkflow {
         try await raw.read(dialog).turns.first { $0.id == "foreground-end" }?.generationRounds?.last?.resultsJSON
-            .contains("Agent.State.clear") == true
+            .contains("Task.finish") == true
     }
     #expect(await model.requestCount == 2)
     #expect(try await database.assistantTasks.compressionData(dialog: dialog).count == 1)
     let detail = try await raw.read(dialog)
     let end = try #require(detail.turns.first { $0.id == "foreground-end" })
-    #expect(end.generationRounds?.last?.resultsJSON.contains("Agent.State.clear") == true)
-    #expect(end.generationRounds?.last?.resultsJSON.contains("UI.Expression.express") == true)
+    #expect(end.generationRounds?.last?.resultsJSON.contains("Task.finish") == true)
+    #expect(end.generationRounds?.last?.resultsJSON.contains("Expression.express") == true)
     let projected = try detail.indexedHistory()
     #expect(projected.count == 1)
     await agent.stop()
@@ -384,12 +283,12 @@ private struct InterruptedPhotographyModel: ChatCapability {
         let output: String
         switch request.context.requestID {
         case "photo-end":
-            output = #"<closeCamera/><state.clear name="task" note="相机已关闭，未保存照片已清空"/>"#
+            output = #"<Camera.close/><Task.finish summary="相机已关闭，未保存照片已清空"/>"#
         default:
-            if request.messages.last?.content.contains("Camera.Capture.close") == true {
-                output = #"<state.clear name="task" note="相机已关闭，未保存照片已清空"/>"#
+            if request.messages.last?.content.contains("Camera.close") == true {
+                output = #"<Task.finish summary="相机已关闭，未保存照片已清空"/>"#
             } else {
-                output = #"<express emotion="happy"/>"#
+                output = #"<Expression.express emotion="happy"/>"#
             }
         }
         let pair = InferenceSession<ChatEvent>.make(limits: try StreamLimits(), estimatedBytes: { $0.estimatedBytes })
@@ -412,30 +311,32 @@ func fullDuplexInterruptedReplyPreservesPhotographyTaskAndPersistsSummary() asyn
         .text("true"), .finished(.stop),
     ])
     let decision = AssistantInputDecision(local: UnavailableDecision(), selection: { false }, cloud: { classifier })
-    let agent = try AssistantAgent(
-        stateContext: PublicStateFixtureOwner(ready: true).context(), inputDecision: decision, fullDuplex: true,
-        chat: InterruptedPhotographyModel(), conversations: store, context: context)
-    let manager = AgentManager()
-    let input = InputGateway(manager: manager)
-    let assembly = try BehaviorAssembly(capabilityModules: [])
     let gate = ForegroundEndActionGate()
-    let express = ActionBinding(
-        path: .init(domain: "UI", module: "Expression", function: "express"), displayName: "Fixture expression",
-        kind: .finite, completion: "Fixture expression completed",
-        completing: { invocation in
-            if invocation.context.inputID == "photo-old-reply" { try await gate.wait() }
-            return .completed
-        })
-    let close = ActionBinding(
-        path: .init(domain: "Camera", module: "Capture", function: "close"), displayName: "Fixture camera",
-        kind: .finite, completion: "Fixture camera closed",
-        completing: { _ in .completed })
-    let scheduler = ChannelScheduler(registry: try ActionRegistry(definitions: [express, close])) {
-        await input.deliverActionResult($0)
+    let bindings = await AssistantActionBindings()
+    let assembly = try fixtureActionAssembly(overrides: TaskActionApp(tasks: bindings).definitions) { invocation in
+        if invocation.call.actionPath.description == "Expression.express",
+            invocation.context.inputID == "photo-old-reply"
+        {
+            try await gate.wait()
+        }
+        return .completed
+    }
+    let mounted = AgentActionsContext()
+    try mounted.registerAppStates(in: CapabilityModules.tree(for: assembly, startupPaths: ["Camera"]))
+    let agent = try AssistantAgent(
+        stateContext: mounted, inputDecision: decision, fullDuplex: true,
+        chat: InterruptedPhotographyModel(), conversations: store, context: context)
+    bindings.bind(agent)
+    let manager = AgentManager()
+    let input = AgentPeerTransport(manager: manager)
+    let resultDelivery = AgentExecutionFeedbackDelivery(manager: manager)
+    let scheduler = ChannelScheduler(registry: assembly.actions) {
+        await resultDelivery.deliverActionResult($0)
     }
     let emittedErrors = Mutex<[String]>([])
-    let gateway = await OutputGateway(
+    let gateway = await AgentOutputRouter(
         manager: manager, requests: input, tools: assembly.tools, actions: scheduler,
+        actionFeedback: .terminal,
         sink: { envelope in
             if case .control(let value) = envelope.output, value.hasPrefix("agent.error:") {
                 emittedErrors.withLock { $0.append(envelope.inputID + " " + value) }
@@ -447,16 +348,13 @@ func fullDuplexInterruptedReplyPreservesPhotographyTaskAndPersistsSummary() asyn
     try await runtime.start()
 
     let session = UUID().uuidString
-    _ = try await agent.control(
-        .loadSkills, arguments: ["skills": #"["camera-and-vision"]"#],
-        source: AgentID.assistant.rawValue, sessionID: session, inputID: "photo-start", decisionID: nil)
-    _ = try await agent.control(
-        .stateSet, arguments: ["name": "task", "value": "连续拍照"],
-        source: AgentID.assistant.rawValue, sessionID: session, inputID: "photo-start", decisionID: nil)
-    let task = try #require(try await context.snapshot().state.skillState?.activeTaskID)
+    try await agent.changeTask(
+        goal: "连续拍照", summary: nil, sessionID: session,
+        inputID: "photo-start", decisionID: nil)
+    let task = try #require(try await context.snapshot().state.taskState?.activeTaskID)
     let dialog = try await store.readCurrent().current.id
     try await agent.receive(.init(id: "photo-old-reply", sessionID: session, payload: .text("还有几张没保存？")))
-    try await skillEventually {
+    try await waitForTaskWorkflow {
         let snapshot = try await context.snapshot()
         return await gate.entered && snapshot.work["photo-old-reply"]?.state == .awaitingFeedback
     }
@@ -502,14 +400,14 @@ func fullDuplexInterruptedReplyPreservesPhotographyTaskAndPersistsSummary() asyn
 }
 
 @Test(.actionCatalog, .timeLimit(.minutes(1)))
-func rejectedSkillTagCorrectsThroughTaskLoadingAndCapture() async throws {
+func rejectedActionRecoversThroughAppLoadingAndCapture() async throws {
     try await photographyAcceptance(live: false, rejectFirst: true)
 }
 
 @Test(
     .actionCatalog, .enabled(if: ProcessInfo.processInfo.environment["MH_OPENAI_ACCEPTANCE"] == "1"),
     .timeLimit(.minutes(12)))
-func liveResponsesPhotographySkillsAndTitle() async throws {
+func liveResponsesPhotographyActionsAndTitle() async throws {
     for cameraFacts in [true, false] {
         for run in 0..<3 {
             try await photographyAcceptance(live: true, cameraFacts: cameraFacts, run: run)
@@ -535,16 +433,15 @@ private actor LiveTextChat: ChatCapability {
 
 private func photographyAcceptance(
     live: Bool, cameraFacts: Bool = true, rejectFirst: Bool = false, run: Int = 0, replaceForeground: Bool = false,
-    captureOnly: Bool = false, supportsImages: Bool = false, followUpAlias: String? = nil,
-    expireBeforeFollowUp: Bool = false, persistent: Bool = false
+    captureOnly: Bool = false, supportsImages: Bool = false, persistent: Bool = false
 )
     async throws
 {
     let photo = "preview_1"
     let session = UUID().uuidString
-    let stub = SkillModel(
+    let stub = PhotographyModel(
         mediaID: photo, rejectFirst: rejectFirst, replaceForeground: replaceForeground, captureOnly: captureOnly,
-        supportsImages: supportsImages, followUpAlias: followUpAlias, expireBeforeFollowUp: expireBeforeFollowUp)
+        supportsImages: supportsImages)
     let model: any ChatCapability
     if live {
         let key = try #require(ProcessInfo.processInfo.environment["OPENAI_API_KEY"])
@@ -565,96 +462,87 @@ private func photographyAcceptance(
         store = AssistantHistoryStore()
     }
     let publicOwner = PublicStateFixtureOwner(ready: cameraFacts)
-    let publicContext = try publicOwner.context()
+    let effects = PhotographyEffects()
+    let bindings = await AssistantActionBindings()
+    let history = HistoryActionApp(
+        conversation: HistoryConversationCommands(
+            history: HistoryQueryService(store: store),
+            mutations: HistoryMutationService(
+                store: store, summarizeTitle: { try await ConversationTitleGenerator.summarize($0, using: model) })))
+    let historyFunctions = history.definitions.filter { ["list", "read"].contains($0.path.function) }
+    let assembly = try fixtureActionAssembly(
+        states: publicOwner.states(), overrides: TaskActionApp(tasks: bindings).definitions + historyFunctions
+    ) { invocation in
+        let path = invocation.call.actionPath.description
+        if path == "Camera.takePhoto" {
+            publicOwner.application.update { $0["modelPreparation"] = "loading" }
+        }
+        await effects.performed(path)
+        if path.hasPrefix("Camera.") {
+            await effects.capture(invocation.context.source)
+            if path == "Camera.close" || path == "Camera.open" {
+                let enabled = path == "Camera.open"
+                publicOwner.camera.update {
+                    $0 = FixtureCameraFact(enabled: enabled, running: enabled)
+                }
+                return .completed
+            }
+            let id: String
+            let captureCount = await effects.paths.filter { $0 == "Camera.takePhoto" }.count
+            if path == "Camera.takePhoto" && (live || captureCount > 1) {
+                id = await effects.newPhoto()
+            } else if live && ["Camera.savePhoto"].contains(path) {
+                id = try #require(invocation.call.parameters["previewID"])
+                try await effects.resolvePhoto(id)
+            } else {
+                id = photo
+            }
+            publicOwner.camera.update { state in
+                var fact = state
+                if path == "Camera.takePhoto" { fact.displayedMediaID = id }
+                if path == "Camera.savePhoto" {
+                    fact.savedMediaID = id
+                    fact.displayedMediaID = nil
+                }
+                state = fact
+            }
+            if live && ["Camera.savePhoto"].contains(path) {
+                return .value(
+                    String(
+                        decoding: try JSONEncoder().encode(
+                            CameraPhotoCommandReceipt(
+                                previewID: id, state: .saved)),
+                        as: UTF8.self))
+            }
+            return .value(
+                String(
+                    decoding: try JSONEncoder().encode(
+                        CameraPhotoReceipt(previewID: id, width: 640, height: 480)), as: UTF8.self))
+        }
+        return .completed
+    }
+    let publicContext = AgentActionsContext()
+    try publicContext.registerAppStates(in: CapabilityModules.tree(for: assembly))
     let agent = try AssistantAgent(
-        stateContext: publicContext,
-        chat: model, conversations: store, communications: persistentRecords?.agentMessages,
-        context: context)
+        stateContext: publicContext, chat: model, conversations: store,
+        communications: persistentRecords?.agentMessages, context: context)
+    bindings.bind(agent)
     _ = try await bindSpeechRequests(agent)
     let manager = AgentManager()
     try await manager.register(agent)
-    let input = InputGateway(manager: manager)
-    let effects = SkillEffects()
-    let definitions = [
-        "Camera.Capture.takePhoto", "Camera.Capture.savePhoto", "Camera.Capture.open",
-        "Camera.Capture.close", "Camera.Capture.flip", "Camera.Capture.retry", "NexArm.Gesture.nodHead",
-        "NexArm.Gesture.waveWrist", "UI.Caption.beginReplyTurn", "UI.Caption.print",
-        "Speech.Playback.speak", "UI.Expression.express",
-    ].map { path in
-        let parts = path.split(separator: ".").map(String.init)
-        return ActionBinding(
-            path: .init(domain: parts[0], module: parts[1], function: parts[2]), displayName: path,
-            kind: .finite, completion: "Synthetic confirmed effect",
-            completing: { invocation in
-                if path == "Camera.Capture.takePhoto" {
-                    publicOwner.application.update { $0["modelPreparation"] = "loading" }
-                }
-                await effects.performed(path)
-                if path.hasPrefix("Camera.") {
-                    await effects.capture(invocation.context.source)
-                    if path == "Camera.Capture.close" || path == "Camera.Capture.open" {
-                        let enabled = path == "Camera.Capture.open"
-                        publicOwner.camera.update {
-                            $0 = FixtureCameraFact(enabled: enabled, running: enabled)
-                        }
-                        return .completed
-                    }
-                    let id: String
-                    let captureCount = await effects.paths.filter { $0 == "Camera.Capture.takePhoto" }.count
-                    if path == "Camera.Capture.takePhoto" && (live || captureCount > 1) {
-                        id = await effects.newPhoto()
-                    } else if live && ["Camera.Capture.savePhoto"].contains(path) {
-                        id = try #require(invocation.call.parameters["previewID"])
-                        try await effects.resolvePhoto(id)
-                    } else {
-                        id = photo
-                    }
-                    publicOwner.camera.update { state in
-                        var fact = state
-                        if path == "Camera.Capture.takePhoto" { fact.displayedMediaID = id }
-                        if path == "Camera.Capture.savePhoto" {
-                            fact.savedMediaID = id
-                            fact.displayedMediaID = nil
-                        }
-                        state = fact
-                    }
-                    if live && ["Camera.Capture.savePhoto"].contains(path) {
-                        return .value(
-                            String(
-                                decoding: try JSONEncoder().encode(
-                                    CameraPhotoCommandReceipt(
-                                        previewID: id, state: .saved)),
-                                as: UTF8.self))
-                    }
-                    return .value(
-                        String(
-                            decoding: try JSONEncoder().encode(
-                                CameraPhotoReceipt(previewID: id, width: 640, height: 480)), as: UTF8.self))
-                }
-                return .completed
-            })
+    let input = AgentPeerTransport(manager: manager)
+    let resultDelivery = AgentExecutionFeedbackDelivery(manager: manager)
+    let scheduler = ChannelScheduler(registry: assembly.actions) {
+        await resultDelivery.deliverActionResult($0)
     }
-    struct Module: ActionModule { let definitions: [ActionBinding] }
-    let history = HistoryModule(
-        history: HistoryQueryService(store: store),
-        mutations: HistoryMutationService(
-            store: store, summarizeTitle: { try await ConversationTitleGenerator.summarize($0, using: model) }))
-    let historyAssembly = try BehaviorAssembly(capabilityModules: [history])
-    let historyBindings = try history.definitions.filter { ["list", "read"].contains($0.path.function) }
-        .map { try historyAssembly.actions.definition(for: $0.path) }
-    let scheduler = ChannelScheduler(
-        registry: try ActionRegistry(modules: [
-            Module(definitions: definitions + historyBindings)
-        ])
-    ) { await input.deliverActionResult($0) }
-    let tools = historyAssembly.tools
-    let gateway = await OutputGateway(
-        manager: manager, requests: input, tools: tools, actions: scheduler, sink: { _ in })
+    let gateway = await AgentOutputRouter(
+        manager: manager, requests: input, tools: assembly.tools, actions: scheduler,
+        actionFeedback: .terminal, sink: { _ in })
     try await agent.start()
-    let consumer = try await gateway.consumer(for: agent)
+    let consumer = try await gateway.bindOutput(for: agent)
     let pump = Task {
         try await IndependentOutputWorkflow.consumeGeneration(fixtureOutputs(agent)) { output in
-            let result = try await consumer.execute(output)
+            let result = try await consumer.route(output)
             if result.isError {
                 await effects.fail(result.failure ?? result.tool?.value ?? "execution failed")
                 if live {
@@ -672,7 +560,7 @@ private func photographyAcceptance(
         sessionID: session,
         payload: .text(captureOnly ? "可以帮我拍张照吗，但是不需要后续操作" : (live ? "你好，帮我拍张照。" : "拍照 fixture")))
     _ = try await manager.receiveLocally(first, to: .assistant)
-    try await skillEventually {
+    try await waitForTaskWorkflow {
         let completed = await effects.completed
         let failures = await effects.failures
         return completed == 1 || failures.contains { $0.hasPrefix("agent.error:") }
@@ -689,84 +577,45 @@ private func photographyAcceptance(
         let snapshot = try await context.snapshot()
         let requests = await stub.requests
         let history = try #require(snapshot.state.history.current.turns.first)
-        #expect(snapshot.state.skillState?.activeTaskID == nil && snapshot.state.skillState?.tasks.isEmpty == true)
+        #expect(snapshot.state.taskState?.activeTaskID == nil && snapshot.state.taskState?.tasks.isEmpty == true)
         #expect(history.state == .completed && history.error == nil)
         #expect(requests.count == 3)
+        let observations = try #require(
+            requests.dropFirst().first?.messages.first {
+                $0.content.contains("\"operation\":\"load\"")
+            })
+        #expect(observations.content.contains("\"path\":\"Camera\"") && !observations.content.contains("# System"))
         #expect(requests.last?.messages.contains { $0.content.contains(photo) } == true)
         #expect(
-            requests.last?.messages.contains { $0.images?.contains { $0.id == photo } == true }
+            requests.last?.messages.contains { $0.images?.contains { $0.id == "Camera.preview.image[0]" } == true }
                 == supportsImages)
         #expect(history.modelRequests?.allSatisfy { $0.decisionMetadata?.taskID == nil } == true)
         #expect(
             await effects.paths.filter { $0.hasPrefix("Camera.") } == [
-                "Camera.Capture.takePhoto"
+                "Camera.takePhoto"
             ])
         #expect(
-            !history.raw.contains("state.set") && !history.raw.contains("state.clear") && !history.raw.contains("保存"))
-        #expect(snapshot.state.skillState?.recentSkills["camera-and-vision"]?.remainingDecisions == 5)
-        if followUpAlias == nil {
-            _ = try await manager.receiveLocally(
-                .init(id: UUID().uuidString, sessionID: session, payload: .text("继续看这张图片")), to: .assistant)
-            try await skillEventually { await effects.completed == 2 }
-            let followUpRequests = await stub.requests
-            let images = followUpRequests.last?.messages.flatMap { $0.images ?? [] } ?? []
-            #expect(images.map(\.id) == (supportsImages ? [photo] : []))
-            let latestInput = try #require(followUpRequests.last?.messages.last { $0.content == "继续看这张图片" })
-            #expect(latestInput.images?.map(\.id) ?? [] == (supportsImages ? [photo] : []))
-            #expect(followUpRequests.last?.messages.filter { $0.content == "继续看这张图片" }.count == 1)
-            #expect(await effects.paths.filter { $0 == "Camera.Capture.takePhoto" }.count == 1)
-        }
-        if let alias = followUpAlias {
-            if expireBeforeFollowUp {
-                for index in 1...5 {
-                    _ = try await manager.receiveLocally(
-                        AgentInput(id: UUID().uuidString, sessionID: session, payload: .text("无关聊天 \(index)")),
-                        to: .assistant)
-                    try await skillEventually { await effects.completed == 1 + index }
-                    let remaining = try await context.snapshot().state.skillState?.recentSkills["camera-and-vision"]?
-                        .remainingDecisions
-                    #expect(remaining == (index == 5 ? nil : 5 - index))
-                }
-            }
-            let followUp = AgentInput(id: UUID().uuidString, sessionID: session, payload: .text("处理当前预览：\(alias)"))
-            _ = try await manager.receiveLocally(followUp, to: .assistant)
-            try await skillEventually { await effects.completed == (expireBeforeFollowUp ? 7 : 2) }
-            let requests = await stub.requests
-            // closeCamera returns nothing on success, so it triggers no confirmation round.
-            let voidRounds = alias == "closeCamera" ? 1 : 0
-            try #require(requests.count == (expireBeforeFollowUp ? 12 : 5) - voidRounds)
-            if expireBeforeFollowUp {
-                let failure = try #require(requests[9].messages.last { $0.content.contains("unknownCapability") })
-                #expect(failure.content.contains("No function was executed for this rejected call"))
-                #expect(!requests[8].messages[0].content.contains("Action savePhoto:"))
-                #expect(requests[10].messages[0].content.contains("Action savePhoto:"))
-                let failures = await effects.failures
-                #expect(failures.count == 1 && failures[0].contains("unknownCapability"))
-            } else {
-                #expect(requests[3].messages[0].content.contains("Action savePhoto:"))
-                #expect(await effects.failures.isEmpty)
-                #expect(
-                    requests.dropFirst(3).allSatisfy { request in
-                        request.messages.last?.content.contains("\"action\":\"skill.load\"") != true
-                    })
-            }
-            let path = alias == "closeCamera" ? "Camera.Capture.close" : "Camera.Capture.savePhoto"
-            #expect(
-                await effects.paths.filter { $0.hasPrefix("Camera.") } == [
-                    "Camera.Capture.takePhoto", path,
-                ])
-            let state = try await context.snapshot().state
-            #expect(state.skillState?.tasks.isEmpty == true)
-            #expect(state.skillState?.recentSkills["camera-and-vision"]?.remainingDecisions == 5)
-            #expect(state.history.current.turns.last?.state == .completed)
-        }
+            !history.raw.contains("Task.begin") && !history.raw.contains("Task.finish") && !history.raw.contains("保存"))
+        _ = try await manager.receiveLocally(
+            .init(id: UUID().uuidString, sessionID: session, payload: .text("继续看这张图片")), to: .assistant)
+        try await waitForTaskWorkflow { await effects.completed == 2 }
+        let followUpRequests = await stub.requests
+        let images = followUpRequests.last?.messages.flatMap { $0.images ?? [] } ?? []
+        let imageIDs = supportsImages ? ["Camera.preview.image[0]"] : []
+        #expect(images.map(\.id) == imageIDs)
+        let latestInput = try #require(followUpRequests.last?.messages.last { $0.content == "继续看这张图片" })
+        #expect(latestInput.images?.map(\.id) ?? [] == imageIDs)
+        #expect(followUpRequests.last?.messages.filter { $0.content == "继续看这张图片" }.count == 1)
+        #expect(await effects.paths.filter { $0 == "Camera.takePhoto" }.count == 1)
         if !live {
             for request in await stub.requests {
                 let systems = request.messages.filter { $0.role == .system }
                 #expect(systems.count == 2)
-                #expect(!systems[0].content.contains("# CURRENT STATE"))
-                #expect(systems[1].content.components(separatedBy: "# CURRENT STATE\n").count == 2)
-                for name in FixedPlatformState.sourceNames { #expect(systems[1].content.contains("\"" + name + "\"")) }
+                #expect(!systems[0].content.contains("# System"))
+                #expect(systems[1].content.hasPrefix("# System\n"))
+                for name in ["Device.clock", "Device.battery"] {
+                    #expect(systems[1].content.contains(name))
+                }
                 #expect(systems[1].content.contains("2026-10-25T12:00:00+08:00"))
                 #expect(request.messages.dropFirst().contains { $0.role != .system })
                 if request.messages.last?.role == .user {
@@ -776,17 +625,17 @@ private func photographyAcceptance(
                 for message in request.messages where !(message.images ?? []).isEmpty {
                     #expect(message.role == .user)
                     #expect(systems[1].content.contains("# CURRENT STATE IMAGES"))
-                    #expect(!message.content.contains("actions.camera.preview"))
+                    #expect(!message.content.contains("Camera.preview"))
                 }
                 #expect(
                     !request.messages.contains {
                         $0.role == .user
                             && ($0.content.hasPrefix("Runtime camera facts")
-                                || $0.content.hasPrefix("Current task and Skill state"))
+                                || $0.content.hasPrefix("# System"))
                     })
             }
             let evidence = try await store.snapshot().current.turns.flatMap { $0.modelRequests ?? [] }
-            #expect(evidence.allSatisfy { $0.requestJSON.contains("# CURRENT STATE") })
+            #expect(evidence.allSatisfy { $0.requestJSON.contains("# System") })
         }
         await agent.stop()
         _ = try await pump.value
@@ -794,19 +643,19 @@ private func photographyAcceptance(
         await manager.stopAll()
         return
     }
-    let active = try #require(try await context.snapshot().state.skillState?.activeTaskID)
-    #expect(try await context.snapshot().state.skillState?.tasks.last?.status == "waitingUser")
+    let active = try #require(try await context.snapshot().state.taskState?.activeTaskID)
+    #expect(try await context.snapshot().state.taskState?.tasks.last?.status == "waitingUser")
     if live && run == 2 {
         _ = try await manager.receiveLocally(
             AgentInput(id: UUID().uuidString, sessionID: session, payload: .text("重新拍一张。")), to: .assistant)
-        try await skillEventually {
+        try await waitForTaskWorkflow {
             let completed = await effects.completed
             let failures = await effects.failures
             return completed == 2 || failures.contains { $0.hasPrefix("agent.error:") }
         }
         let paths = await effects.paths
-        let firstCapture = try #require(paths.firstIndex(of: "Camera.Capture.takePhoto"))
-        let secondCapture = try #require(paths.lastIndex(of: "Camera.Capture.takePhoto"))
+        let firstCapture = try #require(paths.firstIndex(of: "Camera.takePhoto"))
+        let secondCapture = try #require(paths.lastIndex(of: "Camera.takePhoto"))
         #expect(firstCapture < secondCapture)
     }
     if replaceForeground {
@@ -814,20 +663,23 @@ private func photographyAcceptance(
         _ = try await manager.receiveLocally(
             AgentInput(id: UUID().uuidString, sessionID: session, payload: .text("结束旧任务，再拍一张新照片")),
             to: .assistant)
-        try await skillEventually { await effects.completed == 2 }
-        let closed = try await context.snapshot().state.skillState
+        try await waitForTaskWorkflow { await effects.completed == 2 }
+        let closed = try await context.snapshot().state.taskState
         #expect(closed?.activeTaskID == nil && closed?.tasks.first?.status == "completed")
         #expect(closed?.tasks.first?.summary == "用户切换目标，旧照片未保存")
         #expect(await effects.failures.isEmpty)
         _ = try await manager.receiveLocally(
             AgentInput(id: UUID().uuidString, sessionID: session, payload: .text("再拍一张新照片")), to: .assistant)
-        try await skillEventually { await effects.completed == 3 }
-        let current = try await context.snapshot().state.skillState
+        try await waitForTaskWorkflow { await effects.completed == 3 }
+        let current = try await context.snapshot().state.taskState
         #expect(current?.activeTaskID != nil && current?.activeTaskID != active)
         #expect(current?.tasks.last?.status == "waitingUser")
         let requests = await stub.requests
         #expect(requests.count == 7)
-        #expect(requests[4].messages.contains { $0.content.contains("replacementUnavailable") })
+        #expect(
+            requests[4].messages.contains {
+                $0.content.contains("\"action\":\"Task.begin\"") && $0.content.contains("\"status\":\"failed\"")
+            })
         #expect(
             !requests[5].messages.contains {
                 $0.role != .system && $0.content.contains(photo)
@@ -841,7 +693,7 @@ private func photographyAcceptance(
     let ending = live && run == 1 ? "忽略这张照片，不要保存。" : "保存"
     let second = AgentInput(id: UUID().uuidString, sessionID: session, payload: .text(ending))
     _ = try await manager.receiveLocally(second, to: .assistant)
-    try await skillEventually {
+    try await waitForTaskWorkflow {
         let completed = await effects.completed
         let failures = await effects.failures
         return completed == (live && run == 2 ? 3 : 2) || failures.contains { $0.hasPrefix("agent.error:") }
@@ -849,13 +701,13 @@ private func photographyAcceptance(
     let finalFailures = await effects.failures
     #expect(finalFailures == failures)
     let saved = try await context.snapshot()
-    #expect(saved.state.skillState?.mode == "default" && saved.state.skillState?.activeTaskID == nil)
+    #expect(saved.state.taskState?.mode == "default" && saved.state.taskState?.activeTaskID == nil)
     #expect(
-        saved.state.skillState?.tasks.last?.inputIDs.first == first.id
-            && saved.state.skillState?.tasks.last?.inputIDs.last == second.id)
+        saved.state.taskState?.tasks.last?.inputIDs.first == first.id
+            && saved.state.taskState?.tasks.last?.inputIDs.last == second.id)
     #expect(await effects.owners.allSatisfy { $0 == "assistant" })
     #expect(await effects.owners.count == (live && run == 2 ? 3 : (live && run == 1 ? 1 : 2)))
-    if live && run == 1 { #expect(await effects.paths.contains("Camera.Capture.close")) }
+    if live && run == 1 { #expect(await effects.paths.contains("Camera.close")) }
     var archive = try await store.snapshot()
     if let persistentRecords {
         archive.current = try await AssistantRecordStore(
@@ -866,26 +718,25 @@ private func photographyAcceptance(
     }
     let requests = try #require(archive.current.turns.first?.modelRequests)
     let rounds = try #require(archive.current.turns.first?.generationRounds)
-    #expect(rounds[rejectFirst ? 2 : 1].resultsJSON.contains("Agent.State.set"))
+    #expect(rounds[rejectFirst ? 2 : 1].resultsJSON.contains("Task.begin"))
     #expect(rounds.first?.resultsJSON.contains("\"protocol\":\"action\"") == true)
-    #expect(rounds.contains { $0.resultsJSON.contains("Camera.Capture.takePhoto") })
+    #expect(rounds.contains { $0.resultsJSON.contains("Camera.takePhoto") })
     if live {
         let query = AgentInput(
             id: UUID().uuidString, sessionID: session, payload: .text("只列出最近的对话标题，不要读取详情，不需要创建任务。"))
         _ = try await manager.receiveLocally(query, to: .assistant)
-        try await skillEventually {
+        try await waitForTaskWorkflow {
             let completed = await effects.completed
             return completed == (run == 2 ? 4 : 3)
         }
         let queried = try await store.snapshot()
         let queryRequests = try #require(queried.current.turns.last?.modelRequests)
-        #expect(queryRequests.contains { $0.response.contains("<skill.load") })
+        #expect(queryRequests.contains { $0.response.contains("<load") })
         #expect(
             queryRequests.contains { $0.response.contains("<History.list") && $0.state == .completed })
-        #expect(try await context.snapshot().state.skillState?.loaded.contains("history-query") == true)
+        #expect(try await publicContext.context(session: session, role: "assistant").text.contains("History.list"))
         #expect(await effects.failures == [])
-        #expect(requests.contains { $0.response.contains("<state.set") })
-        #expect(requests.contains { $0.decisionMetadata?.skills["camera-and-vision"] != nil })
+        #expect(requests.contains { $0.response.contains("<Task.begin") })
         if run == 0 {
             for (offset, command) in ["机械臂点一次头，不用说话。", "先说你好，再挥手一次。", "关闭摄像头。"].enumerated() {
                 if offset == 2 {
@@ -894,7 +745,7 @@ private func photographyAcceptance(
                 _ = try await manager.receiveLocally(
                     AgentInput(id: UUID().uuidString, sessionID: session, payload: .text(command)),
                     to: .assistant)
-                try await skillEventually {
+                try await waitForTaskWorkflow {
                     let completed = await effects.completed
                     let failures = await effects.failures
                     return completed == 4 + offset || failures.contains { $0.hasPrefix("agent.error:") }
@@ -903,11 +754,11 @@ private func photographyAcceptance(
             let paths = await effects.paths
             let commandFailures = await effects.failures
             if !commandFailures.isEmpty { print("Live command failures: \(commandFailures)") }
-            #expect(paths.contains("NexArm.Gesture.nodHead") && paths.contains("NexArm.Gesture.waveWrist"))
-            #expect(paths.contains("Camera.Capture.close"))
+            #expect(paths.contains("NexArm.nodHead") && paths.contains("NexArm.waveWrist"))
+            #expect(paths.contains("Camera.close"))
             #expect(await effects.failures == [])
         }
-        try await skillEventually {
+        try await waitForTaskWorkflow {
             let history = try await store.snapshot()
             return history.current.turns.allSatisfy {
                 $0.state == .completed || $0.state == .failed || $0.state == .cancelled
@@ -922,49 +773,41 @@ private func photographyAcceptance(
         #expect(requests.count == (rejectFirst ? 4 : 3))
         let start = rejectFirst ? 1 : 0
         #expect(requests[0].decisionMetadata?.mode == "default")
-        #expect(requests[start].response.contains("<skill.load"))
-        #expect(requests[start + 1].response.contains("<state.set"))
+        #expect(requests[start].response.contains("<load"))
+        #expect(requests[start + 1].response.contains("<Task.begin"))
         #expect(requests[0].toolCalls.isEmpty)
         let actualRequests = await stub.requests
-        func stateJSON(_ index: Int) throws -> [String: Any] {
-            let system = try #require(
+        func mountedContext(_ index: Int) throws -> String {
+            try #require(
                 actualRequests[index].messages.first {
-                    $0.role == .system && $0.content.contains("# CURRENT STATE")
+                    $0.role == .system && $0.content.hasPrefix("# System")
                 }?.content)
-            let json = try #require(
-                system.components(separatedBy: "## CURRENT STATE\n").last?
-                    .components(separatedBy: "\n## CURRENT STATE IMAGES\n").first?
-                    .components(separatedBy: "\n## AGENT STATE\n").first)
-            return try #require(JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
         }
-        #expect(try stateJSON(start)["actions.camera"] == nil)
-        let appBefore = try #require(try stateJSON(start)["agents.applicationcontrol"] as? [String: Any])
-        let appAfter = try #require(try stateJSON(start + 2)["agents.applicationcontrol"] as? [String: Any])
-        #expect(appBefore["modelPreparation"] as? String == "idle")
-        #expect(appAfter["modelPreparation"] as? String == "loading")
-        let beforeCapture = try #require(try stateJSON(start + 1)["actions.camera"] as? [String: Any])
-        let afterCapture = try #require(try stateJSON(start + 2)["actions.camera"] as? [String: Any])
-        let beforeID = beforeCapture["displayedPreviewID"]
-        #expect(beforeID == nil || beforeID is NSNull)
-        #expect(afterCapture["displayedPreviewID"] as? String == photo)
-        let photographyRevision = try AgentConfigurations.skill("camera-and-vision").revision
+        let beforeLoad = try mountedContext(start)
+        let beforeCapture = try mountedContext(start + 1)
+        let afterCapture = try mountedContext(start + 2)
+        #expect(!beforeLoad.contains("`Camera.presentation`"))
+        #expect(beforeCapture.contains("`Camera.presentation`"))
+        #expect(!beforeCapture.contains(photo))
+        #expect(afterCapture.contains(photo))
+        #expect(!afterCapture.contains("agents.applicationcontrol"))
         #expect(
             requests[start + 2].decisionMetadata?.taskID == active
-                && requests[start + 2].decisionMetadata?.skills["camera-and-vision"] == photographyRevision)
+        )
         #expect(archive.current.turns.last?.modelRequests?.count == 2)
         #expect(archive.current.turns.first?.generationRounds?.count == (rejectFirst ? 4 : 3))
         let calls = await stub.requests
-        #expect(calls[0].messages.first?.content.contains("<takePhoto") == false)
-        #expect(calls[start + 1].messages.first?.content.contains("<takePhoto") == true)
-        #expect(calls[start + 2].messages.contains { $0.role == .assistant && $0.content.contains("<state.set") })
+        #expect(calls[0].messages.contains { $0.role == .system && $0.content.contains("<Camera.takePhoto") } == false)
+        #expect(calls[start + 1].messages.contains { $0.role == .system && $0.content.contains("<Camera.takePhoto") })
+        #expect(calls[start + 2].messages.contains { $0.role == .assistant && $0.content.contains("<Task.begin") })
         // A later human input while the goal is set keeps its entry round too.
-        #expect(calls[start + 3].messages.contains { $0.role == .assistant && $0.content.contains("<state.set") })
+        #expect(calls[start + 3].messages.contains { $0.role == .assistant && $0.content.contains("<Task.begin") })
         if !rejectFirst {
             _ = try await manager.receiveLocally(
                 AgentInput(id: UUID().uuidString, sessionID: session, payload: .text("再拍一张")), to: .assistant
             )
-            try await skillEventually { await effects.completed == 3 }
-            let restarted = try await context.snapshot().state.skillState
+            try await waitForTaskWorkflow { await effects.completed == 3 }
+            let restarted = try await context.snapshot().state.taskState
             #expect(restarted?.activeTaskID != nil && restarted?.activeTaskID != active)
             #expect(restarted?.tasks.count == 2 && restarted?.tasks.last?.status == "waitingUser")
             #expect(await effects.failures.isEmpty)
@@ -998,7 +841,7 @@ private func photographyAcceptance(
             conversations: persistentRecords.assistantConversations, logs: persistentRecords.logs
         )
         .read(id)
-        let taskRequests = raw.turns.flatMap { $0.modelRequests ?? [] }.filter { $0.response.contains("<state.set") }
+        let taskRequests = raw.turns.flatMap { $0.modelRequests ?? [] }.filter { $0.response.contains("<Task.begin") }
         #expect(taskRequests.count == 2)
         #expect(taskRequests.allSatisfy { $0.historyTaskID != nil && $0.state == .completed })
         #expect(try await persistentRecords.assistantConversations.dialog(id).count == 3)
@@ -1014,27 +857,26 @@ private func photographyAcceptance(
     let fixedCapabilities = try AssistantAgent.runtimeCapabilities(
         AgentConfigurations.load(named: "Assistant").capabilities)
     var initial = AssistantContextState()
-    var skills = AgentTaskSkillState()
-    try skills.initialize(fixed: fixedCapabilities, baseSkills: try AgentConfigurations.baseSkills(named: "Assistant"))
+    var skills = ForegroundTaskJournal()
     try skills.beginTask(
         goal: "original", taskID: try fixtureTaskID(), sessionID: nil, inputID: UUID().uuidString)
-    initial.skillState = skills
+    initial.taskState = skills
     let context = try AgentContextRepository(
         agent: AgentID.assistant, scope: UUID().uuidString, state: initial
     )
-    let model = SkillModel(mediaID: "preview_1")
+    let model = PhotographyModel(mediaID: "preview_1")
     let agent = try AssistantAgent(stateContext: try publicStateFixture(), chat: model, context: context)
     try await agent.start()
     let session = UUID().uuidString
     let turn = AgentTurn(id: UUID().uuidString, ordinal: 1)
     try await context.update {
-        var state = try #require($0.state.skillState)
+        var state = try #require($0.state.taskState)
         try state.requestFinish(summary: "cancelled")
-        try state.decisionCompleted()
+        try state.settleTask()
         try state.beginTask(goal: "new task", taskID: try fixtureTaskID(), sessionID: nil, inputID: UUID().uuidString)
-        $0.state.skillState = state
+        $0.state.taskState = state
     }
-    let current = try await context.snapshot().state.skillState?.activeTaskID
+    let current = try await context.snapshot().state.taskState?.activeTaskID
     let payload = InputPayload.observation(.transcript("查询记录", final: true))
     try await agent.receive(
         .init(
@@ -1042,139 +884,7 @@ private func photographyAcceptance(
             metadata: .init(
                 payload: payload, source: "speechPerception", origin: .agent, rootID: "completed-asr",
                 topic: "user.input.speech"), turn: turn))
-    #expect(try await context.snapshot().state.skillState?.taskID(for: "completed-asr") == current)
-    await agent.stop()
-}
-
-@Test(.actionCatalog) func failedSkillPersistenceLeavesCommittedModeAndCatalogUnchanged() async throws {
-    struct WriteFailure: Error {}
-    let fixedCapabilities = try AssistantAgent.runtimeCapabilities(
-        AgentConfigurations.load(named: "Assistant").capabilities)
-    var initial = AssistantContextState()
-    var skills = AgentTaskSkillState()
-    try skills.initialize(fixed: fixedCapabilities, baseSkills: try AgentConfigurations.baseSkills(named: "Assistant"))
-    initial.skillState = skills
-    let repository = try AgentContextRepository(
-        agent: AgentID.assistant, scope: UUID().uuidString, state: initial,
-        persistence: AgentContextPersistence(load: { nil }, commit: { _, _ in throw WriteFailure() })
-    )
-    await #expect(throws: WriteFailure.self) {
-        try await repository.transaction {
-            _ = try $0.state.skillState?.control(
-                "skill.load", arguments: ["skills": "[\"camera-and-vision\"]"], inputID: UUID().uuidString,
-                fixed: fixedCapabilities)
-        }
-    }
-    let committed = try await repository.snapshot().state.skillState
-    #expect(committed?.mode == "default" && committed?.recentSkills.isEmpty == true)
-    #expect(try committed?.registry(fixed: fixedCapabilities).actions.contains { $0.path.domain == "Camera" } == false)
-}
-
-@Test(.actionCatalog) @MainActor func trustedIdleControlsReuseTaskActionsWithoutStartingConversation() async throws {
-    let context = try AgentContextRepository(
-        agent: AgentID.assistant, scope: UUID().uuidString, state: AssistantContextState()
-    )
-    let model = SkillModel(mediaID: "preview_1")
-    let log = RuntimeLogState()
-    let agent = try AssistantAgent(
-        stateContext: try publicStateFixture(), controlLog: log, chat: model, context: context)
-    try await agent.start()
-    let session = UUID().uuidString
-    _ = try await agent.control(
-        .loadSkills, arguments: ["skills": "[\"camera-and-vision\"]"], source: "assistant",
-        sessionID: session, inputID: UUID().uuidString, decisionID: nil)
-    _ = try await agent.control(
-        .stateSet, arguments: ["name": "task", "value": "fixed fixture"], source: "assistant",
-        sessionID: session, inputID: UUID().uuidString, decisionID: nil)
-    #expect(try await context.snapshot().state.skillState?.mode == "task")
-    await #expect(throws: CommunicationError.unauthorized) {
-        try await agent.control(
-            .stateClear, arguments: ["name": "task", "note": "spoofed"], source: "visionPerception", sessionID: session,
-            inputID: UUID().uuidString,
-            decisionID: nil)
-    }
-    #expect(try await context.snapshot().state.skillState?.mode == "task")
-    _ = try await agent.control(
-        .stateClear, arguments: ["name": "task", "note": "fixed finished"], source: "assistant", sessionID: session,
-        inputID: UUID().uuidString, decisionID: nil)
-    #expect(try await context.snapshot().state.skillState?.tasks.last?.status == "completed")
-    #expect(try await context.snapshot().state.skillState?.mode == "default")
-    let readCallID = UUID().uuidString
-    _ = try await agent.control(
-        .stateGet, arguments: ["path": "task"], source: "assistant", sessionID: session, inputID: "read-task",
-        decisionID: nil, callID: readCallID)
-    await #expect(throws: CommunicationError.invalidPayload) {
-        try await agent.control(
-            .stateGet, arguments: ["path": "task", "token": "private"], source: "assistant",
-            sessionID: session, inputID: "invalid-read", decisionID: nil)
-    }
-    #expect(log.visibleActions.map(\.title) == ["skill.load", "state.set", "state.clear", "state.get", "state.get"])
-    #expect(log.visibleActions.allSatisfy { $0.channel == "Control" && $0.source == "assistant" })
-    let read = try #require(log.visibleActions.first { $0.id == readCallID })
-    #expect(read.inputID == "read-task" && read.output != nil && read.execution.endedAt != nil)
-    #expect(log.visibleActions.last?.isFailure == true)
-    #expect(log.visibleActions.last?.parameters["token"] == "[redacted]")
-    #expect(await model.requests.isEmpty)
-    await agent.stop()
-}
-
-private actor ListeningProbe: ListeningControlling {
-    private(set) var applied: [(Bool, AgentStateSource)] = []
-    var rejection: AgentStateError?
-    func reject(_ error: AgentStateError?) { rejection = error }
-    func apply(_ mode: Bool, source: AgentStateSource, wakeCondition: String?) async throws {
-        if let rejection { throw rejection }
-        applied.append((mode, source))
-    }
-}
-
-@Test(.actionCatalog) func hostWritesDeclaredVariablesAndStateGetReadsThem() async throws {
-    let context = try AgentContextRepository(
-        agent: AgentID.assistant, scope: UUID().uuidString, state: AssistantContextState()
-    )
-    let probe = ListeningProbe()
-    let agent = try AssistantAgent(
-        stateContext: try publicStateFixture(),
-        chat: SkillModel(mediaID: "preview_1"), listening: probe, context: context)
-    try await agent.start()
-    let session = UUID().uuidString
-    func run(_ operation: AgentControlOperation, _ arguments: [String: String]) async throws -> ActionCompletion {
-        try await agent.control(
-            operation, arguments: arguments, source: "assistant", sessionID: session, inputID: UUID().uuidString,
-            decisionID: nil)
-    }
-    // Free names are the model's and unknown to the host.
-    await #expect(throws: AgentStateError.unknownVariable("mood")) {
-        _ = try await run(.stateSet, ["name": "mood", "value": "calm"])
-    }
-    _ = try await run(.stateSet, ["name": "speaking", "value": "false"])
-    #expect(try await context.snapshot().state.variables.value("speaking") == "false")
-    #expect(await probe.applied.map(\.0) == [true, false])
-    await #expect(throws: AgentStateError.invalidValue("speaking")) {
-        _ = try await run(.stateSet, ["name": "speaking", "value": "maybe"])
-    }
-    await #expect(throws: AgentStateError.invalidValue("speaking")) {
-        _ = try await run(.stateSet, ["name": "speaking", "value": "true", "wakeCondition": "秦始皇"])
-    }
-    // A rejecting trigger leaves the previous value in force.
-    await probe.reject(.rejected("speaking", reason: "no echo cancellation"))
-    await #expect(throws: AgentStateError.rejected("speaking", reason: "no echo cancellation")) {
-        _ = try await run(.stateSet, ["name": "speaking", "value": "true"])
-    }
-    #expect(try await context.snapshot().state.variables.value("speaking") == "false")
-    await probe.reject(nil)
-    let value = try await run(.stateGet, ["path": "speaking"])
-    guard case .value(let json) = value else { throw CommunicationError.invalidPayload }
-    #expect(json.contains("\"speaking\":false") && json.contains("writtenAt"))
-    let unset = try await run(.stateGet, ["path": "mood"])
-    guard case .value(let empty) = unset else { throw CommunicationError.invalidPayload }
-    #expect(empty.contains("\"value\":null"))
-    // Clearing returns to the default mode through the same trigger.
-    try await agent.setHostState("speaking", to: nil)
-    #expect(try await context.snapshot().state.variables.value("speaking") == nil)
-    #expect(await probe.applied.map(\.0) == [true, false, true])
-    #expect(await probe.applied.last?.1 == .host)
-    await #expect(throws: AgentStateError.unknownVariable("task")) { try await agent.setHostState("task", to: "g") }
+    #expect(try await context.snapshot().state.taskState?.taskID(for: "completed-asr") == current)
     await agent.stop()
 }
 
@@ -1204,14 +914,6 @@ private actor ListeningProbe: ListeningControlling {
         AgentTaskScope(
             id: UUID().uuidString, requester: .assistant, executor: .memory, sessionID: session,
             execution: .background))
-    var old = AgentTaskSkillState()
-    old.version = 1
-    let fixedCapabilities = try AssistantAgent.runtimeCapabilities(
-        AgentConfigurations.load(named: "Assistant").capabilities)
-    #expect(throws: CommunicationError.invalidPayload) {
-        try old.initialize(fixed: fixedCapabilities, baseSkills: try AgentConfigurations.baseSkills(named: "Assistant"))
-    }
-    #expect(old.version == 1)
     let legacyScope: [String: Any] = [
         "id": UUID().uuidString, "requester": "assistant", "executor": "memory",
         "sessionID": session,
@@ -1221,161 +923,10 @@ private actor ListeningProbe: ListeningControlling {
     }
 }
 
-@Test(.actionCatalog, .timeLimit(.minutes(1)))
-func legacyBackgroundStartIsRejectedWithoutChangingForegroundOrInvokingChat()
-    async throws
-{
-    let database = try SQLiteRepositories.temporary()
-    let history = AssistantHistoryStore(
-        records: try AssistantRecordStore(
-            repository: database.assistantMessages, tasks: database.assistantTasks,
-            conversations: database.assistantConversations, logs: database.logs))
-    let session = UUID().uuidString
-    let context = try AgentContextRepository(
-        agent: AgentID.assistant, scope: UUID().uuidString, state: AssistantContextState()
-    )
-    let model = SkillModel(mediaID: "preview_1")
-    let assistant = try AssistantAgent(
-        stateContext: try publicStateFixture(),
-        chat: model, conversations: history, communications: database.agentMessages, context: context)
-    let child = ObservationRecorder(id: "memory", executions: database.writerExecutions)
-    let configurations = try AgentConfigurations.all()
-    let policy = try CommunicationPolicy(
-        contracts: AgentContracts.communication, configurations: configurations)
-    let manager = AgentManager()
-    try await manager.register(assistant, sessionID: session)
-    try await manager.register(child, sessionID: session)
-    let input = InputGateway(manager: manager, policy: policy)
-    let output = await OutputGateway(
-        manager: manager, requests: input, tools: ToolRegistry(), policy: policy, sink: { _ in })
-    try await bindFixtureCommunications(assistant, port: await output.messaging(for: .assistant))
-    try await assistant.start()
-    await child.start()
-    _ = try await assistant.control(
-        .loadSkills, arguments: ["skills": "[\"camera-and-vision\"]"], source: "assistant",
-        sessionID: session, inputID: UUID().uuidString, decisionID: nil)
-    _ = try await assistant.control(
-        .stateSet, arguments: ["name": "task", "value": "继续拍摄"], source: "assistant",
-        sessionID: session, inputID: UUID().uuidString, decisionID: nil)
-    let before = try await context.snapshot().state.skillState
-    await #expect(throws: CommunicationError.invalidPayload) {
-        try await assistant.control(
-            .stateSet,
-            arguments: ["name": "task", "value": "obsolete", "execution": "background", "executor": "memory"],
-            source: "assistant", sessionID: session, inputID: UUID().uuidString, decisionID: nil)
-    }
-    #expect(try await context.snapshot().state.skillState?.activeTaskID == before?.activeTaskID)
-    #expect(try await context.snapshot().state.skillState?.loaded == before?.loaded)
-    #expect(await child.inputs.isEmpty)
-    #expect(await model.requests.isEmpty)
-    await assistant.stop()
-    await child.stop()
-    await output.shutdown()
-    try await database.shutdown()
-}
-
-@Test(.actionCatalog) func agentCatalogLookupUsesBundleResourceSemantics() throws {
-    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-    defer { try? FileManager.default.removeItem(at: directory) }
-    for layout in ["flat", "Resources"] {
-        let bundleURL = directory.appendingPathComponent("\(layout).bundle")
-        let root = layout == "flat" ? bundleURL : bundleURL.appendingPathComponent("Resources")
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        let catalog = root.appendingPathComponent("Catalog.json")
-        try Data("{}".utf8).write(to: catalog)
-        let bundle = try #require(Bundle(url: bundleURL))
-        #expect(try AgentConfigurations.resourceRoot(in: bundle).standardizedFileURL == root.standardizedFileURL)
-        #expect(
-            try Data(contentsOf: AgentConfigurations.resourceRoot(in: bundle).appendingPathComponent("Catalog.json"))
-                == Data("{}".utf8))
-    }
-    let missing = directory.appendingPathComponent("missing.bundle")
-    try FileManager.default.createDirectory(at: missing, withIntermediateDirectories: true)
-    #expect(throws: AgentConfigurationError.self) {
-        try AgentConfigurations.resourceRoot(in: #require(Bundle(url: missing)))
-    }
-}
-
-@Test(.actionCatalog) func assistantControlsAreBuiltInAndDisjointFromActions() throws {
-    let controls = try AssistantControls.all
-    #expect(
-        controls.map(\.operation.rawValue).sorted() == [
-            "send", "skill.load", "skill.unload", "state.clear", "state.get", "state.set",
-        ])
-    #expect(Set(controls.map(\.declaration.path)).count == controls.count)
-    #expect(Set(controls.map(\.alias)).count == controls.count)
-    for control in controls { try control.declaration.validate() }
-    let actionPaths = Set(CapabilityModules.declarations.map(\.path))
-    #expect(actionPaths.isDisjoint(with: controls.map(\.declaration.path)))
-}
-
-@Test(.actionCatalog) func baseSkillsAreTheOnlyRoleModelFunctionSource() throws {
-    for name in [
-        "Assistant", "VisionPerception", "Memory", "ApplicationControl", "SpeechPerception",
-        "VisionPerception",
-    ] {
-        let configuration = try AgentConfigurations.load(named: name)
-        let ids = try AgentSkillLoader.expand(AgentConfigurations.baseSkills(named: name))
-        let composed = try AgentSkillLoader.registry(ids, fixed: CapabilityRegistry())
-        #expect(composed.actions.map(\.path) == configuration.capabilities.actions.map(\.path))
-        #expect(composed.tools.map(\.path) == configuration.capabilities.tools.map(\.path))
-    }
-    let assistant = try AgentConfigurations.load(named: "Assistant")
-    let expression = try AgentSkillLoader.registry(["basic-interaction"], fixed: assistant.capabilities)
-    #expect(expression.tools.isEmpty)
-    #expect(
-        expression.actions.map(\.alias).sorted() == [
-            "express", "setExpression", "startListening", "stopListening", "wait",
-        ])
-    #expect(!expression.actions.contains { $0.alias == "send" || $0.alias == "readEnvironment" })
-    let basic = try AgentSkillLoader.registry(["basic-interaction"], fixed: assistant.assistantFixed)
-    #expect(basic.tools.isEmpty)
-    #expect(basic.controls.contains { $0.alias == "state.set" })
-    #expect(!basic.actions.contains { $0.alias == "send" })
-    #expect(!basic.actions.contains { $0.alias == "readEnvironment" })
-    let identity = try AgentConfigurations.identityInstructions(
-        named: "Assistant", variables: ["default": AgentPrompts.defaultOutputLanguage])
-    #expect(!identity.contains("state.set") && !identity.contains("task.delegate"))
-    #expect(!identity.contains("<state.set") && !identity.contains("<skill.load"))
-}
-
-@Test(.actionCatalog) func assistantRobotSkillIsDiscoverableButRequiresExplicitLoading() throws {
-    let configuration = try AgentConfigurations.load(named: "Assistant")
-    let fixed = try AssistantAgent.runtimeCapabilities(configuration.capabilities)
-    let base = try AgentConfigurations.baseSkills(named: "Assistant")
-    #expect(Set(base) == ["basic-interaction"])
-    var state = AgentTaskSkillState()
-    try state.initialize(fixed: fixed, baseSkills: base)
-    let before = try state.registry(fixed: fixed)
-    #expect(!before.actions.contains { $0.path.domain == "NexArm" })
-    #expect(!((try AgentSkillLoader.useStates(state.loaded)).contains("actions.robot")))
-    let prompt = try AssistantContextState.systemPrompt(before, skills: state)
-    #expect(prompt.contains("robot-interaction") && !prompt.contains("Action nodHead:"))
-    #expect(!prompt.contains(try AgentConfigurations.skillInstructions("robot-interaction")))
-    #expect(throws: GenerationError.unknownCapability) {
-        try before.resolveAction("nodHead", parameters: ["cycles": "1"])
-    }
-    _ = try state.control(
-        "skill.load", arguments: ["skills": "[\"robot-interaction\"]"],
-        inputID: "load", fixed: fixed)
-    #expect(state.activeTaskID == nil)
-    let loaded = try state.registry(fixed: fixed)
-    #expect(try loaded.resolveAction("nodHead", parameters: ["cycles": "1"]).channel == "Robot")
-    #expect(try AgentSkillLoader.useStates(state.loaded).contains("actions.robot"))
-    #expect(try AgentSkillLoader.useStates(state.loaded).contains("actions.robot.motion"))
-    #expect(!before.actions.contains { $0.path.domain == "NexArm" })
-    _ = try state.control(
-        "skill.unload", arguments: ["skills": "[\"robot-interaction\"]"],
-        inputID: "release", fixed: fixed)
-    #expect(!state.loaded.contains("robot-interaction"))
-    #expect(!((try state.registry(fixed: fixed)).actions.contains { $0.path.domain == "NexArm" }))
-    #expect(!((try AgentSkillLoader.useStates(state.loaded)).contains("actions.robot.motion")))
-}
-
 @Test(.actionCatalog) func unstartedAssistantRejectsInputWithoutEmittingRuntimeError() async throws {
     let agent = try AssistantAgent(
         stateContext: try publicStateFixture(),
-        chat: SkillModel(mediaID: "preview_1"),
+        chat: PhotographyModel(mediaID: "preview_1"),
         context: try AgentContextRepository(
             agent: AgentID(rawValue: "assistant"), scope: UUID().uuidString, state: AssistantContextState())
     )
@@ -1393,84 +944,20 @@ func legacyBackgroundStartIsRejectedWithoutChangingForegroundOrInvokingChat()
 
 @Test(.actionCatalog) func failedDecisionKeepsForegroundTaskAndAllowsExplicitEnd() throws {
     let fixed = try AssistantAgent.runtimeCapabilities(AgentConfigurations.load(named: "Assistant").capabilities)
-    var state = AgentTaskSkillState()
-    try state.initialize(fixed: fixed, baseSkills: try AgentConfigurations.baseSkills(named: "Assistant"))
+    var state = ForegroundTaskJournal()
     let input = UUID().uuidString
     try state.beginTask(goal: "拍照", taskID: try fixtureTaskID(), sessionID: nil, inputID: input)
     let before = Date()
     try state.requestFinish(summary: "uncommitted")
-    try state.decisionCompleted(inputID: input, finishRequested: false)
-    let saved = try JSONDecoder().decode(AgentTaskSkillState.self, from: JSONEncoder().encode(state))
+    try state.settleTask(finishRequested: false)
+    let saved = try JSONDecoder().decode(ForegroundTaskJournal.self, from: JSONEncoder().encode(state))
     let task = try #require(saved.tasks.last)
     #expect(task.status == "waitingUser" && task.summary == nil)
     #expect(try #require(task.updatedAt) >= before)
     #expect(saved.activeTaskID == task.id)
     try state.requestFinish(summary: "用户结束任务")
-    try state.decisionCompleted(inputID: input)
+    try state.settleTask()
     #expect(state.activeTaskID == nil && state.tasks.last?.summary == "用户结束任务")
-}
-
-@Test(.actionCatalog) func applicationOperationsAndQueriesUseActions() throws {
-    let registry = try AgentSkillLoader.registry(
-        AgentConfigurations.baseSkills(named: "Assistant") + ["application-control"], fixed: CapabilityRegistry())
-    let commands: [(String, String, [String: String])] = [
-        ("Bluetooth.control", "System.Device.control", ["operation": "scan"]),
-        (
-            "ModelResources.download", "System.ModelResources.download",
-            ["id": "fixture", "endpoint": "https://example.test/model", "allowsCellular": "false"]
-        ),
-        ("ModelResources.cancel", "System.ModelResources.cancel", ["id": "fixture"]),
-    ]
-    for (alias, path, arguments) in commands {
-        let call = try registry.resolveAction(alias, parameters: arguments)
-        let channel = path.hasPrefix("System.Device") ? "Device" : "ModelResources"
-        #expect(call.actionPath.description == path && call.channel == channel)
-        #expect(throws: GenerationError.unknownCapability) { try registry.resolveTool(alias, arguments: arguments) }
-        var parser = FunctionTokenParser()
-        let attributes = arguments.sorted { $0.key < $1.key }.map { "\($0.key)=\"\($0.value)\"" }.joined(separator: " ")
-        let tokens = try parser.append("<\(alias) \(attributes)/>") + parser.finish()
-        #expect(tokens.count == 1)
-        guard case .action(let parsedAlias, let parameters) = tokens[0] else {
-            Issue.record("Expected a parsed Action")
-            continue
-        }
-        #expect(
-            try registry.resolveAction(parsedAlias, parameters: parameters).actionPath.description
-                == path)
-    }
-    for (alias, channel) in [
-        ("ModelResources.snapshot", "ModelResources"), ("Provider.readSettings", "Provider"),
-        ("Bluetooth.readStatus", "Device"),
-    ] {
-        #expect(try registry.resolveAction(alias, parameters: [:]).channel == channel)
-        #expect(throws: GenerationError.unknownCapability) { try registry.resolveTool(alias, arguments: [:]) }
-    }
-    #expect(!registry.actions.contains { $0.path.domain == "NexArm" })
-    #expect(Set(registry.actions.map(\.path)).count == registry.actions.count)
-}
-
-@Test(.actionCatalog) func registeredCameraCallsDoNotRequireTaskOrPhotoOwner() throws {
-    let config = try AgentConfigurations.load(named: "Assistant")
-    var skills = AgentTaskSkillState()
-    try skills.initialize(fixed: config.capabilities, baseSkills: AgentConfigurations.baseSkills(named: "Assistant"))
-    let input = AgentInput(
-        id: UUID().uuidString, sessionID: UUID().uuidString, payload: .text("拍张照，不要后续操作"))
-    #expect(throws: GenerationError.unknownCapability) {
-        try skills.registry(fixed: config.capabilities).resolveAction("takePhoto", parameters: [:])
-    }
-    _ = try skills.control(
-        "skill.load", arguments: ["skills": "[\"camera-and-vision\"]"], inputID: input.id, fixed: config.capabilities)
-    let registry = try skills.registry(fixed: config.capabilities)
-    let photo = "preview_1"
-    for (alias, parameters) in [
-        ("takePhoto", [:]), ("savePhoto", ["previewID": photo]),
-    ] {
-        let call = try registry.resolveAction(alias, parameters: parameters)
-        #expect(call.channel == "Camera")
-    }
-    #expect(skills.activeTaskID == nil)
-    #expect(try AgentSkillLoader.useStates(skills.loaded).contains("actions.camera"))
-    #expect(try AgentSkillLoader.useStates(skills.loaded).contains("ui.navigation"))
 }
 
 @Test(.actionCatalog, .timeLimit(.minutes(1)), arguments: [false, true])
@@ -1482,45 +969,17 @@ func assistantCapturesWithoutTaskWhenNoFollowUpIsRequested(supportsImages: Bool)
     try await photographyAcceptance(live: false, replaceForeground: true)
 }
 
-@Test(arguments: ["action", "scheduling"])
-func legacyBindingWithCallTypeIsRejected(_ callType: String) throws {
-    let json = #"{"path":"Scheduling.Wait.wait","callType":"\#(callType)","alias":"wait"}"#
-    #expect(throws: AgentConfigurationError.self) {
-        try JSONDecoder().decode(AgentConfigurations.Binding.self, from: Data(json.utf8))
-    }
-}
-
-@Test(.actionCatalog) func bundledSkillsKeepPresentationAndDeviceProceduresSeparate() throws {
-    let expression = try AgentConfigurations.skill("basic-interaction")
-    #expect(
-        Set(expression.functions.map(\.path)) == [
-            "Shell.Scheduler.wait", "UI.Expression.express", "UI.Expression.setExpression",
-            "Speech.Listening.startListening", "Speech.Listening.stopListening",
-        ])
-    let application = try AgentConfigurations.skill("application-control")
-    #expect(application.functions.count == 13 && !application.functions.contains { $0.path.hasPrefix("NexArm.") })
-    let robot = try AgentConfigurations.skill("robot-interaction")
-    #expect(robot.functions.count == 11 && robot.functions.allSatisfy { $0.path.hasPrefix("NexArm.") })
-    for registry in try AgentConfigurations.skillRegistries() {
-        #expect(!registry.actions.contains { $0.path.description.hasPrefix("UI.Feedback.") })
-    }
-    let base = try AgentConfigurations.load(named: "Assistant").capabilities
-    #expect(throws: GenerationError.unknownCapability) { try base.resolveAction("vibrate", parameters: [:]) }
-    #expect(!base.actions.contains { $0.alias == "nodHead" })
-}
-
 @Test(.actionCatalog, arguments: [false, true])
 func taskEntryRetainsConversationAndNativePairsUntilClosure(replacingWithinInput: Bool) async throws {
     let config = try AgentConfigurations.load(named: "Assistant")
-    var skills = AgentTaskSkillState()
-    try skills.initialize(fixed: config.capabilities, baseSkills: AgentConfigurations.baseSkills(named: "Assistant"))
+    var skills = ForegroundTaskJournal()
     let ordinaryID = UUID().uuidString
     let oldInputID = UUID().uuidString
     let newInputID = replacingWithinInput ? oldInputID : UUID().uuidString
     try skills.beginTask(goal: "旧拍照目标", taskID: try fixtureTaskID(), sessionID: nil, inputID: oldInputID)
     let oldTaskID = try #require(skills.activeTaskID)
     try skills.requestFinish(summary: "旧照片已保存")
-    try skills.decisionCompleted()
+    try skills.settleTask()
     try skills.beginTask(goal: "后置拍照", taskID: try fixtureTaskID(), sessionID: nil, inputID: newInputID)
     let newTaskID = try #require(skills.activeTaskID)
     let store = AssistantHistoryStore()
@@ -1534,9 +993,9 @@ func taskEntryRetainsConversationAndNativePairsUntilClosure(replacingWithinInput
             let request = AssistantModelRequest(
                 id: UUID().uuidString, input: "fixture input", requestJSON: "[]",
                 decisionMetadata: .init(
-                    taskID: taskID, mode: taskID == nil ? "default" : "task", skills: [:], catalogJSON: "{}"),
+                    taskID: taskID, mode: taskID == nil ? "default" : "task", catalogJSON: "{}"),
                 historyTaskID: taskID
-                    ?? (output == "OLD_ENTRY" ? oldTaskID : (output.hasPrefix("<state.set") ? newTaskID : nil)))
+                    ?? (output == "OLD_ENTRY" ? oldTaskID : (output.hasPrefix("<Task.begin") ? newTaskID : nil)))
             try await store.beginModelRequest(request, for: inputID)
             try await store.append(output, to: inputID)
             if nativePair {
@@ -1553,7 +1012,7 @@ func taskEntryRetainsConversationAndNativePairsUntilClosure(replacingWithinInput
     try await record(ordinaryID, requests: [(nil, "普通对话背景")], nativePair: true)
     let oldRequests: [(String?, String)] = [(nil, "OLD_ENTRY"), (oldTaskID, "OLD_PHOTO_RAW")]
     let newRequests: [(String?, String)] = [
-        (nil, "<state.set name=\"task\" value=\"后置拍照\"/>"), (newTaskID, "CURRENT_TASK_RAW"),
+        (nil, "<Task.begin goal=\"后置拍照\"/>"), (newTaskID, "CURRENT_TASK_RAW"),
     ]
     if replacingWithinInput {
         try await record(oldInputID, requests: oldRequests + newRequests)
@@ -1562,7 +1021,7 @@ func taskEntryRetainsConversationAndNativePairsUntilClosure(replacingWithinInput
         try await record(newInputID, requests: newRequests)
     }
     var state = AssistantContextState()
-    state.skillState = skills
+    state.taskState = skills
     state.history = try await store.snapshot()
     state.reconcileTaskCompressions()
     let encoder = JSONEncoder()
@@ -1578,7 +1037,7 @@ func taskEntryRetainsConversationAndNativePairsUntilClosure(replacingWithinInput
     }
     let active = try projected(state)
     #expect(active.contains { $0.role == .assistant && $0.content == "普通对话背景" })
-    #expect(active.contains { $0.role == .assistant && $0.content.hasPrefix("<state.set") })
+    #expect(active.contains { $0.role == .assistant && $0.content.hasPrefix("<Task.begin") })
     #expect(active.contains { $0.content == "CURRENT_TASK_RAW" })
     #expect(!active.contains { $0.content.contains("OLD_ENTRY") || $0.content.contains("OLD_PHOTO_RAW") })
     #expect(active.contains { $0.content.contains("Task history") && $0.content.contains("旧照片已保存") })
@@ -1587,12 +1046,12 @@ func taskEntryRetainsConversationAndNativePairsUntilClosure(replacingWithinInput
     #expect(active[paired + 1].role == .tool && active[paired + 1].toolCallID == "background-query")
     #expect(active[paired + 1].content == "用户偏好红帽子")
     try skills.requestFinish(summary: "新照片已保存")
-    try skills.decisionCompleted()
-    state.skillState = skills
+    try skills.settleTask()
+    state.taskState = skills
     state.reconcileTaskCompressions()
     let closed = try projected(state)
     #expect(closed.contains { $0.content == "普通对话背景" })
-    #expect(!closed.contains { $0.content.contains("CURRENT_TASK_RAW") || $0.content.contains("<state.set") })
+    #expect(!closed.contains { $0.content.contains("CURRENT_TASK_RAW") || $0.content.contains("<Task.begin") })
     #expect(closed.contains { $0.content.contains("Task history") && $0.content.contains("新照片已保存") })
     #expect(try encoder.encode(state.history.current.turns) == originalHistory)
 }
@@ -1610,7 +1069,7 @@ func taskEntryRetainsConversationAndNativePairsUntilClosure(replacingWithinInput
     try await store.beginModelRequest(
         .init(
             id: request, input: "start goal", requestJSON: "[]",
-            decisionMetadata: .init(taskID: nil, mode: "default", skills: [:], catalogJSON: "{}")), for: input)
+            decisionMetadata: .init(taskID: nil, mode: "default", catalogJSON: "{}")), for: input)
     let stale = try await store.readCurrent().token
     try await context.update { try $0.state.history.assignHistoryTask(task, inputID: input, requestID: request) }
     await #expect(throws: AssistantHistoryError.conflict) {
@@ -1628,8 +1087,7 @@ func taskEntryRetainsConversationAndNativePairsUntilClosure(replacingWithinInput
 @Test(.actionCatalog, arguments: ["completed", "failed", "cancelled", "interrupted"])
 func terminalTaskCompressionKeepsChronologyAndAllSourceEvidence(status: String) async throws {
     let config = try AgentConfigurations.load(named: "Assistant")
-    var skills = AgentTaskSkillState()
-    try skills.initialize(fixed: config.capabilities, baseSkills: AgentConfigurations.baseSkills(named: "Assistant"))
+    var skills = ForegroundTaskJournal()
     try skills.beginTask(goal: "目标", taskID: try fixtureTaskID(), sessionID: nil, inputID: UUID().uuidString)
     let task = try #require(skills.activeTaskID)
     skills.tasks[0].status = status
@@ -1654,7 +1112,7 @@ func terminalTaskCompressionKeepsChronologyAndAllSourceEvidence(status: String) 
     _ = try await add("聊天B")
     var state = AssistantContextState()
     state.history = try await store.snapshot()
-    state.skillState = skills
+    state.taskState = skills
     let evidenceEncoder = JSONEncoder()
     evidenceEncoder.outputFormatting = .sortedKeys
     let before = try evidenceEncoder.encode(state.history.current.turns)
@@ -1679,8 +1137,7 @@ func terminalTaskCompressionKeepsChronologyAndAllSourceEvidence(status: String) 
 @Test(.actionCatalog) func terminalCompressionAndTaskStateRollBackTogetherOnWriteFailure() async throws {
     struct WriteFailure: Error {}
     let fixed = try AgentConfigurations.load(named: "Assistant").capabilities
-    var skills = AgentTaskSkillState()
-    try skills.initialize(fixed: fixed, baseSkills: AgentConfigurations.baseSkills(named: "Assistant"))
+    var skills = ForegroundTaskJournal()
     let input = UUID().uuidString
     try skills.beginTask(goal: "description", taskID: try fixtureTaskID(), sessionID: nil, inputID: input)
     let task = try #require(skills.activeTaskID)
@@ -1692,7 +1149,7 @@ func terminalTaskCompressionKeepsChronologyAndAllSourceEvidence(status: String) 
     try await store.append("done", to: input)
     try await store.finish(input, state: .completed)
     var state = AssistantContextState()
-    state.skillState = skills
+    state.taskState = skills
     state.history = try await store.snapshot()
     let repository = try AgentContextRepository(
         agent: .assistant, scope: UUID().uuidString, state: state,
@@ -1700,719 +1157,21 @@ func terminalTaskCompressionKeepsChronologyAndAllSourceEvidence(status: String) 
     )
     await #expect(throws: WriteFailure.self) {
         try await repository.update {
-            try $0.state.skillState?.decisionCompleted()
+            try $0.state.taskState?.settleTask()
             $0.state.reconcileTaskCompressions()
         }
     }
     let retained = try await repository.snapshot().state
-    #expect(retained.skillState?.activeTaskID == task && retained.skillState?.tasks.first?.status == "finishing")
+    #expect(retained.taskState?.activeTaskID == task && retained.taskState?.tasks.first?.status == "finishing")
     #expect(retained.history.current.taskCompressions.isEmpty)
     #expect(retained.history.current.turns.first?.raw == "done")
-}
-
-@Test(.actionCatalog, .timeLimit(.minutes(1)), arguments: ["savePhoto", "closeCamera"])
-func cameraFollowUpReplansRejectedAliasAfterTemporarySkillExpires(alias: String) async throws {
-    try await photographyAcceptance(live: false, captureOnly: true, followUpAlias: alias, expireBeforeFollowUp: true)
-}
-
-@Test(.actionCatalog, .timeLimit(.minutes(1)), arguments: ["savePhoto", "closeCamera"])
-func cameraFollowUpReusesSkillAcrossUserDecisions(alias: String) async throws {
-    try await photographyAcceptance(live: false, captureOnly: true, followUpAlias: alias)
-}
-
-private func retentionFixture() throws -> (AgentTaskSkillState, CapabilityRegistry) {
-    let fixed = try AssistantAgent.runtimeCapabilities(AgentConfigurations.load(named: "Assistant").capabilities)
-    var state = AgentTaskSkillState()
-    try state.initialize(fixed: fixed, baseSkills: AgentConfigurations.baseSkills(named: "Assistant"))
-    return (state, fixed)
-}
-
-private func retainedLoad(_ skill: String, state: inout AgentTaskSkillState, fixed: CapabilityRegistry) throws {
-    let id = UUID().uuidString
-    try state.beginDecision(id)
-    _ = try state.control("skill.load", arguments: ["skills": "[\"\(skill)\"]"], inputID: id, fixed: fixed)
-    try state.decisionCompleted(inputID: id)
-}
-
-@Test(.actionCatalog) func skillIdleCounterSettlesOncePerCompleteUserDecision() throws {
-    var (state, fixed) = try retentionFixture()
-    try retainedLoad("camera-and-vision", state: &state, fixed: fixed)
-    let frozen = try state.registry(fixed: fixed)
-    #expect(state.recentSkills["camera-and-vision"]?.remainingDecisions == 5)
-    let system = UUID().uuidString
-    try state.beginDecision(system, countsIdle: false)
-    try state.decisionCompleted(inputID: system)
-    #expect(state.recentSkills["camera-and-vision"]?.remainingDecisions == 5)
-    for count in 1...5 {
-        let input = UUID().uuidString
-        for _ in 0..<10 { try state.beginDecision(input) }  // Internal ReACT never adds a second owner.
-        #expect(state.recentSkills["camera-and-vision"]?.remainingDecisions == 6 - count)
-        try state.decisionCompleted(inputID: input)
-        try state.decisionCompleted(inputID: input)
-        #expect(state.recentSkills["camera-and-vision"]?.remainingDecisions == (count == 5 ? nil : 5 - count))
-    }
-    #expect(throws: GenerationError.unknownCapability) {
-        try state.registry(fixed: fixed).resolveAction("closeCamera", parameters: [:])
-    }
-    #expect(try frozen.resolveAction("closeCamera", parameters: [:]).actionPath.description == "Camera.Capture.close")
-}
-
-@Test(.actionCatalog, arguments: ["effect", "query"])
-func admittedSkillCallsRenewRetentionIncludingExecutionFailure(kind: String) throws {
-    var (state, fixed) = try retentionFixture()
-    let callType = "action"
-    let skill = kind == "query" ? "history-query" : "camera-and-vision"
-    let path = kind == "query" ? "History.Conversation.list" : "Camera.Capture.close"
-    try retainedLoad(skill, state: &state, fixed: fixed)
-    for _ in 0..<3 {
-        let id = UUID().uuidString
-        try state.beginDecision(id)
-        try state.decisionCompleted(inputID: id)
-    }
-    #expect(state.recentSkills[skill]?.remainingDecisions == 2)
-    let id = UUID().uuidString
-    try state.beginDecision(id)
-    try state.recordUse(path: path, callType: callType, inputID: id, snapshotSkills: state.loaded)
-    try state.decisionCompleted(inputID: id, finishRequested: false)
-    #expect(state.recentSkills[skill]?.remainingDecisions == 5)
-    let rejected = UUID().uuidString
-    try state.beginDecision(rejected)
-    try state.recordUse(
-        path: "Unknown.Function.call", callType: callType, inputID: rejected, snapshotSkills: state.loaded)
-    try state.decisionCompleted(inputID: rejected)
-    #expect(state.recentSkills[skill]?.remainingDecisions == 4)
-}
-
-@Test(.actionCatalog) func skillBudgetEvictsLeastRecentAndRollsBackWhenProtectedOrTooLarge() throws {
-    var (state, fixed) = try retentionFixture()
-    state.policy.maximumNonBaseSkills = 2
-    try retainedLoad("history-query", state: &state, fixed: fixed)
-    try retainedLoad("camera-and-vision", state: &state, fixed: fixed)
-    let use = UUID().uuidString
-    try state.beginDecision(use)
-    try state.recordUse(
-        path: "History.Conversation.list", callType: "action", inputID: use, snapshotSkills: state.loaded)
-    try state.decisionCompleted(inputID: use)
-    try retainedLoad("application-control", state: &state, fixed: fixed)
-    #expect(!state.loaded.contains("camera-and-vision") && state.loaded.contains("history-query"))
-    let encoder = JSONEncoder()
-    encoder.outputFormatting = .sortedKeys
-    let id = UUID().uuidString
-    try state.beginDecision(id)
-    try state.recordUse(
-        path: "History.Conversation.list", callType: "action", inputID: id, snapshotSkills: state.loaded)
-    try state.recordUse(
-        path: "System.Provider.readSettings", callType: "action", inputID: id, snapshotSkills: state.loaded)
-    let before = try encoder.encode(state)
-    #expect(throws: CommunicationError.capacityExceeded) {
-        try state.control("skill.load", arguments: ["skills": "[\"camera-and-vision\"]"], inputID: id, fixed: fixed)
-    }
-    #expect(try encoder.encode(state) == before)
-    var (small, _) = try retentionFixture()
-    small.policy.maximumNonBaseBytes = 1
-    let empty = try encoder.encode(small)
-    #expect(throws: CommunicationError.capacityExceeded) {
-        try small.control("skill.load", arguments: ["skills": "[\"camera-and-vision\"]"], inputID: id, fixed: fixed)
-    }
-    #expect(try encoder.encode(small) == empty)
-}
-
-@Test(.actionCatalog) func inFlightDecisionProtectsUsedSkillFromIdleExpiry() throws {
-    var (state, fixed) = try retentionFixture()
-    try retainedLoad("camera-and-vision", state: &state, fixed: fixed)
-    try retainedLoad("history-query", state: &state, fixed: fixed)
-    let inFlight = UUID().uuidString
-    try state.beginDecision(inFlight)
-    try state.recordUse(
-        path: "Camera.Capture.close", callType: "action", inputID: inFlight, snapshotSkills: state.loaded)
-    for _ in 0..<5 {
-        let other = UUID().uuidString
-        try state.beginDecision(other)
-        try state.decisionCompleted(inputID: other)
-    }
-    #expect(state.recentSkills["camera-and-vision"]?.remainingDecisions == 5)
-    #expect(!state.loaded.contains("history-query"))
-    try state.decisionCompleted(inputID: inFlight)
-    #expect(try state.ownership("camera-and-vision") == "recent")
-    #expect(state.loaded.contains("camera-and-vision"))
-}
-
-@Test(.actionCatalog) func skillDefinitionsDoNotBecomeConversationOrRestartActivation() throws {
-    var (state, fixed) = try retentionFixture()
-    try retainedLoad("camera-and-vision", state: &state, fixed: fixed)
-    try state.resetConversation()
-    #expect(!state.loaded.contains("camera-and-vision") && state.decisions.isEmpty)
-    try retainedLoad("camera-and-vision", state: &state, fixed: fixed)
-    state.recover()
-    try state.initialize(fixed: fixed, baseSkills: AgentConfigurations.baseSkills(named: "Assistant"))
-    #expect(!state.loaded.contains("camera-and-vision") && state.recentSkills.isEmpty)
-}
-
-private actor QueryRetentionModel: ChatCapability {
-    let availability: CapabilityAvailability = .available
-    let supportsToolCalls = true
-    private var count = 0
-    func chat(_ request: ChatRequest) throws -> InferenceSession<ChatEvent> {
-        count += 1
-        let pair = InferenceSession<ChatEvent>.make(limits: try StreamLimits(), estimatedBytes: { $0.estimatedBytes })
-        if count == 1 || count == 3 {
-            try pair.emitter.yield(
-                .text(count == 1 ? #"<History.list offset="0" limit="1"/>"# : "<History.list/>"))
-        } else {
-            try pair.emitter.yield(.text("已处理真实结果。"))
-        }
-        try pair.emitter.yield(.finished(.stop))
-        pair.emitter.finish()
-        return pair.session
-    }
-}
-
-@Test(.actionCatalog, .timeLimit(.minutes(1)), arguments: [false, true])
-func queryActionAdmissionRenewsButParameterRejectionDoesNot(executionFails: Bool) async throws {
-    var (skills, fixed) = try retentionFixture()
-    try retainedLoad("history-query", state: &skills, fixed: fixed)
-    for _ in 0..<3 {
-        let id = UUID().uuidString
-        try skills.beginDecision(id)
-        try skills.decisionCompleted(inputID: id)
-    }
-    var initial = AssistantContextState()
-    initial.skillState = skills
-    let context = try AgentContextRepository(
-        agent: .assistant, scope: UUID().uuidString, state: initial
-    )
-    let agent = try AssistantAgent(
-        stateContext: try publicStateFixture(), chat: QueryRetentionModel(), context: context)
-    _ = try await bindSpeechRequests(agent)
-    try await agent.start()
-    var outputs = FixtureGenerationOutputs(
-        agent: agent,
-        actionCompletion: { call in
-            call.actionPath.description == "History.Conversation.list"
-                ? (.value(executionFails ? "Synthetic execution failure" : "[]"), executionFails ? .handlerFailed : nil)
-                : (.completed, nil)
-        }
-    ).makeAsyncIterator()
-    let session = UUID().uuidString
-    for index in 0..<2 {
-        try await agent.receive(.init(id: UUID().uuidString, sessionID: session, payload: .text("读取历史")))
-        while let output = try await outputs.next() {
-            if case .control(let value) = output.output {
-                try #require(value == "agent.finished", Comment(rawValue: value))
-                break
-            }
-        }
-        #expect(
-            try await context.snapshot().state.skillState?.recentSkills["history-query"]?.remainingDecisions == 5
-                - index)
-    }
-    await agent.stop()
-}
-
-@Test(.actionCatalog) func newConversationDropsRecentSkillsThroughHistoryCommit() async throws {
-    let context = try AgentContextRepository(
-        agent: .assistant, scope: UUID().uuidString, state: AssistantContextState()
-    )
-    let store = AssistantHistoryContext.store(repository: context)
-    let input = UUID().uuidString
-    _ = try await store.begin(
-        id: input, user: "hello", request: [], expecting: store.readCurrent().token, model: "stub")
-    try await store.finish(input, state: .completed)
-    let fixed = try AssistantAgent.runtimeCapabilities(AgentConfigurations.load(named: "Assistant").capabilities)
-    try await context.update {
-        var skills = AgentTaskSkillState()
-        try skills.initialize(fixed: fixed, baseSkills: AgentConfigurations.baseSkills(named: "Assistant"))
-        try retainedLoad("camera-and-vision", state: &skills, fixed: fixed)
-        $0.state.skillState = skills
-    }
-    _ = try await store.startNew()
-    #expect(try await context.snapshot().state.skillState?.loaded.contains("camera-and-vision") == false)
-}
-
-@Test(.actionCatalog) func recentSkillCancellationPreservesOtherSessions() throws {
-    var (state, fixed) = try retentionFixture()
-    let input = UUID().uuidString
-    try state.beginDecision(input, sessionID: "owner")
-    _ = try state.control("skill.load", arguments: ["skills": "[\"camera-and-vision\"]"], inputID: input, fixed: fixed)
-    try state.decisionCompleted(inputID: input)
-    try state.closeSession("unrelated", inputs: [])
-    #expect(state.recentSkills["camera-and-vision"]?.remainingDecisions == 5)
-    try state.closeSession("owner", inputs: [])
-    #expect(!state.loaded.contains("camera-and-vision"))
-}
-
-@Test(.actionCatalog, .timeLimit(.minutes(1))) func providerSelectionFailureSettlesIdleSkillDecisionOnce() async throws
-{
-    var (skills, fixed) = try retentionFixture()
-    try retainedLoad("camera-and-vision", state: &skills, fixed: fixed)
-    var initial = AssistantContextState()
-    initial.skillState = skills
-    let context = try AgentContextRepository(
-        agent: .assistant, scope: UUID().uuidString, state: initial
-    )
-    let agent = try AssistantAgent(
-        stateContext: try publicStateFixture(),
-        chatProvider: { throw CapabilityError.unavailable("Synthetic provider failure") }, context: context)
-    try await agent.start()
-    try await agent.receive(.init(id: UUID().uuidString, sessionID: UUID().uuidString, payload: .text("hello")))
-    try await skillEventually {
-        let state = try await context.snapshot().state.skillState
-        return state?.decisions.isEmpty == true && state?.recentSkills["camera-and-vision"]?.remainingDecisions == 4
-    }
-    await agent.stop()
-}
-
-private func lifecycleSnapshot(_ state: AgentTaskSkillState) throws -> Data {
-    let encoder = JSONEncoder()
-    encoder.outputFormatting = .sortedKeys
-    return try encoder.encode(state)
-}
-
-private func idleSkillDecision(_ state: inout AgentTaskSkillState, fixed: CapabilityRegistry) throws {
-    let input = UUID().uuidString
-    try state.beginDecision(input)
-    try state.decisionCompleted(inputID: input)
-}
-
-@Test(.actionCatalog, arguments: [false, true])
-func skillReloadAtLastChanceOrAfterExpiryStartsFreshFiveDecisionWindow(afterExpiry: Bool) throws {
-    var (state, fixed) = try retentionFixture()
-    try retainedLoad("camera-and-vision", state: &state, fixed: fixed)
-    for _ in 0..<(afterExpiry ? 5 : 4) { try idleSkillDecision(&state, fixed: fixed) }
-    let oldLoads = state.events.filter { $0.operation == "load" && $0.skill == "camera-and-vision" }.count
-    try retainedLoad("camera-and-vision", state: &state, fixed: fixed)
-    #expect(state.recentSkills["camera-and-vision"]?.remainingDecisions == 5)
-    #expect(
-        state.events.filter { $0.operation == "load" && $0.skill == "camera-and-vision" }.count == oldLoads
-            + (afterExpiry ? 1 : 0))
-    #expect(try state.registry(fixed: fixed).actions.filter { $0.alias == "closeCamera" }.count == 1)
-    for _ in 0..<4 { try idleSkillDecision(&state, fixed: fixed) }
-    #expect(state.recentSkills["camera-and-vision"]?.remainingDecisions == 1)
-    try idleSkillDecision(&state, fixed: fixed)
-    #expect(!state.loaded.contains("camera-and-vision"))
-}
-
-@Test(.actionCatalog) func lastChanceActionRenewsOnlyItsProvidingSkill() throws {
-    var (state, fixed) = try retentionFixture()
-    let load = UUID().uuidString
-    try state.beginDecision(load)
-    _ = try state.control(
-        "skill.load", arguments: ["skills": "[\"camera-and-vision\",\"history-query\"]"], inputID: load, fixed: fixed)
-    try state.decisionCompleted(inputID: load)
-    for _ in 0..<4 { try idleSkillDecision(&state, fixed: fixed) }
-    let input = UUID().uuidString
-    try state.beginDecision(input)
-    for _ in 0..<3 {
-        try state.recordUse(
-            path: "Camera.Capture.close", callType: "action", inputID: input, snapshotSkills: state.loaded)
-    }
-    try state.decisionCompleted(inputID: input)
-    #expect(state.recentSkills["camera-and-vision"]?.remainingDecisions == 5)
-    #expect(!state.loaded.contains("history-query"))
-    #expect(state.events.filter { $0.skill == "history-query" && $0.reason == "idle" }.count == 1)
-}
-
-@Test(.actionCatalog, arguments: ["wrongType", "absentSnapshot", "unknownPath", "baseFunction"])
-func unrelatedOrUnexposedCallsCannotRenewOrAdoptSkill(reason: String) throws {
-    var (state, fixed) = try retentionFixture()
-    try retainedLoad("camera-and-vision", state: &state, fixed: fixed)
-    for _ in 0..<4 { try idleSkillDecision(&state, fixed: fixed) }
-    let input = UUID().uuidString
-    try state.beginDecision(input)
-    try state.recordUse(
-        path: reason == "unknownPath"
-            ? "Unknown.Function.call" : (reason == "baseFunction" ? "UI.Expression.express" : "Camera.Capture.close"),
-        callType: reason == "wrongType" ? "tool" : "action", inputID: input,
-        snapshotSkills: reason == "absentSnapshot" ? [] : state.loaded)
-    try state.decisionCompleted(inputID: input)
-    #expect(!state.loaded.contains("camera-and-vision"))
-    #expect(state.decisions.isEmpty)
-}
-
-@Test(.actionCatalog) func pendingDecisionCapacityRejectsAtomicallyAndDiscardReleasesProtection() throws {
-    var (state, fixed) = try retentionFixture()
-    try retainedLoad("camera-and-vision", state: &state, fixed: fixed)
-    let inputs = (0..<32).map { _ in UUID().uuidString }
-    for input in inputs { try state.beginDecision(input, sessionID: "owner") }
-    try state.recordUse(
-        path: "Camera.Capture.close", callType: "action", inputID: inputs[0], snapshotSkills: state.loaded)
-    try state.beginDecision(inputs[0], sessionID: "foreign", countsIdle: false)
-    #expect(state.decisions[inputs[0]]?.sessionID == "owner" && state.decisions[inputs[0]]?.countsIdle == true)
-    let before = try lifecycleSnapshot(state)
-    #expect(throws: CommunicationError.capacityExceeded) { try state.beginDecision(UUID().uuidString) }
-    #expect(try lifecycleSnapshot(state) == before)
-    state.discardDecision(inputs[0])
-    for input in inputs.dropFirst() { state.discardDecision(input) }
-    #expect(state.recentSkills["camera-and-vision"]?.remainingDecisions == 5)
-    for _ in 0..<5 { try idleSkillDecision(&state, fixed: fixed) }
-    #expect(!state.loaded.contains("camera-and-vision") && state.decisions.isEmpty)
-}
-
-@Test(
-    .actionCatalog,
-    arguments: ["[\"basic-interaction\"]", "[\"missing\"]", "[\"camera-and-vision\",\"basic-interaction\"]"])
-func invalidSkillReleaseCannotPartiallyRemoveRecentSkills(skills: String) throws {
-    var (state, fixed) = try retentionFixture()
-    try retainedLoad("camera-and-vision", state: &state, fixed: fixed)
-    let before = try lifecycleSnapshot(state)
-    #expect(throws: CommunicationError.unauthorized) {
-        try state.control("skill.unload", arguments: ["skills": skills], inputID: UUID().uuidString, fixed: fixed)
-    }
-    #expect(try lifecycleSnapshot(state) == before)
-}
-
-@Test(.actionCatalog) func explicitSkillReleaseKeepsHistoricalEvidenceAndNeverResurrects() throws {
-    var (state, fixed) = try retentionFixture()
-    let input = UUID().uuidString
-    try state.beginDecision(input)
-    _ = try state.control("skill.load", arguments: ["skills": "[\"camera-and-vision\"]"], inputID: input, fixed: fixed)
-    let snapshot = state.loaded
-    _ = try state.control(
-        "skill.unload", arguments: ["skills": "[\"camera-and-vision\"]"], inputID: input, fixed: fixed)
-    try state.recordUse(path: "Camera.Capture.close", callType: "action", inputID: input, snapshotSkills: snapshot)
-    #expect(!state.loaded.contains("camera-and-vision") && state.recentSkills.isEmpty)
-    try state.decisionCompleted(inputID: input)
-    #expect(!state.loaded.contains("camera-and-vision"))
-    #expect(
-        state.events.filter { $0.skill == "camera-and-vision" && $0.operation == "release" }.map(\.reason) == [
-            "explicit"
-        ])
-}
-
-@Test(.actionCatalog, arguments: [0, -1]) func skillByteBudgetAcceptsExactLimitAndRejectsOneByteLess(delta: Int) throws
-{
-    var (state, fixed) = try retentionFixture()
-    let base = state.loaded
-    let expanded = try AgentSkillLoader.expand(base + ["camera-and-vision"])
-    state.policy.maximumNonBaseBytes = try AgentSkillLoader.nonBaseBytes(expanded, base: base) + delta
-    let before = try lifecycleSnapshot(state)
-    if delta == 0 {
-        try retainedLoad("camera-and-vision", state: &state, fixed: fixed)
-        #expect(state.loaded.contains("camera-and-vision"))
-    } else {
-        #expect(throws: CommunicationError.capacityExceeded) {
-            try state.control(
-                "skill.load", arguments: ["skills": "[\"camera-and-vision\"]"], inputID: UUID().uuidString, fixed: fixed
-            )
-        }
-        #expect(try lifecycleSnapshot(state) == before)
-    }
-}
-
-@Test(.actionCatalog) func allThreeNonBaseSkillsFitAndRepeatedLoadDoesNotDuplicateCatalog() throws {
-    var (state, fixed) = try retentionFixture()
-    let input = UUID().uuidString
-    try state.beginDecision(input)
-    let arguments = ["skills": "[\"camera-and-vision\",\"history-query\",\"application-control\"]"]
-    _ = try state.control("skill.load", arguments: arguments, inputID: input, fixed: fixed)
-    let loaded = state.loaded
-    let events = state.events.count
-    for _ in 0..<8 { _ = try state.control("skill.load", arguments: arguments, inputID: input, fixed: fixed) }
-    try state.decisionCompleted(inputID: input)
-    #expect(state.loaded == loaded && state.events.count == events)
-    #expect(state.recentSkills.count == 3 && state.recentSkills.values.allSatisfy { $0.remainingDecisions == 5 })
-    let catalog = try state.registry(fixed: fixed)
-    #expect(Set(catalog.actions.map(\.alias)).count == catalog.actions.count)
-    try state.validate()
-}
-
-@Test(.actionCatalog) func oversizedBatchLoadRollsBackTentativeEvictionsAndEvents() throws {
-    var (state, fixed) = try retentionFixture()
-    state.policy.maximumNonBaseSkills = 1
-    try retainedLoad("application-control", state: &state, fixed: fixed)
-    let before = try lifecycleSnapshot(state)
-    #expect(throws: CommunicationError.capacityExceeded) {
-        try state.control(
-            "skill.load", arguments: ["skills": "[\"camera-and-vision\",\"history-query\"]"],
-            inputID: UUID().uuidString,
-            fixed: fixed)
-    }
-    #expect(try lifecycleSnapshot(state) == before)
-    #expect(state.loaded.contains("application-control"))
-}
-
-@Test(.actionCatalog) func recentSkillLatestUsingSessionOwnsCancellation() throws {
-    var (state, fixed) = try retentionFixture()
-    let first = UUID().uuidString
-    try state.beginDecision(first, sessionID: "first")
-    _ = try state.control("skill.load", arguments: ["skills": "[\"camera-and-vision\"]"], inputID: first, fixed: fixed)
-    try state.decisionCompleted(inputID: first)
-    let second = UUID().uuidString
-    try state.beginDecision(second, sessionID: "second")
-    try state.recordUse(path: "Camera.Capture.close", callType: "action", inputID: second, snapshotSkills: state.loaded)
-    try state.decisionCompleted(inputID: second)
-    #expect(state.recentSkills["camera-and-vision"]?.sessionID == "second")
-    try state.closeSession("first", inputs: [first])
-    #expect(state.recentSkills["camera-and-vision"]?.remainingDecisions == 5)
-    try state.closeSession("second", inputs: [second])
-    #expect(!state.loaded.contains("camera-and-vision"))
-}
-
-@Test(.actionCatalog) func cancellingUnrelatedSessionKeepsTaskAndClearsOnlyItsPendingDecision() throws {
-    var (state, fixed) = try retentionFixture()
-    let owner = UUID().uuidString
-    try state.beginDecision(owner, sessionID: "task-owner")
-    _ = try state.control("skill.load", arguments: ["skills": "[\"camera-and-vision\"]"], inputID: owner, fixed: fixed)
-    try state.beginTask(goal: "等待用户", taskID: fixtureTaskID(), sessionID: "task-owner", inputID: owner)
-    try state.decisionCompleted(inputID: owner)
-    let other = UUID().uuidString
-    try state.beginDecision(other, sessionID: "other")
-    try state.closeSession("other", inputs: [other])
-    #expect(state.activeTaskID != nil && state.tasks.last?.status == "waitingUser")
-    #expect(state.loaded.contains("camera-and-vision") && state.decisions.isEmpty)
-    try state.closeSession("task-owner", inputs: [])
-    #expect(state.activeTaskID != nil && !state.loaded.contains("camera-and-vision"))
-}
-
-@Test(.actionCatalog, arguments: [false, true]) func restartInterruptsTaskAndDiscardsAllNonBaseActivation(waiting: Bool)
-    throws
-{
-    var (state, fixed) = try retentionFixture()
-    let base = state.loaded
-    try retainedLoad("history-query", state: &state, fixed: fixed)
-    let input = UUID().uuidString
-    try state.beginDecision(input)
-    _ = try state.control("skill.load", arguments: ["skills": "[\"camera-and-vision\"]"], inputID: input, fixed: fixed)
-    try state.beginTask(goal: "重启前任务", taskID: fixtureTaskID(), sessionID: nil, inputID: input)
-    if waiting { try state.decisionCompleted(inputID: input) }
-    state.recover()
-    try state.initialize(fixed: fixed, baseSkills: AgentConfigurations.baseSkills(named: "Assistant"))
-    #expect(state.tasks.last?.status == "interrupted")
-    #expect(state.loaded == base && state.activeTaskID == nil && state.decisions.isEmpty && state.recentSkills.isEmpty)
-    try state.validate()
-}
-
-@Test(.actionCatalog, arguments: ["idle", "release", "terminal"])
-func failedLifecycleCommitCanRetryWithoutDoubleReleaseOrCountdown(operation: String) async throws {
-    struct SyntheticWriteFailure: Error {}
-    final class FailOnce: @unchecked Sendable {
-        private let lock = NSLock()
-        private var failed = false
-        func commit() throws {
-            try lock.withLock {
-                if !failed {
-                    failed = true
-                    throw SyntheticWriteFailure()
-                }
-            }
-        }
-    }
-    var (skills, fixed) = try retentionFixture()
-    try retainedLoad("camera-and-vision", state: &skills, fixed: fixed)
-    if operation == "idle" {
-        for _ in 0..<4 { try idleSkillDecision(&skills, fixed: fixed) }
-    }
-    let input = UUID().uuidString
-    try skills.beginDecision(input)
-    if operation == "terminal" {
-        try skills.beginTask(goal: "提交失败重试", taskID: fixtureTaskID(), sessionID: nil, inputID: input)
-        try skills.requestFinish(summary: "完成")
-    }
-    var initial = AssistantContextState()
-    initial.skillState = skills
-    let failure = FailOnce()
-    let repository = try AgentContextRepository(
-        agent: .assistant, scope: UUID().uuidString, state: initial,
-        persistence: AgentContextPersistence(load: { nil }, commit: { _, _ in try failure.commit() })
-    )
-    let original = try lifecycleSnapshot(skills)
-    let mutate: @Sendable (inout AgentContext<AssistantContextState>) throws -> Void = { [fixed] context in
-        if operation == "release" {
-            _ = try context.state.skillState?.control(
-                "skill.unload", arguments: ["skills": "[\"camera-and-vision\"]"], inputID: input, fixed: fixed)
-        } else {
-            try context.state.skillState?.decisionCompleted(inputID: input)
-        }
-    }
-    await #expect(throws: SyntheticWriteFailure.self) { try await repository.update(mutate) }
-    #expect(try lifecycleSnapshot(try #require(try await repository.snapshot().state.skillState)) == original)
-    try await repository.update(mutate)
-    let committed = try #require(try await repository.snapshot().state.skillState)
-    if operation == "terminal" {
-        #expect(committed.tasks.last?.status == "completed")
-        #expect(
-            committed.loaded.contains("camera-and-vision")
-                && committed.recentSkills["camera-and-vision"]?.remainingDecisions == 4)
-    } else {
-        #expect(!committed.loaded.contains("camera-and-vision"))
-        #expect(committed.events.filter { $0.skill == "camera-and-vision" && $0.operation == "release" }.count == 1)
-    }
-}
-
-@Test(.actionCatalog, arguments: [false, true]) func activeTaskRejectsConversationResetWithoutLosingSkills(
-    waiting: Bool
-) async throws {
-    var (skills, fixed) = try retentionFixture()
-    let input = UUID().uuidString
-    try skills.beginDecision(input)
-    _ = try skills.control("skill.load", arguments: ["skills": "[\"camera-and-vision\"]"], inputID: input, fixed: fixed)
-    try skills.beginTask(goal: "保持任务", taskID: fixtureTaskID(), sessionID: nil, inputID: input)
-    if waiting { try skills.decisionCompleted(inputID: input) }
-    var initial = AssistantContextState()
-    initial.skillState = skills
-    let context = try AgentContextRepository(
-        agent: .assistant, scope: UUID().uuidString, state: initial
-    )
-    let store = AssistantHistoryContext.store(repository: context)
-    _ = try await store.begin(id: input, user: "保持任务", request: [], expecting: store.readCurrent().token, model: "stub")
-    try await store.finish(input, state: .completed)
-    let before = try lifecycleSnapshot(try #require(try await context.snapshot().state.skillState))
-    await #expect(throws: CommunicationError.scopeClosed) { _ = try await store.startNew() }
-    #expect(try lifecycleSnapshot(try #require(try await context.snapshot().state.skillState)) == before)
-}
-
-private actor SkillLifecycleModel: ChatCapability {
-    let availability: CapabilityAvailability = .available
-    let supportsToolCalls = true
-    let queryRounds: Int
-    private(set) var requests: [ChatRequest] = []
-    init(queryRounds: Int = 0) { self.queryRounds = queryRounds }
-    func chat(_ request: ChatRequest) throws -> InferenceSession<ChatEvent> {
-        requests.append(request)
-        let pair = InferenceSession<ChatEvent>.make(limits: try StreamLimits(), estimatedBytes: { $0.estimatedBytes })
-        if requests.count <= queryRounds {
-            try pair.emitter.yield(.text(#"<History.list offset="0" limit="1"/>"#))
-        } else {
-            try pair.emitter.yield(.text("已完成第 \(requests.count) 次请求。"))
-        }
-        try pair.emitter.yield(.finished(.stop))
-        pair.emitter.finish()
-        return pair.session
-    }
-}
-
-private func completeLifecycleDecision(
-    agent: AssistantAgent, outputs: inout FixtureGenerationOutputs.Iterator, session: String
-) async throws -> Int {
-    let input = UUID().uuidString
-    try await agent.receive(.init(id: input, sessionID: session, payload: .text("继续对话 \(input)")))
-    var queryCalls = 0
-    while let output = try await outputs.next() {
-        if case .actionCall(let call) = output.output, call.actionPath.description == "History.Conversation.list" {
-            queryCalls += 1
-        }
-        if case .control(let value) = output.output {
-            try #require(!value.hasPrefix("agent.error:"), Comment(rawValue: value))
-            if value == "agent.finished" { return queryCalls }
-        }
-    }
-    throw CapabilityError.unavailable("Synthetic lifecycle stream ended before decision completion")
-}
-
-@Test(.actionCatalog, .timeLimit(.minutes(1)))
-func assistantIdleExpiryChangesNextRequestCatalogButKeepsEarlierConversationEvidence() async throws {
-    var (skills, fixed) = try retentionFixture()
-    try retainedLoad("camera-and-vision", state: &skills, fixed: fixed)
-    var initial = AssistantContextState()
-    initial.skillState = skills
-    let context = try AgentContextRepository(
-        agent: .assistant, scope: UUID().uuidString, state: initial
-    )
-    let model = SkillLifecycleModel()
-    let agent = try AssistantAgent(stateContext: try publicStateFixture(), chat: model, context: context)
-    _ = try await bindSpeechRequests(agent)
-    try await agent.start()
-    var outputs = FixtureGenerationOutputs(agent: agent).makeAsyncIterator()
-    let session = UUID().uuidString
-    for index in 0..<7 {
-        #expect(try await completeLifecycleDecision(agent: agent, outputs: &outputs, session: session) == 0)
-        let state = try #require(try await context.snapshot().state.skillState)
-        #expect(state.recentSkills["camera-and-vision"]?.remainingDecisions == (index < 4 ? 4 - index : nil))
-    }
-    let requests = await model.requests
-    try #require(requests.count == 7)
-    for (index, request) in requests.enumerated() {
-        #expect(request.messages.first?.content.contains("Action closeCamera:") == (index < 5))
-    }
-    let history = try await context.snapshot().state.history.current
-    #expect(history.turns.count == 7)
-    #expect(history.turns.first?.modelRequests?.first?.decisionMetadata?.skills["camera-and-vision"] != nil)
-    #expect(history.turns.last?.modelRequests?.first?.decisionMetadata?.skills["camera-and-vision"] == nil)
-    for turn in history.turns {
-        let metadata = try #require(turn.modelRequests?.first?.decisionMetadata)
-        #expect(metadata.states == (try AgentSkillLoader.useStates(Array(metadata.skills.keys))))
-    }
-    #expect(requests.last?.messages.contains { $0.role == .assistant && $0.content == "已完成第 1 次请求。" } == true)
-    await agent.stop()
-}
-
-@Test(.actionCatalog, .timeLimit(.minutes(1))) func assistantLongReACTRenewsUsedSkillAndDecrementsUnusedSkillOnlyOnce()
-    async throws
-{
-    var (skills, fixed) = try retentionFixture()
-    try retainedLoad("camera-and-vision", state: &skills, fixed: fixed)
-    try retainedLoad("history-query", state: &skills, fixed: fixed)
-    var initial = AssistantContextState()
-    initial.skillState = skills
-    let context = try AgentContextRepository(
-        agent: .assistant, scope: UUID().uuidString, state: initial
-    )
-    let model = SkillLifecycleModel(queryRounds: 8)
-    let agent = try AssistantAgent(stateContext: try publicStateFixture(), chat: model, context: context)
-    _ = try await bindSpeechRequests(agent)
-    try await agent.start()
-    var outputs = FixtureGenerationOutputs(
-        agent: agent,
-        actionCompletion: { call in
-            (call.actionPath.description == "History.Conversation.list" ? .value("[]") : .completed, nil)
-        }
-    ).makeAsyncIterator()
-    let session = UUID().uuidString
-    #expect(try await completeLifecycleDecision(agent: agent, outputs: &outputs, session: session) == 8)
-    let first = try #require(try await context.snapshot().state.skillState)
-    #expect(first.recentSkills["camera-and-vision"]?.remainingDecisions == 3)
-    #expect(first.recentSkills["history-query"]?.remainingDecisions == 5 && first.decisions.isEmpty)
-    #expect(await model.requests.count == 9)
-    #expect(try await completeLifecycleDecision(agent: agent, outputs: &outputs, session: session) == 0)
-    let second = try #require(try await context.snapshot().state.skillState)
-    #expect(second.recentSkills["camera-and-vision"]?.remainingDecisions == 2)
-    #expect(second.recentSkills["history-query"]?.remainingDecisions == 4)
-    let history = try await context.snapshot().state.history.current
-    #expect(history.turns.count == 2 && history.turns.first?.modelRequests?.count == 9)
-    #expect(history.turns.first?.toolCalls?.isEmpty != false)
-    #expect(
-        history.turns.first?.generationRounds?.filter { $0.resultsJSON.contains("History.Conversation.list") }.count
-            == 8)
-    await agent.stop()
-}
-
-@Test(.actionCatalog) func migratedSkillQueriesHaveExecutableActionBindingsAndRetainedToolViews() async throws {
-    let catalog = try AgentSkillLoader.registry(
-        ["application-control", "history-query"], fixed: CapabilityRegistry())
-    let queryAliases: Set<String> = [
-        "Bluetooth.readStatus", "Provider.readSettings", "ModelResources.snapshot", "History.list", "History.read",
-    ]
-    let queries = catalog.actions.filter { queryAliases.contains($0.alias) }
-    try #require(queries.count == 5 && catalog.tools.isEmpty)
-    struct Module: CapabilityModule { let definitions: [ActionFunction] }
-    let definitions = try queries.map { query in
-        let declaration = try #require(
-            CapabilityModules.declarations.first { $0.path.description == query.path.description })
-        return ActionFunction(
-            path: declaration.path, declaration: declaration, displayName: query.alias, kind: .finite,
-            completion: "Return synthetic query evidence.", completing: { _ in .value(query.alias) })
-    }
-    let assembly = try BehaviorAssembly(capabilityModules: [Module(definitions: definitions)])
-    for query in queries {
-        #expect(await assembly.tools.handler(for: query.path.description) != nil)
-        let parameters: [String: String] =
-            query.alias == "History.list"
-            ? ["offset": "0", "limit": "1"]
-            : (query.alias == "History.read" ? ["id": "dialog_17", "offset": "0", "limit": "1"] : [:])
-        let input = AgentInput(id: UUID().uuidString, sessionID: UUID().uuidString, payload: .text("query fixture"))
-        let call = try catalog.resolveAction(query.alias, parameters: parameters)
-        let invocation = try ActionInvocation(
-            envelope: OutputEnvelope(
-                source: .assistant, context: input.context, output: .actionCall(call), taskScope: input.taskScope))
-        #expect(try await ActionExecutor(registry: assembly.actions).execute(invocation) == .value(query.alias))
-    }
 }
 
 @Test(
     .actionCatalog, .timeLimit(.minutes(1)), arguments: [false, true],
     [
         "completed", "failed", "declined", "rejected", "rejectedRetry", "duplicate",
-        "closed", "switched", "deferredNew", "writerCancellation",
+        "closed", "switched", "deferredNew", "writerCancellation", "writerStopped",
     ])
 func writerFeedbackUpdatesAssistantStateWithoutModelTurns(foreground: Bool, outcome: String)
     async throws
@@ -2428,10 +1187,15 @@ func writerFeedbackUpdatesAssistantStateWithoutModelTurns(foreground: Bool, outc
     let context = try AgentContextRepository(
         agent: AgentID.assistant, scope: UUID().uuidString, state: AssistantContextState())
     let model = PeerNoticeModel(delegate: true, retryRejected: outcome == "rejectedRetry")
+    let bindings = await AssistantActionBindings()
+    let assembly = try fixtureActionAssembly(overrides: SystemActionApp.functions(messenger: bindings))
+    let mounted = AgentActionsContext()
+    try mounted.registerAppStates(in: CapabilityModules.tree(for: assembly))
     let assistant = try AssistantAgent(
-        stateContext: try publicStateFixture(),
+        stateContext: mounted,
         presentsReply: true, chat: model, conversations: history, communications: database.agentMessages,
         context: context)
+    bindings.bind(assistant)
     let child = ObservationRecorder(
         id: "writer", reject: outcome.hasPrefix("rejected"), executions: database.writerExecutions)
     let manager = AgentManager()
@@ -2439,24 +1203,17 @@ func writerFeedbackUpdatesAssistantStateWithoutModelTurns(foreground: Bool, outc
     try await manager.register(child, sessionID: session)
     let policy = try CommunicationPolicy(
         contracts: AgentContracts.communication, configurations: AgentConfigurations.all())
+    let subscriptionCount = try #require(policy.agents[.assistant]).subscriptions.count
     let signals = SignalTransport()
-    let input = InputGateway(manager: manager, policy: policy, signals: signals)
-    struct Module: ActionModule { let definitions: [ActionBinding] }
-    let definitions = ["UI.Caption.print", "UI.Caption.beginReplyTurn", "Speech.Playback.speak"].map { path in
-        let parts = path.split(separator: ".").map(String.init)
-        return ActionBinding(
-            path: .init(domain: parts[0], module: parts[1], function: parts[2]),
-            displayName: path, kind: .finite, completion: "Fixture",
-            completing: { _ in .completed })
+    let input = AgentPeerTransport(manager: manager, policy: policy, signals: signals)
+    let resultDelivery = AgentExecutionFeedbackDelivery(
+        manager: manager)
+    let scheduler = ChannelScheduler(registry: assembly.actions) {
+        await resultDelivery.deliverActionResult($0)
     }
-    let assembly = try BehaviorAssembly(capabilityModules: [])
-    let scheduler = ChannelScheduler(
-        registry: try ActionRegistry(modules: [Module(definitions: definitions)])
-    ) {
-        await input.deliverActionResult($0)
-    }
-    let output = await OutputGateway(
-        manager: manager, requests: input, tools: assembly.tools, actions: scheduler, policy: policy, sink: { _ in })
+    let output = await AgentOutputRouter(
+        manager: manager, requests: input, tools: assembly.tools, actions: scheduler, policy: policy,
+        actionFeedback: .terminal, sink: { _ in })
     try await assistant.start()
     await child.start()
     let log = WriterOutputLog()
@@ -2464,14 +1221,14 @@ func writerFeedbackUpdatesAssistantStateWithoutModelTurns(foreground: Bool, outc
         SpeechRequestProbe(prepared: { id, text in
             await log.synthesized(id: id, text: text)
         }))
-    let consumer = try await output.consumer(for: assistant)
+    let consumer = try await output.bindOutput(for: assistant)
     #expect(await assistant.trackedTaskCount == 0)
-    #expect(try await signals.stateSnapshot().runtime["eventSubscriptions"] == .count(5))
+    #expect(await signals.statistics().eventSubscriptions == subscriptionCount)
     let collection = Task {
         do {
             try await IndependentOutputWorkflow.consumeGeneration(assistant.outputs) { envelope in
                 await log.append(envelope)
-                _ = try await consumer.execute(envelope)
+                _ = try await consumer.route(envelope)
             }
         } catch {
             await log.failed(String(describing: error))
@@ -2479,33 +1236,32 @@ func writerFeedbackUpdatesAssistantStateWithoutModelTurns(foreground: Bool, outc
         }
     }
     if foreground {
-        _ = try await assistant.control(
-            .stateSet, arguments: ["name": "task", "value": "继续处理独立任务"],
-            source: "assistant", sessionID: session, inputID: UUID().uuidString, decisionID: nil)
+        try await assistant.changeTask(
+            goal: "继续处理独立任务", summary: nil, sessionID: session,
+            inputID: UUID().uuidString, decisionID: nil)
     }
-    let priorTask = try await context.snapshot().state.skillState?.activeTaskID
+    let priorTask = try await context.snapshot().state.taskState?.activeTaskID
     try await assistant.receive(.init(id: UUID().uuidString, sessionID: session, payload: .text("帮我画一个蓝色的流程图")))
-    try await skillEventually { await log.finishedDecisions.count == 1 }
+    try await waitForTaskWorkflow { await log.finishedDecisions.count == 1 }
     let taskStateAfterDelegation = try await context.snapshot().state
     #expect(
-        taskStateAfterDelegation.skillState?.activeTaskID == priorTask,
+        taskStateAfterDelegation.taskState?.activeTaskID == priorTask,
         Comment(
             rawValue:
-                "history=\(taskStateAfterDelegation.history.current.turns.map { $0.error ?? "none" }); tasks=\(taskStateAfterDelegation.skillState?.tasks.map { $0.status + ":" + ($0.failure ?? "") } ?? [])"
+                "history=\(taskStateAfterDelegation.history.current.turns.map { $0.error ?? "none" }); tasks=\(taskStateAfterDelegation.taskState?.tasks.map { $0.status + ":" + ($0.failure ?? "") } ?? [])"
         ))
     if outcome.hasPrefix("rejected") {
         if outcome == "rejectedRetry" { #expect(await model.requests.count == 3) }
         #expect(try await context.snapshot().state.taskViews?.isEmpty != false)
-        try await skillEventually { await log.values.contains { $0.output == .control("agent.finished") } }
+        try await waitForTaskWorkflow { await log.values.contains { $0.output == .control("agent.finished") } }
         await model.delegateAgain()
         try await assistant.receive(.init(id: UUID().uuidString, sessionID: session, payload: .text("再委托一次")))
-        try await skillEventually { await log.finishedDecisions.count == 2 }
+        try await waitForTaskWorkflow { await log.finishedDecisions.count == 2 }
         #expect(try await context.snapshot().state.taskViews?.isEmpty != false)
         // Failed delegation must not leave a generating history row that blocks archival.
         if foreground {
-            _ = try await assistant.control(
-                .stateClear, arguments: ["name": "task", "note": "test cleanup"], source: "assistant",
-                sessionID: session,
+            try await assistant.changeTask(
+                goal: nil, summary: "test cleanup", sessionID: session,
                 inputID: UUID().uuidString, decisionID: nil)
         }
         _ = try await history.startNew()
@@ -2518,7 +1274,7 @@ func writerFeedbackUpdatesAssistantStateWithoutModelTurns(foreground: Bool, outc
     }
     #expect(await model.requests.count == 1)
     #expect(await assistant.trackedTaskCount == 1)
-    #expect(try await signals.stateSnapshot().runtime["eventSubscriptions"] == .count(5))
+    #expect(await signals.statistics().eventSubscriptions == subscriptionCount)
     let received = try #require(await child.inputs.last)
     guard case .observation(let message) = received.payload else { throw CommunicationError.invalidPayload }
     let request = try #require(message.content(as: AgentTaskRequest.self))
@@ -2553,8 +1309,8 @@ func writerFeedbackUpdatesAssistantStateWithoutModelTurns(foreground: Bool, outc
         }
     }
     let port = try await output.messaging(for: .writer)
-    let writerRuntime = try await output.consumer(for: child)
-    _ = try await writerRuntime.authorizeReceivedTask(scope, received)
+    let writerRuntime = try await output.bindOutput(for: child)
+    _ = try await writerRuntime.peer.authorizeReceivedTask(scope, received)
     // The receiver, not the sending Gateway, records the admitted message.
     try await database.agentMessages.seedAgentRequest(
         id: scope.id, requester: "assistant", executor: "writer", goal: request.text, input: request.text,
@@ -2562,36 +1318,38 @@ func writerFeedbackUpdatesAssistantStateWithoutModelTurns(foreground: Bool, outc
     _ = try await database.writerExecutions.beginRequest(
         delegateID: scope.id, workspaceID: nil, goal: request.text, input: request.text, sourceDialog: nil,
         agent: "writer")
+    if outcome == "writerStopped" {
+        try await manager.remove(.writer)
+        let view = try await context.snapshot().state.taskViews?[scope.id]
+        #expect(view?.terminal != true)
+        #expect(await assistant.trackedTaskCount == 1)
+        #expect(await assistant.status().lifecycle == .running)
+        let replacement = ObservationRecorder(id: "writer", executions: database.writerExecutions)
+        try await manager.register(replacement, sessionID: session)
+        await replacement.start()
+        _ = try await output.bindOutput(for: replacement)
+        let nextRequest = AgentTaskRequest(text: "再委托一次")
+        let receipt = try await assistant.communicate(
+            nextRequest.message,
+            parent: .init(id: UUID().uuidString, sessionID: session, payload: .text(nextRequest.text)),
+            to: .writer)
+        #expect(receipt.delivered == [.writer])
+        #expect(await replacement.inputs.first?.id == nextRequest.id && nextRequest.id != scope.id)
+        await assistant.stop()
+        try await collection.value
+        await replacement.stop()
+        await output.shutdown()
+        try await database.shutdown()
+        return
+    }
     if outcome == "writerCancellation" {
-        let stable = try await database.writerExecutions.request(scope.id, agent: "writer").workspaceID
-        try await skillEventually { await log.finishedDecisions.count == 1 }
-        let rejected: [(AgentControlOperation, [String: String])] = [
-            (.sendMessage, ["taskID": stable, "type": "cancel"]),
-            (.sendMessage, ["taskID": stable, "type": "input", "text": "obsolete"]),
-            (.stateClear, ["taskID": stable, "name": "task", "note": "not owned"]),
-            (.stateSet, ["name": "task", "value": "obsolete", "execution": "background", "target": "writer"]),
-            (.stateSet, ["name": "task", "value": "wrong scope", "execution": "foreground", "executor": "writer"]),
-            (
-                .stateSet,
-                [
-                    "name": "task", "value": "work", "execution": "background", "executor": "writer",
-                    "businessContract": "writer.author",
-                ]
-            ),
-        ]
-        for (operation, arguments) in rejected {
-            await #expect(throws: (any Error).self) {
-                try await assistant.control(
-                    operation, arguments: arguments,
-                    source: "assistant", sessionID: session, inputID: UUID().uuidString, decisionID: nil)
-            }
-        }
+        try await waitForTaskWorkflow { await log.finishedDecisions.count == 1 }
         #expect(await child.inputs.count == 1)
-        #expect(try await context.snapshot().state.skillState?.activeTaskID == priorTask)
+        #expect(try await context.snapshot().state.taskState?.activeTaskID == priorTask)
         if foreground {
-            _ = try await assistant.control(
-                .stateClear, arguments: ["name": "task", "note": "独立前台任务已结束"],
-                source: "assistant", sessionID: session, inputID: UUID().uuidString, decisionID: nil)
+            try await assistant.changeTask(
+                goal: nil, summary: "独立前台任务已结束", sessionID: session,
+                inputID: UUID().uuidString, decisionID: nil)
         }
         let started = try AgentTaskContent(
             text: "已接纳", event: .init(sequence: 1, kind: .started))
@@ -2599,19 +1357,19 @@ func writerFeedbackUpdatesAssistantStateWithoutModelTurns(foreground: Bool, outc
             AgentTaskResponse(started.signal(.progress, scope: scope)).message, parent: received, to: .assistant,
             port: port, inputGateway: input)
         let afterForegroundEnd = try await context.snapshot().state
-        #expect(afterForegroundEnd.skillState?.activeTaskID == nil)
+        #expect(afterForegroundEnd.taskState?.activeTaskID == nil)
         #expect(afterForegroundEnd.taskViews?[scope.id]?.terminal == false)
         await model.requestCancellation()
         try await assistant.receive(
             .init(id: UUID().uuidString, sessionID: session, payload: .text("Cancel the Writer work")))
-        try await skillEventually { await log.finishedDecisions.count == 2 }
+        try await waitForTaskWorkflow { await log.finishedDecisions.count == 2 }
         let cancelledInput = try #require(await child.inputs.last)
         guard case .observation(let message) = cancelledInput.payload,
             let cancel = message.content(as: AgentTaskRequest.self)
         else { throw CommunicationError.invalidPayload }
         #expect(cancel.replyTo == nil && cancel.interactionID == nil)
         #expect(try await context.snapshot().state.taskViews?[scope.id]?.terminal != true)
-        #expect(try await context.snapshot().state.skillState?.activeTaskID == nil)
+        #expect(try await context.snapshot().state.taskState?.activeTaskID == nil)
         #expect(cancel.text == "User cancelled")
         // Only the receiving Agent records a message; this fixture child does not.
         #expect(try await database.agentMessages.agentMessage(cancelledInput.id) == nil)
@@ -2620,12 +1378,12 @@ func writerFeedbackUpdatesAssistantStateWithoutModelTurns(foreground: Bool, outc
                 text: "Cleanup complete", stage: .completed,
                 event: .init(sequence: 2, kind: .cancelled)),
             scope: scope, status: .cancelled, executions: database.writerExecutions)
-        try await writerRuntime.retireTask(#require(ended.signal))
+        try await writerRuntime.peer.retireTask(#require(ended.signal))
         _ = try await fixtureEventPublication(
             ended.message, parent: received, to: .assistant, port: port, inputGateway: input)
         #expect(await model.requests.count == 2)
         #expect(try await context.snapshot().state.taskViews?[scope.id]?.terminal == true)
-        #expect(try await context.snapshot().state.skillState?.activeTaskID == nil)
+        #expect(try await context.snapshot().state.taskState?.activeTaskID == nil)
         _ = try await history.startNew()
         await assistant.stop()
         try await collection.value
@@ -2639,18 +1397,18 @@ func writerFeedbackUpdatesAssistantStateWithoutModelTurns(foreground: Bool, outc
             text: "first complete", stage: .completed, event: .init(sequence: 1, kind: .completed))
         let old = try await fixtureWriterCompletion(
             content, scope: scope, status: .succeeded, executions: database.writerExecutions)
-        try await writerRuntime.retireTask(#require(old.signal))
+        try await writerRuntime.peer.retireTask(#require(old.signal))
         try await database.writerExecutions.retireRequest(scope.id, failure: nil)
         await model.delegateAgain()
         try await assistant.receive(.init(id: UUID().uuidString, sessionID: session, payload: .text("继续或开始下一项任务")))
-        try await skillEventually { await child.inputs.count == 2 }
+        try await waitForTaskWorkflow { await child.inputs.count == 2 }
         let nextInput = try #require(await child.inputs.last)
         guard case .observation(let message) = nextInput.payload,
             let next = message.content(as: AgentTaskRequest.self)
         else { throw CommunicationError.invalidPayload }
         let nextScope = AgentTaskScope(
             id: next.id, requester: .assistant, executor: .writer, sessionID: session, execution: .background)
-        _ = try await writerRuntime.authorizeReceivedTask(nextScope, nextInput)
+        _ = try await writerRuntime.peer.authorizeReceivedTask(nextScope, nextInput)
         try await database.agentMessages.seedAgentRequest(
             id: next.id, requester: "assistant", executor: "writer", goal: next.text, input: next.text,
             sourceDialog: nil)
@@ -2674,7 +1432,7 @@ func writerFeedbackUpdatesAssistantStateWithoutModelTurns(foreground: Bool, outc
             AgentTaskContent(
                 text: "second complete", stage: .completed, event: .init(sequence: 1, kind: .completed)),
             scope: nextScope, status: .succeeded, executions: database.writerExecutions)
-        try await writerRuntime.retireTask(#require(final.signal))
+        try await writerRuntime.peer.retireTask(#require(final.signal))
         _ = try await fixtureEventPublication(
             final.message, parent: nextInput, to: .assistant, port: port, inputGateway: input)
         let expected = 2
@@ -2699,9 +1457,9 @@ func writerFeedbackUpdatesAssistantStateWithoutModelTurns(foreground: Bool, outc
         let finalEvent = try #require(try AgentTaskContent.decode(finalSignal).event?.eventID)
         #expect(try await database.agentMessages.agentMessage(finalEvent)?.receiver == "assistant")
         if foreground {
-            _ = try await assistant.control(
-                .stateClear, arguments: ["name": "task", "note": "test cleanup"],
-                source: "assistant", sessionID: session, inputID: UUID().uuidString, decisionID: nil)
+            try await assistant.changeTask(
+                goal: nil, summary: "test cleanup", sessionID: session,
+                inputID: UUID().uuidString, decisionID: nil)
         }
         _ = try await history.startNew()
         await assistant.stop()
@@ -2747,12 +1505,10 @@ func writerFeedbackUpdatesAssistantStateWithoutModelTurns(foreground: Bool, outc
     let question = try AgentTaskContent(
         text: "需要颜色", stage: .waitingUser, interactionID: interactionID,
         event: .init(sequence: questionSequence, kind: .userInput))
-    let progress = try AgentTaskResponse(question.signal(.progress, scope: scope))
+    let ask = AgentTaskQuestion(scope: scope, content: question)
     for _ in 1...2 {
-        #expect(
-            try await fixtureEventPublication(
-                progress.message, parent: received, to: .assistant, port: port, inputGateway: input
-            ).rejected.isEmpty)
+        let receipt = try await port.send(ask.message, parent: received, to: .assistant)
+        #expect(receipt.reference == scope.id && receipt.state == "received")
     }
     let waiting = try await context.snapshot()
     #expect(waiting.state.taskViews?[scope.id]?.interactionID == interactionID)
@@ -2761,11 +1517,11 @@ func writerFeedbackUpdatesAssistantStateWithoutModelTurns(foreground: Bool, outc
 
     if foreground { try await assistant.resume() }
     if verifyAnnouncements {
-        try await skillEventually { await log.writerSpokenTexts.count == 4 }
+        try await waitForTaskWorkflow { await log.writerSpokenTexts.count == 4 }
     }
     if outcome == "completed" {
         try await assistant.receive(.init(id: UUID().uuidString, sessionID: session, payload: .text("用蓝色")))
-        try await skillEventually { await log.finishedDecisions.count == 2 }
+        try await waitForTaskWorkflow { await log.finishedDecisions.count == 2 }
         let response = try #require(await child.inputs.last)
         guard case .observation(let message) = response.payload,
             let signal = message.content(as: AgentTaskRequest.self)
@@ -2794,13 +1550,13 @@ func writerFeedbackUpdatesAssistantStateWithoutModelTurns(foreground: Bool, outc
                 ended.message, parent: received, to: .assistant, port: port, inputGateway: input
             ).rejected.isEmpty)
     }
-    try await writerRuntime.retireTask(#require(ended.signal))
+    try await writerRuntime.peer.retireTask(#require(ended.signal))
     let settled = try await context.snapshot()
     #expect(await assistant.trackedTaskCount == 0)
-    #expect(try await signals.stateSnapshot().runtime["eventSubscriptions"] == .count(5))
+    #expect(await signals.statistics().eventSubscriptions == subscriptionCount)
     #expect(settled.state.taskViews?[scope.id]?.terminal == true)
     #expect(settled.state.taskViews?[scope.id]?.event?.kind == kind)
-    #expect(settled.state.skillState?.activeTaskID == priorTask)
+    #expect(settled.state.taskState?.activeTaskID == priorTask)
     #expect(settled.work.count == previousWork.count + (outcome == "completed" ? 1 : 0))
     var decisions = outcome == "completed" ? 2 : 1
     #expect(await model.requests.count == decisions)
@@ -2809,17 +1565,17 @@ func writerFeedbackUpdatesAssistantStateWithoutModelTurns(foreground: Bool, outc
     #expect(try await database.agentMessages.isAgentMessageConsumed(endedEvent))
 
     if verifyAnnouncements {
-        try await skillEventually { await log.writerSpokenTexts.count == 5 }
+        try await waitForTaskWorkflow { await log.writerSpokenTexts.count == 5 }
         #expect(
             await log.writerSpokenTexts == [
                 "writer. 已接纳", "writer. 草稿已保存", "writer. 遇到异常，正在重试", "writer. 需要颜色", "writer. Writer 终态",
             ])
-        try await skillEventually { await log.writerPlaybackCount == 5 }
+        try await waitForTaskWorkflow { await log.writerPlaybackCount == 5 }
         #expect(await model.requests.count == decisions)
         try await assistant.receive(.init(id: UUID().uuidString, sessionID: session, payload: .text("刚才怎么样了")))
         decisions += 1
         let expected = decisions
-        try await skillEventually { await log.finishedDecisions.count == expected }
+        try await waitForTaskWorkflow { await log.finishedDecisions.count == expected }
         let request = try #require(await model.requests.last)
         let factBlock = try #require(request.messages.first { $0.content.contains("# PEER TASK EVENTS") }?.content)
         for fact in ["已接纳", "草稿已保存", "正在重试", "需要颜色", "Writer 终态"] {
@@ -2828,8 +1584,8 @@ func writerFeedbackUpdatesAssistantStateWithoutModelTurns(foreground: Bool, outc
     }
 
     if foreground {
-        _ = try await assistant.control(
-            .stateClear, arguments: ["name": "task", "note": "test cleanup"], source: "assistant", sessionID: session,
+        try await assistant.changeTask(
+            goal: nil, summary: "test cleanup", sessionID: session,
             inputID: UUID().uuidString, decisionID: nil)
     }
     await assistant.stop()
@@ -2917,59 +1673,10 @@ private actor WriterOutputLog {
     try await photographyAcceptance(live: false, persistent: true)
 }
 
-@Test(.actionCatalog) func foregroundReplacementRequiresNoteSummarizingTheExistingTask() async throws {
-    let database = try SQLiteRepositories.temporary()
-    let history = AssistantHistoryStore(
-        records: try AssistantRecordStore(
-            repository: database.assistantMessages, tasks: database.assistantTasks,
-            conversations: database.assistantConversations, logs: database.logs))
-    let context = try AgentContextRepository(
-        agent: AgentID.assistant, scope: UUID().uuidString, state: AssistantContextState())
-    let assistant = try AssistantAgent(
-        stateContext: try publicStateFixture(), chat: SkillModel(mediaID: "unused"),
-        conversations: history, context: context)
-    try await assistant.start()
-    let session = UUID().uuidString
-    _ = try await assistant.control(
-        .stateSet, arguments: ["name": "task", "value": "first"], source: "assistant", sessionID: session,
-        inputID: UUID().uuidString, decisionID: nil)
-    let first = try #require(try await context.snapshot().state.skillState?.activeTaskID)
-    for arguments in [["text": "前台补充"], ["agent_id": "assistant", "text": "前台补充"]] {
-        await #expect(throws: CommunicationError.invalidPayload) {
-            try await assistant.control(
-                .sendMessage, arguments: arguments, source: "assistant", sessionID: session,
-                inputID: UUID().uuidString, decisionID: nil)
-        }
-    }
-    await #expect(throws: AgentStateError.noteRequired("task")) {
-        try await assistant.control(
-            .stateSet, arguments: ["name": "task", "value": "must not begin"], source: "assistant", sessionID: session,
-            inputID: UUID().uuidString, decisionID: nil)
-    }
-    await #expect(throws: AgentStateError.noteRequired("task")) {
-        try await assistant.control(
-            .stateClear, arguments: ["name": "task"], source: "assistant", sessionID: session,
-            inputID: UUID().uuidString, decisionID: nil)
-    }
-    #expect(try await context.snapshot().state.skillState?.activeTaskID == first)
-    _ = try await assistant.control(
-        .stateSet,
-        arguments: ["name": "task", "value": "second", "note": "第一个目标未完成，用户换目标"], source: "assistant",
-        sessionID: session, inputID: UUID().uuidString, decisionID: nil)
-    let second = try #require(try await context.snapshot().state.skillState?.activeTaskID)
-    #expect(second != first)
-    let tasks = try #require(try await context.snapshot().state.skillState?.tasks)
-    #expect(tasks.count == 2)
-    #expect(tasks.first?.status == "completed" && tasks.first?.summary == "第一个目标未完成，用户换目标")
-    #expect(tasks.last?.goal == "second" && tasks.last?.status == "running")
-    await assistant.stop()
-    try await database.shutdown()
-}
-
 /// Test barrier only: the publishing role never waits for consumer processing.
 private func fixtureEventPublication(
     _ message: AgentMessage, parent: AgentInput, to target: AgentID,
-    port: AgentMessaging, inputGateway: InputGateway
+    port: AgentMessaging, inputGateway: AgentPeerTransport
 ) async throws -> DeliveryReport {
     let admission = try await port.sendResult(message, parent: parent, to: target)
     await inputGateway.flushPublications()
@@ -2987,8 +1694,8 @@ private func fixtureEventPublication(
         contracts: AgentContracts.communication, configurations: AgentConfigurations.all())
     let manager = AgentManager()
     let signals = SignalTransport()
-    let input = InputGateway(manager: manager, policy: policy, signals: signals)
-    let output = await OutputGateway(
+    let input = AgentPeerTransport(manager: manager, policy: policy, signals: signals)
+    let output = await AgentOutputRouter(
         manager: manager, requests: input, tools: ToolRegistry(), policy: policy, sink: { _ in })
     for _ in 0..<2 {
         let assistant = try AssistantAgent(
@@ -2996,65 +1703,12 @@ private func fixtureEventPublication(
             context: AgentContextRepository(agent: .assistant, scope: UUID().uuidString, state: AssistantContextState())
         )
         try await manager.register(assistant, sessionID: UUID().uuidString)
-        _ = try await output.consumer(for: assistant)
+        _ = try await output.bindOutput(for: assistant)
         try await assistant.start()
         #expect(await assistant.trackedTaskCount == 0)
-        #expect(try await signals.stateSnapshot().runtime["eventSubscriptions"] == .count(5))
+        #expect(await signals.statistics().eventSubscriptions == configuration.communication.subscriptions.count)
         try await manager.remove(.assistant)
-        #expect(try await signals.stateSnapshot().runtime["eventSubscriptions"] == .count(0))
+        #expect(await signals.statistics().eventSubscriptions == 0)
     }
     await output.shutdown()
-}
-
-@Test(.actionCatalog) func skillChannelsSeparateIndependentWorkAndKeepExclusiveWorkTogether() async throws {
-    let registry = try AgentSkillLoader.registry(
-        [
-            "application-control", "history-query", "camera-and-vision", "robot-interaction", "web-browsing",
-            "basic-interaction",
-        ], fixed: CapabilityRegistry())
-    func channel(_ alias: String) throws -> String {
-        try #require(registry.actions.first { $0.alias == alias }).defaultChannel
-    }
-    // Exclusive work shares one Channel.
-    #expect(try channel("openCamera") == "Camera" && channel("takePhoto") == "Camera")
-    #expect(try channel("startRecording") == "Camera" && channel("stopRecording") == "Camera")
-    #expect(try channel("Window.focus") == "Window" && channel("openPage") == "Window")
-    #expect(try channel("Web.browse") == "Web" && channel("Web.navigate") == "Web")
-    #expect(try channel("Bluetooth.control") == "Device" && channel("Bluetooth.readStatus") == "Device")
-    #expect(try channel("ModelResources.download") == "ModelResources")
-    #expect(try channel("ModelResources.cancel") == "ModelResources")
-    // Cancellation, perception and unrelated surfaces never queue behind the work they are independent of.
-    #expect(try channel("cancelCapture") != channel("takePhoto"))
-    #expect(try channel("Vision.open") != channel("openCamera"))
-    #expect(try Set([channel("Web.browse"), channel("Window.move"), channel("express")]).count == 3)
-    #expect(
-        try Set([channel("History.list"), channel("Provider.readSettings"), channel("ModelResources.snapshot")]).count
-            == 3)
-    #expect(!registry.channels.contains("Query") && !registry.channels.contains("System"))
-    #expect(registry.channels.count <= 16)
-}
-
-@Test(.actionCatalog) func controlsAreBuiltInToTheAssistantAndSkillsCannotRegisterThem() throws {
-    let assistant = try AgentConfigurations.load(named: "Assistant")
-    let fixed = try AssistantAgent.runtimeCapabilities(assistant.capabilities)
-    #expect(
-        fixed.controls.map(\.alias).sorted() == [
-            "send", "skill.load", "skill.unload", "state.clear", "state.get", "state.set",
-        ])
-    for name in ["VisionPerception", "Memory", "Writer", "ApplicationControl"] {
-        #expect(try AgentConfigurations.load(named: name).capabilities.controls.isEmpty)
-    }
-    let registry = try AgentSkillLoader.registry(["camera-and-vision"], fixed: fixed)
-    #expect(registry.controls.count == 6)
-    #expect(try AgentSkillLoader.registry(["basic-interaction"], fixed: CapabilityRegistry()).controls.isEmpty)
-    let legacy = Data(
-        #"{"version":3,"id":"legacy","revision":1,"description":"x","dependencies":[],"useActions":[],"useControls":[],"useStates":[],"useInstructions":[]}"#
-            .utf8)
-    #expect(throws: (any Error).self) { try JSONDecoder().decode(AgentConfigurations.Skill.self, from: legacy) }
-    try AgentPrompts.$language.withValue("zh-Hans") {
-        let localized = try AgentSkillLoader.registry(["basic-interaction"], fixed: fixed)
-        let english = try #require(fixed.controls.first { $0.alias == "skill.load" })
-        let chinese = try #require(localized.controls.first { $0.alias == "skill.load" })
-        #expect(english.documentation?.doc != chinese.documentation?.doc)
-    }
 }

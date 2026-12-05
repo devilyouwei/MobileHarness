@@ -1,56 +1,59 @@
-# Assistant — Conversation, own State and dynamic Skills
+# Assistant — Conversation and Actions dispatch
 
-Assistant owns conversation input, private state and the decision to reply. Its worker snapshots the available Skills and context for each model request, then correlates output and execution feedback with that round.
+Assistant owns conversation input, private workflow data and the decision to reply. Its worker snapshots the mounted Actions and context for each model request, then correlates output and execution feedback with that round.
 
 ## Ownership and interfaces
 
-AssistantAgent binds AssistantChatWorker to AssistantContextState. The worker owns Assistant's conversation schema, Decision/ReACT orchestration, Task controls, Decision submission, peer-task feedback and reply lifecycle. Its generic state seam supports isolated fixtures; it is not a common runtime for other production roles. Shared [Chat](../Support/Chat/README.md) supplies model driving, recording, neutral projection and templates; [Core](../Support/Core/README.md) supplies parsing, permissions and round coordination.
+AssistantAgent binds AssistantChatWorker to AssistantContextState. The worker owns Assistant's conversation schema, Decision/ReACT orchestration, foreground task persistence, Decision submission, peer-task feedback and reply lifecycle. Its generic state seam supports isolated fixtures; it is not a common runtime for other production roles. Shared [Chat](../Support/Chat/README.md) supplies model driving, recording, neutral projection and templates; [Core](../Support/Core/README.md) supplies parsing, role admission and round coordination.
 
 AssistantContainer is the stable child capability of AgentContainer. It retains AssistantExecutionSession, private context, registration and bound output workers, and exposes conversation/activity projections. The module root owns startup and joined shutdown; the child neither controls peer roles nor grants execution authority. Static category comes from the role's Agent.json.
 
 | Injected capability | Owner and use |
 | --- | --- |
-| UIHomeContainer | Direct home text requests; SpeechPerception independently owns listening input. |
+| ApplicationControl and SpeechPerception | Gateway delivers interpreted Home text, listening consent and speech observations. UIHomeContainer supplies presentation access. |
 | ChatCapability / chatProvider | ModelKit language requests and model selection. |
-| AgentStateContext | Exact Skill-selected owner facts and multimodal snapshots. |
+| AgentActionsContext | Read-only text and multimodal context from mounted Actions Apps. |
 | AssistantHistoryStore / AssistantTaskRepository / AgentMessageRepository | Separate durable conversation, foreground Task and peer-message boundaries. |
-| AgentContextRepository | Private committed history, Skill state and runtime Task correlation. |
+| AgentContextRepository | Private committed history and runtime Task correlation. |
 | AssistantSpeechProducing | Role-owned audio-handle production, cancellation and playback facts. |
 | Bound output consumer | Authenticated calls, messages, feedback and cancellation scopes. |
 
 ```mermaid
 flowchart LR
     Root["Agents root composition"] -.-> Assistant
-    UI["UI home requests"] --> Assistant
+    Control["ApplicationControl"] -->|Home text via Gateway| Assistant
     Assistant --> Core["AgentCore contracts"]
     Assistant <--> Model["ModelKit language / synthesis"]
     Assistant <--> Storage["Chat / Task / message repositories"]
     Assistant --> Cache["AudioCache"]
-    Assistant <-->|bound effects and messages| Gateway["Gateway public ports"]
+    Assistant <-->|peer messages| Gateway["Gateway public ports"]
+    Assistant <-->|business calls and feedback| Actions["ActionsContainer"]
     Ports["App-bound neutral host ports"] --> Assistant
 ```
 
-SpeechPerception sends authenticated VAD, ASR and keyword facts. Assistant owns admission, conversation and interruption. Native PCM and camera frames stay with perception roles. App binds the runtime collaboration interfaces. Home text acknowledgment confirms admission.
+SpeechPerception sends authenticated VAD, ASR and keyword facts. Assistant owns admission, conversation and interruption. Native PCM and camera frames stay with perception roles. App binds the runtime collaboration interfaces. Home text arrives by best-effort user.input.text.v1 publication. Assistant acknowledges an addressed conversation.new.v1 request after retiring any active foreground goal.
 
 ## Files
 
-The root keeps the Agent entry, container, execution session and processing assembly. Responsibilities live in [Controls](Controls/README.md), [Input](Input/README.md), [Output](Output/README.md), [Workflow](Workflow/README.md), [Trigger](Trigger/README.md) and [State](State/README.md). `Resources/Agents/Assistant` mirrors this for controls (`Controls/`) and input prompts (`Input/`).
+The [Trigger admission](Trigger/README.md) checks whether Assistant can start an autonomous workflow.
+
+The root keeps the Agent entry, container, execution session and processing assembly. Responsibilities live in [Input](Input/README.md), [Output](Output/README.md) and [Workflow](Workflow/README.md). [Resources/Assistant.bundle](Resources/Assistant.bundle/) contains the role configuration, identity instructions, XML output protocol, communication and execution feedback templates, and input assets.
 
 | File | Responsibility |
 | --- | --- |
 | [AssistantAgent.swift](AssistantAgent.swift) | Concrete public worker/state binding. |
-| [AssistantChatWorker.swift](Workflow/AssistantChatWorker.swift) | Actor declaration: stored state and dependencies, registration and shared helpers. The other `AssistantChat*` files are extensions of this actor, split by responsibility. |
-| [AssistantChatLifecycle.swift](Workflow/AssistantChatLifecycle.swift) | Start, recovery, pause/resume, stop and cleanup. |
+| [AssistantChatWorker.swift](Workflow/AssistantChatWorker.swift) | Generic actor declaration, injected dependencies and retained conversation and round data. |
+| [AssistantChatLifecycle.swift](Workflow/AssistantChatLifecycle.swift) | Lifecycle, reply activity, private context inspection and joined cleanup. |
 | [AssistantChatInput.swift](Input/AssistantChatInput.swift) | Input admission, text handling, prepared batches, queue drain and reply-turn start. |
+| [AssistantSpeakingPolicy.swift](Input/AssistantSpeakingPolicy.swift) | Reads the Speech gate for Chat admission and applies speaking changes through the conversation session. |
+| [AssistantSpeechInterruption.swift](Input/AssistantSpeechInterruption.swift) | Owns speech activity, playback feedback, listening revocation and the interruption cleanup barrier. |
 | [AssistantChatGeneration.swift](Workflow/AssistantChatGeneration.swift) | Generation per input: language selection, rounds, execution, completion and batch finish. |
-| [AssistantChatRoundFeedback.swift](Workflow/AssistantChatRoundFeedback.swift) | Round Action results, pending feedback acceptance and publication, observation text. |
+| [AssistantChatRoundFeedback.swift](Workflow/AssistantChatRoundFeedback.swift) | Effective round capabilities, execution results, pending feedback and observation text. |
 | [AssistantChatEmission.swift](Output/AssistantChatEmission.swift) | Output collection, Action and native Tool emission, playback, failures and runtime events. |
 | [AssistantChatTaskCommunication.swift](Workflow/AssistantChatTaskCommunication.swift) | Directed task communication: receiving tasks and reports, delegation, `send` delivery and rejection. |
 | [AssistantChatPeerEvents.swift](Workflow/AssistantChatPeerEvents.swift) | Writer events, completion facts and the Writer notice queue and playback. |
-| [AssistantChatStatus.swift](State/AssistantChatStatus.swift) | Status, resident context, visible variables and effective capabilities. |
-| [AssistantControls.swift](Controls/AssistantControls.swift) | Control library: aliases, declarations, `destination` (`send` is `peer`; the rest are `self`), `AgentControlOperation` and fixed registrations. |
-| [Trigger](Trigger/README.md) | State trigger registration and handlers for listening changes and foreground goals. |
-| [AssistantControlExecution.swift](Controls/AssistantControlExecution.swift) | Control execution (`executeControl`, `control` gating, state/Skill/send entries) and the late-bound `AssistantControlLink`. |
+| [AssistantActionBindings.swift](AssistantActionBindings.swift) | Binds the Task, Speech and peer Actions to the current Assistant session. |
+| [AssistantMountedActions.swift](Output/AssistantMountedActions.swift) | Dispatches caller-local System Actions and correlates their results. |
 | [AssistantChatContext.swift](Workflow/AssistantChatContext.swift) | AssistantChatState, workflow control intent, transactional AssistantHistoryContext and recovery/compression. |
 | [AssistantHistoryProjection.swift](Workflow/AssistantHistoryProjection.swift) | Durable history reconstruction and private request selection. |
 | [AssistantContainer.swift](AssistantContainer.swift) | Stable role capability, UI-facing state/control and resident-state projection. |
@@ -63,7 +66,6 @@ The root keeps the Agent entry, container, execution session and processing asse
 | [ListeningCoordinator.swift](Input/ListeningCoordinator.swift) / [QuietExitJudge.swift](Input/QuietExitJudge.swift) | Listening input gate, `quiet` exit judgment and its record. |
 | [AssistantInputDecision.swift](Input/AssistantInputDecision.swift) | Settings-selected Decision model, bounded inference for interrupt and quiet wake, and targeted interrupt settlement. |
 | [AssistantInputBatch.swift](Input/AssistantInputBatch.swift) | Trusted source timeline, batch text, source-line markers and input prompt access. |
-| [AgentStateBindings.swift](../Support/Context/AgentStateBindings.swift) | Business-only exact-path State adaptation. |
 | [AssistantSpeechOutput.swift](Output/AssistantSpeechOutput.swift) | AssistantSpeechProducing contract, audio-handle production and synthesis/playback presentation. |
 | [SpeechPlaybackFailure.swift](Output/SpeechPlaybackFailure.swift) | Playback-boundary failure copy with preserved underlying synthesis/cache cause. |
 
@@ -73,63 +75,37 @@ flowchart TB
     Input --> Decision["Independent noul inference"]
     Peer["Authenticated peer / execution facts"] --> Queue["Semantic queue"]
     Decision -->|"target-bound interrupt signal"| Worker
-    Queue --> Selection["Committed context / history / effective Skills"]
+    Queue --> Selection["Committed context / history / mounted Actions"]
     State["Exact owner State reads"] --> Selection
     Selection --> Worker["AssistantChatWorker"]
     Worker --> Shared["Shared Chat driver / parser / recording"]
     Shared --> Worker
-    Worker --> Output["AssistantGenerationTransport"] --> Gateway
-    Gateway -->|correlated outcomes| Queue
+    Worker --> Output["AssistantGenerationTransport"] --> Calls["Direct Actions execution"]
+    Calls -->|correlated outcomes| Queue
     Worker --> History["Dispatch / terminal checkpoints"]
 ```
 
 ## Request state assembly
 
-Each actual request freezes the effective Skill IDs, catalog and teaching from one committed private snapshot, then renders the Agent's own variables from the same value. AssistantHistoryProjection selects recent history and the current batch; selected owner facts are read afterward, outside the private transaction. These reads and private selection are not one atomic transaction.
-
-The state system message (`# STATE`) holds `## CURRENT STATE`, images, peer facts and, last, `## AGENT STATE` with the Agent's own variables, earliest written first as `name (written <natural-language time>): "value"`, rendered by one function ([AgentStatePrompt](../Support/Context/README.md#state-variables-and-skill-retention)); the stable declarations (meaning and allowed values, never access) are a section of the system prompt. Task registries, delegated views, grants, retention counters and decision-use sets remain private. CURRENT STATE contains only Skill-selected Business facts; old system facts are replaced on every continuation. No Storage.State mirror or Gateway query is used for collection.
-
-Ordinary ordering is instruction/catalog system, selected history, fresh Agent/business system data, then current user input. Native continuation keeps complete assistant-call/tool-result groups contiguous and places fresh data afterward. Historical requests are reconstructed from actual input/response/call evidence without reinserting old system facts. Terminal Task summaries remain historical evidence. Shared projection preserves system messages, current intent, the complete required suffix and current images while removing only expendable history.
-
-Each request records selected State paths in AssistantDecisionMetadata.states alongside Task/Skill/catalog metadata. Fact bodies and image bytes belong to full request logs, not business metadata. History never reads current State to reconstruct an old selection. Model token fitting remains ModelKit-owned.
+The Assistant freezes its callable registry for each decision. It samples the mounted tree for the current session and collects the Markdown, State references and raw media from one view. The request includes fresh peer facts alongside Actions context. Historical input and tool/result groups preserve their original order. Request records retain the selected State paths and text alongside attachment metadata.
 
 ## Prompt ownership and localization
 
-AssistantContextState assembles the following order: role Instructions (with the reply-language paragraph), Assistant InputProtocol, shared OutputProtocol, `# AGENT CONTROLS` (declarations then the Controls guide), `# STATE VARIABLES`, available shared Skills, permission-filtered public Agent descriptions, the effective Action catalog, then loaded Skill teaching (Actions are introduced before how to use them). AgentConfigurations locates assets through Catalog.json; AgentPrompts loads/renders immutable locale-selected templates. Canonical historical timeline markers remain English and retain recognized historical formats; missing templates/render failures propagate.
+The role supplies identity, input interpretation and spoken-output policy. Assistant's output protocol supplies XML grammar. The Actions tree supplies available paths, argument docs, workflow guides and read-only App State values. Assistant assembles the peer directory from eligible roles’ public descriptions and its own localized Delegation template. Its StateMedia templates label Action State images and audio before constructing the model request. See [resource contracts](../README.md#role-configuration) and [Action dispatch](Output/README.md).
 
-InputProtocol (`## User (ASR)`) explains that ASR input may contain recognition errors, noise or unintended background speech, and require a contextual check for meaningful intent before replying. Unintelligible or unrelated accidental input without clear user intent receives only a catalog-permitted expression or no response; recoverable errors, meaningful incomplete input and clear new topics remain actionable. Natural-language output is spoken and captioned, so the role requests plain conversational text without decorative formatting; expressions use declared Actions. BasicInteraction owns expression execution, while queue admission and Decision interruption remain independent.
+## State and goal lifecycle
 
-Public Agent introductions are limited to 8,192 bytes and filtered by actual delegation adapters and current instance communication permissions. Shared Skill overview has a 4 KiB budget and retains IDs when descriptions are shortened. Owner-restricted Writer Skills are loaded by Writer's own workflow. Base/dependency teaching and Action metadata derive from the same effective Skill snapshot. Actual request assembly receives the instance's narrowed communication policy; the convenience default does not bypass it.
-
-System instructions are limited to 64 KiB. Assistant loads Skills/ActionCall packages into the XML Action catalog and sends Skill requests with an empty tools collection; the native-call machinery remains available for controlled fixtures. Writer owns its independent native tool workflow. Already dispatched requests and recorded evidence are not rewritten when Skills or language change.
-
-Assistant/Prompts.json owns execution evidence, Task-history prefixes, peer-task coordination (`taskQuestion`, `taskEventsHeading`, `taskEvent`, `taskNotice`) and default reply language. InputProtocol.json owns input guidance and canonical timeline markers. InputDecision.json and its zh-Hans sibling own localized boolean interruption questions. QuietExit resources own the separate default and conditioned wake questions. Shared RequestContext templates render fresh State and image manifests. InputDecisionOutcome's UI log projection stays in Assistant; generic runtime logs retain their existing AppLanguage injection.
-
-<a id="task-and-skill-lifecycle"></a>
-
-## State, goal and Skill lifecycle
-
-Base Skills are basic-interaction. Optional capabilities such as robot-interaction are discovered/loaded on demand. Loading a Skill adds declarations/teaching/selected State, not runtime execution authority. Internal tools are not automatically exposed by registration. Camera operations do not inherently require a foreground goal.
-
-The control library lives in `Agents/Resources/Agents/Assistant/Controls/Controls.json` and its usage guide in `Controls.md` / `Controls.<language>.md` (AssistantControls.guidance; a missing translation falls back to English). The guide covers when and why to call each control, the variable and goal policy, delegation, response exclusivity, failure retry and examples; parameters stay in the declarations. No Skill declares or teaches a control, and the boundary checker rejects `Agent.*` control bindings and control tags in Skill instructions.
-
-State, Skill and send are Assistant-owned controls (see [Agent controls](../Support/Core/Capability/README.md#agent-controls) and [Assistant controls](Controls/README.md)); `send` has destination `peer` and the others `self`. The prompt shows the peer Agent catalog only when a `peer` control is registered. Controls are resolved and executed inside the Assistant in emission order without waiting for Actions on other Channels, never through Gateway or the Actions Shell. `skill.load` / `skill.unload` commit state before rebuilding the catalog. The foreground goal is the preset `task` variable: setting it opens a goal record, clearing it with a note commits the actual outcome and compresses the history it covered. Full-duplex completion validates the originating request/goal binding, commits SQLite terminal state/summary/sources, then publishes private context. The ending Message remains part of the source set. Trusted host completion (`clearForegroundTask`) uses the same commit path; synchronous mode joins the ending call and execution barrier first.
-
-Goal creation validates a candidate, commits business identity, then binds runtime context; failed binding explicitly closes that identity. Only admitted valid model calls count as Skill use; execution failure counts, rejected parsing/parameters do not. Recent Skills reset to five decisions on load/use. Full user decisions settle retention once; system observations do not decrement it. Skills never depend on the goal: an active goal neither holds Skills nor pauses their counters. [Context](../Support/Context/README.md#task-and-skill-lifecycle) owns dependency, LRU, capacity and rollback algorithms.
-
-Interrupt/failure retains the unfinished goal and returns it to waitingUser. Close releases matching session-scoped recent Skills but does not fabricate goal completion. Explicit change of goal reports the old outcome (the `note` of the replacing `state.set`) before proceeding. Unclear continuation is resolved with the user. Camera/media and draft effects are confirmed by their own receipts. While `state.speaking` is `false`, unsolicited peer reports are kept in the conversation but never admitted as input or played; see [quiet wake](Input/README.md#speaking-and-quiet).
-
-<a id="对其他-agent-的委托"></a>
+Task plans foreground goal transitions and Assistant commits their request boundaries and summary in the conversation transaction. Speech validates and projects the speaking policy, then Assistant applies its listening effect and persists the policy. Assistant reads `Speech.speaking` for the [Chat and Decision split](Input/README.md#listening-and-quiet). Interrupted work retains the unfinished goal and its input associations. Each committed task journal update feeds the Task App’s Dynamic Island presentation.
 
 ## Delegation and peer facts
 
 Assistant owns user intent, delegation requests and user communication; the recipient owns admitted work, progress, cleanup and terminal results. send(agent_id,text) keeps the source dialog as originDialog in Assistant's in-memory task tracking; the communication boundary persists the authenticated original message, then delivers agent.task.v1. New goals, supplements, answers and stop requests use the same body contract. Writer decides whether to start/update/stop work and which workspace to use. Assistant never calls a peer's private method or copies its prompt/execution loop.
 
-Peer executors (currently Writer, listed by `AgentTaskMessaging.isPeer`) reply through agent.task.events.v1 and Assistant handles every peer through one generic path with no executor-specific branches or text. Writer replies through agent.task.events.v1, publishing each progress, terminal or rejection report once; there is no redelivery, retry or fallback, and a missed report stays missed. Assistant authenticates and deduplicates admission, selected milestones, questions, rejection and terminal facts, preserving source dialog/task/question identity. Each received Writer report is written to agent_messages as a consumed trace record; that record is never read to decide processing, and a record failure only sets messageRecordFailure without blocking handling. Old delegation completion settles only its original view. Fixed tasks separately use agent.task.v1 operations and share agent.task.events.v1 for progress/results. Memory parent-commit confirmation retains its existing dependency barrier.
+Writer returns its admission decision directly through agent.task.v1. Assistant acknowledges a directed agent.task.ask.v1 question and sends any answer in a later request. Start, progress and terminal state come from Writer publications. Assistant handles subsequent agent.task.events.v1 publications through the generic peer report path and correlates each received event with its originating dialog and delegation. Each received Writer report is written to agent_messages as a consumed trace record; that record is never read to decide processing, and a record failure only sets messageRecordFailure without blocking handling. Old delegation completion settles only its original view. Fixed tasks separately use agent.task.v1 operations and share agent.task.events.v1 for progress/results. Memory parent-commit confirmation retains its existing dependency barrier.
 
-Assistant statically subscribes to Writer's agent.task / agent.task.events.v1 channel during startup endpoint assembly. It remains subscribed across idle time, task completion and pause; role stop retires the endpoint and all its static subscriptions. Before a task request, AssistantChatWorker records producer, task reference, session and originDialog in its bounded in-memory trackedTasks collection (maximum 256); Writer tasks create no per-task broker handle. Tracking is not restored after restart. Reports for unknown tasks are recorded but not processed, mismatched sessions are ignored, and a terminal report or a rejection of the root request removes only task tracking. Other task producers without a matching static declaration use consumer-owned dynamic handles. Subscribing does not replay missed Signals. Old task sessions remain distinct from the current consumer incarnation. Public runtime exposes trackedTasks, rather than describing tracked work as a subscription count.
+Assistant statically subscribes to Writer's agent.task / agent.task.events.v1 channel during startup endpoint assembly. It remains subscribed across idle time, task completion and pause; role stop retires the endpoint and all its static subscriptions. Before a task request, AssistantChatWorker records producer, task reference, session and originDialog in its bounded in-memory trackedTasks collection (maximum 256); Writer tasks create no per-task broker handle. A received terminal publication about executor interruption settles a still-tracked delegation with the reported reason. A prior terminal report has already closed its tracking. A subsequent delegation has its own identity. Tracking is not restored after restart. Reports for unknown tasks are recorded but not processed, mismatched sessions are ignored, and a received terminal report or direct root admission error removes the task from tracking. Other task producers without a matching static declaration use consumer-owned dynamic handles. Subscribing does not replay missed Signals. Old task sessions remain distinct from the current consumer incarnation. Public runtime exposes trackedTasks, rather than describing tracked work as a subscription count.
 
-Full-duplex peer facts update control state before entering the semantic queue. In synchronous mode, a report for the origin dialog that is still current is added to the conversation as a completed turn identified by the event id, and the notice is still played when the report presents a reply. Task/interaction binding remains available for follow-up validation. Peer receipt proves delivery admission only and cannot authorize retry or a new goal. Writer's task lifetime is independent of Assistant listening, interruption and dialog closure. Independent communication consumption is owned by the role root and bounded separately from round output; see [Support](../Support/README.md#lifetime-capacity-and-failures).
+Full-duplex peer facts update control state before entering the semantic queue. Both scheduling modes join admitted calls and the round receipt. A model-originated business result or failure can resume the same conversation turn. A native Tool reply is paired with its original call ID. Input that arrives while a call is running keeps its own identity and admission budget.
 
 ## Results, history and continuation
 
@@ -160,6 +136,7 @@ Beginning a model-generated reply, presenting its captions and playing its synth
 | --- | --- |
 | Input/output | 32 queued inputs plus reserved continuation/settlement admission; 256 output envelopes. Overflow rejects. Failed output yield marks the worker failed, clears inbox, cancels inference and closes output. |
 | Full-duplex semantic state | 32 pending inputs, 16 background candidates, 16 KiB per item, 512 KiB pending text, 32 sources and 64 active inputs. Expanded batch accounting prevents hidden overflow. |
+| Mounted context | The complete Markdown and current user input use the Chat request budget. Peer task summaries use up to 3,072 UTF-8 bytes. The request adapter retires earlier unprotected conversation groups to preserve the current context. |
 | Pending rounds | 32 retained catalogs/request/call/result/resource snapshots. No admission from cancelled rounds. |
 | Round calls / observations | 120 calls including rejected/runtime reply-start work; 65,536 UTF-8 bytes of observation text. Reset each round, overflow fails without replay. |
 | Private Task views | 256 identities, at most 32 live; only terminal views are retireable. |
@@ -173,7 +150,7 @@ Shared driver queue and provider lifecycle limits are documented in [Chat](../Su
 
 ## Full-duplex input and Decision
 
-The Assistant owns the Boolean `state.speaking` gate. When its model enters `quiet`, the active round updates its private state and cancels its input's audio handles, then settles normally. Host entry uses the session interruption path. The Assistant keeps the optional wake condition in its private State for the current quiet episode. See [input and mode handling](Input/README.md#speaking-and-quiet).
+The Assistant startup mount includes the Speech root. Speech.listening exposes the applied microphone policy, and Speech.setListening applies explicit enable or disable intent. Speech.Playback and Speech.Detection can be loaded on demand. Speech.speaking reflects the Boolean speech policy used by Assistant. The model invokes Speech.setSpeaking to enter quiet mode. The Assistant applies the policy to the input coordinator, retires the initiating input’s audio handles, and settles the round normally. The typed speaking policy retains the optional wake condition for that episode. Native quiet-mode entry and wake use the same policy. See [input and mode handling](Input/README.md#speaking-and-quiet).
 
 Nonempty final ASR and local user text enter ordinary admission. A final that arrived while the same session had reply work or playback is eligible for interruption Decision. Keyword detection and model Decision compete for the same reply identity. The first accepted interruption retires the other path for that reply. An ASR final settles its utterance and may trigger Decision while a keyword is still eligible. Idle and wake admissions skip the interrupt Decision. Peer reports and execution feedback retain their own admission paths.
 
@@ -183,23 +160,23 @@ At receipt the worker captures the reply identity and same-session reply work/pl
 
 Selected models are exclusive: D3 Edge, Vela, or existing local/cloud Chat through ModelKit's ChatDecision adapter. Switching dedicated models joins work before unloading. Native timeout is one second, local Chat 500 ms and total age budget two seconds, including waiting for a previous inference to exit. Errors, missing resources, overflow and timeouts remain explicit failures; they never fabricate false, remove queued messages or switch models. A full Decision settlement backlog records a failure while the input remains in the ordinary queue. Native context capacity overflow fails without silently truncating the latest input.
 
-Logs distinguish the raw boolean from signal status (`not_requested`, `no_target`, `target_expired`, `interrupted`, `interrupt_failed`, `decision_failed`), selected model, submitted semantic request and failure details. The measured duration covers classification, excluding earlier queue waiting and signal application/cleanup. Historical UI dispositions remain readable but are not produced by the new classifier. Only a completed interruption emits transient Island feedback. There is no discard/continue-listening path, held speech buffer or fragment concatenation.
+Logs distinguish the raw boolean from the local interruption outcome (`not_requested`, `no_target`, `target_expired`, `interrupted`, `interrupt_failed`, `decision_failed`), selected model, submitted semantic request and failure details. The measured duration covers classification, excluding earlier queue waiting and interruption and cleanup. Historical UI dispositions remain readable but are not produced by the new classifier. Only a completed interruption emits transient Island feedback. There is no discard/continue-listening path, held speech buffer or fragment concatenation.
 
 A full-duplex interruption with listening enabled observes at least 64 actual VAD windows. Assistant retains onset active at admission and any candidate that starts by window 64. Qualifying speech may finish beyond the boundary. A later utterance uses ordinary admission and stays outside the retained batch. Execution cleanup runs in parallel. Dispatch requires confirmed cleanup and, while listening continues, the full window and settled speech. A host stop ends the observation and targets the reply current at revocation. See [post-interruption wait](Input/README.md#post-interruption-wait).
 
 ## Input timeline and channels
 
-AssistantInputBatch renders single and multi-source inputs as one timeline: original body followed by trusted source and local-device time. It sorts complete event time then admission sequence. Adjacent ASR entries share one section with newline-separated text and one source line carrying the last fragment’s time. Typed inputs, peer messages and Action results retain their own sections and delimit speech groups. User uptime maps to local Date; peers use receipt time and Actions use completion time. User text resembling trusted source lines/headings is indented. Interruption adds only related prior user intent. Recorded requests are replayed as stored; older input formats are not reprojected.
+AssistantInputBatch renders single and multi-source inputs as one timeline: original body followed by trusted source and local-device time. It sorts complete event time then admission sequence. Adjacent ASR entries share one section with newline-separated text and one source line carrying the last fragment’s time. Typed inputs and peer messages delimit speech groups. User uptime maps to local time. Peer messages carry their receipt time. User text resembling trusted source lines/headings is indented. Interruption adds only related prior user intent. Recorded requests are replayed as stored; older input formats are not reprojected.
 
-AssistantGenerationTransport has one ordered reader for Actions and wait boundaries. Reply turn setup and caption printing share Caption. Both expression functions share Expression, and speech playback uses Speech. Each of these business Channels is FIFO across sources and sessions; different Channels can run under resource/wait constraints. Native calls retain independent pairing and bounded slots. Stream completion is separate from execution and result-delivery completion. See [Actions Shell scheduling](../../Actions/Support/Shell/README.md#scheduling).
+AssistantGenerationTransport has one ordered reader for Actions and wait boundaries. Reply turn setup and caption printing share Avatar. Both expression functions share Expression, and speech playback uses Speech. Each of these business Channels is FIFO across sources and sessions; different Channels can run under resource/wait constraints. Native calls retain independent pairing and bounded slots. Stream completion is separate from execution and result-delivery completion. See [Actions Shell scheduling](../../Actions/Support/Shell/README.md#scheduling).
 
 Default text segmentation uses first-segment Han/other thresholds of 20/60 and subsequent 60/120, preserving safe word/sentence boundaries. XML/wait boundaries flush without resetting first-segment state; there is no timer flush. A completed text segment produces its caption/synthesis/playback intent.
 
-Full-duplex Action and native Tool result inputs retain their originating conversation turn and task scope while owning distinct input IDs and runtime attribution. Their next model request establishes a fresh Decision identity through beginReplyTurn, so observation-driven text appends through the same fenced Caption path within its user turn. Inputs without a presentation turn remain without one; stale Decisions and cancelled turns remain rejected by Actions.
+The original round owns every explicit Action or native Tool result, including failures. The continuation keeps the same conversation turn and task scope. The input timeline contains separately admitted user and peer messages.
 
 ## State and image ownership
 
-AgentStateBindings installs one App-backed exact-path resolver. Skill.useStates alone selects sources; parent paths do not imply child reads. It preserves the producer's complete Business dictionaries/arrays while excluding Runtime, health/issues, metadata and child indices. Missing/unreadable/malformed sources become unknown/null with bounded path/code diagnostics; cancellation, closed context and capacity failures propagate. There is no polling, tree discovery, loadState or duplicate path allowlist.
+Actions owns the State tree and complete text/media context. AgentActionsContext consumes the caller’s mount. Assistant keeps typed workflow data in its conversation repository. See [Actions context consumption](../Support/Context/README.md).
 
 BasicInteraction includes passive native time, power, thermal, network, permissions, audio, locale and accessibility facts plus navigation/windows. Facts never override authorization or execution checks. Resident state inspection reads initialized committed memory only, without persistence restoration or a second mutable registry; unknown is reported before initialization. start owns restoration and its failures.
 
@@ -217,7 +194,7 @@ Island State exposes activity/title/selection/submission and local presentation 
 
 AssistantExecutionSession owns separate Task, inference-waiting and Decision feedback activities. Waiting facts originate from the worker; content and internal UI.Island calls are role-owned. A joined same-generation interruption shows approximately three seconds of replaceable local detail. New feedback replaces the timer/content; suspension/stop cancels and ends it. Stop joins final presentation cleanup before role retirement. Presentation failure remains observable and internal receipts do not enter inference.
 
-AssistantSpeechProducing is bound once while idle. prepare reserves an audio handle, not audible completion; an absent producer fails explicitly. AssistantSpeechOutput owns a stable role subcomponent, without Agent registration or Signal intake. Native startup installs ModelKit TTS and AudioCache; playback still uses Gateway and Actions.
+AssistantSpeechProducing is bound once while idle. prepare reserves an audio handle, not audible completion; an absent producer fails explicitly. AssistantSpeechOutput owns a stable role subcomponent, without Agent registration or Signal intake. Native startup installs ModelKit TTS and AudioCache. Playback uses a direct Actions call.
 
 prepare validates nonempty text up to 2,000 UTF-8 bytes, creates a unique audioID and reserves by Assistant/session/input before rechecking lifecycle. One FIFO producer runs independently of playback. Live plus pending reservations are capped at 32; AudioCache separately bounds 32 handles and 8 MiB per segment. Overflow rejects. Model identity, mono Float32, stable format, increasing sequence, nonempty audio and explicit finish are required. Language is auto at synthesis; ModelKit selects the provider language.
 
@@ -225,7 +202,7 @@ Every synthesis request joins provider cleanup before completing/failing cache. 
 
 Speech presentation has its own identity. Actual audioID playback callbacks prevent old completion from hiding a new activity; synthesis finish cannot hide ongoing playback. Playing takes precedence over producing. Spectrum is a direct player/UI data path. Synthesis admission, provider cleanup and native playback drain are distinct completion boundaries. SpeechPlaybackFailure adapts user-facing copy after actual cleanup while preserving the underlying error.
 
-Worker, speech producer and output scopes outlive pages. Interrupt/pause joins current owned work while retaining unfinished Task/Skills; close ends matching execution/State scopes; root stop joins all workers. AssistantChatState decodes its host-control contract into AssistantChatControl and the worker validates local runtime origin before cleanup. Fixture state does not inherit another role's host-control schema. Listening remains SpeechPerception-owned, and other roles retain their own lifetimes.
+Worker, speech producer and output scopes outlive pages. Interrupt/pause joins current owned work while retaining the unfinished task; close ends matching execution/State scopes; root stop joins all workers. AssistantChatState decodes its host-control contract into AssistantChatControl and the worker validates local runtime origin before cleanup. Fixture state does not inherit another role's host-control schema. Listening remains SpeechPerception-owned, and other roles retain their own lifetimes.
 
 AssistantSpeechOutput registers native playback against a reply input before scheduling and tracks the active handle within its session. Cancellation and native completion retire this handle. PlatformKit owns playback intervals for capture policy.
 
@@ -235,7 +212,7 @@ After accepted interruption and cleanup, Assistant reconstructs the reply from f
 
 `AssistantInterrupt.swift` owns the typed `agent.interruption.v1` communication contract. Targets are `.current` (lock the same-session reply when received) or `.reply(UUID)` (match an already captured reply). `AssistantChatWorker.requestInterrupt` is the shared entry for Decision, trusted host controls and authorized Agent messages. Idle user input never invokes Decision; an external idle request returns `no_target`. A public `currentReplyID(sessionID:)` exposes the opaque target to trusted callers without granting communication authority.
 
-The worker validates and claims the reply before invoking AssistantExecutionSession. ExecutionSession cancels generation and asks Gateway to cancel all in-flight Assistant execution in that session. Gateway acknowledges the interruption scope separately from each Action and each model round. Assistant accepts the session cleanup terminal for the same request ID and dispatches only once the generation and continuation conditions also settle. See [ExecutionFeedback](../Support/Core/Output/README.md) and [Workflow](Workflow/README.md).
+The worker validates and claims the reply before invoking AssistantExecutionSession. ExecutionSession cancels generation and joins the matching Actions work through its direct execution management interface. The interruption scope settles independently of each Action and model round. Assistant accepts the session cleanup terminal for the same request ID and dispatches only once the generation and continuation conditions also settle. See [ExecutionFeedback](../Support/Core/Output/README.md) and [Workflow](Workflow/README.md).
 
 AgentContracts registers the schema and Agent.json declares an observation input. Gateway enforces sender `sends` and receiver `inputs`; no role gains sending permission merely by this declaration. External device/world events enter through their owning role or a trusted host adapter. The receiver handles interruption before ordinary admission, validates contract/version and provenance, and records a control result; it neither queues the signal as user text nor runs Decision on it. Transport receipts retain admission semantics. Host `interruptConversation` also uses the common entry; its private execution callback is cleanup-only. Internal `assistant.control` remains restricted to the runtime for cleanup and session closure.
 

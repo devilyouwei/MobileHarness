@@ -3,27 +3,20 @@ import Foundation
 /// Finite named native scopes. The session fence rejects conflicting owners rather than replacing them.
 @MainActor
 public final class AudioContainer {
-    public func stateSnapshot() async throws -> PlatformStateSnapshot {
-        try Task.checkCancellation()
-        let facts: [String: PlatformStateSnapshot.Value] = [
-            "microphoneAuthorization": .text(try microphoneAuthorization)
-        ]
-        var runtime: [String: PlatformStateSnapshot.Value] = ["available": .flag(admission.isOpen)]
-        var stateValues: [String: [String]] = [:]
-        #if os(iOS)
-            stateValues["runtime.owner"] = Scope.allCases.map(\.rawValue)
-            runtime["owner"] = owner.map { .text($0.rawValue) } ?? .unknown
-            runtime["createdScopes"] = .count(instances.count)
-        #endif
-        return PlatformStateSnapshot(
-            path: "platform.audio", business: facts, runtime: runtime, stateValues: stateValues)
-    }
+
     public enum Scope: String, CaseIterable, Sendable { case voice, diagnostic, detection, camera }
     private let admission: PlatformAdmission
     private let systemState = NativeAudioState()
     func startStateObservation() { systemState.start() }
     func invalidateStateObservation() { systemState.stop() }
-    func systemSnapshot() throws -> Data { try systemState.snapshot() }
+    func currentRoute() -> NativeAudioRoute { systemState.currentRoute() }
+    public func usage() -> (owner: String?, instances: Int) {
+        #if os(iOS)
+            (owner?.rawValue, instances.count)
+        #else
+            (nil, 0)
+        #endif
+    }
     var readMicrophoneAuthorization: () throws -> String = { "unknown" }
     var microphoneAuthorization: String { get throws { try readMicrophoneAuthorization() } }
     #if os(iOS)

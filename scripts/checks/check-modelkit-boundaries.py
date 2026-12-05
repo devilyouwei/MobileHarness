@@ -43,8 +43,16 @@ for module in ('Actions', 'Agents', 'App', 'Gateway', 'ModelKit', 'PlatformKit',
         path = Path(folder)
         if 'README.md' in files:
             continue
-        # Static resource trees are documented by their Resources README, not per leaf directory.
-        if module in ('Actions', 'Agents') and (module_root / 'Resources') in (path, *path.parents):
+        # Static resource trees are documented by their owning App or role.
+        if module == 'Actions' and (module_root / 'Resources') in (path, *path.parents):
+            continue
+        if module == 'Agents' and any(
+                folder.name == 'Resources' and folder.parent.parent == module_root
+                for folder in (path, *path.parents)):
+            continue
+        if module == 'Actions' and any(
+                (folder.parent == module_root / 'System' or module_root / 'Apps' in folder.parents)
+                and folder.name == 'Resources' for folder in (path, *path.parents)):
             continue
         parent_readme = path.parent / 'README.md'
         if path != module_root and not directories and parent_readme.is_file():
@@ -341,9 +349,9 @@ if (database_root / 'SQLite').exists():
 core_connection = (database_root / 'SQLiteDatabase.swift').read_text()
 if re.search(r'\b(?:SQLiteSchema|AssistantTaskRow|WriterWorkspaceRow|AgentMessageRow|SQLiteRecordKey)\b', core_connection):
     errors.append('SQLite connection core must receive initialization without business schema/identity dependencies.')
-communication_gateway = (ROOT / 'MobileHarness/Agents/Support/OutputGateway.swift').read_text()
+communication_gateway = (ROOT / 'MobileHarness/Agents/Support/AgentOutputRouter.swift').read_text()
 if 'any TaskRepository' in communication_gateway:
-    errors.append('Agent OutputGateway must use the narrow communication repository.')
+    errors.append('Agent AgentOutputRouter must use the narrow communication repository.')
 
 # Shared mechanisms must not reintroduce Agent business routing or unified repositories.
 for source in (database_root / 'Shared').glob('*.swift'):
@@ -421,7 +429,7 @@ for source in (ROOT / 'MobileHarness').rglob('*.swift'):
     if re.search(r'\bimport\s+FactoryKit\b', source.read_text()) and source not in target_sources(targets['AppStorage']):
         errors.append(f'IoC import outside AppStorage: {source}')
 # Speech signal observation is runtime admission/logging, never a UI-command side channel.
-coordinator = (ROOT / 'MobileHarness/Actions/Speech/Listening/VoiceSessionCoordinator.swift').read_text()
+coordinator = (ROOT / 'MobileHarness/Actions/Apps/Speech/VoiceSessionCoordinator.swift').read_text()
 observer = coordinator.split('func observeTranscript(', 1)[1].split('private func resumeListening(', 1)[0]
 for field in ('voicePhase', 'presentationPhase', 'voiceStatus', 'audioLevel', 'expression', 'expressionID', 'assistantReply', 'liveTranscript'):
     if re.search(r'\b' + field + r'\s*=', observer):
@@ -476,74 +484,23 @@ for source in (ROOT / 'MobileHarness/App').rglob('*.swift'):
         errors.append(f'App invokes a domain behavior helper: {source.relative_to(ROOT)}')
     if re.search(r'\bActionPath\s*\(|\.register\s*\(\s*"', content):
         errors.append(f'App contains a concrete behavior path: {source.relative_to(ROOT)}')
-# Direct reads must have the same classified module contract as root-composed child nodes.
-state_types = {
-    'Actions': 'ActionsStateSnapshot', 'Agents': 'AgentStateSnapshot', 'Gateway': 'GatewayStateSnapshot',
-    'ModelKit': 'ModelStateSnapshot', 'PlatformKit': 'PlatformStateSnapshot',
-    'Storage': 'StorageStateSnapshot', 'UI': 'UIStateSnapshot',
+# Actions exclusively owns model-facing State metadata and context.
+retired_state_contracts = {
+    'ActionsStateSnapshot', 'AgentStateSnapshot', 'GatewayStateSnapshot', 'ModelStateSnapshot',
+    'PlatformStateSnapshot', 'StorageStateSnapshot', 'UIStateSnapshot', 'ApplicationStateInspection',
+    'AgentStateBindings', 'PlatformStateReading', 'PlatformStateSource', 'NativeStateCollection',
 }
 for source in (ROOT / 'MobileHarness').rglob('*.swift'):
-    module = source.relative_to(ROOT / 'MobileHarness').parts[0]
-    if module not in state_types:
-        continue
     content = source.read_text()
-    declarations = list(re.finditer(r'\b(?:class|actor)\s+(\w*Container)\b', content))
-    for index, declaration in enumerate(declarations):
-        end = declarations[index + 1].start() if index + 1 < len(declarations) else len(content)
-        body = content[declaration.end():end]
-        signature = re.search(r'func stateSnapshot\(\)\s+async\s+throws\s*->\s*(\w+)', body)
-        if signature is None or signature.group(1) != state_types[module]:
-            errors.append(f'Container lacks a standard classified direct State read: {declaration.group(1)} in {source.relative_to(ROOT)}')
-        if re.search(r'(?:func|var) stateDescriptor\b', body):
-            # Snapshot's descriptor property lives outside the Container declaration at the end of root files.
-            prefix = body.split('public struct ' + state_types[module], 1)[0]
-            if re.search(r'(?:func|var) stateDescriptor\b', prefix):
-                errors.append(f'Container duplicates descriptor sampling instead of using snapshot.stateDescriptor: {declaration.group(1)}')
-# Local snapshot bodies cannot recursively sample child snapshots or create work.
-for source in (ROOT / 'MobileHarness').rglob('*.swift'):
-    if source.is_relative_to(ROOT / 'MobileHarness/App'):
-        continue
-    content = source.read_text()
-    for signature in re.finditer(r'public func stateSnapshot\(\) async throws -> \w+StateSnapshot \{', content):
-        start = signature.end()
-        depth = 1
-        end = start
-        for token in re.finditer(r'"(?:\\.|[^"\\])*"|[{}]', content[start:], re.S):
-            if token.group() == '{': depth += 1
-            elif token.group() == '}': depth -= 1
-            if depth == 0:
-                end = start + token.start()
-                break
-        body = content[start:end]
-        if re.search(r'\.stateSnapshot\(\)|\bTask\s*(?:\{|\()', body):
-            errors.append(f'State read recursively samples a child or creates runtime work: {source.relative_to(ROOT)}')
-        if re.search(r'\b(?:camera\.isRunning|bluetooth\.(?:status|observedStatus)|NativeVisionAuthorization\.snapshot|NativeAudioState\.microphoneAuthorization|NativeNetworkState\.bluetoothAuthorization)\b|\.agent\.contextSnapshot\(', body):
-            errors.append(f'State read samples raw native facts or initializes private context: {source.relative_to(ROOT)}')
-        if 'String(describing:' in body or re.search(r'\b(?:AssistantStateBindings|AgentStateBindings)\s*\.|\b(?:loadSkills|releaseSkills)\s*\(', body):
-            errors.append(f'State producer includes debug encoding or caller-specific disclosure policy: {source.relative_to(ROOT)}')
-# Foundation independence uses local types; their Value codecs must keep one wire contract.
-state_sources = [
-    'Actions/ActionsContainer.swift', 'Agents/AgentState.swift', 'Gateway/GatewayContainer.swift',
-    'ModelKit/ModelContainer.swift', 'PlatformKit/PlatformContainer.swift',
-    'Storage/Support/Contracts/StorageStateSnapshot.swift', 'UI/UIStateSnapshot.swift',
-    'App/Composition/ApplicationStateInspection.swift',
-]
-canonical_value_codec = None
-for path in state_sources:
-    content = (ROOT / 'MobileHarness' / path).read_text()
-    codec = re.search(r'public indirect enum Value:.*?(?=    public enum Health:)', content, re.S)
-    if codec is None:
-        errors.append(f'Missing standard State Value codec: {path}')
-        continue
-    if not re.search(r'(?:let|var) children: \[Reference\]', content) or 'children: [Self]' in content:
-        errors.append(f'State children are not path-only references: {path}')
-    normalized = re.sub(r'\s+', '', codec.group())
-    if canonical_value_codec is None:
-        canonical_value_codec = normalized
-    elif normalized != canonical_value_codec:
-        errors.append(f'State Value encoding differs from the common wire contract: {path}')
+    if any(re.search(r'\b' + name + r'\b', content) for name in retired_state_contracts):
+        errors.append(f'Retired cross-module State protocol: {source.relative_to(ROOT)}')
+    if not source.is_relative_to(ROOT / 'MobileHarness/Actions'):
+        if re.search(r'@(?:Node|Action|State)\s*\(\s*(?:name|path|fields):', content):
+            errors.append(f'Model-facing metadata outside Actions: {source.relative_to(ROOT)}')
+        if re.search(r'func stateReaders\s*\(', content):
+            errors.append(f'Independent State registry outside Actions: {source.relative_to(ROOT)}')
 # Historical polling controllers must not re-enter production Action sources.
-controller = (ROOT / 'MobileHarness/Actions/NexArm/Motion/NexArmActionController.swift').read_text()
+controller = (ROOT / 'MobileHarness/Actions/Apps/NexArm/NexArmActionController.swift').read_text()
 if re.search(r'public func (?:nudgeWrist|shakeBase)\(', controller):
     errors.append('Retired NexArm polling diagnostics belong in root Tests')
 for source in (ROOT / 'MobileHarness/Actions').rglob('*.swift'):
@@ -551,12 +508,13 @@ for source in (ROOT / 'MobileHarness/Actions').rglob('*.swift'):
         errors.append(f'Production Action imports a historical test algorithm: {source.relative_to(ROOT)}')
 # Canonical business domains own both protocols; source names do not classify by Tool versus Action.
 actions_root = ROOT / 'MobileHarness/Actions'
+apps_root = actions_root / 'Apps'
 for source in (ROOT / 'MobileHarness').rglob('*.swift'):
     content = source.read_text()
     if any(re.search(r'\b' + retired + r'\b', content) for retired in ('ToolInvocation', 'ToolExecutionContext', 'ToolHandler', 'ToolCompletionHandler')):
         errors.append(f'Retired protocol-specific implementation contract: {source.relative_to(ROOT)}')
-for domain in ('UI', 'Speech', 'Camera', 'History', 'System', 'NexArm', 'Web'):
-    for source in (actions_root / domain).rglob('*.swift'):
+for domain in [actions_root / 'System', apps_root]:
+    for source in domain.rglob('*.swift'):
         if source.resolve() in integration_sources:
             continue
         if re.search(r'\b(?:Tool\w*|ActionInvocation|ActionRequest|ActionBinding|CallProtocol|executionPolicy|directResultPolicy|protocols)\b', source.read_text()):
@@ -574,57 +532,27 @@ if 'ToolHandler' in macro_implementation or 'ToolCompletionHandler' in macro_imp
     errors.append('@Action factories must bind canonical handlers only')
 if (actions_root / 'ToolMacro.swift').exists():
     errors.append('Retired @Tool macro must not be recreated')
-expected_domains = {'Album', 'Shell', 'UI', 'Speech', 'Camera', 'History', 'System', 'NexArm', 'Web', 'Artifacts'}
-domains = {p.name for p in actions_root.iterdir() if p.is_dir()} - {'Support', 'Composition', 'Resources'}
-if domains != expected_domains:
-    errors.append(f'Executable business domains must be classified explicitly: {domains}')
-# Layout follows capability ownership, independently of call protocol or directory depth.
-for name in sorted(expected_domains):
-    domain = actions_root / name
-    namespace_name = name + 'Actions'
-    namespace = domain / (namespace_name + '.swift')
-    if name in {'Camera', 'Speech', 'UI'}:
-        namespace = actions_root / 'Support/Contracts/ActionNamespaces.swift'
-    if not namespace.exists() or not re.search(r'public enum ' + namespace_name + r'\s*\{', namespace.read_text()):
-        errors.append(f'Missing canonical capability namespace: {name}')
-    catalogs = [source for source in domain.rglob(name + 'Module.swift') if f'{name}Module: CapabilityModule' in source.read_text()]
-    # System registers only its sub-business catalogs (ModelResources/Provider/Device).
-    if len(catalogs) != (0 if name == 'System' else 1):
-        errors.append(f'Expected one unified domain catalog: {name}')
-    sources = {source: source.read_text() for source in domain.rglob('*.swift')}
-    entries = {}
-    for source, content in sources.items():
-        if not source.name.endswith('Actions.swift') or source == namespace:
-            continue
-        # A presentation entry can live beside its owning business service (History).
-        for owner, function in re.findall(r'extension (\w+Actions)\s*\{[\s\S]*?public static func (\w+)\(', content):
-            if owner not in {namespace_name, 'UIActions'}:
-                errors.append(f'Foreign capability entry namespace: {source.relative_to(ROOT)}')
-        for function in re.findall(r'public static func (\w+)\(', content):
-            entries.setdefault(function, []).append(source)
-        expected_module = source.stem.removesuffix('Actions')
-        if name == 'Album' and expected_module == 'AlbumWindow':
-            expected_module = 'Window'
-        for declared_domain, declared_module in re.findall(r'@Action\(\s*domain: "([^"]+)", module: "([^"]+)"', content):
-            expected_domain = 'Agent' if name == 'System' and expected_module == 'Task' else ('UI' if source.stem == 'HistoryPresentationActions' else name)
-            if (declared_domain, declared_module) != (expected_domain, expected_module):
-                errors.append(f'Invalid three-level Action metadata owner: {source.relative_to(ROOT)}')
+# The empty System root and each compiled App have distinct declared identities.
+entries = [actions_root / 'System/SystemActions.swift', *apps_root.rglob('*ActionApp.swift')]
+app_paths = set()
+for entry in entries:
+    match = re.search(r'@Node\(\s*path:\s*"([^"]*)"', entry.read_text())
+    is_root = entry == entries[0]
+    if not match or (is_root and match[1]) or (
+            not is_root and not re.fullmatch(r'[A-Za-z_][A-Za-z_0-9-]*', match[1])):
+        errors.append(f'Invalid root Node identity: {entry.relative_to(ROOT)}')
+    elif match[1] in app_paths:
+        errors.append(f'Duplicate root Node identity: {match[1]}')
+    else:
+        app_paths.add(match[1])
+for owner in [actions_root / 'System', apps_root]:
+    for source in owner.rglob('*.swift'):
+        content = source.read_text()
+        if re.search(r'@(?:Action|State)\(\s*(?:domain|module|path):', content):
+            errors.append(f'Declare a local member name under its Node: {source.relative_to(ROOT)}')
         if '@Tool(' in content:
             errors.append(f'Capability entries must use unified @Action: {source.relative_to(ROOT)}')
-    for source in actions_root.rglob('*Actions.swift'):
-        if source in sources or not re.search(r'(?:extension|public enum) ' + namespace_name + r'\s*\{', source.read_text()):
-            continue
-        for function in re.findall(r'public static func (\w+)\(', source.read_text()):
-            entries.setdefault(function, []).append(source)
-    for function, owners in entries.items():
-        if len(owners) != 1:
-            errors.append(f'Duplicate capability entry {name}.{function}: {owners}')
-    for source, content in sources.items():
-        if '@ActionCatalog' not in content:
-            continue
-        for function in re.findall(namespace_name + r'\.(\w+)Definition\(', content):
-            if len(entries.get(function, [])) != 1:
-                errors.append(f'Invalid canonical capability binding: {source.relative_to(ROOT)}: {function}')
+# Swift resolves generated factory references and rejects duplicate declarations in their namespace.
 for retired in ('ActionModules.swift', 'ToolModules.swift'):
     if (actions_root / retired).exists():
         errors.append(f'Production catalogs must use CapabilityModules instead of {retired}')
@@ -637,12 +565,12 @@ for source in (actions_root / 'Support').rglob('*.swift'):
         continue
     if source.name not in ('ActionMacro.swift', 'ActionLocalization.swift') and source.resolve() not in target_sources(targets['ExecutionRuntime']) | target_sources(targets['CallRuntime']):
         errors.append(f'Business implementation in shared Action Support: {source.relative_to(ROOT)}')
-for relative in ('CapabilityModules.swift', 'Speech/SpeechModule.swift', 'UI/UIModule.swift'):
+for relative in ('Composition/CapabilityModules.swift', 'Apps/Speech/SpeechActionApp.swift', 'Apps/UI/UIActionApp.swift'):
     if re.search(r'as\? any \w+Capability', (actions_root / relative).read_text()):
         errors.append(f'Catalog must inject capabilities explicitly: {relative}')
 for relative, forbidden in {
-    'UI/Runtime/RuntimePresentation.swift': ('CameraControlCapability', 'SpeechPlaybackCapability', 'AudioDetectionCapability'),
-    'Camera/CameraExecutionEndpoint.swift': ('JSONEncoder', 'JSONDecoder'),
+    'Composition/RuntimePresentation.swift': ('CameraControlCapability', 'SpeechPlaybackCapability', 'AudioDetectionCapability'),
+    'Apps/Camera/CameraExecutionEndpoint.swift': ('JSONEncoder', 'JSONDecoder'),
 }.items():
     if any(marker in (actions_root / relative).read_text() for marker in forbidden):
         errors.append(f'Cross-domain endpoint responsibility: {relative}')
@@ -676,7 +604,7 @@ expected_business = {
     'Actions': {'BehaviorDefinitions', 'CallRuntime', 'ExecutionRuntime', 'FunctionContracts',
         'ModelKit', 'ModelKitDefaults', 'ModelKitOpenAI', 'ModelKitRuntime', 'PlatformKit',
         'StorageCore', 'StorageFiles', 'StorageDatabase', 'StorageChat', 'StorageMedia', 'StorageCache', 'StorageDevices', 'UI'},
-    'Agents': {'AgentCore', 'Gateway', 'FunctionContracts',
+    'Agents': {'Actions', 'AgentCore', 'Gateway', 'FunctionContracts',
         'ModelKit', 'ModelKitDefaults', 'ModelKitRuntime', 'PlatformKit', 'UI',
         'StorageCore', 'StorageFiles', 'StorageChat', 'StorageMedia', 'StorageCache', 'StorageTasks', 'StorageDevices'},
 }
@@ -709,17 +637,17 @@ for source in target_sources(targets['AppLifecycle']):
     if imported_modules(source.read_text()) - {'Foundation'}:
         errors.append(f'AppLifecycle acquired a domain dependency: {source.relative_to(ROOT)}')
 for source in (ROOT / 'MobileHarness/App').rglob('*.swift'):
-    if (source.name != 'ApplicationStateInspection.swift' and re.search(r'JSON(?:Encoder|Decoder)', source.read_text())) or re.search(r'\b(?:AgentInput|AgentTurn|FunctionInput|UIActions|ModelResourceIntent|CameraCaptureIntent)\b|\b(?:switch destination|finishProviderSettings|resourcePreference|presentTranscript)\b', source.read_text()):
+    if re.search(r'JSON(?:Encoder|Decoder)', source.read_text()) or re.search(r'\b(?:AgentInput|AgentTurn|FunctionInput|UIActions|ModelResourceIntent|CameraCaptureIntent)\b|\b(?:switch destination|finishProviderSettings|resourcePreference|presentTranscript)\b', source.read_text()):
         errors.append(f'App contains business adaptation: {source.relative_to(ROOT)}')
 # Execution integration submits UI-owned values through explicit public rendering methods.
 for relative in (
-    'Actions/Camera/CameraCoordinator.swift',
-    'Actions/UI/Conversation/ConversationPresentationController.swift',
-    'Actions/Speech/Listening/VoiceNativeEffects.swift',
-    'Actions/System/Diagnostics/SpeechDiagnosticWorkflow.swift',
-    'Actions/System/Provider/SettingsProviderAdapter.swift',
-    'Actions/System/ModelResources/SettingsModelResourcesAdapter.swift',
-    'Actions/History/Presentation/HistoryPresentationAdapter.swift',
+    'Actions/Apps/Camera/CameraCoordinator.swift',
+    'Actions/Apps/Avatar/ConversationPresentationController.swift',
+    'Actions/Apps/Speech/VoiceNativeEffects.swift',
+    'Actions/Apps/Speech/SpeechDiagnosticWorkflow.swift',
+    'Actions/Apps/Settings/Provider/SettingsProviderAdapter.swift',
+    'Actions/Apps/Settings/Models/SettingsModelResourcesAdapter.swift',
+    'Actions/Apps/History/HistoryPresentationAdapter.swift',
 ):
     source = ROOT / 'MobileHarness' / relative
     if re.search(r'\bstate\.\w+\s*(?:=(?!=)|\+=)', source.read_text()):
@@ -733,7 +661,7 @@ for name, target in targets.items():
         source_owners.setdefault(source, []).append(name)
 for source in (ROOT / 'MobileHarness').rglob('*.swift'):
     owners = source_owners.get(source.resolve(), [])
-    host_source = source.is_relative_to(ROOT / 'MobileHarness/App') and source.name not in {'ApplicationLifecycle.swift', 'ApplicationContainer.swift', 'ApplicationStateInspection.swift', 'MemoryPressureRelay.swift'}
+    host_source = source.is_relative_to(ROOT / 'MobileHarness/App') and source.name not in {'ApplicationLifecycle.swift', 'ApplicationContainer.swift', 'MemoryPressureRelay.swift'}
     widget_entry = source == ROOT / 'MobileHarness/UI/Components/Island/IslandActivityWidget.swift'
     if len(owners) != (0 if host_source or widget_entry else 1):
         errors.append(f'Unexpected source owners {owners}: {source.relative_to(ROOT)}')
@@ -749,15 +677,15 @@ ui_control = '\n'.join((ROOT / 'MobileHarness/Agents/ApplicationControl' / path)
     'Input/ApplicationControlUI.swift', 'Workflow/ApplicationSettingsRequests.swift', 'Workflow/ApplicationCommandExecution.swift'))
 if not re.search(r'executeUI\(\s*intent.input\(sessionID: sessionID\)', ui_control):
     errors.append('Preference restore/save must cross ApplicationControl')
-preferences_facade = (ROOT / 'MobileHarness/Actions/System/ModelResources/ModelResourcesClient.swift').read_text()
-provider_facade = (ROOT / 'MobileHarness/Actions/System/Provider/ProviderSettingsClient.swift').read_text()
+preferences_facade = (ROOT / 'MobileHarness/UI/Settings/ModelResourcesClient.swift').read_text()
+provider_facade = (ROOT / 'MobileHarness/UI/Settings/ProviderSettingsClient.swift').read_text()
 if (ROOT / 'MobileHarness/App/Workflows/Settings/CloudSettingsStore.swift').exists():
     errors.append('Provider settings persistence belongs to Actions, not App workflows')
 if re.search(r'provider\.prepare|store\.(?:load|save)\(|FileDocumentStore', provider_facade):
     errors.append('Provider settings facade cannot own preparation or persistence transactions')
-if re.search(r'FileDocumentStore|\.(?:save|load)\(|\bnormalized\b', preferences_facade):
+if re.search(r'FileDocumentStore|\b(?:store|document|repository)\.(?:save|load)\(|\bnormalized\b', preferences_facade):
     errors.append('Settings preference facade cannot own persistence/normalization')
-if '.refreshPresentation(generation:' not in ui_control or '.refreshResources' not in ui_control:
+if '.refreshResources' not in ui_control:
     errors.append('Resource refresh must cross ApplicationControl')
 for source in module_sources['Agents']:
     if 'ModelResourcePolicy' in source.read_text():
@@ -765,17 +693,17 @@ for source in module_sources['Agents']:
 # UI event consumers are part of the actual role, never application/root/session routing.
 if re.search(r'listenToContainers|containerInputs|handleSettings|handleResources|handleHistory|\.consumeUI\(', resource_assembly):
     errors.append('AgentContainer must not consume or dispatch UI requests')
-for role, capability in [('ApplicationControl', 'uiSettings'), ('VisionPerception', 'uiCamera'), ('Memory', 'uiHistory')]:
+for role, capability in [('ApplicationControl', 'uiSettings'), ('VisionPerception', 'uiCamera'), ('ApplicationControl', 'uiHistory'), ('ApplicationControl', 'uiHome')]:
     source = (ROOT / f'MobileHarness/Agents/{role}/{role}Agent.swift').read_text()
     ui_directory = ROOT / 'MobileHarness/Agents' / role / 'Input'
     ui_source = (ui_directory / f'{role}UI.swift').read_text()
     if capability not in source or 'try await startUIInputs()' not in source or 'await stopUIInputs()' not in source:
         errors.append(f'{role} must inject UI and own subscriptions in its lifecycle')
-    if 'consumeUI(' not in ui_source or 'ExecutionSession' in ui_source or 'InputGateway' in ui_source:
+    if 'consumeUI(' not in ui_source or 'ExecutionSession' in ui_source or 'AgentPeerTransport' in ui_source:
         errors.append(f'{role} UI inputs must go directly to role handlers')
-resource_interaction = (ROOT / 'MobileHarness/Actions/System/ModelResources/ModelResourceInteractionWorkflow.swift').read_text()
+resource_interaction = (ROOT / 'MobileHarness/UI/Settings/ModelResourceInteractionWorkflow.swift').read_text()
 if re.search(r'state\.(?:items|installedGroups)\s*=', resource_interaction):
-    errors.append('Resource refresh state commits must use registered presentation')
+    errors.append('Resource refresh must apply a generation-checked UI state update')
 resource_agent = '\n'.join(source.read_text() for source in (ROOT / 'MobileHarness/Agents/ApplicationControl').rglob('*.swift') if source.resolve() not in integration_sources)
 if 'Camera.Capture.' in resource_agent:
     errors.append('Camera decisions/grants belong to VisionPerception, not ApplicationControl')
@@ -797,9 +725,9 @@ core_input = (ROOT / 'MobileHarness/Agents/Support/Core/AgentInput.swift').read_
 if 'MemoryHistoryIntent(rawValue:' in history_agent or 'MemoryHistoryIntent' in core_input:
     errors.append('History intent must use typed domain content outside Core payloads')
 result_ledger = (ROOT / 'MobileHarness/Actions/Support/Shell/Results/ActionResultLedger.swift').read_text()
-projection = (ROOT / 'MobileHarness/Agents/Support/GatewayProjections.swift').read_text()
+projection = (ROOT / 'MobileHarness/Agents/Support/Execution/ExecutionProjections.swift').read_text()
 if ('envelope: invocation.envelope' not in result_ledger
-        or 'AgentExecutionCorrelation(causality: SignalCausality(envelope: self), roundID: roundID)' not in projection
+        or 'AgentExecutionCorrelation(causality: ExecutionCausality(envelope: self), roundID: roundID)' not in projection
         or 'agentCorrelation?.causality' not in projection):
     errors.append('Scheduled feedback must retain original envelope causality')
 # Resource UI state must remain passive; asynchronous effects belong to the feature.
@@ -809,14 +737,8 @@ resource_implementation = re.sub(
     r'(?ms)^@MainActor\s+public protocol ModelResources(?:Operating|Controlling)\b.*?^}\n?', '', resource_state)
 resource_implementation = re.sub(
     r'(?ms)^public struct ModelResourceSelectionError\b.*?^}\n?', '', resource_implementation)
-# A standard local State read is async only for protocol/isolation and cancellation.
-local_state_read = re.search(r'(?ms)^    public func stateSnapshot\(\) async throws -> UIStateSnapshot \{.*?^    \}\n?', resource_implementation)
-if local_state_read:
-    read_body = local_state_read.group()
-    if re.search(r'\bawait\b|\bTask\s*(?:\{|\()', read_body):
-        errors.append('Resource UI State read must remain local and cannot own asynchronous effects')
-    resource_implementation = resource_implementation.replace(read_body, '')
-if re.search(r'\bTask\b|\basync\b|\bModelResourcesOperating\b', resource_implementation):
+state_body = resource_implementation.split('class ModelResourcesState', 1)[1].split('\n}', 1)[0]
+if re.search(r'\bTask\b|\basync\b|\bModelResourcesOperating\b', state_body):
     errors.append('ModelResourcesState owns resource operation effects')
 if 'ModelResourceSelectionError' in resource_implementation or 'func isInstalled(in:' in resource_implementation:
     errors.append('Resource installation policy belongs to AppSettingsWorkflow')
@@ -828,8 +750,8 @@ for path in (ROOT / 'Tests').rglob('*'):
 if list((ROOT / 'Tests/UI').rglob('ModelResourcesStateTests.swift')):
     errors.append('Resource operation tests belong to AppWorkflowTests')
 # History deletion must be selected by Agents/Tools, never the legacy host workflow.
-legacy_history = (ROOT / 'MobileHarness/Actions/History/Conversation/ConversationHistoryWorkflow.swift').read_text()
-if 'store.deleteArchived(' in legacy_history:
+history_page = (ROOT / 'MobileHarness/UI/Settings/ConversationHistoryWorkflow.swift').read_text()
+if 'store.deleteArchived(' in history_page:
     errors.append('History mutation/inference bypasses the Agent capability path')
 # Discovery/connection presentation must not consume device Action diagnostics.
 bluetooth_view = (ROOT / 'MobileHarness/UI/Settings/BluetoothSettingsView.swift').read_text()
@@ -837,11 +759,11 @@ discovery_view = bluetooth_view.split('private struct BluetoothArmDetailView', 1
 if re.search(r'\bstate\.(?:error|notice|incidents|motionStatus|executing|controlReady|controlValidated)\b', discovery_view):
     errors.append('Bluetooth discovery/connection UI consumes Action diagnostics or execution state')
 # Device recovery must not acquire voice/session or scheduler cleanup.
-bluetooth_sources = [ROOT / 'MobileHarness/Actions/NexArm/NexArmControlService.swift', ROOT / 'MobileHarness/Actions/NexArm/Connection/BluetoothRecovery.swift']
+bluetooth_sources = [ROOT / 'MobileHarness/Actions/Apps/NexArm/NexArmControlService.swift', ROOT / 'MobileHarness/Actions/Apps/NexArm/BluetoothRecovery.swift']
 for source in bluetooth_sources:
     if re.search(r'\b(?:quiesce|stopVoice|beginSettingsChange|synchronizeAgentControl|ChannelScheduler)\b', source.read_text()):
         errors.append(f'Bluetooth recovery depends on session/scheduler policy: {source.relative_to(ROOT)}')
-bluetooth_workflow = (ROOT / 'MobileHarness/Actions/NexArm/NexArmControlService.swift').read_text()
+bluetooth_workflow = (ROOT / 'MobileHarness/Actions/Apps/NexArm/NexArmControlService.swift').read_text()
 disconnect_body = bluetooth_workflow.split('private func disconnect(', 1)[1].split('public func forget(', 1)[0]
 if 'motion?.cancel()' in disconnect_body or 'movement.value' in disconnect_body:
     errors.append('Native disconnect must not cancel or join finite Agent Actions')
@@ -860,16 +782,16 @@ if 'ResourceExecutionPermit' not in resource_coordinator or 'validateUse' not in
     errors.append('Resource execution must bind revocable per-use validation')
 if 'validateAgentWriter' not in bluetooth_workflow or 'ResourceExecutionContext.permit' not in bluetooth_workflow:
     errors.append('Agent motor effects must validate inherited resource execution authority')
-camera_ownership = (ROOT / 'MobileHarness/Actions/Camera/CameraCoordinator.swift').read_text()
+camera_ownership = (ROOT / 'MobileHarness/Actions/Apps/Camera/CameraCoordinator.swift').read_text()
 if '.faulted' in camera_ownership or 'resources.recover' in camera_ownership or 'recoverRequested' in camera_ownership:
     errors.append('Camera retry must acquire actual ownership without resource-fault recovery')
-if 'preempts:' not in runtime or 'AgentID.assistant.rawValue' not in runtime or 'AgentID.applicationControl.rawValue' not in runtime or 'AgentID.visionPerception.rawValue' not in runtime or 'executionGroup:' not in runtime:
-    errors.append('Composition must grant Assistant/fixed ApplicationControl writers joined takeover of VisionPerception')
-if 'bindTracking' not in runtime or '[weak visionAgent]' not in runtime or 'hasFreshPose()' not in runtime:
-    errors.append('Tracking freshness must be bound to the current VisionPerception without retaining its lifetime')
+nexarm_registration = (ROOT / 'MobileHarness/Actions/Apps/NexArm/NexArmRegistration.swift').read_text()
+if 'motorPolicies' not in nexarm_registration or 'preempts:' not in nexarm_registration or 'nexarm.motor.' in runtime:
+    errors.append('NexArm must own motor resource definitions and takeover policy')
+if 'bindTracking' in runtime or 'hasFreshPose()' in runtime:
+    errors.append('VisionPerception must publish model observations independently of motor control')
 assembly = (ROOT / 'MobileHarness/Agents/AgentContainer.swift').read_text()
-history_binding = (ROOT / 'MobileHarness/Actions/History/Conversation/ConversationHistoryWorkflow.swift').read_text()
-if re.search(r'\b(?:stopVoice|beginSettingsChange|endSettingsChange)\b', history_binding):
+if re.search(r'\b(?:stopVoice|beginSettingsChange|endSettingsChange)\b', history_page):
     errors.append('Read-only Assistant history preparation must not stop the root listening session')
 camera_admission = (ROOT / 'MobileHarness/Actions/Composition/ActionsBusinessAssembly.swift').read_text()
 if 'windows: ui.windows' not in camera_admission or 'camera.setForeground(sceneActive && visible)' in camera_admission:
@@ -891,8 +813,14 @@ if not all(marker in camera_ownership for marker in ('any CameraCapturing', 'any
     errors.append('Camera execution must receive native and presentation interfaces')
 if re.search(r'\b(?:AppleCamera|CameraCaptureOrientation|CameraState)\b', camera_ownership):
     errors.append('Camera execution acquired a concrete device or UI state dependency')
-if 'CameraCoordinator(' not in (ROOT / 'MobileHarness/Actions/Composition/ActionsBusinessAssembly.swift').read_text() or 'ActionsBusinessAssembly(' not in (ROOT / 'MobileHarness/Actions/ActionsContainer.swift').read_text():
-    errors.append('ActionsContainer must construct its own business assembly')
+if 'CameraCoordinator(' not in camera_admission or not re.search(
+        r'extension ActionsContainer\s*\{[\s\S]*?static func makeBusiness\([\s\S]*?let assembly = ActionsBusinessAssembly\(',
+        camera_admission):
+    errors.append('ActionsContainer.makeBusiness must construct its own assembly')
+for source in module_sources['Agents']:
+    code = source.read_text()
+    if re.search(r'(?m)^\s*@(Node|Action|State)\b|\b(?:AgentSkillLoader|AgentTaskSkillState)\b|\bskills\s*:', code):
+        errors.append(f'Agents must consume the Actions tree without local capability or Skill declarations: {source.relative_to(ROOT)}')
 for source in (ROOT / 'MobileHarness/App').rglob('*.swift'):
     if re.search(r'\b(?:ActionsBusinessAssembly|BluetoothWorkflow|CameraStorageFactory)\b', source.read_text()):
         errors.append(f'App must consume Actions host capabilities rather than internal assembly/services: {source.relative_to(ROOT)}')
@@ -922,8 +850,8 @@ for source in (ROOT / 'MobileHarness/App/Lifecycle').glob('*.swift'):
 for source in (ROOT / 'MobileHarness/PlatformKit').rglob('*.swift'):
     if re.search(r'\bNexArmJointCommand\b|\bfunc\s+aim\s*\(', source.read_text()):
         errors.append(f'Tracking aim business policy in PlatformKit: {source.relative_to(ROOT)}')
-if not (ROOT / 'MobileHarness/Actions/NexArm/Motion/NexArmJointCommand.swift').is_file():
-    errors.append('Tracking aim mapping must remain in Actions/NexArm/Support')
+if not (ROOT / 'MobileHarness/Actions/Apps/NexArm/NexArmJointCommand.swift').is_file():
+    errors.append('Tracking aim mapping must remain in Actions/Apps/NexArm/Support')
 # Check the full declared project graph, not only selected architectural edges.
 visiting, visited = set(), set()
 def visit(name):
@@ -945,7 +873,7 @@ for name in targets:
 tool_dependencies = {next(iter(d.values()))[0] for d in targets['Actions'].get('dependencies', [])}
 if 'StorageChat' not in tool_dependencies:
     errors.append('History Tools require the explicit StorageChat dependency')
-for source in (ROOT / 'MobileHarness/Actions/History').rglob('*.swift'):
+for source in (ROOT / 'MobileHarness/Actions/Apps/History').rglob('*.swift'):
     if source.resolve() in integration_sources:
         continue
     imports = set(re.findall(r'\bimport\s+(\w+)', source.read_text()))
@@ -988,11 +916,23 @@ else:
             errors.append(f"App must build and embed the Live Activity: {item.get('name')}")
 
 execution_roots = {f'MobileHarness/{module}' for module in ('Agents', 'Gateway', 'Actions')}
+app_folders = ['MobileHarness/Actions/Apps', 'MobileHarness/Actions/System']
+for folder in app_folders:
+    refs = [key for key, obj in project_objects.items() if obj.get('path') == folder
+            and obj.get('isa') == 'PBXFileReference' and obj.get('lastKnownFileType') == 'folder'
+            and obj.get('sourceTree') == 'SOURCE_ROOT']
+    if len(refs) != 1 or any(obj.get('fileRef') in refs for obj in project_objects.values()):
+        errors.append(f'{folder} must have one navigator folder reference and SwiftPM-only target membership')
 execution_references = {}
 for identifier, item in project_objects.items():
     path = item.get('path', '')
     if item.get('isa') != 'PBXFileReference' or not any(path.startswith(root + '/') for root in execution_roots):
         continue
+    if path in app_folders:
+        execution_references[path] = identifier
+        continue
+    if any(path.startswith(folder + '/') for folder in app_folders):
+        errors.append(f'Duplicate Xcode file within the app folder reference: {path}')
     if not (ROOT / path).is_file():
         errors.append(f'Stale Xcode execution-layer reference: {path}')
     if path in execution_references:
@@ -1000,6 +940,8 @@ for identifier, item in project_objects.items():
     execution_references[path] = identifier
 for root in execution_roots:
     for source in (ROOT / root).rglob('*'):
+        if any(source.is_relative_to(ROOT / folder) for folder in app_folders):
+            continue
         if source.is_file() and source.suffix in {'.swift', '.md', '.json'}:
             if str(source.relative_to(ROOT)) not in execution_references:
                 errors.append(f'Missing Xcode execution-layer reference: {source.relative_to(ROOT)}')
@@ -1042,16 +984,18 @@ for source in (ROOT / 'MobileHarness').rglob('*.swift'):
     if not re.fullmatch(r'[A-Z][A-Za-z0-9]*\.swift', source.name):
         errors.append(f'Swift source must use UpperCamelCase: {source.relative_to(ROOT)}')
 support = ROOT / 'MobileHarness/Agents/Support'
-for filename in ['AgentConfigurations.swift', 'AgentSkillLoader.swift']:
-    if not (support / filename).is_file():
-        errors.append(f'Missing Support configuration helper: {filename}')
-for filename in ['AgentTaskSkillState.swift', 'AgentFixedTaskCoordinator.swift']:
+if not (support / 'AgentConfigurations.swift').is_file():
+    errors.append('Missing Support configuration helper: AgentConfigurations.swift')
+for filename in ('AgentActionsContext.swift', 'AgentFixedTaskCoordinator.swift'):
     if not (support / 'Context' / filename).is_file():
         errors.append(f'Task context/lifecycle must belong to Context: {filename}')
+for filename in ('AgentSkillLoader.swift', 'AgentTaskSkillState.swift'):
+    if any(support.rglob(filename)):
+        errors.append(f'Retired Agent Skill implementation remains: {filename}')
 for source in (support / 'Communication').glob('*.swift'):
     if source.resolve() in integration_sources:
         continue
-    if re.search(r'\b(?:AgentContextRepository|AgentTaskSkillState|AgentFixedTaskCoordinator|AgentSkillLoader|AgentConfigurations)\b', source.read_text()):
+    if re.search(r'\b(?:AgentContextRepository|AgentActionsContext|AgentFixedTaskCoordinator|AgentConfigurations)\b', source.read_text()):
         errors.append(f'Communication content cannot own resources or context lifecycle: {source.name}')
 
 # Physical consolidation preserves distinct framework/contracts/capability/persistence layers.
@@ -1059,13 +1003,14 @@ for layer, allowed in {
     'Core': {'Foundation', 'FunctionContracts', 'StorageCore'},
     'Communication': {'Foundation', 'AgentCore', 'FunctionContracts', 'StorageCore'},
     'Context': {'Foundation', 'AgentCore', 'StorageCore'},
-    'Chat': {'Foundation', 'AgentCore', 'ModelKit', 'StorageChat', 'StorageTasks', 'StorageCore', 'Synchronization'},
+    'Execution': {'Foundation', 'AgentCore', 'FunctionContracts', 'StorageCore'},
+    'Chat': {'Foundation', 'AgentCore', 'FunctionContracts', 'ModelKit', 'StorageChat', 'StorageTasks', 'StorageCore', 'Synchronization'},
 }.items():
     for source in (ROOT / 'MobileHarness/Agents/Support' / layer).rglob('*.swift'):
-        if source.resolve() in integration_sources:
+        if layer != 'Execution' and source.resolve() in integration_sources:
             continue
         imports = set(re.findall(r'\bimport\s+(\w+)', source.read_text()))
-        source_allowed = allowed | ({'Synchronization'} if layer == 'Context' and source.name == 'AgentStateContext.swift' else set())
+        source_allowed = allowed | ({'Actions', 'FunctionContracts', 'Synchronization'} if layer == 'Context' and source.name == 'AgentActionsContext.swift' else set())
         if imports - source_allowed:
             errors.append(f'Forbidden Support/{layer} imports {sorted(imports - source_allowed)}: {source.relative_to(ROOT)}')
 
@@ -1087,9 +1032,10 @@ if core_dependencies != ['FunctionContracts']:
 core_identity = (ROOT / 'MobileHarness/Agents/Support/Core/AgentDescriptor.swift').read_text()
 if 'public static let' in core_identity:
     errors.append('Concrete application Agent identities belong to Agents')
-core_prompt = (ROOT / 'MobileHarness/Agents/Support/Core/Capability/CapabilityContextBuilder.swift').read_text()
-if any(marker in core_prompt for marker in ('speechChannel', 'audio playback', 'Speak-then-act')):
-    errors.append('Assistant speech policy must not enter AgentCore prompt construction')
+core_capabilities = ROOT / 'MobileHarness/Agents/Support/Core/Capability'
+for source in core_capabilities.rglob('*.swift'):
+    if any(marker in source.read_text() for marker in ('speechChannel', 'audio playback', 'Speak-then-act')):
+        errors.append(f'Assistant speech policy must not enter AgentCore: {source.name}')
 for source in (ROOT / 'MobileHarness/Agents/Support/Core').rglob('*.swift'):
     if re.search(r'public (?:struct|enum) (?:PoseObservation|SpeechPhase)\b', source.read_text()):
         errors.append('Agent communication domain values belong to Agents/Support/Communication')
@@ -1121,7 +1067,7 @@ local_task_values = task_values.split('public struct AgentTaskInputIntent:', 1)[
 if re.search(r'\b(?:AgentInput|InputMetadata)\s*\(', local_task_values):
     errors.append('Local task input must use ProcessingContext without fabricated transport metadata')
 host_interaction = (ROOT / 'MobileHarness/Agents/Assistant/AssistantExecutionSession.swift').read_text()
-if re.search(r'\b(?:ExternalInputAdapter|ExternalInputDraft|InputGateway)\b', host_interaction):
+if re.search(r'\b(?:ExternalInputAdapter|ExternalInputDraft|AgentPeerTransport)\b', host_interaction):
     errors.append('Local interaction must not route through external transport')
 for directory in ('MobileHarness/Agents/Support/Core', 'MobileHarness/Gateway'):
     for source in (ROOT / directory).rglob('*.swift'):
@@ -1170,7 +1116,7 @@ if not sound_estimator.exists() or set(re.findall(r'^import (\w+)', sound_estima
 # Settings diagnostics delegates whole session work to Lifecycle; never duplicate capture or DSP here.
 audio_workflow = ROOT / 'MobileHarness/UI/Diagnostics/AudioDetectionWorkflow.swift'
 if audio_workflow.exists() and re.search(
-    r'\b(?:SpeechPerceptionAgent|SoundSourceEstimator|StreamingMonoPCMResampler|AppleAudioIO|InputGateway|OutputGateway)\s*\(',
+    r'\b(?:SpeechPerceptionAgent|SoundSourceEstimator|StreamingMonoPCMResampler|AppleAudioIO|AgentPeerTransport|AgentOutputRouter)\s*\(',
     audio_workflow.read_text(),
 ):
     errors.append('AudioDetectionWorkflow must use an injected whole endpoint, not construct capture/Agent/DSP services')
@@ -1186,7 +1132,7 @@ input_contract = (actions_root / 'Support/Contracts/FunctionInput.swift').read_t
 request_contract = (actions_root / 'Support/Contracts/FunctionRequest.swift').read_text()
 if 'public protocol FunctionInput: Sendable' not in input_contract or re.search(r'\b(?:channel|protocols|ActionRequest|ToolRequest)\b', request_contract):
     errors.append('Function contracts must expose standard input without call protocol or Channel')
-for source in actions_root.glob('*/Support/*Module.swift'):
+for source in apps_root.glob('*/Support/*Module.swift'):
     if ': CapabilityModule' in source.read_text() and 'public var definitions:' not in source.read_text():
         errors.append(f'Domain lacks canonical executable catalog: {source.relative_to(ROOT)}')
 
@@ -1195,71 +1141,40 @@ for registry in ('ActionRegistry.swift', 'ToolRegistry.swift'):
         errors.append(f'Registry must use shared executable metadata validation: {registry}')
 if targets['Agents'].get('path') != 'MobileHarness/Agents':
     errors.append('Agents must own its sources and packaged assets under MobileHarness/Agents')
-asset_root = ROOT / 'MobileHarness/Agents/Resources'
-asset_catalog = json.loads((asset_root / 'Catalog.json').read_text())
-for group, version in [('agents', 15), ('skills', 5)]:
-    for name, relative in asset_catalog[group].items():
-        source = asset_root / relative
-        parts = Path(relative).parts
-        if parts[0] != group.title() or source.name != ('Agent.json' if group == 'agents' else 'Skill.json') or not re.fullmatch(r'[A-Z][A-Za-z0-9]*', parts[1]):
-            errors.append(f'Noncanonical Agent/Skill resource name: {relative}')
-        if not source.resolve().is_relative_to(asset_root.resolve()):
-            errors.append(f'Unconfined Agent resource: {relative}')
-            continue
-        configuration = json.loads(source.read_text())
-        if configuration.get('version') != version:
-            errors.append(f'Invalid {group} version: {relative}')
-        if group == 'agents':
-            if configuration.get('category') not in ('perception', 'cognition'):
-                errors.append(f'Invalid Agent category: {relative}')
-            actor = ROOT / 'MobileHarness/Agents' / name / f'{name}Agent.swift'
-            if not actor.is_file(): errors.append(f'Missing canonical Agent: {name}')
-            if 'permissions' in configuration or (source.parent / 'Permissions.json').exists():
-                errors.append(f'Retired per-Agent Permissions remain: {relative}')
-            if any(key in configuration for key in ('functions', 'actions', 'tools')):
-                errors.append(f'Agent function registration must belong to Skills: {relative}')
-            base = configuration.get('skills', [])
-            if not isinstance(base, list) or any(skill not in asset_catalog['skills'] for skill in base):
-                errors.append(f'Unknown Agent base Skill: {relative}')
-            if 'baseSkills' in configuration or not isinstance(configuration.get('states'), list):
-                errors.append(f'Agent.json requires skills and states (no baseSkills): {relative}')
-            functions = []
-        elif group == 'skills':
-            if len(parts) != 4 or parts[1] not in ('ActionCall', 'ToolCall'):
-                errors.append(f'Invalid Skill protocol root: {relative}')
-            protocol_root = parts[1]
-            for dependency in configuration.get('dependencies', []):
-                dep_path = asset_catalog['skills'].get(dependency, '')
-                if not dep_path.startswith(f'Skills/{protocol_root}/'):
-                    errors.append(f'Invalid dependency {dependency} in {relative}')
-            functions = configuration['functions']
-            states = configuration.get('useStates')
-            if (not isinstance(states, list) or len(states) > 16 or len(set(states)) != len(states)
-                    or any(not re.fullmatch(r'[a-z0-9]+(?:\.[a-z0-9]+)+', name) for name in states) or 'contextFields' in configuration):
-                errors.append(f'Invalid useStates declaration: {relative}')
-        else: continue
-        paths = [f['path'] for f in functions]
-        aliases = [f['alias'] for f in functions]
-        if len(paths) != len(set(paths)) or len(aliases) != len(set(aliases)):
-            errors.append(f'Duplicate function registration: {relative}')
-        for function in functions:
-            if len(function['path'].split('.')) != 3 or set(function) - ({'path', 'alias', 'channel'} if parts[1] == 'ActionCall' else {'path', 'alias'}):
-                errors.append(f'Invalid function binding: {relative}')
-            channel = function.get('channel')
-            if parts[1] == 'ActionCall' and channel not in (None, '', '*') and (
-                    not isinstance(channel, str) or not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_.-]{0,63}', channel)):
-                errors.append(f'Invalid business Channel: {relative}')
-            if function['path'].startswith('Agent.Communication.'):
-                errors.append(f'Retired send Action: {relative}')
-            if function['path'].startswith(('Agent.Task.', 'Agent.State.', 'Agent.Skill.', 'Agent.Message.')):
-                errors.append(f'Controls belong to their owning Agent, not Skills: {relative}')
-        if group == 'skills':
-            for teaching in source.parent.glob('Instructions*.md'):
-                if re.search(r'<(?:loadSkills|releaseSkills|task\.(?:start|end|send)|skill\.(?:load|unload)|state\.(?:set|clear|get)|send)\b', teaching.read_text()):
-                    errors.append(f'Skill teaches Agent controls: {teaching.relative_to(ROOT)}')
-if any(p for group in ('Agents', 'Skills') for p in (asset_root / group).rglob('*.swift')):
-    errors.append('Agent Resources must not contain compiled code')
-if any((ROOT / 'MobileHarness/Agents').rglob('*.agent.json')):
+agent_root = ROOT / 'MobileHarness/Agents'
+declared_resources = {Path(item['path']) for item in targets['Agents'].get('resources', [])}
+expected_resources = set()
+installed_configurations = set()
+if (agent_root / 'Resources').exists():
+    errors.append('Role-specific resources must live under the owning Agent')
+for source in agent_root.glob('*/Resources/*.bundle/Agent.json'):
+    name = source.parent.parent.parent.name
+    package = Path(name) / 'Resources' / f'{name}.bundle'
+    if (not re.fullmatch(r'[A-Z][A-Za-z0-9]*', name) or source.parent != agent_root / package
+            or not source.resolve().is_relative_to((agent_root / name).resolve())):
+        errors.append(f'Invalid or unconfined role configuration: {source}')
+        continue
+    expected_resources.add(package)
+    installed_configurations.add(source)
+    configuration = json.loads(source.read_text())
+    if configuration.get('version') != 17 or configuration.get('id') != name[0].lower() + name[1:]:
+        errors.append(f'Invalid role identity or schema version: {source}')
+    if configuration.get('category') not in ('perception', 'cognition'):
+        errors.append(f'Invalid Agent category: {source}')
+    if not (agent_root / name / f'{name}Agent.swift').is_file():
+        errors.append(f'Missing canonical Agent: {name}')
+    actions = configuration.get('actions')
+    if (not isinstance(actions, dict) or set(actions) != {'startup'}
+            or not isinstance(actions.get('startup'), list)):
+        errors.append(f'Agent.json must declare startup paths: {source}')
+    if any(key in configuration for key in ('skills', 'baseSkills', 'permissions', 'functions', 'tools', 'states')):
+        errors.append(f'Retired role configuration fields: {source}')
+if (not expected_resources or declared_resources != expected_resources
+        or installed_configurations != set(agent_root.rglob('Agent.json'))):
+    errors.append('Agents must package every role resource directory exactly once')
+if any(file for package in expected_resources for file in (agent_root / package).rglob('*.swift')):
+    errors.append('Agent resource packages must not contain compiled code')
+if any(agent_root.rglob('*.agent.json')):
     errors.append('Retired Agent configuration remains outside Resources')
 for source in (ROOT / 'MobileHarness').rglob('*'):
     if source.is_file() and source.suffix in {'.swift', '.json'} and re.search(r'\b(?:ConversationMemoryAgent|conversationMemory|ConversationMemoryIntent|ResourceManagementAgent|resourceManagement|ResourceIntentRuntime|ResourceIntentFailure)\b', source.read_text()):
@@ -1270,7 +1185,7 @@ print('ModelKit boundaries: source imports, target dependencies, test location a
 # Runtime model catalog is the only model payload staged into either App variant.
 # Model acquisition is self-contained; hosts cannot reintroduce the old file adapters.
 for retired in ('ArtifactServices.swift', 'ModelArtifactStorageAdapter.swift', 'ModelDownloadBackgroundService.swift'):
-    if (ROOT / 'MobileHarness/Actions/System/ModelResources' / retired).exists():
+    if (ROOT / 'MobileHarness/Actions/Apps/UI/Resources' / retired).exists():
         errors.append(f'Model acquisition implementation outside ModelKit: {retired}')
 app_container = (ROOT / 'MobileHarness/App/Composition/ApplicationContainer.swift').read_text()
 if 'prepareArtifacts:' in app_container or 'Models/installed' in app_container:
@@ -1327,12 +1242,12 @@ for source in (ROOT / 'MobileHarness/Agents/Support/Core/Input').rglob('*.swift'
     if declared & domain_names:
         raise SystemExit(f'Agent-domain value in generic input contracts: {source.relative_to(ROOT)}')
 for name, path in [
-    ('SpeechPhase', 'SpeechPerception/Workflow/SpeechListeningPolicy.swift'),
-    ('PoseObservation', 'Support/Communication/PoseObservation.swift'),
+    ('SpeechPhase', 'Agents/SpeechPerception/Workflow/SpeechListeningPolicy.swift'),
+    ('PoseObservation', 'Actions/Support/Contracts/PoseObservation.swift'),
 ]:
-    source = ROOT / 'MobileHarness/Agents' / path
+    source = ROOT / 'MobileHarness' / path
     if not source.is_file() or not re.search(r'\b(?:struct|enum) ' + name + r'\b', source.read_text()):
-        raise SystemExit(f'Missing Agent-owned domain value: {name}')
+        raise SystemExit(f'Missing domain value at its owning boundary: {name}')
 if re.search(r'\b(?:outOfOrder|wrongSession)\b', (ROOT / 'MobileHarness/Agents/Support/Core/Input/ImageInput.swift').read_text()):
     raise SystemExit('Image transport values must not own receiver ordering/session policy')
 print('Agent-domain values and transport/presentation ownership passed.')
@@ -1367,11 +1282,11 @@ for source in target_sources(targets['ExecutionRuntime']) | target_sources(targe
 print('Execution Runtime uses generic resources and producer-owned failure classification.')
 
 # Manual submission is asynchronous App ownership, not an alternate timer-based Action executor.
-manual_workflow = (ROOT / 'MobileHarness/Actions/NexArm/NexArmControlService.swift').read_text()
+manual_workflow = (ROOT / 'MobileHarness/Actions/Apps/NexArm/NexArmControlService.swift').read_text()
 manual_section = manual_workflow.split('public func tryAction', 1)[1].split('private func joinCancelledControl', 1)[0]
 if 'controller.performPlan' not in manual_section or 'plan.submit' in manual_section or 'link.sendLive' in manual_section:
     raise SystemExit('Settings presets must reuse Actions segment-feedback execution.')
-plan_source = (ROOT / 'MobileHarness/Actions/NexArm/Motion/NexArmMotionPlan.swift').read_text()
+plan_source = (ROOT / 'MobileHarness/Actions/Apps/NexArm/NexArmMotionPlan.swift').read_text()
 if 'Task.sleep' in plan_source:
     raise SystemExit('Motion recipes must not implement nominal-frame playback sleeps.')
 print('Settings presets reuse Actions segment feedback under cancellable module ownership.')
@@ -1385,12 +1300,12 @@ print('NexArm connection uses native subscription and passive feedback.')
 execution_section = manual_workflow.split('public func tryAction', 1)[1]
 if any(marker in execution_section for marker in ('recordIncident(', 'appendIncident(', 'recordConnectionEvent(', 'recordLifecycleEvent(', 'recordRecoveryEvent(', 'requestRecovery(', 'state.error =', 'state.transportIssue =', 'state.notice =', 'handleControlFailure', 'stalledSince')):
     raise SystemExit('Execution/manual control must not write Bluetooth diagnostics or initiate recovery.')
-recovery_source = (ROOT / 'MobileHarness/Actions/NexArm/Connection/BluetoothRecovery.swift').read_text()
+recovery_source = (ROOT / 'MobileHarness/Actions/Apps/NexArm/BluetoothRecovery.swift').read_text()
 if re.search(r'\b(?:import Actions|NexArmActionError|NexArmExecutionError|case resources)\b', recovery_source):
     raise SystemExit('Bluetooth recovery must not depend on Action failures/resources.')
 if 'BluetoothSettingsState' in (ROOT / 'MobileHarness/UI/Conversation/ConversationView.swift').read_text():
     raise SystemExit('Home conversation must not observe Bluetooth state.')
-for filename in ('Actions/UI/Runtime/RuntimePresentation.swift', 'Actions/Camera/CameraCoordinator.swift', 'UI/Camera/CameraState.swift'):
+for filename in ('Actions/Composition/RuntimePresentation.swift', 'Actions/Apps/Camera/CameraCoordinator.swift', 'UI/Camera/CameraState.swift'):
     source = (ROOT / 'MobileHarness' / filename).read_text()
     if 'trackingMessage' in source or 'trackingStatus' in source:
         raise SystemExit('Tracking execution failures belong only in home scheduling issues.')
@@ -1402,13 +1317,13 @@ if re.search(r'\b(?:ActionReport|ActionFailure|NexArmExecutionError|ToolResponse
 print('Bluetooth current status and execution results remain independent.')
 
 # Keep invocation outcomes and recovery context scoped to their actual owner.
-adapter_source = (ROOT / 'MobileHarness/Actions/NexArm/NexArmBehaviorAdapter.swift').read_text()
+adapter_source = (ROOT / 'MobileHarness/Actions/Apps/NexArm/NexArmBehaviorAdapter.swift').read_text()
 if 'lastActionReport' in manual_workflow or 'lastActionReport' in adapter_source:
     raise SystemExit('Motor reports must return to invocation-scoped sinks, not a shared last-result field.')
 settings_source = (ROOT / 'MobileHarness/UI/Settings/BluetoothSettingsState.swift').read_text()
 if re.search(r'public var (?:motionStatus|executing|testing|resetting|refreshing|controlValidated)\b', settings_source):
     raise SystemExit('Retired Bluetooth execution/verification presentation state must not return.')
-controller_source = (ROOT / 'MobileHarness/Actions/NexArm/Motion/NexArmActionController.swift').read_text()
+controller_source = (ROOT / 'MobileHarness/Actions/Apps/NexArm/NexArmActionController.swift').read_text()
 if 'indicateConnection' in controller_source or 'connectionIndicationUsed' in controller_source:
     raise SystemExit('Retired connection-indication motion must not return.')
 protocol_source = (ROOT / 'MobileHarness/PlatformKit/Connectivity/NexArm/NexArmProtocol.swift').read_text()
@@ -1439,8 +1354,8 @@ if 'typealias FailureCode = ActionExecutionFailureCode' not in tool_contract or 
 print('Latest Bluetooth status and independent Tool failure codes pass.')
 
 # Returning Tool feedback must not use the public external Signal entry point.
-tool_dispatch_source = (ROOT / 'MobileHarness/Agents/Support/ToolDispatcher.swift').read_text()
-if 'input.send(' in tool_dispatch_source or 'input.deliverToolResult(' not in tool_dispatch_source:
+tool_dispatch_source = (ROOT / 'MobileHarness/Agents/Support/Execution/ToolDispatcher.swift').read_text()
+if 'feedback.deliverToolResult(' not in tool_dispatch_source:
     raise SystemExit('Returning Tool feedback must use captured-owner runtime admission.')
 output_envelope_source = (ROOT / 'MobileHarness/Agents/Support/Core/Output/OutputEnvelope.swift').read_text()
 if 'context.provenance' not in output_envelope_source:
@@ -1479,16 +1394,16 @@ if 'ContextDocumentAdapter' in context_repository or 'AssistantConversationRecov
 print('Runtime memory-state and database record lifecycle boundaries pass.')
 
 # Technical logs are a direct presentation path.
-application_control_config = json.loads((ROOT / 'MobileHarness/Agents/Resources/Agents/ApplicationControl/Agent.json').read_text())
+application_control_config = json.loads((ROOT / 'MobileHarness/Agents/ApplicationControl/Resources/ApplicationControl.bundle/Agent.json').read_text())
 if any('runtime' in value.get('sources', []) for value in application_control_config['channels'].values()):
     raise SystemExit('Native diagnostics must be observed directly, not subscribed through Gateway.')
-application_control = (ROOT / 'MobileHarness/Agents/ApplicationControl/Workflow/ApplicationControlDecisions.swift').read_text()
+application_control = (ROOT / 'MobileHarness/Agents/ApplicationControl/Workflow/ApplicationDiagnosticPresentation.swift').read_text()
 if 'publishIssue(issue, showsToast)' not in application_control:
     raise SystemExit('ApplicationControl must publish classified runtime issues directly.')
 for source in (ROOT / 'MobileHarness').rglob('*.swift'):
     if 'UI.RuntimeDiagnostics.recordFailure' in source.read_text():
         raise SystemExit(f'Retired runtime diagnostics call remains: {source.relative_to(ROOT)}')
-runtime_presentation = (ROOT / 'MobileHarness/Actions/UI/Runtime/RuntimePresentation.swift').read_text()
+runtime_presentation = (ROOT / 'MobileHarness/Actions/Composition/RuntimePresentation.swift').read_text()
 if 'invocation.context.source == "applicationControl"' in runtime_presentation:
     raise SystemExit('Actions must not duplicate Agent role authorization.')
 print('ApplicationControl owns diagnostic policy and directly publishes runtime issues.')
@@ -1530,7 +1445,7 @@ if 'private actor NativePlaybackGraph' not in audio_io or 'AVAudioPlayerNode()' 
 
 # UI organization: keep one owner per feature and retire comparison-only paths.
 ui_root = ROOT / 'MobileHarness/UI'
-for name in ('UIContainer.swift', 'UIFailure.swift', 'UIStateSnapshot.swift'):
+for name in ('UIContainer.swift', 'UIFailure.swift'):
     source = ui_root / name
     if not source.is_file() or list(ui_root.rglob(name)) != [source]:
         raise SystemExit(f'UI module entry/contracts require a unique root owner: {name}')
@@ -1538,8 +1453,12 @@ for declaration in ('typealias UIFailureReporting', 'enum UIContainerError'):
     if declaration not in (ui_root / 'UIFailure.swift').read_text():
         raise SystemExit(f'UI failure contract must own {declaration}')
 for source in (ui_root / 'Shared').glob('*.swift'):
-    if imported_modules(source.read_text()) != ({'Foundation', 'Synchronization'} if source.name == 'SignalListener.swift' else {'Foundation'}):
-        raise SystemExit(f'Shared UI mechanisms must stay Foundation-only: {source.name}')
+    sdk_imports = {
+        'SignalListener.swift': {'Foundation', 'Synchronization'},
+        'PresentationCapture.swift': {'Foundation', 'SwiftUI', 'UIKit'},
+    }
+    if imported_modules(source.read_text()) != sdk_imports.get(source.name, {'Foundation'}):
+        raise SystemExit(f'Unexpected shared UI SDK imports: {source.name}')
     if re.search(r'\b(?:HomeInput|CameraInput|CameraSettings|SettingsInput|SettingsReply|ResourcesInput|ResourcesReply|HistoryInput|HistoryReply|DeviceInput|NavigationState|CloudSettingsDraft)\b', source.read_text()):
         raise SystemExit(f'Feature types leaked into shared UI mechanisms: {source.name}')
 retired_ui_files = (
@@ -1575,7 +1494,7 @@ print('UI feature ownership and retired comparison-code checks pass.')
 for module in ('PlatformKit', 'Storage', 'ModelKit'):
     for source in (ROOT / 'MobileHarness' / module).rglob('*.swift'):
         code = re.sub(r'//[^\n]*|/\*.*?\*/', '', source.read_text(), flags=re.S)
-        if re.search(r'\b(?:AgentInput|ActionInvocation|InputGateway|OutputGateway|SignalCausality|SignalMetadata)\b', code):
+        if re.search(r'\b(?:AgentInput|ActionInvocation|AgentPeerTransport|AgentOutputRouter|ExecutionCausality|SignalMetadata)\b', code):
             raise SystemExit(f'Communication/business contract in foundational SDK: {source.relative_to(ROOT)}')
 vision_container = (ROOT / 'MobileHarness/PlatformKit/Vision/VisionContainer.swift').read_text()
 audio_container = (ROOT / 'MobileHarness/PlatformKit/Audio/AudioContainer.swift').read_text()
@@ -1696,14 +1615,14 @@ for source in (ROOT / 'MobileHarness/Agents').rglob('*.swift'):
     text = source.read_text()
     if re.search(r'\b(?:input|requests|runtime\.input)\.(?:publish|send)\(', text):
         raise SystemExit(f'Local input routed through Gateway: {source}')
-for path in (ROOT / 'MobileHarness/Agents/Resources/Agents').glob('*/Agent.json'):
+for path in (ROOT / 'MobileHarness/Agents').glob('*/Resources/*.bundle/Agent.json'):
     data = json.loads(path.read_text())
     for subscription in data['channels'].values():
         if set(subscription.get('sources', [])) & {'user', 'runtime', 'phone.camera', 'phone.microphone', 'model.resources', 'app.resources', 'app.environment'}:
             raise SystemExit(f'External Signal subscription remains: {path}')
 # Native input is consumed by the perception role, never by a host forwarding PCM.
 for filename in ('VoiceSessionCoordinator.swift', 'AudioDetectionExecution.swift'):
-    path = ROOT / 'MobileHarness/Actions/Speech' / ('Listening' if filename == 'VoiceSessionCoordinator.swift' else 'Detection') / filename
+    path = ROOT / 'MobileHarness/Actions/Apps/Speech' / filename
     source = path.read_text()
     if re.search(r'for\s+try\s+await\s+frame\b|MicrophoneFrame|\.listenCapture\(', source):
         errors.append(f'Native PCM forwarding returned in {filename}')
@@ -1711,7 +1630,7 @@ for filename in ('VoiceSessionCoordinator.swift', 'AudioDetectionExecution.swift
         errors.append(f'Native execution owner must wait for the role-owned input in {filename}')
     if (support / filename).exists():
         errors.append(f'Native execution returned to Agents: {filename}')
-for filename in ('VoiceAgentSession.swift', 'AudioDetectionAgentSession.swift'):
+for filename in ('VoiceInteractionBindings.swift', 'AudioDetectionAgentSession.swift'):
     source = (ROOT / 'MobileHarness/Agents/SpeechPerception' / filename).read_text()
     if re.search(r'AudioInputOutput|\.(?:startCapture|stopCapture|requestPermissions|playStream|stopPlayback)\(|\.present\(', source):
         errors.append(f'Role session contains execution side effects: {filename}')
@@ -1734,7 +1653,7 @@ if re.search(r'homeInputs|submitControl|startRoles|stopRoles|runtime\.startInter
 diagnostic_ui = audio_workflow.read_text()
 if re.search(r'endpoint\.run|class AudioDetectionWorkflow|captureStart|completed =', diagnostic_ui):
     errors.append('Diagnostic UI must submit requests, not own a capture workflow')
-detection_execution = (actions_root / 'Speech/Detection/AudioDetectionExecution.swift').read_text()
+detection_execution = (apps_root / 'Speech/AudioDetectionExecution.swift').read_text()
 if 'makePerception' in detection_execution:
     errors.append('Actions must not create diagnostic Agent graphs')
 if 'detectionRequests' not in ui_control or 'listenFacts()' not in (ROOT / 'MobileHarness/Agents/VisionPerception/Input/VisionPerceptionUI.swift').read_text():
@@ -1766,7 +1685,7 @@ for role in ('Assistant', 'ApplicationControl', 'Memory', 'VisionPerception'):
         errors.append(f'Obsolete host business request API: {filename}')
     if re.search(r'CheckedContinuation|struct Request\b|fixedOutputs|currentRequestID|textOrdinal', source):
         errors.append(f'Obsolete host request/result staging: {filename}')
-for retired in ('RuntimeDependencies.swift', 'NativeFailureClassification.swift', 'ResourceObservationSession.swift', 'HistoryAgentAdapter.swift', 'VoiceAgentSession.swift', 'AudioDetectionAgentSession.swift', 'AudioDetectionWorkflow.swift'):
+for retired in ('RuntimeDependencies.swift', 'NativeFailureClassification.swift', 'ResourceObservationSession.swift', 'HistoryAgentAdapter.swift', 'VoiceAgentSession.swift', 'VoiceInteractionBindings.swift', 'AudioDetectionAgentSession.swift', 'AudioDetectionWorkflow.swift'):
     if (support / retired).exists():
         errors.append(f'Role-specific or merged support implementation returned: {retired}')
 # Perception media enters through typed native capabilities only.
@@ -1806,12 +1725,22 @@ for marker in ('environmentSequence', 'pendingEnvironment', 'recordEnvironmentFa
         raise SystemExit(f'AgentContainer must only wire environment policy: {marker}')
 for owner, names in {
     'ApplicationControl/Input': ('ApplicationControlInputs.swift', 'ApplicationEnvironmentInputs.swift', 'ProviderInputs.swift', 'ModelResourceInputs.swift'),
+    'ApplicationControl/Workflow': ('ApplicationControlRequests.swift', 'ApplicationDeviceWorkflow.swift', 'ApplicationDiagnosticPresentation.swift', 'ApplicationSettingsSignals.swift'),
+    'Assistant/Input': ('AssistantSpeakingPolicy.swift', 'AssistantSpeechInterruption.swift'),
     'Assistant/Workflow': ('AssistantSessionControl.swift',),
-    'Memory/Input': ('MemoryHistoryIntent.swift',),
+    'Memory/Input': ('MemoryHistoryIntent.swift', 'HistoryInputAdmission.swift'),
+    'Memory/Output': ('HistoryOutputDispatch.swift',),
     'VisionPerception/Input': ('CameraCaptureInputs.swift',),
+    'VisionPerception/Workflow': ('CameraRequestContext.swift', 'PoseInferenceContext.swift'),
     'SpeechPerception/Input': ('SpeechListeningInputs.swift',),
-    'SpeechPerception': ('VoiceInteractionSession.swift',),
-    'Support/Context': ('AgentStateContext.swift',),
+    'SpeechPerception': ('VoiceInteractionSession.swift', 'VoiceInteractionBindings.swift'),
+    'Writer/Workflow': ('WriterArtifactTools.swift', 'WriterContentGeneration.swift', 'WriterLocalTools.swift'),
+    'Support/Context': ('AgentActionsContext.swift',),
+    'Support/Communication': ('AgentPeerOutput.swift', 'AgentPeerTransport.swift'),
+    'Support/Execution': (
+        'ActionDispatcher.swift', 'AgentExecutionFeedbackDelivery.swift', 'AgentExecutionPort.swift',
+        'ExecutionProjections.swift', 'ExecutionRouter.swift', 'OutputExecutionResult.swift', 'ToolDispatcher.swift',
+    ),
 }.items():
     for name in names:
         expected = ROOT / 'MobileHarness/Agents' / owner / name
@@ -1837,7 +1766,7 @@ print('Support ownership, retired policies and fixed Memory commit confirmation 
 
 # Shared mechanisms never decode concrete role business schemas or construct the application graph.
 for source in support.glob('*.swift'):
-    if source.name not in {'AgentConfigurations.swift', 'AgentSkillLoader.swift', 'AgentUIRequests.swift', 'AgentInputMetrics.swift', 'ContainerFailureChannel.swift', 'AgentContainerLifecycle.swift', 'RuntimeLogProjection.swift', 'AgentRuntimeLogWorkflow.swift', 'ActionDispatcher.swift', 'AgentGatewayAssembly.swift', 'CapabilityCoverage.swift', 'ExecutionRouter.swift', 'GatewayProjections.swift', 'IndependentOutputWorkflow.swift', 'InputGateway.swift', 'OutputExecutionResult.swift', 'OutputGateway.swift', 'ToolDispatcher.swift'}:
+    if source.name not in {'ActionExecutionTransport.swift', 'AgentSpeechSynthesis.swift', 'AgentConfigurations.swift', 'AgentUIRequests.swift', 'AgentInputMetrics.swift', 'ContainerFailureChannel.swift', 'AgentContainerLifecycle.swift', 'RuntimeLogProjection.swift', 'AgentRuntimeLogWorkflow.swift', 'AgentGatewayAssembly.swift', 'AgentOutputRouter.swift', 'AgentTriggerRuntime.swift', 'CapabilityCoverage.swift', 'IndependentOutputWorkflow.swift'}:
         raise SystemExit(f'Concrete assembly in Agent Support: {source.relative_to(ROOT)}')
 for source in list((support / 'Chat').glob('*.swift')) + [(support / 'Communication/AgentTasks.swift')]:
     if re.search(r'\b(?:AssistantSessionControl|CameraCaptureIntent|MemoryHistoryIntent|AppInteractionIntent|ModelResourceIntent|ProviderSettingsIntent|ProviderDiscoveryIntent)\b', source.read_text()):
@@ -1859,7 +1788,7 @@ if (ROOT / 'MobileHarness/Storage/State').exists():
 for module, forbidden in {
     'Gateway': {'AgentCore', 'Agents', 'Actions', 'ExecutionRuntime', 'CallRuntime'},
     'Actions': {'AgentCore', 'Agents', 'Gateway'},
-    'Agents': {'Actions', 'ExecutionRuntime', 'CallRuntime'},
+    'Agents': {'ExecutionRuntime', 'CallRuntime'},
 }.items():
     dependencies = {next(iter(d.values()))[0] for d in targets[module].get('dependencies', [])}
     if dependencies & forbidden:

@@ -84,6 +84,8 @@ public struct IslandActivity: Identifiable, Equatable, Sendable {
     public var headerActivity: IslandActivity? { expanded ? statusActivity : compact }
     public var detailActivity: IslandActivity? { ranked.first { $0.content.detail != nil } }
     public var detail: IslandDetail? { expanded ? detailActivity?.content.detail : nil }
+    public func isExpanded(id: UUID) -> Bool { presentation[id] ?? false }
+
     public func setExpanded(_ value: Bool, id: UUID? = nil) throws {
         guard available else { throw IslandError.unavailable }
         guard let target = id ?? detailActivity?.id ?? compact?.id,
@@ -365,32 +367,7 @@ public struct IslandActivity: Identifiable, Equatable, Sendable {
         }
         return snapshot
     }
-    public func stateSnapshot() async throws -> UIStateSnapshot {
-        .init(
-            path: "ui.island",
-            business: [
-                "activities": .array(
-                    activities.map {
-                        .object([
-                            "id": .text($0.id.uuidString), "owner": .text($0.owner), "title": .text($0.content.title),
-                            "canExpand": .flag($0.content.detail != nil),
-                            "expanded": .flag(presentation[$0.id] ?? false),
-                        ])
-                    }),
-                "selectedID": selectedID.map { .text($0.uuidString) } ?? .unknown,
-                "presentation": .text("localAndSystem"), "expanded": .flag(expanded),
-                "canExpand": .flag(detailActivity != nil),
-                "statusID": statusActivity.map { .text($0.id.uuidString) } ?? .unknown,
-                "detailID": expandedID.map { .text($0.uuidString) } ?? .unknown,
-                "width": .unknown, "height": .unknown,
-            ],
-            runtime: [
-                "available": .flag(available), "localStatus": .text(localStatus),
-                "systemStatus": .text(systemStatus.rawValue),
-                "systemError": systemError.map { .text($0) } ?? .unknown,
-                "message": message.map { .text($0) } ?? .unknown,
-            ])
-    }
+
 }
 
 private enum IslandThumbnailDecoder {

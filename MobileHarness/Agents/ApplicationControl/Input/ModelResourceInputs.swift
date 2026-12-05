@@ -4,7 +4,6 @@ import StorageCore
 
 public enum ModelResourceIntent: Codable, Sendable, Equatable {
     case refreshResources
-    case refreshPresentation(generation: UInt64)
     case restoreSource
     case saveSource(
         endpoint: String, allowsCellular: Bool, recognition: Bool, synthesis: Bool, decision: Bool = false,
@@ -22,9 +21,6 @@ public enum ModelResourceIntent: Codable, Sendable, Equatable {
         let id: String
         switch self {
         case .retire, .configureSpeech, .restoreSource, .refreshResources: return
-        case .refreshPresentation(let generation):
-            guard generation > 0 else { throw CommunicationError.invalidPayload }
-            return
         case .saveSource(
             let endpoint, _, _, _, _, let windows, let threshold, _, _, let models, let voice, let keywordThreshold):
             guard (1...16).contains(windows), threshold.isFinite, (0.05...0.95).contains(threshold),
@@ -65,76 +61,4 @@ public enum ModelResourceIntent: Codable, Sendable, Equatable {
 }
 extension AgentMessage {
     public var resourceIntent: ModelResourceIntent? { content(as: ModelResourceIntent.self) }
-}
-
-/// Native sampled state invalidation; it carries no concrete model/UI values.
-public enum ModelResourceObservation: Codable, Sendable, Equatable {
-    case changed(generation: UInt64)
-    case failed(generation: UInt64, message: String)
-    public static let contract = "model.resource.state"
-    public static let source = "model.resources"
-    public var generation: UInt64 {
-        switch self {
-        case .changed(let value), .failed(let value, _): value
-        }
-    }
-    public var failureMessage: String? {
-        if case .failed(_, let message) = self { return message }
-        return nil
-    }
-    public func validate() throws {
-        guard generation > 0 else { throw CommunicationError.invalidPayload }
-        if let message = failureMessage {
-            guard !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, message.utf8.count <= 2048 else {
-                throw CommunicationError.invalidPayload
-            }
-        }
-    }
-    public func input(sessionID: String, sequence: UInt64 = 0) throws -> AgentInput {
-        let message = AgentMessage(
-            contract: Self.contract, content: self, maximumBytes: 16_384, validate: { try $0.validate() })
-        let payload = InputPayload.observation(message)
-        return ProcessingContext(sessionID: sessionID, source: Self.source, sequence: sequence).input(payload)
-    }
-}
-extension AgentMessage {
-    public var resourceObservation: ModelResourceObservation? { content(as: ModelResourceObservation.self) }
-}
-
-/// A host transport fact, separate from native function feedback and human intent.
-public struct ModelResourceHostFailure: Codable, Sendable, Equatable {
-    public enum Phase: String, Codable, Sendable { case admission, dispatch }
-    public enum Scope: Codable, Sendable, Equatable {
-        case operation, preference
-        case refresh(generation: UInt64)
-    }
-    public static let contract = "model.resource.hostFailure"
-    public static let source = "app.resources"
-    public let requestID: String
-    public let phase: Phase
-    public let scope: Scope
-    public let message: String
-    public init(requestID: String, phase: Phase, scope: Scope, message: String) {
-        self.requestID = requestID
-        self.phase = phase
-        self.scope = scope
-        self.message = message
-    }
-    public func validate() throws {
-        guard !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, message.utf8.count <= 2048 else {
-            throw CommunicationError.invalidPayload
-        }
-        if case .refresh(let generation) = scope, generation == 0 { throw CommunicationError.invalidPayload }
-    }
-    public func input(sessionID: String) throws -> AgentInput {
-        let payload = InputPayload.observation(
-            AgentMessage(contract: Self.contract, content: self, maximumBytes: 16_384, validate: { try $0.validate() }))
-        return ProcessingContext(
-            sessionID: sessionID, source: Self.source, parentID: requestID,
-            hops: 1
-        ).input(payload)
-    }
-}
-extension AgentMessage {
-    public var resourceHostFailure: ModelResourceHostFailure? { content(as: ModelResourceHostFailure.self) }
 }

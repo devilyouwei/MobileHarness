@@ -80,11 +80,9 @@ extension AgentManager {
         try await prepareForInteraction()
         _ = try await ui.devices.requests.submit(DeviceInput(parameters))
     }
-    func inventory() async throws -> String { try await refresh(nil) }
-    func presentInventory(generation: UInt64) async throws -> String { try await refresh(generation) }
-    private func refresh(_ generation: UInt64?) async throws -> String {
+    func inventory() async throws -> String {
         try await prepareForInteraction()
-        _ = try await resources.requests.submit(.refresh(generation))
+        _ = try await resources.requests.submit(.refresh)
         return try await inventoryProbe.latest().encoded()
     }
     func preferences(_ intent: ModelResourceIntent) async throws -> String {
@@ -134,21 +132,31 @@ actor ResourceTestPreferences: ModelResourcePreferencesCapability {
 }
 @MainActor struct HistoryTestRuntime {
     nonisolated let host: MemoryExecutionSession
+    nonisolated let controls: ApplicationControlExecutionSession
     let ui: UIContainer
     let history: UIHistoryContainer
     nonisolated var agent: MemoryAgent { host.agent }
-    func prepareForInteraction() async throws { try await host.prepareForInteraction() }
+    func prepareForInteraction() async throws {
+        try await host.prepareForInteraction()
+        try await controls.prepareForInteraction()
+    }
     func shutdown() async {
+        await controls.shutdown()
         await host.shutdown()
         await ui.stop()
     }
-    func refresh() async throws { _ = try await submit(.refresh) }
+    func refresh() async throws {
+        try await prepareForInteraction()
+        let reply = try await history.readSnapshot()
+        history.state.present(reply.snapshot, status: reply.checkpointError)
+    }
     func startNew() async throws { _ = try await submit(.startNew) }
     func summarize(_ id: String) async throws { _ = try await submit(.summarize(id)) }
     func deleteArchived(_ id: String) async throws { _ = try await submit(.delete(id)) }
     func query(_ query: HistoryReadQuery) async throws -> HistoryReply {
         let value: HistoryInput
         switch query {
+        case .snapshot: value = .refresh
         case .conversation(let id): value = .conversation(id)
         case .message(let id): value = .message(id)
         case .page(let id, let after, let task): value = .page(id, after, task)
@@ -171,8 +179,6 @@ actor ResourceTestPreferences: ModelResourcePreferencesCapability {
         await host.shutdown()
         await ui.stop()
     }
-    func attachTracking(sessionID: String) async throws { try await host.attachTracking(sessionID: sessionID) }
-    func detachTracking(sessionID: String) async { await host.detachTracking(sessionID: sessionID) }
     @discardableResult func perform(
         _ operation: CameraCaptureIntent.Operation,
         facing: CameraCaptureIntent.Facing? = nil, previewID: String? = nil

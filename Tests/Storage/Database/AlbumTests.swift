@@ -285,9 +285,9 @@ func albumUIRequestsExecuteThroughPhotographerAndGateway() async throws {
     let manager = AgentManager()
     let policy = try CommunicationPolicy(
         contracts: AgentContracts.communication, configurations: AgentConfigurations.all())
-    let inputs = InputGateway(manager: manager, policy: policy)
+    let inputs = AgentPeerTransport(manager: manager, policy: policy)
     let binding = try BehaviorProtocolBindings.bind(PhotoAlbumActions.function(using: service))
-    let gateway = await OutputGateway(
+    let gateway = await AgentOutputRouter(
         manager: manager, requests: inputs,
         tools: try ToolRegistry(modules: [AlbumTools(definitions: [binding])]),
         actions: ChannelScheduler(registry: try ActionRegistry(definitions: [])),
@@ -297,7 +297,7 @@ func albumUIRequestsExecuteThroughPhotographerAndGateway() async throws {
         agent: try VisionPerceptionAgent(
             sessionID: "album-ui", uiAlbum: ui.album,
             context: AgentContextRepository(
-                agent: .visionPerception, scope: UUID().uuidString, state: CameraTransactionContextState())))
+                agent: .visionPerception, scope: UUID().uuidString, state: CameraRequestContext())))
     try await session.prepareForInteraction()
     guard case .page(let items, _) = try await ui.album.requests.submit(.page(nil)) else {
         Issue.record("Missing page")
@@ -336,7 +336,21 @@ private struct AlbumTools: ToolModule { let definitions: [ActionBinding] }
             photos.append(try await store.importPhoto(Data([1]), owner: albumOwner, metadata: metadata))
         }
     }
-    let album = AlbumWindowService(windows: WindowState(), browser: AlbumBrowser(), store: store)
+    let windows = WindowState()
+    let album = AlbumWindowService(windows: windows, browser: AlbumBrowser(), store: store)
+    let catalog = try CapabilityCatalog(modules: [
+        AlbumActionApp(library: AlbumLibrary(album: album), window: AlbumWindow(service: album))
+    ])
+    let reader = try #require(catalog.appStates.first { $0.declaration.path.description == "Album.selection" })
+    let closed = try await reader.read()
+    #expect(String(decoding: closed.facts, as: UTF8.self) == "null")
+    #expect(windows.windows.isEmpty)
+    #expect(throws: ActionExecutionError.duplicateDefinition(reader.declaration.path)) {
+        try CapabilityCatalog(modules: [
+            AlbumActionApp(library: AlbumLibrary(album: album), window: AlbumWindow(service: album)),
+            AlbumActionApp(library: AlbumLibrary(album: album), window: AlbumWindow(service: album)),
+        ])
+    }
     let first = try JSONDecoder().decode(
         Page.self, from: Data(try await album.list(.init(kind: .photo), cursor: nil, limit: 2).utf8))
     #expect(first.items.map(\.mediaID) == Array(photos.reversed().prefix(2)))

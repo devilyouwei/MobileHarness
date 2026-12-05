@@ -105,6 +105,41 @@ public final class AgentRuntimeLogWorkflow: ExecutionFailureReporting {
         }
     }
 
+    func bindActionsStateLog(
+        context stateContext: AgentActionsContext, role: AgentID, session: @escaping @Sendable () async -> String?
+    ) {
+        log?.provideStateVariables {
+            guard let session = await session(),
+                let names = try? stateContext.visibleStatePaths(session: session, role: role.rawValue)
+            else { return [] }
+            return await Self.mountedActionStates(names, context: stateContext, session: session)
+        }
+    }
+
+    private static func mountedActionStates(
+        _ names: [String], context stateContext: AgentActionsContext, session: String
+    ) async -> [StateVariableItem] {
+        var items: [StateVariableItem] = []
+        for name in names {
+            if stateContext.isMedia(name) {
+                items.append(.init(path: name, category: .image, value: nil))
+                continue
+            }
+            let text = try? await stateContext.snapshot(session: session, names: [name])
+            let fields =
+                (text.flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) } as? [String: Any])?[name]
+            let rendered = fields.flatMap {
+                try? JSONSerialization.data(
+                    withJSONObject: $0, options: [.sortedKeys, .prettyPrinted, .fragmentsAllowed])
+            }
+            items.append(
+                .init(
+                    path: name, category: .container,
+                    value: rendered.map { String(decoding: $0, as: UTF8.self) }))
+        }
+        return items
+    }
+
     public func startAgents(statuses: @escaping @Sendable () async -> [(String, AgentLifecycle)]) {
         guard agentObservation == nil, let log else { return }
         let language = language

@@ -1,7 +1,70 @@
+import Foundation
 import SwiftCompilerPlugin
 import SwiftSyntax
 import SwiftSyntaxBuilder
 import SwiftSyntaxMacros
+
+/// App identity comes from the namespace. Both reader and function leaves use the same path grammar.
+private struct AppMemberPath {
+    let leaf: String
+
+    init(_ arguments: LabeledExprListSyntax) throws {
+        guard
+            let literal = arguments.first(where: { $0.label?.text == "name" })?.expression.as(
+                StringLiteralExprSyntax.self),
+            literal.segments.count == 1, let name = literal.segments.first?.as(StringSegmentSyntax.self)?.content.text,
+            name.wholeMatch(of: /[A-Za-z_][A-Za-z_0-9-]{0,63}/) != nil
+        else { throw StateMacroError("Expected one local Action or State name, such as resize.") }
+        leaf = name
+    }
+
+    var identifier: String { "Self.nodeDefinition.member(\(String(reflecting: leaf)))" }
+}
+
+/// Typed methods use the Swift external labels as wire keys. Input-based adapters retain their own decoder.
+private struct InstanceArguments {
+    let declaration: String
+    let invocation: String
+    let takesInput: Bool
+
+    init(_ method: FunctionDeclSyntax) throws {
+        let params = method.signature.parameterClause.parameters
+        takesInput = !params.isEmpty
+        if params.count == 1, let first = params.first, first.type.trimmedDescription.contains("FunctionInput") {
+            declaration = "[]"
+            invocation = (first.firstName.text == "_" ? "" : first.firstName.text + ": ") + "input"
+            return
+        }
+        if params.count == 1, let first = params.first,
+            first.type.trimmedDescription.replacingOccurrences(of: " ", with: "") == "[String:String]"
+        {
+            declaration = "[]"
+            invocation = (first.firstName.text == "_" ? "" : first.firstName.text + ": ") + "input.call.parameters"
+            return
+        }
+        var schema: [String] = []
+        var args: [String] = []
+        let kinds = ["String": "string", "Int": "integer", "Double": "number", "Bool": "boolean"]
+        for param in params {
+            let label = param.firstName.text
+            let key = label == "_" ? param.secondName?.text ?? "" : label
+            let type = param.type.trimmedDescription
+            let optional = type.hasSuffix("?")
+            let base = optional ? String(type.dropLast()) : type
+            guard let kind = kinds[base], !key.isEmpty, param.defaultValue == nil else {
+                throw StateMacroError("Use String, Int, Double, Bool or their optionals, or decode a FunctionInput.")
+            }
+            let literal = String(reflecting: key)
+            schema.append(".init(\(literal), type: .\(kind), required: \(!optional))")
+            let decoder = optional ? "optionalArgument" : "argument"
+            args.append(
+                (label == "_" ? "" : label + ": ")
+                    + "try ActionArguments(input.call.parameters).\(decoder)(\(literal), as: \(base).self)")
+        }
+        declaration = "[" + schema.joined(separator: ", ") + "]"
+        invocation = args.joined(separator: ", ")
+    }
+}
 
 /// Generate explicit metadata factories; permissions and host bindings remain outside the macro.
 public struct BehaviorDefinitionMacro: PeerMacro {
@@ -10,106 +73,292 @@ public struct BehaviorDefinitionMacro: PeerMacro {
         in context: some MacroExpansionContext
     ) throws -> [DeclSyntax] {
         guard let function = declaration.as(FunctionDeclSyntax.self),
-            function.modifiers.contains(where: { $0.name.tokenKind == .keyword(.static) }),
             case .argumentList(let arguments) = node.arguments
-        else { throw MacroError.staticFunctionRequired }
+        else { throw MacroError.functionRequired }
+        guard !function.modifiers.contains(where: { ["static", "class"].contains($0.name.text) }),
+            context.lexicalContext.contains(where: { $0.is(ClassDeclSyntax.self) })
+        else { throw StateMacroError("@Action requires an instance method on a @Node class.") }
         let values = Dictionary(
             uniqueKeysWithValues: arguments.compactMap { argument in
                 argument.label.map { ($0.text, argument.expression.trimmedDescription) }
             })
         let name = function.name.text
-        guard let domain = values["domain"], let module = values["module"] else { throw MacroError.missingMetadata }
-        let parameters = function.signature.parameterClause.parameters
-        let inputName =
-            parameters.first(where: { $0.type.trimmedDescription.contains("FunctionInput") })
-            .map { ($0.secondName ?? $0.firstName).text } ?? "invocation"
-        let injected = Set(parameters.map { ($0.secondName ?? $0.firstName).text }.filter { $0 != inputName })
-        var checks: [String] = []
-        for statement in function.body?.statements ?? CodeBlockItemListSyntax([]) {
-            let references = ParameterReferences(viewMode: .sourceAccurate)
-            references.walk(Syntax(statement))
-            let text = statement.trimmedDescription
-            // Stop before the first injected capability, async operation or returned effect.
-            if !references.names.isDisjoint(with: injected) || text.contains("await ") || text.hasPrefix("return ") {
-                break
+        let path = try AppMemberPath(arguments)
+        let doc = values["doc"] ?? "Self.nodeDefinition.doc"
+        let inferred = try InstanceArguments(function).declaration
+        let callbacks = ["start", "end", "pause", "resume"].filter { values[$0] != nil }
+        for (first, second) in [("start", "end"), ("pause", "resume")] {
+            guard (values[first] == nil) == (values[second] == nil) else {
+                throw StateMacroError("Register both \(first) and \(second) handlers.")
             }
-            checks.append(text)
         }
-        let validation = "{ \(inputName) in\n" + checks.joined(separator: "\n") + "\n}"
+        guard !callbacks.contains(where: { values[$0] == "nil" }) else {
+            throw StateMacroError("Omit absent callbacks.")
+        }
+        let paired = values["start"] != nil
+        let form = paired ? ".both" : ".single"
+        let phaseParameter = callbacks.map { "\($0): @escaping ActionHandler, " }.joined()
+        let phaseArgument = paired ? "phases: ActionTagPhases(start: start, end: end), " : ""
+        let controls = values["pause"] == nil ? "" : ".supportingCallbacks(pause: pause, resume: resume)"
+        let reflectedControls = values["pause"] == nil ? "" : ".supportingControls([\"pause\", \"resume\"])"
         let metadata = """
-            path: ActionIdentifier(domain: \(domain), module: \(module), function: "\(name)"),
+            path: \(path.identifier),
             declaration: \(name)Declaration,
-            displayName: \(values["title"] ?? "\"\(name)\""),
-            kind: \(values["kind"] ?? ".finite"), completion: \(values["completion"] ?? "\"Complete after joined execution.\""),
+            displayName: ActionLocalization.title(path: \(path.identifier), table: \(doc)),
+            kind: \(values["kind"] ?? ".finite"), completion: ActionLocalization.completion(path: \(path.identifier), table: \(doc)),
             resources: \(values["resources"] ?? "[]"), timeout: \(values["timeout"] ?? "nil"),
-            resolvingResources: \(values["resolvingResources"] ?? "nil"), dynamicTimeout: \(values["dynamicTimeout"] ?? "nil"), validatingInput: \(validation)
+            resolvingResources: \(values["resolvingResources"] ?? "nil"), dynamicTimeout: \(values["dynamicTimeout"] ?? "nil")\(phaseArgument.isEmpty ? "" : ", " + String(phaseArgument.dropLast(2)))
             """
         return [
             DeclSyntax(
                 stringLiteral: """
                     public static var \(name)Declaration: ActionDeclaration {
-                        ActionDeclaration(path: ActionIdentifier(domain: \(domain), module: \(module), function: "\(name)"),
-                            doc: \(values["doc"] ?? values["title"] ?? "\"\(name)\""), parameters: \(values["parameters"] ?? "[]"),
-                            tagForm: \(values["tagForm"] ?? "nil"))
+                        ActionLocalization.declaration(path: \(path.identifier),
+                            table: \(doc), parameters: \(values["parameters"] ?? inferred),
+                            tagForm: \(form), resultType: \(function.signature.returnClause.map { String(reflecting: $0.type.trimmedDescription) } ?? "nil"))\(reflectedControls)
                     }
                     """),
             DeclSyntax(
                 stringLiteral: """
-                    public static func \(name)Definition(handler: @escaping ActionHandler) -> ActionFunction {
-                        ActionFunction(\(metadata), handler: handler)
+                    public static func \(name)Definition(\(phaseParameter)handler: @escaping ActionHandler) -> ActionFunction {
+                        return ActionFunction(\(metadata), handler: handler)\(controls)
                     }
                     """),
             DeclSyntax(
                 stringLiteral: """
-                    public static func \(name)Definition(completing handler: @escaping ActionCompletionHandler) -> ActionFunction {
-                        ActionFunction(\(metadata), completing: handler)
+                    public static func \(name)Definition(\(phaseParameter)completing handler: @escaping ActionCompletionHandler) -> ActionFunction {
+                        return ActionFunction(\(metadata), completing: handler)\(controls)
                     }
                     """),
         ]
     }
-    private final class ParameterReferences: SyntaxVisitor {
-        var names: Set<String> = []
-        override func visit(_ node: DeclReferenceExprSyntax) -> SyntaxVisitorContinueKind {
-            names.insert(node.baseName.text)
-            return .visitChildren
-        }
-    }
     enum MacroError: Error, CustomStringConvertible {
-        case staticFunctionRequired, missingMetadata
+        case functionRequired
         var description: String {
             switch self {
-            case .staticFunctionRequired: "@Action requires a static function."
-            case .missingMetadata: "Missing required behavior metadata."
+            case .functionRequired: "@Action requires a function."
             }
         }
     }
 }
 @main struct BehaviorDefinitionPlugin: CompilerPlugin {
-    let providingMacros: [Macro.Type] = [BehaviorDefinitionMacro.self, ActionCatalogMacro.self]
+    let providingMacros: [Macro.Type] = [
+        NodeMacro.self, BehaviorDefinitionMacro.self, StateReaderMacro.self,
+        StateObjectMacro.self,
+    ]
 }
 
-/// Inspect the module's actual factory calls, including local helper arrays.
-public struct ActionCatalogMacro: MemberMacro {
+private struct StateMacroError: Error, CustomStringConvertible {
+    let description: String
+    init(_ description: String) { self.description = description }
+}
+
+public struct StateReaderMacro: PeerMacro {
     public static func expansion(
-        of node: AttributeSyntax, providingMembersOf declaration: some DeclGroupSyntax,
-        conformingTo protocols: [TypeSyntax],
+        of node: AttributeSyntax, providingPeersOf declaration: some DeclSyntaxProtocol,
         in context: some MacroExpansionContext
     ) throws -> [DeclSyntax] {
-        let collector = FactoryCollector(viewMode: .sourceAccurate)
-        collector.walk(Syntax(declaration.memberBlock))
-        let members = collector.names.sorted().map { $0 + "Declaration" }.joined(separator: ",\n")
-        return [DeclSyntax(stringLiteral: "public static var declarations: [ActionDeclaration] { [\(members)] }")]
-    }
-    private final class FactoryCollector: SyntaxVisitor {
-        var names = Set<String>()
-        override func visit(_ node: FunctionCallExprSyntax) -> SyntaxVisitorContinueKind {
-            if let member = node.calledExpression.as(MemberAccessExprSyntax.self),
-                member.declName.baseName.text.hasSuffix("Definition"), let base = member.base
-            {
-                let name = member.declName.baseName.text.dropLast("Definition".count)
-                names.insert(base.trimmedDescription + "." + name)
-            }
-            return .visitChildren
+        if let property = declaration.as(VariableDeclSyntax.self), case .argumentList(let args) = node.arguments {
+            guard !property.modifiers.contains(where: { ["static", "class"].contains($0.name.text) }),
+                property.bindings.count == 1, let binding = property.bindings.first,
+                let name = binding.pattern.as(IdentifierPatternSyntax.self)?.identifier.text,
+                let type = binding.typeAnnotation?.type.trimmedDescription,
+                let owner = context.lexicalContext.compactMap({ $0.as(ClassDeclSyntax.self)?.name.text }).first
+            else { throw StateMacroError("State properties require a name and an explicit Encodable type.") }
+            let member = try AppMemberPath(args)
+            let doc = "Self.nodeDefinition.doc"
+            let schema =
+                args.first(where: { $0.label?.text == "type" })?.expression.trimmedDescription
+                ?? "(\(type)).stateSchema"
+            return [
+                DeclSyntax(
+                    stringLiteral: """
+                        static var \(name)State: ReadOnlyAppState<\(owner)> {
+                            ActionLocalization.state(path: \(member.identifier), table: \(doc), schema: \(schema)) { owner in
+                                try ActionStateProjection.snapshot(owner.\(name))
+                            }
+                        }
+                        """)
+            ]
         }
+        guard let function = declaration.as(FunctionDeclSyntax.self),
+            case .argumentList(let arguments) = node.arguments
+        else {
+            throw StateMacroError("@State requires a property or a State reader method.")
+        }
+        guard !function.modifiers.contains(where: { ["static", "class"].contains($0.name.text) }),
+            function.signature.parameterClause.parameters.isEmpty,
+            function.signature.returnClause?.type.trimmedDescription == "MultimodalContextSnapshot",
+            let owner = context.lexicalContext.compactMap({ $0.as(ClassDeclSyntax.self)?.name.text }).first
+        else {
+            throw StateMacroError(
+                "@State readers are instance methods with no arguments returning MultimodalContextSnapshot.")
+        }
+        let reader = "{ owner in try await owner." + function.name.text + "() }"
+        let args = Dictionary(
+            uniqueKeysWithValues: arguments.compactMap { arg in
+                arg.label.map { ($0.text, arg.expression.trimmedDescription) }
+            })
+        let path = try AppMemberPath(arguments)
+        let doc = "Self.nodeDefinition.doc"
+        guard let schema = args["type"]
+        else { throw StateMacroError("Multimodal State readers require an explicit type schema.") }
+        let name = function.name.text
+        return [
+            DeclSyntax(
+                stringLiteral: """
+                    static var \(name)State: ReadOnlyAppState<\(owner)> {
+                        ActionLocalization.state(path: \(path.identifier),
+                              table: \(doc), schema: \(schema), read: \(reader))
+                    }
+                    """)
+        ]
+    }
+}
+
+public struct StateObjectMacro: MemberMacro {
+    public static func expansion(
+        of node: AttributeSyntax, providingMembersOf declaration: some DeclGroupSyntax,
+        conformingTo protocols: [TypeSyntax], in context: some MacroExpansionContext
+    ) throws -> [DeclSyntax] {
+        guard declaration.is(StructDeclSyntax.self) else { throw StateMacroError("Use @State on a projection struct.") }
+        var limits: [String: String] = [:]
+        if case .argumentList(let args) = node.arguments, let value = args.first(where: { $0.label?.text == "limits" })
+        {
+            guard let dictionary = value.expression.as(DictionaryExprSyntax.self) else {
+                throw StateMacroError("Use a dictionary literal of field names and limits.")
+            }
+            if case .elements(let elements) = dictionary.content {
+                for entry in elements {
+                    guard let literal = entry.key.as(StringLiteralExprSyntax.self), literal.segments.count == 1,
+                        let key = literal.segments.first?.as(StringSegmentSyntax.self)?.content.text,
+                        limits.updateValue(entry.value.trimmedDescription, forKey: key) == nil
+                    else { throw StateMacroError("Limits require unique string literal field names.") }
+                }
+            }
+        }
+        var fields: [String] = []
+        for member in declaration.memberBlock.members {
+            guard let variable = member.decl.as(VariableDeclSyntax.self),
+                !variable.modifiers.contains(where: { $0.name.text == "static" })
+            else { continue }
+            for binding in variable.bindings where binding.accessorBlock == nil {
+                guard let key = binding.pattern.as(IdentifierPatternSyntax.self)?.identifier.text,
+                    let type = binding.typeAnnotation?.type.trimmedDescription
+                else { throw StateMacroError("State fields require explicit types.") }
+                guard !variable.modifiers.contains(where: { ["private", "fileprivate"].contains($0.name.text) }) else {
+                    throw StateMacroError("Keep private fields outside the public State projection.")
+                }
+                let base = "(\(type)).stateSchema"
+                let schema = limits.removeValue(forKey: key).map { ".constrained(\(base), \($0))" } ?? base
+                fields.append(
+                    ".init(name: \(String(reflecting: key)), doc: \"\", type: \(schema))"
+                )
+            }
+        }
+        guard limits.isEmpty else {
+            throw StateMacroError("Unknown State field in limits: " + limits.keys.sorted().joined(separator: ", "))
+        }
+        return [
+            DeclSyntax(
+                stringLiteral: "public static var stateSchema: ActionStateSchema { .object(["
+                    + fields.joined(separator: ", ") + "]) }")
+        ]
+    }
+}
+
+/// Collect only explicitly annotated members of this class. Service helpers stay private to Swift.
+public struct NodeMacro: MemberMacro {
+    public static func expansion(
+        of node: AttributeSyntax, providingMembersOf declaration: some DeclGroupSyntax,
+        conformingTo protocols: [TypeSyntax], in context: some MacroExpansionContext
+    ) throws -> [DeclSyntax] {
+        guard let owner = declaration.as(ClassDeclSyntax.self),
+            owner.modifiers.contains(where: { $0.name.text == "final" }),
+            case .argumentList(let args) = node.arguments,
+            let literal = args.first(where: { $0.label?.text == "path" })?.expression.as(StringLiteralExprSyntax.self),
+            literal.segments.count <= 1,
+            let path = literal.segments.first?.as(StringSegmentSyntax.self)?.content.text
+                ?? (literal.segments.isEmpty ? "" : nil),
+            path.utf8.count <= 256,
+            path.isEmpty
+                || path.split(separator: ".", omittingEmptySubsequences: false).allSatisfy({
+                    $0.wholeMatch(of: /[A-Za-z_][A-Za-z_0-9-]{0,63}/) != nil
+                }),
+            let table = args.first(where: { $0.label?.text == "doc" })?.expression.trimmedDescription
+        else { throw StateMacroError("@Node requires a final class, literal dotted path and documentation table.") }
+        var children: [String] = []
+        var declarations: [String] = []
+        var functions: [String] = []
+        var states: [String] = []
+        func has(_ attributes: AttributeListSyntax, _ macro: String) -> Bool {
+            attributes.contains { $0.as(AttributeSyntax.self)?.attributeName.trimmedDescription == macro }
+        }
+        for member in owner.memberBlock.members {
+            if let child = member.decl.as(ClassDeclSyntax.self), has(child.attributes, "Node") {
+                children.append("[\(child.name.text).nodeDefinition] + \(child.name.text).childDefinitions")
+            }
+            if let property = member.decl.as(VariableDeclSyntax.self), has(property.attributes, "State"),
+                let name = property.bindings.first?.pattern.as(IdentifierPatternSyntax.self)?.identifier.text
+            {
+                states.append("Self.\(name)State.bound(to: self)")
+            }
+            if let method = member.decl.as(FunctionDeclSyntax.self), has(method.attributes, "State"),
+                !method.modifiers.contains(where: { $0.name.text == "static" })
+            {
+                states.append("Self.\(method.name.text)State.bound(to: self)")
+            }
+            if let method = member.decl.as(FunctionDeclSyntax.self), has(method.attributes, "Action"),
+                !method.modifiers.contains(where: { $0.name.text == "static" })
+            {
+                let args = try InstanceArguments(method)
+                let name = method.name.text
+                declarations.append(owner.name.text + "." + name + "Declaration")
+                let call = "try await self.\(name)(\(args.invocation))"
+                let returnsVoid = ["Void", "()"].contains(
+                    method.signature.returnClause?.type.trimmedDescription ?? "Void")
+                let body = returnsVoid ? call + "; return .completed" : ".value(try ActionLocalization.result(\(call)))"
+                let attribute = method.attributes.compactMap { $0.as(AttributeSyntax.self) }
+                    .first { $0.attributeName.trimmedDescription == "Action" }!
+                var bindings = ""
+                if case .argumentList(let arguments) = attribute.arguments {
+                    for argument in arguments {
+                        guard let key = argument.label?.text,
+                            ["start", "end", "pause", "resume"].contains(key)
+                        else { continue }
+                        let reference = argument.expression.trimmedDescription
+                        guard let member = reference.split(separator: ".").last,
+                            member.wholeMatch(of: /[A-Za-z_][A-Za-z_0-9]*/) != nil
+                        else {
+                            throw StateMacroError("Instance callbacks must reference a method on the Node class.")
+                        }
+                        bindings +=
+                            "\(key): { input in try await self.\(member)(input) }, "
+                    }
+                }
+                functions.append(
+                    "Self.\(name)Definition(\(bindings)completing: { \(args.takesInput ? "input" : "_") in \(body) })")
+            }
+        }
+        let declaresChildren = owner.memberBlock.members.contains {
+            $0.decl.as(VariableDeclSyntax.self)?.bindings.first?.pattern.trimmedDescription == "childDefinitions"
+        }
+        var generated = [
+            DeclSyntax(
+                stringLiteral:
+                    "public static let nodeDefinition: ActionNodeDefinition = ActionNodeDefinition(path: \(literal), doc: \(table), declarations: { [\(declarations.joined(separator: ", "))] })"
+            ),
+            DeclSyntax(
+                stringLiteral: "public var nodeFunctions: [ActionFunction] { [\(functions.joined(separator: ", "))] }"),
+            DeclSyntax(stringLiteral: "public var nodeStates: [BoundAppState] { [\(states.joined(separator: ", "))] }"),
+        ]
+        if !declaresChildren {
+            generated.append(
+                DeclSyntax(
+                    stringLiteral:
+                        "public static var childDefinitions: [ActionNodeDefinition] { \(children.isEmpty ? "[]" : "[" + children.joined(separator: ", ") + "].flatMap { $0 }") }"
+                ))
+        }
+        return generated
     }
 }

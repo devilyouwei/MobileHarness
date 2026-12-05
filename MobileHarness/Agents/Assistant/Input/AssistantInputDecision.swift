@@ -21,7 +21,7 @@ public struct InputDecisionOutcome: Sendable, Equatable {
     }
     public let route: Route
     public let modelResult: Bool?
-    public var signalStatus: String = "not_requested"
+    public var interruptStatus: String = "not_requested"
     public var reason: String?
     public let requests: [String]
     public enum Failure: String, Sendable {
@@ -447,7 +447,7 @@ public actor AssistantInputDecision {
 
     static func supersededOutcome(requests: [String] = [], modelName: String? = nil) -> InputDecisionOutcome {
         .init(
-            route: .superseded, modelResult: nil, signalStatus: "superseded",
+            route: .superseded, modelResult: nil, interruptStatus: "superseded",
             reason: "Decision superseded by newer input; input remains queued",
             requests: requests, modelName: modelName)
     }
@@ -539,7 +539,7 @@ extension InputDecisionOutcome {
             id: snapshot.input.id, source: AgentID.assistant.rawValue, inputText: snapshot.text, duration: duration,
             route: route,
             modelResult: nil, adoptedResult: .enqueue,
-            booleanResult: modelResult, signalStatus: signalStatus,
+            booleanResult: modelResult, interruptStatus: interruptStatus,
             reason: reason, requests: requests, modelName: modelName, modelID: inference?.model?.modelID)
     }
 }
@@ -601,21 +601,21 @@ actor AssistantDecisionQueue {
                 }
                 if result.modelResult == true {
                     if !canInterrupt {
-                        result.signalStatus = AssistantInterruptResult.targetExpired.rawValue
+                        result.interruptStatus = AssistantInterruptResult.targetExpired.rawValue
                     } else if let target = job.target {
                         do {
-                            result.signalStatus = try await job.interrupt(
+                            result.interruptStatus = try await job.interrupt(
                                 AssistantInterrupt(target: .reply(target)), job.snapshot.input.sessionID, result.route
                             ).rawValue
                         } catch {
-                            result.signalStatus = "interrupt_failed"
+                            result.interruptStatus = "interrupt_failed"
                             result.reason = "Interrupt failed: \(error)"
                         }
                     } else {
-                        result.signalStatus = "no_target"
+                        result.interruptStatus = "no_target"
                     }
                 } else if result.modelResult == nil, result.route != .superseded {
-                    result.signalStatus = "decision_failed"
+                    result.interruptStatus = "decision_failed"
                 }
                 await job.complete(job.snapshot, result, duration)
                 if pending.first?.snapshot.input.id == job.snapshot.input.id { pending.removeFirst() }
@@ -633,8 +633,13 @@ actor AssistantDecisionQueue {
 
     private static func retiredDecision(from outcome: InputDecisionOutcome? = nil) -> InputDecisionOutcome {
         .init(
-            route: .superseded, modelResult: nil, signalStatus: "interrupt_superseded",
+            route: .superseded, modelResult: nil, interruptStatus: "interrupt_superseded",
             requests: outcome?.requests ?? [], modelName: outcome?.modelName, inference: outcome?.inference)
+    }
+
+    func remove(inputs: Set<String>) {
+        if let classifyingInputID, inputs.contains(classifyingInputID) { classification?.cancel() }
+        pending.removeAll { inputs.contains($0.snapshot.input.id) }
     }
 
     func remove(sessionID: String) {

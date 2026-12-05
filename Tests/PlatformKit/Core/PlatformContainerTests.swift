@@ -138,7 +138,7 @@ private actor UnconfirmedPlatformLink: NexArmBluetoothLink {
     try await resume.value
     ready.continuation.finish()
     #expect(!root.isAvailable)
-    #expect(throws: PlatformError.unavailable) { try root.snapshot(.time) }
+    #expect(throws: PlatformError.unavailable) { try root.readClock() }
     try await root.setForeground(true)
     #expect(root.isAvailable)
     try await root.stop()

@@ -70,18 +70,6 @@ atomic replacement and sandbox checks. Media files remain independent of convers
 
 ## Observation and failure reporting
 
-StorageCore snapshots expose classified lifecycle, admission and resource facts without opening files,
-creating directories or accessing repositories. Unknown backend state remains unknown. No public
-snapshot pretends several backends were atomically sampled. StorageFailureReporter is an injected
-Sendable callback; App connects it to diagnostics. It never interprets business errors or changes the
-throwing result. StorageFailure preserves underlying errors, cancellation and cleanup errors separately.
+StorageContainer.statistics returns typed lifecycle and capacity accounting from CacheContainer.statistics, FilesContainer.statistics and DatabaseStorage.phase. Reading these values does not open files, start a database or allocate caches. The database phase is a native persistence lifecycle fact. SQLite failures and cleanup errors retain their original explicit error contracts.
 
-Camera photos use the dedicated [Image cache](Cache/README.md#session-image-cache), with a separate session budget and FIFO lifecycle. Explicit save publishes original bytes and independent album media_N metadata through MediaStore while the session copy remains until eviction/window close. Memory-only preview numbers belong to Camera. Storage neither chooses model attachments nor persists preview counters. History reads images only from captured request logs; clearing logs removes those images without a live-cache or album fallback. Camera album rows contain no preview/session association and are read by media_N.
-
-Database owns schema assembly and recovery. Assistant and Writer have independent history ports and projections. Their actual model requests retain the full business input and original input, including applicable coordination evidence. Writer delegations have independent execution records. Request preparation and discarded input create no message row.
-
-Model artifacts and transfer indexes are owned entirely by ModelKit. StorageFiles exposes settings, photos and workspaces only; model-selection and download-source preferences remain ordinary application settings.
-
-Signal evidence uses the existing AgentMessageRepository boundary. Database adds immutable invocation archives; source sessions are stored when known. Existing business histories remain distinct from execution evidence, and older payloads are read under explicit legacy protocol names. See [Agent messages](Database/AgentMessages/README.md#signal-evidence).
-
-The agent_messages table records receipt and consumption. Writer checks consumed status during input admission. Publications are sent once. The consuming Agent owns subscriptions. Storage neither waits for consumers on behalf of a producer nor creates subscriptions.
+Storage owns no model State declarations, path registry or JSON context exporter. Actions' Diagnostics.Storage owns field explanations and public State reflection. Durable history/media records remain repository data rather than automatically published context.

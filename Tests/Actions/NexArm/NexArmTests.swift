@@ -1,4 +1,3 @@
-import Actions
 import AgentCore
 import CallRuntime
 import ExecutionRuntime
@@ -9,6 +8,7 @@ import PlatformKit
 import StorageCore
 import Testing
 
+@testable import Actions
 @testable import Agents
 
 /// Deliberately simple IK fixture; does not model physical kinematics.
@@ -236,12 +236,16 @@ extension LiveRuntimeTests {
                     input: AgentInput(
                         id: UUID().uuidString, sessionID: UUID().uuidString, payload: .event("test")),
                     call: ActionCall(
-                        actionPath: ActionPath(domain: "NexArm", module: "Motion", function: "shakeBase"),
-                        channel: "Robot",
+                        actionPath: ActionPath(domain: "NexArm", module: "", function: "shakeBase"),
                         parameters: parameters))
-                try await NexArmActions.shakeBase(invocation: invocation) { _, _ in
-                    Issue.record("Invalid cycle request reached hardware")
-                }
+                try await NexArmActionApp(
+                    motion: NexArmMotion(
+                        perform: { _, _ in throw ActionExecutionError.invalidInvocation },
+                        move: { _, _ in
+                            Issue.record("Invalid cycle request reached hardware")
+                        }
+                    )
+                ).shakeBase(invocation: invocation)
             }
         }
     }
@@ -293,8 +297,8 @@ struct NexArmAssistantUIModule: ActionModule {
         ["express", "setExpression", "setReplyWaiting", "beginReplyTurn", "print"].map {
             ActionBinding(
                 path: ActionPath(
-                    domain: "UI",
-                    module: ["beginReplyTurn", "print"].contains($0) ? "Caption" : "Expression",
+                    domain: ["beginReplyTurn", "print"].contains($0) ? "Avatar" : "Expression",
+                    module: "",
                     function: $0), displayName: "测试动作",
                 kind: $0 == "express" ? .finite : .state,
                 completion: "Test presentation accepted.", handler: { _ in })
@@ -335,21 +339,13 @@ private func runNexArmAssistantBase(link: any NexArmLink, cycles: Int) async thr
     }
 }
 
-/// Deterministic motion fixtures explicitly seed a recently loaded Skill; no foreground Task is needed.
+/// Motion fixtures use a normal idle Assistant with NexArm mounted separately.
 func loadedRobotAssistantContext() throws -> AssistantContextState {
-    let fixed = try AssistantAgent.runtimeCapabilities(AgentConfigurations.load(named: "Assistant").capabilities)
-    var skills = AgentTaskSkillState()
-    try skills.initialize(fixed: fixed, baseSkills: AgentConfigurations.baseSkills(named: "Assistant"))
-    _ = try skills.control(
-        "skill.load", arguments: ["skills": "[\"robot-interaction\"]"],
-        inputID: "robot-fixture", fixed: fixed)
-    var state = AssistantContextState()
-    state.skillState = skills
-    return state
+    AssistantContextState()
 }
 
 func runNexArmAssistantAction(cycles: Int, move: @escaping @Sendable (Int) async throws -> Void) async throws {
-    try await runNexArmAssistantMarkup("<shakeBase cycles=\"\(cycles)\"/>", function: "shakeBase", move: move)
+    try await runNexArmAssistantMarkup("<NexArm.shakeBase cycles=\"\(cycles)\"/>", function: "shakeBase", move: move)
 }
 
 private func runNexArmAssistantMarkup(
@@ -358,15 +354,11 @@ private func runNexArmAssistantMarkup(
         throw NexArmError.invalidMotion
     }
 ) async throws {
-    let motionBindings =
-        try AgentConfigurations.skill("basic-interaction").functions.filter { $0.path.hasPrefix("UI.Expression.") }
-        + AgentConfigurations.skill("robot-interaction").functions
     let assistant = try AssistantChatWorker<AssistantContextState>(
-        stateContext: try publicStateFixture(),
+        stateContext: try fixtureActionsContext(startupPaths: ["NexArm"]),
         chat: FixedTextChat(text: markup),
         context: try AgentContextRepository(
-            agent: AgentID(rawValue: "assistant"), scope: UUID().uuidString, state: loadedRobotAssistantContext()),
-        capabilities: AgentConfigurations.registry(motionBindings)
+            agent: AgentID(rawValue: "assistant"), scope: UUID().uuidString, state: loadedRobotAssistantContext())
     )
     let manager = AgentManager()
     let session = UUID().uuidString
@@ -374,7 +366,9 @@ private func runNexArmAssistantMarkup(
     let policy = try CommunicationPolicy(
         contracts: AgentContracts.communication,
         configurations: AgentConfigurations.all())
-    let input = InputGateway(manager: manager, policy: policy)
+    let input = AgentPeerTransport(manager: manager, policy: policy)
+    let resultDelivery = AgentExecutionFeedbackDelivery(
+        manager: manager)
     let assembly = try BehaviorAssembly(
         actionModules: [
             ScheduledFunctionFixture(NexArmBaseModule { count, _ in try await move(count) }),
@@ -386,9 +380,9 @@ private func runNexArmAssistantMarkup(
     let scheduler = ChannelScheduler(
         registry: assembly.actions, capacityPerChannel: 1, maximumTrackedScopes: 1, resources: try nexArmTestResources()
     ) {
-        await input.deliverActionResult($0)
+        await resultDelivery.deliverActionResult($0)
     }
-    let output = await OutputGateway(
+    let output = await AgentOutputRouter(
         manager: manager, requests: input, tools: assembly.tools, actions: scheduler, policy: policy,
         actionFeedback: .terminal, sink: { _ in })
     do {
@@ -405,27 +399,25 @@ private func runNexArmAssistantMarkup(
                 throw NexArmError.invalidMotion
             }
         }
-        var results = await assistant.actionResults()
+        var results = await scheduler.executionSnapshot().records
         for _ in 0..<100 {
             if results.contains(where: {
                 $0.path
-                    == ActionPath(
+                    == ActionIdentifier(
                         domain: "NexArm",
-                        module: ["shakeBase", "reset", "moveMotor", "resetMotor"].contains(function)
-                            ? "Motion" : "Gesture", function: function)
+                        module: "", function: function)
             }) {
                 break
             }
             try await Task.sleep(for: .milliseconds(10))
-            results = await assistant.actionResults()
+            results = await scheduler.executionSnapshot().records
         }
         #expect(
             results.contains {
                 $0.path
-                    == ActionPath(
+                    == ActionIdentifier(
                         domain: "NexArm",
-                        module: ["shakeBase", "reset", "moveMotor", "resetMotor"].contains(function)
-                            ? "Motion" : "Gesture", function: function) && $0.status == .succeeded
+                        module: "", function: function) && $0.phase == .succeeded
             })
         await output.shutdown()
         await assistant.stop()
@@ -651,10 +643,7 @@ extension LiveRuntimeTests {
                     id: UUID().uuidString, sessionID: UUID().uuidString, payload: .event("fixture")),
                 call: ActionCall(
                     actionPath: ActionPath(
-                        domain: "NexArm",
-                        module: ["shakeBase", "reset", "moveMotor", "resetMotor"].contains(function)
-                            ? "Motion" : "Gesture",
-                        function: function), channel: "Robot", parameters: parameters))
+                        domain: "NexArm", module: "", function: function), parameters: parameters))
             await #expect(throws: (any Error).self) {
                 try await ActionExecutor(registry: registry).execute(invocation)
             }
@@ -706,7 +695,7 @@ extension LiveRuntimeTests {
             expectedFrames = 8
         }
         try await runNexArmAssistantMarkup(
-            "<wait><\(function) \(parameters)/></wait>", function: function,
+            "<wait><NexArm.\(function) \(parameters)/></wait>", function: function,
             move: { _ in Issue.record("Unexpected base Action") },
             gesture: { request, _ in
                 #expect(request.repetitions == 1)
@@ -1104,7 +1093,7 @@ extension LiveRuntimeTests {
             input: AgentInput(
                 id: UUID().uuidString, sessionID: UUID().uuidString, payload: .event("fixture")),
             call: ActionCall(
-                actionPath: ActionPath(domain: "NexArm", module: "Gesture", function: "dance"), channel: "Robot",
+                actionPath: ActionPath(domain: "NexArm", module: "", function: "dance"),
                 parameters: ["cycles": "4"]))
         do {
             _ = try await ActionExecutor(registry: registry).execute(call)
@@ -1283,14 +1272,14 @@ extension LiveRuntimeTests {
         let link = GestureArmFixture()
         let controller = NexArmActionController(link: link, compatibilityPolicy: .nexArmBLEProtocol)
         let options = try NexArmMotorOptions(speed: 900, acceleration: 80)
-        try await controller.moveMotor(id: 4, target: 1500, options: options, completion: NexArmMotorCompletion())
+        try await controller.moveMotor(id: 4, target: 1500, options: options, completion: NexArmFeedbackConfiguration())
         #expect(await controller.motorResults.count == 1)
         #expect(await controller.motorResults.first?.failure == nil)
         let moved = try #require(await link.commands.first)
         #expect(moved.id == 4 && moved.payload[1] == 80)
         #expect(Int(moved.payload[6]) | Int(moved.payload[7]) << 8 == 900)
         try await controller.configureMotorHome(id: 6, target: 1400)
-        try await controller.resetMotor(id: 6, options: options, completion: NexArmMotorCompletion())
+        try await controller.resetMotor(id: 6, options: options, completion: NexArmFeedbackConfiguration())
         #expect(await link.commands.map(\.id) == [4, 6])
         #expect(await controller.motorResults.first?.motor == 6)
         #expect(await controller.cachedJoints[3] == 1500)
@@ -1302,7 +1291,7 @@ extension LiveRuntimeTests {
         let link = GestureArmFixture()
         await link.configure(ignore: true)
         let controller = NexArmActionController(link: link, compatibilityPolicy: .nexArmBLEProtocol)
-        let policy = try NexArmMotorCompletion(offTargetMilliseconds: 300, timeoutMilliseconds: 3000)
+        let policy = try NexArmFeedbackConfiguration(offTargetMilliseconds: 300, timeoutMilliseconds: 3000)
         let began = ContinuousClock.now
         await #expect(throws: NexArmActionError.targetsNotReached([1])) {
             try await controller.moveMotor(id: 4, target: 1800, options: NexArmMotorOptions(), completion: policy)
@@ -1327,7 +1316,7 @@ extension LiveRuntimeTests {
         #expect(throws: NexArmError.invalidMotion) { try NexArmMotionPlan(groups: [[first, first]]) }
         let link = GestureArmFixture()
         let controller = NexArmActionController(link: link, compatibilityPolicy: .nexArmBLEProtocol)
-        try await controller.performPlan(plan, completion: NexArmMotorCompletion())
+        try await controller.performPlan(plan, completion: NexArmFeedbackConfiguration())
         #expect(await link.commands.count == 2)
         #expect(await controller.motorResults.count == 3)
         #expect(await controller.motorResults.allSatisfy { $0.failure == nil })
@@ -1353,7 +1342,7 @@ extension LiveRuntimeTests {
                     try NexArmMotorReset.reset(motor: $0, home: [4: home[3], 5: home[4]], options: options)
                 }
                 try await controller.performPlan(
-                    NexArmMotionPlan(groups: [outward, ending]), completion: NexArmMotorCompletion())
+                    NexArmMotionPlan(groups: [outward, ending]), completion: NexArmFeedbackConfiguration())
                 let results = await controller.motorResults
                 print("ATOMIC GROUP RESULTS \(results)")
                 #expect(results.count == 4 && results.allSatisfy { $0.failure == nil })
@@ -1423,8 +1412,8 @@ extension LiveRuntimeTests {
                 source: .assistant,
                 input: AgentInput(id: UUID().uuidString, sessionID: UUID().uuidString, payload: .event("fixture")),
                 call: ActionCall(
-                    actionPath: ActionPath(domain: "NexArm", module: "Motion", function: "moveMotor"),
-                    channel: "Robot", parameters: parameters))
+                    actionPath: ActionPath(domain: "NexArm", module: "", function: "moveMotor"), parameters: parameters)
+            )
             await #expect(throws: (any Error).self) {
                 try await ActionExecutor(registry: registry).execute(invocation)
             }
@@ -1458,7 +1447,7 @@ extension LiveRuntimeTests {
             source: .assistant,
             input: AgentInput(id: UUID().uuidString, sessionID: UUID().uuidString, payload: .event("fixture")),
             call: ActionCall(
-                actionPath: ActionPath(domain: "NexArm", module: "Motion", function: "moveMotor"), channel: "Robot",
+                actionPath: ActionPath(domain: "NexArm", module: "", function: "moveMotor"),
                 parameters: ["motor": "1", "deltaDegrees": "-45", "speed": "400", "acceleration": "30"]))
         try await ActionExecutor(registry: registry).execute(invocation)
     }

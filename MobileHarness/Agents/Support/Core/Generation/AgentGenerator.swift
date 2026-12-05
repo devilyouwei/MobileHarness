@@ -95,24 +95,15 @@ public struct AgentGenerator: Sendable {
                 result += try flush()
                 try reserve(1)
                 do {
-                    if capabilities.isControl(alias) {
-                        guard scopeDepth == 0 else { throw GenerationError.controlInsideGroup }
-                        result.append(.init(.control(try capabilities.resolveControl(alias, parameters: parameters))))
-                    } else {
-                        result.append(
-                            .init(
-                                .action(try capabilities.resolveAction(alias, parameters: parameters)),
-                                source: located.source))
-                    }
+                    let call = try capabilities.resolveAction(alias, parameters: parameters)
+                    let usesMount = capabilities.actions.first { $0.alias == alias }?.usesMount == true
+                    guard !usesMount || scopeDepth == 0 else { throw GenerationError.mountedActionInsideGroup }
+                    result.append(.init(.action(call), source: located.source))
                 } catch let error as GenerationError
-                    where error == .unknownCapability || error == .invalidParameters || error == .controlInsideGroup
+                    where error == .unknownCapability || error == .invalidParameters
+                    || error == .mountedActionInsideGroup
                 {
-                    result.append(
-                        .init(
-                            .rejected(
-                                CallRejection(
-                                    kind: capabilities.isControl(alias) ? .control : .action, alias: alias,
-                                    reason: error))))
+                    result.append(.init(.rejected(.init(kind: .action, alias: alias, reason: error))))
                 }
             }
         }

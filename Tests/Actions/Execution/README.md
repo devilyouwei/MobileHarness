@@ -2,19 +2,29 @@
 
 ## Actions execution chain coverage
 
-ActionsContainerTests exercises pure preparation, credentials, both call protocols, resource permits, budgets, output validation, bounded retention and joined cleanup. ActionsContainerTests also covers the execution Shell lifecycle (pause/resume joining resource and action cleanup, repeated-stop failure retention, preparation capacity); GatewayContainerTests binds the actual ActionsContainer Shell to Gateway with neutral endpoint/scope and root lifecycle fixtures. ContainerExecutionFixtures supplies legacy scenario constructors in tests only; production has no registry-based Gateway API. Synthetic business/native substitutes do not establish real-device or real-model acceptance.
+ActionsContainerTests exercises inert preparation, method-owned argument validation before effects, credentials, both call protocols, resource permits, budgets, output validation, bounded retention and joined cleanup. ActionsContainerTests also covers the execution Shell lifecycle (pause/resume joining resource and action cleanup, repeated-stop failure retention, preparation capacity); GatewayContainerTests binds the actual ActionsContainer Shell to Gateway with neutral endpoint/scope and root lifecycle fixtures. ContainerExecutionFixtures supplies legacy scenario constructors in tests only; production has no registry-based Gateway API. Synthetic business/native substitutes do not establish real-device or real-model acceptance.
+
+Suspension regressions cover Shell-only and native-only failures, their ordering in a combined failure, and closed admission after failed suspension.
 
 ContainerContextTests also verifies that an explicitly encoded owner snapshot remains a JSON object through collection and that read failures propagate, rather than encoding Data as a base64 string.
 
 ActionLifecycleTests covers failed delivery after diagnostic eviction, replay and expiry, empty execution batches, independent cancellation and collection for identical batch IDs in different sessions and endpoint incarnations, failed paired ends under all three feedback policies, multiple native stop errors in one scoped close, and sequential and concurrent execution-ID conflicts across scopes.
 
+AgentExecutionBoundaryTests verifies delivery and retry of the same scheduled completion. ActionLifecycleTests checks that Action terminals retain the originating request identity.
+
 ActionLifecycleTests exercises standalone lease acquisition at the eight-resource limit and verifies that a nine-resource request fails with a capacity error.
 
 ## Files
+
+[AgentExecutionBoundaryTests.swift](AgentExecutionBoundaryTests.swift) covers direct returns, round barriers, bounded retries, timers, owner retirement and protected Tool calls.
 
 - [ActionCompositionTests.swift](ActionCompositionTests.swift)
 - [ChannelSchedulerTests.swift](ChannelSchedulerTests.swift) covers source main FIFOs, business FIFO order at release, timed and paired waits with a clock injected into the Wait handler, direct Wait execution without a scheduler, ordinary call capacity, consecutive and trailing timers, scoped cancellation cleanup and independent Agent progress. A held expression allows reply-turn setup and printing to finish on Caption in source order.
 - [ActionLifecycleTests.swift](ActionLifecycleTests.swift)
 - [ActionObservationTests.swift](ActionObservationTests.swift)
 - [ActionsContainerTests.swift](ActionsContainerTests.swift)
-- [BehaviorAssemblyTests.swift](BehaviorAssemblyTests.swift)
+- [BehaviorAssemblyTests.swift](BehaviorAssemblyTests.swift) assembles concrete ExpressionActionApp and GazeControl owners over the same typed endpoint; no production static UI module is retained.
+
+The same-name nesting fixture uses an instance Node with separate start/end methods and a private bounded value map. It checks generated callback binding, matching closing identities, restoration of the outer value and empty storage after all scopes close.
+
+Resource lifecycle tests call the throwing closeLifecycle operation through the testable runtime module. Endpoint, session and full-lifecycle closes must preserve native stop failures; no nonthrowing shutdown compatibility wrapper is used.

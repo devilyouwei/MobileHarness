@@ -8,4 +8,4 @@ Tests exercise role lifecycle, observable behavior, failure, cancellation and cl
 - [SpeechEnhancementWorkflowTests.swift](SpeechEnhancementWorkflowTests.swift)
 - [VoiceTests.swift](VoiceTests.swift)
 
-SoundSourceTests verify that the runtime receives listening consent before the native listening policy is available. The snapshot requests reply cancellation for a gesture stop and preserves the caller for the listening Action.
+SoundSourceTests verify best-effort publication of a committed listening policy with its session and timestamp. The snapshot requests reply cancellation for a gesture stop and preserves the caller for the listening Action.

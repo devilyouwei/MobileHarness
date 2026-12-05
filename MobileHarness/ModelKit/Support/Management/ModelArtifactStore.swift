@@ -124,7 +124,7 @@ public actor ModelArtifactStore {
         }
         try await storage.saveTransfers(records)
     }
-    public struct StateSnapshot: Sendable {
+    public struct TransferStatistics: Sendable {
         public let restored: Bool
         public let queued: Int
         public let transfers: Int
@@ -132,8 +132,8 @@ public actor ModelArtifactStore {
         public let failures: Int
         public let closed: Bool
     }
-    public func stateSnapshot() -> StateSnapshot {
-        StateSnapshot(
+    public func transferStatistics() -> TransferStatistics {
+        TransferStatistics(
             restored: restored, queued: queue.count, transfers: transfers.count, deleting: deleting.count,
             failures: failures.count, closed: closing)
     }

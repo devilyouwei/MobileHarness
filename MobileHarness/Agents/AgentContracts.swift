@@ -12,6 +12,44 @@ extension AgentID {
     public static let applicationControl = AgentID(rawValue: "applicationControl")
     public static let assistant = AgentID(rawValue: "assistant")
 }
+struct UserTextInput: Encodable, Sendable {
+    static let contract = "user.input.text.v1"
+    let text: String
+
+    func validate() throws {
+        guard !text.isEmpty, text.utf8.count <= 16_384 else { throw CommunicationError.invalidPayload }
+    }
+
+    func message() -> AgentMessage {
+        AgentMessage(contract: Self.contract, content: self, maximumBytes: 131072, validate: { try $0.validate() })
+    }
+}
+
+struct NewConversationRequest: Encodable, Sendable {
+    static let contract = "conversation.new.v1"
+
+    func message() -> AgentMessage {
+        AgentMessage(contract: Self.contract, content: self, operation: .submit, validate: { _ in })
+    }
+}
+
+struct ListeningPolicyChange: Encodable, Sendable {
+    static let contract = "speech.listening.policy.v1"
+    static let clockOrigin = ContinuousClock.now
+    let enabled: Bool
+    let cancelsReply: Bool
+    let elapsed: Duration
+    var changedAt: ContinuousClock.Instant { Self.clockOrigin.advanced(by: elapsed) }
+
+    func validate() throws {
+        guard !enabled || !cancelsReply else { throw CommunicationError.invalidPayload }
+    }
+
+    func message() -> AgentMessage {
+        AgentMessage(contract: Self.contract, content: self, maximumBytes: 1024, validate: { try $0.validate() })
+    }
+}
+
 /// Business communication schemas and freshness policy, assembled into the generic registry.
 public enum AgentContracts {
     /// Role-owned local implementations are assembled here, never discovered by shared loaders.
@@ -26,6 +64,47 @@ public enum AgentContracts {
         get throws {
             try CommunicationContracts(
                 additional: [
+                    CommunicationContract(
+                        name: UserTextInput.contract, kind: .observation, isPublication: true,
+                        maximumBytes: 131072,
+                        validateMessage: { message in
+                            guard let value = message.content(as: UserTextInput.self), message.operation == nil else {
+                                throw CommunicationError.invalidPayload
+                            }
+                            try value.validate()
+                        }),
+                    CommunicationContract(
+                        name: ListeningPolicyChange.contract, kind: .observation, isPublication: true,
+                        maximumBytes: 1024,
+                        validateMessage: { message in
+                            guard let value = message.content(as: ListeningPolicyChange.self),
+                                message.operation == nil
+                            else { throw CommunicationError.invalidPayload }
+                            try value.validate()
+                        }),
+                    CommunicationContract(
+                        name: NewConversationRequest.contract, kind: .observation, maximumBytes: 1024,
+                        validateMessage: { message in
+                            guard message.content(as: NewConversationRequest.self) != nil, message.operation == .submit
+                            else { throw CommunicationError.invalidPayload }
+                        }),
+                    CommunicationContract(
+                        name: AgentTaskQuestion.contract, kind: .observation, maximumBytes: 131072, startsNewWork: true,
+                        validateMessage: { message in
+                            guard let question = message.content(as: AgentTaskQuestion.self),
+                                message.operation == .submit
+                            else { throw CommunicationError.invalidPayload }
+                            try question.validate()
+                        }),
+                    CommunicationContract(
+                        name: MemoryHistoryIntent.requestContract, kind: .observation, maximumBytes: 2048,
+                        validateMessage: { message in
+                            guard let value = message.historyIntent, message.operation == .submit else {
+                                throw CommunicationError.invalidPayload
+                            }
+                            if case .cancel = value { throw CommunicationError.unauthorized }
+                            try value.validate()
+                        }),
                     CommunicationContract(
                         name: AssistantInterrupt.contract, kind: .observation, isPublication: true,
                         maximumBytes: 1024,
@@ -56,14 +135,8 @@ public enum AgentContracts {
                         validateMessage: { message in
                             if let response = message.content(as: AgentTaskResponse.self) {
                                 try response.validate()
-                                if let signal = response.signal {
-                                    guard message.eventScope == signal.scope.id else {
-                                        throw CommunicationError.invalidPayload
-                                    }
-                                } else {
-                                    guard message.eventScope.flatMap({ UUID(uuidString: $0) }) != nil else {
-                                        throw CommunicationError.invalidPayload
-                                    }
+                                guard message.eventScope == response.signal.scope.id else {
+                                    throw CommunicationError.invalidPayload
                                 }
                                 return
                             }
@@ -135,6 +208,14 @@ extension AgentContracts {
     public static var requestImplementations: [AgentID: [AgentRequestImplementation]] {
         let operations = Set(AgentRequestOperation.allCases)
         return [
+            .assistant: [
+                .init(
+                    protocolID: AgentTaskQuestion.contract, role: AssistantAgent.self, operations: [.submit],
+                    handler: { try await $0.receiveRequest($1) }),
+                .init(
+                    protocolID: NewConversationRequest.contract, role: AssistantAgent.self, operations: [.submit],
+                    handler: { try await $0.receiveRequest($1) }),
+            ],
             .writer: [
                 .init(
                     protocolID: "agent.task.v1", role: WriterAgent.self, operations: operations,
@@ -143,8 +224,11 @@ extension AgentContracts {
             ],
             .memory: [
                 .init(
+                    protocolID: MemoryHistoryIntent.requestContract, role: MemoryAgent.self, operations: [.submit],
+                    handler: { try await $0.receiveRequest($1) }),
+                .init(
                     protocolID: "agent.task.v1", role: MemoryAgent.self, operations: operations,
-                    handler: { try await $0.receiveRequest($1) })
+                    handler: { try await $0.receiveRequest($1) }),
             ],
             .visionPerception: [
                 .init(
@@ -170,7 +254,10 @@ extension AgentContracts {
                     agentID: configuration.agentID, field: "channels." + protocolID,
                     protocolID: protocolID, reason: matches.isEmpty ? .missingHandler : .schemaMismatch)
             }
-            guard Set(AgentRequestOperation.allCases).isSubset(of: matches[0].operations) else {
+            let required: Set<AgentRequestOperation> =
+                protocolID == AgentTaskRequest.contract
+                ? Set(AgentRequestOperation.allCases) : [.submit]
+            guard required.isSubset(of: matches[0].operations) else {
                 throw AgentProtocolStartupError(
                     agentID: configuration.agentID, field: "channels." + protocolID,
                     protocolID: protocolID, reason: .missingRequiredOperation)
@@ -180,8 +267,8 @@ extension AgentContracts {
         let knownRoles: Set<AgentID> = [
             .assistant, .writer, .memory, .applicationControl, .speechPerception, .visionPerception,
         ]
-        for protocolID in configuration.communication.feedback {
-            guard knownRoles.contains(configuration.agentID),
+        for protocolID in configuration.executionFeedback {
+            guard ExecutionFeedback.protocols.contains(protocolID), knownRoles.contains(configuration.agentID),
                 protocolID != ExecutionFeedback.contract || configuration.agentID == .assistant
             else {
                 throw AgentProtocolStartupError(
@@ -196,12 +283,19 @@ extension AgentContracts {
     /// Low-rate, latency-sensitive facts that bypass ordinary input capacity limits.
     static func isControlContract(_ contract: String) -> Bool {
         [
-            AssistantInterrupt.contract, SpeechActivity.contract, SpeechKeywordMatch.contract,
+            ListeningPolicyChange.contract, AssistantInterrupt.contract, SpeechActivity.contract,
+            SpeechKeywordMatch.contract,
         ].contains(contract)
     }
     public static var eventImplementations: [AgentID: [AgentEventImplementation]] {
         [
             .assistant: [
+                .init(
+                    protocolID: UserTextInput.contract, role: AssistantAgent.self, handler: { try await $0.receive($1) }
+                ),
+                .init(
+                    protocolID: ListeningPolicyChange.contract, role: AssistantAgent.self,
+                    handler: { try await $0.receive($1) }),
                 .init(
                     protocolID: "user.input.speech.v1", variants: ["final"],
                     role: AssistantAgent.self, handler: { try await $0.receive($1) }),
@@ -225,11 +319,12 @@ extension AgentContracts {
     private static var publicationImplementations: [AgentID: Set<String>] {
         [
             .speechPerception: [
-                SpeechRecognition.contract, SpeechActivity.contract, SpeechKeywordMatch.contract,
+                ListeningPolicyChange.contract, SpeechRecognition.contract, SpeechActivity.contract,
+                SpeechKeywordMatch.contract,
                 "perception.audio.source.v1",
             ],
             .visionPerception: ["perception.vision.pose.v1", "agent.task.events.v1"],
-            .applicationControl: ["agent.interruption.v1", "agent.task.events.v1"],
+            .applicationControl: [UserTextInput.contract, "agent.interruption.v1", "agent.task.events.v1"],
             .assistant: ["agent.task.events.v1"],
             .writer: ["agent.task.events.v1"],
             .memory: ["agent.task.events.v1"],
@@ -239,8 +334,18 @@ extension AgentContracts {
         let enabled = Set(declaration.publications.map(\.protocol))
         let subscriptions = Set(declaration.subscriptions.map(\.protocol))
         var missing = publicationImplementations[role, default: []].subtracting(enabled)
+        let managedTaskRoles: Set<AgentID> = [.assistant, .writer, .memory, .visionPerception, .applicationControl]
+        if managedTaskRoles.contains(role) {
+            let senderRoutes = [AgentTaskRequest.contract]
+            missing.formUnion(senderRoutes.filter { declaration.sendChannels[$0] == nil })
+        }
         missing.formUnion(
             eventImplementations[role, default: []].map(\.protocolID).filter { !subscriptions.contains($0) })
+        if (role == .assistant && !declaration.requests.contains(AgentTaskQuestion.contract))
+            || (role == .writer && declaration.sendChannels[AgentTaskQuestion.contract] == nil)
+        {
+            missing.insert(AgentTaskQuestion.contract)
+        }
         let taskProtocol = AgentTaskRequest.contract
         if declaration.requests.contains(taskProtocol)
             != (requestImplementations[role]?.contains { $0.protocolID == taskProtocol } == true)

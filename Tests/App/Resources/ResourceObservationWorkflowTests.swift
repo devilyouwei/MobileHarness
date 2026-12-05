@@ -31,3 +31,30 @@ import Testing
     delivered.continuation.finish()
     #expect(await values.next() == nil)
 }
+
+@MainActor @Test(.timeLimit(.minutes(1))) func failedInventoryReadKeepsTheArtifactListenerAttached() async throws {
+    let source = AsyncStream<UInt64>.makeStream(bufferingPolicy: .bufferingNewest(1))
+    let results = AsyncStream<Bool>.makeStream(bufferingPolicy: .bufferingOldest(2))
+    var events = results.stream.makeAsyncIterator()
+    var reads = 0
+    let observer = ResourceObservationSession(
+        source: {
+            ModelKit.StateSignalListener(
+                producer: "fixture.resources", generation: UUID(), stream: source.stream,
+                detach: { source.continuation.finish() })
+        },
+        changed: {
+            reads += 1
+            if reads == 1 { throw CocoaError(.fileReadUnknown) }
+            results.continuation.yield(true)
+        },
+        failed: { _ in results.continuation.yield(false) })
+    observer.setForeground(true)
+    source.continuation.yield(1)
+    #expect(await events.next() == false)
+    source.continuation.yield(2)
+    #expect(await events.next() == true)
+    await observer.shutdown()
+    #expect(reads == 2)
+    results.continuation.finish()
+}

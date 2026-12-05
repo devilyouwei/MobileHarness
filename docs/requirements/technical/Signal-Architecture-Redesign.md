@@ -872,7 +872,7 @@ Gateway 拥有 `SignalRequestProtocol<Request, Reply>` 类型化描述符及端�
 
 启动能力目录在 AgentContracts 中以代码注册角色实际 receiveRequest 方法和完整操作集；资源启用集合逐项校验 unknownProtocol、missingHandler、missingRequiredOperation、schemaMismatch 等，空 requests 合法。feedback 实现包含直接 Tool 的返回适配，不要求把返回值再投进 inbox；executeDirect 选择唯一直接接收链；executeReturning 为 UI 固定多步流程保留唯一配对 ToolResult 认知入口，直接值仅用于 UI 响应。
 
-相机执行入口 start/switchCamera 返回的预览流也统一为 MediaSignalListener；Actions/Camera 的 CameraRuntimePorts/CameraCoordinator、App/Composition/AgentResourceBindings 与测试替身同步改类型。receiver.begin 保留同一个原生 latest 缓冲，句柄取消只解除该代预览输出，不隐式停止硬件或关闭其他获准观察者；设备停止仍由 CameraCapturing.stopAndWait 完成。
+相机执行入口 start/switchCamera 返回的预览流也统一为 MediaSignalListener；Actions/Apps/Camera 的 CameraRuntimePorts/CameraCoordinator、App/Composition/AgentResourceBindings 与测试替身同步改类型。receiver.begin 保留同一个原生 latest 缓冲，句柄取消只解除该代预览输出，不隐式停止硬件或关闭其他获准观察者；设备停止仍由 CameraCapturing.stopAndWait 完成。
 
 持久恢复沿现有 AgentMessageRepository 增加 taskEvents/consumeTaskEvents：基于不可变消息的 SQLite rowid 提供每个 taskRef + receiver 的有界页面和持久消费游标，提交游标与 consumed_at 在单一事务更新。新增表放既有 AgentMessages schema 文件，不新增目录。新 schema 版本在现有数据库上非破坏性加表；历史协议名和 payload 不重写。Writer 的终态/拒绝 outbox 改为写 agent.task.events.v1，查询明确读取新旧版本并在 Agent 解码边界识别历史版本。sourceSession 以新消息的显式持久字段保存，未知历史字段保留为空，不用当前会话补造旧身份。
 

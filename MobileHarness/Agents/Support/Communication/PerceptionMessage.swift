@@ -1,5 +1,8 @@
 import AgentCore
 import Foundation
+import FunctionContracts
+
+public typealias PoseObservation = FunctionContracts.PoseObservation
 
 public enum PerceptionMessage: Codable, Sendable, Equatable {
     case transcript(String, final: Bool)

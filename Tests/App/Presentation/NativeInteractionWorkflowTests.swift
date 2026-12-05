@@ -49,29 +49,27 @@ import Testing
     let host = HeldInteraction()
     let state = BluetoothSettingsState()
     var fences = 0
-    var pageVisibility: [Bool] = []
-    var openedSettings = 0
     let controls = BluetoothInteractionWorkflow(
         state: state, initialFence: UUID().uuidString,
         fenceStop: {
             fences += 1
             return UUID().uuidString
-        }, pageVisibility: { pageVisibility.append($0) }, openSettings: { openedSettings += 1 },
-        perform: { try await host.perform($0) })
+        },
+        perform: {
+            try await host.perform($0)
+            return .completed
+        })
     var started = host.started.stream.makeAsyncIterator()
-    controls.scan()
+    controls.connect("device_1")
     await started.next()
-    controls.openPage()
-    controls.closePage()
-    controls.openSystemSettings()
-    #expect(pageVisibility == [true, false] && openedSettings == 1)
+    controls.stopMotorControl()
     #expect(host.calls.count == 1)
     for value in [0.1, 0.5, 0.9] { controls.setMotorVelocity(id: 1, value: value) }
     controls.stopMotorControl()
     host.finish(throwing: CancellationError())
     await controls.waitUntilIdle()
     #expect(fences == 2)
-    #expect(host.calls.map { $0["operation"] } == ["scan"])
+    #expect(host.calls.map { $0["operation"] } == ["connect"])
     #expect(state.error == nil)
     controls.setMotorVelocity(id: 1, value: 0.5)
     await controls.waitUntilIdle()
@@ -82,18 +80,21 @@ import Testing
     let host = HeldInteraction()
     let controls = BluetoothInteractionWorkflow(
         state: BluetoothSettingsState(), initialFence: UUID().uuidString,
-        fenceStop: { UUID().uuidString }, pageVisibility: { _ in }, openSettings: {},
-        perform: { try await host.perform($0) })
+        fenceStop: { UUID().uuidString },
+        perform: {
+            try await host.perform($0)
+            return .completed
+        })
     var started = host.started.stream.makeAsyncIterator()
-    controls.scan()
+    controls.connect("device_1")
     await started.next()
-    controls.stopScan()
+    controls.disconnect()
     for _ in 0..<1000 {
         if host.calls.count == 2 { break }
         await Task.yield()
     }
     #expect(host.pending != nil)
-    #expect(host.calls.map { $0["operation"] } == ["scan", "stopScan"])
+    #expect(host.calls.map { $0["operation"] } == ["connect", "disconnect"])
     host.finish()
     await controls.waitUntilIdle()
     await controls.shutdown()

@@ -55,15 +55,13 @@ public struct AgentTaskSignal: Codable, Sendable, Equatable {
     public let data: Data
     public let status: Status?
     public let goal: String?
-    public let requestedSkills: [String]?
     public var contract: String { kind.contract }
     public init(
         kind: Kind, scope: AgentTaskScope, businessContract: String? = nil, data: Data, status: Status? = nil,
-        goal: String? = nil, requestedSkills: [String]? = nil, id: String? = nil
+        goal: String? = nil, id: String? = nil
     ) throws {
         self.id = id ?? (kind == .request ? scope.id : UUID().uuidString)
         self.goal = goal
-        self.requestedSkills = requestedSkills
         self.kind = kind
         self.scope = scope
         self.businessContract = businessContract
@@ -74,9 +72,6 @@ public struct AgentTaskSignal: Codable, Sendable, Equatable {
     public func validate() throws {
         guard id.map({ !$0.isEmpty && $0.utf8.count <= 128 && (kind != .request || $0 == scope.id) }) ?? true,
             goal == nil || (!(goal?.isEmpty ?? true) && (goal?.utf8.count ?? 0) <= 4096),
-            (requestedSkills?.count ?? 0) <= 16,
-            Set(requestedSkills ?? []).count == (requestedSkills?.count ?? 0),
-            (requestedSkills ?? []).allSatisfy({ CapabilityRegistry.validName($0) }),
             businessContract.map({ !$0.isEmpty && $0.utf8.count <= 64 })
                 ?? (kind == .request && scope.execution == .background), data.count <= 65_536,
             (kind == .result) == (status != nil), scope.id != scope.parentID,
@@ -130,11 +125,7 @@ public struct AgentTaskRegistry: Codable, Sendable {
     }
     public mutating func accept(_ signal: AgentTaskSignal, input: AgentInput, agent: AgentID) throws {
         try signal.validate()
-        let runtimeTermination =
-            input.metadata.origin == .runtime && input.metadata.source == "runtime"
-            && input.metadata.incarnation == nil
-            && (signal.kind == .cancel || (signal.kind == .result && signal.status == .failed))
-        guard runtimeTermination || (input.metadata.origin == .agent && input.metadata.incarnation != nil) else {
+        guard input.metadata.origin == .agent, input.metadata.incarnation != nil else {
             throw CommunicationError.unauthorized
         }
         guard input.sessionID == signal.scope.sessionID,
@@ -144,7 +135,7 @@ public struct AgentTaskRegistry: Codable, Sendable {
         let incoming = signal.kind == .request || signal.kind == .input || signal.kind == .cancel
         let source = incoming ? signal.scope.requester : signal.scope.executor
         let target = incoming ? signal.scope.executor : signal.scope.requester
-        guard runtimeTermination || input.metadata.source == source.rawValue, agent == target else {
+        guard input.metadata.source == source.rawValue, agent == target else {
             throw CommunicationError.unauthorized
         }
         if signal.kind == .request {

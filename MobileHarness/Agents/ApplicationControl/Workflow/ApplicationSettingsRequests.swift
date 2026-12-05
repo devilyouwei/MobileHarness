@@ -13,7 +13,7 @@ extension ApplicationControlAgent {
         defer { uiExecution.finish(context.requestID) }
         guard
             let permission = ApplicationControlFunctions.windows.first(where: {
-                $0.path == "UI.Window." + value.command.rawValue
+                $0.path == "UI." + value.command.rawValue
             })
         else { throw CommunicationError.invalidPayload }
         guard windowCalls.count < 5 else { throw CommunicationError.capacityExceeded }
@@ -47,7 +47,7 @@ extension ApplicationControlAgent {
         let consumer = try uiExecution.begin(context.requestID)
         defer { uiExecution.finish(context.requestID) }
         let ready = AudioDetectionReadiness(keywordTest: keywordTest, wakeName: wakeRun != nil)
-        let call = try InternalTool(path: "Speech.Detection.run").call([:])
+        let call = try InternalTool(path: "Speech.runDetection").call([:])
         let envelope = OutputEnvelope(
             source: descriptor.id, context: context, output: .toolCall(call), executionAttachment: ready)
         wakeDetectionRun = wakeRun
@@ -75,8 +75,7 @@ extension ApplicationControlAgent {
         }
     }
     func handleSettings(_ value: SettingsInput, context: ProcessingContext) async throws -> SettingsReply {
-        guard let settings = uiProviderSettings, let discovery = uiProviderDiscovery,
-            let presentation = uiProviderPresentation
+        guard let settings = uiProviderSettings, let discovery = uiProviderDiscovery
         else { throw UIRequestError.unavailable }
         switch value {
         case .restore, .save:
@@ -101,14 +100,12 @@ extension ApplicationControlAgent {
                 id = try await settings.stageRestore(sessionID: sessionID)
             }
             do {
-                try await presentation.register(id, operation: operation == .restore ? .restore : .save)
                 _ = try await executeUI(
-                    ProviderSettingsIntent(operation: operation, requestID: id, presentation: true).input(
+                    ProviderSettingsIntent(operation: operation, requestID: id).input(
                         sessionID: sessionID),
                     context: context, provider: true)
                 let stored = try await settings.take(id, sessionID: sessionID)
                 await settings.discard(id, sessionID: sessionID)
-                await presentation.discard(id)
                 if operation == .save { return .completed }
                 return .draft(
                     .init(
@@ -124,7 +121,6 @@ extension ApplicationControlAgent {
                         assistantLocalModelID: stored.assistantLocalModelID))
             } catch {
                 await settings.discard(id, sessionID: sessionID)
-                await presentation.discard(id)
                 throw error
             }
         case .discover(let draft):
@@ -132,7 +128,7 @@ extension ApplicationControlAgent {
             do {
                 guard
                     let raw = try await executeUI(
-                        ProviderDiscoveryIntent(requestID: id, presentation: false).input(sessionID: sessionID),
+                        ProviderDiscoveryIntent(requestID: id).input(sessionID: sessionID),
                         context: context, provider: true)
                 else { throw CommunicationError.invalidPayload }
                 guard raw.utf8.count <= 65_536 else { throw CommunicationError.invalidPayload }
@@ -151,8 +147,7 @@ extension ApplicationControlAgent {
     func handleResources(_ value: ResourcesInput, context: ProcessingContext) async throws -> ResourcesReply {
         let intent: ModelResourceIntent
         switch value {
-        case .refresh(let generation):
-            intent = generation.map { .refreshPresentation(generation: $0) } ?? .refreshResources
+        case .refresh: intent = .refreshResources
         case .restore: intent = .restoreSource
         case .save(let draft):
             intent = .saveSource(
@@ -167,14 +162,7 @@ extension ApplicationControlAgent {
         case .cancel(let id): intent = .cancel(id)
         case .remove(let id): intent = .remove(id)
         }
-        let scope: ModelResourceHostFailure.Scope
-        switch value {
-        case .restore, .save: scope = .preference
-        case .refresh(let generation?): scope = .refresh(generation: generation)
-        default: scope = .operation
-        }
-        let result = try await executeUI(
-            intent.input(sessionID: sessionID), context: context, diagnosticScope: scope)
+        let result = try await executeUI(intent.input(sessionID: sessionID), context: context)
         switch value {
         case .refresh:
             guard let result else { throw CommunicationError.invalidPayload }

@@ -1,4 +1,3 @@
-import Actions
 import AgentCore
 import CallRuntime
 import ExecutionRuntime
@@ -9,12 +8,13 @@ import PlatformKit
 import StorageCore
 import Testing
 
+@testable import Actions
 @testable import Agents
 
 @Test(.actionCatalog) func arrivalWinsWithoutStabilityAndStaleSamplesCannotComplete() throws {
     let start = ContinuousClock.now
-    let policy = try NexArmMotorCompletion(tolerance: 20)
-    var tracker = NexArmSegmentTracker(
+    let policy = try NexArmFeedbackConfiguration(tolerance: 20)
+    var tracker = NexArmPositionObservation(
         targets: [2: 2100], started: start, deadline: start + .seconds(5), policy: policy)
     var joints = NexArmGesture.referenceHomeJoints
     joints[1] = 2100
@@ -27,8 +27,8 @@ import Testing
 
 @Test(.actionCatalog) func offTargetRequiresFreshStableSpanAndResetsWhenMotorMoves() throws {
     let start = ContinuousClock.now
-    let policy = try NexArmMotorCompletion(tolerance: 16, offTargetMilliseconds: 600)
-    var tracker = NexArmSegmentTracker(
+    let policy = try NexArmFeedbackConfiguration(tolerance: 16, offTargetMilliseconds: 600)
+    var tracker = NexArmPositionObservation(
         targets: [3: 1500], started: start, deadline: start + .seconds(3), policy: policy)
     var joints = NexArmGesture.referenceHomeJoints
     tracker.observe(joints: joints, at: start)
@@ -40,7 +40,8 @@ import Testing
     #expect(tracker.outcome(at: start + .milliseconds(1400)) == .waiting)
     tracker.observe(joints: joints, at: start + .milliseconds(1700))
     #expect(tracker.outcome(at: start + .milliseconds(1700)) == .unreached)
-    var moving = NexArmSegmentTracker(targets: [3: 2000], started: start, deadline: start + .seconds(1), policy: policy)
+    var moving = NexArmPositionObservation(
+        targets: [3: 2000], started: start, deadline: start + .seconds(1), policy: policy)
     for n in 0...5 {
         joints[2] = 1200 + n * 50
         moving.observe(joints: joints, at: start + .milliseconds(n * 200))
@@ -85,16 +86,29 @@ import Testing
     #expect(try defaulted.executionBudget == .default)
 }
 
-private enum MacroFixture {
+@Node(path: "Fixture.Control", doc: "Fixture")
+private final class MacroFixture: Sendable {
+
     @Action(
-        domain: "Fixture", module: "Control", title: "Generated action", kind: .finite, completion: "Done",
+        name: "run",
+        doc: .init(
+            name: "Fixture",
+            strings: [
+                "en": [
+                    "Control.run.title": "Generated action", "Control.run.doc": "Generated action",
+                    "Control.run.completion": "Done",
+                ]
+            ]), kind: .finite,
         resolvingResources: { _ in [.init(rawValue: "fixture")] },
         dynamicTimeout: { _ in try .init(expected: .zero, timeout: .milliseconds(30)) })
-    public static func run() {}
+    public func run() {}
     @Action(
-        domain: "Fixture", module: "Control", title: "Generated tool",
+        name: "tool",
+        doc: .init(
+            name: "Fixture",
+            strings: ["en": ["Control.tool.title": "Generated tool", "Control.tool.doc": "Generated tool"]]),
         resources: [.init(rawValue: "fixture")])
-    public static func tool() {}
+    public func tool() {}
 }
 
 extension LiveRuntimeTests {
@@ -116,8 +130,7 @@ extension LiveRuntimeTests {
             }))
         let call = ActionCall(
             actionPath: ActionPath(
-                domain: action.path.domain, module: action.path.module, function: action.path.function),
-            channel: "Fixture")
+                domain: action.path.domain, module: action.path.module, function: action.path.function))
         #expect(action.displayName == "Generated action")
         #expect(
             try action.requiredResources(for: call.executionRequest.functionRequest) == [.init(rawValue: "fixture")])
@@ -199,7 +212,6 @@ extension LiveRuntimeTests {
             let call = ActionCall(
                 actionPath: ActionPath(
                     domain: action.path.domain, module: action.path.module, function: action.path.function),
-                channel: "Fixture",
                 parameters: ["quick": String(quick)])
             let envelope = OutputEnvelope(
                 source: .assistant, context: input.context, output: .actionCall(call), taskScope: input.taskScope)

@@ -12,6 +12,18 @@ The focused Swift run passed 17 cases across four tests. The fixtures covered ge
 
 `./scripts/build-ios.sh` passed all five schemes. The MobileHarnessSimulator build also verified bundled Agent and Skill resources, Actions translations, the embedded Live Activity extension and the app's English and Simplified Chinese localizations.
 
+## Action stop during an active reply
+
+Three focused tests passed. The Assistant test covered seven interruption scenarios. In the Action-stop case a fixture model held the original request open while Assistant received the listening policy change and capture closure. After release, the same work record reached completion and queued text ran. All five iOS Simulator schemes built. The full engineering check reported 13 issues across five parallel tests. All five passed on a separate serial run. Native playback continuity on a physical device has not been verified.
+
+## Recognition revocation and late finals
+
+A blocked ASR fixture completed after a listening stop and immediate re-enable without publishing its final. The seven Assistant listening scenarios passed, including cancellation of queued speech during the onset wait, rejection of a late final after reopening, and continued admission of queued keyboard input. Five simulator schemes built. The parallel engineering suite reported 29 issues in ten tests. All ten passed on a serial rerun. These checks used fixtures.
+
+## Delayed UI stop after ASR dispatch
+
+The delayed-stop fixture captures the gesture time, submits a final transcript and waits for the model request to start before delivering the stop publication. The blocked request retires and queued keyboard input proceeds. All eight listening scenarios and the blocked-ASR reopening case passed serially. The concurrent engineering run reported failures, including the full-duplex interruption test, which passed on an isolated rerun. Physical-device acceptance remains pending.
+
 ## Physical-device acceptance
 
 Native UI and physical-device microphone acceptance remain pending. Start listening, close it while a reply is active or during the post-interruption window, and observe the home screen for at least 11 seconds. The expected result is zero microphone recovery notices and successful dispatch of subsequent text. Repeat with the voice stop Action and a quick re-enable. With consent retained, stall capture during a post-interruption wait and verify that the recovery notice appears once. Research-tool regressions and real-model experiments were not run.

@@ -392,12 +392,10 @@ public actor SignalEventTransport {
     func pendingBranches(to endpoint: SignalEndpoint) -> Int {
         depths.filter { $0.key.target == endpoint }.values.reduce(0, +)
     }
-    func runtimeCounts() -> [String: GatewayStateSnapshot.Value] {
-        [
-            "eventPublications": .count(publications.count), "eventProducers": .count(producers.count),
-            "eventSubscriptions": .count(subscribers.count), "eventBranches": .count(branches),
-            "eventBytes": .count(bytes), "eventObservers": .count(observers),
-        ]
+    func statistics() -> (
+        publications: Int, producers: Int, subscriptions: Int, branches: Int, bytes: Int, observers: Int
+    ) {
+        (publications.count, producers.count, subscribers.count, branches, bytes, observers)
     }
     private func finishBranch(_ key: BranchKey, id: UUID) {
         let remaining = (depths[key] ?? 1) - 1
@@ -412,7 +410,8 @@ public actor SignalEventTransport {
         return result
     }
     public func flush() async {
-        for entry in Array(publications.values) where EventDispatchOwnership.current == nil {
+        for entry in Array(publications.values)
+        where EventDispatchOwnership.current == nil {
             _ = await entry.task.value
         }
     }

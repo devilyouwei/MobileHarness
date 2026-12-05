@@ -6,7 +6,23 @@ import StorageCore
 import UI
 
 extension MemoryAgent {
-    func processInput(_ input: AgentInput) async throws {
+    private func recordTransactionStep(_ input: AgentInput, pending: [String]) async throws {
+        if case .toolResult = input.payload {
+            try await contextRepository.recordExecution(input, retainingLast: 4096) { context in
+                context.state.pendingRequestIDs = pending
+            }
+            return
+        }
+        if input.metadata.origin == .local, input.metadata.source == "runtime",
+            case .observation(let message) = input.payload, case .cancel? = message.historyIntent
+        {
+            try await contextRepository.update { $0.state.pendingRequestIDs = pending }
+            return
+        }
+        try await recordRequestSignal(input, pending: pending)
+    }
+
+    func advanceTransaction(_ input: AgentInput) async throws {
         try await admission.acquire()
         defer { admission.release() }
         try Task.checkCancellation()
@@ -23,7 +39,7 @@ extension MemoryAgent {
                     result: ToolResult(callID: original.id, value: "Task cancelled", isError: true), status: .cancelled)
                 return
             }
-            if signal.kind == .cancel || signal.businessContract == "runtime.taskTermination"
+            if signal.kind == .cancel
                 || signal.businessContract == AgentTaskContent.contract
                 || signal.businessContract == "agent.parentCommitted"
             {
@@ -58,11 +74,9 @@ extension MemoryAgent {
             throw CommunicationError.unauthorized
         }
         guard !input.metadata.expired else { throw CommunicationError.invalidPayload }
-        let selection = AgentDecisionContext(snapshot: try await contextRepository.snapshot(), input: input)
-        let decision = try contextBuilder.build(state: selection, batch: selection.batch())
         var next = history
-        let steps = try next.receive(decision.input)
-        try await prepareSignal(input, pending: next.pendingRequestIDs)
+        let steps = try next.receive(input)
+        try await recordTransactionStep(input, pending: next.pendingRequestIDs)
         guard lifecycle == .running || (lifecycle == .paused && cleanup) else { throw HarnessError.notRunning }
         history = next
         for step in steps {

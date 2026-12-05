@@ -5,16 +5,16 @@ import Gateway
 import UI
 
 extension MemoryAgent {
-    func mutateUI(_ intent: MemoryHistoryIntent, context: ProcessingContext) async throws {
-        let consumer = try uiExecution.begin(context.requestID)
-        defer { uiExecution.finish(context.requestID) }
-        let input = try intent.input(sessionID: sessionID)
+    func executeHistoryRequest(_ input: AgentInput) async throws {
+        let context = input.context
+        let consumer = try requestExecution.begin(context.requestID)
+        defer { requestExecution.finish(context.requestID) }
         do {
-            try await receive(context.input(input.payload))
+            try await receive(input)
             var failure: String?
             for _ in 0..<8 {
                 try Task.checkCancellation()
-                guard let envelope = try uiExecution.next(context.requestID, maximumCalls: 2) else {
+                guard let envelope = try requestExecution.next(context.requestID, maximumCalls: 1) else {
                     if let failure { throw HistoryIntentFailure.execution(failure) }
                     return
                 }

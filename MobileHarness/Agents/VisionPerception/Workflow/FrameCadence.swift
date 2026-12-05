@@ -1,5 +1,6 @@
 import AgentCore
 import Foundation
+import FunctionContracts
 
 /// Agent-owned scheduling bounds. App supplies configuration, never motion policy.
 public struct FrameSamplingConfiguration: Sendable {

@@ -73,7 +73,8 @@ public actor ToolRegistry {
     public func resources(for path: String) -> Set<ActionResource> { handler(for: path)?.resources ?? [] }
     public func resources(for call: ToolRequest) throws -> Set<ActionResource> {
         guard let definition = handler(for: call.toolPath) else { return [] }
-        let resolved = try definition.requiredResources(for: Self.request(call))
+        let resolved = try definition.requiredResources(
+            for: FunctionRequest(actionPath: definition.path, parameters: call.arguments))
         guard resolved.allSatisfy({ ActionIdentifier.validName($0.rawValue) }) else {
             throw ToolRegistrationError.invalidDefinition(call.toolPath)
         }
@@ -81,7 +82,9 @@ public actor ToolRegistry {
     }
     public func timeout(for call: ToolRequest) throws -> Duration? {
         guard let definition = handler(for: call.toolPath) else { return nil }
-        return try definition.function.executionBudget(for: Self.request(call)).timeout
+        return try definition.function.executionBudget(
+            for: FunctionRequest(actionPath: definition.path, parameters: call.arguments)
+        ).timeout
     }
     public func handler(for path: String) -> ActionBinding? {
         guard let binding = definitions[path], let function = functions.find(binding.path) else { return nil }
@@ -92,12 +95,6 @@ public actor ToolRegistry {
     public func returnsResult(for path: String) -> Bool {
         (definitions[path]?.directResultPolicy ?? .returning) == .returning
     }
-    private static func request(_ call: ToolRequest) -> FunctionRequest {
-        let parts = call.toolPath.split(separator: ".").map(String.init)
-        // Installed definitions are validated; this request only reaches a matching installed key.
-        return .init(
-            actionPath: .init(domain: parts[0], module: parts[1], function: parts[2]),
-            parameters: call.arguments)
-    }
+
 }
 public enum ToolRegistryError: Error { case queueFull, duplicateHandler }

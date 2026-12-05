@@ -1,14 +1,14 @@
-import Actions
 import AgentCore
 import CallRuntime
-import ExecutionRuntime
 import Foundation
 import FunctionContracts
 import Gateway
 import StorageCore
 import Testing
 
+@testable import Actions
 @testable import Agents
+@testable import ExecutionRuntime
 
 private actor LifecycleGate {
     private var open = false
@@ -63,6 +63,7 @@ private actor ReceiptAgent: Agent {
     func status() -> AgentStatus {
         AgentStatus(lifecycle: lifecycle, queuedInputs: 0, processedInputs: inbox.results.count)
     }
+    func receiveExecution(_ input: AgentInput) throws { try receive(input) }
     func receive(_ input: AgentInput) throws {
         guard lifecycle == .running else { throw HarnessError.notRunning }
         if rejectOnce {
@@ -103,7 +104,7 @@ private func lifecycleInvocation(
         envelope: OutputEnvelope(
             source: owner.agent,
             context: AgentInput(id: UUID().uuidString, sessionID: owner.sessionID, payload: .event("test")).context,
-            output: .actionCall(ActionCall(actionPath: path, channel: "Ordered"))),
+            output: .actionCall(ActionCall(actionPath: path))),
         owner: owner, feedback: feedback, lease: lease)
 }
 
@@ -217,7 +218,7 @@ func cancelledResourceOwnerCleanupWaitsForAcknowledgmentAndAllowsAssistant(scope
         switch scope {
         case "agent": try await resources.close(endpoint: owner.endpoint, incarnation: owner.incarnation)
         case "session": try await resources.close(sessionID: owner.sessionID)
-        default: await resources.shutdown()
+        default: try await resources.closeLifecycle(permanently: true)
         }
         await completed.increment()
     }
@@ -289,7 +290,7 @@ func cancelledLeaseCleanupPreservesAcknowledgedUnlock(operation: String) async t
     try await manager.start(.visionPerception)
     let assistant = try ReceiptAgent(
         capabilities: CapabilityRegistry(actions: [
-            ActionRegistration(alias: "perform", path: lifecyclePath, defaultChannel: "Ordered")
+            ActionRegistration(alias: "perform", path: lifecyclePath)
         ]))
     try await manager.register(assistant, sessionID: replySession)
     try await manager.start(.assistant)
@@ -300,8 +301,8 @@ func cancelledLeaseCleanupPreservesAcknowledgedUnlock(operation: String) async t
         ) { _ in await actions.increment() }
     ])
     let scheduler = ChannelScheduler(registry: registry, resources: resources)
-    let output = await OutputGateway(
-        manager: manager, requests: InputGateway(manager: manager), tools: ToolRegistry(),
+    let output = await AgentOutputRouter(
+        manager: manager, requests: AgentPeerTransport(manager: manager), tools: ToolRegistry(),
         actions: scheduler, sink: { _ in })
     _ = try await output.resourceControl(for: .visionPerception, sessionID: visionSession)
     let owner = ExecutionOwner(
@@ -328,7 +329,7 @@ func cancelledLeaseCleanupPreservesAcknowledgedUnlock(operation: String) async t
     try await output.dispatch(
         OutputEnvelope(
             source: .assistant, context: parent.context,
-            output: .actionCall(ActionCall(actionPath: lifecyclePath, channel: "Ordered")), taskScope: parent.taskScope)
+            output: .actionCall(ActionCall(actionPath: lifecyclePath)), taskScope: parent.taskScope)
     )
     try await scheduler.finish(
         scope: .input(parent.id),
@@ -501,7 +502,8 @@ func cancelledLeaseCleanupPreservesAcknowledgedUnlock(operation: String) async t
     try await manager.start(.assistant)
     let owner = ExecutionOwner(
         agent: .assistant, incarnation: try await manager.identity(.assistant), sessionID: session)
-    let input = InputGateway(manager: manager)
+    let input = AgentPeerTransport(manager: manager)
+    let resultDelivery = AgentExecutionFeedbackDelivery(manager: manager)
     let counter = LifecycleCounter()
     let registry = try ActionRegistry(definitions: [
         ActionBinding(path: lifecyclePath, displayName: "测试动作", kind: .finite, completion: "Effect completed.") {
@@ -509,7 +511,7 @@ func cancelledLeaseCleanupPreservesAcknowledgedUnlock(operation: String) async t
             await counter.increment()
         }
     ])
-    let scheduler = ChannelScheduler(registry: registry) { await input.deliverActionResult($0) }
+    let scheduler = ChannelScheduler(registry: registry) { await resultDelivery.deliverActionResult($0) }
     let invocation = try lifecycleInvocation(owner: owner)
     let execution = try await scheduler.enqueue(invocation: invocation)
     try await scheduler.finish(
@@ -521,7 +523,7 @@ func cancelledLeaseCleanupPreservesAcknowledgedUnlock(operation: String) async t
     #expect(await counter.value == 1)
     #expect(await scheduler.resultSnapshot().last?.delivery == "accepted")
     if let result = results.first {
-        #expect(await input.deliverActionResult(result) == .accepted)
+        #expect(await resultDelivery.deliverActionResult(result) == .accepted)
         #expect(await agent.results().count == 1)
         await #expect(throws: CommunicationError.unauthorized) {
             try await manager.receiveLocally(
@@ -550,7 +552,7 @@ func cancelledLeaseCleanupPreservesAcknowledgedUnlock(operation: String) async t
         envelope: OutputEnvelope(
             source: owner.agent,
             context: AgentInput(id: UUID().uuidString, sessionID: owner.sessionID, payload: .event("test")).context,
-            output: .actionCall(ActionCall(actionPath: lifecyclePath, channel: "Ordered")), roundID: roundID),
+            output: .actionCall(ActionCall(actionPath: lifecyclePath)), roundID: roundID),
         owner: owner, feedback: .terminal)
     try await scheduler.enqueue(invocation: invocation)
     try await scheduler.finish(scope: invocation.envelope.schedulingScope, source: .endpoint(owner))
@@ -579,13 +581,15 @@ func cancelledLeaseCleanupPreservesAcknowledgedUnlock(operation: String) async t
     let replacement = try ReceiptAgent()
     try await manager.register(replacement, sessionID: session)
     try await manager.start(.assistant)
-    let input = InputGateway(manager: manager)
+    let signals = SignalTransport()
+    let input = AgentPeerTransport(manager: manager, signals: signals)
+    let resultDelivery = AgentExecutionFeedbackDelivery(manager: manager)
     let result = ActionResult(
         executionID: UUID().uuidString, owner: owner, path: lifecyclePath, causality: .root(),
         status: .succeeded, effect: .contractCompleted, completion: .completed)
-    #expect(await input.deliverActionResult(result) == .closed)
+    #expect(await resultDelivery.deliverActionResult(result) == .closed)
     #expect(
-        await input.deliverActivityEvent(
+        await resultDelivery.deliverActivityEvent(
             ActivityEvent(
                 activityID: UUID().uuidString, owner: owner, state: .failed, sequence: 1, causality: .root())
         )
@@ -594,12 +598,23 @@ func cancelledLeaseCleanupPreservesAcknowledgedUnlock(operation: String) async t
     #expect(await replacement.activities.isEmpty)
     let current = ExecutionOwner(
         agent: .assistant, incarnation: try await manager.identity(.assistant), sessionID: session)
-    #expect(
-        await input.deliverActivityEvent(
-            ActivityEvent(
-                activityID: UUID().uuidString, owner: current, state: .started, sequence: 1,
-                causality: .root()))
-            == .accepted)
+    let currentResult = ActionResult(
+        executionID: UUID().uuidString, owner: current, path: lifecyclePath, causality: .root(),
+        status: .succeeded, effect: .contractCompleted, completion: .completed)
+    #expect(await resultDelivery.deliverActionResult(currentResult) == .accepted)
+    #expect(await replacement.results() == [currentResult])
+    let activity = ActivityEvent(
+        activityID: UUID().uuidString, owner: current, state: .started, sequence: 1, causality: .root())
+    #expect(await resultDelivery.deliverActivityEvent(activity) == .accepted)
+    #expect(await replacement.activities == [activity])
+    var traces = try await input.observeSignals().makeAsyncIterator()
+    #expect(await traces.next()?.records.isEmpty == true)
+    #expect(await signals.statistics().endpoints == 0)
+    #expect(await signals.statistics().deliveries == 0)
+    await input.shutdown()
+    #expect(await resultDelivery.deliverActivityEvent(activity) == .accepted)
+    await resultDelivery.close()
+    #expect(await resultDelivery.deliverActivityEvent(activity) == .closed)
 }
 
 @Test(.actionCatalog, .timeLimit(.minutes(1))) func terminalSlotIsReservedBeforeActionAdmissionAndDoesNotHoldLane()
@@ -823,7 +838,7 @@ private actor RevocationDevice {
     let session = UUID().uuidString
     try await manager.register(agent, sessionID: session)
     try await manager.start(otherAgent)
-    let input = InputGateway(manager: manager)
+    let input = AgentPeerTransport(manager: manager)
     let count = LifecycleCounter()
     let definition = ActionBinding(
         path: .init(domain: "Fixture", module: "Control", function: "move"), displayName: "Move",
@@ -831,7 +846,7 @@ private actor RevocationDevice {
         resolvingResources: { _ in [ActionResource(rawValue: armResource.rawValue)] },
         handler: { _ in await count.increment() })
     let tools = try ToolRegistry(modules: [DynamicResourceToolFixture(definitions: [definition])])
-    let output = await OutputGateway(
+    let output = await AgentOutputRouter(
         manager: manager, requests: input, tools: tools,
         actions: ChannelScheduler(registry: ActionRegistry(), resources: resources), sink: { _ in })
     let rejected = try await output.dispatch(
@@ -852,8 +867,8 @@ private actor RevocationDevice {
     let session = UUID().uuidString
     try await manager.register(agent, sessionID: session)
     try await manager.start(.assistant)
-    let output = await OutputGateway(
-        manager: manager, requests: InputGateway(manager: manager), tools: ToolRegistry(),
+    let output = await AgentOutputRouter(
+        manager: manager, requests: AgentPeerTransport(manager: manager), tools: ToolRegistry(),
         actions: ChannelScheduler(registry: ActionRegistry(), resources: resources), sink: { _ in })
     let control = try await output.resourceControl(for: .assistant, sessionID: session)
     let lease = try await control.acquire([armResource], .seconds(10))
@@ -880,8 +895,8 @@ private actor RevocationDevice {
     ])
     let scheduler = ChannelScheduler(registry: registry, resources: resources)
     let manager = AgentManager()
-    let output = await OutputGateway(
-        manager: manager, requests: InputGateway(manager: manager), tools: ToolRegistry(),
+    let output = await AgentOutputRouter(
+        manager: manager, requests: AgentPeerTransport(manager: manager), tools: ToolRegistry(),
         actions: scheduler, sink: { _ in })
     let owner = lifecycleOwner()
     try await scheduler.enqueue(invocation: lifecycleInvocation(owner: owner, feedback: .none))
@@ -912,7 +927,8 @@ private actor RevocationDevice {
     try await manager.start(.assistant)
     let owner = ExecutionOwner(
         agent: .assistant, incarnation: try await manager.identity(.assistant), sessionID: session)
-    let input = InputGateway(manager: manager)
+    let input = AgentPeerTransport(manager: manager)
+    let resultDelivery = AgentExecutionFeedbackDelivery(manager: manager)
     let registry = try ActionRegistry(definitions: [
         ActionBinding(
             path: lifecyclePath, displayName: "Simulated failure", kind: .finite, completion: "Report retained.",
@@ -920,7 +936,7 @@ private actor RevocationDevice {
                 .report(ActionReport.failure(.handlerFailed))
             })
     ])
-    let scheduler = ChannelScheduler(registry: registry) { await input.deliverActionResult($0) }
+    let scheduler = ChannelScheduler(registry: registry) { await resultDelivery.deliverActionResult($0) }
     let invocation = try lifecycleInvocation(owner: owner)
     _ = try await scheduler.enqueue(invocation: invocation)
     try await scheduler.finish(scope: .input(invocation.envelope.inputID), source: .endpoint(owner))
@@ -931,7 +947,7 @@ private actor RevocationDevice {
     let invalid = ActionResult(
         executionID: UUID().uuidString, owner: owner, path: lifecyclePath, causality: .root(),
         status: .failed, effect: .unknown, completion: .completed, failure: .handlerFailed)
-    #expect(await input.deliverActionResult(invalid) == .closed)
+    #expect(await resultDelivery.deliverActionResult(invalid) == .closed)
     #expect(await agent.results().count == 1)
     await scheduler.shutdown()
     try await manager.stop(.assistant)
@@ -947,7 +963,7 @@ private struct DynamicResourceToolFixture: ToolModule { let definitions: [Action
     try await manager.start(.assistant)
     let owner = ExecutionOwner(
         agent: .assistant, incarnation: try await manager.identity(.assistant), sessionID: session)
-    let inputGateway = InputGateway(manager: manager)
+    let resultDelivery = AgentExecutionFeedbackDelivery(manager: manager)
     let root = UUID().uuidString
     let turn = AgentTurn(id: UUID().uuidString, ordinal: 9)
     let payload = InputPayload.event("fixture")
@@ -955,9 +971,9 @@ private struct DynamicResourceToolFixture: ToolModule { let definitions: [Action
         id: UUID().uuidString,
         sessionID: session, payload: payload,
         metadata: .init(
-            payload: payload, rootID: root, parentID: UUID().uuidString, hops: 3,
+            payload: payload, rootID: root, parentID: UUID().uuidString,
             deadline: .now.advanced(by: .seconds(-1))), turn: turn)
-    let call = ActionCall(actionPath: lifecyclePath, channel: "main")
+    let call = ActionCall(actionPath: lifecyclePath)
     let invocation = try ScheduledAction(
         envelope: .init(source: .assistant, context: input.context, output: .actionCall(call), sequence: 17),
         owner: owner, feedback: .terminal)
@@ -966,54 +982,23 @@ private struct DynamicResourceToolFixture: ToolModule { let definitions: [Action
             path: lifecyclePath, displayName: "Fixture", kind: .finite,
             completion: "Completed.", handler: { _ in })
     ])
-    let scheduler = ChannelScheduler(registry: registry) { await inputGateway.deliverActionResult($0) }
+    let scheduler = ChannelScheduler(registry: registry) {
+        await resultDelivery.deliverActionResult($0)
+    }
     _ = try await scheduler.enqueue(invocation: invocation)
     try await scheduler.finish(scope: .input(input.id), source: .endpoint(owner))
     await scheduler.finishResultDelivery()
     let received = try #require(await agent.lastInput)
     #expect(received.metadata.rootID == root && received.metadata.parentID == input.id)
-    #expect(received.metadata.hops == 4 && received.metadata.sequence == 17)
+    #expect(received.metadata.sequence == 17)
     #expect(received.turn == turn && received.metadata.origin == .runtime)
     #expect(!received.metadata.expired && received.id != input.id)
     #expect(
         await agent.results().first?.causality
-            == SignalCausality(
+            == ExecutionCausality(
                 envelope: OutputEnvelope(
                     source: .assistant, context: input.context, output: .actionCall(call), sequence: 17)))
     await scheduler.shutdown()
-    try await manager.stop(.assistant)
-}
-
-@Test(.actionCatalog, arguments: [-1, 0, 7, 8]) func activityFeedbackPreservesCausalityAndClosesExhaustedHops(
-    _ hops: Int
-) async throws {
-    let session = UUID().uuidString
-    let agent = try ReceiptAgent()
-    let manager = AgentManager()
-    try await manager.register(agent, sessionID: session)
-    try await manager.start(.assistant)
-    let owner = ExecutionOwner(
-        agent: .assistant, incarnation: try await manager.identity(.assistant), sessionID: session)
-    let gateway = InputGateway(manager: manager)
-    let context = SignalCausality(
-        inputID: UUID().uuidString, rootID: UUID().uuidString, hops: hops,
-        turn: AgentTurn(id: UUID().uuidString, ordinal: 3))
-    let event = ActivityEvent(
-        activityID: UUID().uuidString, owner: owner, state: .started, sequence: 12, causality: context)
-    let result = await gateway.deliverActivityEvent(event)
-    if (0..<8).contains(hops) {
-        #expect(result == .accepted)
-        let input = try #require(await agent.lastInput)
-        #expect(input.metadata.rootID == context.rootID && input.metadata.parentID == context.inputID)
-        #expect(input.metadata.hops == hops + 1 && input.metadata.sequence == 12 && input.turn == context.turn)
-    } else {
-        #expect(result == .closed)
-        #expect(await agent.activities.isEmpty)
-    }
-    let action = ActionResult(
-        executionID: UUID().uuidString, owner: owner, path: lifecyclePath, causality: context,
-        status: .succeeded, effect: .contractCompleted, completion: .completed)
-    #expect(await gateway.deliverActionResult(action) == ((0..<8).contains(hops) ? .accepted : .closed))
     try await manager.stop(.assistant)
 }
 
@@ -1040,31 +1025,39 @@ func hostProducerCancellationPreservesOtherSessionAndOtherAgent() async throws {
     try await manager.register(other)
     try await manager.start(.assistant)
     try await manager.start(otherAgent)
-    let registry = try ActionRegistry(definitions: [
-        ActionBinding(
-            path: lifecyclePath, displayName: "Fixture", kind: .finite, completion: "Actual completion.",
-            completing: { invocation in try await probe.run(try #require(invocation.call.parameters["id"])) })
-    ])
+    let displayPath = ActionPath(domain: "Fixture", module: "Display", function: "perform")
+    let registry = try ActionRegistry(
+        definitions: [lifecyclePath, displayPath].map { path in
+            ActionBinding(
+                path: path, displayName: "Fixture", kind: .finite, completion: "Actual completion.",
+                completing: { invocation in try await probe.run(try #require(invocation.call.parameters["id"])) })
+        })
     let scheduler = ChannelScheduler(registry: registry)
-    let gateway = await OutputGateway(
-        manager: manager, requests: InputGateway(manager: manager), tools: ToolRegistry(),
+    let gateway = await AgentOutputRouter(
+        manager: manager, requests: AgentPeerTransport(manager: manager), tools: ToolRegistry(),
         actions: scheduler, sink: { _ in })
     let session = UUID().uuidString
     let assistantIdentity = try await manager.identity(.assistant)
     let otherIdentity = try await manager.identity(otherAgent)
     var original: OutputEnvelope?
-    for (id, channel, owner) in [
-        ("current", "Control", ExecutionOwner(agent: .assistant, incarnation: assistantIdentity, sessionID: session)),
+    for (id, path, owner) in [
         (
-            "otherSession", "Display",
+            "current", lifecyclePath,
+            ExecutionOwner(agent: .assistant, incarnation: assistantIdentity, sessionID: session)
+        ),
+        (
+            "otherSession", displayPath,
             ExecutionOwner(agent: .assistant, incarnation: assistantIdentity, sessionID: UUID().uuidString)
         ),
-        ("otherAgent", "Control", ExecutionOwner(agent: otherAgent, incarnation: otherIdentity, sessionID: session)),
+        (
+            "otherAgent", lifecyclePath,
+            ExecutionOwner(agent: otherAgent, incarnation: otherIdentity, sessionID: session)
+        ),
     ] {
         let input = AgentInput(id: UUID().uuidString, sessionID: owner.sessionID, payload: .text(id))
         let envelope = OutputEnvelope(
             source: owner.agent, context: input.context,
-            output: .actionCall(ActionCall(actionPath: lifecyclePath, channel: channel, parameters: ["id": id])),
+            output: .actionCall(ActionCall(actionPath: path, parameters: ["id": id])),
             taskScope: input.taskScope)
         if id == "current" { original = envelope }
         try await scheduler.enqueue(invocation: ScheduledAction(envelope: envelope, owner: owner, feedback: .none))
@@ -1108,7 +1101,7 @@ func hostProducerCancellationPreservesOtherSessionAndOtherAgent() async throws {
     #expect(value == 7)
     try await resources.release(lease, owner: owner)
     #expect(await resources.isSettled(armResource))
-    await resources.shutdown()
+    try await resources.closeLifecycle(permanently: true)
 }
 
 @Test(.actionCatalog) func resourceSettlementDistinguishesActiveTransientWork() async throws {
@@ -1127,7 +1120,7 @@ func hostProducerCancellationPreservesOtherSessionAndOtherAgent() async throws {
     await finish.release()
     try await work.value
     #expect(await resources.isSettled(armResource))
-    await resources.shutdown()
+    try await resources.closeLifecycle(permanently: true)
 }
 
 private struct RoundSettlementFixture {
@@ -1138,7 +1131,7 @@ private struct RoundSettlementFixture {
         let descriptor = ActionExecutionDescriptor(
             path: lifecyclePath.executionIdentifier,
             declaration: .init(path: lifecyclePath.executionIdentifier, doc: "Fixture", tagForm: .both),
-            displayName: "Effect", kind: .finite, protocols: [.action], executionPolicy: .scheduled(channel: "Track"),
+            displayName: "Effect", kind: .finite, protocols: [.action], executionPolicy: .scheduled,
             directResultPolicy: .completionOnly)
         port = ActionsExecutionPort(
             catalog: { .init(revision: UUID(), entries: [descriptor]) },
@@ -1160,7 +1153,7 @@ private struct RoundSettlementFixture {
             envelope: .init(
                 schedulingScope: .batch(round),
                 context: context),
-            call: .init(actionPath: lifecyclePath.executionIdentifier), channel: "Track", executionID: id, owner: owner,
+            call: .init(actionPath: lifecyclePath.executionIdentifier), executionID: id, owner: owner,
             feedback: feedback, scope: phase)
     }
 }
@@ -1223,7 +1216,8 @@ private struct RoundSettlementFixture {
     await scheduler.shutdown()
 }
 
-@Test(arguments: [true, false]) func scopedResourceClosePreservesStopFailure(_ bySession: Bool) async throws {
+@Test(arguments: ["endpoint", "session", "lifecycle"])
+func scopedResourceClosePreservesStopFailure(_ mode: String) async throws {
     let owner = lifecycleOwner()
     let calls = LifecycleCounter()
     let resources = try lifecycleResources(stop: {
@@ -1232,10 +1226,10 @@ private struct RoundSettlementFixture {
     })
     _ = try await resources.acquire(resources: [armResource], owner: owner, duration: .seconds(60), revoke: { _ in })
     await #expect(throws: NativeCleanupFailure.self) {
-        if bySession {
-            try await resources.close(sessionID: owner.sessionID)
-        } else {
-            try await resources.close(endpoint: owner.endpoint, incarnation: owner.incarnation)
+        switch mode {
+        case "session": try await resources.close(sessionID: owner.sessionID)
+        case "lifecycle": try await resources.closeLifecycle(permanently: true)
+        default: try await resources.close(endpoint: owner.endpoint, incarnation: owner.incarnation)
         }
     }
     let failure = await resources.cleanupFailure

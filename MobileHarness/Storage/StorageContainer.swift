@@ -22,25 +22,16 @@ public actor StorageContainer {
         self.files = files
         cache = CacheContainer(failures: failures)
     }
-    public func stateSnapshot() async throws -> StorageStateSnapshot {
-        try Task.checkCancellation()
-        return StorageStateSnapshot(
-            path: "storage",
-            runtime: ["ready": .flag(ready), "closed": .flag(closed), "stopped": .flag(stopped)],
-            health: failed ? .fault : .unknown,
-            issues: failed ? [.init(code: "lifecycleFailed", impact: "storageUnavailable")] : [],
-            children: [.init(path: "storage.cache"), .init(path: "storage.files"), .init(path: "storage.database")])
-    }
-    public func stateReaders() async throws -> [String: StorageStateSnapshot.Reader] {
-        let cache = cache
-        let files = files
-        let database = database
-        return [
-            "storage": StorageStateSnapshot.reader(of: self) { try await $0.stateSnapshot() },
-            "storage.cache": StorageStateSnapshot.reader(of: cache) { try await $0.stateSnapshot() },
-            "storage.files": StorageStateSnapshot.reader(of: files) { try await $0.stateSnapshot() },
-            "storage.database": { try await database.stateSnapshot() },
-        ]
+
+    public func statistics() async -> StorageStatistics {
+        let cache = await cache.statistics()
+        let files = files.statistics()
+        return StorageStatistics(
+            ready: ready, closed: closed, stopped: stopped, failed: failed,
+            cacheEntries: cache.entries, cacheBytes: cache.bytes, cacheCapacityBytes: cache.capacityBytes,
+            audioScopes: cache.audioScopes, cameraImages: cache.cameraImages, cameraImageBytes: cache.cameraImageBytes,
+            closingScopes: cache.closingScopes, cacheClosed: cache.closed, fileHandles: files.files,
+            documents: files.documents, filesClosed: files.closed, databasePhase: await database.phase.rawValue)
     }
     public func start() async throws(StorageFailure) {
         do {
@@ -122,4 +113,23 @@ public actor StorageContainer {
             throw failures.report("root", "stop", error)
         }
     }
+}
+
+public struct StorageStatistics: Sendable {
+    public let ready: Bool
+    public let closed: Bool
+    public let stopped: Bool
+    public let failed: Bool
+    public let cacheEntries: Int
+    public let cacheBytes: Int
+    public let cacheCapacityBytes: Int
+    public let audioScopes: Int
+    public let cameraImages: Int
+    public let cameraImageBytes: Int
+    public let closingScopes: Int
+    public let cacheClosed: Bool
+    public let fileHandles: Int
+    public let documents: Int
+    public let filesClosed: Bool
+    public let databasePhase: String
 }

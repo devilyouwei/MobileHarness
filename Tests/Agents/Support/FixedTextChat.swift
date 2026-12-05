@@ -1,9 +1,10 @@
 import AgentCore
 import Foundation
+import FunctionContracts
 import ModelKit
-import PlatformKit
 import Synchronization
 
+@testable import Actions
 @testable import Agents
 
 /// Test-only deterministic capability; production Assistant always requires an injected model.
@@ -30,15 +31,7 @@ struct FixtureCameraFact: Codable, Sendable {
     var needsSettings = false
     var displayedMediaID: String?
     var savedMediaID: String?
-    var business: [String: PlatformStateSnapshot.Value] {
-        [
-            "enabled": .flag(enabled), "perceptionEnabled": .flag(false),
-            "lensOwner": enabled ? .text("capture") : .unknown,
-            "busy": .flag(busy), "needsSettings": .flag(needsSettings),
-            "displayedPreviewID": displayedMediaID.map { .text($0) } ?? .unknown,
-            "savedMediaID": savedMediaID.map { .text($0) } ?? .unknown,
-        ]
-    }
+
 }
 final class FixtureFactCell<Value: Sendable>: Sendable {
     private let memory: Mutex<Value>
@@ -50,89 +43,114 @@ final class PublicStateFixtureOwner: Sendable {
     let camera: FixtureFactCell<FixtureCameraFact>
     let application = FixtureFactCell(["scene": "active", "modelPreparation": "idle"])
     init(ready: Bool = false) { camera = FixtureFactCell(FixtureCameraFact(enabled: ready, running: ready)) }
-    func context() throws -> AgentStateContext {
-        let context = AgentStateContext()
-        try FixedPlatformState.register(in: context, camera: { [camera] in camera.read() })
-        try context.register(
-            "agents.applicationcontrol",
-            source: ContainerContextSource { [self] in
-                ContainerContextValue(application.read())
-            })
-        try context.register(
-            "actions.camera",
-            source: ContainerContextSource { [self] in
-                ContainerContextValue(camera.read().business)
-            })
-        try context.register(
-            "agents.writer", source: ContainerContextSource { ContainerContextValue(["phase": "idle"]) })
-        try context.register("actions.robot", source: ContainerContextSource { ContainerContextValue(false) })
-        try context.register(
-            "actions.robot.motion", source: ContainerContextSource { ContainerContextValue([String: String]()) })
-        for name in ["ui.navigation", "ui.camera", "ui.album", "ui.home.expression", "ui.windows", "ui.island"] {
-            try context.register(name, source: ContainerContextSource { ContainerContextValue([String: String]()) })
-        }
-        return context
+    func context() throws -> AgentActionsContext { try fixtureActionsContext(states: states()) }
+    func states() -> [BoundAppState] {
+        [
+            fixtureState("Camera.presentation", schema: .object([])) { [camera] in camera.read() },
+            fixtureState("Speech.listening", schema: .object([])) {
+                SpeechActions.ListeningPolicy(enabled: false, paused: false, revision: 0)
+            },
+            fixtureState("Device.clock", schema: .map(.string)) {
+                ["localDateTime": "2026-10-25T12:00:00+08:00", "weekday": "Sunday", "timeZone": "Asia/Shanghai"]
+            },
+            fixtureState("Device.battery", schema: .number) { 0.75 },
+            ReadOnlyAppState<Void>(
+                path: ActionIdentifier(path: "Camera.preview")!, doc: "Current synthetic capture.",
+                schema: .array(.image)
+            ) { [camera] _ in
+                guard let id = camera.read().displayedMediaID else { return .init(facts: Data("[]".utf8)) }
+                return .init(
+                    facts: try JSONEncoder().encode([id]),
+                    images: [
+                        .init(
+                            id: id, mimeType: "image/jpeg", width: 1, height: 1, data: Data([0xff, 0xd8, 0xff, 0xd9]))
+                    ])
+            }.bound(to: ()),
+        ]
     }
 }
-func publicStateFixture() throws -> AgentStateContext { try PublicStateFixtureOwner().context() }
+func publicStateFixture() throws -> AgentActionsContext { try PublicStateFixtureOwner().context() }
 
-/// Explicit synthetic native facts; shared workflow tests never sample the host device.
-struct FixedPlatformState: PlatformStateReading {
-    nonisolated static var sourceNames: [String] {
-        PlatformStateSource.allCases.map { "platform.system." + $0.rawValue }.sorted()
+/// Uses the compiled App declarations, with in-memory effects supplied by each fixture.
+func fixtureActionAssembly(
+    states: [BoundAppState] = [], overrides: [ActionFunction] = [],
+    perform: @escaping ActionCompletionHandler = { _ in .completed }
+) throws -> BehaviorAssembly {
+    let fallbackStates: [BoundAppState] = [
+        fixtureState("Speech.speaking", schema: .object([])) {
+            SpeakingPolicySnapshot(enabled: true, wakeCondition: nil)
+        },
+        fixtureState("Device.clock", schema: .map(.string)) {
+            ["localDateTime": "2026-10-25T12:00:00+08:00", "weekday": "Sunday", "timeZone": "Asia/Shanghai"]
+        },
+    ]
+    let declared = Set(states.map(\.declaration.path))
+    let installedStates = states + fallbackStates.filter { !declared.contains($0.declaration.path) }
+    let mountPaths = Set(SystemActionApp.mountControls.map(\.declaration.path))
+    let implementations = Dictionary(uniqueKeysWithValues: overrides.map { ($0.path, $0) })
+    let functions = CapabilityModules.declarations.filter { !mountPaths.contains($0.path) }.map { declaration in
+        implementations[declaration.path]
+            ?? ActionFunction(
+                path: declaration.path, declaration: declaration, displayName: declaration.path.description,
+                kind: .finite, completion: "Synthetic test result.", completing: perform)
     }
-    nonisolated static func register(
-        in context: AgentStateContext, camera: @escaping @Sendable () -> FixtureCameraFact = { FixtureCameraFact() }
-    ) throws {
-        try context.registerMedia(
-            "actions.camera.preview",
-            read: { _ in
-                let id = camera().displayedMediaID
-                return .init(
-                    facts: try JSONEncoder().encode(["latestPreviewID": id]),
-                    images: id.map { [.init(id: $0, width: 1, height: 1, data: Data([1]))] } ?? [])
-            }, reset: { _ in })
-        try AgentStateBindings.register(in: context, names: ["platform.vision.camera"]) { _ in
-            let value = camera()
-            return PlatformStateSnapshot(
-                path: "platform.vision.camera",
-                business: [
-                    "running": .flag(value.running), "phase": .text(value.running ? "running" : "stopped"),
-                    "facing": .text(value.selectedFacing),
-                ])
-        }
-        try AgentStateBindings.register(in: context, names: sourceNames) { path in
-            guard let raw = path.split(separator: ".").last,
-                let source = PlatformStateSource(rawValue: String(raw))
-            else { throw ContainerContextError.missing }
-            let data = try await FixedPlatformState().snapshot(source)
-            let facts = try JSONDecoder().decode([String: PlatformStateSnapshot.Value].self, from: data)
-            return PlatformStateSnapshot(path: path, business: facts)
-        }
+    return try BehaviorAssembly(
+        capabilityModules: [FixtureActionModule(definitions: functions, appStates: installedStates)])
+}
+
+private struct FixtureActionModule: CapabilityModule {
+    let definitions: [ActionFunction]
+    let appStates: [BoundAppState]
+}
+
+func fixtureAssistantRegistry(loading paths: [String] = []) throws -> CapabilityRegistry {
+    var mount = try ActionCapabilityMount(
+        root: CapabilityModules.tree(for: fixtureActionAssembly()),
+        startup: AgentConfigurations.appAccess(named: "Assistant").startup)
+    for path in paths { try mount.load(path) }
+    let catalog = try CapabilityRegistry(
+        actions: mount.view().loadedDeclarations.map { .init(alias: $0.path.description, declaration: $0) })
+    return try AssistantAgent.runtimeCapabilities(catalog)
+}
+
+func fixtureActionsContext(states: [BoundAppState] = [], startupPaths: Set<String> = []) throws
+    -> AgentActionsContext
+{
+    let context = AgentActionsContext()
+    let assembly = try fixtureActionAssembly(states: states)
+    try context.registerAppStates(in: CapabilityModules.tree(for: assembly, startupPaths: startupPaths))
+    return context
+}
+
+/// Synthetic App states use the production Actions tree rather than independent Agent producers.
+func fixtureState<Value: Encodable & Sendable>(
+    _ path: String, schema: ActionStateSchema,
+    read: @escaping @Sendable () throws -> Value
+) -> BoundAppState {
+    ReadOnlyAppState<Void>(path: ActionIdentifier(path: path)!, doc: "Synthetic test observation.", schema: schema) {
+        _ in
+        .init(facts: try JSONEncoder().encode(read()))
+    }.bound(to: ())
+}
+func fixtureAppContext(states: [BoundAppState]) throws -> AgentActionsContext {
+    var states = states
+    if !states.contains(where: { $0.declaration.path.description == "Speech.speaking" }) {
+        states.append(
+            fixtureState("Speech.speaking", schema: .object([])) {
+                SpeakingPolicySnapshot(enabled: true, wakeCondition: nil)
+            })
     }
-    func snapshot(_ source: PlatformStateSource) throws -> Data {
-        let fields: [String: Any]
-        switch source {
-        case .time:
-            fields = ["localDateTime": "2026-10-25T12:00:00+08:00", "weekday": "Sunday", "timeZone": "Asia/Shanghai"]
-        case .power: fields = ["batteryLevel": 0.75, "batteryState": "unplugged", "lowPowerMode": false]
-        case .thermal: fields = ["state": "nominal"]
-        case .network:
-            fields = [
-                "status": "unknown", "interfaces": [String](), "expensive": NSNull(), "constrained": NSNull(),
-                "observedAt": NSNull(),
-            ]
-        case .permissions:
-            fields = [
-                "camera": "notDetermined", "microphone": "notDetermined", "photosAddOnly": "notDetermined",
-                "photosReadWrite": "notDetermined", "bluetooth": "notDetermined",
-            ]
-        case .audio:
-            fields = ["inputs": [String](), "outputs": [String](), "inputMuted": false, "interrupted": NSNull()]
-        case .locale: fields = ["identifier": "en_US", "preferredLanguage": "en-US", "region": "US"]
-        case .accessibility:
-            fields = ["voiceOver": false, "reduceMotion": false, "closedCaptions": false, "monoAudio": false]
-        }
-        return try JSONSerialization.data(withJSONObject: fields, options: [.sortedKeys])
+    let apps = Set(states.map { $0.declaration.path.domain }).sorted()
+    let children = try apps.map { app in
+        try ActionCapabilityNode(
+            path: app, summary: "Synthetic " + app,
+            children: ActionCapabilityNode.modules(
+                for: app, actions: [], states: states.filter { $0.declaration.path.domain == app }))
     }
+    let context = AgentActionsContext()
+    try context.registerAppStates(
+        in: ActionCapabilityNode(
+            path: "", summary: "System", children: children,
+            startupPaths: Set(apps)))
+    return context
 }

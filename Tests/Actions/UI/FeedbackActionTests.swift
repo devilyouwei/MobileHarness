@@ -1,10 +1,10 @@
-import Actions
 import ExecutionRuntime
 import Foundation
 import FunctionContracts
 import StorageCore
 import Testing
 
+@testable import Actions
 @testable import Agents
 
 private actor FeedbackProbe {
@@ -15,7 +15,8 @@ private actor FeedbackProbe {
 }
 private func feedbackInput(_ function: String, _ parameters: [String: String] = [:]) -> FunctionInvocation {
     FunctionInvocation(
-        call: .init(actionPath: .init(domain: "UI", module: "Feedback", function: function), parameters: parameters),
+        call: .init(
+            actionPath: .init(domain: "Avatar", module: "", function: function), parameters: parameters),
         context: .init(
             source: "assistant", sessionID: UUID().uuidString, inputID: UUID().uuidString),
         executionID: UUID().uuidString, results: ActionReportStore())
@@ -23,39 +24,53 @@ private func feedbackInput(_ function: String, _ parameters: [String: String] = 
 
 @Test func reusableFeedbackActionsForwardDefaultsAndExplicitParameters() async throws {
     let probe = FeedbackProbe()
-    try await UIActions.playCue(invocation: feedbackInput("playCue"), using: { request, _ in await probe.cue(request) })
-    try await UIActions.vibrate(
-        invocation: feedbackInput("vibrate"), using: { request, _ in await probe.haptic(request) })
-    try await UIActions.playCue(
-        invocation: feedbackInput("playCue", ["cue": "confirm", "volume": "0.4"]),
-        using: { request, _ in await probe.cue(request) })
-    try await UIActions.vibrate(
+    try await AvatarActionApp(
+        feedback: FeedbackControl(feedback: ClosureFeedbackPort(onCue: { request, _ in await probe.cue(request) }))
+    ).playCue(
+        invocation: feedbackInput("playCue"))
+    try await AvatarActionApp(
+        feedback: FeedbackControl(
+            feedback: ClosureFeedbackPort(onHaptic: { request, _ in await probe.haptic(request) }))
+    )
+    .vibrate(invocation: feedbackInput("vibrate"))
+    try await AvatarActionApp(
+        feedback: FeedbackControl(feedback: ClosureFeedbackPort(onCue: { request, _ in await probe.cue(request) }))
+    ).playCue(
+        invocation: feedbackInput("playCue", ["cue": "confirm", "volume": "0.4"]))
+    try await AvatarActionApp(
+        feedback: FeedbackControl(
+            feedback: ClosureFeedbackPort(onHaptic: { request, _ in await probe.haptic(request) }))
+    )
+    .vibrate(
         invocation: feedbackInput(
-            "vibrate", ["style": "rigid", "intensity": "0.95", "count": "2", "intervalMS": "120"]),
-        using: { request, _ in await probe.haptic(request) })
+            "vibrate", ["style": "rigid", "intensity": "0.95", "count": "2", "intervalMS": "120"]))
     #expect(await probe.cues == [try .init(), try .init(cue: .confirm, volume: 0.4)])
     #expect(await probe.haptics == [try .init(), try .init(style: .rigid, intensity: 0.95, count: 2, intervalMS: 120)])
 }
 
-@Test(arguments: [["cue": "privateSiri"], ["volume": "nan"], ["volume": "1.1"], ["unexpected": "x"]])
+@Test(arguments: [["cue": "privateSiri"], ["volume": "nan"], ["volume": "1.1"]])
 func invalidCueArgumentsNeverInvokeNativeEffect(_ arguments: [String: String]) async {
     let probe = FeedbackProbe()
     await #expect(throws: ActionArguments.ValidationError.self) {
-        try await UIActions.playCue(
-            invocation: feedbackInput("playCue", arguments), using: { request, _ in await probe.cue(request) })
+        try await AvatarActionApp(
+            feedback: FeedbackControl(feedback: ClosureFeedbackPort(onCue: { request, _ in await probe.cue(request) }))
+        )
+        .playCue(invocation: feedbackInput("playCue", arguments))
     }
     #expect(await probe.cues.isEmpty)
 }
 
 @Test(arguments: [
     ["style": "siri"], ["intensity": "-0.1"], ["intensity": "inf"], ["count": "4"], ["intervalMS": "39"],
-    ["unexpected": "x"],
 ])
 func invalidHapticArgumentsNeverInvokeNativeEffect(_ arguments: [String: String]) async {
     let probe = FeedbackProbe()
     await #expect(throws: ActionArguments.ValidationError.self) {
-        try await UIActions.vibrate(
-            invocation: feedbackInput("vibrate", arguments), using: { request, _ in await probe.haptic(request) })
+        try await AvatarActionApp(
+            feedback: FeedbackControl(
+                feedback: ClosureFeedbackPort(onHaptic: { request, _ in await probe.haptic(request) })
+            )
+        ).vibrate(invocation: feedbackInput("vibrate", arguments))
     }
     #expect(await probe.haptics.isEmpty)
 }
@@ -72,12 +87,12 @@ func invalidHapticArgumentsNeverInvokeNativeEffect(_ arguments: [String: String]
     #expect(muted.count == samples.count && muted.allSatisfy { $0 == 0 })
 }
 
-@Test(.actionCatalog) func feedbackFunctionsRemainCanonicalWithoutSkillExposure() throws {
-    let feedback = UIModule.declarations.filter { $0.path.module == "Feedback" }
+@Test(.actionCatalog) func feedbackFunctionsRemainCanonicalInTheirApp() throws {
+    let feedback = AvatarActionApp.nodeDefinition.declarations().filter {
+        ["playCue", "vibrate"].contains($0.path.function)
+    }
     #expect(Set(feedback.map(\.path.function)) == ["playCue", "vibrate"])
-    let skill = try AgentConfigurations.skill("basic-interaction")
-    #expect(!skill.functions.contains { $0.path == "UI.Feedback.playCue" })
-    #expect(!skill.functions.contains { $0.path == "UI.Feedback.vibrate" })
+    #expect(feedback.allSatisfy { $0.path.domain == "Avatar" && $0.path.module.isEmpty })
     let cue = try #require(feedback.first { $0.path.function == "playCue" })
     #expect(
         cue.parameters.first { $0.name == "cue" }?.values == [
@@ -87,7 +102,7 @@ func invalidHapticArgumentsNeverInvokeNativeEffect(_ arguments: [String: String]
 
 @Test func listeningActionForwardsConfiguredFeedback() async throws {
     let call = FunctionRequest(
-        actionPath: .init(domain: "Speech", module: "Listening", function: "update"),
+        actionPath: .init(domain: "Speech", module: "", function: "update"),
         parameters: [
             "enabled": "true", "paused": "false", "revision": "2", "cue": "soft", "volume": "0.6",
             "hapticStyle": "rigid", "hapticIntensity": "0.9",
@@ -95,7 +110,7 @@ func invalidHapticArgumentsNeverInvokeNativeEffect(_ arguments: [String: String]
     let input = FunctionInvocation(
         call: call, context: feedbackInput("playCue").context, executionID: UUID().uuidString,
         results: ActionReportStore())
-    try await SpeechActions.update(invocation: input) { enabled, paused, revision, configuration in
+    try await SpeechListeningOperation.update(invocation: input) { enabled, paused, revision, configuration in
         #expect(enabled && !paused && revision == 2)
         #expect(configuration.cue.cue == .soft && configuration.cue.volume == 0.6)
         #expect(configuration.haptic.style == .rigid && configuration.haptic.intensity == 0.9)
@@ -103,7 +118,8 @@ func invalidHapticArgumentsNeverInvokeNativeEffect(_ arguments: [String: String]
 }
 
 @Test func missingFeedbackCapabilityReportsFailureWithoutNoOpSuccess() async throws {
-    let definition = try #require(UIModule.feedbackDefinitions(feedback: nil).first { $0.path.function == "playCue" })
+    let definition = try #require(
+        AvatarActionApp(feedback: FeedbackControl()).definitions.first { $0.path.function == "playCue" })
     await #expect(throws: UIActions.FeedbackError.self) {
         try await FunctionExecutor.perform(feedbackInput("playCue"), definition: definition)
     }
@@ -117,11 +133,11 @@ func invalidListeningFeedbackDoesNotReachPolicyOrNativeEffects(_ invalid: [Strin
     arguments.merge(invalid) { _, new in new }
     let input = FunctionInvocation(
         call: .init(
-            actionPath: .init(domain: "Speech", module: "Listening", function: "update"), parameters: arguments),
+            actionPath: .init(domain: "Speech", module: "", function: "update"), parameters: arguments),
         context: feedbackInput("playCue").context, executionID: UUID().uuidString,
         results: ActionReportStore())
     await #expect(throws: ActionArguments.ValidationError.self) {
-        try await SpeechActions.update(invocation: input) { _, _, _, _ in
+        try await SpeechListeningOperation.update(invocation: input) { _, _, _, _ in
             Issue.record("Invalid arguments reached listening policy")
         }
     }
@@ -161,3 +177,11 @@ func invalidListeningFeedbackDoesNotReachPolicyOrNativeEffects(_ invalid: [Strin
         if let primary { throw primary }
     }
 #endif
+
+@Test func instanceFeedbackIgnoresParametersUnusedByItsMethod() async throws {
+    let probe = FeedbackProbe()
+    let owner = AvatarActionApp(
+        feedback: FeedbackControl(feedback: ClosureFeedbackPort(onCue: { request, _ in await probe.cue(request) })))
+    try await owner.playCue(invocation: feedbackInput("playCue", ["unused": "value"]))
+    #expect(await probe.cues == [try .init()])
+}

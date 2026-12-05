@@ -9,6 +9,7 @@ import Observation
         case video(URL)
     }
     public private(set) var selection: String?
+    public internal(set) var photoScale = 1.0
     public private(set) var image: CGImage?
     public private(set) var player: AVPlayer?
     public private(set) var revision = UUID()
@@ -49,11 +50,18 @@ import Observation
         loaded = true
     }
 
+    public func zoomPhoto(to scale: Double) throws {
+        guard image != nil else { throw WindowError.missing }
+        guard scale.isFinite, (1...4).contains(scale) else { throw PresentationCaptureError.invalidValue }
+        photoScale = scale
+    }
+
     public func grid() {
         revision = UUID()
         player?.pause()
         player = nil
         image = nil
+        photoScale = 1
         selection = nil
         presented = nil
     }

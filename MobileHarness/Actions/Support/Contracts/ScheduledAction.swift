@@ -10,7 +10,7 @@ public enum ExecutionScope: Hashable, Sendable {
     case group(String)
 }
 
-/// Agent–Action invocation envelope (internal Signal). Scheduling correlation is independent of the producer's business protocol.
+/// Agent–Action invocation envelope. Scheduling correlation is independent of the producer's business protocol.
 public struct ExecutionEnvelope: Sendable {
     public let invocationSnapshot: ActionInvocationSnapshot?
     public var source: String { context.source }
@@ -36,7 +36,7 @@ public struct ExecutionEnvelope: Sendable {
         self.correlation = correlation
     }
 }
-/// Retained by copies of one Signal request. A delayed request cannot cross a scope retirement.
+/// Retained by copies of one execution request. A delayed request cannot cross a scope retirement.
 public final class ActionAdmissionTicket: Sendable {
     private enum State {
         case pending
@@ -66,10 +66,10 @@ public final class ActionAdmissionTicket: Sendable {
     }
 }
 
-/// Agent → Action invocation (internal Signal) admitted through the Actions execution engine.
+/// Agent → Action invocation admitted through the Actions execution engine.
 public struct ScheduledAction: Sendable {
     public let scope: CallScope?
-    public let channel: String
+    public var channel: String { call.actionPath.nodePath }
     public let execution: FunctionInvocation
     public var executionID: String { execution.executionID }
     public let envelope: ExecutionEnvelope
@@ -81,21 +81,19 @@ public struct ScheduledAction: Sendable {
     public let admissionTicket: ActionAdmissionTicket
     public let prepared: PreparedAction?
     public init(
-        envelope: ExecutionEnvelope, call: FunctionRequest, channel: String? = nil,
+        envelope: ExecutionEnvelope, call: FunctionRequest,
         executionID: String = UUID().uuidString, owner: ExecutionOwner? = nil,
         feedback: ActionFeedback = .none, lease: ResourceLease? = nil, prepared: PreparedAction? = nil,
         results: (any FunctionReporting)? = nil, scope: CallScope? = nil,
         admissionTicket: ActionAdmissionTicket = .init()
     ) throws {
-        let channel = ActionTagRuntime.canonicalChannel(channel)
-        guard channel.isEmpty || ActionIdentifier.validName(channel),
+        guard call.actionPath.isValid,
             owner.map({ $0.endpoint == envelope.source && $0.sessionID == envelope.sessionID })
                 ?? (feedback == .none && lease == nil),
             lease.map({ $0.owner == owner }) ?? true
         else { throw ActionExecutionError.invalidInvocation }
         self.admissionTicket = admissionTicket
         self.scope = scope
-        self.channel = channel
         self.envelope = envelope
         self.feedback = feedback
         self.lease = lease
@@ -106,7 +104,7 @@ public struct ScheduledAction: Sendable {
     }
     public func preparing(_ ticket: PreparedAction, lease: ResourceLease? = nil) throws -> Self {
         try Self(
-            envelope: envelope, call: call, channel: channel, executionID: executionID,
+            envelope: envelope, call: call, executionID: executionID,
             owner: owner, feedback: feedback, lease: lease ?? self.lease, prepared: ticket, results: execution.results,
             scope: scope,
             admissionTicket: admissionTicket)

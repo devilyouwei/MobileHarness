@@ -1,10 +1,14 @@
 import Foundation
 import StorageCore
 
-public protocol AgentMessageRepository: Sendable {
+public protocol InvocationEvidenceRepository: Sendable {
     var storageScope: UUID { get }
     func archiveInvocationEvidence(_ id: String, ownerContext: String, data: Data) async throws
     func invocationEvidence(_ id: String) async throws -> Data
+}
+
+public protocol AgentMessageRepository: Sendable {
+    var storageScope: UUID { get }
     func enqueueAgentMessage(_ value: AgentCommunicationRecord) async throws
     func agentMessage(_ id: String) async throws -> AgentCommunicationRecord?
     func isAgentMessageConsumed(_ id: String) async throws -> Bool
@@ -12,11 +16,14 @@ public protocol AgentMessageRepository: Sendable {
     func receiveAgentMessage(_ id: String, receiver: String, consumed: Bool) async throws
 }
 
-extension AgentMessageRepository {
+extension InvocationEvidenceRepository {
     public func archiveInvocationEvidence(_ id: String, ownerContext: String, data: Data) async throws {
         throw RecordStorageError.invalidRecord
     }
     public func invocationEvidence(_ id: String) async throws -> Data { throw RecordStorageError.invalidRecord }
+}
+
+extension AgentMessageRepository {
     public func enqueueAgentMessage(_ value: AgentCommunicationRecord) async throws {
         throw RecordStorageError.invalidRecord
     }

@@ -9,20 +9,12 @@ import UI
 final class AppCameraAccess: AgentCameraAccess {
     let value: any ActionsCameraAccess
     init(_ value: any ActionsCameraAccess) { self.value = value }
-    func previewSnapshot(scope: String) async throws -> MultimodalContextSnapshot {
-        try await value.previewSnapshot(scope: scope)
-    }
-    func resetPreviewSelection(scope: String) async { await value.resetPreviewSelection(scope: scope) }
     func pauseVisionForModelMaintenance() async { await value.pauseVisionForModelMaintenance() }
 }
 @MainActor final class AppDeviceAccess: AgentDeviceAccess {
     let value: any ActionsDeviceAccess
     init(_ value: any ActionsDeviceAccess) { self.value = value }
-    func openPage() { value.openPage() }
-    func closePage() { value.closePage() }
-    func openSystemSettings() { value.openSystemSettings() }
-    var initialFence: String { value.initialFence }
-    func stopFence() -> String { value.stopFence() }
+    var snapshot: BluetoothViewSnapshot { value.snapshot }
 }
 @MainActor @available(iOS 27, *)
 final class AppVoiceLifecycle: AgentVoiceLifecycle {

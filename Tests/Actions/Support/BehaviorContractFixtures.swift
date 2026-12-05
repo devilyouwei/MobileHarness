@@ -1,4 +1,3 @@
-import Actions
 import AgentCore
 import Agents
 import CallRuntime
@@ -7,6 +6,9 @@ import Foundation
 import FunctionContracts
 import Gateway
 import StorageCore
+import UI
+
+@testable import Actions
 
 // Test callers explicitly cross the same validated Gateway boundary as production.
 extension ActionInvocation {
@@ -51,8 +53,7 @@ extension FunctionInput {
                 ActionCall(
                     actionPath: .init(
                         domain: call.actionPath.domain, module: call.actionPath.module,
-                        function: call.actionPath.function),
-                    channel: (self as? ActionInvocation)?.channel ?? "main", parameters: call.parameters)),
+                        function: call.actionPath.function), parameters: call.parameters)),
             sequence: context.sequence)
     }
 }
@@ -125,8 +126,126 @@ extension ScheduledAction {
         // Kept out of production API after test callers migrate to the throwing initializer.
         do {
             return try Self(
-                envelope: envelope, call: call.executionRequest.functionRequest, channel: call.channel,
+                envelope: envelope, call: call.executionRequest.functionRequest,
                 executionID: executionID)
         } catch { preconditionFailure("Invalid scheduled invocation: \(error)") }
+    }
+}
+
+// Test-only partial hosts select real instance Node functions, not production compatibility modules.
+/// Each fixture installs the Actions bound by its real NexArm App ports.
+struct NexArmGestureModule: CapabilityModule {
+    private let perform: @Sendable (NexArmActions.GestureRequest, any FunctionInput) async throws -> Void
+    init(perform: @escaping @Sendable (NexArmActions.GestureRequest, any FunctionInput) async throws -> Void) {
+        self.perform = perform
+    }
+    var definitions: [ActionFunction] {
+        NexArmActionApp(
+            gestures: ArmGestures(perform: perform),
+            motion: NexArmMotion(perform: perform, move: { _, _ in throw ActionExecutionError.invalidInvocation })
+        ).definitions.filter { $0.path.function != "shakeBase" }
+    }
+}
+struct NexArmBaseModule: CapabilityModule {
+    private let move: @Sendable (Int, any FunctionInput) async throws -> Void
+    init(move: @escaping @Sendable (Int, any FunctionInput) async throws -> Void) { self.move = move }
+    var definitions: [ActionFunction] {
+        NexArmActionApp(
+            motion: NexArmMotion(perform: { _, _ in throw ActionExecutionError.invalidInvocation }, move: move)
+        )
+        .definitions.filter { $0.path.function == "shakeBase" }
+    }
+}
+
+struct NexArmTrackingModule: CapabilityModule {
+    private let aim: @Sendable (Double, Double, any FunctionInput) async throws -> Void
+    init(aim: @escaping @Sendable (Double, Double, any FunctionInput) async throws -> Void) { self.aim = aim }
+    var definitions: [ActionFunction] { NexArmActionApp(tracking: NexArmTracking(send: aim)).definitions }
+}
+
+/// Typed effect substitutes for instance Node tests. Unconfigured effects fail explicitly.
+struct ClosureExpressionPort: ExpressionPresentationCapability {
+    func setReplyWaiting(_ enabled: Bool, requestID: String, invocation: any FunctionInput) async throws {
+        throw ActionExecutionError.invalidInvocation
+    }
+    var onPresent: @Sendable (UIActions.Emotion, any FunctionInput) async throws -> Void = { _, _ in
+        throw ActionExecutionError.invalidInvocation
+    }
+    var onRestore: @Sendable (any FunctionInput) async throws -> Void = { _ in
+        throw ActionExecutionError.invalidInvocation
+    }
+    var onSet: @Sendable (UIActions.Emotion, any FunctionInput) async throws -> Void = { _, _ in
+        throw ActionExecutionError.invalidInvocation
+    }
+    func presentExpression(_ emotion: UIActions.Emotion, invocation: any FunctionInput) async throws {
+        try await onPresent(emotion, invocation)
+    }
+    func restoreExpression(invocation: any FunctionInput) async throws { try await onRestore(invocation) }
+    func setExpression(_ emotion: UIActions.Emotion, invocation: any FunctionInput) async throws {
+        try await onSet(emotion, invocation)
+    }
+}
+struct ClosureAvatarUpdates: AvatarPresentationCapability {
+    var onText: @Sendable (String, any FunctionInput) async throws -> Void = { _, _ in
+        throw ActionExecutionError.invalidInvocation
+    }
+    var onTranscript: @Sendable (String, any FunctionInput) async throws -> Void = { _, _ in
+        throw ActionExecutionError.invalidInvocation
+    }
+    var onFinish: @Sendable (any FunctionInput) async throws -> Void = { _ in
+        throw ActionExecutionError.invalidInvocation
+    }
+    var onBegin: @Sendable (any FunctionInput) async throws -> Void = { _ in
+        throw ActionExecutionError.invalidInvocation
+    }
+    var onGaze: @Sendable (UIActions.Gaze, any FunctionInput) async throws -> Void = { _, _ in
+        throw ActionExecutionError.invalidInvocation
+    }
+    var onVoiceState: @Sendable (UIActions.VoiceState, any FunctionInput) async throws -> Void = { _, _ in
+        throw ActionExecutionError.invalidInvocation
+    }
+    func present(_ text: String, invocation: any FunctionInput) async throws { try await onText(text, invocation) }
+    func presentTranscript(_ text: String, invocation: any FunctionInput) async throws {
+        try await onTranscript(text, invocation)
+    }
+    func finishTranscript(invocation: any FunctionInput) async throws { try await onFinish(invocation) }
+    func beginReplyTurn(invocation: any FunctionInput) async throws { try await onBegin(invocation) }
+    func present(_ target: UIActions.Gaze, invocation: any FunctionInput) async throws {
+        try await onGaze(target, invocation)
+    }
+    func presentVoiceState(_ state: UIActions.VoiceState, invocation: any FunctionInput) async throws {
+        try await onVoiceState(state, invocation)
+    }
+}
+struct ClosureFeedbackPort: UIFeedbackCapability {
+    var onCue: @Sendable (UIActions.CueRequest, any FunctionInput) async throws -> Void = { _, _ in
+        throw ActionExecutionError.invalidInvocation
+    }
+    var onHaptic: @Sendable (UIActions.HapticRequest, any FunctionInput) async throws -> Void = { _, _ in
+        throw ActionExecutionError.invalidInvocation
+    }
+    func playCue(_ request: UIActions.CueRequest, invocation: any FunctionInput) async throws {
+        try await onCue(request, invocation)
+    }
+    func vibrate(_ request: UIActions.HapticRequest, invocation: any FunctionInput) async throws {
+        try await onHaptic(request, invocation)
+    }
+}
+struct UnusedProviderSettings: ProviderSettingsCapability {
+    func restoreSettings(requestID: String, sessionID: String) async throws {
+        throw ActionExecutionError.invalidInvocation
+    }
+    func saveSettings(requestID: String, sessionID: String) async throws {
+        throw ActionExecutionError.invalidInvocation
+    }
+}
+struct UnusedResourceInventory: ModelResourceInventoryCapability {
+    func snapshotResources() async throws -> [ModelResourceFact] { throw ActionExecutionError.invalidInvocation }
+}
+
+struct ClosurePosePort: PosePresentationCapability {
+    let apply: @Sendable (Actions.PoseOverlay) async throws -> Void
+    func present(_ overlay: Actions.PoseOverlay, sessionID: String) async throws {
+        try await apply(overlay)
     }
 }

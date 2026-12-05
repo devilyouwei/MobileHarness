@@ -73,7 +73,7 @@ extension LiveRuntimeTests {
             sampling: FrameSamplingConfiguration(maximumInterval: 0.000001, initialInterval: 0),
             context: try AgentContextRepository(
                 agent: AgentID(rawValue: "visionPerception"), scope: UUID().uuidString,
-                state: VisionPerceptionContextState())
+                state: PoseInferenceContext())
         )
         let observations = AsyncStream<AgentMessage>.makeStream(bufferingPolicy: .bufferingOldest(8))
         try await agent.bind(
@@ -131,7 +131,7 @@ extension LiveRuntimeTests {
             sampling: FrameSamplingConfiguration(maximumInterval: 0.000001, initialInterval: 0),
             context: try AgentContextRepository(
                 agent: AgentID(rawValue: "visionPerception"), scope: UUID().uuidString,
-                state: VisionPerceptionContextState())
+                state: PoseInferenceContext())
         )
         try await agent.bind(AgentMessaging { _, _, _ in DeliveryReport() })
         try await agent.start()
@@ -171,7 +171,7 @@ extension LiveRuntimeTests {
             sampling: FrameSamplingConfiguration(maximumInterval: 0.000001, initialInterval: 0),
             context: try AgentContextRepository(
                 agent: AgentID(rawValue: "visionPerception"), scope: UUID().uuidString,
-                state: VisionPerceptionContextState())
+                state: PoseInferenceContext())
         )
         try await agent.bind(
             AgentMessaging { _, _, _ in
@@ -218,85 +218,60 @@ extension LiveRuntimeTests {
         let session = UUID().uuidString
         let manager = AgentManager()
         let model = ControlledPose()
-        let role = try VisionPerceptionAgent(
-            sessionID: session,
-            context: AgentContextRepository(
-                agent: .visionPerception, scope: session, state: CameraTransactionContextState()))
-        try await role.start()
         let vision = try PoseInferenceWorkflow(
             pose: model, sessionID: session,
             sampling: FrameSamplingConfiguration(maximumInterval: 0.000001, initialInterval: 0),
-            track: { pose, input in
-                do { try await role.track(pose, input: input) } catch {
-                    Issue.record("Local tracking rejected the pose: \(error)")
-                }
-            },
             context: try AgentContextRepository(
                 agent: AgentID(rawValue: "visionPerception"), scope: UUID().uuidString,
-                state: VisionPerceptionContextState())
+                state: PoseInferenceContext())
         )
         let second = ObservationRecorder(id: "second")
         let third = ObservationRecorder(id: "third")
-        let secondConfig = try AgentConfiguration(
-            contracts: AgentContracts.communication,
-            data: JSONSerialization.data(withJSONObject: [
-                "version": 9, "category": "cognition", "id": "second", "actions": [String: [String]](), "tools": [],
-                "signals": [
-                    "requests": [], "feedback": [],
-                    "subscriptions": [
-                        [
-                            "channel": "perception.vision.pose", "protocol": "perception.vision.pose.v1",
-                            "sources": ["visionPerception"],
-                        ]
-                    ],
-                    "publications": [],
-                ],
-            ]))
-        let thirdConfig = try AgentConfiguration(
-            contracts: AgentContracts.communication,
-            data: JSONSerialization.data(withJSONObject: [
-                "version": 9, "category": "cognition", "id": "third", "actions": [String: [String]](), "tools": [],
-                "signals": [
-                    "requests": [], "feedback": [],
-                    "subscriptions": [
-                        [
-                            "channel": "perception.vision.pose", "protocol": "perception.vision.pose.v1",
-                            "sources": ["visionPerception"],
-                        ]
-                    ],
-                    "publications": [],
-                ],
-            ]))
+        let subscribers = try ["second", "third"].map { id in
+            try fixtureAgentConfiguration(
+                id,
+                communication: .init(
+                    requests: [], publications: [],
+                    subscriptions: [
+                        .init(
+                            channel: "perception.vision.pose", protocol: "perception.vision.pose.v1",
+                            sources: ["visionPerception"])
+                    ]))
+        }
         let policy = try CommunicationPolicy(
             contracts: AgentContracts.communication,
             configurations: AgentConfigurations.all()
-                + (withSubscribers ? [secondConfig, thirdConfig] : []))
+                + (withSubscribers ? subscribers : []))
         try await manager.register(third, sessionID: session)
         await third.start()
         try await manager.register(vision, sessionID: session)
         try await manager.register(second, sessionID: session)
         await second.start()
-        let input = InputGateway(manager: manager, policy: policy)
+        let input = AgentPeerTransport(manager: manager, policy: policy)
         let recorder = OverlayRecorder()
         let actions = ChannelScheduler(registry: try testActionRegistry(handlers: [:]), maximumTrackedScopes: 1)
         let tools = ToolRegistry()
-        try await tools.registerCompletion("UI.Gaze.moveEyes") { invocation in
-            try await UIActions.moveEyes(invocation: invocation) { target, _ in
-                #expect(target.x == 0 && target.y == 0)
-            }
+        try await tools.registerCompletion("Avatar.moveEyes") { invocation in
+            try await GazeControl(
+                updates: ClosureAvatarUpdates(onGaze: { target, _ in
+                    #expect(target.x == 0 && target.y == 0)
+                })
+            ).moveEyes(invocation: invocation)
         }
-        try await tools.registerCompletion("UI.Pose.showPose") { invocation in
-            try await UIActions.showPose(invocation: invocation) { overlay, _ in
-                #expect(overlay.people.isEmpty)
-                await recorder.record(overlay.sequence)
-            }
+        try await tools.registerCompletion("Camera.showPose") { invocation in
+            try await PoseDisplay(
+                pose: ClosurePosePort { overlay in
+                    #expect(overlay.people.isEmpty)
+                    await recorder.record(overlay.sequence)
+                }
+            ).showPose(invocation: invocation)
         }
-        let output = await OutputGateway(
+        let output = await AgentOutputRouter(
             manager: manager, requests: input, tools: tools, actions: actions, policy: policy,
             sink: { _ in })
         if withSubscribers {
-            _ = try await output.consumer(for: second)
-            _ = try await output.consumer(for: third)
+            _ = try await output.bindOutput(for: second)
+            _ = try await output.bindOutput(for: third)
         }
         try await vision.bind(output.messaging(for: .visionPerception))
         try await vision.start()
@@ -337,8 +312,6 @@ extension LiveRuntimeTests {
         #expect(await second.inputs.count == (withSubscribers ? 3 : 0))
         #expect(await third.inputs.count == (withSubscribers ? 3 : 0))
         #expect(await model.calls.count == 3)
-        #expect(await role.status().processedInputs == 3)
-        await role.stop()
         await manager.stopAll()
         await output.shutdown()
     }
@@ -349,17 +322,17 @@ extension LiveRuntimeTests {
         id: UUID().uuidString, sessionID: UUID().uuidString, payload: .text("test"))
     let call = ToolCall(
         id: UUID().uuidString,
-        toolPath: "UI.Pose.showPose",
+        toolPath: "Camera.showPose",
         arguments: ["payload": "{\"sequence\":1,\"timestamp\":0,\"rotation\":9,\"people\":[]}"]
     )
     let envelope = OutputEnvelope(
         source: .visionPerception, context: input.context, output: .toolCall(call), taskScope: input.taskScope)
     await #expect(throws: UIActions.PoseError.invalidPayload) {
-        try await UIActions.showPose(
-            invocation: ActionInvocation(tool: call.executionRequest, context: envelope.executionContext)
-        ) { _, _ in
-            Issue.record("Invalid pose reached UI")
-        }
+        try await PoseDisplay(
+            pose: ClosurePosePort { _ in
+                Issue.record("Invalid pose reached UI")
+            }
+        ).showPose(invocation: ActionInvocation(tool: call.executionRequest, context: envelope.executionContext))
     }
 }
 
@@ -369,10 +342,10 @@ extension LiveRuntimeTests {
     let registry = try VisionPerceptionAgent.runtimeCapabilities()
     #expect(
         registry.permits(
-            ToolCall(id: UUID().uuidString, toolPath: "UI.Gaze.moveEyes", arguments: ["x": "0", "y": "0"])))
+            ToolCall(id: UUID().uuidString, toolPath: "Avatar.moveEyes", arguments: ["x": "0", "y": "0"])))
     #expect(
         registry.permits(
-            ToolCall(id: UUID().uuidString, toolPath: "UI.Pose.showPose", arguments: ["payload": "{}"])))
+            ToolCall(id: UUID().uuidString, toolPath: "Camera.showPose", arguments: ["payload": "{}"])))
 }
 
 private struct CrowdPose: PoseCapability {
@@ -394,7 +367,7 @@ extension LiveRuntimeTests {
             pose: CrowdPose(), sessionID: session,
             context: try AgentContextRepository(
                 agent: AgentID(rawValue: "visionPerception"), scope: UUID().uuidString,
-                state: VisionPerceptionContextState())
+                state: PoseInferenceContext())
         )
         try await agent.bind(AgentMessaging { _, _, _ in throw CommunicationError.noRecipients })
         try await agent.start()
@@ -415,25 +388,26 @@ extension LiveRuntimeTests {
             return
         }
         #expect((call.arguments["payload"]?.utf8.count ?? Int.max) <= 3000)
-        try await UIActions.showPose(
-            invocation: ActionInvocation(tool: call.executionRequest, context: envelope.executionContext)
-        ) {
-            overlay, _ in
-            #expect(overlay.statistics?.isValid == true)
-            #expect(overlay.statistics?.inferenceMilliseconds != nil)
-            #expect(overlay.people.count == 6)
-            #expect(overlay.people.allSatisfy { $0.count == 17 })
-            #expect(overlay.people[0][0] == Actions.PoseOverlay.Joint(x: 5000, y: 7500, confidence: 900))
-        }
+        try await PoseDisplay(
+            pose: ClosurePosePort { overlay in
+                #expect(overlay.statistics?.isValid == true)
+                #expect(overlay.statistics?.inferenceMilliseconds != nil)
+                #expect(overlay.people.count == 6)
+                #expect(overlay.people.allSatisfy { $0.count == 17 })
+                #expect(overlay.people[0][0] == Actions.PoseOverlay.Joint(x: 5000, y: 7500, confidence: 900))
+            }
+        ).showPose(invocation: ActionInvocation(tool: call.executionRequest, context: envelope.executionContext))
         let gazeEnvelope = try #require(await stream.next())
         guard case .toolCall(let gazeCall) = gazeEnvelope.output else {
             Issue.record("Missing gaze Action after the skeleton")
             return
         }
         #expect(gazeEnvelope.sequence == 1 && gazeEnvelope.sessionID == session)
-        try await UIActions.moveEyes(invocation: ActionInvocation(call: gazeCall, envelope: gazeEnvelope)) { gaze, _ in
-            #expect(abs(gaze.x) < 0.001 && gaze.y > 0)
-        }
+        try await GazeControl(
+            updates: ClosureAvatarUpdates(onGaze: { gaze, _ in
+                #expect(abs(gaze.x) < 0.001 && gaze.y > 0)
+            })
+        ).moveEyes(invocation: ActionInvocation(call: gazeCall, envelope: gazeEnvelope))
         await agent.stop()
     }
 }
@@ -448,7 +422,7 @@ extension LiveRuntimeTests {
             sampling: FrameSamplingConfiguration(maximumInterval: 0.000001, initialInterval: 0),
             context: try AgentContextRepository(
                 agent: AgentID(rawValue: "visionPerception"), scope: UUID().uuidString,
-                state: VisionPerceptionContextState())
+                state: PoseInferenceContext())
         )
         try await agent.start()
         for i: UInt64 in 1...9 {
@@ -473,12 +447,11 @@ extension LiveRuntimeTests {
             Issue.record("Missing tool")
             return
         }
-        try await UIActions.showPose(
-            invocation: ActionInvocation(tool: call.executionRequest, context: envelope.executionContext)
-        ) {
-            overlay, _ in
-            #expect(overlay.sequence == 9)
-        }
+        try await PoseDisplay(
+            pose: ClosurePosePort { overlay in
+                #expect(overlay.sequence == 9)
+            }
+        ).showPose(invocation: ActionInvocation(tool: call.executionRequest, context: envelope.executionContext))
         await agent.stop()
     }
 }
@@ -511,7 +484,7 @@ extension LiveRuntimeTests {
             pose: model, sessionID: session,
             context: try AgentContextRepository(
                 agent: AgentID(rawValue: "visionPerception"), scope: UUID().uuidString,
-                state: VisionPerceptionContextState())
+                state: PoseInferenceContext())
         )
         let observed = AsyncStream<AgentMessage>.makeStream(bufferingPolicy: .bufferingOldest(1))
         try await agent.bind(
@@ -595,7 +568,7 @@ extension LiveRuntimeTests {
             sampling: FrameSamplingConfiguration(maximumInterval: 0.000001, initialInterval: 0),
             context: try AgentContextRepository(
                 agent: AgentID(rawValue: "visionPerception"), scope: UUID().uuidString,
-                state: VisionPerceptionContextState())
+                state: PoseInferenceContext())
         )
         try await agent.bind(AgentMessaging { value, _, _ in try await port.publish(value) })
         try await agent.start()
@@ -617,11 +590,11 @@ extension LiveRuntimeTests {
                 Issue.record("Missing tool")
                 return
             }
-            try await UIActions.showPose(
-                invocation: ActionInvocation(tool: call.executionRequest, context: envelope.executionContext)
-            ) { overlay, _ in
-                #expect(overlay.sequence == i)
-            }
+            try await PoseDisplay(
+                pose: ClosurePosePort { overlay in
+                    #expect(overlay.sequence == i)
+                }
+            ).showPose(invocation: ActionInvocation(tool: call.executionRequest, context: envelope.executionContext))
             guard case .toolCall = try #require(await displays.next()).output else {
                 Issue.record("Missing gaze Action")
                 return
@@ -665,7 +638,7 @@ extension LiveRuntimeTests {
             sampling: FrameSamplingConfiguration(maximumInterval: 0.000001, initialInterval: 0),
             context: try AgentContextRepository(
                 agent: AgentID(rawValue: "visionPerception"), scope: UUID().uuidString,
-                state: VisionPerceptionContextState())
+                state: PoseInferenceContext())
         )
         try await agent.start()
         try await processCameraFixture(
@@ -708,7 +681,7 @@ extension LiveRuntimeTests {
             pose: EmptyPose(), sessionID: session,
             context: try AgentContextRepository(
                 agent: AgentID(rawValue: "visionPerception"), scope: UUID().uuidString,
-                state: VisionPerceptionContextState())
+                state: PoseInferenceContext())
         )
         let manager = AgentManager()
         try await manager.register(agent, sessionID: session)
@@ -718,7 +691,7 @@ extension LiveRuntimeTests {
             agent: .visionPerception, incarnation: try await manager.identity(.visionPerception), sessionID: session)
         let result = ActionResult(
             executionID: UUID().uuidString, owner: owner,
-            path: ActionPath(domain: "UI", module: "Gaze", function: "moveEyes"), causality: .root(),
+            path: ActionPath(domain: "Avatar", module: "", function: "moveEyes"), causality: .root(),
             status: .succeeded, effect: .contractCompleted, completion: .completed)
         #expect(!agent.descriptor.inputs.contains(.actionResult))
         #expect(!agent.descriptor.inputs.contains(.toolResult))
@@ -748,7 +721,7 @@ extension LiveRuntimeTests {
             pose: CrowdPose(), sessionID: session,
             context: try AgentContextRepository(
                 agent: AgentID(rawValue: "visionPerception"), scope: UUID().uuidString,
-                state: VisionPerceptionContextState())
+                state: PoseInferenceContext())
         )
         try await agent.bind(
             AgentMessaging { _, _, _ in
@@ -768,7 +741,7 @@ extension LiveRuntimeTests {
                 await agent.stop()
                 return
             }
-            #expect(call.toolPath == "UI.Pose.showPose")
+            #expect(call.toolPath == "Camera.showPose")
             _ = await output.next()  // Independent gaze output.
         }
         #expect(await agent.publicationRejections == 0)
@@ -786,7 +759,7 @@ extension LiveRuntimeTests {
             pose: EmptyPose(), sessionID: session,
             context: try AgentContextRepository(
                 agent: AgentID(rawValue: "visionPerception"), scope: UUID().uuidString,
-                state: VisionPerceptionContextState())
+                state: PoseInferenceContext())
         )
         try await agent.bind(AgentMessaging { _, _, _ in DeliveryReport() })
         try await agent.start()
@@ -807,21 +780,20 @@ extension LiveRuntimeTests {
         let presentation = try JSONDecoder().decode(UI.PoseOverlay.self, from: Data(payload.utf8))
         #expect(presentation.sequence == frame.sequence)
         #expect(presentation.rotation == frame.rotation)
-        try await UIActions.showPose(
-            invocation: ActionInvocation(tool: call.executionRequest, context: envelope.executionContext)
-        ) {
-            overlay, _ in
-            let statistics = try #require(overlay.statistics)
-            #expect(presentation.people.count == overlay.people.count)
-            #expect(presentation.statistics?.inferenceMilliseconds == statistics.inferenceMilliseconds)
-            #expect(statistics.isValid)
-            #expect(try #require(statistics.queueMilliseconds) >= 20)
-            #expect(try #require(statistics.totalMilliseconds) >= 20)
-            #expect(statistics.framesPerSecond == nil)
-            let interval = try #require(statistics.detectionIntervalMilliseconds)
-            #expect((0...250).contains(interval))
-            #expect(statistics.replacements == 0)
-        }
+        try await PoseDisplay(
+            pose: ClosurePosePort { overlay in
+                let statistics = try #require(overlay.statistics)
+                #expect(presentation.people.count == overlay.people.count)
+                #expect(presentation.statistics?.inferenceMilliseconds == statistics.inferenceMilliseconds)
+                #expect(statistics.isValid)
+                #expect(try #require(statistics.queueMilliseconds) >= 20)
+                #expect(try #require(statistics.totalMilliseconds) >= 20)
+                #expect(statistics.framesPerSecond == nil)
+                let interval = try #require(statistics.detectionIntervalMilliseconds)
+                #expect((0...250).contains(interval))
+                #expect(statistics.replacements == 0)
+            }
+        ).showPose(invocation: ActionInvocation(tool: call.executionRequest, context: envelope.executionContext))
         await agent.stop()
     }
 }
@@ -1089,7 +1061,7 @@ extension LiveRuntimeTests {
             pose: model, sessionID: session, sampling: FrameSamplingConfiguration(maximumObservationLatency: 0.5),
             context: try AgentContextRepository(
                 agent: AgentID(rawValue: "visionPerception"), scope: UUID().uuidString,
-                state: VisionPerceptionContextState())
+                state: PoseInferenceContext())
         )
         try await agent.bind(
             AgentMessaging { _, parent, _ in
@@ -1167,7 +1139,7 @@ extension LiveRuntimeTests {
     let decision = AgentDecisionContext(
         snapshot: AgentContext(
             agentID: .visionPerception,
-            scopeID: input.sessionID, state: VisionPerceptionContextState()), input: input)
+            scopeID: input.sessionID, state: PoseInferenceContext()), input: input)
     let request = try VisionPerceptionContextBuilder().build(state: decision, batch: decision.batch())
     #expect(throws: ImageInputError.invalidFrame) { try request.inferenceRequest() }
 }
@@ -1178,7 +1150,7 @@ extension LiveRuntimeTests {
         pose: ControlledPose(), sessionID: session,
         context: try AgentContextRepository(
             agent: .visionPerception, scope: UUID().uuidString,
-            state: VisionPerceptionContextState()))
+            state: PoseInferenceContext()))
     try await agent.start()
     await #expect(throws: HarnessError.unsupportedInput) {
         try await agent.receive(
@@ -1224,7 +1196,7 @@ extension LiveRuntimeTests {
             sampling: FrameSamplingConfiguration(maximumInterval: 0.000001, initialInterval: 0),
             context: try AgentContextRepository(
                 agent: AgentID(rawValue: "visionPerception"), scope: UUID().uuidString,
-                state: VisionPerceptionContextState()))
+                state: PoseInferenceContext()))
         try await agent.start()
         func send(_ sequence: UInt64) async throws {
             try await processCameraFixture(
@@ -1263,7 +1235,7 @@ extension LiveRuntimeTests {
             pose: model, sessionID: session,
             context: try AgentContextRepository(
                 agent: AgentID(rawValue: "visionPerception"), scope: UUID().uuidString,
-                state: VisionPerceptionContextState()))
+                state: PoseInferenceContext()))
         try await agent.start()
         for sequence in 1...3 {
             try await processCameraFixture(
@@ -1292,7 +1264,7 @@ extension LiveRuntimeTests {
             pose: model, sessionID: session,
             context: try AgentContextRepository(
                 agent: AgentID(rawValue: "visionPerception"), scope: UUID().uuidString,
-                state: VisionPerceptionContextState()))
+                state: PoseInferenceContext()))
         try await agent.start()
         try await processCameraFixture(
             AgentInput(id: "frame", sessionID: session, payload: .image(image(0, sequence: 1))), using: agent)
@@ -1316,7 +1288,7 @@ extension LiveRuntimeTests {
             pose: RecoverablePose(failures: 0), sessionID: "input-fixture",
             context: try AgentContextRepository(
                 agent: AgentID(rawValue: "visionPerception"), scope: UUID().uuidString,
-                state: VisionPerceptionContextState()))
+                state: PoseInferenceContext()))
         try await agent.start()
         await agent.failInput(CommunicationError.scopeClosed)
         var output = agent.outputs.makeAsyncIterator()
@@ -1336,7 +1308,7 @@ extension LiveRuntimeTests {
             pose: RecoverablePose(failures: 0), sessionID: "health-fixture",
             context: try AgentContextRepository(
                 agent: AgentID(rawValue: "visionPerception"), scope: UUID().uuidString,
-                state: VisionPerceptionContextState()))
+                state: PoseInferenceContext()))
         try await agent.start()
         try await Task.sleep(for: .milliseconds(3050))
         #expect(await agent.health().diagnostic?.code == "vision.input.stalled")
@@ -1359,7 +1331,7 @@ extension LiveRuntimeTests {
             pose: RecoverablePose(failures: 0), sessionID: "presentation-health",
             context: try AgentContextRepository(
                 agent: AgentID(rawValue: "visionPerception"), scope: UUID().uuidString,
-                state: VisionPerceptionContextState()))
+                state: PoseInferenceContext()))
         try await agent.start()
         await agent.presentationFinished(failure: "fixture Metal handler rejected the frame")
         let health = await agent.health()
@@ -1409,7 +1381,7 @@ extension LiveRuntimeTests {
             pose: model, sessionID: session,
             context: try AgentContextRepository(
                 agent: AgentID(rawValue: "visionPerception"), scope: UUID().uuidString,
-                state: VisionPerceptionContextState(),
+                state: PoseInferenceContext(),
                 persistence: AgentContextPersistence(load: { nil }, commit: { _, _ in await persistence.commit() })))
         try await agent.start()
         try await processCameraFixture(
@@ -1446,13 +1418,13 @@ extension LiveRuntimeTests {
             pose: RecoverablePose(failures: 0), sessionID: session,
             context: try AgentContextRepository(
                 agent: AgentID(rawValue: "visionPerception"), scope: UUID().uuidString,
-                state: VisionPerceptionContextState()))
+                state: PoseInferenceContext()))
         let manager = AgentManager()
         try await manager.register(agent, sessionID: session)
         try await agent.start()
-        let gateway = await OutputGateway(
-            manager: manager, requests: InputGateway(manager: manager), tools: ToolRegistry(), sink: { _ in })
-        let consumer = try await gateway.consumer(for: agent)
+        let gateway = await AgentOutputRouter(
+            manager: manager, requests: AgentPeerTransport(manager: manager), tools: ToolRegistry(), sink: { _ in })
+        let consumer = try await gateway.bindOutput(for: agent)
         let state = RuntimeLogState()
         let workflow = AgentRuntimeLogWorkflow(log: state)
         let fixture = try await RuntimeFailurePresentationFixture(log: state)
@@ -1463,7 +1435,7 @@ extension LiveRuntimeTests {
         await agent.failInput(CommunicationError.scopeClosed)
         var output = agent.outputs.makeAsyncIterator()
         let terminal = try #require(await output.next())
-        let result = try await consumer.execute(terminal)
+        let result = try await consumer.route(terminal)
         #expect(!result.isError)
         let deadline = ContinuousClock.now.advanced(by: .seconds(5))
         while state.runtimeIssues.isEmpty, ContinuousClock.now < deadline { await Task.yield() }

@@ -39,16 +39,9 @@ public final class FilesContainer: Sendable {
         self.workspaces = FileNamespace(
             root: workspaces ?? settings.deletingLastPathComponent().appendingPathComponent("WebWorkspaces"), owner: id)
     }
-    public func stateSnapshot() async throws -> StorageStateSnapshot {
-        try Task.checkCancellation()
-        return state.withLock {
-            StorageStateSnapshot(
-                path: "storage.files",
-                runtime: [
-                    "closed": .flag($0.closed), "files": .count($0.files.count),
-                    "documents": .count($0.documents.count),
-                ])
-        }
+
+    public func statistics() -> (closed: Bool, files: Int, documents: Int) {
+        state.withLock { ($0.closed, $0.files.count, $0.documents.count) }
     }
     public func start() throws {
         do {

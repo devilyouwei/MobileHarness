@@ -32,7 +32,7 @@ PlatformKit owns the reusable NexArm device capabilities below, independent of a
 
 [ConnectivityContainer](../README.md) owns the link instances. Callers submit native packets and receive admission results, telemetry and typed errors. The implementation uses system frameworks and has no dependency on another project module.
 
-[Actions NexArm](../../../Actions/NexArm/README.md) owns targets, home/gesture geometry, tracking algorithms, resource ownership and execution reports. Its [connection owner](../../../Actions/NexArm/Connection/README.md) coordinates remembered-device selection, explicit user disconnect and recovery lifetime using SDK policy. Localization belongs to upper layers. Native write acceptance does not establish physical arrival or action success.
+[Actions NexArm](../../../Actions/Apps/NexArm/README.md) owns targets, home/gesture geometry, tracking algorithms, resource ownership and execution reports. Its [connection owner](../../../Actions/Apps/NexArm/README.md) coordinates remembered-device selection, explicit user disconnect and recovery lifetime using SDK policy. Localization belongs to upper layers. Native write acceptance does not establish physical arrival or action success.
 
 | Source | Implementation |
 | --- | --- |
@@ -120,7 +120,7 @@ Fixed-size saturating counters record writes, pacing/system deferrals, flow-cont
 
 ## Passive reflexive reads
 
-NexArmBluetoothLink.reflectedState is a resident State reference. Unsupported implementations return nil; NexArmBluetooth seeds the actual disconnected/unknown-power state at construction and the native publisher updates the reference before yielding each business event. Inspection reads memory without calling native(), creating a driver or consuming the business stream. Operational status() retains its original behavior. Connectivity projects connection/revision, feedback age/freshness and six motor positions in encoder counts (motor IDs 1–6); no feedback is unknown, and disconnect invalidates current positions. The two-second freshness criterion is observation validity, not motion arrival, physical clearance or an automatic control policy. Native faults, feedback loss and query quarantine remain distinguishable from business targets.
+NexArmBluetoothLink.currentTelemetry returns the latest copied native transport telemetry without creating a driver or consuming business events. The BLE driver owns the incremental packet decoder and resets it with the connection. Snapshot publication updates a separate synchronized cache before yielding to observers. Unsupported links return nil. Actions owns public feedback age, freshness and position State interpretation.
 
 Native power/connection enums declare stable raw-value vocabularies for State observation. Runtime generation/revision counters retain exact UInt64 values. No State read starts a native operation.
 

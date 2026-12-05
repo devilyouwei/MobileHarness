@@ -2,13 +2,17 @@ import Foundation
 
 #if os(iOS)
     import SwiftUI
+    import UIKit
 
     @MainActor
     public struct BluetoothSettingsView: View {
         @Environment(\.locale) private var appCopyLocale
         private var appCopy: AppLanguage { AppLanguage(preferredLanguage: appCopyLocale.identifier) }
+        @Environment(\.openURL) private var openURL
         @Bindable var state: BluetoothSettingsState
         private let controls: any BluetoothControlling
+        @State private var scanID: UUID? = UUID()
+        @State private var scanFailure: String?
         @State private var forgetting = false
         @State private var deviceForDetail: BluetoothDeviceRow?
         public init(state: BluetoothSettingsState, controls: any BluetoothControlling) {
@@ -37,8 +41,20 @@ import Foundation
                 }
             }
             .preferredColorScheme(.dark)
-            .task { controls.openPage() }
-            .onDisappear { controls.closePage() }
+            .task(id: scanID) {
+                guard let id = scanID else { return }
+                defer { if scanID == id && !Task.isCancelled { scanID = nil } }
+                guard state.canScan else { return }
+                scanFailure = nil
+                do {
+                    let devices = try await controls.scan()
+                    try Task.checkCancellation()
+                    if scanID == id && state.canScan { state.nearby = devices }
+                } catch {
+                    if !Task.isCancelled && scanID == id { scanFailure = error.localizedDescription }
+                }
+            }
+            .onDisappear { controls.stopMotorControl() }
             .confirmationDialog(
                 appCopy.text("Forget this robot arm?"), isPresented: $forgetting, titleVisibility: .visible
             ) {
@@ -51,10 +67,12 @@ import Foundation
             Section {
                 LabeledContent(appCopy.text("Bluetooth"), value: availabilityText)
                 LabeledContent(
-                    appCopy.text("Robot arm connection"), value: appCopy.text(state.connectionPresentation.title))
+                    appCopy.text("Robot arm connection"), value: appCopy.text(state.summary))
                 if state.availability == .denied {
-                    Button(appCopy.text("Allow Bluetooth in System Settings"), action: controls.openSystemSettings)
-                        .accessibilityIdentifier("settings.bluetooth.permission")
+                    Button(appCopy.text("Allow Bluetooth in System Settings")) {
+                        if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+                    }
+                    .accessibilityIdentifier("settings.bluetooth.permission")
                 }
             } footer: {
                 Text(appCopy.text("The last device reconnects automatically until manually disconnected."))
@@ -80,19 +98,21 @@ import Foundation
                         deviceRow(device)
                     }
                     Button {
-                        if state.scanning { controls.stopScan() } else { controls.scan() }
+                        scanID = scanID == nil ? UUID() : nil
                     } label: {
                         HStack {
                             Text(
-                                state.scanning ? appCopy.text("Stop scanning") : appCopy.text("Scan for nearby devices")
+                                scanID != nil ? appCopy.text("Stop scanning") : appCopy.text("Scan for nearby devices")
                             )
                             Spacer()
-                            if state.scanning { ProgressView() }
+                            if scanID != nil { ProgressView() }
                         }
                     }
                     .disabled(!state.canScan)
                     .accessibilityIdentifier("settings.bluetooth.scan")
-                    if state.otherDevices.isEmpty && !state.scanning {
+                    if let scanFailure {
+                        Text(scanFailure).foregroundStyle(.secondary)
+                    } else if state.otherDevices.isEmpty && scanID == nil {
                         Text(appCopy.text("No devices found")).foregroundStyle(.secondary)
                     }
                 } header: {

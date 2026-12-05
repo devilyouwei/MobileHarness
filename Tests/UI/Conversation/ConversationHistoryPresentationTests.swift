@@ -490,17 +490,17 @@ private func taskReferenceFixture(owner: String?, snapshot: String?) throws -> H
 
 @Test func historyFunctionCatalogSeparatesRecordedActionsAndToolsWithoutChangingExport() throws {
     let source =
-        #"{"actions":[{"path":"Camera.Preview.open","alias":"openCamera","channel":"Display","required":[],"optional":["lens"]},{"path":"Camera.Preview.close","alias":"closeCamera","channel":"Display","required":[],"optional":[]}],"tools":[{"path":"History.Conversation.read","alias":"readHistory","required":["id"],"optional":["offset"],"definitionJSON":"{\"type\":\"function\"}"}]}"#
+        #"{"actions":[{"path":"Camera.Preview.open","alias":"openCamera","channel":"Display","required":[],"optional":["lens"]},{"path":"Camera.Preview.close","alias":"closeCamera","channel":"Display","required":[],"optional":[]}],"tools":[{"path":"History.read","alias":"readHistory","required":["id"],"optional":["offset"],"definitionJSON":"{\"type\":\"function\"}"}]}"#
     let catalog = try ConversationHistoryPresentation.functionCatalog(source)
     #expect(catalog.actions.map(\.alias) == ["openCamera", "closeCamera"])
-    #expect(catalog.tools.count == 1 && catalog.tools[0].path == "History.Conversation.read")
+    #expect(catalog.tools.count == 1 && catalog.tools[0].path == "History.read")
     #expect(catalog.actions[0].channel == "Display" && catalog.actions[0].optional == ["lens"])
     #expect(catalog.tools[0].channel == nil && catalog.tools[0].required == ["id"])
     #expect(catalog.tools[0].definitionJSON == #"{"type":"function"}"#)
     var turn = try taskReferenceFixture(owner: nil, snapshot: nil)
     turn.decisionMetadata = try JSONDecoder().decode(
         HistoryDecisionMetadata.self,
-        from: JSONSerialization.data(withJSONObject: ["mode": "default", "skills": [:], "catalogJSON": source]))
+        from: JSONSerialization.data(withJSONObject: ["mode": "default", "catalogJSON": source]))
     let exported = try JSONDecoder().decode(HistoryTurn.self, from: ConversationHistoryPresentation.jsonData(turn))
     #expect(exported.decisionMetadata?.catalogJSON == source)
 }
@@ -675,7 +675,7 @@ func historyFunctionCatalogRejectsCorruptSnapshotsRatherThanInventingEmptyGroups
     #expect(cleared.generationRounds == nil && cleared.modelRequests == nil && cleared.model.isEmpty)
     #expect(cleared.id == turn.id && cleared.messageID == turn.messageID && cleared.response == turn.response)
     #expect(
-        cleared.historyTaskID == turn.historyTaskID && cleared.decisionMetadata?.skills == turn.decisionMetadata?.skills
+        cleared.historyTaskID == turn.historyTaskID && cleared.decisionMetadata?.taskID == turn.decisionMetadata?.taskID
     )
     #expect(cleared.decisionMetadata?.states == ["ui.navigation", "platform.device"])
     #expect(cleared.decisionMetadata?.catalogJSON == turn.decisionMetadata?.catalogJSON)
@@ -774,17 +774,17 @@ func writerFormattedPromptsKeepToolPairsAndSelectOnlyCurrentInput(_ json: String
     request.decisionMetadata = nil
     #expect(try WriterRecordPresentation.tools(request) == nil)
     request.decisionMetadata = .init(
-        taskID: nil, mode: "content", skills: [:], catalogJSON: #"{"actions":[],"tools":[]}"#)
+        taskID: nil, mode: "content", catalogJSON: #"{"actions":[],"tools":[]}"#)
     #expect(try WriterRecordPresentation.tools(request)?.isEmpty == true)
     request.decisionMetadata = .init(
-        taskID: nil, mode: "control", skills: [:],
+        taskID: nil, mode: "control",
         catalogJSON:
             #"{"actions":[],"tools":[{"alias":"workspace","path":"Artifacts.Workspace.perform","required":["command"],"optional":[],"definitionJSON":"native declaration"}]}"#
     )
     request.logsCleared = true
     // The business catalog remains available even when prompt logs are removed.
     #expect(try WriterRecordPresentation.tools(request)?.first?.definitionJSON == "native declaration")
-    request.decisionMetadata = .init(taskID: nil, mode: "control", skills: [:], catalogJSON: "invalid")
+    request.decisionMetadata = .init(taskID: nil, mode: "control", catalogJSON: "invalid")
     #expect(throws: (any Error).self) { try WriterRecordPresentation.tools(request) }
 }
 

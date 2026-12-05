@@ -7,50 +7,35 @@ public struct CapabilityRegistry: Sendable {
     public let tools: [ToolRegistration]
     public let internalActions: [InternalAction]
     public let internalTools: [InternalTool]
-    public let controls: [ControlRegistration]
-    /// Usage guide of the owner's controls; present only together with controls.
-    public let controlGuidance: ControlGuidance?
     public let channels: Set<String>
     public init(
-        actions: [ActionRegistration] = [], tools: [ToolRegistration] = [], channels: Set<String> = [],
-        internalActions: [InternalAction] = [], internalTools: [InternalTool] = [],
-        controls: [ControlRegistration] = [], controlGuidance: ControlGuidance? = nil
+        actions: [ActionRegistration] = [], tools: [ToolRegistration] = [],
+        internalActions: [InternalAction] = [], internalTools: [InternalTool] = []
     )
         throws
     {
-        let channels = Set(channels.map { ActionTagRuntime.canonicalChannel($0) }).subtracting([
-            ActionTagRuntime.sourceMain
-        ])
-        guard controlGuidance == nil || !controls.isEmpty else { throw GenerationError.invalidParameters }
-        guard
-            actions.count + tools.count + controls.count + internalActions.count + internalTools.count <= 128,
-            channels.count <= 16
+        let otherRegistrations = tools.count + internalActions.count + internalTools.count
+        guard otherRegistrations <= 128, actions.count + otherRegistrations <= FunctionContractLimits.catalogFunctions
         else { throw GenerationError.limitExceeded }
-        let paths = actions.map { $0.path.description } + tools.map(\.path) + controls.map { $0.path.description }
+        let paths = actions.map { $0.path.description } + tools.map(\.path)
         guard Set(paths).count == paths.count else { throw GenerationError.duplicateAlias }
-        let aliases = actions.map(\.alias) + tools.map(\.alias) + controls.map(\.alias)
+        let aliases = actions.map(\.alias) + tools.map(\.alias)
         guard Set(aliases).count == aliases.count else { throw GenerationError.duplicateAlias }
         guard aliases.allSatisfy({ Self.validName($0) }),
-            channels.allSatisfy(Self.validName),
             actions.allSatisfy({
-                ($0.defaultChannel.isEmpty || Self.validName($0.defaultChannel)) && $0.path.isValid
+                $0.path.isValid
+                    && (!$0.usesMount || $0.tagForm == .single)
             }),
-            controls.allSatisfy({ $0.path.isValid }),
             tools.allSatisfy({ Self.validPath($0.path) })
         else { throw GenerationError.invalidParameters }
         for action in actions {
             try Self.validateSchema(required: action.requiredParameters, optional: action.optionalParameters)
         }
-        for control in controls {
-            try Self.validateSchema(required: control.requiredParameters, optional: control.optionalParameters)
-        }
         for tool in tools {
             try Self.validateSchema(required: tool.requiredParameters, optional: tool.optionalParameters)
         }
         for action in internalActions {
-            guard Self.validName(action.path.domain), Self.validName(action.path.module),
-                Self.validName(action.path.function),
-                action.channel.isEmpty || Self.validName(action.channel)
+            guard action.path.isValid
             else { throw GenerationError.invalidParameters }
             try Self.validateSchema(required: action.requiredParameters, optional: action.optionalParameters)
         }
@@ -62,18 +47,15 @@ public struct CapabilityRegistry: Sendable {
         self.internalTools = internalTools
         self.actions = actions
         self.tools = tools
-        self.controls = controls
-        self.controlGuidance = controlGuidance
-        self.channels = channels.union(actions.map(\.defaultChannel)).union(internalActions.map(\.channel)).subtracting(
+        self.channels = Set(actions.map(\.defaultChannel)).union(internalActions.map(\.channel)).subtracting(
             [ActionTagRuntime.sourceMain])
-        guard self.channels.count <= 16 else { throw GenerationError.limitExceeded }
     }
 
     public func resolveAction(_ alias: String, parameters: [String: String], scope: CallScope? = nil) throws
         -> ActionCall
     {
         guard let action = actions.first(where: { $0.alias == alias }) else { throw GenerationError.unknownCapability }
-        guard scope == nil ? action.tagForm != .paired : action.tagForm.acceptsPair else {
+        guard scope == nil || action.tagForm.acceptsPair else {
             throw GenerationError.invalidParameters
         }
         if scope == .end {
@@ -84,22 +66,7 @@ public struct CapabilityRegistry: Sendable {
                 ignoringUnknownKeys: scope == nil)
         }
         let values = parameters.filter { action.requiredParameters.union(action.optionalParameters).contains($0.key) }
-        return ActionCall(actionPath: action.path, channel: action.defaultChannel, parameters: values, scope: scope)
-    }
-
-    public func isControl(_ alias: String) -> Bool { controls.contains { $0.alias == alias } }
-
-    public func resolveControl(_ alias: String, parameters: [String: String]) throws -> ControlCall {
-        guard let control = controls.first(where: { $0.alias == alias }) else {
-            throw GenerationError.unknownCapability
-        }
-        try Self.validate(
-            parameters, required: control.requiredParameters, optional: control.optionalParameters,
-            ignoringUnknownKeys: true)
-        let allowed = control.requiredParameters.union(control.optionalParameters)
-        return ControlCall(
-            path: control.path, destination: control.destination,
-            parameters: parameters.filter { allowed.contains($0.key) })
+        return ActionCall(actionPath: action.path, parameters: values, scope: scope)
     }
 
     public func resolveTool(_ alias: String, arguments: [String: String], id: String? = nil) throws -> ToolCall {
@@ -112,37 +79,26 @@ public struct CapabilityRegistry: Sendable {
     }
 
     public func adding(
-        internalActions: [InternalAction] = [], internalTools: [InternalTool] = [],
-        controls: [ControlRegistration] = [],
-        controlGuidance: ControlGuidance? = nil
+        internalActions: [InternalAction] = [], internalTools: [InternalTool] = []
     ) throws -> Self {
         try Self(
-            actions: actions, tools: tools, channels: channels,
-            internalActions: self.internalActions + internalActions, internalTools: self.internalTools + internalTools,
-            controls: self.controls + controls, controlGuidance: controlGuidance ?? self.controlGuidance)
+            actions: actions, tools: tools,
+            internalActions: self.internalActions + internalActions, internalTools: self.internalTools + internalTools)
     }
 
     public func permits(_ call: ActionCall) -> Bool {
         return actions.contains {
-            guard $0.path == call.actionPath, $0.defaultChannel == call.channel,
+            guard !$0.usesMount, $0.path == call.actionPath,
                 let resolved = try? resolveAction($0.alias, parameters: call.parameters, scope: call.scope)
             else { return false }
             return Set(resolved.parameters.keys) == Set(call.parameters.keys)
         }
             || internalActions.contains {
-                call.scope == nil && $0.path == call.actionPath && $0.channel == call.channel
+                call.scope == nil && $0.path == call.actionPath
                     && (try? Self.validate(
                         call.parameters,
                         required: $0.requiredParameters, optional: $0.optionalParameters)) != nil
             }
-    }
-
-    public func permits(_ call: ControlCall) -> Bool {
-        controls.contains {
-            $0.path == call.path
-                && (try? Self.validate(
-                    call.parameters, required: $0.requiredParameters, optional: $0.optionalParameters)) != nil
-        }
     }
 
     public func permits(_ call: ToolCall) -> Bool {
@@ -169,8 +125,7 @@ public struct CapabilityRegistry: Sendable {
     }
 
     static func validPath(_ path: String) -> Bool {
-        let segments = path.split(separator: ".", omittingEmptySubsequences: false)
-        return segments.count == 3 && segments.allSatisfy { validName(String($0)) && !$0.contains(".") }
+        ActionIdentifier(path: path) != nil
     }
 
     static func validName(_ name: String) -> Bool {

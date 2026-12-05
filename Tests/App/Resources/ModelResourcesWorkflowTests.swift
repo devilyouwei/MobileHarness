@@ -24,7 +24,7 @@ import Testing
     }
     func workflow() -> ModelResourcesClient {
         ModelResourcesClient(
-            read: { _ in .init(items: []) }, restore: { try await self.restore() }, save: { try await self.save($0) },
+            read: { .init(items: []) }, restore: { try await self.restore() }, save: { try await self.save($0) },
             download: { _, source in self.downloads.append(source.endpoint) }, cancel: { _ in }, remove: { _ in })
     }
 }
@@ -80,7 +80,7 @@ import Testing
 @MainActor @Test func concurrentPreferenceRestoreSharesAgentRequestAndPageCancellationDoesNotOwnIt() async throws {
     let fixture = HeldPreferenceFacadeFixture()
     let workflow = ModelResourcesClient(
-        read: { _ in .init(items: []) }, restore: { await fixture.restore() }, save: { $0 },
+        read: { .init(items: []) }, restore: { await fixture.restore() }, save: { $0 },
         download: { _, _ in }, cancel: { _ in }, remove: { _ in })
     var started = fixture.started.stream.makeAsyncIterator()
     let first = Task { try await workflow.restoreSource() }
@@ -101,7 +101,7 @@ func changingSourceLeavesAdmittedDownloadSnapshotUnchanged() async throws {
     var admission: CheckedContinuation<Void, Never>?
     let started = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingOldest(1))
     let client = ModelResourcesClient(
-        read: { _ in .init(items: []) }, restore: { saved },
+        read: { .init(items: []) }, restore: { saved },
         save: {
             saved = $0
             return $0

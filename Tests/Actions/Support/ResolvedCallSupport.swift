@@ -3,18 +3,18 @@ import Foundation
 import StorageCore
 
 func expectedActionCall(name: String, parameters: [String: String] = [:]) -> ActionCall {
-    let module = name == "say" ? "Speech" : "UI"
-    return ActionCall(
-        actionPath: ActionPath(
-            domain: module, module: name == "say" ? "Playback" : "Expression", function: name == "say" ? "speak" : name),
-        channel: name == "say" ? "Speech" : "Expression", parameters: parameters)
+    let path =
+        name == "say"
+        ? ActionPath(domain: "Speech", module: "Playback", function: "speak")
+        : ActionPath(domain: "Expression", module: "", function: name)
+    return ActionCall(actionPath: path, parameters: parameters)
 }
 
 let fixtureToolID = UUID().uuidString
 func expectedPrint(_ text: String) -> AgentOutput {
     .actionCall(
         ActionCall(
-            actionPath: .init(domain: "UI", module: "Caption", function: "print"), channel: "Caption",
+            actionPath: .init(domain: "Avatar", module: "", function: "print"),
             parameters: ["text": text]))
 }
 func normalizeToolID(_ output: AgentOutput) -> AgentOutput {

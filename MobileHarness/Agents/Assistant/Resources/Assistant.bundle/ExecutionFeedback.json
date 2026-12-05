@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "templates": {
+    "interrupted": "Interrupted; execution outcome was not confirmed. Do not assume effects were rolled back.",
+    "unknownAlias": "This alias is absent from this request's catalog. Use only current aliases; historical calls do not grant capabilities.",
+    "invalidArguments": "Use the parameter names and required values declared in this request's catalog.",
+    "mountedActionInsideGroup": "Emit this Action outside paired Action groups so it can update the current mount in order.",
+    "notExecuted": "No function was executed for this rejected call. ",
+    "rejection": "{{reason}}: rejected {{kind}} alias '{{alias}}' before execution. ",
+    "missingCompletion": "No completion value",
+    "loadNode": "Load the node using its exact path and wait for the next request to see its actions."
+  }
+}

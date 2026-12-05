@@ -25,7 +25,7 @@ private func archivePagingFixture(_ number: Int) throws -> HistoryConversation {
     snapshot.past = try (21...40).reversed().map(archivePagingFixture)
     var reads = 0
     let workflow = ConversationHistoryWorkflow(
-        state: state, prepare: {}, refresh: { state.archive = snapshot }, deleteArchive: { _ in }, startNew: {},
+        state: state, prepare: {}, readSnapshot: { .init(snapshot) }, deleteArchive: { _ in }, startNew: {},
         summarize: { _ in }, readConversation: { _ in throw HistoryDetailError.unavailable },
         readArchives: { _ in
             reads += 1
@@ -45,7 +45,7 @@ private func archivePagingFixture(_ number: Int) throws -> HistoryConversation {
     var attempts = 0
     var fail = true
     let workflow = ConversationHistoryWorkflow(
-        state: state, prepare: {}, refresh: { state.archive = snapshot }, deleteArchive: { _ in }, startNew: {},
+        state: state, prepare: {}, readSnapshot: { .init(snapshot) }, deleteArchive: { _ in }, startNew: {},
         summarize: { _ in }, readConversation: { _ in throw HistoryDetailError.unavailable },
         readArchives: { cursor in
             #expect(cursor == 21)
@@ -81,7 +81,7 @@ func historyArchivePagingJoinsOverlapAndIgnoresCancelledLatePage(throwsAfterCanc
     var pending: CheckedContinuation<[HistoryConversation], any Error>?
     var calls = 0
     let workflow = ConversationHistoryWorkflow(
-        state: state, prepare: {}, refresh: { state.archive = snapshot }, deleteArchive: { _ in }, startNew: {},
+        state: state, prepare: {}, readSnapshot: { .init(snapshot) }, deleteArchive: { _ in }, startNew: {},
         summarize: { _ in }, readConversation: { _ in throw HistoryDetailError.unavailable },
         readArchives: { _ in
             calls += 1
@@ -121,10 +121,10 @@ func historyRefreshJoinsPagingAndRetainsVisibleRecordsOnFailure(failRefresh: Boo
     var reads = 0
     let workflow = ConversationHistoryWorkflow(
         state: state, prepare: {},
-        refresh: {
+        readSnapshot: {
             refreshes += 1
             if refreshes > 1 && failRefresh { throw HistoryPhotoFixtureError.failed }
-            state.archive = snapshot
+            return .init(snapshot)
         },
         deleteArchive: { _ in Issue.record("Refresh cannot admit a mutation") },
         startNew: { Issue.record("Refresh cannot admit a mutation") }, summarize: { _ in },
@@ -168,13 +168,13 @@ func historyRefreshJoinsPagingAndRetainsVisibleRecordsOnFailure(failRefresh: Boo
     let foreground = UUID().uuidString
     let taskData = try JSONSerialization.data(withJSONObject: [
         "historyOrder": 1, "id": foreground, "mode": "task", "goal": "帮我拍照", "date": 0,
-        "status": "completed", "inputIDs": [input], "skills": ["photography"],
+        "status": "completed", "inputIDs": [input],
     ])
-    var skills = AgentTaskSkillState()
-    skills.tasks = [try JSONDecoder().decode(AgentTaskSkillState.TaskRecord.self, from: taskData)]
+    var tasks = ForegroundTaskJournal()
+    tasks.tasks = [try JSONDecoder().decode(ForegroundTaskJournal.TaskRecord.self, from: taskData)]
     var context = AgentContext(
         agentID: .assistant, scopeID: UUID().uuidString, state: AssistantContextState())
-    context.state.skillState = skills
+    context.state.taskState = tasks
     let token = try await store.readCurrent().token
     _ = try await store.begin(id: input, user: "帮我拍照", request: [], expecting: token, model: "fixture")
     for text in ["帮我拍照", "拍照结果"] {
@@ -201,7 +201,7 @@ func historyRefreshJoinsPagingAndRetainsVisibleRecordsOnFailure(failRefresh: Boo
     #expect(sources.count == 2 && sources.allSatisfy { $0.raw == "回复" })
     let list = try await HistoryPresentationAdapter.listPresentation(store)
     #expect(list.past.count == 1 && list.past[0].turns.isEmpty)
-    context.state.skillState?.tasks = []
+    context.state.taskState?.tasks = []
     let retired = try HistoryPresentationAdapter.conversation(context.state.history.past[0])
     #expect(ConversationHistoryPresentation.turns(retired).map(\.id) == requests.map(\.id))
     #expect(ConversationHistoryPresentation.timeline(retired).count == 1)
@@ -212,7 +212,7 @@ func historyRefreshJoinsPagingAndRetainsVisibleRecordsOnFailure(failRefresh: Boo
     let state = ConversationHistoryState()
     let workflow = ConversationHistoryWorkflow(
         state: state, prepare: { throw CancellationError() },
-        refresh: { Issue.record("Must not refresh after failed preparation") },
+        readSnapshot: { throw HistoryDetailError.unavailable },
         deleteArchive: { _ in Issue.record("Must not delete after failed preparation") },
         startNew: { Issue.record("Must not archive after failed preparation") },
         summarize: { _ in Issue.record("Must not summarize after failed preparation") },
@@ -222,6 +222,35 @@ func historyRefreshJoinsPagingAndRetainsVisibleRecordsOnFailure(failRefresh: Boo
     #expect(state.archive == nil && state.status != nil && !state.isBusy)
 }
 
+@Test(.timeLimit(.minutes(1))) @MainActor
+func cancelledHistoryPageDoesNotApplyALateSnapshot() async throws {
+    let state = ConversationHistoryState()
+    var original = HistorySnapshot()
+    original.current = try archivePagingFixture(1)
+    state.present(original, status: nil)
+    let started = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingOldest(1))
+    var release: CheckedContinuation<HistorySnapshotReply, Never>?
+    let workflow = ConversationHistoryWorkflow(
+        state: state, prepare: {},
+        readSnapshot: {
+            await withCheckedContinuation {
+                release = $0
+                started.continuation.yield(())
+            }
+        },
+        deleteArchive: { _ in }, startNew: {}, summarize: { _ in },
+        readConversation: { _ in throw HistoryDetailError.unavailable })
+    let load = Task { await workflow.load() }
+    for await _ in started.stream { break }
+    load.cancel()
+    var late = HistorySnapshot()
+    late.current = try archivePagingFixture(2)
+    release?.resume(returning: .init(late))
+    await load.value
+    #expect(state.archive?.current.id == original.current.id)
+    #expect(!state.isBusy && !state.isRefreshing)
+}
+
 @Test @MainActor func requiredConversationReaderRejectsForeignIdentityWithoutReplacingSelection() async throws {
     let state = ConversationHistoryState()
     let previous = HistoryConversation()
@@ -229,7 +258,8 @@ func historyRefreshJoinsPagingAndRetainsVisibleRecordsOnFailure(failRefresh: Boo
         AssistantConversation(id: "dialog_1"))
     state.selectedConversation = previous
     let workflow = ConversationHistoryWorkflow(
-        state: state, prepare: {}, refresh: {}, deleteArchive: { _ in }, startNew: {}, summarize: { _ in },
+        state: state, prepare: {}, readSnapshot: { .init(HistorySnapshot()) }, deleteArchive: { _ in }, startNew: {},
+        summarize: { _ in },
         readConversation: { _ in supplied })
     await #expect(throws: HistoryDetailError.unavailable) {
         try await workflow.loadConversation(UUID().uuidString)
@@ -246,7 +276,7 @@ func historyRefreshJoinsPagingAndRetainsVisibleRecordsOnFailure(failRefresh: Boo
     var summaries: [String] = []
     var deletions: [String] = []
     let workflow = ConversationHistoryWorkflow(
-        state: state, prepare: {}, refresh: {}, deleteArchive: { deletions.append($0) },
+        state: state, prepare: {}, readSnapshot: { .init(HistorySnapshot()) }, deleteArchive: { deletions.append($0) },
         startNew: {
             archives += 1
             started.continuation.yield(())
@@ -325,7 +355,8 @@ private enum HistoryPhotoFixtureError: Error { case failed }
     let state = ConversationHistoryState()
     state.archive = try JSONDecoder().decode(HistorySnapshot.self, from: JSONSerialization.data(withJSONObject: value))
     let workflow = ConversationHistoryWorkflow(
-        state: state, prepare: {}, refresh: {}, deleteArchive: { _ in }, startNew: {}, summarize: { _ in },
+        state: state, prepare: {}, readSnapshot: { .init(HistorySnapshot()) }, deleteArchive: { _ in }, startNew: {},
+        summarize: { _ in },
         readConversation: { _ in throw HistoryDetailError.unavailable })
     return (workflow, round)
 }

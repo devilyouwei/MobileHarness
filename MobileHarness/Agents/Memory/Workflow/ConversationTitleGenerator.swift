@@ -155,6 +155,6 @@ private actor TitleRequestJournal {
 
 extension AgentPrompts {
     static func titleTemplates(language: String = "en") throws -> PromptTemplates {
-        try shared.load("Agents/Memory/TitlePrompts.json", language: language)
+        try load(role: "Memory", asset: "TitlePrompts.json", language: language)
     }
 }

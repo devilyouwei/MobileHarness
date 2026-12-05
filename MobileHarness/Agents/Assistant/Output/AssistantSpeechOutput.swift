@@ -55,7 +55,7 @@ actor AssistantSpeechOutput: AssistantSpeechProducing {
         guard binding == nil, ending == nil else { throw HarnessError.invalidTransition }
         binding = Binding(synthesis: synthesis, store: store)
     }
-    func bindPresentation(_ consumer: GatewayOutputConsumer) async {
+    func bindPresentation(_ consumer: AgentExecutionPort) async {
         await island.bind(consumer: consumer, source: .assistant)
         await island.start()
     }

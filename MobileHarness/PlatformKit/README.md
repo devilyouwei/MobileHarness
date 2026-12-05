@@ -23,13 +23,13 @@ flowchart LR
 
 | Component | Capabilities and owner |
 | --- | --- |
-| PlatformContainer | Root admission, lifecycle/failure projection and the finite PlatformStateReading port. Constructor creates capabilities without starting observations or devices. |
-| [Core](Core/README.md) | Native background allowance, bounded observation primitives, finite State source contract and system time/power/thermal/locale/accessibility reads. |
+| PlatformContainer | Root admission, lifecycle/failure projection and the typed NativeDeviceCapabilities operations. Constructor creates capabilities without starting observations or devices. |
+| [Core](Core/README.md) | Native background allowance, bounded observation primitives, typed native device result contract and system time/power/thermal/locale/accessibility reads. |
 | [Audio](Audio/README.md) | Native capture/playback, cues/haptics, numerical processing, native session events and application audio/permission facts. |
 | [Vision](Vision/README.md) | Camera/immutable frames/photo and audio-video file access, bounded media preparation; camera/Photos authorization queries. |
 | [Connectivity](Connectivity/README.md) | NexArm device constraints and bounded USB/BLE writes, protocol values, connection observations, passive IP path monitoring and Bluetooth authorization queries. |
 
-Native observation capabilities are injected directly into their responsible Agent or execution owner. They never generate business Signals. Read-only capture subscription does not start hardware; capture control stays with its owner. PCM remains ordered and bounded, while camera/native state observations retain newest values under the owning contracts. System memory warnings are a root-lifetime native fact ([Core](Core/README.md#memory-warnings)); the App composition layer, not an Agent, connects them to model release.
+Native observation capabilities are injected directly into their responsible Agent or execution owner. They never generate business Signals. Read-only capture subscription does not start hardware; capture control stays with its owner. PCM remains ordered and bounded, while camera/native state observations retain newest values under the owning contracts. `PlatformContainer.listenMemoryWarnings()` supplies a root-lifetime native event stream. App composition connects it to model release. See [Core](Core/README.md#memory-warnings).
 
 ## Internal flow
 
@@ -39,56 +39,32 @@ flowchart TB
     Root --> Vision["VisionContainer · capture, media"]
     Root --> Connection["ConnectivityContainer · NexArm and IP path"]
     Core["Core · bounded observation and system facts"] --> Root
-    Audio -->|resident permission and audio facts| State["Platform State readers"]
-    Vision -->|camera and Photos permission facts| State
-    Connection -->|path and Bluetooth permission facts| State
-    Core -->|time, power, thermal, locale, accessibility| State
+    Audio -->|resident permission and audio facts| Values["Typed native readings"]
+    Vision -->|camera and Photos permission facts| Values
+    Connection -->|path and Bluetooth permission facts| Values
+    Core -->|time, power, thermal, locale, accessibility| Values
     linkStyle default stroke:#64748b,stroke-width:1.5px
 ```
 
 ## Native State port
 
-PlatformStateSource has eight cases: time, power, thermal, network, permissions, audio, locale and accessibility. PlatformStateReading.snapshot returns one bounded JSON object for the selected source. It has no model-context envelope, role identity, Task or Skill semantics. Internal SDK callers can use this finite native port. Assistant selects platform.system.* Business attributes from exact classified State nodes through the App-bound inspector, and owns its availability/value envelope. The [overall State flow](../README.md#container-state-read-path) describes that adapter and resident State reads.
+PlatformContainer implements NativeDeviceCapabilities: readClock, readBattery, readThermalPressure, readLocale, readNetworkPath, readPermissions, readAudioRoute and readAccessibility return typed native values. Clock returns one Date/TimeZone pair. Native permission reads never request authorization. Battery monitoring, passive audio notifications and the network monitor follow root lifetime. Reads check admission; native unknown values remain optional or explicit unknown classifications.
 
-System time is sampled to seconds with a Gregorian date, fixed English weekday, current time-zone identifier and UTC offset. Power exposes battery level/charge/Low Power Mode; thermal exposes the OS pressure enum. Locale exposes locale/language/region identifiers, not physical location. Accessibility exposes VoiceOver, reduced motion, captions and mono audio. Permissions combine camera, microphone, Photos add-only/read-write and Bluetooth query results. Audio exposes port types, input mute and observed interruption; network exposes current path properties and last observation time. No device names, route UIDs, SSIDs, IPs, credentials or sensor streams are included.
-
-Unknown native readings remain unknown/null. A denied permission is a successfully observed native condition, not a read error or business grant. Network path satisfaction is not evidence of endpoint success. The root rejects reads while cold, suspended or stopped and bounds each source to 8 KiB. OS/platform errors remain explicit rather than returning fabricated success.
+These operations expose no model State schemas, context paths, JSON envelopes, registries or prompt metadata. Actions owns all public State Nodes and interpretation. See [Core](Core/README.md) and the [Device app](../Actions/Apps/Device/README.md).
 
 ## Root lifetime, observation and cleanup
 
-start installs passive observation, synchronously seeds system/permission/audio facts into its resident State collection, and then opens admission. It does not request permissions, open capture/playback, scan Bluetooth or probe a network endpoint. Battery monitoring restores its previous setting on invalidation. Audio retains its generation-fenced optional interruption fact. The root subscribes to power/thermal/locale/accessibility/audio changes and permission-completion events before seeding; an owned one-second clock updates time without reader activity. Network owns one monitor, one serial callback queue and one latest value; invalidation clears the generation before cancellation. Cleanup drains already queued callbacks; late generations cannot publish into a replacement.
+start opens native admission and installs battery monitoring, passive audio observers and a network monitor. It does not request permissions, activate capture/playback, scan Bluetooth or probe network endpoints. Clock, locale and authorization operations return current native values; there is no generic State refresh timer or collection worker. Network retains one latest generation-fenced callback. Unknown native observations remain unknown.
 
-invalidate closes admission synchronously, clears resident source values, cancels its coalesced refresh worker/clock, fences passive observations and requests native shutdown. Cleanup joins the refresh worker. setForeground(false) joins that cleanup; resume starts fresh observations and reseeds current native values only after the old cleanup succeeds and its foreground revision still matches. A newer invalidation prevents a late resume from reopening admission. Repeated stop shares the same joined result and retains cleanup failures. A stopped root cannot reopen. No observation event creates a model decision or executes business work.
+invalidate closes admission, retires native observation generations and requests shutdown. Foreground suspension and stop join child cleanup; stale callbacks cannot publish into a replacement. Battery monitoring restores its prior value. Repeated stop shares its joined outcome and retains cleanup failure. A stopped root cannot reopen. Audio/Vision/Connectivity own actual native completion; physical safety cannot depend on background execution.
 
-Audio/Vision/Connectivity own their native stop/join semantics; short background allowance only assists cleanup/reassociation and cannot guarantee background inference or physical safety. Physical completion remains evidence supplied by the actual device owner. Detailed limits, cancellation and native failures belong in each component README.
+## Native observation boundary
 
-[Overall design](../README.md) · [App composition](../App/Composition/README.md)
-
-PlatformKit owns NexArm limits, feedback tolerance, travel estimates and native recovery categories. Actions supplies targets, selects devices and reports business outcomes.
-
-## Reflexive state reads
-
-`PlatformContainer.stateSnapshot() async throws` reads only root lifecycle/health and returns child indices. stateReaders() binds independent Audio/Vision/Connectivity/system/source/link/axis reads using module-local PlatformStateSnapshot. Catalog construction reads no native status or source values. Cold/stopped source nodes explicitly report unavailable without opening admission. Snapshots serialize resident values; they never invoke the native samplers. Runtime.collectionPhase distinguishes observing from awaitingFirstObservation for a network monitor without its first callback. Synchronous start does not claim that asynchronous device feedback has already arrived. Serious/critical thermal pressure is a limited capability, not inferred hardware damage. Root execution/cleanup failures are retained as faults. Collection time is separate from native observation age.
-
-Connectivity reads the shared `NexArmBluetoothLink.reflectedState` resident reference. The native publisher updates it before publishing business events; inspection neither consumes that stream nor calls a native getter. Unsupported implementations expose nil; the native initial State records the actual absence of a connection, with unknown power and positions. Operational status() keeps its existing admission and lazy driver behavior. See [NexArm](Connectivity/NexArm/README.md) for positions and freshness.
-
-The eight native source views live under platform.system; the capability container platform.audio remains separate. Skills explicitly select canonical platform.system.* paths.
-
-Business contains native permissions, system/device conditions and measured motor positions with observation validity. Audio scope ownership/counts, lazy camera/import tasks, link generations/revisions, watchdog/query quarantine and observation timestamps belong to Runtime. State contains both classifications without caller-specific filtering.
-
-Native source fields have explicit source-owned classifications. The State root decodes through the common Value representation, partitions only declared fields and rejects unclassified additions. This prevents future native runtime/configuration fields from silently entering Business.
-
-Permission completion from microphone/camera/Photos operations and Bluetooth power changes updates the collection through an internal native notification. Foreground resume reconciles external Settings changes; there is no universal permission-change notification and no permission polling. Audio/Vision/Connectivity authorization reflection reads the same stored permission sample. Native sources with no current observation remain unknown; initializing monitoring is not a device-connection or action-readiness guarantee. Source encoding/sampling failures remain throwing reads until a later observation succeeds. Business execution continues to recheck native admission/permissions at effect time.
-
-Permission child readers preserve the same source failure contract: cold/suspended/released ownership yields unknown, while an admitted cached-source or decoding/schema failure throws. The source and Audio/Vision/Connectivity projections do not convert an actual read error into an observed unknown permission.
-
-VisionContainer additionally indexes and registers platform.vision.camera. This exact child projects AppleCamera resident native phase/running/facing/photo dimensions without lazy construction or hardware sampling on State reads. Camera intent, consumer arbitration and presentation priority belong to callers, not this foundation.
+There is no module-level State exporter. Local lifecycle flags and native operation results support host lifecycle and feature adapters. VisionContainer.currentCameraTelemetry returns an optional existing camera reading without creating AppleCamera. NexArmBluetoothLink.currentTelemetry returns a copied native telemetry value; its cache is private. Native event listeners retain their original bounded delivery and cancellation contracts. Actions' Camera and NexArm apps define the corresponding public States.
 
 ## Camera/audio cooperation
 
 PlatformContainer injects AudioContainer's native owner reservation into VisionContainer's AppleCamera. One capture session supplies preview plus photo or movie output; movie microphone use is mutually exclusive with other native audio owners. Native start/terminal callbacks define recording completion. VisionContainer owns a single joined photo/video Photos-import slot. These are foundation capability constraints; listening intent, window behavior, recording duration choice and media collection remain with callers.
-
-PlatformContainer.systemStatus() exposes a typed read of resident power/network facts for host adapters. PlatformSystemStatus belongs to Core; reading neither starts monitoring nor samples hardware. UI types and display policy are not dependencies.
 
 Audio reports media-services reset as a native event and terminates affected PCM/playback waits with the original error. Full native stop joins work and replaces audio engines/connections; the execution owner decides whether and when to request a fresh capture. This SDK neither cancels model replies nor replays business actions. See [Audio lifecycle](Audio/README.md#playback-completion-and-failure).
 

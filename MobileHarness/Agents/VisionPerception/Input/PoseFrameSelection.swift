@@ -7,7 +7,7 @@ import StorageCore
 public struct VisionPerceptionContextBuilder: ContextBuilder {
     public struct Request: Sendable {
         public let input: AgentInput
-        public let state: VisionPerceptionContextState
+        public let state: PoseInferenceContext
         public let batch: SignalBatch
         public func inferenceRequest() throws -> PoseRequest {
             guard case .image(let image) = input.payload else { throw HarnessError.unsupportedInput }
@@ -21,7 +21,7 @@ public struct VisionPerceptionContextBuilder: ContextBuilder {
         }
     }
     public init() {}
-    public func build(state: AgentDecisionContext<VisionPerceptionContextState>, batch: SignalBatch) throws -> Request {
+    public func build(state: AgentDecisionContext<PoseInferenceContext>, batch: SignalBatch) throws -> Request {
         let input = try state.selected(by: batch)
         return Request(input: input, state: state.snapshot.state, batch: batch)
     }

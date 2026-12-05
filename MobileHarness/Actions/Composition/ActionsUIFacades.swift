@@ -3,6 +3,36 @@
     import FunctionContracts
     import UI
 
+    /// The current history list subscribes while visible. A newer invalidation covers older ones.
+    @MainActor
+    final class HistoryArchiveChanges {
+        private var closed = false
+        private var latest: HistoryArchiveChange?
+        private var subscriber: AsyncStream<HistoryArchiveChange>.Continuation?
+
+        func subscribe() -> AsyncStream<HistoryArchiveChange> {
+            guard !closed else { return AsyncStream { $0.finish() } }
+            subscriber?.finish()
+            let stream = AsyncStream<HistoryArchiveChange>.makeStream(bufferingPolicy: .bufferingNewest(1))
+            if let latest { stream.continuation.yield(latest) }
+            subscriber = stream.continuation
+            return stream.stream
+        }
+
+        func publish(_ message: String?) {
+            guard !closed else { return }
+            let change = HistoryArchiveChange(failure: message)
+            latest = change
+            subscriber?.yield(change)
+        }
+        func finish() {
+            closed = true
+            subscriber?.finish()
+            subscriber = nil
+            latest = nil
+        }
+    }
+
     @available(iOS 27, *)
     extension ActionsBusinessAssembly {
         func makeUIFacades() -> ActionsUIFacades {
@@ -13,8 +43,7 @@
             let devicesUI = ui.devices
             let camera = CameraInteractionWorkflow(
                 presentation: cameraUI,
-                readPreview: { [previews = self.camera.previews] id, scope in
-                    try previews.validateSession(scope)
+                readPreview: { [previews = self.camera.previews] id in
                     return try previews.original(id)
                 },
                 perform: { input in
@@ -23,7 +52,7 @@
             let history = ConversationHistoryWorkflow(
                 state: historyUI.presentation, clearLogs: { _ = try await historyUI.requests.submit(.clearLogs($0)) },
                 prepare: {},
-                refresh: { _ = try await historyUI.requests.submit(.refresh) },
+                readSnapshot: { try await historyUI.readSnapshot() }, archiveChanges: historyChanges.subscribe,
                 deleteArchive: { _ = try await historyUI.requests.submit(.delete($0)) },
                 startNew: { _ = try await historyUI.requests.submit(.startNew) },
                 summarize: { _ = try await historyUI.requests.submit(.summarize($0)) },
@@ -50,54 +79,17 @@
                     }
                     return value
                 })
-            let resourceOperations = ModelResourcesClient(
-                read: { generation in
-                    guard case .snapshot(let value) = try await resourcesUI.requests.submit(.refresh(generation)) else {
-                        throw UIRequestError.stale
-                    }
-                    return value
-                },
-                restore: {
-                    guard case .source(let value) = try await resourcesUI.requests.submit(.restore) else {
-                        throw UIRequestError.stale
-                    }
-                    return value
-                },
-                save: { draft in
-                    guard case .source(let value) = try await resourcesUI.requests.submit(.save(draft)) else {
-                        throw UIRequestError.stale
-                    }
-                    return value
-                }, download: { id, draft in _ = try await resourcesUI.requests.submit(.download(id, draft)) },
-                cancel: { _ = try await resourcesUI.requests.submitControl(.cancel($0)) },
-                remove: { _ = try await resourcesUI.requests.submit(.remove($0)) })
+            let resourceOperations = ModelResourcesClient(container: resourcesUI)
             let resources = ModelResourceInteractionWorkflow(
                 state: resourcesUI.presentation, operations: resourceOperations)
             let settingsOperations = ProviderSettingsClient(
-                provider: SettingsProviderOperations(
-                    initial: SettingsProviderAdapter.initial,
-                    restore: {
-                        guard case .draft(let value) = try await settingsUI.requests.submit(.restore) else {
-                            throw UIRequestError.stale
-                        }
-                        return value
-                    },
-                    discover: { draft in
-                        guard case .models(let value) = try await settingsUI.requests.submit(.discover(draft)) else {
-                            throw UIRequestError.stale
-                        }
-                        return value
-                    }, save: { _ = try await settingsUI.requests.submit(.save($0)) },
-                    errorMessage: SettingsProviderAdapter.errorMessage), presentsResults: true)
+                container: settingsUI, initial: SettingsProviderAdapter.initial)
             let settings = SettingsFormController(
                 state: settingsUI.presentation, operations: settingsOperations,
                 defaultModel: SettingsProviderAdapter.initial.model)
             let bluetoothControls = BluetoothInteractionWorkflow(
                 state: devicesUI.presentation, initialFence: device.fence,
                 fenceStop: { [device] in device.stopFence() },
-                pageVisibility: { [bluetooth] visible in
-                    if visible { bluetooth.openPage() } else { bluetooth.closePage() }
-                }, openSettings: { [bluetooth] in bluetooth.openSystemSettings() },
                 perform: { parameters in
                     if ["stopScan", "disconnect", "forget"].contains(parameters["operation"] ?? "") {
                         try await devicesUI.requests.submitControl(DeviceInput(parameters))
@@ -105,7 +97,9 @@
                         try await devicesUI.requests.submit(DeviceInput(parameters))
                     }
                 })
-            stopInteractions = {
+            stopInteractions = { [historyChanges] in
+                historyChanges.finish()
+                resourcesUI.state.didApplySnapshot = nil
                 await camera.shutdown()
                 await history.shutdown()
                 await settings.shutdown()

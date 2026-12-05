@@ -1,4 +1,3 @@
-import Actions
 import AgentCore
 import CallRuntime
 import ExecutionRuntime
@@ -13,6 +12,7 @@ import Synchronization
 import Testing
 import UI
 
+@testable import Actions
 @testable import Agents
 @testable import PlatformKit
 
@@ -81,7 +81,7 @@ private func preparedSpeech(
     try await agent.configure(synthesis: SynthesisFixture(probe: probe, producesAudio: producesAudio), store: store)
     let audioID = try await agent.prepare(text: text, input: input)
     let call = ActionCall(
-        actionPath: ActionPath(domain: "Speech", module: "Playback", function: "speak"), channel: "Speech",
+        actionPath: ActionPath(domain: "Speech", module: "Playback", function: "speak"),
         parameters: ["audioID": audioID])
     return (
         agent, store, SpeechPlayback(store: store),
@@ -107,7 +107,9 @@ private func preparedSpeech(
     let policy = try CommunicationPolicy(
         contracts: AgentContracts.communication,
         configurations: AgentConfigurations.all())
-    let gateway = InputGateway(manager: manager, policy: policy)
+    let gateway = AgentPeerTransport(manager: manager, policy: policy)
+    let resultDelivery = AgentExecutionFeedbackDelivery(
+        manager: manager)
     let playback = SpeechPlayback(store: store)
     let scheduler = ChannelScheduler(
         registry: try testActionRegistry(handlers: [
@@ -116,13 +118,15 @@ private func preparedSpeech(
                     while let frame = try await audio.next() { await probe.played(frame) }
                 }
             },
-            ActionPath(domain: "UI", module: "Caption", function: "print"): { invocation in
-                try await UIActions.print(invocation: invocation) { text, _ in await probe.displayed(text) }
+            ActionPath(domain: "Avatar", module: "", function: "print"): { invocation in
+                try await CaptionControl(
+                    updates: ClosureAvatarUpdates(onText: { text, _ in await probe.displayed(text) })
+                ).print(invocation: invocation)
             },
         ])
-    ) { await gateway.deliverActionResult($0) }
+    ) { await resultDelivery.deliverActionResult($0) }
     let tools = ToolRegistry()
-    let response = await OutputGateway(
+    let response = await AgentOutputRouter(
         manager: manager, requests: gateway, tools: tools, actions: scheduler, policy: policy
     ) { _ in }
     try await bindFixtureCommunications(agent, port: await response.messaging(for: .assistant))
@@ -147,7 +151,7 @@ private func preparedSpeech(
     }
     await agent.stop()
     #expect(tokens == ["speak", "print"])
-    #expect(await scheduler.executionSnapshot().records.map { $0.path.domain }.sorted() == ["Speech", "UI"])
+    #expect(await scheduler.executionSnapshot().records.map { $0.path.domain }.sorted() == ["Avatar", "Speech"])
     #expect(await probe.spokenText == ["固定回复"])
     #expect(await probe.displayedText == ["你好", "固定回复"])
     #expect(await probe.audio.count == 1)
@@ -216,8 +220,8 @@ private func preparedSpeech(
                 }
             }
         ]))
-    let responses = await OutputGateway(
-        manager: manager, requests: InputGateway(manager: manager),
+    let responses = await AgentOutputRouter(
+        manager: manager, requests: AgentPeerTransport(manager: manager),
         tools: ToolRegistry(), actions: actions
     ) { _ in }
     try await responses.dispatch(invocation.testEnvelope)
@@ -241,7 +245,7 @@ private func preparedSpeech(
     )
     try await manager.register(agent)
     try await agent.start()
-    let gateway = InputGateway(manager: manager)
+    let gateway = AgentPeerTransport(manager: manager)
     let recognition = RecognitionFixture(text: "一段", includeFinal: true)
     let id = UUID().uuidString
     let turn = SpeechRecognitionTurn(recognition: recognition, sessionID: id) { _ in }
@@ -476,12 +480,14 @@ func textActionsRejectInvalidParametersBeforeSideEffects(_ text: String?) async 
     let input = AgentInput(
         id: UUID().uuidString, sessionID: UUID().uuidString, payload: .text("request"))
     let call = ActionCall(
-        actionPath: ActionPath(domain: "UI", module: "Caption", function: "print"), channel: "Caption",
+        actionPath: ActionPath(domain: "Avatar", module: "", function: "print"),
         parameters: text.map { ["text": $0] } ?? [:])
     let invocation = ActionInvocation(source: .assistant, input: input, call: call)
     await #expect(throws: UIActions.PresentationError.invalidText) {
-        try await UIActions.print(invocation: uiActionInvocation(invocation)) { value, _ in await probe.displayed(value)
-        }
+        try await CaptionControl(
+            updates: ClosureAvatarUpdates(onText: { value, _ in await probe.displayed(value)
+            })
+        ).print(invocation: uiActionInvocation(invocation))
     }
     #expect(throws: SpeechValidationError.invalidRequest) { _ = try AssistantSpeechOutput.validate(text: text ?? "") }
     #expect(await probe.displayedText.isEmpty)
@@ -499,7 +505,8 @@ func textActionsRejectInvalidParametersBeforeSideEffects(_ text: String?) async 
     }
     let call = expectedActionCall(name: "print", parameters: ["text": text])
     let display = ActionInvocation(source: .assistant, input: input, call: call)
-    try await UIActions.print(invocation: uiActionInvocation(display)) { value, _ in await probe.displayed(value) }
+    try await CaptionControl(updates: ClosureAvatarUpdates(onText: { value, _ in await probe.displayed(value) })).print(
+        invocation: uiActionInvocation(display))
     #expect(await probe.spokenText == [text])
     #expect(await probe.displayedText == [text])
     #expect(await probe.audio.count == 1)
@@ -513,12 +520,15 @@ func expressionsRejectInvalidEmotionBeforePresentation(_ emotion: String?) async
     let input = AgentInput(
         id: UUID().uuidString, sessionID: UUID().uuidString, payload: .text("request"))
     let call = ActionCall(
-        actionPath: ActionPath(domain: "UI", module: "Expression", function: "express"), channel: "Expression",
+        actionPath: ActionPath(domain: "Expression", module: "", function: "express"),
         parameters: emotion.map { ["emotion": $0] } ?? [:])
     let invocation = ActionInvocation(source: .assistant, input: input, call: call)
     await #expect(throws: UIActions.ExpressionError.invalidEmotion) {
-        try await UIActions.express(
-            invocation: invocation, using: { value, _ in await probe.displayed(value.rawValue) }, restoring: { _ in })
+        try await ExpressionActionApp(
+            presentation: ClosureExpressionPort(onPresent: { value, _ in
+                await probe.displayed(value.rawValue)
+            })
+        ).express(invocation: invocation)
     }
     #expect(await probe.displayedText.isEmpty)
 }
@@ -527,12 +537,13 @@ func expressionsRejectInvalidEmotionBeforePresentation(_ emotion: String?) async
     let input = AgentInput(
         id: UUID().uuidString, sessionID: UUID().uuidString, payload: .text("request"))
     let call = ActionCall(
-        actionPath: ActionPath(domain: "UI", module: "Expression", function: "express"), channel: "Expression",
+        actionPath: ActionPath(domain: "Expression", module: "", function: "express"),
         parameters: ["emotion": "happy"])
     let invocation = ActionInvocation(source: .assistant, input: input, call: call)
     await #expect(throws: CancellationError.self) {
-        try await UIActions.express(
-            invocation: invocation, using: { _, _ in throw CancellationError() }, restoring: { _ in })
+        try await ExpressionActionApp(
+            presentation: ClosureExpressionPort(onPresent: { _, _ in throw CancellationError() }, onRestore: { _ in })
+        ).express(invocation: invocation)
     }
 }
 
@@ -543,7 +554,9 @@ func expressionPreservesSemanticIdentifier(_ emotion: UIActions.Emotion) async t
         id: UUID().uuidString, sessionID: UUID().uuidString, payload: .text("request"))
     let call = expectedActionCall(name: "express", parameters: ["emotion": emotion.rawValue])
     let invocation = ActionInvocation(source: .assistant, input: input, call: call)
-    try await UIActions.setExpression(invocation: invocation) { value, _ in await probe.displayed(value.rawValue) }
+    try await ExpressionActionApp(
+        presentation: ClosureExpressionPort(onSet: { value, _ in await probe.displayed(value.rawValue) })
+    ).setExpression(invocation: invocation)
     #expect(await probe.displayedText == [emotion.rawValue])
     #expect(await probe.spokenText.isEmpty)
 }
@@ -654,32 +667,37 @@ func speechPerceptionRoutesOnlyFinalAndRejectsAfterStop() async throws {
     try await manager.register(assistant, sessionID: session)
     await assistant.start()
     try await manager.register(speech, sessionID: session)
-    let input = InputGateway(manager: manager, policy: policy)
+    let input = AgentPeerTransport(manager: manager, policy: policy)
     let observed = AsyncStream<AgentInput>.makeStream(bufferingPolicy: .bufferingOldest(8))
     let captions = VoiceProbe()
     let scheduler = ChannelScheduler(registry: try testActionRegistry(handlers: [:]))
     let tools = ToolRegistry()
-    try await tools.registerCompletion("UI.VoiceState.setVoiceState") { invocation in
-        try await UIActions.setVoiceState(invocation: invocation) { _, _ in }
+    try await tools.registerCompletion("Avatar.setVoiceState") { invocation in
+        try await VoiceIndicator(updates: ClosureAvatarUpdates(onVoiceState: { _, _ in })).setVoiceState(
+            invocation: invocation)
     }
-    try await tools.registerCompletion("UI.Caption.finishTranscript") { invocation in
-        try await UIActions.finishTranscript(invocation: invocation) { _ in
-            await captions.displayed("sealed")
-        }
+    try await tools.registerCompletion("Avatar.finishTranscript") { invocation in
+        try await CaptionControl(
+            updates: ClosureAvatarUpdates(onFinish: { _ in
+                await captions.displayed("sealed")
+            })
+        ).finishTranscript(invocation: invocation)
     }
-    try await tools.registerCompletion("UI.Caption.setTranscript") { invocation in
+    try await tools.registerCompletion("Avatar.setTranscript") { invocation in
         #expect(
             invocation.context.source == AgentID.speechPerception.rawValue && invocation.context.sessionID == session)
-        try await UIActions.setTranscript(invocation: invocation) { text, _ in
-            await captions.displayed(text)
-        }
+        try await CaptionControl(
+            updates: ClosureAvatarUpdates(onTranscript: { text, _ in
+                await captions.displayed(text)
+            })
+        ).setTranscript(invocation: invocation)
     }
-    let output = await OutputGateway(
+    let output = await AgentOutputRouter(
         manager: manager, requests: input, tools: tools, actions: scheduler, policy: policy,
         observedContracts: [PerceptionMessage.speechProtocol],
         observeEvent: { value in observed.continuation.yield(value) }, sink: { _ in })
     // Static consumers bind themselves at assembly; publishing never initializes them.
-    _ = try await output.consumer(for: assistant)
+    _ = try await output.bindOutput(for: assistant)
     try await speech.bind(output.messaging(for: .speechPerception))
     try await speech.start()
     let outputTask = Task {
@@ -779,24 +797,32 @@ func speechPerceptionRoutesOnlyFinalAndRejectsAfterStop() async throws {
     let input = AgentInput(
         id: UUID().uuidString, sessionID: UUID().uuidString, payload: .event("fixture"))
     let call = ActionCall(
-        actionPath: .init(domain: "UI", module: "Caption", function: "setTranscript"), channel: "Transcript",
+        actionPath: .init(domain: "Avatar", module: "", function: "setTranscript"),
         parameters: ["text": ""])
     let invocation = ActionInvocation(source: .speechPerception, input: input, call: call)
-    try await UIActions.setTranscript(invocation: uiActionInvocation(invocation)) { value, _ in
-        await probe.displayed(value)
-    }
+    try await CaptionControl(
+        updates: ClosureAvatarUpdates(onTranscript: { value, _ in
+            await probe.displayed(value)
+        })
+    ).setTranscript(invocation: uiActionInvocation(invocation))
     #expect(await probe.displayedText == [""])
     await #expect(throws: CancellationError.self) {
-        try await UIActions.setTranscript(invocation: uiActionInvocation(invocation)) { _, _ in
-            throw CancellationError()
-        }
+        try await CaptionControl(
+            updates: ClosureAvatarUpdates(onTranscript: { _, _ in
+                throw CancellationError()
+            })
+        ).setTranscript(invocation: uiActionInvocation(invocation))
     }
     for parameters in [[:], ["text": String(repeating: "a", count: 4097)]] {
-        let invalid = ActionCall(actionPath: call.actionPath, channel: call.channel, parameters: parameters)
+        let invalid = ActionCall(actionPath: call.actionPath, parameters: parameters)
         await #expect(throws: UIActions.PresentationError.invalidText) {
-            try await UIActions.setTranscript(
+            try await CaptionControl(
+                updates: ClosureAvatarUpdates(onTranscript: { _, _ in
+                    Issue.record("Invalid caption reached presentation")
+                })
+            ).setTranscript(
                 invocation: uiActionInvocation(ActionInvocation(source: .speechPerception, input: input, call: invalid))
-            ) { _, _ in Issue.record("Invalid caption reached presentation") }
+            )
         }
     }
 }
@@ -1292,8 +1318,8 @@ func speechRecognitionFailureReportsAndNextUtteranceStillPublishes(failsAtFinish
                 events.continuation.yield("error")
             }
             if case .toolCall(let call) = envelope.output {
-                if call.toolPath == "UI.Caption.finishTranscript" { observed.withLock { $0.sealed += 1 } }
-                if call.toolPath == "UI.VoiceState.setVoiceState", let state = call.arguments["state"] {
+                if call.toolPath == "Avatar.finishTranscript" { observed.withLock { $0.sealed += 1 } }
+                if call.toolPath == "Avatar.setVoiceState", let state = call.arguments["state"] {
                     observed.withLock { $0.displays.append(state) }
                     if failed && state == "listening" {
                         failed = false
@@ -1381,7 +1407,7 @@ private actor PerceptionListeningProbe {
             finalRoots.append(envelope.inputMetadata.rootID)
         }
         guard case .toolCall(let call) = envelope.output,
-            call.toolPath == "Speech.Listening.update",
+            call.toolPath == "Speech.update",
             let enabled = call.arguments["enabled"].flatMap(Bool.init),
             let paused = call.arguments["paused"].flatMap(Bool.init),
             let revision = call.arguments["revision"].flatMap(UInt64.init)
@@ -1608,6 +1634,47 @@ private actor ColdVoiceActivity: VoiceActivityCapability, VoiceActivitySession {
     func cancel() {}
 }
 
+@Test(.actionCatalog, .timeLimit(.minutes(1)))
+func revokingListeningWhileASRIsBlockedDiscardsItsFinalAfterReopening() async throws {
+    let session = UUID().uuidString
+    let epoch = UUID().uuidString
+    let recognition = ColdVoiceRecognition()
+    let speech = try SpeechPerceptionAgent(
+        recognition: recognition, vad: EndpointVAD(), sessionID: session, interactionSessionID: session,
+        residentListening: true, speechDetection: { (3, 0.5) },
+        context: AgentContextRepository(agent: .speechPerception, scope: session, state: SpeechPerceptionContextState())
+    )
+    try await speech.start()
+    let probe = PerceptionListeningProbe()
+    let pump = Task { for await envelope in speech.outputs { await probe.record(envelope) } }
+    _ = try await speech.setListening(enabled: true, sessionID: session)
+    try await speech.openCapture(sessionID: epoch)
+    func packet(_ value: Float, count: Int, sequence: UInt64, timestamp: Double) throws -> AgentInput {
+        let samples = Array(repeating: value, count: count)
+        return AgentInput(
+            id: UUID().uuidString, sessionID: epoch,
+            payload: .audio(
+                try syntheticAudioInput(
+                    samples: samples.withUnsafeBytes { Data($0) }, sampleRate: 16000, sequence: sequence,
+                    timestamp: timestamp)))
+    }
+    try await processMicrophoneFixture(packet(0.1, count: 1536, sequence: 0, timestamp: 0), using: speech)
+    var entered = recognition.gate.entered.stream.makeAsyncIterator()
+    await entered.next()
+    let silence = try packet(0, count: 12800, sequence: 1, timestamp: 0.096)
+    let finish = Task { try await processMicrophoneFixture(silence, using: speech) }
+    for _ in 0..<1000 where await speech.phase != .processing { try await Task.sleep(for: .milliseconds(2)) }
+    let processing = await speech.phase
+    try await speech.stopListening(sessionID: session)
+    _ = try await speech.setListening(enabled: true, sessionID: session)
+    recognition.gate.open()
+    try await finish.value
+    await speech.stop()
+    await pump.value
+    #expect(processing == .processing)
+    #expect(await probe.finalRoots.isEmpty)
+}
+
 @Test(.actionCatalog, .timeLimit(.minutes(1)), arguments: [false, true])
 func noTranscriptEndpointEndsTheUtteranceAndRearmsAfterQuiet(includeFinal: Bool) async throws {
     let vad = ColdVoiceActivity()
@@ -1820,9 +1887,9 @@ func speechRolesOwnIndependentIslandsAndJoinShutdown(initiallyUnavailable: Bool)
     let manager = AgentManager()
     let policy = try CommunicationPolicy(
         contracts: AgentContracts.communication, configurations: AgentConfigurations.all())
-    let input = InputGateway(manager: manager, policy: policy)
-    let assembly = try BehaviorAssembly(capabilityModules: [IslandModule(island: service)])
-    let output = await OutputGateway(
+    let input = AgentPeerTransport(manager: manager, policy: policy)
+    let assembly = try BehaviorAssembly(capabilityModules: [UIActionApp(activities: IslandActivities(island: service))])
+    let output = await AgentOutputRouter(
         manager: manager, requests: input, tools: assembly.tools, policy: policy, sink: { _ in })
     let session = UUID().uuidString
     let perception = try SpeechPerceptionAgent(
@@ -1840,8 +1907,8 @@ func speechRolesOwnIndependentIslandsAndJoinShutdown(initiallyUnavailable: Bool)
     try await manager.register(assistant)
     try await manager.start(perception.descriptor.id)
     try await manager.start(.assistant)
-    await perception.bindPresentation(try await output.consumer(for: perception))
-    await synthesis.bindPresentation(try await output.consumer(for: assistant))
+    await perception.bindPresentation(try await output.bindOutput(for: perception).execution)
+    await synthesis.bindPresentation(try await output.bindOutput(for: assistant).execution)
     func wait(_ condition: () -> Bool) async throws {
         let deadline = ContinuousClock.now + .seconds(4)
         while !condition(), ContinuousClock.now < deadline { await Task.yield() }
@@ -2307,11 +2374,11 @@ func speechFactsTravelOneWayThroughGatewayEvents() async throws {
     try await manager.register(assistant, sessionID: session)
     await assistant.start()
     try await manager.register(speech, sessionID: session)
-    let input = InputGateway(manager: manager, policy: policy)
+    let input = AgentPeerTransport(manager: manager, policy: policy)
     let scheduler = ChannelScheduler(registry: try testActionRegistry(handlers: [:]))
-    let output = await OutputGateway(
+    let output = await AgentOutputRouter(
         manager: manager, requests: input, tools: ToolRegistry(), actions: scheduler, policy: policy, sink: { _ in })
-    _ = try await output.consumer(for: assistant)
+    _ = try await output.bindOutput(for: assistant)
     try await speech.bind(output.messaging(for: .speechPerception))
     try await speech.start()
     let outputTask = Task {

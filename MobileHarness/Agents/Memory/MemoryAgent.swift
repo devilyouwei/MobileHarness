@@ -15,11 +15,7 @@ public actor MemoryAgent: Agent {
 
     // MARK: - State and dependencies
 
-    let uiHistory: UIHistoryContainer?
-    let beforeNewConversation: @Sendable () async throws -> Void
-    var uiInputs = AgentUIInputs()
-    var uiExecution = AgentUIExecution()
-    var historyReadWorkers: [String: Task<HistoryReply, any Error>] = [:]
+    var requestExecution = AgentUIExecution()
     let contextRepository: AgentContextRepository<MemoryContextState>
     let preprocessor = MemorySignalPreprocessor()
     let contextBuilder = MemoryContextBuilder()
@@ -42,19 +38,17 @@ public actor MemoryAgent: Agent {
     }
 
     public init(
-        sessionID: String, configuration: AgentConfiguration? = nil, uiHistory: UIHistoryContainer? = nil,
-        beforeNewConversation: @escaping @Sendable () async throws -> Void = {},
+        sessionID: String, configuration: AgentConfiguration? = nil,
         context: AgentContextRepository<MemoryContextState>
     ) throws {
-        self.beforeNewConversation = beforeNewConversation
-        self.uiHistory = uiHistory
         self.contextRepository = context
         guard contextRepository.agentID == .memory else { throw AgentConfigurationError.identityMismatch }
         let configuration = try configuration ?? AgentConfigurations.load(named: "Memory")
         guard configuration.agentID == .memory else { throw AgentConfigurationError.identityMismatch }
         descriptor = AgentDescriptor(
             category: configuration.category, publicationChannels: configuration.communication.publicationChannels,
-            id: .memory, name: "Memory", inputs: configuration.communication.inputKinds,
+            id: .memory, name: "Memory", inputs: configuration.inputKinds,
+            executionContracts: configuration.executionFeedback,
             outputs: [.communication, .toolCall, .control],
             capabilities: try Self.runtimeCapabilities())
         taskCoordinator = AgentFixedTaskCoordinator(context: self.contextRepository)
@@ -71,6 +65,20 @@ public actor MemoryAgent: Agent {
         let input = request.input
         guard case .observation(let message) = input.payload, message.operation == request.operation else {
             throw CommunicationError.invalidPayload
+        }
+        if message.contract == MemoryHistoryIntent.requestContract {
+            guard request.operation == .submit, input.metadata.origin == .agent, input.metadata.incarnation != nil,
+                input.metadata.source == AgentID.applicationControl.rawValue, let intent = message.historyIntent
+            else { throw CommunicationError.unauthorized }
+            if case .cancel = intent { throw CommunicationError.unauthorized }
+            try intent.validate()
+            do { try await executeHistoryRequest(input) } catch is CancellationError { throw CancellationError() } catch
+            {
+                return .init(
+                    requestID: input.id, reference: input.id,
+                    observationFailure: String(String(describing: error).prefix(512)))
+            }
+            return .init(requestID: input.id, reference: input.id)
         }
         if request.operation == .status {
             guard let query = message.content(as: AgentTaskQuery.self) else { throw CommunicationError.invalidPayload }
@@ -98,11 +106,9 @@ public actor MemoryAgent: Agent {
         try await taskCoordinator.start()
         lifecycle = .running
 
-        try await startUIInputs()
     }
 
     public func pause() async throws {
-        await stopUIInputs()
         guard lifecycle == .running else { throw HarnessError.invalidTransition }
         await taskCoordinator.pause()
         lifecycle = .paused
@@ -110,18 +116,12 @@ public actor MemoryAgent: Agent {
 
     public func resume() async throws {
         guard lifecycle == .paused else { throw HarnessError.invalidTransition }
-        await stopUIInputs()
         await taskCoordinator.resume()
         lifecycle = .running
-        try await startUIInputs()
     }
 
     public func stop() async {
-        let reads = historyReadWorkers
-        for task in reads.values { task.cancel() }
-        for (id, task) in reads where id != HistoryReadWork.requestID { _ = await task.result }
-        await stopUIInputs()
-        uiExecution.consumer = nil
+        requestExecution.consumer = nil
         admission.close()
         lifecycle = .stopped
         history.reset()
@@ -135,7 +135,7 @@ public actor MemoryAgent: Agent {
     public func receive(_ input: AgentInput) async throws {
 
         if case .toolResult = input.payload { throw CommunicationError.invalidPayload }
-        try await processInput(input)
+        try await advanceTransaction(input)
     }
 
     func clearPending(for inputID: String) async throws {

@@ -1,4 +1,3 @@
-import Actions
 import AgentCore
 import CallRuntime
 import ExecutionRuntime
@@ -9,14 +8,8 @@ import PlatformKit
 import StorageCore
 import Testing
 
+@testable import Actions
 @testable import Agents
-
-extension VisionPerceptionAgent {
-    fileprivate func trackFixture(_ input: AgentInput) async throws {
-        guard case .pose(let pose)? = input.payload.perception else { throw HarnessError.unsupportedInput }
-        try await track(pose, input: input)
-    }
-}
 
 private func pose(
     noseX: Float, noseY: Float, noseConfidence: Float = 0.9, others: Float = 50,
@@ -140,210 +133,24 @@ private func armSpeeds(in frame: [UInt8]) throws -> [Int] {
 }
 
 extension LiveRuntimeTests {
-    @Test(.actionCatalog) func photographerOnTheLeftAimsBaseAndHoldsTheOtherJoints() async throws {
-        let session = UUID().uuidString
-        let agent = try VisionPerceptionAgent(
-            sessionID: session, controlsArm: true,
-            context: try AgentContextRepository(
-                agent: AgentID(rawValue: "visionPerception"), scope: UUID().uuidString,
-                state: CameraTransactionContextState())
-        )
-        try await agent.start()
-        try await agent.trackFixture(
-            observation(try pose(noseX: 10, noseY: 50, sequence: 1, timestamp: 0), session: session))
-        var stream = agent.outputs.makeAsyncIterator()
-        let aimed = try #require(await stream.next())
-        guard case .toolCall(let call) = aimed.output else {
-            Issue.record("Missing aim")
-            return
-        }
-        #expect(call.toolPath == "NexArm.Tracking.aim")
-        try await NexArmActions.aim(
-            invocation: ActionInvocation(
-                call: ToolRequest(id: UUID().uuidString, toolPath: call.toolPath, arguments: call.arguments),
-                context: ActionExecutionContext(
-                    source: aimed.source.rawValue, sessionID: aimed.sessionID, inputID: aimed.inputID))
-        ) { base, pitch, _ in
-            #expect(base < 0)
-            #expect(abs(pitch) < 0.001)
-            let frame = try NexArmJointCommand.aimFrame(base: base, pitch: pitch)
-            let joints = try armTargets(in: frame)
-            let home = NexArmJointCommand.armHome
-            #expect(joints[0] < home[0])
-            #expect(joints[1] == home[1])
-            #expect(joints[2] == home[2])
-            #expect(joints[3] == home[3])
-            #expect(joints[4] == home[4])
-        }
-        await agent.stop()
-    }
-}
-
-extension LiveRuntimeTests {
-    @Test(.actionCatalog) func photographerFreshnessUsesActualPoseAdmissionAndStopsWithLifecycle() async throws {
-        let session = UUID().uuidString
-        let agent = try VisionPerceptionAgent(
-            sessionID: session, controlsArm: true,
-            context: try AgentContextRepository(
-                agent: AgentID(rawValue: "visionPerception"), scope: UUID().uuidString,
-                state: CameraTransactionContextState())
-        )
-        try await agent.start()
-        #expect(await !agent.hasFreshPose())
-        // A future sensor timestamp cannot prolong physical input freshness.
-        try await agent.trackFixture(
-            observation(try pose(noseX: 50, noseY: 50, sequence: 1, timestamp: 1e12), session: session))
-        #expect(await agent.hasFreshPose(maximumAge: .milliseconds(200)))
-        try await Task.sleep(for: .milliseconds(250))
-        #expect(await !agent.hasFreshPose(maximumAge: .milliseconds(200)))
-        try await agent.trackFixture(
-            observation(try pose(noseX: 50, noseY: 50, sequence: 2, timestamp: 1e12, people: 0), session: session))
-        #expect(await !agent.hasFreshPose(maximumAge: .milliseconds(200)))
-        try await agent.trackFixture(
-            observation(try pose(noseX: 50, noseY: 50, sequence: 3, timestamp: 1e12), session: session))
-        #expect(await agent.hasFreshPose())
-        try await agent.pause()
-        #expect(await !agent.hasFreshPose())
-        await agent.stop()
-        #expect(await !agent.hasFreshPose())
-        var outputs = agent.outputs.makeAsyncIterator()
-        #expect(await outputs.next() == nil)
-    }
-}
-
-extension LiveRuntimeTests {
-    @Test(.actionCatalog) func hiddenNoseUsesTheVisibleJointMidpoint() async throws {
-        let session = UUID().uuidString
-        let agent = try VisionPerceptionAgent(
-            sessionID: session, controlsArm: true,
-            context: try AgentContextRepository(
-                agent: AgentID(rawValue: "visionPerception"), scope: UUID().uuidString,
-                state: CameraTransactionContextState())
-        )
-        try await agent.start()
-        let body = try pose(noseX: 0, noseY: 0, noseConfidence: 0.1, others: 80, sequence: 1, timestamp: 0)
-        try await agent.trackFixture(observation(body, session: session))
-        var stream = agent.outputs.makeAsyncIterator()
-        let aimed = try #require(await stream.next())
-        guard case .toolCall(let call) = aimed.output else {
-            Issue.record("Missing aim")
-            return
-        }
-        let base = try #require(Double(call.arguments["base"] ?? ""))
-        let pitch = try #require(Double(call.arguments["pitch"] ?? ""))
-        #expect(base > 0)
-        #expect(pitch > 0)
-        #expect(base < 0.2)
-        #expect(pitch < 0.2)
-        #expect(base > pitch)
-        await agent.stop()
-    }
-}
-
-extension LiveRuntimeTests {
-    @Test(.actionCatalog) func emptyPoseDoesNotAim() async throws {
-        let session = UUID().uuidString
-        let agent = try VisionPerceptionAgent(
-            sessionID: session, controlsArm: true,
-            context: try AgentContextRepository(
-                agent: AgentID(rawValue: "visionPerception"), scope: UUID().uuidString,
-                state: CameraTransactionContextState())
-        )
-        try await agent.start()
-        let empty = try PoseObservation(width: 100, height: 100, sequence: 1, timestamp: 0, rotation: 1, people: [])
-        try await agent.trackFixture(observation(empty, session: session))
-        var stream = agent.outputs.makeAsyncIterator()
-        await agent.stop()
-        #expect(await stream.next() == nil)
-    }
-}
-
-extension LiveRuntimeTests {
-    @Test(.actionCatalog) func centeredPersonDoesNotAim() async throws {
-        let session = UUID().uuidString
-        let agent = try VisionPerceptionAgent(
-            sessionID: session, controlsArm: true,
-            context: try AgentContextRepository(
-                agent: AgentID(rawValue: "visionPerception"), scope: UUID().uuidString,
-                state: CameraTransactionContextState())
-        )
-        try await agent.start()
-        try await agent.trackFixture(
-            observation(try pose(noseX: 50, noseY: 50, sequence: 1, timestamp: 0), session: session))
-        var stream = agent.outputs.makeAsyncIterator()
-        await agent.stop()
-        #expect(await stream.next() == nil)
-    }
-}
-
-extension LiveRuntimeTests {
-    @Test(.actionCatalog) func baseKeepsSteppingWhileThePersonStaysOffCenter() async throws {
-        let session = UUID().uuidString
-        let agent = try VisionPerceptionAgent(
-            sessionID: session, controlsArm: true,
-            context: try AgentContextRepository(
-                agent: AgentID(rawValue: "visionPerception"), scope: UUID().uuidString,
-                state: CameraTransactionContextState())
-        )
-        try await agent.start()
-        try await agent.trackFixture(
-            observation(try pose(noseX: 10, noseY: 50, sequence: 1, timestamp: 0), session: session))
-        try await agent.trackFixture(
-            observation(try pose(noseX: 10, noseY: 50, sequence: 2, timestamp: 0.25), session: session))
-        var stream = agent.outputs.makeAsyncIterator()
-        let first = try #require(await stream.next())
-        let second = try #require(await stream.next())
-        guard case .toolCall(let firstCall) = first.output, case .toolCall(let secondCall) = second.output else {
-            Issue.record("Missing aim")
-            return
-        }
-        let firstBase = try #require(Double(firstCall.arguments["base"] ?? ""))
-        let secondBase = try #require(Double(secondCall.arguments["base"] ?? ""))
-        #expect(firstBase < 0)
-        #expect(secondBase < firstBase)
-        #expect(secondBase > -0.3)
-        await agent.stop()
-    }
-}
-
-extension LiveRuntimeTests {
-    @Test(.actionCatalog) func aimWaitsForTimeAndMovement() async throws {
-        let session = UUID().uuidString
-        let agent = try VisionPerceptionAgent(
-            sessionID: session, controlsArm: true,
-            context: try AgentContextRepository(
-                agent: AgentID(rawValue: "visionPerception"), scope: UUID().uuidString,
-                state: CameraTransactionContextState())
-        )
-        try await agent.start()
-        try await agent.trackFixture(
-            observation(try pose(noseX: 10, noseY: 50, sequence: 1, timestamp: 0), session: session))
-        try await agent.trackFixture(
-            observation(try pose(noseX: 10, noseY: 50, sequence: 2, timestamp: 0.02), session: session))
-        var stream = agent.outputs.makeAsyncIterator()
-        _ = try #require(await stream.next())
-        await agent.stop()
-        #expect(await stream.next() == nil)
-    }
-}
-
-extension LiveRuntimeTests {
     @Test(.actionCatalog) func aimActionRejectsANonFiniteAngleBeforeSend() async throws {
         let input = AgentInput(
             id: UUID().uuidString, sessionID: UUID().uuidString, payload: .text("test"))
         let call = ToolCall(
-            id: UUID().uuidString, toolPath: "NexArm.Tracking.aim", arguments: ["base": "nan", "pitch": "0"])
+            id: UUID().uuidString, toolPath: "NexArm.aim", arguments: ["base": "nan", "pitch": "0"])
         let envelope = OutputEnvelope(
             source: .visionPerception, context: input.context, output: .toolCall(call), taskScope: input.taskScope)
         await #expect(throws: NexArmActions.AimError.invalidAngle) {
-            try await NexArmActions.aim(
+            try await NexArmActionApp(
+                tracking: NexArmTracking(send: { _, _, _ in
+                    Issue.record("Invalid angle was sent")
+                })
+            ).aim(
                 invocation: ActionInvocation(
                     call: ToolRequest(id: UUID().uuidString, toolPath: call.toolPath, arguments: call.arguments),
                     context: ActionExecutionContext(
                         source: envelope.source.rawValue, sessionID: envelope.sessionID, inputID: envelope.inputID))
-            ) { _, _, _ in
-                Issue.record("Invalid angle was sent")
-            }
+            )
         }
     }
 }
@@ -413,91 +220,11 @@ extension LiveRuntimeTests {
 }
 
 extension LiveRuntimeTests {
-    @Test(.actionCatalog) func photographerOverflowRejectsWithoutStoppingOrReplacingAcceptedAims() async throws {
-        let session = UUID().uuidString
-        let agent = try VisionPerceptionAgent(
-            sessionID: session, controlsArm: true, outputCapacity: 8,
-            context: try AgentContextRepository(
-                agent: AgentID(rawValue: "visionPerception"), scope: UUID().uuidString,
-                state: CameraTransactionContextState())
-        )
-        try await agent.start()
-        for index in 0..<8 {
-            try await agent.trackFixture(
-                observation(
-                    try pose(
-                        noseX: index.isMultiple(of: 2) ? 10 : 90, noseY: 50,
-                        sequence: UInt64(index + 1), timestamp: Double(index)), session: session))
-        }
-        await #expect(throws: HarnessError.queueFull) {
-            try await agent.trackFixture(
-                observation(
-                    try pose(noseX: 10, noseY: 50, sequence: 9, timestamp: 8), session: session))
-        }
-        #expect(await agent.status().lifecycle == .running)
-        await agent.stop()
-        var accepted = 0
-        for await _ in agent.outputs { accepted += 1 }
-        #expect(accepted == 8)
-    }
-}
-
-extension LiveRuntimeTests {
-    @Test(.actionCatalog) func photographerRejectsMalformedDecodedPoseBeforeIndexingJoints() async throws {
-        let session = UUID().uuidString
-        let agent = try VisionPerceptionAgent(
-            sessionID: session, controlsArm: true,
-            context: try AgentContextRepository(
-                agent: AgentID(rawValue: "visionPerception"), scope: UUID().uuidString,
-                state: CameraTransactionContextState())
-        )
-        try await agent.start()
-        let pose = try JSONDecoder().decode(
-            PoseObservation.self,
-            from: Data(
-                #"{"width":100,"height":100,"sequence":1,"timestamp":0,"rotation":1,"people":[[]]}"#.utf8))
-        await #expect(throws: CommunicationError.invalidPayload) {
-            try await agent.trackFixture(observation(pose, session: session))
-        }
-        #expect(await agent.status().processedInputs == 0)
-        await agent.stop()
-    }
-}
-
-extension LiveRuntimeTests {
     @Test(.actionCatalog) func robotAimPublishesIntentWithoutHoldingTheWorkersMotorFence() async throws {
         let module = NexArmTrackingModule { _, _, _ in }
         let registry = try ToolRegistry(modules: [module])
-        let resources = await registry.resources(for: "NexArm.Tracking.aim")
+        let resources = await registry.resources(for: "NexArm.aim")
         #expect(resources.isEmpty)
-    }
-}
-
-private actor ArmAvailability {
-    var ready = false
-    func enable() { ready = true }
-}
-
-extension LiveRuntimeTests {
-    @Test(.actionCatalog) func photographerSuppressesOfflineCommandsAndResumesFromFreshPose() async throws {
-        let session = UUID().uuidString
-        let availability = ArmAvailability()
-        let agent = try VisionPerceptionAgent(
-            sessionID: session, controlsArm: true, controlAvailable: { await availability.ready },
-            context: try AgentContextRepository(
-                agent: AgentID(rawValue: "visionPerception"), scope: UUID().uuidString,
-                state: CameraTransactionContextState())
-        )
-        try await agent.start()
-        try await agent.trackFixture(
-            observation(try pose(noseX: 10, noseY: 50, sequence: 1, timestamp: 0), session: session))
-        await availability.enable()
-        try await agent.trackFixture(
-            observation(try pose(noseX: 10, noseY: 50, sequence: 2, timestamp: 0.1), session: session))
-        await agent.stop()
-        var sequences: [UInt64] = []
-        for await output in agent.outputs { sequences.append(output.inputMetadata.sequence) }
-        #expect(sequences == [2])
     }
 }
 
@@ -515,50 +242,6 @@ extension LiveRuntimeTests {
         #expect(speeds[0] == Int(ceil(Double(abs(target[0] - prior[0])) * 1250 / 200)))
         #expect(speeds[0] < 100)
         #expect(speeds.dropFirst().allSatisfy { $0 == 1 })
-    }
-}
-
-extension LiveRuntimeTests {
-    @Test(.actionCatalog) func rejectedTrackingOutputDoesNotAdvanceAccumulatedTarget() async throws {
-        let session = UUID().uuidString
-        let agent = try VisionPerceptionAgent(
-            sessionID: session, controlsArm: true, outputCapacity: 8,
-            context: try AgentContextRepository(
-                agent: AgentID(rawValue: "visionPerception"), scope: UUID().uuidString,
-                state: CameraTransactionContextState())
-        )
-        try await agent.start()
-        for sequence in 1...8 {
-            try await agent.trackFixture(
-                observation(
-                    try pose(noseX: 43, noseY: 50, sequence: UInt64(sequence), timestamp: Double(sequence)),
-                    session: session))
-        }
-        await #expect(throws: HarnessError.queueFull) {
-            try await agent.trackFixture(
-                observation(try pose(noseX: 43, noseY: 50, sequence: 9, timestamp: 9), session: session))
-        }
-        var iterator = agent.outputs.makeAsyncIterator()
-        var lastBase = 0.0
-        for _ in 0..<8 {
-            let output = try #require(await iterator.next())
-            guard case .toolCall(let call) = output.output else {
-                Issue.record("Missing aim")
-                return
-            }
-            lastBase = try #require(Double(call.arguments["base"] ?? ""))
-        }
-        try await agent.trackFixture(
-            observation(try pose(noseX: 43, noseY: 50, sequence: 10, timestamp: 10), session: session))
-        let resumed = try #require(await iterator.next())
-        guard case .toolCall(let call) = resumed.output else {
-            Issue.record("Missing aim")
-            return
-        }
-        let resumedBase = try #require(Double(call.arguments["base"] ?? ""))
-        // Filtered error -0.0225, gain1.15, elapsed capped0.2: only one admitted step.
-        #expect(abs(resumedBase - lastBase + 0.005175) < 0.000001)
-        await agent.stop()
     }
 }
 
@@ -676,7 +359,24 @@ private func registeredSpeed(_ packet: NexArmPacket, motor: Int) throws -> Int {
     return Int(payload[start + 6]) | Int(payload[start + 7]) << 8
 }
 
-@Test func photographerTracksAtTwentyHertzWithoutBacklogOrStallCatchUp() throws {
+@Test func personFollowingUsesVisibleJointsOfTheFirstDetectedPerson() throws {
+    let visible = try pose(noseX: 5, noseY: 10, noseConfidence: 0, others: 80, sequence: 1, timestamp: 1)
+    let other = try pose(noseX: 95, noseY: 50, sequence: 1, timestamp: 1)
+    let first = try #require(visible.people.first)
+    let point = try #require(PoseTrackingPolicy.aimPoint(first, width: 100, height: 100))
+    #expect(point.x == 80 && point.y == 80)
+    var policy = PoseTrackingPolicy()
+    let combined = try PoseObservation(
+        width: 100, height: 100, sequence: 1, timestamp: 1,
+        rotation: 1, people: [first] + other.people)
+    let proposed = policy.nextAim(combined)
+    let target = try #require(proposed)
+    #expect(target.base > 0 && target.pitch > 0)
+    let empty = try pose(noseX: 0, noseY: 0, sequence: 2, timestamp: 2, people: 0)
+    #expect(policy.nextAim(empty) == nil)
+}
+
+@Test func personTrackingRunsAtTwentyHertzWithoutBacklogOrStallCatchUp() throws {
     var policy = PoseTrackingPolicy()
     var times: [Double] = []
     var last = (base: 0.0, pitch: 0.0)
@@ -699,7 +399,7 @@ private func registeredSpeed(_ packet: NexArmPacket, motor: Int) throws -> Int {
     #expect(policy.nextAim(try pose(noseX: 50, noseY: 50, sequence: 1004, timestamp: 10.05)) == nil)
 }
 
-@Test func photographerRateAndFilterDependOnTimeInsteadOfFrameCount() throws {
+@Test func personTrackingRateAndFilterDependOnTimeInsteadOfFrameCount() throws {
     func result(hz: Int, changeError: Bool) throws -> Double {
         var policy = PoseTrackingPolicy()
         var final = 0.0
@@ -767,79 +467,6 @@ private func registeredSpeed(_ packet: NexArmPacket, motor: Int) throws -> Int {
     var command = NexArmAimCommand(parameters: .init(maximumSpeed: NexArmDeviceLimits.livePositionMaximumSpeed + 1))
     try command.seed(base: 2047, pitch: 2045)
     #expect(throws: NexArmExecutionError.invalidArguments) { try command.propose(base: 2100, pitch: 2045, at: .now) }
-}
-
-private actor TrackingDispatchProbe {
-    private(set) var targets: [Double] = []
-    func append(_ value: Double) -> Int {
-        targets.append(value)
-        return targets.count
-    }
-}
-
-// Deadline-sensitive integration runs in the isolated serial phase.
-extension LiveRuntimeTests {
-    @Test(.actionCatalog, .timeLimit(.minutes(1)))
-    func slowTrackingDispatchExecutesOnlyTheNewestPendingTarget() async throws {
-        let session = UUID().uuidString
-        let manager = AgentManager()
-        let policy = try CommunicationPolicy(
-            contracts: AgentContracts.communication, configurations: AgentConfigurations.all())
-        let input = InputGateway(manager: manager, policy: policy)
-        let probe = TrackingDispatchProbe()
-        let release = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingOldest(1))
-        let tools = try ToolRegistry(modules: [
-            NexArmTrackingModule { base, _, _ in
-                if await probe.append(base) == 1 {
-                    for await _ in release.stream { break }
-                }
-            }
-        ])
-        let gateway = await OutputGateway(
-            manager: manager, requests: input, tools: tools, actions: ChannelScheduler(registry: ActionRegistry()),
-            policy: policy, sink: { _ in })
-        let agent = try VisionPerceptionAgent(
-            sessionID: session, controlsArm: true,
-            context: try AgentContextRepository(
-                agent: .visionPerception, scope: UUID().uuidString, state: CameraTransactionContextState()))
-        let host = VisionPerceptionExecutionSession(
-            manager: manager, output: gateway, agent: agent, report: { Issue.record("\($0)") })
-        func waitFor(_ predicate: @Sendable () async -> Bool) async throws {
-            let deadline = ContinuousClock.now + .seconds(8)
-            while !(await predicate()) {
-                guard ContinuousClock.now < deadline else { throw CommunicationError.expired }
-                try await Task.sleep(for: .milliseconds(5))
-            }
-        }
-        do {
-            try await host.attachTracking(sessionID: session)
-            try await agent.trackFixture(
-                observation(try pose(noseX: 90, noseY: 50, sequence: 1, timestamp: 0), session: session))
-            try await waitFor { await probe.targets.count == 1 }
-            for index in 1...20 {
-                try await agent.trackFixture(
-                    observation(
-                        try pose(noseX: 90, noseY: 50, sequence: UInt64(index + 1), timestamp: Double(index) / 20),
-                        session: session))
-            }
-            try await waitFor { await host.supersededTrackingTargets == 19 }
-            #expect(await probe.targets.count == 1)
-            release.continuation.yield(())
-            release.continuation.finish()
-            try await waitFor { await probe.targets.count == 2 }
-            await host.detachTracking(sessionID: session)
-            let targets = await probe.targets
-            #expect(targets.count == 2)
-            #expect(abs(targets[1] - 0.36 * 1.15 * 1.05) < 1e-8)
-        } catch {
-            release.continuation.finish()
-            await host.shutdown()
-            await gateway.shutdown()
-            throw error
-        }
-        await host.shutdown()
-        await gateway.shutdown()
-    }
 }
 
 @Test func trackingPositionGoalsRespectBothAxisLimitsAndDirection() throws {

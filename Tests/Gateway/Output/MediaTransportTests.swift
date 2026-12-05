@@ -46,7 +46,7 @@ private actor MediaTransportRecording {
             output: .control("fixture"), sequence: sequence, taskScope: input.taskScope, media: media ? image : nil)
     }
     let pump = Task {
-        try await IndependentOutputWorkflow.consumeSignals(source.stream) { value in
+        try await IndependentOutputWorkflow.consumeOutputs(source.stream) { value in
             if value.media != nil {
                 await recorded.frame(value.sequence)
                 if value.sequence == 0 {
@@ -85,7 +85,7 @@ private actor MediaTransportRecording {
     func envelope(_ message: AgentMessage, sequence: UInt64) throws -> OutputEnvelope {
         OutputEnvelope(
             source: .speechPerception, context: input.context,
-            output: .communication(try CommunicationAction(message: message)), sequence: sequence)
+            output: .communication(try OutgoingAgentMessage(message: message)), sequence: sequence)
     }
     let events: [AgentMessage] = [
         SpeechActivity(.captureStarted, generation: generation).message(),
@@ -104,7 +104,7 @@ private actor MediaTransportRecording {
         try envelope(message, sequence: UInt64(index))
     }
     let pump = Task {
-        try await IndependentOutputWorkflow.consumeSignals(
+        try await IndependentOutputWorkflow.consumeOutputs(
             source.stream,
             publicationChannels: AgentConfigurations.load(named: "SpeechPerception").communication.publicationChannels
         ) {
@@ -156,7 +156,7 @@ private actor MediaTransportRecording {
             taskScope: input.taskScope))
     source.continuation.finish()
     let recorded = MediaTransportRecording()
-    try await IndependentOutputWorkflow.consumeSignals(
+    try await IndependentOutputWorkflow.consumeOutputs(
         source.stream, onMediaExpired: { value in await recorded.frame(value.sequence) },
         dispatch: { value in
             if value.media != nil { throw CommunicationError.expired }
@@ -176,7 +176,7 @@ private actor MediaTransportRecording {
             taskScope: input.taskScope, media: image))
     source.continuation.finish()
     await #expect(throws: CommunicationError.expired) {
-        try await IndependentOutputWorkflow.consumeSignals(source.stream) { _ in throw CommunicationError.expired }
+        try await IndependentOutputWorkflow.consumeOutputs(source.stream) { _ in throw CommunicationError.expired }
     }
 }
 
@@ -196,7 +196,7 @@ extension LiveRuntimeTests {
                 output: .control("media"), sequence: sequence, taskScope: input.taskScope, media: image)
         }
         let pump = Task {
-            try await IndependentOutputWorkflow.consumeSignals(source.stream) { value in
+            try await IndependentOutputWorkflow.consumeOutputs(source.stream) { value in
                 if value.sequence == 1 {
                     await entered.release()
                     await release.wait()
@@ -230,10 +230,10 @@ private func visualStateOutput(_ sequence: UInt64, broadcast: Bool) throws -> Ou
     if broadcast {
         let pose = try PoseObservation(
             width: 4, height: 4, sequence: sequence, timestamp: Double(sequence), rotation: 0, people: [])
-        output = .communication(try CommunicationAction(message: .pose(pose)))
+        output = .communication(try OutgoingAgentMessage(message: .pose(pose)))
     } else {
         output = .toolCall(
-            ToolCall(id: "gaze-\(sequence)", toolPath: "UI.Gaze.moveEyes", arguments: ["x": "0", "y": "0"]))
+            ToolCall(id: "gaze-\(sequence)", toolPath: "Avatar.moveEyes", arguments: ["x": "0", "y": "0"]))
     }
     return OutputEnvelope(
         source: AgentID(rawValue: "visionPerception"), context: input.context, output: output, sequence: sequence,
@@ -249,7 +249,7 @@ private func visualStateOutput(_ sequence: UInt64, broadcast: Bool) throws -> Ou
     let action = MediaTransportGate()
     let recorded = VisualStateRecording()
     let task = Task {
-        try await IndependentOutputWorkflow.consumeSignals(
+        try await IndependentOutputWorkflow.consumeOutputs(
             source.stream, replacementKey: { PoseInferenceWorkflow.outputReplacementKey($0.output) },
             dispatch: { value in
                 switch value.output {
@@ -285,7 +285,7 @@ private func visualStateOutput(_ sequence: UInt64, broadcast: Bool) throws -> Ou
             source: AgentID(rawValue: "visionPerception"), context: input.context,
             output: .actionCall(
                 ActionCall(
-                    actionPath: .init(domain: "Fixture", module: "Control", function: "step"), channel: "fixture")),
+                    actionPath: .init(domain: "Fixture", module: "Control", function: "step"))),
             taskScope: input.taskScope))
     source.continuation.finish()
     await action.wait()
@@ -301,7 +301,7 @@ private func visualStateOutput(_ sequence: UInt64, broadcast: Bool) throws -> Ou
     let source = AsyncStream<OutputEnvelope>.makeStream(bufferingPolicy: .bufferingOldest(1))
     source.continuation.yield(try visualStateOutput(1, broadcast: false))
     await #expect(throws: CommunicationError.unauthorized) {
-        try await IndependentOutputWorkflow.consumeSignals(
+        try await IndependentOutputWorkflow.consumeOutputs(
             source.stream, replacementKey: { PoseInferenceWorkflow.outputReplacementKey($0.output) },
             dispatch: { _ in throw CommunicationError.unauthorized })
     }
@@ -320,7 +320,7 @@ private func visualStateOutput(_ sequence: UInt64, broadcast: Bool) throws -> Ou
     }
     source.continuation.finish()
     do {
-        try await IndependentOutputWorkflow.consumeSignals(source.stream) { _ in
+        try await IndependentOutputWorkflow.consumeOutputs(source.stream) { _ in
             for await _ in blocked.stream {}
             try Task.checkCancellation()
         }
@@ -347,15 +347,15 @@ private func visualStateOutput(_ sequence: UInt64, broadcast: Bool) throws -> Ou
             source: .assistant, context: input.context,
             output: .actionCall(
                 ActionCall(
-                    actionPath: .init(domain: "Fixture", module: "Control", function: "step"), channel: "fixture")),
+                    actionPath: .init(domain: "Fixture", module: "Control", function: "step"))),
             taskScope: input.taskScope),
         OutputEnvelope(
             source: .assistant, context: input.context,
-            output: .communication(try CommunicationAction(message: .pose(pose), target: .assistant)),
+            output: .communication(try OutgoingAgentMessage(message: .pose(pose), target: .assistant)),
             taskScope: input.taskScope),
         OutputEnvelope(
             source: .assistant, context: input.context,
-            output: .toolCall(ToolCall(id: "fixture", toolPath: "UI.Gaze.moveEyes")), roundID: "round",
+            output: .toolCall(ToolCall(id: "fixture", toolPath: "Avatar.moveEyes")), roundID: "round",
             taskScope: input.taskScope),
     ]
     for envelope in invalid {
@@ -363,7 +363,7 @@ private func visualStateOutput(_ sequence: UInt64, broadcast: Bool) throws -> Ou
         source.continuation.yield(envelope)
         source.continuation.finish()
         await #expect(throws: CommunicationError.invalidPayload) {
-            try await IndependentOutputWorkflow.consumeSignals(
+            try await IndependentOutputWorkflow.consumeOutputs(
                 source.stream, replacementKey: { _ in "unsafe" },
                 dispatch: { _ in Issue.record("Invalid state was dispatched") })
         }
@@ -380,10 +380,10 @@ private func visualStateOutput(_ sequence: UInt64, broadcast: Bool) throws -> Ou
         OutputEnvelope(
             source: AgentID(rawValue: "visionPerception"),
             context: AgentInput(id: "input-\(sequence)", sessionID: session, payload: .event("fixture")).context,
-            output: .toolCall(ToolCall(id: "gaze-\(sequence)", toolPath: "UI.Gaze.moveEyes")), sequence: sequence)
+            output: .toolCall(ToolCall(id: "gaze-\(sequence)", toolPath: "Avatar.moveEyes")), sequence: sequence)
     }
     let task = Task {
-        try await IndependentOutputWorkflow.consumeSignals(
+        try await IndependentOutputWorkflow.consumeOutputs(
             source.stream, replacementKey: { PoseInferenceWorkflow.outputReplacementKey($0.output) },
             dispatch: { value in
                 if case .toolCall = value.output {
@@ -420,7 +420,7 @@ private func visualStateOutput(_ sequence: UInt64, broadcast: Bool) throws -> Ou
     for sequence in 0..<32 { source.continuation.yield(try visualStateOutput(UInt64(sequence), broadcast: false)) }
     source.continuation.finish()
     do {
-        try await IndependentOutputWorkflow.consumeSignals(
+        try await IndependentOutputWorkflow.consumeOutputs(
             source.stream, replacementKey: { "key-\($0.sequence)" },
             dispatch: { _ in
                 for await _ in blocked.stream {}

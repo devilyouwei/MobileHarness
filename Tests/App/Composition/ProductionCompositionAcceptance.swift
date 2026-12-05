@@ -1,5 +1,6 @@
 #if APP_COMPOSITION_ACCEPTANCE && os(iOS)
     import Actions
+    import AgentCore
     import Agents
     import Foundation
     import Gateway
@@ -16,9 +17,9 @@
                 Text(status).task {
                     let output = URL.documentsDirectory.appendingPathComponent("composition-acceptance.json")
                     do {
-                        try await verify()
+                        let inventory = try await verify()
                         status = "passed"
-                        try JSONSerialization.data(withJSONObject: ["result": "passed"])
+                        try JSONSerialization.data(withJSONObject: ["result": "passed", "inventory": inventory])
                             .write(to: output, options: .atomic)
                     } catch {
                         status = "failed: \(error)"
@@ -33,7 +34,91 @@
             if !condition { throw CompositionAcceptanceFailure.assertion(message) }
         }
 
-        private func verify() async throws {
+        private func verifyAgentScope(_ services: ServiceFactories.Services, isolatedRoot: URL) throws {
+            let isolated = ServiceFactories.make(root: isolatedRoot)
+            let first = services.agents
+            let second = isolated.agents
+            let reused = services.registry.agents { second }
+            func children(_ root: AgentContainer) -> [ObjectIdentifier] {
+                [
+                    ObjectIdentifier(root.assistant), ObjectIdentifier(root.applicationControl),
+                    ObjectIdentifier(root.memory), ObjectIdentifier(root.writer),
+                    ObjectIdentifier(root.visionPerception), ObjectIdentifier(root.speechPerception),
+                ]
+            }
+            try require(first === reused && first !== second, "Agent root identity differs from its factory scope")
+            let roles = children(first)
+            try require(roles == children(reused) && Set(roles).count == 6, "Invalid scoped Agent role identity")
+            try require(Set(roles).isDisjoint(with: children(second)), "Independent Agent roots share role instances")
+            try require(
+                !first.isAvailable && !first.speechPerception.isReady && !second.isAvailable,
+                "Cold Agent roots unexpectedly ready")
+        }
+
+        private func inventory(_ actions: ActionsContainer) throws -> [String: [String]] {
+            var nodes = [String]()
+            var commands = [String]()
+            var states = [String]()
+            func collect(_ node: ActionCapabilityNode) {
+                let localActions = node.actions.map { $0.path.description }
+                let localStates = node.states.map { $0.declaration.path.description }
+                commands += localActions
+                states += localStates
+                if let state = node.sessionState { states.append(state.declaration.path.description) }
+                if !node.path.isEmpty && !localActions.contains(node.path) && !localStates.contains(node.path) {
+                    nodes.append(node.path)
+                }
+                for child in node.children { collect(child) }
+            }
+            collect(try actions.capabilityTree())
+            let installed = try actions.catalog().entries.map { $0.path.description }
+            return [
+                "node": nodes.sorted(), "action": commands.sorted(), "state": states.sorted(),
+                "host": Set(installed).subtracting(commands).sorted(),
+            ]
+        }
+
+        private func verifyProvider(_ services: ServiceFactories.Services) async throws {
+            let path = "Settings.Provider.saveSettings"
+            var mount = try services.actions.makeMount()
+            try mount.load("Settings.Provider")
+            let context = try await mount.context()
+            let text = context.toMarkdown()
+            try require(text.contains("- `" + path + "`"), "Expanded Provider omitted saveSettings")
+            try require(text.contains("- `Settings.Provider.confirmed`"), "Expanded Provider omitted confirmed")
+            let catalog = try CapabilityRegistry(
+                actions: mount.view().loadedDeclarations.map { .init(alias: $0.path.description, declaration: $0) })
+            var trace = GenerationTrace(capabilities: catalog)
+            try trace.append(#"<Settings.Provider.saveSettings requestID="probe"/>"#)
+            trace.finish()
+            guard trace.calls.count == 1, let call = trace.calls.first,
+                call.actionPath.description == path, call.parameters == ["requestID": "probe"], catalog.permits(call)
+            else { throw CompositionAcceptanceFailure.assertion("Model call failed to resolve") }
+            guard let identifier = ActionIdentifier(path: call.actionPath.description) else {
+                throw CompositionAcceptanceFailure.assertion("Invalid canonical call address")
+            }
+            let bindings = try services.actions.catalog().entries.filter { $0.path == identifier }
+            let protocols = Set(bindings.flatMap(\.protocols))
+            try require(protocols == [.action, .tool], "Provider save missing an execution route")
+            try mount.unload("Settings.Provider")
+            try require(
+                !mount.view().loadedDeclarations.contains { $0.path.description == path }, "Provider stayed loaded")
+            let beforeSave = try await services.actions.context()
+            try require(!beforeSave.toMarkdown().contains("- `" + path + "`"), "Provider loaded before native save")
+            let requests = services.uiContainer.settings.requests
+            guard case .draft(var draft) = try await requests.submit(.restore) else {
+                throw CompositionAcceptanceFailure.assertion("Provider restore returned no draft")
+            }
+            draft.writerThinking.toggle()
+            guard case .completed = try await requests.submit(.save(draft)),
+                case .draft(let saved) = try await requests.submit(.restore),
+                saved.writerThinking == draft.writerThinking
+            else { throw CompositionAcceptanceFailure.assertion("Internal Provider save did not persist the change") }
+            let actual = try await services.actions.context()
+            try require(!actual.toMarkdown().contains("- `" + path + "`"), "Native save expanded the host prompt")
+        }
+
+        private func verify() async throws -> [String: [String]] {
             let root = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
             defer { try? FileManager.default.removeItem(at: root) }
             guard let defaults = UserDefaults(suiteName: "composition-acceptance.\(UUID().uuidString)") else {
@@ -48,6 +133,7 @@
             }
             guard let services = created else { throw CompositionAcceptanceFailure.assertion("Missing factory scope") }
             do {
+                try verifyAgentScope(services, isolatedRoot: root.appendingPathComponent("isolated"))
                 composition.setForeground(true)
                 // The UI bootstrap must use the same production ModuleRegistration graph.
                 try await composition.features.prepare { _ in }
@@ -59,8 +145,13 @@
                 try require(
                     composition.features.navigation === services.uiContainer.navigation.state, "Navigation not wired")
                 // Goes through the installed UI request consumer and actual settings persistence.
-                _ = try await services.uiContainer.settings.requests.submit(.restore)
-                composition.features.navigate(.settings)
+                let tree = try inventory(services.actions)
+                try await verifyProvider(services)
+                guard case .snapshot = try await services.uiContainer.modelResources.requests.submit(.refresh) else {
+                    throw CompositionAcceptanceFailure.assertion("Model resource refresh returned no snapshot")
+                }
+                try require(composition.features.navigation.path.isEmpty, "Business requests changed the native route")
+                composition.features.navigation.show(.settings)
                 try require(composition.features.navigation.path == [.settings], "Navigation receipt missing")
                 composition.setForeground(false)
                 composition.setForeground(true)
@@ -75,6 +166,7 @@
                     throw CompositionAcceptanceFailure.assertion("Stopped request channel accepted work")
                 } catch is UIRequestError {}
                 try await composition.stop()
+                return tree
             } catch {
                 try await composition.stop()
                 throw error

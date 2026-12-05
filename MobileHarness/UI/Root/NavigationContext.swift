@@ -4,7 +4,7 @@ public enum NavigationPage: String, Encodable, Sendable {
     case home, settings, language, speech, recognition, synthesis, vision, decision, bluetooth, assistantHistory,
         writerHistory,
         album, assistantBrain, writerBrain
-    case albumPhoto, agentRecords, conversation, turn
+    case albumPhoto, agentRecords, conversation, turn, appPage
 }
 public enum PageContent: String, Encodable, Sendable { case idle, loading, ready, empty, failed }
 public enum PageOverlay: String, Encodable, Sendable { case photoPicker, deleteConfirmation }
@@ -38,10 +38,7 @@ public struct NavigationLocation: Encodable, Sendable, Equatable {
         let overlay: PageOverlay?
         @State private var generation: UUID?
         func body(content view: Content) -> some View {
-            view.environment(
-                \.presentationInputPageID,
-                location.itemID.map { "\(location.page.rawValue):\($0)" } ?? location.page.rawValue
-            ).onAppear {
+            view.onAppear {
                 generation = navigation?.generation
                 report(appearing: true)
             }
@@ -91,6 +88,7 @@ extension AppDestination {
         case .assistantHistory: .assistantHistory
         case .writerHistory: .writerHistory
         case .album: .album
+        default: .appPage
         }
     }
 }

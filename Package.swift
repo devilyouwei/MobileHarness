@@ -146,7 +146,9 @@ let testSources: [String: [String]] = [
         "Tests/ModelKit/Speech/VAD/Energy/EnergyVADTests.swift"
     ],
     "FunctionContractTests": [
-        "Tests/Actions/Contracts/Functions/FunctionContractTests.swift"
+        "Tests/Actions/Contracts/Functions/ActionCapabilityTreeTests.swift",
+        "Tests/Actions/Contracts/Functions/ActionStateObservationTests.swift",
+        "Tests/Actions/Contracts/Functions/FunctionContractTests.swift",
     ],
     "Gemma4Tests": [
         "Tests/ModelKit/Language/Gemma4/Gemma4Tests.swift",
@@ -171,6 +173,7 @@ let testSources: [String: [String]] = [
         "Tests/Actions/Execution/ActionLifecycleTests.swift",
         "Tests/Actions/Execution/ActionObservationTests.swift",
         "Tests/Actions/Execution/ActionsContainerTests.swift",
+        "Tests/Actions/Execution/AgentExecutionBoundaryTests.swift",
         "Tests/Actions/Execution/BehaviorAssemblyTests.swift",
         "Tests/Actions/History/HistoryToolTests.swift",
         "Tests/Actions/NexArm/NexArmAimTests.swift",
@@ -211,14 +214,15 @@ let testSources: [String: [String]] = [
         "Tests/Agents/Core/AgentConfigurationTests.swift",
         "Tests/Agents/Core/AgentContainerTests.swift",
         "Tests/Agents/Core/AgentSpecialistTests.swift",
-        "Tests/Agents/Core/AgentStateTests.swift",
         "Tests/Agents/Core/AgentTaskSkillTests.swift",
+        "Tests/Agents/Core/AgentTriggerRuntimeTests.swift",
         "Tests/Agents/Core/BehaviorTranslationTests.swift",
         "Tests/Agents/Core/CommunicationTests.swift",
         "Tests/Agents/Core/ContainerContextTests.swift",
         "Tests/Agents/Core/ContainerFailureTests.swift",
         "Tests/Agents/Core/GenerationRoundTests.swift",
         "Tests/Agents/Core/GenerationObservationTests.swift",
+        "Tests/Agents/Core/MountedActionDispatchTests.swift",
         "Tests/Agents/Core/RuntimeTests.swift",
         "Tests/Agents/Photographer/CameraSamplingTests.swift",
         "Tests/Agents/Photographer/EyeTrackingTests.swift",
@@ -431,6 +435,14 @@ func organizedTestTarget(name: String, dependencies: [Target.Dependency]) -> Tar
         sources: testSources[name])
 }
 
+// App guides and resource folders are inputs to the build plugin.
+let actionRoot = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent(
+    "MobileHarness/Actions")
+let appNonSources = try ["System", "Apps"].flatMap { directory in
+    try FileManager.default.subpathsOfDirectory(atPath: actionRoot.appendingPathComponent(directory).path)
+        .filter { $0.hasSuffix(".md") || $0.hasSuffix(".xcstrings") }.sorted().map { directory + "/" + $0 }
+}
+
 let package = Package(
     name: "HarnessKit",
     defaultLocalization: "en",
@@ -562,6 +574,7 @@ let package = Package(
             exclude: [
                 "AGENTS.md", "README.md", "Input/README.md",
             ]),
+        .plugin(name: "ActionAppIndexPlugin", capability: .buildTool(), path: "Macros/ActionAppIndexPlugin"),
         .target(
             name: "Actions",
             dependencies: [
@@ -571,33 +584,8 @@ let package = Package(
                 "StorageChat", "StorageCore", "StorageDevices", "StorageFiles", "StorageDatabase", "StorageMedia", "UI",
             ],
             path: "MobileHarness/Actions",
-            exclude: [
-                "AGENTS.md",
-                "Camera/README.md", "Album/README.md",
-                "Web/README.md", "Artifacts/README.md",
-                "History/README.md",
-                "NexArm/Connection/README.md",
-                "NexArm/Motion/README.md",
-                "NexArm/README.md",
-                "NexArm/Support/README.md",
-                "NexArm/Tracking/README.md",
-                "README.md",
-                "Shell/README.md",
-                "Speech/Detection/README.md",
-                "Speech/Listening/README.md",
-                "Speech/README.md",
-                "Support/README.md",
-                "System/ModelResources/README.md",
-                "System/Provider/README.md",
-                "System/README.md",
-                "UI/Conversation/README.md",
-                "UI/Expression/README.md",
-                "UI/Feedback/README.md",
-                "UI/Navigation/README.md",
-                "UI/Pose/README.md",
-                "UI/README.md",
-                "UI/Resources/README.md",
-                "UI/Runtime/README.md",
+            exclude: appNonSources + [
+                "AGENTS.md", "README.md", "TODO.md", "Support/README.md",
                 "Support/Contracts",
                 "Support/Function",
                 "Support/Shell",
@@ -609,26 +597,36 @@ let package = Package(
                 "Support/Call/ToolModule.swift",
                 "Support/Call/ToolRegistry.swift",
             ],
-            resources: [.copy("Resources/Localization")]),
+            plugins: ["ActionAppIndexPlugin"]),
         .target(
             name: "Agents",
             dependencies: [
-                "AgentCore", "FunctionContracts", "Gateway", "ModelKit",
+                "Actions", "AgentCore", "FunctionContracts", "Gateway", "ModelKit",
                 "ModelKitDefaults", "ModelKitRuntime", "PlatformKit", "StorageCache", "StorageChat",
                 "StorageCore", "StorageDevices", "StorageFiles", "StorageMedia", "StorageTasks", "UI",
             ],
             path: "MobileHarness/Agents",
             exclude: [
-                "AGENTS.md",
-                "ApplicationControl/README.md", "Assistant/README.md", "Assistant/Trigger/README.md", "Memory/README.md",
-                "Writer/README.md", "README.md",
+                "AGENTS.md", "TODO.md",
+                "ApplicationControl/README.md", "Assistant/README.md", "Assistant/Input/README.md",
+                "Assistant/Output/README.md", "Assistant/Trigger/README.md", "Assistant/Workflow/README.md",
+                "Memory/README.md",
+                "Writer/README.md", "Writer/Input/README.md", "Writer/Output/README.md", "Writer/Workflow/README.md",
+                "README.md",
                 "SpeechPerception/README.md",
                 "Support/Chat/README.md",
                 "Support/Communication/README.md", "Support/Context/README.md", "Support/Core",
+                "Support/Execution/README.md",
                 "Support/README.md", "VisionPerception/README.md",
-                "Resources/README.md", "Resources/AgentAuthoring.md", "Resources/SkillAuthoring.md",
             ],
-            resources: [.copy("Resources/Agents"), .copy("Resources/Skills"), .copy("Resources/Catalog.json")]),
+            resources: [
+                .copy("ApplicationControl/Resources/ApplicationControl.bundle"),
+                .copy("Assistant/Resources/Assistant.bundle"),
+                .copy("Memory/Resources/Memory.bundle"),
+                .copy("SpeechPerception/Resources/SpeechPerception.bundle"),
+                .copy("VisionPerception/Resources/VisionPerception.bundle"),
+                .copy("Writer/Resources/Writer.bundle"),
+            ]),
         .target(
             name: "StorageCore", dependencies: [], path: "MobileHarness/Storage",
             exclude: [
@@ -676,7 +674,7 @@ let package = Package(
                 "ActionServiceAdapters.swift", "ApplicationActionAssembly.swift",
                 "ApplicationPresentation.swift",
             ],
-            sources: ["ApplicationContainer.swift", "ApplicationStateInspection.swift", "MemoryPressureRelay.swift"]),
+            sources: ["ApplicationContainer.swift", "MemoryPressureRelay.swift"]),
         .target(
             name: "ModelKit", dependencies: [], path: "MobileHarness/ModelKit",
             exclude: [

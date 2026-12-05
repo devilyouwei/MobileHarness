@@ -1,45 +1,50 @@
-# Callable Action Macro
+# Node, Action and State macros
 
-Purpose: declare intrinsic metadata beside a business function. Design goals: one attribute/signature, canonical invocation and explicit dependency injection.
+The [Actions authoring API](../../MobileHarness/Actions/Support/Call/ActionMacro.swift) declares three self-description macros. BehaviorDefinitions implements them with SwiftSyntax 603.0.2. It has no UI, device, Agent or runtime service dependency.
 
-ActionCatalogMacro implements the current MemberMacro expansion signature with `conformingTo`, avoiding the deprecated compatibility default. It collects the same factories and generates the same declarations without adding conformances.
+## Ownership and generated members
 
 ```mermaid
 flowchart LR
-    Attribute[Intrinsic @Action metadata] --> Compiler[SwiftSyntax peer macro]
-    Compiler --> Factory[ActionFunction factory]
-    Dependencies[Support catalog injection] --> Factory
-    Factory --> Catalog[Pure CapabilityModule]
-    Catalog --> Host[Host registration / protocol bindings]
+    Node[Final instance Node] --> Metadata[Canonical Node and member metadata]
+    Node --> Bindings[Bound instance functions and State readers]
+    Metadata --> Host[Host assembly]
+    Bindings --> Host
 ```
 
-@Action generates factories accepting ActionHandler or ActionCompletionHandler with FunctionInput. Functions may return ordinary values that their catalog adapts to ActionCompletion.value. Metadata includes address, kind/completion, resources and constant/dynamic budgets. An optional `tagForm` declares single, paired or both XML forms. Macro expansion preserves the tag form in the localized declaration. Each handler owns its argument validation.
+@Node(path:doc:) requires a final class and a literal dotted path. The empty path identifies System. It collects only annotated instance methods and properties in that class body, generates nodeDefinition, nodeFunctions and nodeStates, and collects nested Nodes through childDefinitions. Ordinary helpers stay private to Swift. An app can compose owners in separate files through an explicit childDefinitions list. Folder placement does not define addresses.
 
 ```swift
-@Action(domain: "UI", module: "Gaze", title: "moveEyes")
-public static func moveEyes(invocation: any FunctionInput, using update: ...) async throws { ... }
+@Node(path: "Notes.Editor", doc: "Notes.Editor")
+final class NotesEditor: Sendable {
+    @State(name: "title")
+    let title: String
+
+    init(title: String) { self.title = title }
+
+    @Action(name: "read")
+    func read() -> String { title }
+}
 ```
 
-Protocol availability, direct/scheduled execution and native feedback are absent from the attribute and generated ActionFunction. Host-created ActionBinding owns these policies; Agent configuration/code separately grants exposure and permission. Support catalogs explicitly bind dependencies and Swift checks captured values. Invalid attachment produces a compiler diagnostic. SwiftSyntax603.0.2 remains pinned.
+## Action metadata and binding
 
-standard callable inputs use FunctionInput/FunctionContracts; common execution and call protocols belong to independent Gateway targets. This directory retains its existing ownership, resource/permission and lifecycle boundaries.
+@Action(name:doc:parameters:...) applies to an instance method. Its local name joins the owning Node path. The optional doc table override selects atomic descriptions, parameter prose and return prose; otherwise the Node table supplies them. Action metadata contains structural parameters, return type, resources and fixed/dynamic execution budgets. App/module Instructions explain workflows separately.
 
-## Action-owned documentation and Skill instruction contract
+Typed String, Int, Double, Bool and optional scalar parameters derive their wire keys from Swift labels. A single FunctionInput or [String: String] argument uses an explicit parameter inventory and its method-owned decoder. Encodable return values produce text/JSON execution values. Generated static Declaration and Definition metadata factories remain available for explicit low-level binding; the business implementation is always an instance method. nodeFunctions captures that same instance.
 
-@Action generates the declaration and two definition factories that share it. @ActionCatalog reads the annotated module's factory calls using the local syntax tree. CapabilityModules explicitly composes domains.
+There is no explicit node override, static annotated adapter, manual tagForm attribute or ActionCatalog macro. Direct/scheduled routing, execution authority, feedback and resource admission belong to host/runtime interfaces rather than macro attributes.
 
-## Channel-owned Action ordering
+## Lifecycle callbacks and validation
 
-@Action and generated ActionFunction factories have no serialization argument or implicit exclusion. Host scheduling stays outside macro generation.
+Every Action has an ordinary run method. Without lifecycle callbacks it accepts self-closing calls. Supplying start: Self.startMethod and end: Self.endMethod additionally supports paired tags; neither callback may be omitted. Supplying pause and resume requires both. Each callback accepts one unlabeled FunctionInput and is async throws. Generated factories enforce these signatures and nodeFunctions binds callbacks to the owning instance. The scheduler supplies lexical execution identities; the class owns scoped business values and cleanup.
 
-## Action timeout contract
+Each method validates only the parameters it consumes before effects. The macro does not extract statements into admission validators or require all phases to consume the combined parameter inventory. Fixed and dynamic budgets pass unchanged to the runtime. Cancellation, cleanup and native failures retain their runtime contracts.
 
-BehaviorDefinitionMacro passes dynamicTimeout and timeout to ActionFunction. Runtime validates precedence for dynamic budgets.
+## State declarations
 
-## Acceptance scope
+@State(name:type:) exposes an explicitly typed instance property, or a zero-argument instance method returning MultimodalContextSnapshot. Async and throwing readers are supported. Properties use ActionStateProjection to encode facts or preserve raw media. Multimodal readers require an explicit schema. Generated ReadOnlyAppState metadata binds to the same owner through nodeStates.
 
-- Real-model and native wire-protocol interaction require separate acceptance.
+@State(fields: .reflected, limits: ...) derives field names, types and constraints from a projection struct. It rejects unknown field limits, untyped fields and private stored fields. Localized field descriptions come from the reader's documentation table.
 
-## Pure input preparation
-
-@Action emits validatingInput by reusing leading pure argument-decoding/validation statements. Expansion stops before injected capability references, await or return. Authors keep that prefix effect-free; actual business preconditions/effects remain in the handler and run again at execution. Both preparation and execution use the same validator.
+State readers take no caller identity, session or scope. They read app-owned observations without initiating hardware or capture. Macros never Base64-encode media or construct provider request parts. See the [text and media contract](../../MobileHarness/Actions/Support/Contracts/README.md#multimodal-state-interface) and [Node template](../../MobileHarness/Actions/AGENTS.md#node-template).

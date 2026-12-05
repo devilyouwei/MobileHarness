@@ -1,4 +1,3 @@
-import Actions
 import AgentCore
 import CallRuntime
 import ExecutionRuntime
@@ -10,6 +9,7 @@ import StorageChat
 import StorageCore
 import Testing
 
+@testable import Actions
 @testable import Agents
 
 private func historyRequest(_ path: String, _ arguments: [String: String]) -> ActionInvocation {
@@ -40,18 +40,18 @@ private func historyTurn(_ store: AssistantHistoryStore, user: String, response:
     let history = HistoryQueryService(store: store)
     let readFence = try await store.readCurrent()
     let first = try historyObject(
-        await HistoryActions.list(
-            invocation: historyRequest("History.Conversation.list", ["offset": "0", "limit": "1"]), using: history))
+        await HistoryActionApp(conversation: HistoryConversationCommands(history: history)).list(
+            invocation: historyRequest("History.list", ["offset": "0", "limit": "1"])))
     let items = try #require(first["items"] as? [[String: Any]])
     #expect(items.count == 1 && items[0]["archived"] as? Bool == false)
     #expect(items[0]["createdAt"] is String)
     #expect(first["total"] as? Int == 2 && first["nextOffset"] as? Int == 1)
-    let result = try await HistoryActions.read(
+    let result = try await HistoryActionApp(conversation: HistoryConversationCommands(history: history)).read(
         invocation: historyRequest(
-            "History.Conversation.read",
+            "History.read",
             [
                 "id": archived.id, "offset": "0", "limit": "1",
-            ]), using: history)
+            ]))
     let turns = try #require(try historyObject(result)["items"] as? [[String: Any]])
     let response = try #require(turns[0]["response"] as? [String: Any])
     #expect(response["value"] as? String == "<express emotion=\"happy\"/>")
@@ -100,44 +100,43 @@ private actor HistoryQueryProbe: HistoryQueryCapability {
     let probe = HistoryQueryProbe()
     for arguments in [
         ["offset": "-1", "limit": "1"], ["offset": "0", "limit": "6"], ["offset": "0"],
-        ["offset": "0", "limit": "1", "extra": "x"],
     ] {
         await #expect(throws: (any Error).self) {
-            try await HistoryActions.list(
-                invocation: historyRequest("History.Conversation.list", arguments), using: probe)
+            try await HistoryActionApp(conversation: HistoryConversationCommands(history: probe)).list(
+                invocation: historyRequest("History.list", arguments))
         }
     }
     await #expect(throws: (any Error).self) {
-        try await HistoryActions.read(
-            invocation: historyRequest("History.Conversation.read", ["id": "invalid", "offset": "0", "limit": "1"]),
-            using: probe)
+        try await HistoryActionApp(conversation: HistoryConversationCommands(history: probe)).read(
+            invocation: historyRequest("History.read", ["id": "invalid", "offset": "0", "limit": "1"]))
     }
     let cancelled = Task {
         withUnsafeCurrentTask { $0?.cancel() }
-        return try await HistoryActions.list(
-            invocation: historyRequest("History.Conversation.list", ["offset": "0", "limit": "1"]), using: probe)
+        return try await HistoryActionApp(conversation: HistoryConversationCommands(history: probe)).list(
+            invocation: historyRequest("History.list", ["offset": "0", "limit": "1"]))
     }
     await #expect(throws: CancellationError.self) { try await cancelled.value }
     #expect(await probe.calls == 0)
+    _ = try await HistoryActionApp(conversation: HistoryConversationCommands(history: probe)).list(
+        invocation: historyRequest("History.list", ["offset": "0", "limit": "1", "extra": "x"]))
+    #expect(await probe.calls == 1)
 }
 
 @Test(.actionCatalog) func historyDeclarationsResolveNativeStringArgumentsAndReturnCorrelatedResults() async throws {
-    // Explicit non-Skill native registration preserves the generic Tool protocol.
-    let binding = try JSONDecoder().decode(
-        AgentConfigurations.Binding.self,
-        from: Data(#"{"path":"History.Conversation.list","alias":"History.list"}"#.utf8))
+    let binding = AgentConfigurations.Binding(path: "History.list", alias: "History.list")
     let capabilities = try AgentConfigurations.registry([binding], root: .tool)
     let id = UUID().uuidString
     let call = try ToolCallParser.parse(
         id: id, alias: "History.list", argumentsJSON: Data("{\"offset\":\"0\",\"limit\":\"1\"}".utf8),
         capabilities: capabilities)
-    #expect(call.toolPath == "History.Conversation.list" && call.id == id)
+    #expect(call.toolPath == "History.list" && call.id == id)
     let registry = try BehaviorAssembly(capabilityModules: [
-        HistoryModule(
-            history: HistoryQueryService(store: AssistantHistoryStore()),
-            mutations: HistoryMutationService(
-                store: AssistantHistoryStore(), summarizeTitle: { _ in "Unused fixture title" })
-        )
+        HistoryActionApp(
+            conversation: HistoryConversationCommands(
+                history: HistoryQueryService(store: AssistantHistoryStore()),
+                mutations: HistoryMutationService(
+                    store: AssistantHistoryStore(), summarizeTitle: { _ in "Unused fixture title" })),
+            nativeFullReads: nil)
     ]).tools
     let input = AgentInput(
         id: UUID().uuidString, sessionID: UUID().uuidString, payload: .event("fixture"))
@@ -160,9 +159,8 @@ private actor HistoryQueryProbe: HistoryQueryCapability {
     _ = try await store.startNew()
     let reopened = AssistantHistoryStore(records: try testConversationRecords(directory: directory))
     let reader = HistoryQueryService(store: reopened)
-    let result = try await HistoryActions.read(
-        invocation: historyRequest("History.Conversation.read", ["id": id, "offset": "0", "limit": "2"]),
-        using: reader)
+    let result = try await HistoryActionApp(conversation: HistoryConversationCommands(history: reader)).read(
+        invocation: historyRequest("History.read", ["id": id, "offset": "0", "limit": "2"]))
     let items = try #require(try historyObject(result)["items"] as? [[String: Any]])
     #expect((items[0]["response"] as? [String: Any])?["value"] as? String == "actual answer")
     await #expect(throws: HistoryQueryError.missingConversation) {
@@ -174,9 +172,8 @@ private actor HistoryQueryProbe: HistoryQueryCapability {
     let probe = HistoryQueryProbe()
     for id in ["conversation_0", "conversation_01", "task_1", "current", " conversation_1", "conversation_１"] {
         await #expect(throws: ActionArguments.ValidationError.self) {
-            try await HistoryActions.read(
-                invocation: historyRequest("History.Conversation.read", ["id": id, "offset": "0", "limit": "1"]),
-                using: probe)
+            try await HistoryActionApp(conversation: HistoryConversationCommands(history: probe)).read(
+                invocation: historyRequest("History.read", ["id": id, "offset": "0", "limit": "1"]))
         }
     }
     #expect(await probe.calls == 0)

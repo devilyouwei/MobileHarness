@@ -200,12 +200,11 @@ func nativeImageCompressionPreservesCompositionAndBounds(size: (Int, Int)) async
     }
 }
 
-@Test func webScreenshotPreparationUsesBoundedAnalysisJPEG() async throws {
+@Test func webScreenshotPreparationPreservesNativeJPEG() async throws {
     let original = try compressionFixture(width: 4000, height: 3000)
     let image = try await WebScreenshotImage.prepare(original)
-    #expect(image.data != original && image.data.count <= 1_048_576)
-    #expect(image.width <= 1568 && image.height <= 1568)
-    #expect(image.width * image.height <= 1_048_576)
+    #expect(image.data == original)
+    #expect(image.width == 4000 && image.height == 3000)
     let decoded = try preparedImage(image.data)
     #expect(decoded.width == image.width && decoded.height == image.height)
     await #expect(throws: (any Error).self) { try await WebScreenshotImage.prepare(Data()) }

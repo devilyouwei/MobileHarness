@@ -14,7 +14,7 @@ extension ApplicationControlAgent {
         default: break
         }
         do {
-            try await receiveSignal(input)
+            try await advanceTransaction(input)
             if case .observation(let message) = input.payload, let fact = message.appEnvironment,
                 fact.category == .modelPreparation
             {
@@ -44,16 +44,14 @@ extension ApplicationControlAgent {
         }
     }
 
-    func prepareSignal(_ input: AgentInput) async throws {
+    func recordRequestSignal(_ input: AgentInput, callIDs: [String], categories: [String]) async throws {
         let snapshot = try await contextRepository.snapshot()
         let disposition = try preprocessor.classify(input, state: snapshot.state)
         if input.payload.kind == .audio || input.payload.kind == .image { return }
         if case .replaceLatest = disposition { return }
-        let callIDs = Array(pending.keys)
-        let categories = environment.keys.map(\.rawValue).sorted()
         try await contextRepository.recordSignal(
             input, disposition: disposition, admissionSequence: snapshot.revision + 1,
-            consumed: disposition != .feedback, retainingLast: ApplicationControlSignalPreprocessor.evidenceCapacity
+            consumed: true, retainingLast: ApplicationControlSignalPreprocessor.evidenceCapacity
         ) { context in
             context.state.pendingCallIDs = callIDs
             context.state.environmentContracts = categories

@@ -1,5 +1,6 @@
 import AgentCore
 import Foundation
+import FunctionContracts
 import PlatformKit
 
 /// Fixed native-frame motion evidence, owned by the consuming role.

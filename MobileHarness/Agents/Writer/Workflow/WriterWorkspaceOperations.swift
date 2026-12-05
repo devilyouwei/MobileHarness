@@ -9,10 +9,10 @@ import UI
 
 extension WriterAgent {
     func toolPorts(input: AgentInput, preview: WriterPreview) throws -> WriterTools {
-        let library = try WriterControlDomain.library.registry()
-        let editing = try WriterControlDomain.editing.registry()
-        let editingTools = try WriterControlDomain.editing.definitions(editing)
-        let libraryTools = try WriterControlDomain.library.definitions(library)
+        let library = try WriterControlDomain.library.projection(tree: actionTree)
+        let editing = try WriterControlDomain.editing.projection(tree: actionTree)
+        let editingTools = try WriterControlDomain.editing.definitions(editing.registry)
+        let libraryTools = try WriterControlDomain.library.definitions(library.registry)
         guard let delegateID = input.taskScope?.id else { throw CommunicationError.unauthorized }
         let editorID = AgentTaskScope.workspaceEditorID(for: delegateID)
         return WriterTools(
@@ -22,7 +22,8 @@ extension WriterAgent {
                 let inLibrary = await self.workspaceContexts[delegateID] == nil
                 let resolved: ToolCall
                 do {
-                    resolved = try (inLibrary ? library : editing).resolveTool(call.name, arguments: args)
+                    resolved = try (inLibrary ? library.registry : editing.registry).resolveTool(
+                        call.name, arguments: args)
                 } catch {
                     throw WriterToolFailure(
                         try AgentPrompts.text("Writer/WorkspaceFeedback", "invalidParameters"),
@@ -84,7 +85,11 @@ extension WriterAgent {
                 await preview.settle()
                 try await streaming.abort(streamID: id, editorID: editorID)
             },
-            refresh: { await preview.flush() }, library: libraryTools)
+            refresh: { await preview.flush() }, library: libraryTools,
+            instructions: [
+                WriterControlDomain.library.rawValue: library.instructions,
+                WriterControlDomain.editing.rawValue: editing.instructions,
+            ])
     }
     private struct WorkspaceSearchResult: Decodable {
         let matches: [[String: String]]

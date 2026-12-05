@@ -11,6 +11,32 @@ import Testing
 @testable import Agents
 @testable import Gateway
 
+@Test func executionReturnProtocolsCannotBeRegisteredAsPeerMessages() {
+    for name in ExecutionFeedback.protocols {
+        #expect(CommunicationContracts.standard[name] == nil)
+        #expect(throws: CommunicationError.invalidPayload) {
+            try CommunicationContracts(additional: [.init(name: name, kind: .observation, validateMessage: { _ in })])
+        }
+    }
+}
+
+@Test func outgoingEvidenceIdentifiesTheProducingAgentAndKeepsThePhysicalInputAsParent() async throws {
+    let repository = try AgentContextRepository(
+        agent: .visionPerception, scope: UUID().uuidString, state: PoseInferenceContext())
+    let parent = AgentInput(id: "frame", sessionID: "camera", payload: .event("frame"))
+    let message = try OutgoingAgentMessage(
+        message: AgentMessage(contract: "fixture.pose", content: "standing", validate: { _ in }), target: .assistant)
+    try await repository.recordOutgoing(message, parent: parent)
+    let context = try await repository.snapshot()
+    let record = try #require(context.records.first)
+    let evidence = try JSONDecoder().decode(OutgoingMessageEvidence.self, from: record.data)
+    #expect(context.consumedBatches.isEmpty)
+    #expect(evidence.messageID == message.message.id && record.id == message.id)
+    #expect(evidence.source == .visionPerception && evidence.target == .assistant)
+    #expect(evidence.contract == "fixture.pose" && evidence.parentID == parent.id)
+    #expect(evidence.rootID == parent.metadata.rootID && evidence.sessionID == parent.sessionID)
+}
+
 @Test func actionToolControlAndLifecycleFeedbackUseDistinctProtocols() {
     let action = ActionResult(
         executionID: nil, owner: .init(agent: .assistant, incarnation: "fixture", sessionID: "session"),
@@ -27,6 +53,60 @@ import Testing
         payloads.map { InputMetadata(payload: $0, rootID: "fixture").contract } == [
             "action.result.v1", "tool.result.v1", "action.control.result.v1", "action.execution.event.v1",
         ])
+}
+
+@Test func peerRoutesRequireTheOwningEndpointDeclaration() throws {
+    let task = "fixture.request.v1"
+    let events = "fixture.events.v1"
+    let contracts = try CommunicationContracts(additional: [
+        .init(name: task, kind: .observation, validateMessage: { _ in }),
+        .init(name: events, kind: .observation, isPublication: true, validateMessage: { _ in }),
+    ])
+    let producer = try fixtureAgentConfiguration(
+        "producer",
+        communication: .init(
+            requests: [task], publications: [.init(channel: "peer.events", protocol: events)],
+            subscriptions: [], sendChannels: [task: "peer.request"]))
+    let consumer = try fixtureAgentConfiguration(
+        "consumer",
+        communication: .init(
+            requests: [], publications: [], subscriptions: [],
+            sendChannels: [task: "peer.request"],
+            eventChannels: [events: "peer.events"]))
+    let outsider = try fixtureAgentConfiguration("outsider")
+    let policy = try CommunicationPolicy(contracts: contracts, configurations: [producer, consumer, outsider])
+    #expect(policy.sendChannel(for: task, from: consumer.agentID) == "peer.request")
+    #expect(policy.sendChannel(for: task, from: producer.agentID) == nil)
+    #expect(policy.sendChannel(for: task, from: outsider.agentID) == nil)
+    let filter = AgentEventFilter(
+        channel: "peer.events", protocolID: events, sources: [producer.agentID], sessionID: "fixture-session")
+    #expect(policy.permitsScopedSubscription(filter, consumer: consumer.agentID))
+    #expect(!policy.permitsScopedSubscription(filter, consumer: outsider.agentID))
+}
+
+@Test func boundOutputPortsRejectCallsOutsideTheirOwnRoute() async throws {
+    let source = AgentID.assistant
+    let context = ProcessingContext(sessionID: "fixture-session", source: source.rawValue)
+    let peer = OutputEnvelope(
+        source: source, context: context,
+        output: .communication(
+            try OutgoingAgentMessage(
+                message: AgentMessage(contract: "fixture.message.v1", content: "hello", validate: { _ in }))))
+    let local = OutputEnvelope(
+        source: source, context: context,
+        output: .toolCall(.init(id: "tool", toolPath: "Fixture.run", arguments: [:])))
+    let binding = AgentOutputBinding(
+        execution: .init { envelope, _ in
+            .init(source: envelope.source, inputID: envelope.inputID, sequence: 1, tool: nil, failure: nil)
+        },
+        peer: .init(
+            submit: { envelope in
+                .init(source: envelope.source, inputID: envelope.inputID, sequence: 2, tool: nil, failure: nil)
+            }, retireTask: { _ in }, authorizeReceivedTask: { _, _ in {} }))
+    await #expect(throws: HarnessError.forbiddenOutput) { try await binding.execution.execute(peer) }
+    await #expect(throws: HarnessError.forbiddenOutput) { try await binding.peer.send(local) }
+    #expect(try await binding.route(local).sequence == 1)
+    #expect(try await binding.route(peer).sequence == 2)
 }
 
 private func communicationFixtureContracts() throws -> CommunicationContracts {
@@ -65,12 +145,11 @@ func communicationConfiguration(_ id: String, subscribes: Bool = false, publishe
         }
         channels[SpeechRecognition.contract] = binding
     }
-    return try AgentConfiguration(
-        contracts: communicationFixtureContracts(),
-        data: JSONSerialization.data(withJSONObject: [
-            "version": 10, "category": "cognition", "id": id, "actions": [String: [String]](), "tools": [],
-            "channels": channels, "feedback": [String](),
-        ]))
+    let bindings = try JSONDecoder().decode(
+        [String: AgentChannelBinding].self, from: JSONSerialization.data(withJSONObject: channels))
+    let communication = try CommunicationDeclaration(
+        channels: bindings, contracts: communicationFixtureContracts())
+    return try fixtureAgentConfiguration(id, communication: communication)
 }
 
 actor ObservationRecorder: Agent {
@@ -146,11 +225,11 @@ extension LiveRuntimeTests {
             try await manager.register(agent, sessionID: session)
             await agent.start()
         }
-        let input = InputGateway(manager: manager, policy: policy)
-        let output = await OutputGateway(
+        let input = AgentPeerTransport(manager: manager, policy: policy)
+        let output = await AgentOutputRouter(
             manager: manager, requests: input, tools: ToolRegistry(), policy: policy, sink: { _ in })
         for descriptor in await manager.descriptors() {
-            _ = try await output.consumer(for: manager.agent(descriptor.id))
+            _ = try await output.bindOutput(for: manager.agent(descriptor.id))
         }
         let port = try await output.messaging(for: source.descriptor.id)
         let parent = AgentInput(id: UUID().uuidString, sessionID: session, payload: .text("source"))
@@ -194,13 +273,13 @@ func publicationSettlementReportsActualRecipients(scenario: String) async throws
         await consumer.start()
     }
     let outcomes = AsyncStream<(Set<AgentID>, [AgentID: String])>.makeStream(bufferingPolicy: .bufferingOldest(1))
-    let input = InputGateway(
+    let input = AgentPeerTransport(
         manager: manager, policy: policy, signals: SignalTransport(),
         publicationSettled: { _, delivered, rejected in outcomes.continuation.yield((delivered, rejected)) })
-    let output = await OutputGateway(
+    let output = await AgentOutputRouter(
         manager: manager, requests: input, tools: ToolRegistry(), policy: policy, sink: { _ in })
     for descriptor in await manager.descriptors() {
-        _ = try await output.consumer(for: manager.agent(descriptor.id))
+        _ = try await output.bindOutput(for: manager.agent(descriptor.id))
     }
     let port = try await output.messaging(for: source.descriptor.id)
     try await port.publish(
@@ -217,7 +296,7 @@ func publicationSettlementReportsActualRecipients(scenario: String) async throws
 }
 
 private func directFixture(blockText: String? = nil, reject: Bool = false) async throws
-    -> (AgentManager, InputGateway, OutputGateway, AgentMessaging, ObservationRecorder, String)
+    -> (AgentManager, AgentPeerTransport, AgentOutputRouter, AgentMessaging, ObservationRecorder, String)
 {
     let policy = try CommunicationPolicy(
         contracts: communicationFixtureContracts(),
@@ -234,10 +313,10 @@ private func directFixture(blockText: String? = nil, reject: Bool = false) async
         try await manager.register(agent, sessionID: session)
         await agent.start()
     }
-    let input = InputGateway(manager: manager, policy: policy)
-    let output = await OutputGateway(
+    let input = AgentPeerTransport(manager: manager, policy: policy)
+    let output = await AgentOutputRouter(
         manager: manager, requests: input, tools: ToolRegistry(), policy: policy, sink: { _ in })
-    for descriptor in await manager.descriptors() { _ = try await output.consumer(for: manager.agent(descriptor.id)) }
+    for descriptor in await manager.descriptors() { _ = try await output.bindOutput(for: manager.agent(descriptor.id)) }
     return (manager, input, output, try await output.messaging(for: source.descriptor.id), direct, session)
 }
 
@@ -345,11 +424,11 @@ extension LiveRuntimeTests {
             try await manager.register(agent, sessionID: session)
             await agent.start()
         }
-        let input = InputGateway(manager: manager, policy: policy)
-        let output = await OutputGateway(
+        let input = AgentPeerTransport(manager: manager, policy: policy)
+        let output = await AgentOutputRouter(
             manager: manager, requests: input, tools: ToolRegistry(), policy: policy, sink: { _ in })
         for descriptor in await manager.descriptors() {
-            _ = try await output.consumer(for: manager.agent(descriptor.id))
+            _ = try await output.bindOutput(for: manager.agent(descriptor.id))
         }
         let port = try await output.messaging(for: source.descriptor.id)
         try await port.publish(
@@ -384,13 +463,14 @@ extension LiveRuntimeTests {
     let runtime = AgentInput(
         id: UUID().uuidString, sessionID: final.sessionID, payload: final.payload,
         metadata: .init(payload: final.payload, source: "runtime", origin: .runtime, rootID: final.id))
-    #expect(policy.accepts(runtime, target: .assistant))
+    #expect(!policy.accepts(runtime, target: .assistant))
     #expect(policy.destinations(for: signal(final: false)).isEmpty)
     #expect(policy.destinations(for: signal(final: true, source: "writer")).isEmpty)
     #expect(policy.destinations(for: signal(final: true, topic: "user.input.speech.v1")).isEmpty)
     #expect(
         Set(speech.publications.map(\.protocol)) == [
-            SpeechRecognition.contract, SpeechActivity.contract, SpeechKeywordMatch.contract,
+            ListeningPolicyChange.contract, SpeechRecognition.contract, SpeechActivity.contract,
+            SpeechKeywordMatch.contract,
             "perception.audio.source.v1",
         ])
     #expect(assistant.publications == [.init(channel: "agent.task", protocol: "agent.task.events.v1")])
@@ -398,38 +478,46 @@ extension LiveRuntimeTests {
     let inputs = assistant.subscriptions.filter { $0.sources == [AgentID.speechPerception.rawValue] }
     #expect(
         Set(inputs.map(\.protocol)) == [
-            SpeechRecognition.contract, SpeechActivity.contract, SpeechKeywordMatch.contract,
+            ListeningPolicyChange.contract, SpeechRecognition.contract, SpeechActivity.contract,
+            SpeechKeywordMatch.contract,
         ])
     #expect(
         assistant.subscriptions.first { $0.protocol == AssistantInterrupt.contract }?.sources == [
             AgentID.applicationControl.rawValue
         ])
 
-    #expect(assistant.requests.isEmpty)
     #expect(
-        Set(assistant.feedback) == [
-            ExecutionFeedback.contract, ExecutionFeedback.actionResultContract, ExecutionFeedback.toolResultContract,
-            ExecutionFeedback.controlResultContract,
-        ])
+        assistant.subscriptions.contains {
+            $0.protocol == UserTextInput.contract && $0.sources == ["applicationControl"]
+        })
+    #expect(policy.sendChannel(for: NewConversationRequest.contract, from: .applicationControl) == "conversation.new")
+    #expect(policy.sendChannel(for: UserTextInput.contract, from: .applicationControl) == nil)
+    #expect(policy.sendChannel(for: ListeningPolicyChange.contract, from: .speechPerception) == nil)
+    #expect(Set(assistant.requests) == [NewConversationRequest.contract, AgentTaskQuestion.contract])
+    #expect(policy.sendChannel(for: AgentTaskQuestion.contract, from: .writer) == "agent.task.ask")
+    #expect(
+        try AgentConfigurations.load(named: "Assistant").restrictingCommunication(to: [], contracts: policy.contracts)
+            .executionFeedback == [
+                ExecutionFeedback.contract, ExecutionFeedback.actionResultContract,
+                ExecutionFeedback.toolResultContract,
+                ExecutionFeedback.controlResultContract,
+            ])
     #expect(assistant.subscriptions.contains { $0.channel == "agent.interruption" })
 }
 
 @Test(.actionCatalog) func communicationSchemaRejectsOldVersionsFieldsAndInvalidPublicationPairs() throws {
     let config = try communicationConfiguration("receiver")
     #expect(config.agentID.rawValue == "receiver")
-    var root: [String: Any] = [
-        "version": 3, "category": "cognition", "id": "receiver", "actions": [String: [String]](), "tools": [],
-        "signals": ["requests": [], "feedback": [], "publications": [], "subscriptions": []],
-    ]
-    #expect(throws: AgentConfigurationError.unsupportedVersion(3)) {
-        try AgentConfiguration(
-            contracts: communicationFixtureContracts(), data: JSONSerialization.data(withJSONObject: root))
-    }
+    let data = try AgentConfigurations.data(AgentConfigurations.roleAsset("Assistant", "Agent.json"))
+    var root = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
     root["version"] = 9
-    root["signals"] = ["inputs": [], "subscriptions": [], "publications": [], "sends": [], "requests": []]
-    #expect(throws: AgentConfigurationError.self) {
-        try AgentConfiguration(
-            contracts: communicationFixtureContracts(), data: JSONSerialization.data(withJSONObject: root))
+    #expect(throws: AgentConfigurationError.unsupportedVersion(9)) {
+        try AgentConfigurations.decodeResource(JSONSerialization.data(withJSONObject: root), expectedID: .assistant)
+    }
+    root["version"] = 17
+    root["signals"] = [:] as [String: String]
+    #expect(throws: AgentConfigurationError.invalidFormat) {
+        try AgentConfigurations.decodeResource(JSONSerialization.data(withJSONObject: root), expectedID: .assistant)
     }
     for producer in [false, true] {
         let configurations =
@@ -482,16 +570,14 @@ private func registeredFixtureContract(
 private func registeredFixtureConfiguration(
     _ id: String, contracts: CommunicationContracts, publishes: Bool
 ) throws -> AgentConfiguration {
-    let binding: [String: Any] =
-        publishes
-        ? ["type": "pubSub", "name": "configured.events", "publish": true]
-        : ["type": "pubSub", "name": "configured.events", "sources": ["producer"]]
-    return try AgentConfiguration(
-        contracts: contracts,
-        data: JSONSerialization.data(withJSONObject: [
-            "version": 10, "category": "cognition", "id": id, "actions": [String: [String]](), "tools": [],
-            "channels": ["fixture.custom.v1": binding], "feedback": [String](),
-        ]))
+    let protocolID = "fixture.custom.v1"
+    let channel = "configured.events"
+    let communication = CommunicationDeclaration(
+        requests: [],
+        publications: publishes ? [.init(channel: channel, protocol: protocolID)] : [],
+        subscriptions: publishes ? [] : [.init(channel: channel, protocol: protocolID, sources: ["producer"])])
+    try communication.validate(contracts: contracts)
+    return try fixtureAgentConfiguration(id, communication: communication)
 }
 
 extension LiveRuntimeTests {
@@ -513,11 +599,11 @@ extension LiveRuntimeTests {
             try await manager.register(agent, sessionID: session)
             await agent.start()
         }
-        let gateway = InputGateway(manager: manager, policy: policy)
-        let output = await OutputGateway(
+        let gateway = AgentPeerTransport(manager: manager, policy: policy)
+        let output = await AgentOutputRouter(
             manager: manager, requests: gateway, tools: ToolRegistry(), policy: policy, sink: { _ in })
         for descriptor in await manager.descriptors() {
-            _ = try await output.consumer(for: manager.agent(descriptor.id))
+            _ = try await output.bindOutput(for: manager.agent(descriptor.id))
         }
         let port = try await output.messaging(for: producer.descriptor.id)
         let payload = InputPayload.event("parent")
@@ -596,11 +682,11 @@ extension LiveRuntimeTests {
             try await manager.register(agent, sessionID: session)
             await agent.start()
         }
-        let input = InputGateway(manager: manager, policy: policy)
-        let output = await OutputGateway(
+        let input = AgentPeerTransport(manager: manager, policy: policy)
+        let output = await AgentOutputRouter(
             manager: manager, requests: input, tools: ToolRegistry(), policy: policy, sink: { _ in })
         for descriptor in await manager.descriptors() {
-            _ = try await output.consumer(for: manager.agent(descriptor.id))
+            _ = try await output.bindOutput(for: manager.agent(descriptor.id))
         }
         let port = try await output.messaging(for: source.descriptor.id)
         let started = ContinuousClock.now
@@ -642,8 +728,8 @@ extension LiveRuntimeTests {
             await agent.start()
         }
         let observed = AsyncStream<String>.makeStream(bufferingPolicy: .bufferingOldest(1))
-        let input = InputGateway(manager: manager, policy: policy)
-        let output = await OutputGateway(
+        let input = AgentPeerTransport(manager: manager, policy: policy)
+        let output = await AgentOutputRouter(
             manager: manager, requests: input, tools: ToolRegistry(), policy: policy,
             observedContracts: ["user.input.speech.v1"],
             observeEvent: { value in
@@ -652,7 +738,7 @@ extension LiveRuntimeTests {
                 throw HarnessError.queueFull
             }, sink: { _ in })
         for descriptor in await manager.descriptors() {
-            _ = try await output.consumer(for: manager.agent(descriptor.id))
+            _ = try await output.bindOutput(for: manager.agent(descriptor.id))
         }
         let port = try await output.messaging(for: producer.descriptor.id)
         let start = ContinuousClock.now
@@ -688,17 +774,17 @@ extension LiveRuntimeTests {
         try await manager.register(producer, sessionID: session)
         await producer.start()
         let diagnostics = AsyncStream<String>.makeStream(bufferingPolicy: .bufferingNewest(1))
-        let input = InputGateway(
+        let input = AgentPeerTransport(
             manager: manager, policy: policy,
             publicationFailure: { _, _, error in diagnostics.continuation.yield(String(describing: error)) })
-        let output = await OutputGateway(
+        let output = await AgentOutputRouter(
             manager: manager, requests: input, tools: ToolRegistry(), policy: policy,
             observedContracts: ["user.input.speech.v1"],
             observeEvent: { _ in
                 try await Task.sleep(for: .seconds(30))
             }, sink: { _ in })
         for descriptor in await manager.descriptors() {
-            _ = try await output.consumer(for: manager.agent(descriptor.id))
+            _ = try await output.bindOutput(for: manager.agent(descriptor.id))
         }
         let port = try await output.messaging(for: producer.descriptor.id)
         let observations = try await input.observeSignals()
@@ -723,17 +809,17 @@ extension LiveRuntimeTests {
 @Test(.actionCatalog, .timeLimit(.minutes(1))) func taskPublicationNeverCreatesSubscriptionsOrProbesConsumerReadiness()
     async throws
 {
-    func configuration(_ id: String, requests: [String] = []) throws -> AgentConfiguration {
-        try AgentConfiguration(
-            contracts: AgentContracts.communication,
-            data: JSONSerialization.data(withJSONObject: [
-                "version": 9, "id": id, "category": "cognition", "actions": [String: [String]](), "tools": [],
-                "signals": [
-                    "requests": requests, "feedback": [], "subscriptions": [],
-                    "publications": requests.contains("agent.task.v1")
-                        ? [["channel": "agent.task", "protocol": "agent.task.events.v1"]] : [],
-                ],
-            ]))
+    func configuration(_ id: String) throws -> AgentConfiguration {
+        let executor = id == "executor"
+        let task = AgentTaskRequest.contract
+        let events = AgentTaskSignal.responseContract
+        return try fixtureAgentConfiguration(
+            id,
+            communication: .init(
+                requests: executor ? [task] : [],
+                publications: executor ? [.init(channel: "agent.task", protocol: events)] : [],
+                subscriptions: [], sendChannels: id == "other" ? [:] : [task: "agent.request"],
+                eventChannels: [events: "agent.task"]))
     }
     let manager = AgentManager()
     let session = UUID().uuidString
@@ -747,13 +833,13 @@ extension LiveRuntimeTests {
     let policy = try CommunicationPolicy(
         contracts: AgentContracts.communication,
         configurations: [
-            configuration("requester"), configuration("executor", requests: ["agent.task.v1"]), configuration("other"),
+            configuration("requester"), configuration("executor"), configuration("other"),
         ])
     let signals = SignalTransport()
-    let input = InputGateway(manager: manager, policy: policy, signals: signals)
-    let output = await OutputGateway(
+    let input = AgentPeerTransport(manager: manager, policy: policy, signals: signals)
+    let output = await AgentOutputRouter(
         manager: manager, requests: input, tools: ToolRegistry(), policy: policy, sink: { _ in })
-    for role in [requester, executor, other] { _ = try await output.consumer(for: role) }
+    for role in [requester, executor, other] { _ = try await output.bindOutput(for: role) }
     let requesting = try await output.messaging(for: requester.descriptor.id)
     let publishing = try await output.messaging(for: executor.descriptor.id)
     let scope = AgentTaskScope(
@@ -765,7 +851,7 @@ extension LiveRuntimeTests {
     let event = try AgentTaskContent(text: "progress").signal(.progress, scope: scope).message()
     try await publishing.publish(event, parent: parent)
     await input.flushPublications()
-    #expect(try await signals.stateSnapshot().runtime["eventSubscriptions"] == .count(0))
+    #expect(await signals.statistics().eventSubscriptions == 0)
     #expect(await requester.inputs.isEmpty)
     #expect(await requester.statusCalls == 0)
     let owned = try await requesting.subscribe(
@@ -798,7 +884,7 @@ extension LiveRuntimeTests {
     try await publishing.publish(event, parent: parent)
     await input.flushPublications()
     #expect(await requester.inputs.count == 1)
-    #expect(try await signals.stateSnapshot().runtime["eventSubscriptions"] == .count(1))
+    #expect(await signals.statistics().eventSubscriptions == 1)
     await unrelated.cancel()
     await manager.stopAll()
     await output.shutdown()

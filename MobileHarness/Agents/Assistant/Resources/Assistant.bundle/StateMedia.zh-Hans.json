@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "templates": {
+    "images": "\n## CURRENT STATE IMAGES\n{{manifest}}",
+    "audio": "\n## 当前状态音频\n{{manifest}}"
+  }
+}

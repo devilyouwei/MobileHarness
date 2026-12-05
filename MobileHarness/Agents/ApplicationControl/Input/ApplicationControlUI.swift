@@ -5,7 +5,7 @@ import Gateway
 import UI
 
 extension ApplicationControlAgent {
-    public func bindUIExecution(_ consumer: GatewayOutputConsumer) async {
+    public func bindUIExecution(_ consumer: AgentExecutionPort) async {
         uiExecution.consumer = consumer
         await island.bind(consumer: consumer, source: descriptor.id)
         await island.start()
@@ -14,6 +14,23 @@ extension ApplicationControlAgent {
     }
     func startUIInputs() async throws {
         do {
+            if let uiHome {
+                let source = await uiHome.requests
+                uiInputs.append(
+                    try await consumeUI(source, sessionID: sessionID) { agent, request, context in
+                        switch request {
+                        case .text(let text):
+                            try await agent.publishUserText(text, parent: context.input(.text(text)))
+                        }
+                    })
+            }
+            if let uiHistory {
+                let source = await uiHistory.requests
+                uiInputs.append(
+                    try await consumeUI(source, sessionID: sessionID) { agent, request, context in
+                        try await agent.handleHistory(request, context: context)
+                    })
+            }
             if let uiWindows {
                 let source = await uiWindows.requests
                 uiInputs.append(
@@ -39,7 +56,6 @@ extension ApplicationControlAgent {
                             await stream.join()
                         }))
             }
-            await setResourceObservationForeground(true)
             if let uiDiagnostics {
                 let words = await uiDiagnostics.audioDetection.interruptionKeywordRequests
                 uiInputs.append(
@@ -79,13 +95,21 @@ extension ApplicationControlAgent {
                 }
                 uiInputs.append(task)
             }
+            await setResourceObservationForeground(true)
             if let uiDevices {
                 let source = await uiDevices.requests
                 let task = try await consumeUI(source, sessionID: sessionID) { agent, value, context in
-                    _ = try await agent.executeUI(
+                    let raw = try await agent.executeUI(
                         AppInteractionIntent(kind: .device, parameters: value.parameters).input(
                             sessionID: context.sessionID),
                         context: context)
+                    guard value.parameters["operation"] == "scan" else { return DeviceReply.completed }
+                    guard let raw, raw.utf8.count <= 16_384 else { throw CommunicationError.invalidPayload }
+                    let reply = try JSONDecoder().decode(DeviceScanResult.self, from: Data(raw.utf8))
+                    guard reply.status == "completed", reply.operation == "scan", reply.nearby.count <= 32 else {
+                        throw CommunicationError.invalidPayload
+                    }
+                    return .nearby(reply.nearby)
                 }
                 uiInputs.append(task)
             }
@@ -94,7 +118,39 @@ extension ApplicationControlAgent {
             throw error
         }
     }
+    private func publishUserText(_ text: String, parent: AgentInput) async throws {
+        guard let messaging else { throw CommunicationError.unavailableTarget }
+        try await messaging.publish(UserTextInput(text: text).message(), parent: parent)
+    }
+
+    func handleHistory(_ request: HistoryInput, context: ProcessingContext) async throws -> HistoryReply {
+        let intent: MemoryHistoryIntent
+        switch request {
+        case .refresh, .conversation, .message, .page, .archives:
+            return try await readHistory(request, context: context)
+        case .startNew: intent = .startNew
+        case .delete(let id): intent = .delete(id)
+        case .summarize(let id): intent = .summarize(id)
+        case .clearLogs(let id): intent = .clearLogs(id)
+        }
+        let message = AgentMessage(
+            contract: MemoryHistoryIntent.requestContract, content: intent, operation: .submit,
+            validate: { try $0.validate() })
+        let parent = context.input(.observation(message))
+        guard let messaging else { throw CommunicationError.unavailableTarget }
+        if intent == .startNew {
+            _ = try await messaging.send(NewConversationRequest().message(), parent: parent, to: .assistant)
+        }
+        let reply = try await messaging.send(message, parent: parent, to: .memory)
+        try Task.checkCancellation()
+        if let reason = reply.observationFailure { throw HistoryIntentFailure.execution(reason) }
+        return .completed
+    }
+
     func stopUIInputs() async {
+        let reads = historyReadWorkers
+        for worker in reads.values { worker.cancel() }
+        for (id, worker) in reads where id != HistoryReadWork.requestID { _ = await worker.result }
         await stopDetection()
         await resourceObservation?.shutdown()
         resourceObservation = nil
@@ -111,15 +167,60 @@ extension ApplicationControlAgent {
         await resourceObservation?.setForeground(active)
     }
     private func resourceDidChange() async throws {
-        guard let uiResources else { return }
-        let generation = await uiResources.presentation.beginRefresh()
-        guard observationSequence < UInt64.max else { throw CommunicationError.capacityExceeded }
-        let sequence = observationSequence + 1
-        _ = try await executeUI(
-            ModelResourceObservation.changed(generation: generation).input(sessionID: sessionID, sequence: sequence),
-            context: ProcessingContext(
-                sessionID: sessionID,
-                source: ModelResourceObservation.source, sequence: sequence),
-            diagnosticScope: .refresh(generation: generation))
+        try await uiResources?.refreshInventory()
     }
+}
+
+extension ApplicationControlAgent {
+    public func readHistory(_ query: HistoryInput, context: ProcessingContext) async throws -> HistoryReply {
+        guard context.sessionID == sessionID, status().lifecycle == .running else {
+            throw CommunicationError.scopeClosed
+        }
+        guard historyReadWorkers.count < 4, historyReadWorkers[context.requestID] == nil else {
+            throw CommunicationError.capacityExceeded
+        }
+        let consumer = try uiExecution.begin(context.requestID)
+        defer { uiExecution.finish(context.requestID) }
+        let invocation = ActionRequestSlot<HistoryInput, HistoryReply>(
+            input: query, requestID: context.requestID, sessionID: sessionID)
+        let call = try InternalTool(path: "History.readFull").call([:])
+        let envelope = OutputEnvelope(
+            source: descriptor.id, context: context, output: .toolCall(call), executionAttachment: invocation)
+        let worker = Task {
+            try await HistoryReadWork.$requestID.withValue(context.requestID) {
+                do {
+                    let result = try await consumer.callTool(envelope)
+                    if result.isCancellationOnly { throw CancellationError() }
+                    if result.isError {
+                        try await invocation.throwFailure()
+                        throw HistoryIntentFailure.execution(
+                            result.failure ?? result.tool?.value ?? "History read failed")
+                    }
+                    return try await invocation.take()
+                } catch {
+                    await invocation.close()
+                    throw error
+                }
+            }
+        }
+        historyReadWorkers[context.requestID] = worker
+        defer { historyReadWorkers[context.requestID] = nil }
+        let value = try await withTaskCancellationHandler {
+            try await worker.value
+        } onCancel: {
+            worker.cancel()
+        }
+        try Task.checkCancellation()
+        guard status().lifecycle == .running else { throw CommunicationError.scopeClosed }
+        processed += 1
+        return value
+    }
+}
+
+enum HistoryReadWork { @TaskLocal static var requestID: String? }
+
+private struct DeviceScanResult: Decodable {
+    let status: String
+    let operation: String
+    let nearby: [BluetoothDeviceRow]
 }

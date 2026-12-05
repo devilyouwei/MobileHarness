@@ -9,7 +9,7 @@ public actor ApplicationControlExecutionSession {
     public nonisolated let agent: ApplicationControlAgent
     public private(set) var cleanupFailure: AgentFailure?
     private let manager: AgentManager
-    private let output: OutputGateway
+    private let output: AgentOutputRouter
     private var starting: Task<Void, Error>?
     private var pump: Task<Void, Never>?
     private var closing: Task<Void, Never>?
@@ -18,7 +18,7 @@ public actor ApplicationControlExecutionSession {
     private var closed = false
     public private(set) var lastExecutionFailure: String?
 
-    public init(manager: AgentManager, output: OutputGateway, agent: ApplicationControlAgent) {
+    public init(manager: AgentManager, output: AgentOutputRouter, agent: ApplicationControlAgent) {
         self.manager = manager
         self.output = output
         self.agent = agent
@@ -32,22 +32,22 @@ public actor ApplicationControlExecutionSession {
             registered = true
             do {
                 try Task.checkCancellation()
-                let consumer = try await output.consumer(for: agent)
-                await agent.bindUIExecution(consumer)
+                let binding = try await output.bindOutput(for: agent)
+                await agent.bindUIExecution(binding.execution)
                 try await manager.start(.applicationControl)
                 try Task.checkCancellation()
                 guard !closed else { throw CommunicationError.scopeClosed }
                 started = true
                 pump = Task {
                     do {
-                        try await IndependentOutputWorkflow.consumeSignals(
+                        try await IndependentOutputWorkflow.consumeOutputs(
                             agent.outputs, publicationChannels: agent.descriptor.publicationChannels
                         ) { envelope in
                             do {
                                 if case .toolCall = envelope.output {
-                                    _ = try await self.agent.executeTool(envelope, using: consumer)
+                                    _ = try await self.agent.executeTool(envelope, using: binding.execution)
                                 } else {
-                                    _ = try await consumer.execute(envelope)
+                                    _ = try await binding.route(envelope)
                                 }
                             } catch {
                                 await self.recordFailure(error)
@@ -110,10 +110,9 @@ public actor ApplicationControlExecutionSession {
 }
 public enum ApplicationControlIntentFailure: LocalizedError, Sendable {
     case execution(String)
-    case presented(String)
     public var errorDescription: String? {
         switch self {
-        case .execution(let message), .presented(let message): message
+        case .execution(let message): message
         }
     }
 }
@@ -122,20 +121,11 @@ public enum ApplicationControlIntentFailure: LocalizedError, Sendable {
 public struct ProviderIntentFailure: LocalizedError, Sendable {
     public let message: String
     public let failureCode: String?
-    public let presented: Bool
-    public init(message: String, failureCode: String?, presented: Bool = false) {
+    public init(message: String, failureCode: String?) {
         self.message = message
         self.failureCode = failureCode
-        self.presented = presented
     }
     public var errorDescription: String? { message }
 }
 
 extension ProviderIntentFailure: ProviderRequestFailure {}
-
-extension ApplicationControlIntentFailure: SettingsFailurePresenting {
-    public var wasPresented: Bool {
-        if case .presented = self { return true }
-        return false
-    }
-}

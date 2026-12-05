@@ -49,7 +49,14 @@ private func writerDefinitions() throws -> [ChatToolDefinition] {
 
 @Test(.actionCatalog) func writerOptsInOnlyWorkspaceReadRangeParameters() throws {
     let editing = WriterControlDomain.editing
-    let definitions = try editing.definitions(editing.registry())
+    let app = try ActionCapabilityNode(
+        path: "Artifacts", summary: "Workspaces",
+        children: ActionCapabilityNode.modules(
+            for: "Artifacts",
+            actions: CapabilityModules.declarations.filter { $0.path.domain == "Artifacts" },
+            states: []))
+    let root = try ActionCapabilityNode(path: "", summary: "System", children: [app])
+    let definitions = try editing.definitions(editing.projection(tree: root).registry)
     let compatible = definitions.filter { !$0.integerStringParameters.isEmpty }
     let read = try #require(compatible.first)
     #expect(compatible.count == 1)

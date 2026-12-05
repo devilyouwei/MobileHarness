@@ -5,20 +5,31 @@ public struct ActionRegistration: Sendable {
     public let alias: String
     public let path: ActionPath
     public let tagForm: ActionTagForm
-    public let defaultChannel: String
+    public var defaultChannel: String { path.nodePath }
+    public let usesMount: Bool
     public let requiredParameters: Set<String>
     public let optionalParameters: Set<String>
 
+    public init(alias: String, declaration: ActionDeclaration) {
+        let path = declaration.path
+        self.init(
+            alias: alias, path: .init(domain: path.domain, module: path.module, function: path.function),
+            requiredParameters: Set(declaration.parameters.filter(\.required).map(\.name)),
+            optionalParameters: Set(declaration.parameters.filter { !$0.required }.map(\.name)),
+            tagForm: declaration.tagForm ?? .single, usesMount: declaration.route == .mounted)
+    }
+
     public init(
-        alias: String, path: ActionPath, defaultChannel: String? = nil,
+        alias: String, path: ActionPath,
         requiredParameters: Set<String> = [], optionalParameters: Set<String> = [],
-        tagForm: ActionTagForm = .single, documentation: CapabilityDocumentation? = nil
+        tagForm: ActionTagForm = .single, documentation: CapabilityDocumentation? = nil,
+        usesMount: Bool = false
     ) {
         self.tagForm = tagForm
         self.documentation = documentation
         self.alias = alias
         self.path = path
-        self.defaultChannel = ActionTagRuntime.canonicalChannel(defaultChannel)
+        self.usesMount = usesMount
         self.requiredParameters = requiredParameters
         self.optionalParameters = optionalParameters
     }
@@ -27,22 +38,21 @@ public struct ActionRegistration: Sendable {
 /// Code-owned output permission. It has no model alias or prompt documentation.
 public struct InternalAction: Sendable {
     public let path: ActionPath
-    public let channel: String
+    public var channel: String { path.nodePath }
     public let requiredParameters: Set<String>
     public let optionalParameters: Set<String>
 
     public init(
-        domain: String, module: String, function: String, channel: String? = nil,
+        domain: String, module: String, function: String,
         required: Set<String> = [], optional: Set<String> = []
     ) {
         path = ActionPath(domain: domain, module: module, function: function)
-        self.channel = ActionTagRuntime.canonicalChannel(channel)
         requiredParameters = required
         optionalParameters = optional
     }
 
     public func call(_ parameters: [String: String] = [:]) throws -> ActionCall {
         try CapabilityRegistry.validate(parameters, required: requiredParameters, optional: optionalParameters)
-        return ActionCall(actionPath: path, channel: channel, parameters: parameters)
+        return ActionCall(actionPath: path, parameters: parameters)
     }
 }

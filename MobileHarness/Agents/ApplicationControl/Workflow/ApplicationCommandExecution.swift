@@ -5,24 +5,11 @@ import Gateway
 import UI
 
 extension ApplicationControlAgent {
-    private enum UICommandFailure: Error {
-        case admission(any Error)
-        case dispatch(any Error)
-        var phase: ModelResourceHostFailure.Phase {
-            switch self {
-            case .admission: .admission
-            case .dispatch: .dispatch
-            }
-        }
-        var underlying: any Error {
-            switch self {
-            case .admission(let error), .dispatch(let error): error
-            }
-        }
+    private struct UICommandFailure: Error {
+        let underlying: any Error
     }
     func executeUI(
-        _ request: AgentInput, context: ProcessingContext, provider: Bool = false,
-        diagnosticScope: ModelResourceHostFailure.Scope? = nil
+        _ request: AgentInput, context: ProcessingContext, provider: Bool = false
     ) async throws -> String? {
         do { return try await executeUIBody(request, context: context, provider: provider) } catch let failure
             as UICommandFailure
@@ -32,48 +19,29 @@ extension ApplicationControlAgent {
             while String(bytes: bytes, encoding: .utf8) == nil { bytes.removeLast() }
             let message = String(decoding: bytes, as: UTF8.self)
             if provider { throw ProviderIntentFailure(message: message, failureCode: nil) }
-            guard let diagnosticScope else { throw ApplicationControlIntentFailure.execution(message) }
-            let diagnostic = ModelResourceHostFailure(
-                requestID: context.requestID, phase: failure.phase, scope: diagnosticScope, message: message)
-            let followup = ProcessingContext(
-                sessionID: context.sessionID, generation: context.generation, source: ModelResourceHostFailure.source,
-                parentID: context.requestID, hops: 1)
-            do {
-                _ = try await executeUIBody(
-                    diagnostic.input(sessionID: sessionID), context: followup, initialFailure: message)
-            } catch ApplicationControlIntentFailure.presented {
-                throw ApplicationControlIntentFailure.presented(message)
-            } catch {
-                throw NativeCleanupFailure(errors: [failure.underlying, error])
-            }
-            throw ApplicationControlIntentFailure.presented(message)
+            throw ApplicationControlIntentFailure.execution(message)
         }
     }
     private func executeUIBody(
-        _ request: AgentInput, context: ProcessingContext, provider: Bool = false, initialFailure: String? = nil
+        _ request: AgentInput, context: ProcessingContext, provider: Bool
     ) async throws -> String? {
         let consumer = try uiExecution.begin(context.requestID)
         defer { uiExecution.finish(context.requestID) }
         do {
-            do { try await receive(context.input(request.payload)) } catch { throw UICommandFailure.admission(error) }
+            do { try await receive(context.input(request.payload)) } catch { throw UICommandFailure(underlying: error) }
+            // A preference transaction can issue one additional speech configuration call.
             let maximumCalls: Int
             if case .observation(let message) = request.payload {
-                if message.appInteraction != nil || message.resourceHostFailure != nil {
-                    maximumCalls = 1
-                } else if case .restoreSource? = message.resourceIntent {
-                    maximumCalls = 3
-                } else if case .saveSource? = message.resourceIntent {
-                    maximumCalls = 3
-                } else {
-                    maximumCalls = 2
+                switch message.resourceIntent {
+                case .restoreSource, .saveSource: maximumCalls = 2
+                default: maximumCalls = 1
                 }
             } else {
-                maximumCalls = 2
+                maximumCalls = 1
             }
             var value: String?
-            var failure = initialFailure
+            var failure: String?
             var failureCode: String?
-            var presented = false
             for _ in 0..<16 {
                 try Task.checkCancellation()
                 guard let envelope = try uiExecution.next(context.requestID, maximumCalls: maximumCalls) else {
@@ -86,34 +54,34 @@ extension ApplicationControlAgent {
                     } else {
                         result = try await consumer.execute(envelope)
                     }
-                } catch { throw UICommandFailure.dispatch(error) }
+                } catch { throw UICommandFailure(underlying: error) }
                 if let error = result.failure {
-                    throw UICommandFailure.dispatch(ApplicationControlIntentFailure.execution(error))
+                    throw UICommandFailure(underlying: ApplicationControlIntentFailure.execution(error))
                 }
                 if let tool = result.tool {
                     if tool.isError {
-                        failure = failure.map { $0 + "; presentation: " + tool.value } ?? tool.value
-                        if failureCode == nil { failureCode = tool.failureCode?.rawValue }
-                    } else {
-                        if case .toolCall(let call) = envelope.output {
-                            if [
-                                "System.ModelResources.restoreSource", "System.ModelResources.saveSource",
-                                "System.ModelResources.snapshotResources", "UI.ResourcePresentation.showResources",
-                                "System.Provider.discoverModels",
-                            ].contains(call.toolPath) {
-                                value = tool.value
-                            }
-                            if call.toolPath.hasPrefix("UI.ResourcePresentation.show") { presented = failure != nil }
+                        failure = tool.value
+                        // A binding failure occurs after the stored preference was accepted.
+                        if case .toolCall(let call) = envelope.output,
+                            call.toolPath != ApplicationControlFunctions.speechBinding.path
+                        {
+                            failureCode = tool.failureCode?.rawValue
                         }
+                    } else if value == nil {
+                        value = tool.value
                     }
                 }
                 if case .control(let state) = envelope.output {
                     if state == "application.control.finished" { return value }
                     if provider {
                         throw ProviderIntentFailure(
-                            message: failure ?? state, failureCode: failureCode, presented: presented)
+                            message: failure ?? state, failureCode: failureCode)
                     }
-                    if presented { throw ApplicationControlIntentFailure.presented(failure ?? state) }
+                    if let failureCode, failureCode.hasPrefix("resource."),
+                        case .observation(let message) = request.payload, message.resourceIntent != nil
+                    {
+                        throw ResourceRequestFailure(code: failureCode, message: failure ?? state)
+                    }
                     throw ApplicationControlIntentFailure.execution(failure ?? state)
                 }
             }

@@ -2,6 +2,8 @@
 
 Writer accepts authenticated delegations, owns their execution records and drives a private chat loop. The library scope exposes search, creation, entry and read-only presentation. Selecting a workspace binds its identity to the delegation and changes the tool catalog for subsequent requests.
 
+[Resources/Writer.bundle](Resources/Writer.bundle/) owns the role configuration, public descriptions, content and recovery prompts, and local tool translations.
+
 ```mermaid
 flowchart TB
     Request["Admit delegation"] --> Library["Search or select workspace"]
@@ -17,7 +19,7 @@ flowchart TB
     End --> Report["Publish task event and retire permission"]
 ```
 
-[Input](Input/README.md) checks the caller and admits messages. [Workflow](Workflow/README.md) owns library and workspace scopes, request recording, recovery and completion. [Output](Output/README.md) sends authorized tools, previews, progress and task reports. [State](State/README.md) projects current facts.
+[Input](Input/README.md) checks the caller and admits messages. [Workflow](Workflow/README.md) owns library and workspace scopes, request recording, recovery and completion. [Output](Output/README.md) sends authorized tools, previews, progress and task reports. private role context projects current facts.
 
 <a id="作品库与工作区分域"></a>
 
@@ -33,9 +35,9 @@ Each dispatched model request gets its own history entry. A content request rece
 
 ## Delegation and scene lifecycle
 
-The Writer inbox authenticates the peer and checks the persisted consumption flag. Intake can acknowledge an admitted message while creative work is still pending. Writer sends progress, questions and terminal events on the declared task event channel. Assistant subscribes independently and matches the event to the original delegation.
+Writer grants execution authority to accepted new work and returns an acceptance receipt on the addressed send. Follow-ups return the original delegation reference. Accepted work continues if its requester stops. Writer publishes start, milestones and terminal outcomes once on its task event channel. Orderly stop can publish an interruption while its endpoint is live. A missing subscriber or a lost event has no effect on execution.
 
-Asking a question persists the waiting state and releases the editor. A matching answer resumes the same delegation. Closing or minimizing a window changes presentation. A root suspension or explicit cancellation revokes the stream and joins model, preview and editor cleanup. Terminal state is committed before the role publishes its event. A failed publication is recorded separately and never replays the edit.
+Asking a question persists the waiting state and releases the editor. Writer sends the question to Assistant and keeps the task pending after an acknowledgment, timeout or delivery error. A new message from the authenticated requester in the same session can answer or cancel. Writer rejects an independent assignment while the current one is pending. An explicitly referenced answer must match the open question. Closing or minimizing a window changes presentation. A root suspension or explicit cancellation revokes the stream and joins model, preview and editor cleanup. Terminal state is committed before the role publishes its event. A failed publication is recorded separately and never replays the edit.
 
 ## Bounded recovery
 
@@ -57,7 +59,7 @@ Complete tool observations are checkpointed before model projection. Only model-
 
 Code-format content streams (HTML/CSS/JS/JSON/SVG) validate the initial prefix across deltas. An outer Markdown code fence fails with writer.content.markdownWrapper before commit; abort joins, a fresh stream is allocated, and the existing bounded retry includes explicit raw-source feedback. Markdown and text keep legitimate fences. This checks source packaging, not language validity; WebKit render remains the execution check.
 
-Each workspace tool has its own parameter schema projected from the registered function. The Writer runtime exposes its own control tools and authorizes internal preview and publication separately. Character ranges are decimal offsets inside a fresh read reference. Omitting offsets replaces that read range. A positive read count selects the requested number of lines or characters. Edit instructions and related reads pass through to the content request without Writer-specific length or item quotas. Pre-dispatch invalidParameters becomes a repairable WriterToolFailure with validationCode and executed=false; undeclared fields are rejected rather than ignored. The common capability registry and Gateway remain unchanged. Instructions require the smallest goal-complete artifact and finish after successful checks, without unsolicited cosmetic rewriting.
+Each workspace tool has its own parameter schema projected from the registered function. The Writer runtime exposes its own control tools and authorizes internal preview and publication separately. Character ranges are decimal offsets inside a fresh read reference. Omitting offsets replaces that read range. A positive read count selects the requested number of lines or characters. Edit instructions and related reads pass through to the content request without Writer-specific length or item quotas. Pre-dispatch invalidParameters becomes a repairable WriterToolFailure with validationCode and executed=false; undeclared fields are rejected rather than ignored. Writer calls Actions directly for available artifact operations. Instructions require the smallest goal-complete artifact and finish after successful checks, without unsolicited cosmetic rewriting.
 
 Writer history is request-scoped. Workspace selection changes only the target for newly admitted messages; the existing journal and invocation IDs remain unchanged. Workspace files remain owned by Storage Files and WorkspaceStore.
 
@@ -71,6 +73,6 @@ Writer history uses the shared full recorder; screenshot files are not separatel
 
 ## Local tool declaration boundary
 
-WriterLocalTools owns the native ask/finish/enter/create declarations and WriterControlDomain selects the corresponding role-owned Skills. Root AgentContracts passes these declarations with owner=writer to AgentConfigurations during immutable catalog installation. Shared loading and registry projection require the matching owner and tool protocol; external/local declaration conflicts are rejected. CapabilityCoverage receives exact local-tool paths explicitly from composition and does not reference Writer implementation types. Writer remains the executor of these tools; catalog presence does not grant Gateway execution authority.
+WriterLocalTools owns the native ask/finish/enter/create declarations and WriterControlDomain selects installed Artifacts declarations for its library or workspace context. Root AgentContracts passes these declarations with owner=writer to AgentConfigurations during immutable catalog installation. Shared loading and registry projection require the matching owner and tool protocol; external/local declaration conflicts are rejected. CapabilityCoverage receives exact local-tool paths explicitly from composition and does not reference Writer implementation types. Writer executes its own tools and invokes installed Artifacts tools through its bound AgentExecutionPort. It receives a separate peer port for delegated-task admission and retirement, and AgentMessaging for replies and events.
 
-Task admission authenticates the original requester rather than an Assistant/Writer sender pair. Follow-up and cancellation must match the original sender and task association; the live role additionally verifies session ownership. Progress, terminal and rejection reports are published once to that requester. Assistant is the current user-facing caller, not protocol-level authority.
+Task admission authenticates the original requester rather than an Assistant/Writer sender pair. Follow-up and cancellation must match the original sender and task association; the live role additionally verifies session ownership. Admission failures return on the original send. Progress and terminal reports are published once for the requester. Assistant is the current user-facing caller, not protocol-level authority.

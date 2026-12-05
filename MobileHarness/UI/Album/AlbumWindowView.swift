@@ -2,6 +2,10 @@
     import AVKit
     import SwiftUI
 
+    extension UIAlbumContainer {
+        var windowRenderer: WindowState.Renderer { { _ in AnyView(AlbumWindowView(album: self)) } }
+    }
+
     @MainActor struct AlbumWindowView: View {
         let album: UIAlbumContainer
         @Environment(\.locale) private var locale
@@ -10,21 +14,25 @@
         private var browser: AlbumBrowser { album.browser }
 
         var body: some View {
+            @Bindable var browser = album.browser
             let ticket = browser.revision
             VStack(spacing: 4) {
                 if browser.selection != nil {
                     HStack {
-                        Button {
-                            browser.grid()
-                        } label: {
+                        PresentationButton(id: "album.back", title: copy.text("Album"), action: browser.grid) {
                             Label(copy.text("Album"), systemImage: "chevron.left")
                         }
                         Spacer()
                     }.padding(.horizontal)
                     Group {
                         if let image = browser.image {
-                            Image(decorative: image, scale: 1).resizable().scaledToFit()
-                                .accessibilityLabel(copy.text("Photo"))
+                            PresentationZoomView(
+                                id: "album.photo." + (browser.selection ?? ""), title: copy.text("Photo"),
+                                scale: $browser.photoScale
+                            ) {
+                                Image(decorative: image, scale: 1).resizable().scaledToFit()
+                                    .accessibilityLabel(copy.text("Photo"))
+                            }
                         } else if let player = browser.player {
                             VideoPlayer(player: player)
                         }
@@ -42,9 +50,13 @@
             ScrollView {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 88), spacing: 3)], spacing: 3) {
                     ForEach(browser.items) { item in
-                        Button {
-                            Task { await select(item) }
-                        } label: {
+                        PresentationButton(
+                            id: "album.item." + item.id,
+                            title: copy.text(item.mime.hasPrefix("video/") ? "Video" : "Photo"),
+                            action: {
+                                Task { await select(item) }
+                            }
+                        ) {
                             AlbumThumbnail(album: album, photo: item)
                         }.buttonStyle(.plain)
                             .accessibilityLabel(
@@ -62,6 +74,7 @@
                     }
                 }
             }
+            .presentationComponent(id: "album.grid", role: .scrollView, label: copy.text("Album"))
             .scrollPosition(id: Binding(get: { browser.scrollID }, set: { browser.scrollID = $0 }))
             .refreshable { await load(reset: true) }
         }

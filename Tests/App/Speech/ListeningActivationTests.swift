@@ -61,7 +61,7 @@ private actor WakeProbe: UIFeedbackCapability {
 }
 private func wakeInput(sessionID: String = UUID().uuidString) -> FunctionInvocation {
     FunctionInvocation(
-        call: .init(actionPath: .init(domain: "Speech", module: "Listening", function: "update")),
+        call: .init(actionPath: .init(domain: "Speech", module: "", function: "update")),
         context: .init(
             source: "speechPerception", sessionID: sessionID, inputID: UUID().uuidString,
             sequence: 4), executionID: UUID().uuidString,
@@ -81,7 +81,7 @@ private func wakeConfiguration() throws -> SpeechActions.ListeningFeedback {
     #expect(Array(events.prefix(3)) == ["prepare", "capture", "recording"])
     #expect(events.contains("haptic") && events.contains("drained"))
     let children = await probe.children
-    #expect(Set(children.map { $0.0.actionPath.description }) == ["UI.Feedback.vibrate", "UI.Feedback.playCue"])
+    #expect(Set(children.map { $0.0.actionPath.description }) == ["Avatar.vibrate", "Avatar.playCue"])
     #expect(children.allSatisfy { $0.1 == input.context })
     #expect(children.first { $0.0.actionPath.function == "vibrate" }?.0.parameters["style"] == "rigid")
     #expect(children.first { $0.0.actionPath.function == "playCue" }?.0.parameters["cue"] == "soft")

@@ -13,7 +13,7 @@ Shared provides nonvisual mechanisms for the UI root, components and feature con
 | ExecutionIssue.swift | Structured failures and display values supplied by callers. |
 | AppLanguage.swift and Localizable.xcstrings | Preferences, locale resolution and application presentation copy. |
 
-[UIFailure](../UIFailure.swift) and [UIStateSnapshot](../UIStateSnapshot.swift) declare module-wide failure, callback and state contracts. Input and response types belong to their feature owners. Presentation tokens authorize UI updates. Invalidation retires live tokens and stop closes admission. Failures preserve both the original and cleanup errors for their owner.
+[UIFailure](../UIFailure.swift) declare module-wide failure and callback contracts. Input and response types belong to their feature owners. Presentation tokens authorize UI updates. Invalidation retires live tokens and stop closes admission. Failures preserve both the original and cleanup errors for their owner.
 
 ## Direct container contract
 
@@ -47,6 +47,8 @@ SignalListener.swift provides RequestSignalListener<Value,Reply> and StateSignal
 
 ## Presentation capture and input
 
+Component metadata comes from mounted markers in the active native controller. A capture retains the description, identity and geometry of each registered control. ID-based input checks the operation, current component, enabled state, bounds and overlap before dispatch. The renderer masks native secure-field regions. Live component reads do not render pixels.
+
 `PresentationSurface` captures the mounted App window and its App-owned overlay windows within the target bounds. It renders on the main actor, uses bounded image dimensions and returns an incomplete-capture error if UIKit reports missing content. A smaller target captures only its visible rectangle. `PresentationImage` carries the image and the geometry used to interpret its coordinates.
 
-Views opt into model-driven activation with `presentationTap`, using the same handler as their visible control. The surface confirms the recorded control identity and frame before activation. Vertical swipes resolve the live UIKit hit view and its nearest eligible scroll container. They preserve the horizontal offset, report the boundary, and disallow input into excluded WebKit content. Page and window identity checks belong to their owners.
+A presented native sheet makes its underlying window unavailable for capture and input. Home window controls opt into model-driven activation with `presentationTap`, using the same handler as their visible control. The surface confirms the recorded control identity and frame before activation. Vertical swipes resolve the live UIKit hit view and its nearest eligible scroll container. They preserve the horizontal offset, report the boundary, and disallow input into excluded WebKit content. Window input is scoped to the mounted pane and its current Home scene.

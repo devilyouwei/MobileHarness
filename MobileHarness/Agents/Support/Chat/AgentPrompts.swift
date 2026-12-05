@@ -72,39 +72,16 @@ public final class AgentPrompts: @unchecked Sendable {
 
     /// Role/concern paths preserve resource ownership without a global text catalog.
     static func text(_ owner: String, _ key: String, _ variables: [String: String] = [:]) throws -> String {
-        try shared.render("Agents/" + owner + ".json", template: key, variables: variables)
+        let path = owner.split(separator: "/", maxSplits: 1, omittingEmptySubsequences: false)
+        guard path.count == 2 else { throw AgentConfigurationError.resourceMissing(owner) }
+        return try load(role: String(path[0]), asset: String(path[1]) + ".json").render(key, variables: variables)
     }
 
-    static func capabilityContext() throws -> CapabilityContextBuilder {
-        let output = try shared.load("Agents/Shared/OutputProtocol.md")
-        let catalog = try shared.load("Agents/Shared/ActionCatalog.json")
-        let controls = try shared.load("Agents/Shared/ControlCatalog.json")
-        return CapabilityContextBuilder(outputProtocol: output, actionCatalog: catalog, controlCatalog: controls)
-    }
-
-    static func skillCatalog() throws -> PromptTemplates {
-        try shared.load("Agents/Shared/SkillCatalog.json")
-    }
-
-    static func agentCatalog() throws -> PromptTemplates {
-        try shared.load("Agents/Shared/AgentCatalog.json")
-    }
-
-    static func stateContext() throws -> PromptTemplates {
-        try shared.load("Agents/Shared/StateContext.json")
-    }
-
-    static func roleTemplates(named role: String) throws -> PromptTemplates {
-        try shared.load(AgentConfigurations.promptPath(named: role))
+    static func load(role: String, asset: String, language: String = AgentPrompts.language) throws -> PromptTemplates {
+        try shared.load(AgentConfigurations.roleAsset(role, asset), language: language)
     }
 
     public static func load(named role: String) throws -> PromptTemplates {
-        let templates = try roleTemplates(named: role)
-        let required: Set<String> = [
-            "executionObservations", "historicalExecution", "replyInterruptedMarker",
-            "toolFailure",
-        ]
-        guard required.isSubset(of: templates.names) else { throw PromptTemplateError.invalidDocument }
-        return templates
+        try load(role: role, asset: "Prompts.json")
     }
 }

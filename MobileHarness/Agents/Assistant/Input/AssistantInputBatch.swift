@@ -4,7 +4,7 @@ import Foundation
 /// Trusted ingress attribution, independent of the provider's outer user role.
 struct AssistantInputMessage: Decodable, Sendable {
     enum Role: String, Decodable, Sendable {
-        case user, agent, action
+        case user, agent
     }
 
     let seq: UInt64
@@ -19,7 +19,12 @@ struct AssistantInputMessage: Decodable, Sendable {
     }
 
     static func isUser(_ input: AgentInput) -> Bool {
-        if case .text = input.payload { return input.metadata.origin == .local }
+        if case .text = input.payload {
+            return input.metadata.origin == .local
+                || (input.metadata.origin == .agent
+                    && input.metadata.source == AgentID.applicationControl.rawValue && input.metadata.incarnation != nil
+                    && input.metadata.contract == UserTextInput.contract)
+        }
         if case .transcript(_, final: true)? = input.payload.perception {
             return input.metadata.source == AgentID.speechPerception.rawValue && input.metadata.origin == .agent
         }
@@ -75,13 +80,7 @@ struct AssistantInputBatch {
                     ? try AgentPrompts.inputMarker("namedAgent", ["name": name])
                     : try AgentPrompts.inputMarker("agent"), message.content
             )
-        case .action:
-            guard message.channel.hasPrefix("action."), message.channel != "action.tools" else {
-                return (try AgentPrompts.inputMarker("action"), message.content)
-            }
-            let name = message.channel.dropFirst("action.".count).components(separatedBy: .newlines).joined(
-                separator: " ")
-            return (try AgentPrompts.inputMarker("action"), name + " " + message.content)
+
         }
     }
 
@@ -126,6 +125,6 @@ extension AgentPrompts {
 
     /// These strings also parse recorded input envelopes and must retain their canonical spelling.
     static func inputMarker(_ key: String, _ variables: [String: String] = [:]) throws -> String {
-        try shared.load("Agents/Assistant/Input/InputProtocol.json", language: "en").render(key, variables: variables)
+        try load(role: "Assistant", asset: "Input/InputProtocol.json", language: "en").render(key, variables: variables)
     }
 }

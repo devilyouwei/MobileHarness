@@ -3,16 +3,22 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
 simulator="${WEBKIT_SIMULATOR_ID:-booted}"
+derived_data="${MOBILEHARNESS_SIMULATOR_DERIVED_DATA:-build/SimulatorDerivedData}"
+products="$derived_data/Build/Products/Debug-iphonesimulator"
+if [[ ! -f "$products/UI.o" || ! -d "$products/UI.swiftmodule" || ! -d "$products/HarnessKit_UI.bundle" ]]; then
+  MOBILEHARNESS_BUILD_VARIANT=simulator xcodebuild -project MobileHarness.xcodeproj -scheme MobileHarnessSimulator \
+    -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath "$derived_data" \
+    -disableAutomaticPackageResolution -onlyUsePackageVersionsFromResolvedFile -skipPackageUpdates \
+    CODE_SIGNING_ALLOWED=NO build
+fi
 work="$(mktemp -d /tmp/mobileharness-webkit.XXXXXX)"
 app="$work/WebKitAcceptance.app"
 mkdir -p "$app"
 sdk="$(xcrun --sdk iphonesimulator --show-sdk-path)"
 SDKROOT="$sdk" xcrun --sdk iphonesimulator swiftc -parse-as-library -D WEBKIT_ACCEPTANCE -swift-version 6 \
   -target arm64-apple-ios27.0-simulator -sdk "$sdk" \
-  MobileHarness/UI/UIStateSnapshot.swift \
-  MobileHarness/UI/Components/Web/WebPageContainer.swift \
-  MobileHarness/UI/Components/Web/WebPageView.swift \
-  Tests/UI/Window/WebSimulatorAcceptance.swift -o "$app/WebKitAcceptance"
+  -I "$products" Tests/UI/Window/WebSimulatorAcceptance.swift "$products/UI.o" -o "$app/WebKitAcceptance"
+cp -R "$products/HarnessKit_UI.bundle" "$app/"
 cat > "$app/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict><key>CFBundleIdentifier</key><string>dev.mobileharness.web-acceptance</string>

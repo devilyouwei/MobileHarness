@@ -121,7 +121,7 @@ extension LiveRuntimeTests {
         let observations = AsyncStream<InferenceContext>.makeStream(bufferingPolicy: .bufferingOldest(4))
         var inferred = observations.stream.makeAsyncIterator()
         let context = try AgentContextRepository(
-            agent: .visionPerception, scope: "direct-camera-test", state: VisionPerceptionContextState())
+            agent: .visionPerception, scope: "direct-camera-test", state: PoseInferenceContext())
         let role = try PoseInferenceWorkflow(
             pose: DirectPose(observed: observations.continuation), sessionID: "generation",
             cameraInput: source, sampling: FrameSamplingConfiguration(initialInterval: 0), context: context)
@@ -201,7 +201,8 @@ extension LiveRuntimeTests {
     ] {
         #expect(contracts[name] == nil)
     }
-    #expect(contracts["perception.vision.pose.v1"] != nil && contracts["action.result.v1"] != nil)
+    #expect(contracts["perception.vision.pose.v1"] != nil)
+    #expect(ExecutionFeedback.protocols.allSatisfy { contracts[$0] == nil })
 }
 
 extension LiveRuntimeTests {

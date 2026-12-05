@@ -12,6 +12,8 @@ import UI
 
 @MainActor @available(iOS 27, *)
 final class ApplicationActionAssembly {
+    weak var gateway: GatewayContainer?
+    weak var actions: ActionsContainer?
     weak var agents: AgentContainer?
     private let actionSnapshots = AsyncStream<ActionExecutionSnapshot>.makeStream(bufferingPolicy: .bufferingNewest(1))
     private var actionLog: Task<Void, Never>?
@@ -59,6 +61,7 @@ final class ApplicationActionAssembly {
         ui: UIContainer, language: @escaping @Sendable () -> AppLanguage
     ) -> ActionsDependencies {
         ActionsDependencies(
+            diagnostics: diagnosticsSources(storage: storage, model: model, platform: platform, ui: ui),
             files: storage.files, cache: storage.cache, model: model, platform: platform, ui: ui,
             presentationLanguage: language,
             workspaces: { try storage.database.workspaces },
@@ -70,21 +73,95 @@ final class ApplicationActionAssembly {
                     status: { message, session in endpoint.visionStatus(message, sessionID: session) })
             })
     }
-    func prepare(_ request: AgentBusinessRequest, actions: ActionsContainer) throws -> AgentBusinessBindings {
+    private func diagnosticsSources(
+        storage: StorageContainer, model: ModelContainer, platform: PlatformContainer, ui: UIContainer
+    ) -> DiagnosticsSources {
+        DiagnosticsSources(
+            model: { [weak model] in
+                guard let model else { throw DiagnosticsReadError.unavailable }
+                let value = try await model.usage()
+                let transfers = value.transfers.map {
+                    DiagnosticModelTransfers(
+                        restored: $0.restored, queued: $0.queued, transfers: $0.transfers, deleting: $0.deleting,
+                        failures: $0.failures, closed: $0.closed)
+                }
+                return .init(
+                    started: value.started, stopped: value.stopped, cleanupJoined: value.cleanupJoined,
+                    failureCode: value.failureCode, assembled: value.assembled, closed: value.closed,
+                    preparationWaiters: value.preparationWaiters, updating: value.updating,
+                    preferCustomRecognition: value.preferCustomRecognition,
+                    preferCustomSynthesis: value.preferCustomSynthesis,
+                    resources: value.resources.map {
+                        .init(id: $0.id, phase: $0.phase, inferenceActive: $0.inferenceActive)
+                    }, transfers: transfers)
+            },
+            storage: { [weak storage] in
+                guard let storage else { throw DiagnosticsReadError.unavailable }
+                let value = await storage.statistics()
+                return .init(
+                    ready: value.ready, closed: value.closed, stopped: value.stopped, failed: value.failed,
+                    cacheEntries: value.cacheEntries, cacheBytes: value.cacheBytes,
+                    cacheCapacityBytes: value.cacheCapacityBytes, audioScopes: value.audioScopes,
+                    cameraImages: value.cameraImages, cameraImageBytes: value.cameraImageBytes,
+                    closingScopes: value.closingScopes, cacheClosed: value.cacheClosed, fileHandles: value.fileHandles,
+                    documents: value.documents, filesClosed: value.filesClosed, databasePhase: value.databasePhase)
+            },
+            gateway: { [weak self] in
+                guard let gateway = self?.gateway else { throw DiagnosticsReadError.unavailable }
+                let value = await gateway.signals.statistics()
+                return .init(
+                    phase: gateway.state.rawValue, available: gateway.isAvailable,
+                    observationScopes: gateway.observationScopeCount, channels: value.channels,
+                    endpoints: value.endpoints, deliveries: value.deliveries, active: value.active, bytes: value.bytes,
+                    closed: value.closed, eventFacility: value.eventFacility,
+                    eventPublications: value.eventPublications, eventProducers: value.eventProducers,
+                    eventSubscriptions: value.eventSubscriptions, eventBranches: value.eventBranches,
+                    eventBytes: value.eventBytes, eventObservers: value.eventObservers)
+            },
+            application: { [weak self, weak ui, weak platform] in
+                guard let actions = self?.actions, let ui, let platform else { throw DiagnosticsReadError.unavailable }
+                let value = actions.statistics()
+                let audio = platform.audio.usage()
+                return .init(
+                    platformStarted: platform.isStarted, platformAvailable: platform.isAvailable,
+                    platformStopped: platform.isStopped,
+                    platformCleanupJoined: platform.hasJoinedCleanup,
+                    platformFailureCode: platform.lastFailure?.code.rawValue, audioOwner: audio.owner,
+                    audioInstances: audio.instances,
+                    uiStarted: ui.isStarted, uiAvailable: ui.isAvailable, uiStopped: ui.isStopped,
+                    uiCleanupJoined: ui.hasJoinedCleanup,
+                    rejectedUIUpdates: ui.rejectedUpdates, actionsPhase: value.phase, preparedActions: value.prepared,
+                    executingActions: value.executing, actionWorkers: value.workers)
+            },
+            agents: { [weak self] in
+                guard let agents = self?.agents else { throw DiagnosticsReadError.unavailable }
+                let value = await agents.activity()
+                return .init(
+                    available: value.available, stopped: value.stopped, foregroundRequested: value.foregroundRequested,
+                    failureCode: value.failureCode,
+                    roles: value.roles.map {
+                        .init(
+                            id: $0.id, phase: $0.phase, queuedInputs: $0.queuedInputs,
+                            processedInputs: $0.processedInputs, installed: $0.installed, closed: $0.closed)
+                    })
+            })
+    }
+    func prepare(_ request: AgentBusinessRequest, actions: ActionsContainer) throws -> (
+        agent: AgentBusinessBindings, resources: [ResourceDefinition],
+        writerArtifacts: (any WriterArtifactsControlling)?
+    ) {
         let ports = try actions.configureBusiness(request: request)
         selectHomeModels = ports.homeModelSelections
-        return AgentBusinessBindings(
-            catalog: ports.catalog, readWebScreenshot: ports.readWebScreenshot,
-            readPresentationSnapshots: ports.readPresentationSnapshots,
+        let agent = AgentBusinessBindings(
+            catalog: ports.catalog, capabilities: ports.capabilities,
+            presentForegroundTask: ports.presentForegroundTask,
             artifactStreaming: ports.artifactStreaming,
-            writerArtifacts: ports.writerArtifacts,
             writerModel: ports.writerModel, decisionConfiguration: ports.decisionConfiguration,
             decisionStatus: ports.decisionStatus,
             inputQueueStatus: ports.inputQueueStatus, settings: ports.settings,
-            discovery: ports.discovery, providerPresentation: ports.providerPresentation,
-            resources: ports.resources, connectionFacts: ports.connectionFacts,
-            trackingAvailable: ports.trackingAvailable,
-            bindTracking: ports.bindTracking,
+            discovery: ports.discovery,
+            connectionFacts: ports.connectionFacts,
+            personPose: ports.personPose,
             bindDeferredFailure: ports.bindDeferredFailure,
             observeTranscript: ports.observeTranscript, output: ports.output,
             speechEnhancementEnabled: ports.speechEnhancementEnabled,
@@ -101,6 +178,7 @@ final class ApplicationActionAssembly {
                     diagnostic: voice.diagnostic, stopDiagnostic: voice.stopDiagnostic,
                     detection: AppDetectionControl(value: voice.detection), validate: voice.validate)
             })
+        return (agent, ports.resources, ports.writerArtifacts)
     }
 
     func homeModels(using model: ModelContainer, vision: Bool) async throws -> [ManagedModelResource] {

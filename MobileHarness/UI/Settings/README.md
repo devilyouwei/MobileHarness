@@ -2,21 +2,23 @@
 
 Settings composes provider forms, role model selectors, speech resources, device controls, history and album views. Each feature owns its editable draft and presentation state. Injected controllers perform queries and mutations and return the confirmed values.
 
-SettingsFormController merges a page's edits into the last confirmed configuration. Discovery results are keyed by provider and fenced by request identity. Assistant, Writer and Decision save their own selections. WelcomeProviderView uses the same provider form transaction. ModelResourcesView presents installation progress and validates changes against the supplied choices.
+ModelResourceInteractionWorkflow applies returned inventory at the requesting refresh generation and renders preference or download failures. A foreground artifact change triggers the same inventory request. Superseded results leave the current page state intact. ProviderSettingsClient stages private data through the settings request source. SettingsFormController merges a page's edits into the last confirmed configuration. Discovery results are keyed by provider and fenced by request identity. Assistant, Writer and Decision save their own selections. WelcomeProviderView uses the same provider form transaction. ModelResourcesView presents installation progress and validates changes against the supplied choices.
 
-BluetoothSettingsView displays native connection and control facts projected by its controller. Submitting an operation and observing a new device state are separate. The settings album owns its navigation and selection. The Home window uses the [album browser](../Album/README.md) retained by UIAlbumContainer.
+BluetoothSettingsView receives connection snapshots and scan results from ApplicationControl. Its cancellable view task owns the scan button, loading state and scan error. The native System Settings link and connected-device detail route respond to manual taps. BluetoothInteractionWorkflow queues manual operations and fences stale motion commands. The settings album owns its navigation and selection. The Home window uses the [album browser](../Album/README.md) retained by UIAlbumContainer.
 
 <a id="writer-记录与作品"></a>
 
 ## Writer records and workspaces
 
-Assistant and Writer records use separate query ports. Lists retain loaded pages across detail navigation and use the supplied continuation cursor. The selected request supplies the displayed prompt, ordered images and generation metadata. Clearing diagnostic logs preserves business text and results. Writer details also expose workspace files through the preview and export port.
+Assistant and Writer records use separate query ports. Lists retain loaded pages across detail navigation and use the supplied continuation cursor. The selected request supplies the displayed prompt, ordered images, sampled Actions State paths and its function catalog. Clearing diagnostic logs preserves business text and results. Writer details also expose workspace files through the preview and export port.
 
 The App Language picker edits an injected preference binding independently of provider drafts or model settings. The selected locale refreshes the current view hierarchy. Resource labels and built-in status messages use the shared UI String Catalog, and provider names, model identifiers and stored history remain source data.
 
 In Vision settings, RetinaFace and MediaPipe Hand have independent download and removal rows alongside YOLO Pose. The two MediaPipe components share a single row. The Actions host supplies status and applies the saved Hugging Face source to the new resources.
 
-Settings routes directly to injected Assistant chat records and Writer workspace records through assistantHistory/writerHistory; there is no intermediate records hub. Original model requests remain the source of request rows. Assistant detail shows the retained response and structured interruption evidence separately. Prompts list the recorded attempts for the selected request. Each attempt shows its capture format and state and renders ordered message roles, recorded tool definitions and calls. Images appear under their original message and are decoded from that attempt's request body.
+The [history workflow](ConversationHistoryWorkflow.swift) requests a metadata snapshot through ApplicationControl, renders its checkpoint status, and refreshes after each manual mutation. Automatic title completion signals the visible list to request fresh data. Detail reads and paging use the same typed request source.
+
+Settings routes directly to injected Assistant chat records and Writer workspace records through assistantHistory/writerHistory. Original model requests remain the source of request rows. Assistant detail shows the retained response and structured interruption evidence separately. Prompts list the recorded attempts for the selected request. Each attempt shows its capture format and state and renders ordered message roles, recorded tool definitions and calls. Images appear under the original user message and are decoded from that attempt's structured request body.
 
 ## Direct container contract
 
@@ -33,6 +35,8 @@ Implemented: Provider URL input is optional. Blank/whitespace input resolves to 
 SettingsFormController retains up to 32 active/cancelled discovery workers. Overflow reports an explicit UI error. Cancellation advances revision immediately, while shutdown closes new work and cancels/joins every retained worker. Actions invokes this UI-owned cleanup through its injected facade; UI imports no business module.
 
 ## Passive state observation
+
+Native destination buttons, pickers, toggles and provider fields use local SwiftUI bindings. Only the user's confirm or save operation submits the form's business request.
 
 The owning stateSnapshot entry point reads current local business/capability values and runtime admission/work facts in the owner's isolation domain. It performs no action, acquisition or device activation. The module root composes the explicitly selected fields; unknown diagnostic coverage is not healthy evidence. Domain-specific completion and failure contracts above remain authoritative.
 

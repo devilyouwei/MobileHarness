@@ -1,6 +1,12 @@
 # Speech capture and recognition
 
+A committed listening change publishes speech.listening.policy.v1 on Gateway with its originating monotonic time. Capture applies the policy independently of subscribers and reports local publication failures.
+
+UI listening revocation fences the active recognition generation before policy publication and microphone cleanup. Late previews, completed ASR text and failure finals for that generation are discarded.
+
 SpeechPerception consumes the native PCM stream for the active listening session. The role owns consent, capture generation, segmentation and recognition. Actions operates the capture device and presents effects. ModelKit provides VAD, optional endpoint confirmation, optional enhancement, keyword detection and ASR.
+
+[Resources/SpeechPerception.bundle](Resources/SpeechPerception.bundle/) contains the role configuration, descriptions and bundled keyword vocabulary. [Input](Input/) admits microphone frames and listening signals. [Workflow](Workflow/) owns segmentation, keyword detection and recognition. [Output](Output/) publishes speech and sound-source signals.
 
 ```mermaid
 flowchart LR
@@ -38,9 +44,9 @@ The live keyword detector uses the saved interruption lexicon and threshold. A h
 | sound.source | Native direction/quality/RMS and active/inactive/uncertain/unavailable; ≤10 Hz and 500 ms freshness |
 | UI.Caption.setTranscript / finishTranscript | Internal completion-only calls; final text precedes sealing, including explicit empty result |
 | UI.VoiceState.setVoiceState | Internal hearing/processing/listening display, no device control |
-| Speech.Listening.update | Independent internal Tool that applies the resident producer's listening policy to the root recording session |
+| Speech.update | Independent internal Tool that applies the resident producer's listening policy to the root recording session |
 
-Consent applies to the current interaction session. Revocation or pause advances the admission epoch. The role revalidates the UI generation after asynchronous admission. The native host revokes consent through `stopListening(sessionID:)`. The public listening Actions update the same policy through `setListening(enabled:sessionID:)` and receive its monotonic revision. The runtime receives the committed consent snapshot before the native policy is emitted or returned. The snapshot includes its commit time and whether the host stop intends to cancel the current reply. The execution owner applies the policy and joins native completion.
+Consent applies to the current interaction session. Revocation or pause advances the admission epoch. The role revalidates the UI generation after asynchronous admission. The native host revokes consent through `stopListening(sessionID:)`. The public listening Actions update the same policy through `setListening(enabled:sessionID:)` and receive its monotonic revision. SpeechPerception submits the committed snapshot for best-effort publication before emitting or returning the native policy. The snapshot includes its commit time and whether the host stop intends to cancel the current reply. The execution owner applies the policy and joins native completion.
 
 SoundSourceEstimator retains scalar statistics for one 100 ms native-rate window (fractional rate rounding permits at most 101 ms). Correlate W with Y/Z/X: captured-field X front, Y left, Z up; azimuth/elevation are radians. RMS threshold is −50 dBFS and correlation quality threshold 0.6, a heuristic rather than probability. Quiet windows clear direction immediately and become inactive after 200 ms. No distance, identity, robot-frame or camera-mirror mapping is inferred.
 
@@ -52,7 +58,7 @@ AudioDetectionAgentSession borrows one isolated observation session through Gate
 
 ## Execution ownership and lifecycle
 
-AudioDetectionAgentSession also declares the neutral connection/observation type specializations. Actual native detection/voice sessions live in Actions. VoiceInteractionSession owns cognitive role preparation and connects narrow voice/detection interfaces; root cleanup is retained until downstream Actions joins. SpectrumPresenting is a neutral UUID-based port.
+AudioDetectionAgentSession also declares the neutral connection and observation types. Actions owns native detection and voice sessions. [VoiceInteractionSession](VoiceInteractionSession.swift) owns preparation, startup and joined cleanup. [VoiceInteractionBindings](VoiceInteractionBindings.swift) connects that session to perception, synthesis and its scoped audio cache. SpectrumPresenting is a neutral UUID-based port.
 
 ## Passive container state
 
@@ -80,7 +86,7 @@ flowchart LR
 
 Each native input is processed inline; there is no second native FIFO. The window adapter adds 400 ms initial buffering and has no recurrent-state/real-time equivalence claim. On full utterance completion with confirmed onset, utterance completion clears preprocessing context/lookahead along with segmentation; maximum-duration model chunks preserve the same utterance. Subsequent prepared packets resolve the current turn. Explicit discard, failed recognition recovery, new capture generation or changed native format resets all preprocessing buffers and timestamps. Enhanced PCM errors use the existing visible perception failure/recovery path; an enabled failing model never silently forwards original audio. Settings changes take effect on the next capture subscription; model removal joins listening cleanup before releasing model resources.
 
-The six default phrases and acoustic labels come from [ZipformerKeywords.json](../Resources/Agents/SpeechPerception/ZipformerKeywords.json). User edits, including an empty list, persist in `settings/interruption-keywords.json`. Localization of the interface does not filter the list. Custom Mandarin text uses tone-marked initials and finals. English words use the first pronunciation from [CMUdict revision 7479086](https://github.com/cmusphinx/cmudict/tree/74790861f652b15e4ac49015a90074ad62a27690), distributed under the [bundled license](../Resources/Agents/SpeechPerception/CMUdict-LICENSE.txt). Both use the [260 non-reserved symbols](../Resources/Agents/SpeechPerception/ZipformerSymbols.txt) from the pinned Zipformer model vocabulary. Unsupported pronunciations and duplicate pronunciations fail before saving.
+The six default phrases and acoustic labels come from [ZipformerKeywords.json](Resources/SpeechPerception.bundle/ZipformerKeywords.json). User edits, including an empty list, persist in `settings/interruption-keywords.json`. Localization of the interface does not filter the list. Custom Mandarin text uses tone-marked initials and finals. English words use the first pronunciation from [CMUdict revision 7479086](https://github.com/cmusphinx/cmudict/tree/74790861f652b15e4ac49015a90074ad62a27690), distributed under the [bundled license](Resources/SpeechPerception.bundle/CMUdict-LICENSE.txt). Both use the [260 non-reserved symbols](Resources/SpeechPerception.bundle/ZipformerSymbols.txt) from the pinned Zipformer model vocabulary. Unsupported pronunciations and duplicate pronunciations fail before saving.
 
 The test snapshots the saved lexicon and confidence threshold and feeds preprocessed 16 kHz PCM to a dedicated decoder. Each hit reports the phrase and its silent-tail measurement. The next voiced packet starts a fresh decoder so the same or a different word can match within the same capture. A 600 ms quiet gap also resets the decoder with up to 100 ms of preroll. Diagnostic capture never publishes Assistant interruption signals. Conversational spotting uses the saved phrases and retains its own confirmed-onset and silent-tail gates.
 

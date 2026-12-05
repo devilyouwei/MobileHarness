@@ -72,17 +72,9 @@ public actor SQLiteDatabaseStorage: DatabaseStorage {
         }
     }
 
-    public func stateSnapshot() async throws -> StorageStateSnapshot {
-        try Task.checkCancellation()
-        let phase: DatabasePhase =
-            failure != nil
-            ? .failed
-            : stopped ? .stopped : closed ? .stopping : ready ? .ready : startup != nil ? .starting : .cold
-        return .init(
-            path: "storage.database", runtime: ["phase": .text(phase.rawValue)],
-            health: phase == .failed ? .fault : .unknown,
-            issues: phase == .failed ? [.init(code: "databaseFailed", impact: "databaseUnavailable")] : [],
-            stateValues: ["runtime.phase": DatabasePhase.allCases.map(\.rawValue)])
+    public var phase: DatabasePhase {
+        failure != nil
+            ? .failed : stopped ? .stopped : closed ? .stopping : ready ? .ready : startup != nil ? .starting : .cold
     }
     public func start() async throws {
         do {

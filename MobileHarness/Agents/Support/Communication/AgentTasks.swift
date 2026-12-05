@@ -99,51 +99,49 @@ public struct AgentTaskContent: Codable, Sendable, Equatable {
     }
 }
 
-/// A peer report refers to either an incoming message or an admitted task.
+/// An executor requests information about an outstanding delegation.
+struct AgentTaskQuestion: Codable, Sendable {
+    static let contract = "agent.task.ask.v1"
+    let scope: AgentTaskScope
+    let content: AgentTaskContent
+
+    func validate() throws {
+        guard scope.execution == .background, scope.requester != scope.executor, scope.id != scope.parentID,
+            UUID(uuidString: scope.id) != nil, !scope.sessionID.isEmpty,
+            !content.text.isEmpty, content.text.utf8.count <= 4096, content.stage == .waitingUser,
+            let event = content.event, event.kind == .userInput,
+            content.interactionID.flatMap(UUID.init(uuidString:)) != nil
+        else { throw CommunicationError.invalidPayload }
+        try event.validate()
+    }
+
+    var message: AgentMessage {
+        AgentMessage(
+            contract: Self.contract, content: self, maximumBytes: 131072,
+            operation: .submit, id: content.event?.eventID, validate: { try $0.validate() })
+    }
+}
+
+/// A peer publishes progress or a terminal outcome for an admitted task.
 public struct AgentTaskResponse: Codable, Sendable, Equatable {
     static let contract = AgentTaskSignal.responseContract
 
-    struct Rejection: Codable, Sendable, Equatable {
-        let eventID: String
-        let messageID: String
-        let sessionID: String
-        let text: String
-    }
-
-    public let signal: AgentTaskSignal?
-    let rejection: Rejection?
+    public let signal: AgentTaskSignal
 
     init(_ signal: AgentTaskSignal) throws {
         self.signal = signal
-        rejection = nil
-        try validate()
-    }
-
-    init(rejecting messageID: String, sessionID: String, text: String) throws {
-        signal = nil
-        rejection = Rejection(eventID: UUID().uuidString, messageID: messageID, sessionID: sessionID, text: text)
         try validate()
     }
 
     func validate() throws {
-        if let rejection, signal == nil {
-            guard UUID(uuidString: rejection.eventID) != nil, UUID(uuidString: rejection.messageID) != nil,
-                !rejection.sessionID.isEmpty, rejection.sessionID.utf8.count <= 128,
-                !rejection.text.isEmpty, rejection.text.utf8.count <= 4096
-            else { throw CommunicationError.invalidPayload }
-            return
-        }
-        guard let signal, rejection == nil else { throw CommunicationError.invalidPayload }
         try signal.validate()
         let content = try AgentTaskContent.decode(signal)
         guard signal.scope.requester != signal.scope.executor, signal.scope.execution == .background,
             let event = content.event
         else { throw CommunicationError.invalidPayload }
         if signal.kind == .progress {
-            guard [.started, .draftUpdated, .recovering, .userInput, .inputAccepted].contains(event.kind),
-                event.kind == .userInput
-                    ? content.stage == .waitingUser && content.interactionID != nil
-                    : content.stage == .running && content.interactionID == nil
+            guard [.started, .draftUpdated, .recovering, .inputAccepted].contains(event.kind),
+                content.stage == .running && content.interactionID == nil
             else { throw CommunicationError.invalidPayload }
             return
         }
@@ -158,8 +156,8 @@ public struct AgentTaskResponse: Codable, Sendable, Equatable {
     func publication(scope: String? = nil) -> AgentMessage {
         AgentMessage(
             contract: Self.contract, content: self, maximumBytes: 131072, task: signal,
-            id: rejection?.eventID ?? signal?.id, eventScope: scope ?? signal?.scope.id ?? rejection?.messageID,
-            eventOwner: signal?.scope.requester, validate: { try $0.validate() })
+            id: signal.id, eventScope: scope ?? signal.scope.id,
+            eventOwner: signal.scope.requester, validate: { try $0.validate() })
     }
 }
 
@@ -176,7 +174,6 @@ public struct AgentTaskView: Codable, Sendable {
     public var interactionID: String?
     public var artifactID: String?
     public var goal: String?
-    public var skills: [String]?
     public var createdAt: Date?
     public var terminal: Bool
     public var event: AgentTaskEvent?
@@ -274,17 +271,6 @@ public struct AgentTaskInputIntent: Codable, Sendable, Equatable {
     }
 }
 
-/// Input-only validation shared by local and remote task requests.
-enum AgentTaskSkillIDs {
-    static func decode(_ text: String?) throws -> [String] {
-        guard let text else { return [] }
-        guard text.utf8.count <= 4096, let ids = try? JSONDecoder().decode([String].self, from: Data(text.utf8)),
-            ids.count <= 16, ids.allSatisfy({ !$0.isEmpty && $0.utf8.count <= 64 }), Set(ids).count == ids.count
-        else { throw CommunicationError.invalidPayload }
-        return ids
-    }
-}
-
 /// Implemented peer task adapters, shared by discovery and execution admission.
 /// A peer receives `AgentTaskRequest` messages and reports only through `AgentTaskResponse`.
 /// A resource description or a communication grant alone cannot create an adapter.
@@ -297,7 +283,10 @@ enum AgentTaskMessaging {
         target: AgentID, requester: AgentID, communication: CommunicationDeclaration
     ) -> Bool {
         // Public protocol support belongs to the target capability catalog, never a sender/target pair.
-        guard !requester.rawValue.isEmpty && requester.rawValue.utf8.count <= 64 else { return false }
+        guard !requester.rawValue.isEmpty, requester.rawValue.utf8.count <= 64,
+            communication.sendChannels[AgentTaskRequest.contract] != nil,
+            !communication.requests.contains(AgentTaskRequest.contract)
+        else { return false }
         return AgentContracts.requestImplementations[target]?.contains {
             $0.protocolID == AgentTaskRequest.contract && $0.acceptsTextSubmission
         } ?? false

@@ -105,8 +105,8 @@ private func localRequest(_ id: String) throws -> ChatRequest {
     #expect(held.modelName == "a")
     #expect(await root.language.supportsToolCalls)
     try await root.language.configure(a)
-    let snapshot = try await root.language.stateSnapshot()
-    #expect(snapshot.children.filter { $0.path.contains("cloud-chat-") }.count == 2)
+    let usage = try await root.usage()
+    #expect(usage.resources.filter { $0.id.contains("cloud-chat-") }.count == 2)
     try await root.stop()
     await #expect(throws: (any Error).self) { try await held.capability.chat(localRequest("closed")) }
 }

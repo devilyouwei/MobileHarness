@@ -9,7 +9,65 @@ import StorageTasks
 import UI
 
 extension AssistantChatWorker {
-    /// Actual Action outcomes survive context reconstruction; no private Task/Skill state summary.
+    public func receiveExecution(_ input: AgentInput) async throws {
+        guard lifecycle == .running || lifecycle == .paused else { throw HarnessError.notRunning }
+        guard input.metadata.origin == .runtime, input.metadata.source == "runtime" else {
+            throw CommunicationError.unauthorized
+        }
+        guard !input.metadata.expired else { throw CommunicationError.expired }
+        if case .executionFeedback(.actionFinished(let result)) = input.payload {
+            try await acceptActionTerminal(result, input: input)
+            return
+        }
+        if case .toolResult(let result) = input.payload {
+            try await acceptToolFeedback(result, input: input)
+            return
+        }
+        if try await acceptPendingFeedback(input) { return }
+        if case .executionFeedback(let feedback) = input.payload,
+            try await acceptExecutionLifecycle(feedback, input: input)
+        {
+            return
+        }
+        throw CommunicationError.unauthorized
+    }
+
+    public func ownsFeedback(_ input: AgentInput) -> Bool {
+        switch input.payload {
+        case .executionFeedback(.roundFinished(let value)), .executionFeedback(.roundBranchFinished(_, let value)):
+            return executionRoundSources[value.id] != nil
+        case .executionFeedback(.roundStarted(let id)):
+            return executionRoundSources[id] != nil
+        case .executionFeedback(.actionStarted(let id, _, _, _, _)):
+            return id.map { executionRoundSources[$0] != nil } ?? (decisionTurn?.sessionID == input.sessionID)
+        case .executionFeedback(.actionStateChanged(let change)):
+            return change.executionID == activePlaybackExecutionID
+        case .executionFeedback(.actionControlReceipt(let receipt)):
+            return receipt.executionID == activePlaybackExecutionID
+        case .executionFeedback(.interruptionStarted(let id)):
+            return activeInterruption?.id == id
+        case .executionFeedback(.interruptionFinished(let value)):
+            return activeInterruption?.id == value.id
+        case .executionFeedback(.actionFinished(let value)):
+            return value.roundID.map { ownsExecutionRound($0, input: input) } == true
+        case .toolResult(let value):
+            return roundCalls.contains { $0.id == value.callID }
+                || pendingRounds.values.contains { $0.calls.contains { $0.id == value.callID } }
+        default: return false
+        }
+    }
+
+    public func effectiveCapabilities(for id: String) throws -> CapabilityRegistry? {
+        guard usesActionTree else { return nil }
+        if let parked = pendingRounds[id] {
+            guard !parked.cancelled, let catalog = parked.catalog else { throw CommunicationError.scopeClosed }
+            return catalog
+        }
+        guard id == roundID, let requestCatalog else { throw CommunicationError.scopeClosed }
+        return requestCatalog
+    }
+
+    /// Actual Action outcomes survive context reconstruction.
     func roundActionResultMessages() throws -> [ChatMessage] {
         let actions = try roundCalls.enumerated().filter {
             !$0.element.tool && !isInternalRuntimeCall($0.element) && $0.element.result?.requiresReasoning == true
@@ -34,14 +92,13 @@ extension AssistantChatWorker {
     func observationName(_ call: RoundCall) -> String {
         call.rejection?.alias
             ?? requestCatalog?.actions.first(where: { $0.path.description == call.path })?.alias
-            ?? requestCatalog?.controls.first(where: { $0.path.description == call.path })?.alias ?? call.path
+            ?? call.path
     }
 
     struct HistoryImageReference: Encodable {
         let id: String
         let mimeType: String
         let byteCount: Int
-        let resourceScope: String?
     }
     struct HistoryRequestMessage: Encodable {
         let role: ChatMessage.Role
@@ -50,24 +107,32 @@ extension AssistantChatWorker {
         let toolCallID: String?
         let imageReferences: [HistoryImageReference]
     }
-    static func historyRequest(_ messages: [ChatMessage], imageScopes: [String: String] = [:]) throws -> String {
+    static func historyRequest(_ messages: [ChatMessage]) throws -> String {
         let records = messages.map { message in
             HistoryRequestMessage(
                 role: message.role, content: message.content, toolCalls: message.toolCalls,
                 toolCallID: message.toolCallID,
                 imageReferences: (message.images ?? []).map {
                     HistoryImageReference(
-                        id: $0.id, mimeType: $0.mimeType, byteCount: $0.data.count, resourceScope: imageScopes[$0.id])
+                        id: $0.id, mimeType: $0.mimeType, byteCount: $0.data.count)
                 })
         }
         return String(decoding: try JSONEncoder().encode(records), as: UTF8.self)
     }
 
     func persistFeedback(_ input: AgentInput) async throws {
-        do { try await prepareSignal(input) } catch {
+        do { try await contextRepository.recordExecution(input, retainingLast: 4096) } catch {
             feedbackFailure = "Execution feedback persistence failed: \(error)"
             throw error
         }
+    }
+
+    func validateFeedback(_ input: AgentInput) throws {
+        guard let activeInput, roundID != nil, input.metadata.origin == .runtime,
+            input.metadata.source == "runtime", input.sessionID == activeInput.sessionID,
+            input.metadata.parentID == activeInput.id, input.metadata.rootID == activeInput.metadata.rootID,
+            input.turn == activeInput.turn
+        else { throw CommunicationError.unauthorized }
     }
 
     func acceptToolFeedback(_ result: ToolResult, input: AgentInput) async throws {
@@ -116,7 +181,6 @@ extension AssistantChatWorker {
         guard let callID = result.callID else {
             retirePlayback(result)
             try await persistFeedback(input)
-            resultInbox.accept(result)
             return
         }
         guard let id = result.roundID else { throw CommunicationError.unauthorized }
@@ -146,7 +210,6 @@ extension AssistantChatWorker {
             try acceptResult(observation(result, callID: callID, roundID: id), at: index)
             roundCalls[index].actionResult = result
         }
-        resultInbox.accept(result)
     }
 
     func acceptPendingFeedback(_ input: AgentInput, persisted: Bool = false, toolOutcomeRecorded: Bool = false)
@@ -200,7 +263,6 @@ extension AssistantChatWorker {
             guard current.calls[index].result == nil else { throw CommunicationError.unauthorized }
             try current.coordinator?.accept(value, roundID: key)
             current.calls[index].result = value
-            current.calls[index].completedAt = Date()
         case .executionFeedback(.actionFinished(let value)):
             guard let index = current.calls.firstIndex(where: { !$0.tool && $0.id == value.callID }) else {
                 throw CommunicationError.unauthorized
@@ -213,8 +275,6 @@ extension AssistantChatWorker {
             try current.coordinator?.accept(result, roundID: key)
             current.calls[index].result = result
             current.calls[index].actionResult = value
-            current.calls[index].completedAt = Date()
-            resultInbox.accept(value)
         default: return false
         }
         current.resultBytes = try current.calls.compactMap(\.result).reduce(0) {
@@ -222,7 +282,7 @@ extension AssistantChatWorker {
         }
         if current.resultBytes > 65_536 { throw CommunicationError.invalidPayload }
         pendingRounds[key] = current
-        await publishPendingResults(key)
+        scheduleSettlement(key)
         if lifecycle == .running { drain() }
         return true
     }
@@ -303,107 +363,11 @@ extension AssistantChatWorker {
         return true
     }
 
-    /// Per-call Action results are ready independently of other output channels.
-    /// The flag owns publication across suspension points and prevents settlement from overtaking it.
-    func publishPendingResults(_ key: String) async {
-        guard var pending = pendingRounds[key], !pending.publishing, !pending.settling else { return }
-        pending.publishing = true
-        pendingRounds[key] = pending
-        do {
-            while let current = pendingRounds[key], !current.cancelled,
-                let index = current.calls.firstIndex(where: {
-                    !$0.tool && $0.modelGenerated && !$0.forwarded && $0.result?.requiresReasoning == true
-                })
-            {
-                try await enqueueActionResult(
-                    current.calls[index], input: current.input, chat: current.chat, pendingKey: key)
-                pendingRounds[key]?.calls[index].forwarded = true
-            }
-            if let current = pendingRounds[key], !current.cancelled {
-                let tools = current.calls.filter(\.tool)
-                if tools.allSatisfy({ $0.result != nil }),
-                    tools.contains(where: { !$0.forwarded && $0.result?.requiresReasoning == true })
-                {
-                    try await enqueueNativeResults(
-                        tools, input: current.input, round: key,
-                        text: current.text, chat: current.chat, pendingKey: key)
-                    for index in current.calls.indices where current.calls[index].tool {
-                        pendingRounds[key]?.calls[index].forwarded = true
-                    }
-                }
-            }
-        } catch {
-            pendingRounds[key]?.publishing = false
-            // Admission/attachment failure is explicit. The result remains unforwarded for settlement.
-            emitFailure(error, for: pending.input)
-        }
-        guard let current = pendingRounds[key] else { return }
-        pendingRounds[key]?.publishing = false
-        if current.receipt != nil, !readyRoundSettlements.contains(key) {
-            // There is at most one entry for each bounded pending round.
-            readyRoundSettlements.append(key)
-        }
-    }
-
-    func enqueueActionResult(
-        _ call: RoundCall, input: AgentInput, chat: any ChatCapability, pendingKey: String? = nil
-    ) async throws {
-        guard let result = call.result, result.requiresReasoning else { return }
-        let observation = AgentChatContextBuilder.compactResult(
-            result, action: call.actionResult, rejection: call.rejection)
-        let content = String(
-            decoding: try JSONSerialization.data(withJSONObject: observation, options: [.sortedKeys]), as: UTF8.self)
-        let payload = InputPayload.text(content)
-        let candidate = AgentInput(
-            id: call.id + ".result", sessionID: input.sessionID, payload: payload,
-            metadata: InputMetadata(
-                payload: payload, source: "action." + call.path, origin: .runtime,
-                rootID: input.metadata.rootID, parentID: input.id),
-            turn: input.turn, taskScope: input.taskScope)
-        let semantic = try makeSemanticMessage(
-            input: candidate, role: .action, channel: "action." + call.path, content: content, time: call.completedAt)
-        let attachments = try await observations([.init(path: call.path, result: result)], input, chat)
-        try Task.checkCancellation()
-        if let pendingKey {
-            guard let pending = pendingRounds[pendingKey], !pending.cancelled else { throw CancellationError() }
-        }
-        try await receiveSignal(candidate, semantic: semantic, attachments: attachments)
-    }
-
-    func enqueueNativeResults(
-        _ calls: [RoundCall], input: AgentInput, round: String, text: String, chat: any ChatCapability,
-        pendingKey: String? = nil
-    ) async throws {
-        var attachments = [ChatMessage(role: .assistant, content: text, toolCalls: calls.compactMap(\.native))]
-        for call in calls {
-            guard let native = call.native, let result = call.result else { throw CommunicationError.invalidPayload }
-            attachments.append(
-                .init(
-                    role: .tool,
-                    content: try AgentChatContextBuilder.nativeObservation(result, rejection: call.rejection),
-                    toolCallID: native.id))
-        }
-        attachments += try await observations(
-            calls.compactMap { call in
-                guard let result = call.result, result.requiresReasoning else { return nil }
-                return .init(path: call.path, result: result)
-            }, input, chat)
-        let content = try AgentPrompts.text("Assistant/Input/InputProtocol", "pairedResults")
-        let payload = InputPayload.text(content)
-        let candidate = AgentInput(
-            id: round + ".tools", sessionID: input.sessionID, payload: payload,
-            metadata: InputMetadata(
-                payload: payload, source: "action.tools", origin: .runtime,
-                rootID: input.metadata.rootID, parentID: input.id),
-            turn: input.turn, taskScope: input.taskScope)
-        let semantic = try makeSemanticMessage(
-            input: candidate, role: .action, channel: "action.tools",
-            content: content, time: calls.compactMap(\.completedAt).max())
-        try Task.checkCancellation()
-        if let pendingKey {
-            guard let pending = pendingRounds[pendingKey], !pending.cancelled else { throw CancellationError() }
-        }
-        try await receiveSignal(candidate, semantic: semantic, attachments: attachments)
+    func scheduleSettlement(_ id: String) {
+        guard let round = pendingRounds[id], round.receipt != nil, !round.settling,
+            !readyRoundSettlements.contains(id)
+        else { return }
+        readyRoundSettlements.append(id)
     }
 
     func acceptResult(_ result: ToolResult, at index: Int) throws {
@@ -418,7 +382,6 @@ extension AssistantChatWorker {
         try roundCoordinator?.accept(result, roundID: roundID)
         resultBytes += bytes
         roundCalls[index].result = result
-        roundCalls[index].completedAt = Date()
     }
     func retireRound() {
         roundCalls.removeAll()
@@ -431,7 +394,7 @@ extension AssistantChatWorker {
         case .activityStarted(let id): return "activityStarted:\(id)"
         case .activityStopped(let id): return "activityStopped:\(id)"
         case .report(let report): return report.failureDescription ?? report.status.rawValue
-        case nil: return try AgentPrompts.text("Shared/ExecutionFeedback", "missingCompletion")
+        case nil: return try AgentPrompts.text("Assistant/ExecutionFeedback", "missingCompletion")
         }
     }
     static func observationText(_ result: ToolResult) throws -> String {

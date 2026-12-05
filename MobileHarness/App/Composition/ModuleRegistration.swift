@@ -44,13 +44,14 @@ import Gateway
                             for: CapabilityModules.declarations)
                     )
                     let business = try services.actionAssembly.prepare(preparation.request, actions: services.actions)
-                    let binding = try preparation.validate(business)
+                    let binding = try preparation.validate(business.agent)
                     let log = services.actionAssembly.connectActionLog(to: services.uiContainer.runtimeLog)
-                    let engine = try services.actions.configureExecution(
+                    try services.actions.configureExecution(
                         resources: business.resources, onExecutionSnapshot: log)
                     let ports = try services.gateway.configure()
                     try services.agents.configureExecution(
-                        binding, ports: ports, observations: services.gateway.observations, engine: engine)
+                        binding, ports: ports, observations: services.gateway.observations, actions: services.actions)
+                    services.ui.bindWriterArtifacts(business.writerArtifacts)
                 },
                 stop: {
                     var failure: (any Error)?
@@ -61,6 +62,7 @@ import Gateway
                         do { try await services.actions.stop() } catch { if failure == nil { failure = error } }
                     }
                     await services.agents.releaseExecutionBindings()
+                    services.ui.bindWriterArtifacts(nil)
                     await services.actionAssembly.stopActionLog()
                     if let failure { throw failure }
                 }),

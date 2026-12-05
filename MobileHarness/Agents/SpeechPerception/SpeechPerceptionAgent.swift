@@ -37,13 +37,13 @@ public actor SpeechPerceptionAgent: Agent, VoicePerceptionHandling {
     public enum Mode: Sendable { case speechAndSoundSource, soundSourceOnly, keywordTest }
     let mode: Mode
     let keywordTestAudio: (@Sendable ([Float]) async throws -> Void)?
-    static let transcript = InternalTool(path: "UI.Caption.setTranscript", required: ["text"])
-    static let voiceState = InternalTool(path: "UI.VoiceState.setVoiceState", required: ["state"])
-    static let finishTranscript = InternalTool(path: "UI.Caption.finishTranscript")
+    static let transcript = InternalTool(path: "Avatar.setTranscript", required: ["text"])
+    static let voiceState = InternalTool(path: "Avatar.setVoiceState", required: ["state"])
+    static let finishTranscript = InternalTool(path: "Avatar.finishTranscript")
     private let island = AgentIslandPublication()
     private var islandListeningStart: Date?
     public var presentationFailure: String? { get async { await island.lastFailure } }
-    public func bindPresentation(_ consumer: GatewayOutputConsumer) async {
+    public func bindPresentation(_ consumer: AgentExecutionPort) async {
         await island.bind(consumer: consumer, source: descriptor.id)
         await island.start()
         await refreshIsland()
@@ -101,6 +101,11 @@ public actor SpeechPerceptionAgent: Agent, VoicePerceptionHandling {
     let speechDetection: @Sendable () async throws -> (windows: Int, threshold: Double)
     var detectionSettings = (windows: 8, threshold: 0.65)
     var vadGeneration: String?
+    private var revokedRecognitionGeneration: String?
+    func acceptsRecognition(_ generation: String?) -> Bool {
+        vadGeneration == generation && (!residentListening || listeningPolicy.enabled)
+            && (generation == nil || generation != revokedRecognitionGeneration)
+    }
     var recentVADWindows: [Duration] = []
     var vadWindowSequence: UInt64 = 0
     var lastRecognitionWindow: UInt64?
@@ -119,18 +124,22 @@ public actor SpeechPerceptionAgent: Agent, VoicePerceptionHandling {
     var onsetCandidatePublished = false
     var oldestWindowBeforeOnset: Duration?
     private var listeningAdmissionEpoch = UUID()
-    struct ListeningConsent: Sendable {
-        let enabled: Bool
-        let cancelsReply: Bool
-        let sessionID: String
-        let changedAt: ContinuousClock.Instant
-    }
-    private var listeningConsentChanged: (@Sendable (ListeningConsent) async -> Void)?
-    func bindListeningConsent(_ callback: @escaping @Sendable (ListeningConsent) async -> Void) {
-        listeningConsentChanged = callback
+    private let policyPublicationFailure: @Sendable (any Error) -> Void
+    private var peerMessaging: AgentMessaging?
+    public func bindMessaging(_ messaging: AgentMessaging) async { peerMessaging = messaging }
+    private func publishListeningPolicy(enabled: Bool, cancelsReply: Bool, parent: AgentInput) async {
+        let change = ListeningPolicyChange(
+            enabled: enabled, cancelsReply: cancelsReply,
+            elapsed: ListeningPolicyChange.clockOrigin.duration(to: .now))
+        do {
+            guard let peerMessaging else { throw CommunicationError.unavailableTarget }
+            try await peerMessaging.publish(change.message(), parent: parent)
+        } catch {
+            policyPublicationFailure(error)
+        }
     }
     private static let listeningUpdate = InternalTool(
-        path: "Speech.Listening.update", required: ["enabled", "paused", "revision"])
+        path: "Speech.update", required: ["enabled", "paused", "revision"])
     var segmenter: VoiceActivitySegmenter?
     var recognitionTurn: SpeechRecognitionTurn?
     var publishedRecognitionFinal = false
@@ -168,6 +177,10 @@ public actor SpeechPerceptionAgent: Agent, VoicePerceptionHandling {
         microphoneSpectrum: (any SpectrumPresenting)? = nil,
         microphoneObservation: (@MainActor @Sendable (MicrophoneObservation) -> Void)? = nil,
         keywordTestAudio: (@Sendable ([Float]) async throws -> Void)? = nil,
+        policyPublicationFailure: @escaping @Sendable (any Error) -> Void = { error in
+            Logger(subsystem: "dev.mobileharness", category: "SpeechListening").error(
+                "Listening policy publication failed: \(String(describing: error), privacy: .public)")
+        },
         speechDetection: @escaping @Sendable () async throws -> (windows: Int, threshold: Double) = { (8, 0.65) },
         context: AgentContextRepository<SpeechPerceptionContextState>
     ) throws {
@@ -175,6 +188,7 @@ public actor SpeechPerceptionAgent: Agent, VoicePerceptionHandling {
             guard interactionSessionID != nil else { throw CommunicationError.scopeClosed }
             guard mode == .speechAndSoundSource else { throw CommunicationError.invalidPayload }
         }
+        self.policyPublicationFailure = policyPublicationFailure
         self.microphoneSpectrum = microphoneSpectrum
         self.microphoneInput = microphoneInput
         self.microphoneObservation = microphoneObservation
@@ -201,7 +215,7 @@ public actor SpeechPerceptionAgent: Agent, VoicePerceptionHandling {
         descriptor = AgentDescriptor(
             category: configuration.category, publicationChannels: configuration.communication.publicationChannels,
             id: configuration.agentID, name: "Speech Perception",
-            inputs: configuration.communication.inputKinds,
+            inputs: configuration.inputKinds, executionContracts: configuration.executionFeedback,
             outputs: mode == .speechAndSoundSource
                 ? [.communication, .toolCall, .control] : [.communication, .control],
             capabilities: try mode == .speechAndSoundSource
@@ -215,7 +229,7 @@ public actor SpeechPerceptionAgent: Agent, VoicePerceptionHandling {
         try CapabilityRegistry(
             internalTools: [
                 transcript, voiceState, finishTranscript, listeningUpdate,
-                InternalTool(path: "Speech.Listening.prepare", required: ["pressed"]),
+                InternalTool(path: "Speech.prepare", required: ["pressed"]),
             ] + AgentIslandPublication.permissions)
     }
 
@@ -417,12 +431,11 @@ public actor SpeechPerceptionAgent: Agent, VoicePerceptionHandling {
             metadata: InputMetadata(
                 payload: payload, source: "speechPerception", origin: .agent,
                 rootID: parent.metadata.rootID, parentID: parent.id, generation: parent.metadata.generation))
-        // Close the Agent gate synchronously when no confirmed utterance must finish first.
-        if !enabled, !isUtteranceActive() {
+        if !enabled {
+            revokedRecognitionGeneration = vadGeneration
             recognitionSuspended = true
         }
-        await listeningConsentChanged?(
-            .init(enabled: enabled, cancelsReply: !enabled, sessionID: interactionSessionID, changedAt: .now))
+        await publishListeningPolicy(enabled: enabled, cancelsReply: !enabled, parent: parent)
         guard listeningPolicy.revision == revision, lifecycle != .stopped else { return }
         try emit(
             .toolCall(
@@ -447,8 +460,9 @@ public actor SpeechPerceptionAgent: Agent, VoicePerceptionHandling {
         listeningPolicy.revision += 1
         let policy = SpeechActions.ListeningPolicy(
             enabled: listeningPolicy.enabled, paused: false, revision: listeningPolicy.revision)
-        await listeningConsentChanged?(
-            .init(enabled: enabled, cancelsReply: false, sessionID: sessionID, changedAt: .now))
+        await publishListeningPolicy(
+            enabled: enabled, cancelsReply: false,
+            parent: ProcessingContext(sessionID: sessionID).input(.event("listening.policy")))
         await refreshIsland()
         guard listeningPolicy.revision == policy.revision, lifecycle != .stopped else { throw CancellationError() }
         return policy

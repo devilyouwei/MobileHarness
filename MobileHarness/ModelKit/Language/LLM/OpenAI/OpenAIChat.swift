@@ -31,6 +31,9 @@ public actor OpenAIChat: ChatCapability {
     public var availability: CapabilityAvailability { .available }
 
     public func chat(_ request: ChatRequest) async throws -> InferenceSession<ChatEvent> {
+        guard request.messages.allSatisfy({ $0.audio?.isEmpty != false }) else {
+            throw CapabilityError.invalidRequest("This chat adapter does not accept audio input")
+        }
         let request = request.measuringInference(
             model: .init(modelID: configuration.model, displayName: configuration.model))
         let http = try configuration.request(request)

@@ -11,7 +11,7 @@ Shared Chat adapts ModelKit requests/events, records request evidence, renders i
 | File | Responsibility |
 | --- | --- |
 | [AgentChatDriver.swift](AgentChatDriver.swift) | Provider-session consumption, bounded text/native streams, timing and joined cleanup. |
-| [AgentChatContextBuilder.swift](AgentChatContextBuilder.swift) | Shared skillStateContext samples loaded Skill paths, renders CURRENT STATE and binds request-scoped images. Also owns message budgeting, complete native call/result groups, State image projection and execution-result serialization. |
+| [AgentChatContextBuilder.swift](AgentChatContextBuilder.swift) | actionsPromptContext consumes complete Actions text/media context from the current role mount. Also owns message budgeting, complete native call/result groups, State image projection and execution-result serialization. |
 | [AgentModelRequestRecording.swift](AgentModelRequestRecording.swift) | Neutral request/event and HTTP transport evidence passed to an injected recorder. |
 | [AgentPrompts.swift](AgentPrompts.swift) | Locale-aware bundled template loading, rendering, caching and release. |
 
@@ -40,7 +40,7 @@ flowchart LR
 
 AgentChatContextBuilder retains complete native call/result groups. Orphan, duplicate or incomplete native results fail. It removes oldest unprotected groups until the request fits 64 messages, 65,536 counted UTF-8 bytes and five images, including caller-specified reservations. System messages, current user intent, the protected suffix and protected image identities remain intact. Protected content that cannot fit fails explicitly. This changes only the model projection, not durable history. Provider token fitting belongs to ModelKit.
 
-State images attach to the matching current user message without changing its text or existing attachments. Duplicate image identities and excessive image count fail. The system manifest carries ID/source/MIME/dimensions/byte count and one-based image positions; an unsupported model receives an unsupported-delivery manifest without image bytes. The caller owns source selection, resource scopes, current-input matching and ephemeral-history filtering.
+State images and audio attach to the matching current user message without changing its text or existing attachments. New attachments use the remaining ModelKit count and byte budgets, preferring entries later in the Actions sample. The system manifest marks capacity omissions and unsupported delivery. Image records carry ID, source, MIME, dimensions, byte count and any one-based attachment position. Duplicate image identities fail explicitly. The caller owns current-input matching and ephemeral-history filtering.
 
 Execution observations preserve explicit empty/scalar values, structured business values, partial reports, failure codes, uncertainty and rejection evidence. Successful native values remain exact. Rejections include executed=false; report detail is serialized without discarding failed leaves. Projection does not choose continuation or infer model origin from a function path. [Assistant](../../Assistant/README.md#results-history-and-continuation) owns its per-round reasoning rules.
 
@@ -56,7 +56,7 @@ Timing is a provider-owned monotonic snapshot from actual dispatch to the first 
 
 ## Model request recording
 
-The application-control Skill selects `actions.ui.screenshot` when using Window or AppPage capture. Its producer binds each encoded image to the Action's snapshot ID. Shared Chat attaches the scoped images with that ID and the request history shows images from the recorded model request. Capturing and interacting are separate Actions.
+The Actions sample supplies each attachment’s stable State reference, description, content type and raw bytes. The request adapter attaches supported media to the current user input and records an explicit manifest for unsupported media. It preserves complete native call/result groups across continuations.
 
 AgentModelRequestRecording serializes neutral request messages, tool schemas, model output/events and images. Its transport callback emits ModelRequestLogUpdate values for actual HTTP requests, response headers/status, body/SSE bytes and termination. HTTP capture replaces the parallel local event recording. Capture persistence failure is retained; final evidence failure preserves the primary error as well as recording failure.
 
@@ -68,8 +68,8 @@ Callers own journal creation, dispatch checkpoints, persistence and deletion. St
 
 AgentPrompts loads immutable resources through an injected reader. JSON holds named templates; Markdown/text use body. The cache has at most 256 entries. Invalid paths/formats, missing required templates and rendering errors propagate. English is the canonical source; zh-Hans selects the translated sibling with the documented missing-file fallback. TaskLocal language scopes request assembly without changing canonical protocol identities.
 
-Shared convenience methods own shared output, catalog and request-context resources. AssistantInputBatch owns Assistant input guidance and canonical source markers; ConversationTitleGenerator owns Memory title templates. The role supplies its own prompt assembly and locale. No shared helper embeds private role instructions or interprets a role's history schema.
+AgentPrompts resolves localized assets inside discovered role bundles. Assistant loads its delegation, State media, input and output templates. The shared media context builder receives the role’s templates explicitly. ConversationTitleGenerator reads title templates from Memory. Each role supplies its own prompt assembly and history policy.
 
-Peer messaging is not a model-visible Action. The owning Agent exposes it as a `peer` control (Assistant `send`); see [Agent controls](../Core/Capability/README.md#agent-controls) and [communication contracts](../Communication/README.md).
+The root `send` Action delivers text through the Assistant peer adapter and its Gateway transport. See [communication contracts](../Communication/README.md).
 
 AgentChatDriver consumes the existing event stream and forwards the final ModelKit metadata on completion or available evidence after failure. The owning Agent maps those values to its history store.

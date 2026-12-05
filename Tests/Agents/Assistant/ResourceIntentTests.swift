@@ -1,4 +1,3 @@
-import Actions
 import AgentCore
 import CallRuntime
 import ExecutionRuntime
@@ -11,6 +10,7 @@ import StorageCore
 import Testing
 import UI
 
+@testable import Actions
 @testable import Agents
 
 struct UnusedModelResourceCapability: ModelResourceCapability {
@@ -25,24 +25,8 @@ struct UnusedModelResourcePreferencesCapability: ModelResourcePreferencesCapabil
         throw CancellationError()
     }
 }
-struct UnusedResourceInventory: ModelResourceInventoryCapability {
+struct MissingIntentInventory: ModelResourceInventoryCapability {
     func snapshotResources() async throws -> [ModelResourceFact] { throw CancellationError() }
-}
-struct UnusedResourcePresentation: ResourcePresentationCapability {
-    func presentResources(_ inventory: ModelResourceInventory, generation: UInt64, invocation: any FunctionInput)
-        async throws
-    { throw CancellationError() }
-    func presentResourcePreferenceFailure(
-        _ reason: ResourcePreferenceFailureReason, message: String, invocation: any FunctionInput
-    ) async throws {
-        throw CancellationError()
-    }
-    func presentResourceOperationFailure(_ message: String, invocation: any FunctionInput) async throws {
-        throw CancellationError()
-    }
-    func presentResourceFailure(_ message: String, generation: UInt64, invocation: any FunctionInput) async throws {
-        throw CancellationError()
-    }
 }
 private actor ResourceFixture: ModelResourceCapability {
     private var failSpeech = false
@@ -71,23 +55,18 @@ func resourceFixturePolicy() throws -> CommunicationPolicy {
 @MainActor func resourceRuntime(
     _ resources: any ModelResourceCapability,
     preferences: any ModelResourcePreferencesCapability = ResourceTestPreferences(),
-    inventory: any ModelResourceInventoryCapability = UnusedResourceInventory(),
-    presentation: any ResourcePresentationCapability = UnusedResourcePresentation(),
-    includeFailurePresentation: Bool = true,
-    includeOperationFailurePresentation: Bool = true,
-    includePreferenceFailurePresentation: Bool = true,
+    inventory: any ModelResourceInventoryCapability = MissingIntentInventory(),
     nonReturningPaths: Set<String> = [], missingPaths: Set<String> = [],
     providerDiscovery: any ProviderDiscoveryCapability = UnusedProviderDiscovery(),
-    providerSettings: any ProviderSettingsCapability = UnusedProviderSettings(),
+    providerSettings: any ProviderSettingsCapability = MissingIntentProviderSettings(),
     device: any DeviceControlCapability = UnusedDeviceControl(),
     camera: any CameraControlCapability = UnusedCameraControl(),
     uiResources: UIModelResourcesContainer? = nil, uiSettings: UISettingsContainer? = nil,
     resourceChanges: (@MainActor @Sendable () async throws -> ModelKit.StateSignalListener<UInt64>)? = nil,
     observationFailure: @escaping @Sendable (any Error) -> Void = { _ in },
     uiProviderSettings: ProviderSettingsRequests? = nil, uiProviderDiscovery: ProviderDiscoveryRequests? = nil,
-    uiProviderPresentation: ProviderPresentationAdapter? = nil,
     sessionID: String = UUID().uuidString, manager: AgentManager = AgentManager(),
-    suppliedInput: InputGateway? = nil,
+    suppliedInput: AgentPeerTransport? = nil,
     suppliedContext: AgentContextRepository<ApplicationControlContextState>? = nil,
     outputSink: @escaping @Sendable (OutputEnvelope) async -> Void = { _ in }
 ) async throws -> ResourceTestRuntime {
@@ -102,35 +81,26 @@ func resourceFixturePolicy() throws -> CommunicationPolicy {
     let discoveryRequests =
         uiProviderDiscovery ?? (providerDiscovery as? ProviderDiscoveryRequests)
         ?? ProviderDiscoveryRequests { _ in [] }
-    let providerPresentation =
-        uiProviderPresentation
-        ?? ProviderPresentationAdapter(
-            state: settingsUI.presentation, sessionID: sessionID, settings: settingsRequests)
-    let actualPresentation: any ResourcePresentationCapability =
-        presentation is UnusedResourcePresentation
-        ? ResourcePresentationAdapter(
-            state: resourceUI.presentation, sessionID: sessionID, provider: providerPresentation,
-            navigation: ui.navigation.presentation, acknowledge: {}) : presentation
     let session = sessionID
     let policy = try resourceFixturePolicy()
-    let input = suppliedInput ?? InputGateway(manager: manager, policy: policy)
+    let input = suppliedInput ?? AgentPeerTransport(manager: manager, policy: policy)
+    let models = SettingsModels(
+        resources: ResourceModels(resources: resources, preferences: preferences, inventory: inventoryProbe))
+    let provider = SettingsProvider(
+        provider: ProviderConfiguration(provider: providerDiscovery, settings: providerSettings))
+    let bluetooth = SettingsBluetooth(connection: BluetoothConnection(device: device))
+    let arm = NexArmActionApp(manual: NexArmManual(device: device))
+    let capture = CameraActionApp(capture: CameraCapture(camera: camera), video: CameraVideo(camera: camera))
     let functions =
-        ModelResourcesModule(resources: resources, preferences: preferences, inventory: inventoryProbe).definitions
-        + ResourcePresentationModule(inventory: inventoryProbe, presentation: actualPresentation).definitions
-        + ProviderModule(discovery: providerDiscovery, settings: providerSettings).definitions
-        + DeviceModule(device: device).definitions + NavigationModule(presentation: actualPresentation).definitions
-        + CameraModule(camera: camera).definitions
+        models.definitions + provider.definitions + bluetooth.definitions + arm.definitions + capture.definitions
     let bindings = functions.filter {
         !missingPaths.contains($0.path.description)
-            && (includeFailurePresentation || $0.path.function != "showResourceFailure")
-            && (includeOperationFailurePresentation || $0.path.function != "showResourceOperationFailure")
-            && (includePreferenceFailurePresentation || $0.path.function != "showResourcePreferenceFailure")
     }.map {
         ActionBinding(
             function: $0, protocols: [.tool], executionPolicy: .direct,
             directResultPolicy: nonReturningPaths.contains($0.path.description) ? .completionOnly : .returning)
     }
-    let output = await OutputGateway(
+    let output = await AgentOutputRouter(
         manager: manager, requests: input,
         tools: try ToolRegistry(modules: [ResourceTools(definitions: bindings)]),
         actions: ChannelScheduler(registry: ActionRegistry()), policy: policy, sink: outputSink)
@@ -140,7 +110,6 @@ func resourceFixturePolicy() throws -> CommunicationPolicy {
             sessionID: session, uiSettings: settingsUI, uiResources: resourceUI, uiDevices: ui.devices,
             resourceChanges: resourceChanges, observationFailure: observationFailure,
             uiProviderSettings: settingsRequests, uiProviderDiscovery: discoveryRequests,
-            uiProviderPresentation: providerPresentation,
             decodeResources: { try SettingsModelResourcesAdapter.items($0) },
             context: suppliedContext
                 ?? AgentContextRepository(
@@ -336,10 +305,13 @@ private actor HeldResourceFixture: ModelResourceCapability {
         input: AgentInput(
             id: UUID().uuidString, sessionID: UUID().uuidString, payload: .event("fixture")),
         call: ActionCall(
-            actionPath: ActionPath(domain: "System", module: "ModelResources", function: "configureSpeech"),
-            channel: "fixture", parameters: ["recognition": "TRUE", "synthesis": "false"]))
+            actionPath: ActionPath(domain: "Settings", module: "Models", function: "configureSpeech"),
+            parameters: ["recognition": "TRUE", "synthesis": "false"]))
     await #expect(throws: ActionArguments.ValidationError.self) {
-        _ = try await SystemActions.configureSpeech(invocation: invocation, using: fixture)
+        try await ResourceModels(
+            resources: fixture, preferences: UnusedModelResourcePreferencesCapability(),
+            inventory: MissingIntentInventory()
+        ).configureSpeech(invocation: invocation)
     }
     #expect(await fixture.calls.isEmpty)
 }
@@ -348,7 +320,7 @@ struct UnusedProviderDiscovery: ProviderDiscoveryCapability {
     func discoverModels(requestID: String, sessionID: String) async throws -> [String] { throw CancellationError() }
 }
 
-struct UnusedProviderSettings: ProviderSettingsCapability {
+struct MissingIntentProviderSettings: ProviderSettingsCapability {
     func restoreSettings(requestID: String, sessionID: String) async throws { throw CancellationError() }
     func saveSettings(requestID: String, sessionID: String) async throws { throw CancellationError() }
 }
@@ -369,7 +341,7 @@ func environmentPublicationHasNoCompletionWaitAndReceiverErrorsStayIndependent()
     let session = UUID().uuidString
     let manager = AgentManager()
     let policy = try resourceFixturePolicy()
-    let input = InputGateway(manager: manager, policy: policy)
+    let input = AgentPeerTransport(manager: manager, policy: policy)
     let errors = AsyncStream<OutputEnvelope>.makeStream(bufferingPolicy: .bufferingOldest(8))
     let runtime = try await resourceRuntime(
         UnusedModelResourceCapability(), sessionID: session,

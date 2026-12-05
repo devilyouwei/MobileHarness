@@ -53,7 +53,6 @@ struct AssistantMessageRow: Codable, FetchableRecord, MutablePersistableRecord {
     var taskID: Int64? = nil
     var sourceAgentMessageID: String? = nil
     var causedByMessageID: Int64? = nil
-    var skillsJson: String = "{}"
     var actionCatalogJson: String = "[]"
     var actionResultsJson: String = "[]"
     var decisionJson: String = "{}"
@@ -76,7 +75,6 @@ struct AssistantMessageRow: Codable, FetchableRecord, MutablePersistableRecord {
         case taskID = "task_id"
         case sourceAgentMessageID = "source_agent_message_id"
         case causedByMessageID = "caused_by_message_id"
-        case skillsJson = "skills_json"
         case actionCatalogJson = "action_catalog_json"
         case actionResultsJson = "action_results_json"
         case decisionJson = "decision_json"

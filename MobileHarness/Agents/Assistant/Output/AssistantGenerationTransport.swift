@@ -1,11 +1,10 @@
 import AgentCore
 import Foundation
 import FunctionContracts
-import Gateway
 
 /// One output reader admits calls; a round joins only its own tools and effects.
 actor AssistantGenerationTransport {
-    private let signalDispatcher: SignalChannelDispatcher<OutputEnvelope>?
+    private let outputDispatcher: AgentOutputDispatcher<OutputEnvelope>?
     private let publicationChannels: [String: String]?
     private let dispatch: @Sendable (OutputEnvelope) async throws -> Void
     private nonisolated let failures: AsyncStream<any Error>
@@ -16,18 +15,18 @@ actor AssistantGenerationTransport {
     private var seals: [String: Task<Void, Error>] = [:]
     private var volumeTail: (id: String, task: Task<Void, Error>)?
     private var activeToolCount = 0
-    private nonisolated let directSignals = AsyncStream<OutputEnvelope>.makeStream(
+    private nonisolated let independentOutputs = AsyncStream<OutputEnvelope>.makeStream(
         bufferingPolicy: .bufferingOldest(128))
     private var closed = false
     private var failure: (any Error)?
     init(publicationChannels: [String: String]?, dispatch: @escaping @Sendable (OutputEnvelope) async throws -> Void) {
         self.publicationChannels = publicationChannels
         if let publicationChannels {
-            let channels = Array(publicationChannels.values) + [ActionCallSignal.channel]
-            signalDispatcher = SignalChannelDispatcher(
-                channels: Set(channels), capacities: [ActionCallSignal.channel: 256])
+            let channels = Array(publicationChannels.values) + [ExecutionOutputLane.scheduled]
+            outputDispatcher = AgentOutputDispatcher(
+                channels: Set(channels), capacities: [ExecutionOutputLane.scheduled: 256])
         } else {
-            signalDispatcher = nil
+            outputDispatcher = nil
         }
         self.dispatch = dispatch
         (failures, failureContinuation) = AsyncStream<any Error>.makeStream(bufferingPolicy: .bufferingOldest(1))
@@ -41,9 +40,9 @@ actor AssistantGenerationTransport {
             try await withThrowingTaskGroup(of: Void.self) { group in
                 group.addTask {
                     try await withThrowingTaskGroup(of: Void.self) { work in
-                        if let signalDispatcher = transport.signalDispatcher {
+                        if let outputDispatcher = transport.outputDispatcher {
                             work.addTask {
-                                try await signalDispatcher.dispatch { envelope in
+                                try await outputDispatcher.dispatch { envelope in
                                     if case .roundFinished(let round) = envelope.output {
                                         try await dispatch(envelope.replacingOutput(.roundBranchSealed(.action, round)))
                                         try await transport.seal(round, envelope: envelope)
@@ -54,13 +53,13 @@ actor AssistantGenerationTransport {
                             }
                         }
                         work.addTask {
-                            try await IndependentOutputWorkflow.consumeDirectSignals(
-                                transport.directSignals.stream, dispatch: dispatch)
+                            try await IndependentOutputWorkflow.consumeIndependentOutputs(
+                                transport.independentOutputs.stream, dispatch: dispatch)
                         }
                         work.addTask {
                             defer {
-                                transport.signalDispatcher?.finish()
-                                transport.directSignals.continuation.finish()
+                                transport.outputDispatcher?.finish()
+                                transport.independentOutputs.continuation.finish()
                             }
                             for await output in outputs {
                                 try Task.checkCancellation()
@@ -91,7 +90,7 @@ actor AssistantGenerationTransport {
     private func submit(_ envelope: OutputEnvelope) async throws {
         guard !closed else { throw CancellationError() }
         if let failure { throw failure }
-        if let signalDispatcher {
+        if let outputDispatcher {
             let channel: String?
             switch envelope.output {
             case .communication(let action):
@@ -104,9 +103,9 @@ actor AssistantGenerationTransport {
                 try submitDirect(envelope)
                 return
             case .actionCall, .roundFinished, .control("assistant.finished"), .control("agent.finished"):
-                channel = ActionCallSignal.channel
+                channel = ExecutionOutputLane.scheduled
             case .rejectedCall(let rejection) where rejection.kind == .action:
-                channel = ActionCallSignal.channel
+                channel = ExecutionOutputLane.scheduled
             default:
                 channel = nil
             }
@@ -120,7 +119,7 @@ actor AssistantGenerationTransport {
                         try await dispatch(envelope.replacingOutput(.roundBranchSealed(.tool, round)))
                     }
                 }
-                try signalDispatcher.enqueue(envelope, channel: channel)
+                try outputDispatcher.enqueue(envelope, channel: channel)
                 return
             }
         }
@@ -178,7 +177,7 @@ actor AssistantGenerationTransport {
     }
 
     private func submitDirect(_ envelope: OutputEnvelope) throws {
-        guard case .enqueued = directSignals.continuation.yield(envelope) else { throw HarnessError.queueFull }
+        guard case .enqueued = independentOutputs.continuation.yield(envelope) else { throw HarnessError.queueFull }
     }
 
     private func seal(_ round: String, envelope: OutputEnvelope) throws {

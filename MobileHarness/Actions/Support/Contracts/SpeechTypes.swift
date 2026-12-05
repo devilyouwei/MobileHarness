@@ -2,7 +2,7 @@ import Foundation
 
 extension SpeechActions {
 
-    public struct ListeningPolicy: Sendable {
+    public struct ListeningPolicy: Encodable, Sendable {
         public let enabled: Bool
         public let paused: Bool
         public let revision: UInt64

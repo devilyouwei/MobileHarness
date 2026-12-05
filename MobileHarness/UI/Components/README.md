@@ -1,5 +1,7 @@
 # Reusable presentation components
 
+[PresentationComponent](PresentationComponent.swift) describes a visible native control through a surface-local ID, role, label, enabled flag, public value, choices and operations. PresentationButton shares one callback between touch and registered activation. Modifiers support text fields, toggles, pickers and passive containers. PresentationZoomView binds pinch and setZoom to the same 1–4 scale. Secure fields expose their role and label.
+
 Root and feature views compose these components from UI-owned values. [Window](Window/README.md) manages pane identity, geometry and transitions. [Web](Web/README.md) owns the native web surface. [Island](Island/README.md) renders local and system activities. [RuntimeLog](RuntimeLog/README.md) presents execution evidence.
 
 VoiceBars draws measured spectrum bands using a fixed native layer hierarchy. FadingCaption retains up to 320 complete characters. Appending text preserves the visible prefix's fade progress. A revision resets only the changed suffix, and finalized text or reduced motion appears immediately.

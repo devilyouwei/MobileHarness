@@ -50,7 +50,7 @@ private func admit(
     let parent = AgentInput(id: UUID().uuidString, sessionID: session, payload: .text(text))
     let audioID = try await agent.prepare(text: text, input: parent)
     let call = ActionCall(
-        actionPath: ActionPath(domain: "Speech", module: "Playback", function: "speak"), channel: "Speech",
+        actionPath: ActionPath(domain: "Speech", module: "Playback", function: "speak"),
         parameters: ["audioID": audioID])
     return (
         audioID, .init(source: "assistant", session: session, input: parent.id),
@@ -259,7 +259,7 @@ func playbackControlUsesExecutionIdentityAndKeepsSpeakRunning(scenario: Playback
     let starts = Mutex([ExecutionStart]())
     let results = Mutex([ExecutionResult]())
     let requestedVolumes = Mutex([Double]())
-    let definition = SpeechActions.speakDefinition(handler: { _ in
+    let definition = SpeechPlaybackNode.speakDefinition(handler: { _ in
         guard let register = ActionControlRegistration.register else { throw ActionHostError.unavailable }
         try await register(playback)
         await withTaskCancellationHandler {
@@ -268,8 +268,8 @@ func playbackControlUsesExecutionIdentityAndKeepsSpeakRunning(scenario: Playback
             Task { await release.open() }
         }
     }).supportingControls([.pause, .resume, .cancel])
-    let volumeDefinition = SpeechActions.setVolumeDefinition(handler: { invocation in
-        try await SpeechActions.setVolume(invocation: invocation) { volume in
+    let volumeDefinition = SpeechPlaybackNode.setVolumeDefinition(handler: { invocation in
+        try await SpeechPlaybackOperation.setVolume(invocation: invocation) { volume in
             requestedVolumes.withLock { $0.append(volume) }
         }
     })
@@ -277,26 +277,24 @@ func playbackControlUsesExecutionIdentityAndKeepsSpeakRunning(scenario: Playback
         BehaviorAssembly(capabilityModules: [
             PlaybackControlModule(definitions: [definition, volumeDefinition])
         ]))
-    let engine = try actions.configureExecution(resources: [SpeechActions.playbackResourceDefinition])
+    let engine = try actions.configureExecution(resources: [SpeechPlayer.resourceDefinition])
     try actions.start()
-    let gateway = GatewayContainer()
-    let ports = try gateway.configure()
-    let execution = try await ActionExecutionTransport.connect(
-        ports: ports, engine: engine,
-        policy: try CommunicationPolicy(
-            contracts: AgentContracts.communication, configurations: AgentConfigurations.all()),
-        receiveActionResult: { result, _ in results.withLock { $0.append(result) } },
-        deliverStart: { start in
-            starts.withLock { $0.append(start) }
-            return .accepted
-        },
-        deliverControl: { signal in
-            feedback.withLock { $0.append(signal.event) }
-            return .accepted
-        })
+    let execution = engine
+    try actions.bindFeedback(
+        .init(
+            deliver: { result in
+                results.withLock { $0.append(result) }
+                return .accepted
+            },
+            deliverStart: { start in
+                starts.withLock { $0.append(start) }
+                return .accepted
+            },
+            deliverControl: { event in
+                feedback.withLock { $0.append(event.event) }
+                return .accepted
+            }))
     let owner = ExecutionOwner(endpoint: "assistant", incarnation: "incarnation", sessionID: "session")
-    let caller = try await ports.signals.register(address: owner.endpoint, incarnation: owner.incarnation) { _ in }
-    try await execution.bindCaller(caller)
     let context = ActionExecutionContext(source: owner.endpoint, sessionID: owner.sessionID, inputID: "reply")
     let invocation = try ScheduledAction(
         envelope: .init(
@@ -304,10 +302,8 @@ func playbackControlUsesExecutionIdentityAndKeepsSpeakRunning(scenario: Playback
             context: context),
         call: .init(
             actionPath: .init(domain: "Speech", module: "Playback", function: "speak"),
-            parameters: ["audioID": UUID().uuidString]),
-        channel: "Speech", owner: owner, feedback: .terminal)
+            parameters: ["audioID": UUID().uuidString]), owner: owner, feedback: .terminal)
     do {
-        try await gateway.start()
         let executionID = try await execution.enqueue(invocation: invocation)
         try await waitForPlaybackControl { starts.withLock { $0.first?.executionID == executionID } }
         let pause = ActionControl(executionID: executionID, controlSequence: 2, command: .pause)
@@ -390,17 +386,15 @@ func playbackControlUsesExecutionIdentityAndKeepsSpeakRunning(scenario: Playback
         #expect(try await execution.control(resume, owner: owner)?.status == .alreadyFinished)
     } catch {
         await release.open()
-        try await gateway.stop()
         try await actions.stop()
         throw error
     }
-    try await gateway.stop()
     try await actions.stop()
 }
 
 @Test(.actionCatalog, .timeLimit(.minutes(1)), arguments: [false, true])
 func scheduledSpeechSurvivesWakeToolContention(cancelReply: Bool) async throws {
-    let definition = SpeechActions.playbackResourceDefinition
+    let definition = SpeechPlayer.resourceDefinition
     let coordinator = try ResourceCoordinator(definitions: [definition])
     let release = ReplyCompletionGate()
     let started = ReplyCompletionGate()
@@ -562,7 +556,7 @@ private enum ReplyInterruptionFailure: Error, Equatable { case unavailable }
     let invocation = ActionInvocation(
         source: .assistant, input: input,
         call: ActionCall(
-            actionPath: .init(domain: "Speech", module: "Playback", function: "speak"), channel: "Speech",
+            actionPath: .init(domain: "Speech", module: "Playback", function: "speak"),
             parameters: ["audioID": id]), sequence: 1)
     let playbackEntered = ReplyCompletionGate()
     let playbackCancelled = ReplyCompletionGate()
@@ -632,7 +626,7 @@ private enum ReplyInterruptionFailure: Error, Equatable { case unavailable }
     await store.complete(id)
     let started = ReplyCompletionGate()
     let release = ReplyCompletionGate()
-    let path = ActionPath(domain: "UI", module: "Expression", function: "express")
+    let path = ActionPath(domain: "Expression", module: "", function: "express")
     let scheduler = ChannelScheduler(
         registry: try testActionRegistry(handlers: [
             path: { _ in
@@ -649,13 +643,13 @@ private enum ReplyInterruptionFailure: Error, Equatable { case unavailable }
                 agent: FixtureNativeChatState.agentID, scope: UUID().uuidString, state: FixtureNativeChatState())
         ))
     try await manager.start(.assistant)
-    let gateway = await OutputGateway(
-        manager: manager, requests: InputGateway(manager: manager), tools: ToolRegistry(),
+    let gateway = await AgentOutputRouter(
+        manager: manager, requests: AgentPeerTransport(manager: manager), tools: ToolRegistry(),
         actions: scheduler, sink: { _ in })
     try await gateway.dispatch(
         OutputEnvelope(
             source: .assistant, context: input.context,
-            output: .actionCall(ActionCall(actionPath: path, channel: "Expression", parameters: ["emotion": "smile"])),
+            output: .actionCall(ActionCall(actionPath: path, parameters: ["emotion": "smile"])),
             taskScope: input.taskScope))
     await started.wait()
     let finishing = Task {
@@ -685,8 +679,8 @@ private enum ReplyInterruptionFailure: Error, Equatable { case unavailable }
             context: try AgentContextRepository(
                 agent: FixtureNativeChatState.agentID, scope: UUID().uuidString, state: FixtureNativeChatState())
         ))
-    let gateway = await OutputGateway(
-        manager: manager, requests: InputGateway(manager: manager), tools: ToolRegistry(),
+    let gateway = await AgentOutputRouter(
+        manager: manager, requests: AgentPeerTransport(manager: manager), tools: ToolRegistry(),
         sink: { _ in })
     await #expect(throws: ActionExecutionError.missingHandler(job.2.call.actionPath)) {
         try await gateway.dispatch(job.2.testEnvelope)

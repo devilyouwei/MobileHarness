@@ -199,26 +199,38 @@ private actor WriterResultSink: Agent {
     nonisolated let outputs = AsyncStream<OutputEnvelope> { $0.finish() }
     var signals: [AgentTaskSignal] = []
     private var acceptedEvents: Set<String> = []
+    enum QuestionResponse { case acknowledge, reject, withhold }
+    var questionResponse: QuestionResponse = .acknowledge
+    var questions: [AgentTaskQuestion] = []
+    var questionAttempts = 0
+    func setQuestionResponse(_ response: QuestionResponse) { questionResponse = response }
     var blocksReports: Bool
     var rejectedReports: [String] = []
-    var rejectionAttempts: [String: [String]] = [:]
+    var reportScopes: Set<String> = []
     var retirements: [AgentTaskSignal] = []
     init(blocksReports: Bool = false) {
         self.blocksReports = blocksReports
     }
     func allowReports() { blocksReports = false }
+    func receiveRequest(_ request: AgentProtocolRequest) async throws -> AgentRequestReply {
+        guard case .custom(let message) = request.body, let question = message.content(as: AgentTaskQuestion.self)
+        else { throw CommunicationError.unsupportedContract }
+        questionAttempts += 1
+        switch questionResponse {
+        case .acknowledge: break
+        case .reject: throw CommunicationError.unavailableTarget
+        case .withhold: try await Task.sleep(for: .seconds(60))
+        }
+        questions.append(question)
+        return .init(requestID: request.input.id, reference: question.scope.id, state: "received")
+    }
     func start() {}
     func pause() {}
     func resume() {}
     func stop() {}
     func receive(_ input: AgentInput) throws {
         if case .observation(let message) = input.payload {
-            if let rejection = message.content(as: AgentTaskResponse.self)?.rejection {
-                if acceptedEvents.contains(rejection.eventID) { return }
-                rejectionAttempts[rejection.messageID, default: []].append(rejection.eventID)
-                acceptedEvents.insert(rejection.eventID)
-                return
-            }
+            if let scope = message.eventScope { reportScopes.insert(scope) }
             if let signal = message.content(as: AgentTaskSignal.self), signal.kind == .result {
                 retirements.append(signal)
                 return
@@ -255,7 +267,7 @@ private actor WriterResultSink: Agent {
     }
 }
 
-@Test(.actionCatalog, .timeLimit(.minutes(1)), arguments: Array(0...16))
+@Test(.actionCatalog, .timeLimit(.minutes(1)), arguments: Array(0...18))
 func writerBackgroundRoleUsesDirectGatewayAndPublishesActualArtifact(mode: Int)
     async throws
 {
@@ -288,12 +300,20 @@ func writerBackgroundRoleUsesDirectGatewayAndPublishesActualArtifact(mode: Int)
     let background = await WriterBackgroundProbe()
     let startBackground: WriterBackgroundExecution.Start? =
         [1, 12, 14].contains(mode) ? background.start : nil
+    let requesterStopped = AsyncStream<Void>.makeStream()
+    defer { requesterStopped.continuation.finish() }
     let sink = WriterResultSink(blocksReports: mode == 7)
+    if mode == 1 { await sink.setQuestionResponse(.reject) }
+    if mode == 2 { await sink.setQuestionResponse(.withhold) }
     let model = WriterNativeFixture(
         asks: asks, failsNetwork: mode == 6, invalidArguments: mode == 8, exactPatch: mode == 9,
         slowContent: mode == 10 || mode == 12, plainTextBeforeFinish: mode == 11, libraryOnly: mode == 13,
         editInstruction: mode == 0 ? "Write greeting. " + String(repeating: "保留标签。", count: 256) : "Write greeting"
     ) { request in
+        if mode == 17, request == 1 {
+            for await _ in requesterStopped.stream { break }
+            try Task.checkCancellation()
+        }
         if mode == 0, request == 3 { #expect(await startup.shown) }
         if (mode == 0 && request == 5) || (mode == 6 && request == 3) {
             let expected: AgentTaskEvent.Kind = mode == 0 ? .draftUpdated : .recovering
@@ -307,7 +327,7 @@ func writerBackgroundRoleUsesDirectGatewayAndPublishesActualArtifact(mode: Int)
         }
         if mode == 1, request == 2 { await background.expireFirstSegment() }
         if mode == 14, request == 5 { try await Task.sleep(for: .seconds(20)) }
-        if mode == 15, request == 1 { try await Task.sleep(for: .seconds(20)) }
+        if [15, 18].contains(mode), request == 1 { try await Task.sleep(for: .seconds(20)) }
         guard mode == 7, request == 1 || request == 3 else { return }
         let expected = request == 1 ? "Round 1" : "Round 3"
         let deadline = ContinuousClock.now + .seconds(3)
@@ -320,6 +340,7 @@ func writerBackgroundRoleUsesDirectGatewayAndPublishesActualArtifact(mode: Int)
     let journal = WriterHistoryStore(
         records: try WriterRecordStore(repository: records.writerMessages, logs: records.logs))
     let writer = try WriterAgent(
+        tree: writerFixtureTree(),
         model: {
             // Model acquisition and questions must not create an empty artifact.
             if !(await startup.shown) { #expect(try await workspace.inventory().isEmpty) }
@@ -331,41 +352,41 @@ func writerBackgroundRoleUsesDirectGatewayAndPublishesActualArtifact(mode: Int)
     let manager = AgentManager()
     try await manager.register(sink, sessionID: session)
     try await manager.register(writer)
-    #expect(await writer.observationSnapshot().business["lifecyclePhase"] == .text("registered"))
+    #expect(await writer.status().lifecycle == .registered)
     let policy = try CommunicationPolicy(
         contracts: AgentContracts.communication, configurations: AgentConfigurations.all())
     let gateway = await GatewayContainer()
     let transport = try await gateway.configure()
-    let input = InputGateway(
+    let input = AgentPeerTransport(
         manager: manager, policy: policy, signals: transport.signals, admission: transport.admission)
     let assembly = try BehaviorAssembly(capabilityModules: [
-        ArtifactsModule(artifacts: artifacts), IslandModule(island: islandService),
+        ArtifactsActionApp(workspace: artifacts), UIActionApp(activities: IslandActivities(island: islandService)),
     ])
     let actions = await ActionsContainer()
     try await actions.configure(assembly)
     let engine = try await actions.configureExecution(resources: [])
-    let toolTransport = try await ActionExecutionTransport.connect(ports: transport, engine: engine, policy: policy)
-    await input.installExecutionTransport(toolTransport)
     try await actions.start()
     try await gateway.start()
     let failureOutput = WriterFailureOutputProbe()
-    let output = await OutputGateway(
+    let output = await AgentOutputRouter(
         manager: manager, requests: input, catalog: try await actions.catalog(),
-        execution: toolTransport, policy: policy, admission: transport.admission,
+        execution: engine, policy: policy, admission: transport.admission,
         sink: { await failureOutput.append($0) })
     try await output.bindCommunications(records.agentMessages)
-    await writer.bind(try await output.consumer(for: writer), messaging: try await output.messaging(for: .writer))
+    let writerOutput = try await output.bindOutput(for: writer)
+    await writer.bind(
+        execution: writerOutput.execution, peer: writerOutput.peer, messaging: try await output.messaging(for: .writer))
     try await manager.start(.writer)
-    #expect(await writer.observationSnapshot().business["lifecyclePhase"] == .text("running"))
+    #expect(await writer.status().lifecycle == .running)
     let message = AgentTaskRequest(text: "写一段问候")
     let scope = AgentTaskScope(
         id: message.id, requester: .assistant, executor: .writer, sessionID: session, execution: .background)
-    _ = try await output.consumer(for: sink)
+    _ = try await output.bindOutput(for: sink)
     let messaging = WriterTestRequester(
         port: try await output.messaging(for: .assistant), receiver: sink, records: records)
     func stopFixture() async throws {
         await writer.stop()
-        #expect(await writer.observationSnapshot().business["lifecyclePhase"] == .text("stopped"))
+        #expect(await writer.status().lifecycle == .stopped)
         await messaging.close()
         await output.shutdown()
         try await gateway.stop()
@@ -373,9 +394,41 @@ func writerBackgroundRoleUsesDirectGatewayAndPublishesActualArtifact(mode: Int)
         try await records.shutdown()
         await islandState.stop()
     }
+    if mode == 17 {
+        try await writer.pause()
+        let refused = try await sendWriterMessage(message, through: messaging, records: records, session: session)
+        #expect(refused.reply == nil && refused.rejected[.writer] != nil)
+        try await writer.resume()
+    }
     let report = try await sendWriterMessage(message, through: messaging, records: records, session: session)
-    #expect(report.rejected.isEmpty)
+    #expect(report.rejected.isEmpty && report.reply?.state == "accepted" && report.reply?.reference == message.id)
     let deadline = ContinuousClock.now.advanced(by: .seconds(20))
+    if mode == 17 {
+        try await manager.stop(.assistant)
+        requesterStopped.continuation.yield(())
+        while try await records.writerExecutions.requestStatus(scope.id, agent: "writer") != "completed" {
+            guard ContinuousClock.now < deadline else { throw WriterFailure.incomplete }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(await writer.status().lifecycle == .running)
+        #expect(try await !workspace.inventory().isEmpty)
+        try await stopFixture()
+        return
+    }
+    if mode == 18 {
+        while await model.requests == 0 {
+            guard ContinuousClock.now < deadline else { throw WriterFailure.incomplete }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        try await manager.stop(.writer)
+        let finished = await sink.signals.filter { $0.scope.id == scope.id && $0.kind == .result }
+        #expect(finished.count <= 1)
+        let unavailable = try await sendWriterMessage(
+            AgentTaskRequest(text: "next"), through: messaging, records: records, session: session)
+        #expect(unavailable.reply == nil && unavailable.rejected[.writer] != nil)
+        try await stopFixture()
+        return
+    }
     var answered = false
     var pausedDelivery = false
     var verifiedIndependent = false
@@ -385,16 +438,12 @@ func writerBackgroundRoleUsesDirectGatewayAndPublishesActualArtifact(mode: Int)
         if mode == 15, !answered, await model.requests == 1 {
             let followUp = AgentTaskRequest(text: "把语气改得轻松一些")
             let independent = AgentTaskRequest(text: "另写一封邮件")
-            for message in [followUp, independent] {
-                #expect(
-                    try await sendWriterMessage(message, through: messaging, records: records, session: session)
-                        .delivered == [.writer])
-            }
-            while await (sink.rejectionAttempts[independent.id]?.count ?? 0) < 1 {
-                guard ContinuousClock.now < deadline else { throw WriterFailure.incomplete }
-                try await Task.sleep(for: .milliseconds(10))
-            }
-            #expect(await sink.rejectionAttempts[independent.id]?.count == 1)
+            let updated = try await sendWriterMessage(followUp, through: messaging, records: records, session: session)
+            #expect(updated.reply?.reference == scope.id && updated.reply?.state == "updated")
+            let refused = try await sendWriterMessage(
+                independent, through: messaging, records: records, session: session)
+            #expect(refused.reply == nil && refused.rejected[.writer] != nil)
+            #expect(await !sink.reportScopes.contains(independent.id))
             #expect(try await records.agentMessages.isAgentMessageConsumed(independent.id))
             #expect(try await records.writerExecutions.request(scope.id, agent: "writer").status == "running")
             #expect(try await records.agentMessages.agentMessage(followUp.id)?.replyTo == scope.id)
@@ -422,7 +471,7 @@ func writerBackgroundRoleUsesDirectGatewayAndPublishesActualArtifact(mode: Int)
                 #expect(await sink.signals.allSatisfy { $0.kind == .result })
                 #expect(await !sink.rejectedReports.isEmpty)
                 let firstEvent = await sink.rejectedReports.first
-                #expect(await writer.observationSnapshot().business["phase"] == .text("idle"))
+                #expect(await writer.workers.isEmpty)
                 await sink.allowReports()
                 verifiedIndependent = true
                 // Dropped progress is never resent; no extra model/file execution.
@@ -430,9 +479,24 @@ func writerBackgroundRoleUsesDirectGatewayAndPublishesActualArtifact(mode: Int)
                 #expect(firstEvent != nil)
             }
         }
-        if asks, !answered, let pending = await sink.signals.last(where: { $0.kind == .progress }),
-            let content = try? AgentTaskContent.decode(pending), content.stage == .waitingUser
-        {
+        let askReady: Bool
+        switch mode {
+        case 1: askReady = await writer.deliveryFailures[scope.id] != nil
+        case 2: askReady = await sink.questionAttempts == 1
+        default: askReady = false
+        }
+        if askReady, !answered {
+            #expect(try await records.writerExecutions.request(scope.id, agent: "writer").waiting != nil)
+            let refused = try await sendWriterMessage(
+                AgentTaskRequest(text: "另写一封邮件"), through: messaging, records: records, session: session)
+            #expect(refused.reply == nil && refused.rejected[.writer] != nil)
+            let message = AgentTaskRequest(text: mode == 2 ? "取消当前创作" : "中文")
+            let receipt = try await sendWriterMessage(message, through: messaging, records: records, session: session)
+            #expect(
+                receipt.reply?.reference == scope.id && receipt.reply?.state == (mode == 2 ? "cancelling" : "answered"))
+            answered = true
+        }
+        if asks, !answered, let content = await sink.questions.last?.content {
             if mode == 4 {
                 await writer.stop()
                 #expect(
@@ -447,17 +511,10 @@ func writerBackgroundRoleUsesDirectGatewayAndPublishesActualArtifact(mode: Int)
                 return
             }
             let wrong = AgentTaskRequest(text: "wrong", replyTo: scope.id, interactionID: UUID().uuidString)
-            #expect(
-                try await sendWriterMessage(wrong, through: messaging, records: records, session: session).rejected
-                    .isEmpty)
-            while await (sink.rejectionAttempts[wrong.id]?.count ?? 0) < 1 {
-                guard ContinuousClock.now < deadline else { throw WriterFailure.incomplete }
-                try await Task.sleep(for: .milliseconds(10))
-            }
-            if mode == 2 {
-                #expect(await sink.rejectionAttempts[wrong.id]?.count == 1)
-                #expect(try await records.agentMessages.isAgentMessageConsumed(wrong.id))
-            }
+            let refused = try await sendWriterMessage(wrong, through: messaging, records: records, session: session)
+            #expect(refused.reply == nil && refused.rejected[.writer] != nil)
+            #expect(await !sink.reportScopes.contains(wrong.id))
+            #expect(try await records.agentMessages.isAgentMessageConsumed(wrong.id))
             #expect(try await records.writerExecutions.request(scope.id, agent: "writer").waiting != nil)
             let answerText = mode == 16 ? "我们改天再写这份稿子" : (cancels ? "取消当前创作" : "中文")
             let answer = AgentTaskRequest(text: answerText, replyTo: scope.id, interactionID: content.interactionID)
@@ -467,6 +524,12 @@ func writerBackgroundRoleUsesDirectGatewayAndPublishesActualArtifact(mode: Int)
             answered = true
         }
         guard ContinuousClock.now < deadline else {
+            let status = try await records.writerExecutions.request(scope.id, agent: "writer").status
+            let attempts = await sink.questionAttempts
+            let problem = await writer.deliveryFailures[scope.id]
+            Issue.record(
+                "Writer timed out in mode \(mode), status \(status), ask attempts \(attempts), answered \(answered), delivery failure \(problem ?? "none")"
+            )
             throw WriterFailure.incomplete
         }
         try await Task.sleep(for: .milliseconds(10))
@@ -482,10 +545,10 @@ func writerBackgroundRoleUsesDirectGatewayAndPublishesActualArtifact(mode: Int)
     // Exercise producer pause independently of that consumer scheduling race.
     if !asks, !pausedDelivery {
         try await writer.pause()
-        #expect(await writer.observationSnapshot().business["lifecyclePhase"] == .text("paused"))
+        #expect(await writer.status().lifecycle == .paused)
         #expect(await writer.status().lifecycle == .paused)
         try await writer.resume()
-        #expect(await writer.observationSnapshot().business["lifecyclePhase"] == .text("running"))
+        #expect(await writer.status().lifecycle == .running)
         pausedDelivery = true
     }
     if startBackground != nil {
@@ -620,7 +683,7 @@ func writerBackgroundRoleUsesDirectGatewayAndPublishesActualArtifact(mode: Int)
     let updates = await sink.signals.filter { $0.kind == .progress }.compactMap {
         try? AgentTaskContent.decode($0).event?.kind
     }
-    #expect(updates.allSatisfy { [.started, .userInput, .inputAccepted, .draftUpdated, .recovering].contains($0) })
+    #expect(updates.allSatisfy { [.started, .inputAccepted, .draftUpdated, .recovering].contains($0) })
     for kind in [AgentTaskEvent.Kind.started, .draftUpdated, .recovering] {
         #expect(updates.filter { $0 == kind }.count <= 1)
     }
@@ -861,7 +924,7 @@ private func writerLifetimeInvocation(_ parameters: [String: String], session: S
         })
     let actions = ActionsContainer()
     try actions.configure(
-        BehaviorAssembly(capabilityModules: [ArtifactsModule(artifacts: service)]),
+        BehaviorAssembly(capabilityModules: [ArtifactsActionApp(workspace: service)]),
         cleanup: [{ try await service.shutdown() }])
     try actions.start()
     _ = try await service.perform(invocation: writerLifetimeInvocation(["command": "start"]))
@@ -1607,7 +1670,7 @@ func writerCompletesTwentyTasksWhileProgressReportsAreDropped() async throws {
     let islandService = await IslandPresentationService(state: islandState)
     let models = WriterModelCount()
     let writer = try WriterAgent(
-        model: { await models.acquire() }, streaming: artifacts,
+        tree: writerFixtureTree(), model: { await models.acquire() }, streaming: artifacts,
         history: WriterHistoryStore(
             records: try WriterRecordStore(repository: records.writerMessages, logs: records.logs)),
         executions: records.writerExecutions, communications: records.agentMessages)
@@ -1618,15 +1681,17 @@ func writerCompletesTwentyTasksWhileProgressReportsAreDropped() async throws {
     let manager = AgentManager()
     try await manager.register(sink, sessionID: session)
     try await manager.register(writer)
-    let input = InputGateway(manager: manager, policy: policy)
+    let input = AgentPeerTransport(manager: manager, policy: policy)
     let assembly = try BehaviorAssembly(capabilityModules: [
-        ArtifactsModule(artifacts: artifacts), IslandModule(island: islandService),
+        ArtifactsActionApp(workspace: artifacts), UIActionApp(activities: IslandActivities(island: islandService)),
     ])
-    let output = await OutputGateway(
+    let output = await AgentOutputRouter(
         manager: manager, requests: input, tools: assembly.tools, policy: policy, sink: { _ in })
-    await writer.bind(try await output.consumer(for: writer), messaging: try await output.messaging(for: .writer))
+    let writerOutput = try await output.bindOutput(for: writer)
+    await writer.bind(
+        execution: writerOutput.execution, peer: writerOutput.peer, messaging: try await output.messaging(for: .writer))
     try await manager.start(.writer)
-    _ = try await output.consumer(for: sink)
+    _ = try await output.bindOutput(for: sink)
     let port = WriterTestRequester(port: try await output.messaging(for: .assistant), receiver: sink, records: records)
     var runs: [String] = []
     for index in 0..<20 {
@@ -1640,7 +1705,7 @@ func writerCompletesTwentyTasksWhileProgressReportsAreDropped() async throws {
             guard ContinuousClock.now < deadline else { throw WriterFailure.incomplete }
             try await Task.sleep(for: .milliseconds(10))
         }
-        #expect(await writer.observationSnapshot().business["phase"] == .text("idle"))
+        #expect(await writer.workers.isEmpty)
         let scope = AgentTaskScope(
             id: message.id, requester: .assistant, executor: .writer, sessionID: session, execution: .background)
         await #expect(throws: CommunicationError.scopeClosed) {
@@ -1661,7 +1726,7 @@ func writerCompletesTwentyTasksWhileProgressReportsAreDropped() async throws {
     var diagnostics = try await input.observeTasks().makeAsyncIterator()
     let trace = try #require(await diagnostics.next())
     let terminalRuns = trace.records.compactMap { record -> String? in
-        guard record.mode == .feedback, record.phase == .accepted, let task = record.task,
+        guard case .retirement(_, let task, _) = record,
             task.kind == .result, task.status == .succeeded
         else { return nil }
         return task.scope.id
@@ -2309,8 +2374,8 @@ private actor WriterCohesionModel: ChatCapability {
             round += 1
             if round == 1 {
                 let prompt = try #require(request.messages.first?.content)
-                #expect(prompt.contains(try AgentConfigurations.skillInstructions("writer-workspace")))
-                #expect(!prompt.contains(try AgentConfigurations.skillInstructions("writer-file-editing")))
+                #expect(prompt.contains(try #require(CapabilityModules.instructions(for: "Artifacts"))))
+                #expect(!prompt.contains(try #require(CapabilityModules.instructions(for: "Artifacts.Files"))))
                 #expect(request.tools.contains { $0.name == "workspace.search" })
                 #expect(!request.tools.contains { $0.name == "edit" })
                 #expect(
@@ -2362,15 +2427,15 @@ private actor WriterCohesionModel: ChatCapability {
                 let prompt = try #require(request.messages.first?.content)
                 #expect(prompt.contains("Workspace editing domain"))
                 #expect(request.messages.count == 2 && !prompt.contains("Workspace library domain"))
-                #expect(prompt.contains(try AgentConfigurations.skillInstructions("writer-workspace")))
-                #expect(prompt.contains(try AgentConfigurations.skillInstructions("writer-file-editing")))
+                #expect(prompt.contains(try #require(CapabilityModules.instructions(for: "Artifacts"))))
+                #expect(prompt.contains(try #require(CapabilityModules.instructions(for: "Artifacts.Files"))))
                 #expect(request.tools.contains { $0.name == "workspace.search" })
                 #expect(request.tools.contains { $0.name == "edit" })
             }
             if mode == "clarify-workspace", commands.last == "ask" {
                 let prompt = try #require(request.messages.first?.content)
                 #expect(prompt.contains("Workspace editing domain"))
-                #expect(prompt.contains(try AgentConfigurations.skillInstructions("writer-file-editing")))
+                #expect(prompt.contains(try #require(CapabilityModules.instructions(for: "Artifacts.Files"))))
                 let tools = request.messages.flatMap(\.toolCalls)
                 #expect(!tools.contains { $0.name == "workspace.search" })
                 #expect(tools.contains { $0.name == "ask" })
@@ -2579,7 +2644,8 @@ func writerOwnsTargetSelectionAndCompletion(mode: String) async throws {
             return #"{"status":"observed","windowID":"window_\#(id.rawValue.dropFirst("workspace_".count))"}"#
         })
     let writer = try WriterAgent(
-        model: { ChatModel(capability: model, modelName: "cohesion-fixture") }, streaming: artifacts, history: journal,
+        tree: writerFixtureTree(), model: { ChatModel(capability: model, modelName: "cohesion-fixture") },
+        streaming: artifacts, history: journal,
         executions: records.writerExecutions, communications: records.agentMessages)
     let sink = WriterResultSink()
     let manager = AgentManager()
@@ -2589,17 +2655,20 @@ func writerOwnsTargetSelectionAndCompletion(mode: String) async throws {
     let island = await IslandState()
     await island.setAvailable(true)
     let assembly = try BehaviorAssembly(capabilityModules: [
-        ArtifactsModule(artifacts: artifacts), IslandModule(island: await IslandPresentationService(state: island)),
+        ArtifactsActionApp(workspace: artifacts),
+        UIActionApp(activities: IslandActivities(island: await IslandPresentationService(state: island))),
     ])
     let policy = try CommunicationPolicy(
         contracts: AgentContracts.communication, configurations: AgentConfigurations.all())
-    let output = await OutputGateway(
-        manager: manager, requests: InputGateway(manager: manager, policy: policy), tools: assembly.tools,
+    let output = await AgentOutputRouter(
+        manager: manager, requests: AgentPeerTransport(manager: manager, policy: policy), tools: assembly.tools,
         policy: policy, sink: { _ in })
     try await output.bindCommunications(records.agentMessages)
-    await writer.bind(try await output.consumer(for: writer), messaging: try await output.messaging(for: .writer))
+    let writerOutput = try await output.bindOutput(for: writer)
+    await writer.bind(
+        execution: writerOutput.execution, peer: writerOutput.peer, messaging: try await output.messaging(for: .writer))
     try await manager.start(.writer)
-    _ = try await output.consumer(for: sink)
+    _ = try await output.bindOutput(for: sink)
     let messaging = WriterTestRequester(
         port: try await output.messaging(for: .assistant), receiver: sink, records: records)
     if mode == "enter" {
@@ -2645,11 +2714,7 @@ func writerOwnsTargetSelectionAndCompletion(mode: String) async throws {
     let deadline = ContinuousClock.now + .seconds(15)
     while !(await sink.signals.contains { $0.kind == .result && $0.scope.id == requestID }) {
         guard ContinuousClock.now < deadline else { throw WriterFailure.incomplete }
-        if !answered,
-            let question = await sink.signals.compactMap({ try? AgentTaskContent.decode($0) }).last(where: {
-                $0.interactionID != nil
-            })
-        {
+        if !answered, let question = await sink.questions.last?.content {
             let reply = AgentTaskRequest(text: "选择 " + old.id, replyTo: scope.id, interactionID: question.interactionID)
             let result = try await sendWriterMessage(reply, through: messaging, records: records, session: session)
             #expect(result.rejected.isEmpty)

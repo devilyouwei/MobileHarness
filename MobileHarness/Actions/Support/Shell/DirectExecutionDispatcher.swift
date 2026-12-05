@@ -12,7 +12,14 @@ public actor DirectExecutionDispatcher {
         return ExecutionRuntimeFacts(
             path: "actions.direct", runtime: ["executing": .count(work.count), "closed": .flag(closed)])
     }
-    private var work: [UUID: Task<ActionCompletion, any Error>] = [:]
+    private struct AdmissionKey: Hashable {
+        let owner: ExecutionOwner
+        let executionID: String
+        let inputID: String
+        let batchID: String?
+    }
+
+    private var work: [AdmissionKey: Task<ActionCompletion, any Error>] = [:]
     private var closed = false
     init(
         executor: ActionsExecutionPort, resources: ResourceCoordinator, admission: ActionsAdmission,
@@ -32,7 +39,10 @@ public actor DirectExecutionDispatcher {
         let input = FunctionInvocation(
             call: request.call, context: request.context, executionID: request.executionID, results: request.results,
             attachment: request.attachment, executionOwner: owner, batchID: request.batchID)
-        let id = UUID()
+        let id = AdmissionKey(
+            owner: owner, executionID: request.executionID, inputID: request.context.inputID,
+            batchID: request.batchID)
+        guard work[id] == nil else { throw ActionExecutionError.invalidInvocation }
         let executor = executor
         let resources = resources
         let admission = admission

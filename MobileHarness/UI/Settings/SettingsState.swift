@@ -144,7 +144,6 @@ public enum ProviderEditorError: LocalizedError {
 
 @MainActor
 public protocol SettingsOperating: AnyObject {
-    var presentsResults: Bool { get }
     func restore() async throws -> CloudSettingsDraft
     func discover(_ draft: CloudSettingsDraft) async throws -> [String]
     func save(_ draft: CloudSettingsDraft) async throws
@@ -346,9 +345,6 @@ public final class SettingsState {
     }
 }
 
-extension SettingsOperating { public var presentsResults: Bool { false } }
-public protocol SettingsFailurePresenting: Error { var wasPresented: Bool { get } }
-
 public enum SettingsUpdate {
     case isEnabled(Bool)
     case url(String)
@@ -426,22 +422,6 @@ public protocol ProviderRequestFailure: Error {
 
 @MainActor
 public final class UISettingsContainer {
-    public func stateSnapshot() async throws -> UIStateSnapshot {
-        try Task.checkCancellation()
-        return UIStateSnapshot(
-            path: "ui.settings",
-            business: [
-                "enabled": .flag(state.isEnabled),
-                "problem": state.error == nil ? .unknown : .text("settingsOperationFailed"),
-                "loading": .flag(state.isLoading), "saving": .flag(state.isSaving),
-            ], runtime: ["available": .flag(state.isPresentationAvailable)],
-            meanings: [
-                "business.enabled":
-                    "Cloud-provider switch in the current editable settings draft; not saved configuration or module readiness",
-                "business.loading": "Provider/model discovery currently shown by the settings workflow",
-                "business.saving": "Settings save in progress; not proof the draft is persisted",
-            ])
-    }
 
     public let requests = UIRequests<SettingsInput, SettingsReply>(producer: "ui.settings")
 

@@ -1,7 +1,6 @@
 import AgentCore
 import Foundation
 import FunctionContracts
-import Gateway
 import OSLog
 import UI
 
@@ -17,23 +16,23 @@ public enum IndependentOutputWorkflow {
         let rounds = AsyncStream<OutputEnvelope>.makeStream(bufferingPolicy: .bufferingOldest(256))
         let communications = AsyncStream<OutputEnvelope>.makeStream(bufferingPolicy: .bufferingOldest(16))
         let channels = Array(publicationChannels.values)
-        let signalDispatcher = SignalChannelDispatcher<OutputEnvelope>(channels: Set(channels))
+        let outputDispatcher = AgentOutputDispatcher<OutputEnvelope>(channels: Set(channels))
         try await withThrowingTaskGroup(of: Void.self) { group in
             group.addTask { try await consumeRounds(rounds.stream, dispatch: dispatch) }
-            group.addTask { try await consumeDirectSignals(communications.stream, dispatch: dispatch) }
-            group.addTask { try await signalDispatcher.dispatch(dispatch) }
+            group.addTask { try await consumeIndependentOutputs(communications.stream, dispatch: dispatch) }
+            group.addTask { try await outputDispatcher.dispatch(dispatch) }
             group.addTask {
                 defer {
                     rounds.continuation.finish()
                     communications.continuation.finish()
-                    signalDispatcher.finish()
+                    outputDispatcher.finish()
                 }
                 for await envelope in outputs {
                     try Task.checkCancellation()
                     let destination: AsyncStream<OutputEnvelope>.Continuation
                     if case .communication(let action) = envelope.output {
                         if let channel = publicationChannels[action.message.contract] {
-                            try signalDispatcher.enqueue(envelope, channel: channel)
+                            try outputDispatcher.enqueue(envelope, channel: channel)
                             continue
                         }
                         destination = communications.continuation
@@ -50,7 +49,7 @@ public enum IndependentOutputWorkflow {
                 group.cancelAll()
                 rounds.continuation.finish()
                 communications.continuation.finish()
-                signalDispatcher.finish()
+                outputDispatcher.finish()
             }
             while (try await group.next()) != nil {}
         }
@@ -68,7 +67,7 @@ public enum IndependentOutputWorkflow {
                 of: BranchCompletion.self, returning: OutputEnvelope?.self
             ) { group in
                 group.addTask {
-                    try await consumeDirectSignals(tools.stream, dispatch: dispatch)
+                    try await consumeIndependentOutputs(tools.stream, dispatch: dispatch)
                     return .drained
                 }
                 group.addTask {
@@ -128,12 +127,12 @@ public enum IndependentOutputWorkflow {
         case executed
     }
 
-    static func consumeDirectSignals(
+    static func consumeIndependentOutputs(
         _ outputs: AsyncStream<OutputEnvelope>,
         dispatch: @escaping @Sendable (OutputEnvelope) async throws -> Void
     ) async throws {
         let reader = OutputStreamReader(outputs)
-        let pool = SignalWorkPool()
+        let pool = AgentOutputWorkPool()
         try await withThrowingTaskGroup(of: ToolCompletion.self) { group in
             var active = 0
             var reading = true
@@ -198,7 +197,7 @@ public enum IndependentOutputWorkflow {
     }
 
     /// Latest-state policy comes from the producer; discrete commands retain FIFO admission.
-    public static func consumeSignals(
+    public static func consumeOutputs(
         _ outputs: AsyncStream<OutputEnvelope>,
         publicationChannels: [String: String] = [:],
         replacementKey: @escaping @Sendable (OutputEnvelope) -> String? = { _ in nil },
@@ -208,14 +207,14 @@ public enum IndependentOutputWorkflow {
         let media = AgentOutputMailbox(capacity: 1)
         let latestTools = AgentOutputMailbox(capacity: 16)
         let latestCommunications = AgentOutputMailbox(capacity: 16)
-        let dynamicSignals = AsyncStream<OutputEnvelope>.makeStream(bufferingPolicy: .bufferingOldest(16))
-        let callChannel = ActionCallSignal.channel
+        let independentOutputs = AsyncStream<OutputEnvelope>.makeStream(bufferingPolicy: .bufferingOldest(16))
+        let callChannel = ExecutionOutputLane.scheduled
         let channels = Array(publicationChannels.values) + [callChannel]
-        let signalDispatcher = SignalChannelDispatcher<OutputEnvelope>(
+        let outputDispatcher = AgentOutputDispatcher<OutputEnvelope>(
             channels: Set(channels), capacities: [callChannel: 256])
         try await withThrowingTaskGroup(of: Void.self) { group in
-            group.addTask { try await consumeDirectSignals(dynamicSignals.stream, dispatch: dispatch) }
-            group.addTask { try await signalDispatcher.dispatch(dispatch) }
+            group.addTask { try await consumeIndependentOutputs(independentOutputs.stream, dispatch: dispatch) }
+            group.addTask { try await outputDispatcher.dispatch(dispatch) }
             group.addTask {
                 for await envelope in latestCommunications.stream {
                     try Task.checkCancellation()
@@ -273,15 +272,15 @@ public enum IndependentOutputWorkflow {
                         let queue = channel == callChannel ? "actions" : channel
                         let capacity = channel == callChannel ? 256 : 16
                         do {
-                            try signalDispatcher.enqueue(envelope, channel: channel)
-                        } catch SignalTransportError.capacityExceeded {
+                            try outputDispatcher.enqueue(envelope, channel: channel)
+                        } catch CommunicationError.capacityExceeded {
                             throw QueueFailure(queue: queue, capacity: capacity, envelope: envelope, reason: "full")
-                        } catch SignalTransportError.closed {
+                        } catch CommunicationError.scopeClosed {
                             try Task.checkCancellation()
                             throw QueueFailure(queue: queue, capacity: capacity, envelope: envelope, reason: "closed")
                         }
                     } else {
-                        switch dynamicSignals.continuation.yield(envelope) {
+                        switch independentOutputs.continuation.yield(envelope) {
                         case .enqueued: break
                         case .dropped:
                             throw QueueFailure(
@@ -297,16 +296,16 @@ public enum IndependentOutputWorkflow {
                 media.close(discardingState: false)
                 latestTools.close(discardingState: false)
                 latestCommunications.close(discardingState: false)
-                dynamicSignals.continuation.finish()
-                signalDispatcher.finish()
+                independentOutputs.continuation.finish()
+                outputDispatcher.finish()
             }
             defer {
                 group.cancelAll()
                 media.close()
                 latestTools.close()
                 latestCommunications.close()
-                dynamicSignals.continuation.finish()
-                signalDispatcher.finish()
+                independentOutputs.continuation.finish()
+                outputDispatcher.finish()
             }
             // React to the first failing branch, then join cancellation in the scope cleanup.
             while (try await group.next()) != nil {}
@@ -345,7 +344,7 @@ public enum IndependentOutputWorkflow {
         return capturedAt.duration(to: .now) >= .milliseconds(750)
     }
     private static func recordExpiredMedia(_ envelope: OutputEnvelope) {
-        Logger(subsystem: "dev.mobileharness", category: "SignalMedia")
+        Logger(subsystem: "dev.mobileharness", category: "AgentMediaOutput")
             .notice("Rejected expired media output; sequence=\(envelope.sequence, privacy: .public)")
     }
 
@@ -447,16 +446,16 @@ private actor OutputStreamReader {
 /// One in-flight command and one replaceable latest command; end participates in the same revision fence.
 actor AgentIslandPublication {
     nonisolated static let permissions: [InternalTool] = [
-        .init(path: "UI.Island.present", required: ["activityID", "revision", "content"]),
-        .init(path: "UI.Island.end", required: ["activityID", "revision"]),
+        .init(path: "UI.presentActivity", required: ["activityID", "revision", "content"]),
+        .init(path: "UI.endActivity", required: ["activityID", "revision"]),
     ]
-    func bind(consumer: GatewayOutputConsumer, source: AgentID) {
+    func bind(consumer: AgentExecutionPort, source: AgentID) {
         bind { operation, parameters, session in
             let result = try await consumer.callInternalTool(
                 OutputEnvelope(
                     source: source, context: .init(sessionID: session, source: source.rawValue),
                     output: .toolCall(
-                        .init(id: UUID().uuidString, toolPath: "UI.Island." + operation, arguments: parameters)),
+                        .init(id: UUID().uuidString, toolPath: operation, arguments: parameters)),
                     sequence: UInt64(parameters["revision"] ?? "") ?? 0))
             if result.isCancellationOnly { throw CancellationError() }
             guard !result.isError, result.tool != nil else {
@@ -501,7 +500,7 @@ actor AgentIslandPublication {
             parameters["revision"] = String(revision)
             self.content = content
             touched = true
-            pending = (revision, content == nil ? "end" : "present", parameters)
+            pending = (revision, content == nil ? "UI.endActivity" : "UI.presentActivity", parameters)
             drain()
         } catch { lastFailure = String(String(describing: error).prefix(512)) }
     }
@@ -539,10 +538,82 @@ actor AgentIslandPublication {
         if touched, let sender {
             revision += 1
             do {
-                try await sender("end", ["activityID": activityID, "revision": String(revision)], sessionID)
+                try await sender("UI.endActivity", ["activityID": activityID, "revision": String(revision)], sessionID)
                 lastFailure = nil
             } catch { lastFailure = String(String(describing: error).prefix(512)) }
         }
         self.sender = nil
+    }
+}
+
+/// Local FIFO name for scheduled execution output and its batch boundaries.
+enum ExecutionOutputLane {
+    static let scheduled = "scheduledActions"
+}
+
+/// Bounded producer admission before asynchronous authorization and publication.
+/// Each selected channel has one worker. The producer supplies its business channel and admission order.
+struct AgentOutputDispatcher<Value: Sendable>: Sendable {
+    private let queues: [String: AsyncStream<Value>.Continuation]
+    private let streams: [AsyncStream<Value>]
+
+    init(channels: Set<String>, capacities: [String: Int] = [:]) {
+        let entries = channels.sorted().map { channel in
+            let range = 1...256
+            let capacity = min(
+                max(capacities[channel] ?? 16, range.lowerBound),
+                range.upperBound)
+            return (channel, AsyncStream<Value>.makeStream(bufferingPolicy: .bufferingOldest(capacity)))
+        }
+        queues = Dictionary(uniqueKeysWithValues: entries.map { ($0.0, $0.1.continuation) })
+        streams = entries.map { $0.1.stream }
+    }
+
+    func enqueue(_ value: Value, channel: String) throws {
+        guard let queue = queues[channel] else { throw CommunicationError.unsupportedContract }
+        switch queue.yield(value) {
+        case .enqueued: return
+        case .dropped: throw CommunicationError.capacityExceeded
+        case .terminated: throw CommunicationError.scopeClosed
+        @unknown default: throw CommunicationError.scopeClosed
+        }
+    }
+
+    func dispatch(_ delivery: @escaping @Sendable (Value) async throws -> Void) async throws {
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            for stream in streams {
+                group.addTask {
+                    for await value in stream {
+                        try Task.checkCancellation()
+                        try await delivery(value)
+                    }
+                }
+            }
+            while try await group.next() != nil {}
+        }
+    }
+
+    func finish() {
+        for queue in queues.values { queue.finish() }
+    }
+}
+
+/// Bounded producer-side execution for independent outputs.
+actor AgentOutputWorkPool {
+    private var inFlight = 0
+
+    init() {}
+
+    func submit(
+        _ operation: @escaping @Sendable () async throws -> Void
+    ) throws -> Task<Void, any Error> {
+        try Task.checkCancellation()
+        guard inFlight < 128 else { throw CommunicationError.capacityExceeded }
+        inFlight += 1
+        return Task {
+            defer { inFlight -= 1 }
+            try Task.checkCancellation()
+            try await operation()
+        }
     }
 }

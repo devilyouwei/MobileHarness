@@ -5,7 +5,16 @@ import StorageCore
 
 @testable import Agents
 
-/// Test-only transport bridge: production Agents emit communication Actions exclusively.
+func fixtureAgentConfiguration(
+    _ id: String, category: AgentCategory = .cognition, communication: CommunicationDeclaration = .empty,
+    capabilities: CapabilityRegistry? = nil, executionFeedback: Set<String> = []
+) throws -> AgentConfiguration {
+    try AgentConfiguration(
+        version: 17, communication: communication, agentID: .init(rawValue: id), category: category,
+        capabilities: capabilities ?? CapabilityRegistry(), executionFeedback: executionFeedback)
+}
+
+/// Test-only transport bridge: production Agents use their bound peer ports.
 private enum FixtureCommunicationStreams {
     static let lock = NSLock()
     private final class Entry {
@@ -107,16 +116,15 @@ struct FixtureNativeChatState: AssistantChatState {
     static func runtimeCapabilities(_ capabilities: CapabilityRegistry) throws -> CapabilityRegistry {
         let fixture =
             capabilities.actions.allSatisfy { $0.path.domain == "Agent" && $0.path.module == "Task" }
-            ? try AgentSkillLoader.registry(["basic-interaction"], fixed: capabilities) : capabilities
+            ? try fixtureAssistantRegistry() : capabilities
         let native = try CapabilityRegistry(
             actions: fixture.actions, tools: fixture.tools + [fixtureRuntimeTool()],
-            channels: fixture.channels,
             internalActions: fixture.internalActions, internalTools: fixture.internalTools)
         return try AssistantAgent.runtimeCapabilities(native)
     }
     static func preprocess(_ input: AgentInput, state: Self) throws -> SignalDisposition {
         switch input.payload {
-        case .actionResult, .toolResult, .executionFeedback: return .feedback
+        case .actionResult, .toolResult, .executionFeedback, .activityEvent: throw CommunicationError.invalidPayload
         default: return .enqueue(priority: 0)
         }
     }

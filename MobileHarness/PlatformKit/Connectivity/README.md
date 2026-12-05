@@ -26,7 +26,7 @@ PlatformKit owns NexArm motion limits, feedback tolerances, travel estimates and
 
 ## Passive state observation
 
-The owning stateSnapshot entry point reads current local business/capability values and runtime admission/work facts in the owner's isolation domain. It performs no action, acquisition or device activation. The module root composes the explicitly selected fields; unknown diagnostic coverage is not healthy evidence. Domain-specific completion and failure contracts above remain authoritative.
+Native capability observations return typed values from the existing owner. No model State schema, path registry or context serialization belongs to this module. Actions Apps own public projection and interpretation.
 
 State classifies native connection/power/scanning and measured joint positions/freshness as Business. Session identity/revision, watchdog and query quarantine are Runtime.
 
@@ -34,6 +34,6 @@ Business.problem=positionFeedbackUnavailable requires connected-session missing 
 
 The connectivity Container snapshot contains its own authorization/admission and a native-link index. Link and each motor have separate exact reader capabilities; reading an axis never builds link or sibling snapshots. All declared indices are metadata, not evidence of connected hardware.
 
-Native BLE reflection reads the existing resident NexArmBluetoothState reference. Each native publish replaces its single memory value before yielding to the original business event stream. Reflection has no subscriber that can steal business events and no query, driver construction or active feedback probe. Initial disconnected describes the actual absence of a connection; power/positions stay unknown until observed. Optional adapters without a resident State reference expose unknown. Recorded receipt age/freshness is a pure monotonic calculation and never triggers native I/O.
+NexArmBluetoothLink.currentTelemetry returns the latest copied native transport telemetry without creating a driver or consuming business events. The synchronized cache is private. Native publishers update it before yielding their existing event stream; unsupported links return nil. Actions owns public feedback age/freshness and position State interpretation.
 
 Permission State projections read cached observations only. Unavailable owner scope remains unknown; an admitted cached-source/schema failure propagates through the standard throwing snapshot method instead of being converted to unknown.

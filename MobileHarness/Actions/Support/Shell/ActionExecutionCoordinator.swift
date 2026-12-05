@@ -12,13 +12,13 @@ public final class ActionsAdmission: Sendable {
 }
 
 /// Actions-owned execution engine: Channel scheduling, direct Tool calls, resource arbitration and result feedback.
-/// Gateway reaches it only through ActionExecutionEngine; ActionsContainer owns its lifecycle.
+/// ActionsContainer owns this engine and its delivery callbacks.
 public final class ActionExecutionCoordinator: ActionExecutionHost {
     private final class Binding: Sendable {
-        private let value = Mutex<ActionSignalBinding?>(nil)
-        func bind(_ binding: ActionSignalBinding) throws {
+        private let value = Mutex<ActionExecutionFeedback?>(nil)
+        func bind(_ binding: ActionExecutionFeedback) throws {
             try value.withLock {
-                guard $0 == nil else { throw ActionSchedulingError.signalsAlreadyBound }
+                guard $0 == nil else { throw ActionSchedulingError.feedbackAlreadyBound }
                 $0 = binding
             }
         }
@@ -27,7 +27,7 @@ public final class ActionExecutionCoordinator: ActionExecutionHost {
         }
         func deliver(_ result: ExecutionResult) async -> ActionResultDelivery {
             guard let binding = value.withLock({ $0 }) else { return .closed }
-            return await binding.deliver(.action(result))
+            return await binding.deliver(result)
         }
         func deliverControl(_ feedback: ActionControlFeedback) async -> ActionResultDelivery {
             guard let binding = value.withLock({ $0 }) else { return .closed }
@@ -217,10 +217,13 @@ public final class ActionExecutionCoordinator: ActionExecutionHost {
         if !errors.isEmpty { throw NativeCleanupFailure(errors: errors) }
     }
 
-    public func bindSignals(_ signals: ActionSignalBinding) throws { try binding.bind(signals) }
+    public func bindFeedback(_ feedback: ActionExecutionFeedback) throws { try binding.bind(feedback) }
 
     public func control(_ control: ActionControl, owner: ExecutionOwner) async throws -> ActionControlReceipt? {
         try admission.check()
+        guard UUID(uuidString: control.executionID) != nil, control.controlSequence > 0 else {
+            throw ActionExecutionError.invalidInvocation
+        }
         return await scheduler.control(control, owner: owner)
     }
     public func enqueue(invocation: ScheduledAction) async throws -> String {
@@ -249,6 +252,9 @@ public final class ActionExecutionCoordinator: ActionExecutionHost {
         return await scheduler.cancel(endpoint: endpoint, incarnation: incarnation, sessionID: sessionID)
     }
     public func execute(_ input: FunctionInvocation, owner: ExecutionOwner) async throws -> ActionCompletion {
+        guard input.context.source == owner.endpoint, input.context.sessionID == owner.sessionID else {
+            throw ActionExecutionError.invalidInvocation
+        }
         let key = try beginCall(batchID: input.batchID, lane: .tool, owner: owner)
         defer { endCall(key) }
         return try await direct.execute(input, owner: owner)

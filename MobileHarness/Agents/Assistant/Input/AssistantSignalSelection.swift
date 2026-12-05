@@ -17,7 +17,6 @@ public struct AssistantSignalPreprocessor: SignalPreprocessor {
     public func classify(_ input: AgentInput, state: AssistantContextState) throws -> SignalDisposition {
         guard !input.metadata.expired else { throw CommunicationError.expired }
         switch input.payload {
-        case .actionResult, .toolResult, .executionFeedback: return .feedback
         case .text: return .enqueue(priority: 0)
         case .observation(let message):
             return ["assistant.control", AssistantInterrupt.contract].contains(message.contract)
@@ -54,7 +53,7 @@ extension AssistantChatWorker {
         let snapshot = try await contextRepository.snapshot()
         let disposition = try State.preprocess(input, state: snapshot.state)
         if input.payload.kind == .audio || input.payload.kind == .image { return }
-        if usesSkills, disposition != .feedback { try stateContext?.open(session: input.sessionID) }
+        if usesActionTree { try stateContext?.open(session: input.sessionID) }
         let consumed: Bool
         if case .text = input.payload {
             consumed = false
@@ -67,12 +66,12 @@ extension AssistantChatWorker {
             input, disposition: disposition, admissionSequence: snapshot.revision + 1,
             consumed: consumed, retainingLast: 4096
         ) { context in
-            if disposition != .feedback { context.state.admissionSequence += 1 }
-            if var skills = context.state.skillState {
+            context.state.admissionSequence += 1
+            if var tasks = context.state.taskState {
                 if input.payload.kind == .text || AssistantInputMessage.isUser(input) {
-                    try skills.bind(input.id, task: skills.activeTaskID)
+                    try tasks.bind(input.id, task: tasks.activeTaskID)
                 }
-                context.state.skillState = skills
+                context.state.taskState = tasks
             }
             if case .text = input.payload {
                 try context.beginWork(input.id, sessionID: input.sessionID)
@@ -80,14 +79,14 @@ extension AssistantChatWorker {
                 try context.beginWork(input.id, sessionID: input.sessionID)
             }
         }
-        if usesSkills,
+        if usesActionTree,
             input.payload.kind == .text
                 || {
                     if case .transcript(_, final: true)? = input.payload.perception { return true }
                     return false
-                }(), let skills = try await contextRepository.snapshot().state.skillState
+                }(), let tasks = try await contextRepository.snapshot().state.taskState
         {
-            skillContinuation.yield(skills)
+            await publishTaskState(tasks)
         }
     }
 }

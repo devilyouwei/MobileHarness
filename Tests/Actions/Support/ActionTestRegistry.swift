@@ -1,4 +1,3 @@
-import Actions
 import AgentCore
 import CallRuntime
 import ExecutionRuntime
@@ -7,6 +6,7 @@ import Gateway
 import PlatformKit
 import StorageCache
 
+@testable import Actions
 @testable import Agents
 
 /// Explicit implementation metadata for generic scheduler fixtures, not production registration.
@@ -25,7 +25,7 @@ extension SpeechPlayback {
         _ invocation: any FunctionInput,
         using playback: @escaping @Sendable (AudioStream, any FunctionInput) async throws -> Void
     ) async throws {
-        try await SpeechActions.speak(invocation: invocation) { id, invocation in
+        try await SpeechPlaybackOperation.play(invocation: invocation) { id, invocation in
             guard case .cached(let id) = id else { throw SpeechActionError.missingAudio }
             try await self.play(audioID: id, invocation: invocation, using: playback)
         }

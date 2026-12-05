@@ -81,6 +81,8 @@ public enum WebPagePolicy {
         public private(set) var sessions: [UUID: WebPageContainer] = [:]
         public var isAvailable: Bool { available }
         private var sessionReferences: [UUID: String] = [:]
+        public func reference(for id: UUID) -> String? { sessionReferences[id] }
+        public private(set) var lastObservation: WebPageObservation?
         public func createSession(windowID: UUID, reference: String? = nil) throws -> WebPageContainer {
             if let page = sessions[windowID] {
                 if let reference { sessionReferences[windowID] = reference }
@@ -364,29 +366,7 @@ public enum WebPagePolicy {
                 nativeView?.isHidden = false
             }
         }
-        private var pageBusiness: [String: UIStateSnapshot.Value] {
-            [
-                "content": .text(address.isEmpty ? "empty" : localRoot == nil ? "remote" : "local"),
-                "url": !address.isEmpty && localRoot == nil && address.utf8.count <= 256 ? .text(address) : .unknown,
-                "title": nativeView?.title.flatMap { $0.utf8.count <= 128 ? .text($0) : nil } ?? .unknown,
-            ]
-        }
-        public func stateSnapshot() async throws -> UIStateSnapshot {
-            try Task.checkCancellation()
-            var business = pageBusiness
-            business["sessions"] = .array(
-                sessions.keys.sorted { $0.uuidString < $1.uuidString }.map { id in
-                    guard let page = sessions[id] else { return .unknown }
-                    return .object([
-                        "windowID": sessionReferences[id].map { .text($0) } ?? .unknown,
-                        "page": .object(page.pageBusiness),
-                        "loading": .flag(page.loading), "available": .flag(page.available),
-                    ])
-                })
-            return .init(
-                path: "ui.web", business: business,
-                runtime: ["available": .flag(available), "loading": .flag(loading)])
-        }
+
         private func prepare(local root: URL?) async throws {
             guard available else { throw WebPageError.unavailable }
             guard pending == nil, !loading, !preparing, !documentUpdating else { throw WebPageError.busy }
@@ -588,10 +568,12 @@ public enum WebPagePolicy {
             }
             try Task.checkCancellation()
             address = webView.url?.absoluteString ?? ""
-            return .init(
+            let result = WebPageObservation(
                 url: address, title: object["title"] ?? "",
                 text: String(decoding: (object["text"] ?? "").utf8.prefix(8000), as: UTF8.self),
                 diagnostics: String(decoding: (object["errors"] ?? "").utf8.prefix(2048), as: UTF8.self))
+            lastObservation = result
+            return result
         }
         /// Native identity/viewport facts only; reading does not render or run JavaScript.
         public var snapshotIdentity: String? {
@@ -781,6 +763,7 @@ public enum WebPagePolicy {
             localExecutesScripts = nil
             localEntry = nil
             address = ""
+            lastObservation = nil
         }
         public func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             guard webView === nativeView, navigation === self.navigation, loading else { return }
@@ -862,14 +845,13 @@ public enum WebPagePolicy {
             """#
         static let patch = #"""
             const doc=document;
-            const s=globalThis.__mobileHarnessPreview ||= {revision:'0',lastScroll:-Infinity,until:0};
+            const s=globalThis.__mobileHarnessPreview ||= {revision:'0',until:0};
             if(BigInt(revision)<BigInt(s.revision)) throw new Error('Stale preview');
             s.cancel?.(); s.revision=revision;
             if(!s.listening){
               s.listening=true;
               for(const event of ['touchstart','touchmove','pointerdown','pointermove','wheel'])
                 addEventListener(event,()=>{s.until=performance.now()+250;},{passive:true,capture:true});
-              addEventListener('scroll',()=>{s.lastScroll=performance.now();},{passive:true,capture:true});
             }
             const desired=new DOMParser().parseFromString(html,'text/html');
             desired.querySelectorAll('script,iframe,frame,object,embed,base,meta[http-equiv]').forEach(n=>n.remove());
@@ -965,15 +947,20 @@ public enum WebPagePolicy {
                   const r=node.getBoundingClientRect();return r.height>0 && r.top>=0 && r.top<innerHeight;
                 })||null;
               }
-              const top=anchor?.getBoundingClientRect().top;
-              const x=scrollX,y=scrollY;
-              const interacting=nativeInteracting || performance.now()<s.until || performance.now()-s.lastScroll<150;
+              const top=anchor ? anchor.getBoundingClientRect().top-(vv?.offsetTop??0) : undefined;
+              const x=vv?.pageLeft??scrollX,y=vv?.pageTop??scrollY;
+              const interacting=nativeInteracting || performance.now()<s.until;
               attrs(doc.documentElement,desired.documentElement);
               attrs(doc.head,desired.head);children(doc.head,desired.head);
               attrs(doc.body,desired.body);children(doc.body,desired.body);
               if(!interacting){
-                const delta=anchor?.isConnected && top!==undefined ? anchor.getBoundingClientRect().top-top : 0;
-                window.scrollTo({left:x,top:anchor?.isConnected ? scrollY+delta : y,behavior:'instant'});
+                // WebKit may already have scrolled to retain this anchor during layout.
+                const nextTop=anchor?.isConnected && top!==undefined
+                  ? anchor.getBoundingClientRect().top-(vv?.offsetTop??0)-top
+                  : y-(vv?.pageTop??scrollY);
+                const left=x-(vv?.pageLeft??scrollX);
+                if(Math.abs(left)>0.5 || Math.abs(nextTop)>0.5)
+                  window.scrollBy({left,top:nextTop,behavior:'instant'});
               }
               return 'updated';
             }finally{

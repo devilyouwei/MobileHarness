@@ -32,10 +32,9 @@ import UI
         if !row.workspaceID.isEmpty { linkedWorkspace = try await workspace(row.workspaceID) }
         var result: String?
         if let raw = row.result,
-            let completion = try? JSONDecoder().decode(AgentTaskResponse.self, from: Data(raw.utf8)),
-            let signal = completion.signal
+            let completion = try? JSONDecoder().decode(AgentTaskResponse.self, from: Data(raw.utf8))
         {
-            result = try AgentTaskContent.decode(signal).text
+            result = try AgentTaskContent.decode(completion.signal).text
         }
         let failure = row.failure.flatMap { raw in
             (try? JSONDecoder().decode([String: String].self, from: Data(raw.utf8)))?["message"] ?? raw

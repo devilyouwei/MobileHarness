@@ -2,13 +2,13 @@
 
 Assistant output turns generation events into captions, speech, actions and native tool calls. Receipts return to the issuing role and are matched to the request that produced them.
 
-Assistant emits Actions, native Tools, speech and captions. Actions returns Action and Tool terminals through Gateway to the [issuing Assistant endpoint](../../Support/README.md#interfaces-and-flow). The execution session consumes each Tool result through its original pending request. Calls with a round contribute to that round's history. Calls without a round settle independently. The Action result adapter delivers the projected terminal to the role's feedback handler.
+Assistant emits Actions, native Tools, speech and captions. Scheduled Action terminals return through the bound Actions feedback callbacks, and Tools return through the direct execution interface. The execution session consumes each Tool result through its original pending request. Calls with a round contribute to that round's history. Calls without a round settle independently. The Action result adapter delivers the projected terminal to the role's feedback handler.
 
 The request-wait Tool goes to the root expression port before model dispatch. Text fragments and native tool calls leave it active. The provider finish event releases waiting. Stream failure and cancellation also join the matching end update independently of scheduled captions, speech playback and round settlement.
 
 Assistant emits the caption begin Action for a tagged request at provider dispatch, before forwarding generated output. For providers without a dispatch callback, the first generation event supplies that boundary. Preparation failures preserve the previous reply. A direct reply emits its begin Action when the reply starts. The caption renderer preserves text across requests for the same user turn.
 
-While `state.speaking` is false, output skips new playback and reply captions. On model entry to quiet, Assistant cancels audio for the initiating input through its speech producer, which joins audio cleanup independently of the generation worker. Normal round settlement records the state control and any admitted Action outcomes.
+While the speaking policy is disabled, output skips new playback and reply captions. On model entry to quiet, Assistant cancels audio for the initiating input through its speech producer, which joins audio cleanup independently of the generation worker. Normal round settlement records the Speech Action outcome and other admitted calls.
 
 An isolated wake name issues `Speech.Playback.speak` with the saved reply fileID in its own input scope, outside any model round. Settings synthesizes default and custom replies when saving. Once interrupted playback settles, an internal Tool attempts to claim speech output immediately. A busy result returns only to the caller and ends the attempt. Scheduled reply audio waits for an accepted clip to drain while the Assistant can admit the next utterance and generate a reply.
 
@@ -16,13 +16,14 @@ Native playback registers its audio handle before scheduling PCM. The registrati
 
 Emission registers each function token's source range and expected Action count before the first asynchronous operation. It binds each admitted Action using its call ID. Text tokens share one source range across speech and caption Actions. A paired token requires both source boundaries and the scheduler's combined terminal on its opening call. The worker keeps tokens whose mapped Actions all report success.
 
-Assistant confirms both call lanes have opened before submitting a round. Ordinary ActionCalls and `wait` calls enter Action admission in generation order. The Action lane seals after its last admission. The Tool lane seals after Assistant joins its directly returned results and applies them to the round. It can seal while Action admission is suspended. Assistant publishes one round terminal after both settlements. Assistant submits Agent publications in channel order and uses concurrent Gateway requests for directed messages, ActionControl and native Tools. [Gateway ordering](../../../Gateway/README.md#signal-channel-ordering)
+Assistant confirms both call lanes have opened before submitting a round. Scheduled Action Calls enter admission in generation order. When a declaration targets the caller mount, Assistant awaits that Action at its position in the output stream. A successful mount receipt records the operation and its target path or key. The full tree is sampled separately for the next model request. Mounted mutations use the same call and round identifiers as scheduled Actions. The Action lane seals after its last admission. The Tool lane seals after Assistant joins its directly returned results and applies them to the round. It can seal while Action admission is suspended. Assistant publishes one round terminal after both settlements. Assistant submits Agent publications in channel order and uses Gateway for directed peer messages. Actions receives native Tools and execution controls through direct interfaces. [Gateway ordering](../../../Gateway/README.md#signal-channel-ordering)
 
 Action terminal feedback is routed through one entry. It matches the owning round and call before updating the journal. A round that has received its completion receipt enters the dedicated settlement queue by round ID. Action results requiring inference enter the semantic input queue under their derived input ID and can join the next batch. The round ID identifies the model request in history, and the waiting indicator uses its own presentation ID.
 
 | File | Responsibility |
 | --- | --- |
 | [AssistantChatEmission.swift](AssistantChatEmission.swift) | Output collection, Action and native Tool emission, playback, failures and runtime events. |
+| [AssistantMountedActions.swift](AssistantMountedActions.swift) | Projects the session catalog, executes mounted Actions and records correlated outcomes. |
 | [AssistantGenerationTransport.swift](AssistantGenerationTransport.swift) | Ordered output reader, bounded native execution slots and per-round seals. |
 | [AssistantSpeechOutput.swift](AssistantSpeechOutput.swift) | `AssistantSpeechProducing`, audio-handle production and synthesis/playback presentation. |
 

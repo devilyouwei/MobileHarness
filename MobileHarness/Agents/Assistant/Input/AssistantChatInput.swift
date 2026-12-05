@@ -12,7 +12,7 @@ struct InterruptionKeywordPolicy: Decodable {
     private let labels: [String]
 
     static func load() throws -> Set<String> {
-        let path = "Agents/Assistant/Input/InterruptionKeywords.json"
+        let path = try AgentConfigurations.roleAsset("Assistant", "Input/InterruptionKeywords.json")
         let policy = try JSONDecoder().decode(Self.self, from: AgentConfigurations.data(path))
         let labels = Set(policy.labels)
         guard policy.version == 1, (1...32).contains(labels.count), labels.count == policy.labels.count,
@@ -24,10 +24,50 @@ struct InterruptionKeywordPolicy: Decodable {
 
 extension AssistantChatWorker {
     public func receive(_ input: AgentInput) async throws {
-        try await receive(input, awakened: false)
+        switch input.payload {
+        case .observation(let message) where message.contract == UserTextInput.contract:
+            try validatePublication(input, message: message, from: .applicationControl)
+            guard let value = message.content(as: UserTextInput.self) else { throw CommunicationError.invalidPayload }
+            try value.validate()
+            guard uiTextOrdinal < UInt64.max else { throw CommunicationError.capacityExceeded }
+            uiTextOrdinal += 1
+            try await receive(
+                AgentInput(
+                    id: input.id, sessionID: input.sessionID, payload: .text(value.text),
+                    metadata: input.metadata, turn: AgentTurn(id: input.id, ordinal: uiTextOrdinal)), awakened: false)
+        case .observation(let message) where message.contract == ListeningPolicyChange.contract:
+            try validatePublication(input, message: message, from: .speechPerception)
+            guard let policy = message.content(as: ListeningPolicyChange.self) else {
+                throw CommunicationError.invalidPayload
+            }
+            try policy.validate()
+            if try await updateListeningConsent(
+                enabled: policy.enabled, cancelsReply: policy.cancelsReply,
+                sessionID: input.sessionID, changedAt: policy.changedAt), policy.cancelsReply
+            {
+                try await interruptReplyAtListeningRevocation(sessionID: input.sessionID)
+            }
+        case .toolResult, .actionResult, .executionFeedback, .activityEvent: throw CommunicationError.unauthorized
+        default: try await receive(input, awakened: false)
+        }
     }
 
-    func receiveAwakeningSpeech(_ input: AgentInput) async throws {
+    private func validatePublication(_ input: AgentInput, message: AgentMessage, from source: AgentID) throws {
+        guard State.agentID == .assistant, input.metadata.origin == .agent, input.metadata.incarnation != nil,
+            input.metadata.source == source.rawValue,
+            communicationPolicy.subscriptions.contains(where: {
+                $0.protocol == message.contract && $0.sources.contains(source.rawValue)
+                    && $0.channel == input.metadata.topic
+            })
+        else { throw CommunicationError.unauthorized }
+        guard input.metadata.contract == message.contract, input.metadata.version == 1 else {
+            throw CommunicationError.invalidPayload
+        }
+        guard !input.metadata.expired else { throw CommunicationError.expired }
+        try input.validate(message)
+    }
+
+    func receiveAwakeningInput(_ input: AgentInput) async throws {
         try await receive(input, awakened: true)
     }
 
@@ -38,6 +78,7 @@ extension AssistantChatWorker {
                 throw CommunicationError.invalidPayload
             }
         }
+        guard acceptsSpeechAfterStop(input) else { return }
         let recognition = input.payload.speechRecognition
         if let recognition, input.sessionID == speechSessionID {
             if !input.metadata.expired, recognition.generation == speechCaptureGeneration,
@@ -106,9 +147,10 @@ extension AssistantChatWorker {
     }
 
     func receiveSignal(
-        _ input: AgentInput, semantic: AssistantInputMessage? = nil, attachments: [ChatMessage] = [],
+        _ input: AgentInput, semantic: AssistantInputMessage? = nil,
         awakened: Bool = false
     ) async throws {
+        guard acceptsSpeechAfterStop(input) else { return }
         if case .observation(let message) = input.payload, message.contract == AssistantInterrupt.contract {
             guard State.agentID == .assistant,
                 input.metadata.origin == .agent
@@ -127,7 +169,7 @@ extension AssistantChatWorker {
             }
             try input.validate(message)
             let result = try await requestInterrupt(signal, sessionID: input.sessionID, source: input.metadata.source)
-            try await prepareSignal(input)
+            if input.metadata.origin == .agent { try await prepareSignal(input) }
             emit(.control("assistant.interrupt: \(result.rawValue)"), for: input)
             return
         }
@@ -202,11 +244,20 @@ extension AssistantChatWorker {
                 if let turn = input.turn { speechEnded(turn.id) }
                 return
             }
-            if !awakened, let listening, !listening.isSpeaking {
+            if !awakened, let listening, try await !allowsChat() {
                 if let turn = input.turn { speechEnded(turn.id) }
                 listening.receiveQuiet(recognition.text, input)
                 return
             }
+        }
+        if !awakened, AssistantInputMessage.isUser(input), case .text(let text) = input.payload,
+            let listening, try await !allowsChat()
+        {
+            guard lifecycle == .running || lifecycle == .paused else { throw HarnessError.notRunning }
+            if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                listening.receiveQuiet(text, input)
+            }
+            return
         }
         let arrivedAt = ContinuousClock.now
         let turnAtArrival = executionCancellationBarrier ? nil : decisionTurn
@@ -227,20 +278,14 @@ extension AssistantChatWorker {
             let report = message.content(as: AgentTaskResponse.self)
         {
             guard try await receiveTaskReport(report, input: input) else { return }
-            if let signal = report.signal, signal.kind == .result {
-                await stopTrackingTask(signal.scope.id)
-            } else if let rejection = report.rejection,
-                let record = try await communications?.agentMessage(rejection.messageID), record.replyTo == nil
-            {
-                await stopTrackingTask(record.id)
-            }
+            if report.signal.kind == .result { await stopTrackingTask(report.signal.scope.id) }
             return
         }
         if case .observation(let message) = input.payload,
             let signal = message.content(as: AgentTaskSignal.self)
         {
             guard
-                input.metadata.origin == .runtime || !AgentTaskMessaging.isPeer(signal.scope.executor)
+                !AgentTaskMessaging.isPeer(signal.scope.executor)
                     || (signal.kind != .progress && signal.kind != .result)
             else { throw CommunicationError.unauthorized }
             try await receiveTask(signal, input: input)
@@ -254,26 +299,14 @@ extension AssistantChatWorker {
             return
         }
         guard lifecycle == .running || lifecycle == .paused else { throw HarnessError.notRunning }
-        guard semantic != nil || input.metadata.origin == .local || descriptor.inputs.contains(input.payload.kind)
+        guard
+            semantic != nil || AssistantInputMessage.isUser(input) || input.metadata.origin == .local
+                || descriptor.inputs.contains(input.payload.kind)
         else {
             throw HarnessError.unsupportedInput
         }
         if case .event = input.payload { throw HarnessError.unsupportedInput }
         guard !input.metadata.expired else { throw CommunicationError.expired }
-        if case .executionFeedback(.actionFinished(let result)) = input.payload {
-            try await acceptActionTerminal(result, input: input)
-            return
-        }
-        if case .toolResult(let result) = input.payload {
-            try await acceptToolFeedback(result, input: input)
-            return
-        }
-        if try await acceptPendingFeedback(input) { return }
-        if case .executionFeedback(let feedback) = input.payload,
-            try await acceptExecutionLifecycle(feedback, input: input)
-        {
-            return
-        }
         // Host control bypasses ordinary admission, including when the queue is full or paused.
         if case .observation(let message) = input.payload, let control = try State.sessionControl(message) {
             guard input.metadata.contract == message.contract, input.metadata.version == 1,
@@ -348,7 +381,9 @@ extension AssistantChatWorker {
                 }
                 if closesSession { await decisionQueue.remove(sessionID: input.sessionID) }
                 let cancelledInputs = cancelledQueued
-                try await prepareSignal(input)
+                let controlRecord = try AgentContext<State>.Record(
+                    taskID: input.id, kind: input.metadata.contract, data: message.encodedContent())
+                try await contextRepository.update { try $0.append(controlRecord, retainingLast: 4096) }
                 for pending in cancelledInputs {
                     replyInputs.remove(pending.id)
                     continuationRounds[pending.id] = nil
@@ -392,14 +427,14 @@ extension AssistantChatWorker {
                             $0.value.sessionID == input.sessionID && (closesSession || oldIDs.contains($0.key))
                         }.map(\.key))
                     if closesSession {
-                        try context.state.skillState?.closeSession(input.sessionID, inputs: inputs)
+                        try context.state.taskState?.interruptSession(input.sessionID, inputs: inputs)
                     } else {
-                        try context.state.skillState?.interruptSession(input.sessionID, inputs: inputs)
+                        try context.state.taskState?.interruptSession(input.sessionID, inputs: inputs)
                     }
                     context.state.reconcileTaskCompressions()
                 }
-                if let skills = try await contextRepository.snapshot().state.skillState {
-                    skillContinuation.yield(skills)
+                if let tasks = try await contextRepository.snapshot().state.taskState {
+                    await publishTaskState(tasks)
                 }
                 if let cancelledActive { finishHostCancellation(cancelledActive, force: true) }
                 for pending in cancelledQueued {
@@ -407,7 +442,6 @@ extension AssistantChatWorker {
                 }
                 try await conversations.checkpoint()
                 if closesSession {
-                    await stateContext?.resetMedia(session: input.sessionID)
                     stateContext?.close(session: input.sessionID)
                 }
                 if reportHostCancellationFailure { throw HarnessError.queueFull }
@@ -451,11 +485,8 @@ extension AssistantChatWorker {
             guard
                 queued.reduce(
                     0,
-                    { total, queued in
-                        total + (Self.inputText(queued)?.utf8.count ?? 0)
-                            + (semanticAttachments[queued.id] ?? []).reduce(0) { $0 + $1.content.utf8.count }
-                    }) + (Self.inputText(input)?.utf8.count ?? 0)
-                    + attachments.reduce(0, { $0 + $1.content.utf8.count }) <= 524_288,
+                    { total, queued in total + (Self.inputText(queued)?.utf8.count ?? 0) })
+                    + (Self.inputText(input)?.utf8.count ?? 0) <= 524_288,
                 Set(queued.map { $0.metadata.source } + [input.metadata.source]).count <= 32,
                 semantic?.senderRole != .agent
                     || queued.filter({ semanticMessages[$0.id]?.senderRole == .agent }).count < 16
@@ -465,10 +496,6 @@ extension AssistantChatWorker {
             throw CapabilityError.invalidRequest("Agent input exceeds 16 KiB")
         }
         if fullDuplex {
-            let attachmentBytes = (Array(semanticAttachments.values) + [attachments]).flatMap { $0 }.reduce(0) {
-                $0 + $1.content.utf8.count + ($1.images ?? []).reduce(0) { $0 + $1.data.count }
-            }
-            guard attachmentBytes <= 32 * 1024 * 1024 else { throw CommunicationError.capacityExceeded }
             guard semanticMessages[input.id] == nil else { throw CommunicationError.outOfOrder }
             guard semantic != nil || isUser else { throw CommunicationError.unauthorized }
             semanticMessages[input.id] =
@@ -477,13 +504,11 @@ extension AssistantChatWorker {
                     input: input, role: .user,
                     channel: input.payload.kind == .text ? "input" : "speechPerception",
                     content: Self.inputText(input) ?? "")
-            semanticAttachments[input.id] = attachments
         }
         var admitted = false
         defer {
             if !admitted {
                 semanticMessages[input.id] = nil
-                semanticAttachments[input.id] = nil
             }
         }
         admitting += 1
@@ -496,7 +521,20 @@ extension AssistantChatWorker {
             cancelledAdmissions.remove(input.id)
             if settlementAdmissions.contains(input.id) { drain() }
         }
-        do { try await prepareSignal(input) } catch {
+        do {
+            if semantic?.senderRole == .agent {
+                if usesActionTree { try stateContext?.open(session: input.sessionID) }
+                try await contextRepository.update { context in
+                    if var tasks = context.state.taskState {
+                        try tasks.bind(input.id, task: tasks.activeTaskID)
+                        context.state.taskState = tasks
+                    }
+                    try context.beginWork(input.id, sessionID: input.sessionID)
+                }
+            } else {
+                try await prepareSignal(input)
+            }
+        } catch {
             inputInteractions[input.id] = nil
             throw error
         }
@@ -536,6 +574,17 @@ extension AssistantChatWorker {
         guard lifecycle == .running || lifecycle == .paused else {
             inputInteractions[input.id] = nil
             throw HarnessError.notRunning
+        }
+        if !acceptsSpeechAfterStop(input) {
+            inputInteractions[input.id] = nil
+            coordination[input.id] = nil
+            try await contextRepository.update { context in
+                if context.work[input.id]?.state.terminal == false {
+                    try context.transitionWork(input.id, to: .cancelled)
+                }
+            }
+            try await conversations.finish(input.id, state: .cancelled)
+            return
         }
         guard !cancelledAdmissions.contains(input.id),
             hostCancellationSession != input.sessionID
@@ -587,7 +636,7 @@ extension AssistantChatWorker {
             } catch {
                 let failure = InputDecisionOutcome(
                     route: .failed, modelResult: nil,
-                    signalStatus: "decision_failed",
+                    interruptStatus: "decision_failed",
                     reason: "Decision admission failed; input remains queued: \(error)",
                     requests: [], failure: .model)
                 emit(.control("decision.error: \(error)"), for: input)
@@ -634,7 +683,7 @@ extension AssistantChatWorker {
         recentWakeUtterances.append((match.utterance, acknowledge))
         if recentWakeUtterances.count > 128 { recentWakeUtterances.removeFirst() }
         if policy.wake, listening?.isSpeaking == false {
-            do { try await setHostState("speaking", to: "true") } catch {
+            do { try await updateSpeakingFromHost(true) } catch {
                 recentWakeUtterances.removeAll { $0.id == match.utterance }
                 throw error
             }
@@ -669,25 +718,6 @@ extension AssistantChatWorker {
         }
         worker = Task {
             do {
-                if usesSkills && continuationRounds[input.id] == nil
-                    && !pendingRounds.values.contains(where: { $0.input.id == input.id })
-                {
-                    let countsIdle: Bool
-                    switch input.payload {
-                    case .text: countsIdle = AssistantInputMessage.isUser(input) && input.taskScope == nil
-                    case .observation(let observation):
-                        if case .transcript(_, final: true)? = observation.perception {
-                            countsIdle = true
-                        } else {
-                            countsIdle = false
-                        }
-                    default: countsIdle = false
-                    }
-                    try await contextRepository.update {
-                        try $0.state.skillState?.beginDecision(
-                            input.id, sessionID: input.sessionID, countsIdle: countsIdle)
-                    }
-                }
                 let binding: any ChatCapability
                 if let resumed = continuationRounds[input.id] {
                     binding = resumed.capability
@@ -787,9 +817,9 @@ extension AssistantChatWorker {
         }
     }
     func drain() {
-        guard worker == nil, lifecycle == .running, !hostCancellationInProgress else { return }
+        guard worker == nil, lifecycle == .running, !hostCancellationInProgress, !triggerWorkActive else { return }
         if let index = readyRoundSettlements.firstIndex(where: { id in
-            guard let pending = pendingRounds[id], !pending.publishing else { return false }
+            guard let pending = pendingRounds[id] else { return false }
             return !executionCancellationBarrier || pending.cancelled
         }), let pending = pendingRounds[readyRoundSettlements[index]] {
             let id = readyRoundSettlements.remove(at: index)
@@ -825,18 +855,17 @@ extension AssistantChatWorker {
             guard let entry = queue.take(excluding: excluded) else { return }
             let input = entry.input
             processed += 1
-            if fullDuplex, Self.inputText(input) != nil {
-                let excluded = Set(queue.inputs.filter { Self.inputText($0) == nil }.map(\.id)).union(laterSpeech)
+            if fullDuplex, continuationRounds[input.id] == nil, Self.inputText(input) != nil {
+                let excluded = Set(
+                    queue.inputs.filter { Self.inputText($0) == nil || continuationRounds[$0.id] != nil }.map(\.id)
+                ).union(laterSpeech)
                 let entries = [input] + queue.takeAll(sessionID: input.sessionID, excluding: excluded).map(\.input)
                 var seen: Set<String> = []
                 let members = entries.flatMap { batchMembers[$0.id] ?? [$0] }.filter { seen.insert($0.id).inserted }
-                let results = members.flatMap { semanticAttachments[$0.id] ?? [] }
                 for entry in entries where entry.id != input.id {
                     batchMembers[entry.id] = nil
                     batchTexts[entry.id] = nil
-                    mergedResults[entry.id] = nil
                 }
-                mergedResults[input.id] = results
                 batchMembers[input.id] = members
                 do {
                     let values: [AssistantInputMessage] = try members.map { member in
@@ -868,12 +897,7 @@ extension AssistantChatWorker {
                 default: break
                 }
             // Unsupported input is rejected by the descriptor; receipts are handled before this switch.
-            case .image, .audio, .actionResult, .executionFeedback, .activityEvent, .event: break
-            case .toolResult(let result):
-                activeInput = input
-                beginDecisionTurn(input)
-                worker = Task { await self.emitImmediate(result.value, for: input) }
-                return
+            case .image, .audio, .toolResult, .actionResult, .executionFeedback, .activityEvent, .event: break
             }
         }
         if lifecycle == .running,

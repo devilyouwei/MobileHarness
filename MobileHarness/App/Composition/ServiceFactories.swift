@@ -22,7 +22,6 @@ import UI
         let actions: ActionsContainer
         let gateway: GatewayContainer
         let agents: AgentContainer
-        let inspection: ApplicationStateInspection
         let actionAssembly: ApplicationActionAssembly
         let ui: ApplicationPresentation
         let homePreparation: ForegroundPreparation
@@ -45,6 +44,7 @@ import UI
         let model = registry.model()
         let gateway = registry.gateway()
         let actionAssembly = ApplicationActionAssembly(language: language)
+        actionAssembly.gateway = gateway
         let actionHost = ActionsContainer.makeBusiness(
             dependencies: actionAssembly.dependencies(
                 storage: storage, model: model, platform: platform, ui: uiContainer, language: language),
@@ -54,13 +54,14 @@ import UI
                     error: failure, details: .init(code: failure.code.rawValue, isCancellation: failure.isCancellation))
             })
         let actions = actionHost.container
+        actionAssembly.actions = actions
         registry.registerActions(actions)
         let hosts = actionHost.capabilities
         let agents = registry.agents {
             AgentContainer(
                 containerFailures: containerFailures,
                 home: uiContainer.home, settings: uiContainer.settings, modelResources: uiContainer.modelResources,
-                navigation: uiContainer.navigation, history: uiContainer.history, devices: uiContainer.devices,
+                history: uiContainer.history, devices: uiContainer.devices,
                 diagnostics: uiContainer.diagnostics, runtimeLog: uiContainer.runtimeLog,
                 repositories: {
                     return try AgentRepositories(
@@ -85,57 +86,7 @@ import UI
                 modelArtifacts: model.artifacts,
                 language: { language().rawValue })
         }
-        let inspection = ApplicationStateInspection()
-        // Root paths are compile-time declarations; duplicates indicate a composition defect.
-        do {
-            try inspection.registerRoot(
-                "ui",
-                readers: { [weak uiContainer] in
-                    guard let uiContainer else { throw StateInspectionError.missing }
-                    return try await uiContainer.stateReaders()
-                })
-            try inspection.registerRoot(
-                "platform",
-                readers: { [weak platform] in
-                    guard let platform else { throw StateInspectionError.missing }
-                    return try await platform.stateReaders()
-                })
-            try inspection.registerRoot(
-                "storage",
-                readers: { [weak storage] in
-                    guard let storage else { throw StateInspectionError.missing }
-                    return try await storage.stateReaders()
-                })
-            try inspection.registerRoot(
-                "model",
-                readers: { [weak model] in
-                    guard let model else { throw StateInspectionError.missing }
-                    return try await model.stateReaders()
-                })
-            try inspection.registerRoot(
-                "actions",
-                readers: { [weak actions] in
-                    guard let actions else { throw StateInspectionError.missing }
-                    return try await actions.stateReaders()
-                })
-            try inspection.registerRoot(
-                "gateway",
-                readers: { [weak gateway] in
-                    guard let gateway else { throw StateInspectionError.missing }
-                    return try await gateway.stateReaders()
-                })
-            try inspection.registerRoot(
-                "agents",
-                readers: { [weak agents] in
-                    guard let agents else { throw StateInspectionError.missing }
-                    return try await agents.stateReaders()
-                })
-        } catch {
-            // Preserve bootstrap failure through the existing diagnostic path.
-            inspection.rejectConfiguration(error)
-            containerFailures.report(module: "app", component: "state", operation: "register", error: error)
-        }
-        agents.readState = { path in try await inspection.snapshot(path: path) }
+
         actionAssembly.agents = agents
         let home = uiContainer.home
         let homePreparation = ForegroundPreparation(
@@ -189,9 +140,9 @@ import UI
         return Services(
             registry: registry, containerFailures: containerFailures,
             uiContainer: uiContainer, platform: platform, storage: storage, model: model,
-            actions: actions, gateway: gateway, agents: agents, inspection: inspection, actionAssembly: actionAssembly,
+            actions: actions, gateway: gateway, agents: agents, actionAssembly: actionAssembly,
             ui: ApplicationPresentation(
-                features: agents, home: home, web: uiContainer.web, runtimeLog: uiContainer.runtimeLog,
+                features: agents, nativeUI: uiContainer,
                 speechDiagnostic: uiContainer.diagnostics.speech,
                 language: language),
             homePreparation: homePreparation,

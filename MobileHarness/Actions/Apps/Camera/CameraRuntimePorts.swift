@@ -1,0 +1,26 @@
+#if os(iOS)
+    import FunctionContracts
+    import Foundation
+    import PlatformKit
+
+    /// The host injects resource arbitration through the Actions execution contract.
+    public protocol CameraResourceAccess: Sendable {
+        func acquire(resources: Set<ResourceID>, owner: ExecutionOwner, duration: Duration) async throws
+            -> ResourceLease
+        func run(
+            resources: Set<ResourceID>, owner: ExecutionOwner, lease: ResourceLease,
+            operation: @escaping @Sendable () async throws -> MediaSignalListener<CameraFrame>
+        ) async throws -> MediaSignalListener<CameraFrame>
+        func renew(_ lease: ResourceLease, owner: ExecutionOwner, duration: Duration) async throws -> ResourceLease
+        func release(_ lease: ResourceLease, owner: ExecutionOwner) async throws
+        func isSettled(_ resource: ResourceID) async -> Bool
+    }
+
+    public enum CameraResourceFailure: Error { case staleLease }
+
+    @MainActor public struct CameraRuntimeDependencies {
+        public let resources: any CameraResourceAccess
+        public init(resources: any CameraResourceAccess) { self.resources = resources }
+    }
+
+#endif

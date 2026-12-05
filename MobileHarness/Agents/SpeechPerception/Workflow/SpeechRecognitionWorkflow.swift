@@ -166,7 +166,7 @@ extension SpeechPerceptionAgent {
             useShortEndpoint: useShortEndpoint,
             onsetThreshold: onset.onsetThreshold, playing: playing)
         try Task.checkCancellation()
-        guard vadGeneration == captureGeneration else { return }
+        guard acceptsRecognition(captureGeneration) else { return }
         let beganTurn =
             currentTurn == nil
             && (result.isSpeaking
@@ -183,20 +183,20 @@ extension SpeechPerceptionAgent {
         }
         await reportVAD(
             result.windows, capturedAt: capturedAt, confirmed: beganTurn ? currentTurn?.id : nil)
-        guard vadGeneration == captureGeneration else { return }
+        guard acceptsRecognition(captureGeneration) else { return }
         let candidate = result.windows.contains(where: { $0.onsetCandidate || $0.speaking })
         let checkProfile = candidate && !wakeCandidate && wakeStream == nil
         if !result.windows.isEmpty { wakeCandidate = candidate }
         if checkProfile, let keywordSettings {
             keywordLexicon = try await keywordSettings.lexicon()
-            guard vadGeneration == captureGeneration else { return }
+            guard acceptsRecognition(captureGeneration) else { return }
         }
         if checkProfile, let readWakeProfile {
             let saved = try await readWakeProfile()
             if saved?.revision != wakeProfile?.revision {
                 wakeProfile = saved?.matchesName == true ? saved : nil
             }
-            guard vadGeneration == captureGeneration else { return }
+            guard acceptsRecognition(captureGeneration) else { return }
         }
         if let profile = wakeProfile, unavailableWakeRevision != profile.revision {
             do {
@@ -210,7 +210,7 @@ extension SpeechPerceptionAgent {
         } else {
             await updateKeywordProbe(result.windows, capturedAt: capturedAt)
         }
-        guard vadGeneration == captureGeneration else { return }
+        guard acceptsRecognition(captureGeneration) else { return }
         let input = acceptedInput.assigning(turn: currentTurn)
         activeInput = input
         if beganTurn { try presentTranscript("", input: input) }
@@ -265,7 +265,7 @@ extension SpeechPerceptionAgent {
         if input.turn != nil {
             await pcmPreparation.reset()
         }
-        guard vadGeneration == captureGeneration else { return }
+        guard acceptsRecognition(captureGeneration) else { return }
         try emit(.toolCall(Self.transcript.call(["text": String(text.suffix(320))])), input: input)
         try emit(.toolCall(Self.finishTranscript.call([:])), input: input)
         try emit(.control("agent.finished"), input: input)
@@ -275,7 +275,7 @@ extension SpeechPerceptionAgent {
                     .final, text: text, generation: captureGeneration, oldestWindowBeforeOnset: oldestWindowBeforeOnset,
                     wakeMatch: nameMatch, nameOnly: nameOnly, interruptionMatch: keywordMatch
                 ).message(), parent: input)
-            guard vadGeneration == captureGeneration else { return }
+            guard acceptsRecognition(captureGeneration) else { return }
             publishedRecognitionFinal = true
         }
         try await resetListening(
@@ -301,7 +301,7 @@ extension SpeechPerceptionAgent {
         await closeWakeStream()
         resetKeywordProbe()
         let failedInput = activeInput?.assigning(turn: currentTurn)
-        if let failedInput, failedInput.turn != nil, !publishedRecognitionFinal {
+        if acceptsRecognition(captureGeneration), let failedInput, failedInput.turn != nil, !publishedRecognitionFinal {
             let detail = String(decoding: String(describing: error).utf8.prefix(496), as: UTF8.self)
             do {
                 try await communicate(
@@ -313,7 +313,7 @@ extension SpeechPerceptionAgent {
                     parent: failedInput)
             } catch { reportError(error, input: failedInput) }
         }
-        guard vadGeneration == captureGeneration else { return }
+        guard acceptsRecognition(captureGeneration) else { return }
         let failedSession = sessionID
         let failedGeneration = nativeCaptureGeneration
         let failedRecognition = recognitionTurn

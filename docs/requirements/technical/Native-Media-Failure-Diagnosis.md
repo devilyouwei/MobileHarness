@@ -11,7 +11,7 @@
 - `PlatformKit/Audio/SpatialAudioCapture.swift`：原生运行通知保留 NSError（domain/code/userInfo）；缺失原生错误使用明确 runtimeFailed；原生中断使用 interrupted。启动未运行使用 startFailed 或 interrupted，并优先保留已收到的原生失败。停止先关闭本代通知接纳，再停止并加入原生回调，避免清理产生迟到故障。
 - 同文件的通知桥独立于 FOA 硬件后端，在 macOS/iOS 均编译，以实际 NotificationCenter 通知测试错误传播；测试不得请求权限或打开设备。首个失败同时传给 readiness、PCM source 和 Platform 报告，重复事件不覆写主因。
 - `PlatformKit/Audio/MicrophoneFrame.swift`：补充 runtimeFailed/startFailed 原生错误分类，不改变已有 PCM 验证。
-- `Actions/Speech/Detection/AudioDetectionExecution.swift` 及本目录 README：穷举映射兼容新增错误，直接传播原生启动/运行失败，不将其映射成格式错误；不改变检测生命周期。
+- `Actions/Apps/Speech/Detection/AudioDetectionExecution.swift` 及本目录 README：穷举映射兼容新增错误，直接传播原生启动/运行失败，不将其映射成格式错误；不改变检测生命周期。
 - `Tests/PlatformKit/Audio/AudioCaptureReadinessTests.swift`：覆盖原生错误、无 payload、中断、启动前/后失败、重复/迟到事件及无关 session 隔离。
 - 更新 Audio README 和测试 README，验证记录放 `docs/validation/`。不改变模块边界、Gateway、Writer、媒体采集策略，不推测性关闭 FOA 或自动重拍。
 
@@ -40,7 +40,7 @@ Apple 恢复建议：[QA1749](https://developer.apple.com/library/archive/qa/qa1
 用户授权修复：Action 的可报告失败进入原有结果观察/ReACT，不关闭聆听或取消整个回复；打开新窗口不隐式关闭已有窗口。
 
 - 保留 AgentChatWorker/Gateway 已有显式模型调用失败观察与回合屏障，增加回归证明 thrown Action、失败报告均能续推且下一输入仍可执行；取消、反馈投递失败不伪装成可重试业务错误。
-- Actions/Speech/Listening/VoiceSessionCoordinator 分离采集故障与用户停止。采集故障保留回复、聆听意图与会话身份，真实停止损坏的采集；每次用户开启的聆听会话至多一次自动重建。重建先加入旧采集/播放/原生清理，再重新 openCapture，只有首 PCM 到达才显示恢复；回复/录像屏障期间延后接纳采集。重建失败或第二次故障显示不可用，等待用户重新启用，不循环重试、不 replay 拍照/保存。用户关闭、设置切换、根关闭取消并加入恢复，旧任务不能重新打开麦克风。
+- Actions/Apps/Speech/Listening/VoiceSessionCoordinator 分离采集故障与用户停止。采集故障保留回复、聆听意图与会话身份，真实停止损坏的采集；每次用户开启的聆听会话至多一次自动重建。重建先加入旧采集/播放/原生清理，再重新 openCapture，只有首 PCM 到达才显示恢复；回复/录像屏障期间延后接纳采集。重建失败或第二次故障显示不可用，等待用户重新启用，不循环重试、不 replay 拍照/保存。用户关闭、设置切换、根关闭取消并加入恢复，旧任务不能重新打开麦克风。
 - PlatformKit/Audio 的原生完整 stop 释放采集/播放引擎及连接，使下一次启动使用新图；媒体服务重置作为独立原生事件终止失效流/播放等待，保留原生错误。平台仅报告事实，是否恢复由 Actions 决定。
 - 原生 interruption/route-change 仍停止实际音频；不把音频故障变成用户主动 cancelReply。保留明确用户停止的回复取消语义。
 - Assistant 常驻 Instructions 及 Photography/ApplicationControl/WebBrowsing 教学说明多窗口独立管理。无明确关闭/丢弃要求，不因新目标、浏览网页或 Task 切换关闭旧窗口；删除 Photography 隐式 Task 收尾关闭规则，保存后也保留窗口。关闭破坏临时媒体的语义不变。

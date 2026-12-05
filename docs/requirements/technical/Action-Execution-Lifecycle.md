@@ -123,7 +123,7 @@ protocol ActionPauseControl: Sendable {
 
 沿用现有类型和领域词汇。一次调用用 `callID`，一次实际执行用 `executionID`，一条生命周期控制请求用 `controlID`，一次模型轮次用 `roundID`。控制请求顺序用 `controlSequence`，执行状态的版本用 `stateVersion`。变量名标出对象和角色，例如 Assistant 使用 `activePlaybackExecutionID`，执行层使用 `pendingControl`。方法与协议名称说明执行、控制或反馈职责。
 
-复用现有职责明确的文件。[AgentOutput.swift](../../../MobileHarness/Agents/Support/Core/Output/AgentOutput.swift) 保留 `ActionCall` 和 Agent 反馈消息，[ActionExecutionTransport.swift](../../../MobileHarness/Agents/Support/ActionExecutionTransport.swift) 把执行和控制契约接到 Gateway 的通用传输端点，[ExecutionResult.swift](../../../MobileHarness/Actions/Support/Contracts/ExecutionResult.swift) 保留执行开始和终态类型，[PlaybackActions.swift](../../../MobileHarness/Actions/Speech/Playback/PlaybackActions.swift) 继续拥有播报业务入口。新增的中立控制请求、回执和能力协议归入 Actions Support Contracts 的 `ActionControl.swift`，状态变化类型随执行反馈契约归属。
+复用现有职责明确的文件。[AgentOutput.swift](../../../MobileHarness/Agents/Support/Core/Output/AgentOutput.swift) 保留 `ActionCall` 和 Agent 反馈消息，[ActionExecutionTransport.swift](../../../MobileHarness/Agents/Support/ActionExecutionTransport.swift) 把执行和控制契约接到 Gateway 的通用传输端点，[ExecutionResult.swift](../../../MobileHarness/Actions/Support/Contracts/ExecutionResult.swift) 保留执行开始和终态类型，[PlaybackActions.swift](../../../MobileHarness/Actions/Apps/Speech/Playback/PlaybackActions.swift) 继续拥有播报业务入口。新增的中立控制请求、回执和能力协议归入 Actions Support Contracts 的 `ActionControl.swift`，状态变化类型随执行反馈契约归属。
 
 ### Speech 首个接入
 

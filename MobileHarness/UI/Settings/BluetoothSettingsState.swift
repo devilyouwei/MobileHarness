@@ -8,7 +8,7 @@ public enum BluetoothConnectionPhase: String, CaseIterable, Sendable {
     case idle, connecting, connected, disconnecting, failed
 }
 public enum BluetoothDeviceRowIntent: Sendable { case connect, openDetail, unavailable }
-public struct BluetoothDeviceRow: Identifiable, Sendable, Hashable {
+public struct BluetoothDeviceRow: Codable, Identifiable, Sendable, Hashable {
     public let id: String
     public let name: String
     public init(id: String, name: String) {
@@ -38,14 +38,10 @@ public protocol BluetoothControlling: AnyObject {
     func tryAction(_ action: BluetoothArmAction)
     func setMotorVelocity(id: Int, value: Double)
     func stopMotorControl()
-    func openPage()
-    func closePage()
-    func scan()
-    func stopScan()
+    func scan() async throws -> [BluetoothDeviceRow]
     func connect(_ id: String)
     func disconnect()
     func forget()
-    func openSystemSettings()
 }
 
 public enum BluetoothArmAction: String, CaseIterable, Identifiable, Sendable {
@@ -143,19 +139,6 @@ public final class BluetoothSettingsState {
     /// Manual controls remain available for takeover while a previous operation is active.
     public var canControl: Bool { phase == .connected && !recoveryStage.busy }
 
-    public internal(set) var connectionPresentation: BluetoothConnectionStatus = .disconnected
-    private var connectionRevision: UInt64 = 0
-    @discardableResult public func presentBluetoothConnection(_ value: BluetoothConnectionStatus, revision: UInt64)
-        -> Bool
-    {
-        guard presentationAdmission?.acceptsRetained() ?? true, revision > 0, revision >= connectionRevision else {
-            return false
-        }
-        guard revision != connectionRevision || value == connectionPresentation else { return false }
-        connectionRevision = revision
-        connectionPresentation = value
-        return true
-    }
     public init() {}
     public var controlReady: Bool { phase == .connected && !recoveryStage.busy }
     public var connectionBusy: Bool {
@@ -282,7 +265,7 @@ public enum DeviceSettingsUpdate {
 }
 
 @MainActor
-public protocol DeviceSettingsPresenting: UIPresentationAccess, BluetoothConnectionPresenting {
+public protocol DeviceSettingsPresenting: UIPresentationAccess {
     var availability: BluetoothAvailability { get }
     var phase: BluetoothConnectionPhase { get }
     var scanning: Bool { get }
@@ -320,24 +303,8 @@ extension BluetoothSettingsState: DeviceSettingsPresenting {}
 
 @MainActor
 public final class UIDeviceSettingsContainer {
-    public func stateSnapshot() async throws -> UIStateSnapshot {
-        try Task.checkCancellation()
-        return UIStateSnapshot(
-            path: "ui.devices",
-            business: [
-                "phase": .text(state.phase.rawValue), "scanning": .flag(state.scanning),
-            ],
-            runtime: [
-                "available": .flag(state.isPresentationAvailable),
-                "recovery": .text(state.recoveryStage.rawValue),
-            ], meanings: ["business.phase": "Displayed device connection phase; not a physical motion phase"],
-            stateValues: [
-                "business.phase": BluetoothConnectionPhase.allCases.map(\.rawValue),
-                "runtime.recovery": BluetoothRecoveryStage.allCases.map(\.rawValue),
-            ])
-    }
 
-    public let requests = UIRequests<DeviceInput, Void>(producer: "ui.settings.device")
+    public let requests = UIRequests<DeviceInput, DeviceReply>(producer: "ui.settings.device")
 
     public let state = BluetoothSettingsState()
     public var presentation: any DeviceSettingsPresenting { state }
@@ -349,6 +316,11 @@ public final class UIDeviceSettingsContainer {
     }
     func stopPresentation() { state.pendingPresentation = nil }
     init(admission: UIPresentationAdmission) { state.presentationAdmission = admission }
+}
+
+public enum DeviceReply: Sendable {
+    case completed
+    case nearby([BluetoothDeviceRow])
 }
 
 public struct DeviceInput: Sendable {

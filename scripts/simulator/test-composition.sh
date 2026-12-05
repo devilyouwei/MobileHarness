@@ -23,16 +23,24 @@ cleanup_composition() {
 }
 trap cleanup_composition EXIT
 composition_build="${MOBILEHARNESS_COMPOSITION_DERIVED_DATA:-build/CompositionAcceptanceDerivedData}"
+# Provider saves use Security.framework even when local models are selected.
+mkdir -p "$composition_build"
+composition_entitlements="$(cd "$composition_build" && pwd)/composition.entitlements"
+plutil -create xml1 "$composition_entitlements"
+plutil -insert application-identifier -string MHACCEPT01.dev.mobileharness.app "$composition_entitlements"
 MOBILEHARNESS_BUILD_VARIANT=simulator xcodebuild -project MobileHarness.xcodeproj -scheme MobileHarnessSimulator \
     -configuration Debug -destination "platform=iOS Simulator,id=$composition_device" \
     -derivedDataPath "$composition_build" \
     -disableAutomaticPackageResolution -onlyUsePackageVersionsFromResolvedFile -skipPackageUpdates \
-    'SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) APP_COMPOSITION_ACCEPTANCE' ARCHS=arm64 ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO build
+    'SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) APP_COMPOSITION_ACCEPTANCE' ARCHS=arm64 ONLY_ACTIVE_ARCH=YES \
+    CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- \
+    'CODE_SIGN_ENTITLEMENTS=$(COMPOSITION_ENTITLEMENTS_$(TARGET_NAME))' \
+    COMPOSITION_ENTITLEMENTS_MobileHarnessSimulator="$composition_entitlements" build
 xcrun simctl boot "$composition_device"
-run_simctl 180 bootstatus "$composition_device" -b
-run_simctl 60 install "$composition_device" "$composition_build/Build/Products/Debug-iphonesimulator/MobileHarnessSimulator.app"
+run_simctl 300 bootstatus "$composition_device" -b
+run_simctl 180 install "$composition_device" "$composition_build/Build/Products/Debug-iphonesimulator/MobileHarnessSimulator.app"
 composition_container="$(xcrun simctl get_app_container "$composition_device" dev.mobileharness.app data)"
-run_simctl 60 launch "$composition_device" dev.mobileharness.app
+run_simctl 120 launch "$composition_device" dev.mobileharness.app
 for ((attempt=0; attempt<180; attempt++)); do
     if [[ -f "$composition_container/Documents/composition-acceptance.json" ]]; then
         cp "$composition_container/Documents/composition-acceptance.json" "$composition_build/composition-acceptance.json"

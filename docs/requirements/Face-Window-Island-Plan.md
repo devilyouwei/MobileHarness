@@ -31,7 +31,7 @@
 
 - UI/Components/Window 新增同目录 WindowAppearance.swift，拥有通用 WindowIcon（系统symbol、单个emoji、自定义图片Data）及原生字体测量／卡片宽度规则。无图标时保持左槽。图片最多1MiB、尺寸最多4096×4096，接纳时ImageIO缩放为最长边96像素PNG；错误明确invalidIcon，不读文件／网络，不增加异步任务。
 - WindowState.present增加可选icon参数，随窗口身份保留规范化图标；layout/present依据标题和字体更新卡片宽度，旋转／字体变化保留卡片中心并约束到安全范围，普通窗口几何独立。WindowHost使用同字号渲染和测量，观察Dynamic Type变化；最小化图标22pt，图片等比完整显示，不侵占标题／关闭命中。
-- Actions/Camera/CameraCoordinator、Actions/Web/WebExecutionService在创建窗口时分别提供camera.fill／globe系统图标；通用UI不根据业务content猜图标。UI/Window、UI模块、Actions/Camera、Actions/Web及总体设计同步接口说明。
+- Actions/Apps/Camera/CameraCoordinator、Actions/Apps/Web/WebExecutionService在创建窗口时分别提供camera.fill／globe系统图标；通用UI不根据业务content猜图标。UI/Window、UI模块、Actions/Camera、Actions/Web及总体设计同步接口说明。
 - Xcode工程为WindowAppearance增加源码导航引用，编译所有权仍由UI包目标持有。scripts/checks/check-modelkit-boundaries.py仅为新WindowAppearance文件声明原生AppKit测量与ImageIO图标处理权限，保持UI零项目依赖。Tests/UI/WindowStateTests覆盖中英文／emoji标题、短长宽度／封顶／窄屏／字体尺寸变化、位置与模式保留、各类图标、非法图片／符号及清理；更新测试和脚本README。
 - 执行完整check与四项iOS构建，记录实际结果；真实iOS图标、截断、关闭按钮及拖动触控验收单列，不把状态测试或编译当成真机效果。
 
@@ -53,8 +53,8 @@
 附件 task_116 的执行回执显示 open 成功、takePhoto 随即 unavailable；原生运行回执早于 UI 接纳首帧，导致拍摄方向尚未建立。修复范围如下，不更改 Gateway 的 ReAct 调度语义，不以固定延时伪造就绪。
 
 - UI/Camera/UICameraContainer 在 CameraPresenting 增加类型化首帧方向等待接口；同根最多一个等待者，超限明确 busy。接纳新鲜视频帧时完成，不向 Facts 发布逐帧事件；根令牌与视频 generation 拒绝过期回执。取消、后台、停止、渲染失败解除等待，10秒无有效首帧返回明确超时，计时任务取消并加入。
-- CameraState 的只读拍摄方向只接受新鲜帧。Actions/Camera 的 open 在窗口挂载、采集运行后等待首帧；PhotoSession 在倒计时结束、RecordingSession 在配置与音频交接后再次等待有效方向并重验生命周期。失败保留已打开的错误窗口，不触发实际拍摄。原生 Foundation 继续拥有设备状态，UI 仅确认呈现几何。
-- 在既有 UI 测试文件覆盖延迟首帧、复用、容量、超时、取消、后台/根停止及旧帧拒绝；保留组合步骤顺序与终态反馈回归。同步 UI/Camera、Actions/Camera 以及模块技术文档，记录自动化、四项构建、资源/签名与真机安装结果；不将替身测试视为真实摄录验收。
+- CameraState 的只读拍摄方向只接受新鲜帧。Actions/Apps/Camera 的 open 在窗口挂载、采集运行后等待首帧；PhotoSession 在倒计时结束、RecordingSession 在配置与音频交接后再次等待有效方向并重验生命周期。失败保留已打开的错误窗口，不触发实际拍摄。原生 Foundation 继续拥有设备状态，UI 仅确认呈现几何。
+- 在既有 UI 测试文件覆盖延迟首帧、复用、容量、超时、取消、后台/根停止及旧帧拒绝；保留组合步骤顺序与终态反馈回归。同步 UI/Camera、Actions/Apps/Camera 以及模块技术文档，记录自动化、四项构建、资源/签名与真机安装结果；不将替身测试视为真实摄录验收。
 
 ## 2026-11-03 拍摄组合入口与失败策略（151）
 
@@ -158,7 +158,7 @@ Completed: cross-module descriptions are integrated into the existing sections; 
 - IslandState按有效detail分为详情与无详情状态两组，各组沿用rank/最新排序；详情拥有独立展开偏好，上部状态更新/抢占/结束不清除或收起详情。无实时状态时展开顶部不重复目标；收起时可用目标作为紧凑身份。无详情时保持原有图标状态行为。组件不识别Task/Camera等业务owner。
 - IslandHost上部读取状态活动，下部从详情活动读取primary/tone/text/thumbnail；原有手势始终操作详情活动。普通更新与频谱不触发重新展开，根/图片生命周期不变。
 - 系统投影分别过滤liveActivity，持续详情作为快照身份锚点，实时状态填入顶部指标；新增可选详情图标/色调和顶部存在标记，兼容读取旧快照。Widget展开区同时呈现实时状态和独立任务详情；系统动画时机仍由iOS控制。Action入口/内容参数不变，领域适配继续独立发布现有槽。
-- 更新UI组件、Actions/UI/Runtime和总体技术文档，移除当前整体抢占描述。回归覆盖低优先语音仍显示、高优先相机不隐藏目标、收起后状态更新不重开、任务/状态分别结束、多个详情抢占恢复、后台与两端同源投影及旧快照兼容。运行完整check、四项iOS构建；模拟器用仓库外测试壳实际操作独立任务与实时状态组合，不把模拟数据视为真语音/相机验收。
+- 更新UI组件、Actions/Apps/UI/Runtime和总体技术文档，移除当前整体抢占描述。回归覆盖低优先语音仍显示、高优先相机不隐藏目标、收起后状态更新不重开、任务/状态分别结束、多个详情抢占恢复、后台与两端同源投影及旧快照兼容。运行完整check、四项iOS构建；模拟器用仓库外测试壳实际操作独立任务与实时状态组合，不把模拟数据视为真语音/相机验收。
 
 
 ## 2026-11-02 展开岛双行布局与模拟器验收（141）
@@ -242,7 +242,7 @@ Completed: cross-module descriptions are integrated into the existing sections; 
 
 - 系统队列、心跳、注意力账本与原生ActivityKit驱动合并至UI/IslandSystemPresentation.swift，删除Components/IslandLiveActivity.swift。保留驱动协议用于真实平台隔离和自动化替身。
 - UI/Components/IslandActivityAttributes.swift归并中立内容/详情/指示器/系统快照类型；IslandState只保留活动、资源和生命周期管理，布局几何/手势判定移入IslandHost同文件的跨平台部分。将App/Widget重复指示器绘制、计时、频谱投影及其尺寸常量归并到现有Components目录内IslandIndicators.swift；两个宿主只负责自身布局及平台能力选择，系统用静态频谱、不启动App循环动画。扩展只编译共享内容、共享指示器及Widget入口三份文件。
-- Actions/UI/Runtime/IslandActions.swift归并通用参数校验、Action声明、模块绑定及执行服务，删除IslandPresentationService.swift；IslandDomainPresentation保留业务状态投影和生产者窄端口，不进入UI。内容决定的伸缩、动画、计时仍归UI组件。
+- Actions/Apps/UI/Runtime/IslandActions.swift归并通用参数校验、Action声明、模块绑定及执行服务，删除IslandPresentationService.swift；IslandDomainPresentation保留业务状态投影和生产者窄端口，不进入UI。内容决定的伸缩、动画、计时仍归UI组件。
 - 删除IslandMotion、large/custom枚举及无效width/height/animation存储、Action参数广告；旧请求在纯校验入口明确拒绝，不保留执行分支。保留已持久化系统快照/现有旧内容的最小兼容解码，不保留双渲染路径。导航路由、现有状态公开程度等本轮不扩展重构。
 - 更新Xcode共享源、边界检查和对应技术README；回归覆盖旧尺寸/动效拒绝及现有图标/计时/展开、版本和后台链。执行完整检查、四构建、签名和资源验证，尝试真机安装；不操作模拟器界面。外观和业务交互保持现状。
 
@@ -254,7 +254,7 @@ Completed: cross-module descriptions are integrated into the existing sections; 
 
 - UI通用IslandIndicator增加elapsed(startedAt: Date)，两端同源序列化起点；UI组件使用SwiftUI原生计时文字，无每秒业务Task、Action或ActivityKit更新。等宽数字16pt，和18pt主图标垂直居中，专用44pt槽，仅横向增加空间，岛高不变、靠硬件区域无内侧间距。外侧沿用5pt，不修改系统状态栏策略。
 - Actions域适配器只维护连续listening的起点并提交elapsed，UI内聚计时样式；通用Action参数说明同步elapsed及标准Date编码，Skill说明紧凑区的计时附件例外；保留原有旧快照兼容。
-- 自动化覆盖计时编码/无效起点、固定高度和硬件对齐、相同聆听保持起点与重新聆听重计。更新UI/Components、Actions/UI/Runtime技术README及验证记录；执行check.sh、四项iOS构建、签名资源校验并尝试安装真机，仍不操作模拟器界面。
+- 自动化覆盖计时编码/无效起点、固定高度和硬件对齐、相同聆听保持起点与重新聆听重计。更新UI/Components、Actions/Apps/UI/Runtime技术README及验证记录；执行check.sh、四项iOS构建、签名资源校验并尝试安装真机，仍不操作模拟器界面。
 
 ## 2026-11-02 后台语音连续与灵动岛同源（133）
 
@@ -359,7 +359,7 @@ Completed: cross-module descriptions are integrated into the existing sections; 
 
 - UI/Components/IslandHost删除prefersStatusBarHidden及让位逻辑，始终保留系统时间/信号/电量。UI/IslandState的IslandLayout为顶部中心保护区和安全区下正文分别建模：紧凑左右槽满足系统预留区时横向展开，单侧横向空间允许时外侧留白可收至12pt；空间不足时保留22pt内容与外侧黑色留白，将两槽移入同一岛身向下延展的区域，不删除附件；展开态窄顶部与宽正文连成一体，宽正文只在状态栏下出现，不用大矩形覆盖状态栏。无硬件岛时仍在安全区域内呈现。几何、轮廓、命中与动画全部内聚UI。
 - IslandContent增加兼容旧JSON的可选expansionID，中立语义是内容新阶段需要展开；新token首次接纳时展开并选中该活动，同token进度更新不重新抢焦点，用户手动收起保持。移除当前展开活动时收回，并恢复其他紧凑状态；其他活动结束不收起当前详情。复用revision/generation和真实completion，不创建延迟伪完成或第二套选择状态。
-- Actions/UI/Runtime/IslandDomainPresentation按实际任务身份发布expansionID，标题/说明/执行记录按钮复用原有事实与固定请求链；任务终态立刻移除Task活动，删除原3秒Task终态计时，蓝牙计时保留。首个任务详情采用左侧状态图标与标题、右侧轻量加载、下方状态说明和执行记录操作的紧凑排版，无假进度。并发任务保留聚合，当前任务变更触发新的展开；UI不理解Task身份或状态。
+- Actions/Apps/UI/Runtime/IslandDomainPresentation按实际任务身份发布expansionID，标题/说明/执行记录按钮复用原有事实与固定请求链；任务终态立刻移除Task活动，删除原3秒Task终态计时，蓝牙计时保留。首个任务详情采用左侧状态图标与标题、右侧轻量加载、下方状态说明和执行记录操作的紧凑排版，无假进度。并发任务保留聚合，当前任务变更触发新的展开；UI不理解Task身份或状态。
 - UI/Conversation移除Face任务文字条以及对应字幕布局空位，不删除执行记录数据或异常提示。技术README同步UI/Components、UI/Conversation、Actions/Runtime及整体跨模块流。
 - 自动化覆盖状态栏两侧避让、向下连接轮廓、窄屏完整附件、自动展开/更新/手动收起/结束/并发/迟到回执及真实领域接入。执行check.sh与四套iOS构建，分开进行以减少时间敏感用例干扰；真机独立验证状态栏、任务起止和详情按钮，无法完成的项目明确记录。
 
@@ -404,7 +404,7 @@ Completed: cross-module descriptions are integrated into the existing sections; 
 - UI/Components/IslandHost改为IsleView适配器：直接使用库的黑色外观、内边距、圆角及animateIn/animateOut；左槽接最高权重状态图标、右槽接真实频带/加载/进度/录制附件；展开centerView接文字、计时、通用按钮及活动选择。SDK内容槽是视图边界，Action/Agent不import Isle。
 - 根仍持有唯一IslandState与场景非key宿主；保留容量、身份/版本/代际、交互请求及真实完成语义。仅采用SDK纯视图，不采用其全局singleton/无界通知队列/自动消失计时器。最多一个在途退出和一个最新待呈现目标；替换按库退出→入场，旧请求明确取消。SDK退出completion直接确认退场；入场SDK未暴露completion，CATransaction结束后由短寿命主runloop CADisplayLink核验根层动画已移除且presentation与目标一致，两次连续稳定采样确认完成，防止SDK刘海入场三段动画的第一段回调提前确认。观察器仅有限过渡期间存在，不创建显示线程、不生成业务帧任务，不按固定延时伪造。后台立即移除、撤销观察器并解除等待；同一渲染周期内根失活后重新开启也按generation清掉旧SDK实例与观察器，不等待上一代动画结束。
 - 尺寸适配只负责将受限请求映射到SDK内容区域、旋转安全区和硬件避让；原生几何变化也在组件内推进transition并取消旧尺寸等待，避免旋转动画继承已完成回执；删除旧轮廓计算及相关测试，保留可验证的SDK尺寸/内容映射测试。状态栏让位、外围触摸透传及Reduce Motion仍在UI组件适配层内，不传给调用方。默认spring使用SDK动画；已有smooth参数及Reduce Motion使用120ms无弹性淡入淡出，保留显式参数含义。SDK缺少通用的连续尺寸morph，替换沿其退出后入场方式执行。
-- Actions/UI/Runtime既有呈现服务和领域投影继续统一接入同一IslandState；验证聆听、说话频谱、蓝牙、相机倒计时/录像/待处置及Task的内容映射和按钮链，不改变Foundation设备操作。
+- Actions/Apps/UI/Runtime既有呈现服务和领域投影继续统一接入同一IslandState；验证聆听、说话频谱、蓝牙、相机倒计时/录像/待处置及Task的内容映射和按钮链，不改变Foundation设备操作。
 - 同步UI及Components README、总体第三方依赖说明、许可索引和验证记录。执行check.sh、四套iOS构建、资源/签名校验，并运行链接实际SDK的原生模拟器展示。漂亮与否以实际画面验收，不以构建通过代替。集成验证中修正领域投影夹具复用上一阶段deadline的问题：蓝牙与倒计时分别等待本阶段可观察条件，保留有界超时及完整按钮断言。
 
 本轮第三方视觉壳替换、通用SDK适配与README已完成。完整check.sh、四套iOS构建、原生模拟器受控验收及资源/许可/签名检查通过；121已安装，真机因锁屏未启动验收。证据与限制见[验证记录](../validation/Window-Camera.md)。
@@ -431,7 +431,7 @@ Completed: cross-module descriptions are integrated into the existing sections; 
 检查发现：UI IslandButton枚举、按钮文字与recordingID校验写死相机/导航业务；Actions服务重复维护领域slot身份和revision，并读取selectedID决定是否等待退出；领域投影直接读取service.state。此次在现有目录整理，不改外观、不增加目录。
 
 - UI/IslandState.swift：通用按钮为有界id/title/value（value不透明），组件只验证结构及已登记的精确按钮、活动revision/generation；删除录像专有字段和未被渲染使用的pulse字段。稳定slot身份、去重、容量及revision由组件独占；根失活统一清理。新增有限结束/尺寸呈现端口，组件自行判断受影响的左右槽/展开内容并等待真实renderer回执，调用者不检查transition/selectedID；底层configure、renderer、acknowledge和waitForPresentation收为UI模块内部，测试通过@testable注入回执，生产调用方不能伪造动画完成。
-- Actions/UI/Runtime：服务保留上下文owner派生、Action参数校验及返回序列化，state私有化；领域投影消费窄协议（available/generation、发布、频谱、错误），不持有组件内部状态。业务按钮id与文案由Actions的IslandDomainControl生成；Agents内IslandControlIntent按稳定id契约验证及路由，录像ID有效性在执行边界验证，通用UI不识别业务值。领域状态映射、rank和3秒业务提示寿命继续留在领域适配层，不移入基础UI。
+- Actions/Apps/UI/Runtime：服务保留上下文owner派生、Action参数校验及返回序列化，state私有化；领域投影消费窄协议（available/generation、发布、频谱、错误），不持有组件内部状态。业务按钮id与文案由Actions的IslandDomainControl生成；Agents内IslandControlIntent按稳定id契约验证及路由，录像ID有效性在执行边界验证，通用UI不识别业务值。领域状态映射、rank和3秒业务提示寿命继续留在领域适配层，不移入基础UI。
 - Agents/ApplicationControl：从组件验证后的按钮取声明，按本模块业务白名单解释并校验停止录像身份，继续原有Photographer/Gateway请求链；未知id或非法value明确拒绝，不执行任意Action路径。
 - Agents与Actions保持已有独立依赖，不能为共享按钮枚举而新增直接import；双方只通过UI中立的id/title/value契约连接，集成测试校验生产声明与消费白名单兼容。
 - 更新上述README及总体跨模块说明，替换旧业务枚举/recordingID契约。测试通用自定义按钮、重复id/过期点击拒绝、slot根代际与去重、移除右槽仍等待真实回执、业务白名单及录像请求链；check.sh、四套iOS构建。当前无需重新调整视觉或声称真机验收。
@@ -463,8 +463,8 @@ Completed: cross-module descriptions are integrated into the existing sections; 
 - UI/Components/IslandHost关闭UIHostingController重复安全区注入；紧凑头部只显示左侧最高rank且同级最新的图标，右侧独立可选spectrum/loading/progress/recording槽，不显示任何文字、计时或辅助小图标。其他状态保存在有界活动栈，展开才列出。
 - UI/IslandState增加可选trailing及独立右侧选择、可测试安全布局；紧凑附着区为系统状态左右各保守预留120pt，最多184pt；模拟器检查后右槽不足18pt隐藏、五柱按实际槽宽缩窄，左槽不足12pt时回退安全区下方胶囊，不操纵／隐藏系统状态图标。无公开硬件岛边界API，按安全区估算126×37硬件区域，真实机型避让需独立验收。
 - 展开保留顶部窄头部，文字、计时和操作全部位于安全区以下的圆角内容体；原生同拓扑曲线在紧凑胶囊与带颈部的水滴形状间连续变形。使用单个可中断UIViewPropertyAnimator的真实completion，形状和内容同步；Reduce Motion短淡入淡出，背景停动画。外围和圆角透明区触摸透传。
-- Actions/UI/Runtime继续使用同一IslandContent类型化接口；领域按实际事实提供左图标及可选右动画；允许symbol为空但trailing非空的右侧专用活动（仍需可访问标题），不挤占左图标，新增聆听／思考状态，回复频谱放在右槽、消费真实32频带合并5柱，不生成假音频、不逐帧Action。Camera／Bluetooth／Task保留原有业务请求链。
-- 更新UI、Components、Actions/UI/Runtime及总体README；覆盖同级最新、独立左右选择、降级隐藏、紧凑／展开安全区、频谱失活和调用链。执行check.sh、四iOS构建、资源与签名校验；模拟器／真机实际视觉验收单独记录。
+- Actions/Apps/UI/Runtime继续使用同一IslandContent类型化接口；领域按实际事实提供左图标及可选右动画；允许symbol为空但trailing非空的右侧专用活动（仍需可访问标题），不挤占左图标，新增聆听／思考状态，回复频谱放在右槽、消费真实32频带合并5柱，不生成假音频、不逐帧Action。Camera／Bluetooth／Task保留原有业务请求链。
+- 更新UI、Components、Actions/Apps/UI/Runtime及总体README；覆盖同级最新、独立左右选择、降级隐藏、紧凑／展开安全区、频谱失活和调用链。执行check.sh、四iOS构建、资源与签名校验；模拟器／真机实际视觉验收单独记录。
 - 参考[Apple Live Activities](https://developer.apple.com/design/human-interface-guidelines/live-activities)的compact leading/trailing与expanded区分、[UIHostingController.safeAreaRegions](https://developer.apple.com/documentation/swiftui/uihostingcontroller/safearearegions)；查看[原生流体示例](https://github.com/stolyarenkoks/Dynamic-Island-SwiftUI-Demo)但不复制其代码或引入依赖，曲线由本项目自行实现。
 
 ## 2026-11-01 通用 App 内灵动岛实施
@@ -474,7 +474,7 @@ Completed: cross-module descriptions are integrated into the existing sections; 
 - 紧凑岛身保留44pt实际按钮高度；回复频谱作为底边外侧24pt装饰层，硬遮罩限制在左右圆角切点之间，区域不接收触摸，避免频谱落在硬件遮挡区。
 - 紧凑布局采用210pt内容宽度（仍受屏幕减32pt约束），为估算126pt硬件区保留中间空位，左右只放小图标／计时，避免把标题挤到状态栏；完整标题在展开与无硬件岛布局展示。该估算仍需真机避让验收。
 - UI 根增加唯一 island 状态和 ui.island facts，Components 提供场景绑定透明非 key 宿主、通用内容槽及原生可中断动画。普通页面／窗口上方显示，外围触摸透传，硬件区域只作背景延展；真实操作位于安全区。紧凑／展开／大展开／自定义尺寸受屏幕和内容约束，旋转重新布局；Reduce Motion、动态字体和后台清理统一处理。
-- Actions/UI/Runtime 增加 IslandPresentationService、IslandModule 与 @Action present/update/end/setPresentation，使用类型化领域更新及固定交互身份，不允许任意可执行路径。领域直接复用同一呈现服务，Agent 跨域呈现通过固定 Action；Photography／ApplicationControl 只按需向模型暴露 setPresentation，Basic 常驻目录不增加。
+- Actions/Apps/UI/Runtime 增加 IslandPresentationService、IslandModule 与 @Action present/update/end/setPresentation，使用类型化领域更新及固定交互身份，不允许任意可执行路径。领域直接复用同一呈现服务，Agent 跨域呈现通过固定 Action；Photography／ApplicationControl 只按需向模型暴露 setPresentation，Basic 常驻目录不增加。
 - 接入适配器由Actions根拥有，只观察既有领域呈现快照（Task摘要、连接状态、拍摄状态及回复频带），使用容量1唤醒槽和单个到期计时器；不观察Action执行日志，不采样原生设备。setPresentation提供spring/smooth两种有限过渡预设；连接中使用可关闭的脉冲。新增Action／State教学会增加摄影提示长度，预算随实际目录增长验证，Basic预算保持25000。
 - 已结束活动的最后owner/revision保留在本前台代最多256个身份的有界账本中，迟到present不能复活旧活动；固定领域slot复用身份，陌生身份超账本上限明确capacity，失活清空账本。
 - 每活动 owner、revision 与根 generation 独立围栏；最多8活动，Task聚合为一项，超限拒绝；每活动最新值、唯一可替换视觉过渡，有限控制等待真实呈现，后台／根停止解除等待。频谱独立最新值端口不逐帧发Action；计时只显示领域时间，不触发快门或停机。尺寸／选择与设备事实分别拥有。
@@ -486,7 +486,7 @@ Completed: cross-module descriptions are integrated into the existing sections; 
 
 真机2026110110反馈：录像启动PlatformError.busy；竖向取景的照片缩略图横转。检查发现VoiceSessionCoordinator暂停使用stopCapture而未释放AppleAudioIO的session owner；原生照片使用gravity capture角度，而窗口渲染使用sensor-to-interface角度，两者在侧躺／斜持时不同。
 
-- Actions/Speech/Listening：录像hold先关闭新聆听／语音播放准入，加入采集停止，再完整stop音频I/O并检查cleanupFailure；不取消整个回复或关闭用户聆听意图，避免当前语音录像请求等待自身。录像终态沿用代际恢复。复用可测试的实际交接函数，覆盖未释放owner、清理失败和取消；不强行清空PlatformKit的其他scope。
+- Actions/Apps/Speech/Listening：录像hold先关闭新聆听／语音播放准入，加入采集停止，再完整stop音频I/O并检查cleanupFailure；不取消整个回复或关闭用户聆听意图，避免当前语音录像请求等待自身。录像终态沿用代际恢复。复用可测试的实际交接函数，覆盖未释放owner、清理失败和取消；不强行清空PlatformKit的其他scope。
 - UI/Camera与Actions/Camera：只读快照公开当前拍摄窗口显示的sensor旋转角（原生portrait参考＋实际窗口方向），在倒计时结束、快门前冻结；照片和录像使用该角度，后续转动不修改已有成片。缺少有效画面时明确未就绪。UI不事后旋转UIImage或视频文件，保留原生EXIF／track transform；Photos保存、缩略图和相册保持同一方向。
 - PlatformKit/Vision：录像入口增加明确rotation参数；照片／录像验证有限且原生支持的角度后应用到输出connection。共享视频输出与YOLO重力坐标不改变。参考Apple RotationCoordinator与AVCaptureConnection官方文档区分preview、capture及显式orientation角度。
 - 同步相关README，测试多窗口方向与重力不一致、前后镜头参考、音频交接顺序及清理失败；运行check.sh、四iOS构建、签名／资源校验，安装新真机版本，再区分设备实际验收。
@@ -579,8 +579,8 @@ UI/Camera/CameraConversationSurface 恢复原右上角胶囊：视觉开关（ey
 | `UI/WindowState.swift`、`UI/UIContainer.swift` | 唯一根状态、十个子能力、布局、实例/revision/generation、焦点、ui.windows、根接纳和有界类型化请求 |
 | `UI/Components/WindowHost.swift` | SwiftUI 内容插槽、UIKit 容器和 UIViewPropertyAnimator、命中透传、标题控件、卡片、真实完成 |
 | `Actions/Support/Contracts/WindowCapabilities.swift` | 中立窗口操作能力；不依赖 UI 或业务设备 |
-| `Actions/UI/Navigation/WindowActions.swift`、`WindowModule.swift`、`WindowExecutionService.swift` | 纯参数校验、显式 Module 绑定、有限执行、逐实例替换取消/加入、领域生命周期端口 |
-| `Actions/Camera/` | 组合唯一窗口与现有相机、权限/租约/照片处置/后台清理；保留失败窗口 |
+| `Actions/Apps/UI/Navigation/WindowActions.swift`、`WindowModule.swift`、`WindowExecutionService.swift` | 纯参数校验、显式 Module 绑定、有限执行、逐实例替换取消/加入、领域生命周期端口 |
+| `Actions/Apps/Camera/` | 组合唯一窗口与现有相机、权限/租约/照片处置/后台清理；保留失败窗口 |
 | `UI/Camera/`、`UI/ApplicationRootView.swift` | 移除背景镜像，照片/预览/按钮/检查器统一窗口内；Face 保留相机入口 |
 | `Agents/ApplicationControl/`、`Agents/Support/AgentUIRequests.swift` | 窗口按钮类型化请求经固定 Gateway 调用，不执行相机业务 |
 | `Agents/Photographer/` | 原相机链增加本地拍摄请求 |
@@ -741,7 +741,7 @@ flowchart LR
 
 ### 文件归属、实施与验证
 
-不新建目录。PlatformKit/Vision 的 AppleCamera、CameraCapturing、CameraFrame 提供照片/视频几何、受限采集配置及原生 Camera 权威状态机/Facts，VisionContainer/PlatformContainer 显式索引和读取该节点，保持无业务依赖；Actions/Camera 负责双用途需求合并、租约、Action 和拍照闭环；Agents/VisionPerception、Photographer、ApplicationControl 负责各自类型化调用与推理所有权；UI/Camera 负责双面呈现，UI/WindowState 及 Components/WindowHost 负责通用尺寸策略；App/Composition 仅绑定同一根能力。实现后同步上述所有 owning README、MobileHarness/README.md 的跨模块流程以及 Skill 说明；当前技术 README 暂保留真实已实现设计。
+不新建目录。PlatformKit/Vision 的 AppleCamera、CameraCapturing、CameraFrame 提供照片/视频几何、受限采集配置及原生 Camera 权威状态机/Facts，VisionContainer/PlatformContainer 显式索引和读取该节点，保持无业务依赖；Actions/Apps/Camera 负责双用途需求合并、租约、Action 和拍照闭环；Agents/VisionPerception、Photographer、ApplicationControl 负责各自类型化调用与推理所有权；UI/Camera 负责双面呈现，UI/WindowState 及 Components/WindowHost 负责通用尺寸策略；App/Composition 仅绑定同一根能力。实现后同步上述所有 owning README、MobileHarness/README.md 的跨模块流程以及 Skill 说明；当前技术 README 暂保留真实已实现设计。
 
 实施顺序：①用真机输出元数据确认并修复照片/预览取景与 Camera 尺寸策略；②拆分采集需求与推理/绘制生命周期，恢复背景并隔离骨架；③接入感知 Actions、独立入口及 State/Skill；④执行自动化、四个 iOS 构建、资源校验和真机交叉验收。
 
@@ -787,7 +787,7 @@ IslandActions.swift 增加校验一致的类型化命令、可信调用上下文
 
 IslandDomainPresentation 保留领域文案和观察职责，在同步 Observation 快照之后异步调用 Action；每领域稳定活动ID与递增版本，重复内容不发送，相同失败版本可重投，新事实替代旧事实。一个观察 worker、一个 newest 唤醒槽、每领域一个最新待发命令（三个固定领域）、一个合并蓝牙过期与500ms失败重试的计时器；停止取消／加入 worker 和计时器并结束自己活动，旧 generation 的端口不得在新根写入。频谱不经 Action。
 
-涉及 Actions/UI/Runtime、ActionsBusinessAssembly（若装配签名需要）、IntegrationTests 夹具与回归、Actions/UI/Runtime／UI／模块 README 和整体设计。所有改动使用现有目录。验证内外执行等价、无 Gateway 内部调用、真实领域状态变更／结束、owner／版本／代际拒绝、失败重投／新事实覆盖、频谱不推进活动版本、停止清理；执行 check.sh 和 build-ios.sh，记录自动化与设备验收的区别。
+涉及 Actions/Apps/UI/Runtime、ActionsBusinessAssembly（若装配签名需要）、IntegrationTests 夹具与回归、Actions/Apps/UI/Runtime／UI／模块 README 和整体设计。所有改动使用现有目录。验证内外执行等价、无 Gateway 内部调用、真实领域状态变更／结束、owner／版本／代际拒绝、失败重投／新事实覆盖、频谱不推进活动版本、停止清理；执行 check.sh 和 build-ios.sh，记录自动化与设备验收的区别。
 
 权限细化：setPresentation 的外部授权是共享呈现控制（已有 Skill 可展开 Writer 活动），保留该行为；内部领域端口仅允许控制自身活动。两者由可信上下文的呈现范围决定，模型参数不能扩大范围。内容发布／更新／结束始终校验活动 owner，不把共享展开权限误用于内容写入。
 

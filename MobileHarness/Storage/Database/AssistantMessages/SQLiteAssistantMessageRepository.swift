@@ -34,13 +34,12 @@ extension SQLiteAssistantMessageRepository {
     static func saveAssistantDetails(_ decision: [String: Any], message: Int64, changed: Bool, db: Database) throws {
         if !decision.isEmpty {
             var selection = decision
-            let skills = selection.removeValue(forKey: "skills") ?? [:]
             let catalog = try SQLiteRecordCoding.object(selection.removeValue(forKey: "catalogJSON") as? String ?? "{}")
             try db.execute(
                 sql:
-                    "UPDATE assistant_messages SET decision_json=?,skills_json=?,action_catalog_json=?,tool_catalog_json=? WHERE id=?",
+                    "UPDATE assistant_messages SET decision_json=?,action_catalog_json=?,tool_catalog_json=? WHERE id=?",
                 arguments: [
-                    try SQLiteRecordCoding.json(selection), try SQLiteRecordCoding.json(skills),
+                    try SQLiteRecordCoding.json(selection),
                     try SQLiteRecordCoding.json(catalog["actions"] ?? []),
                     try SQLiteRecordCoding.json(catalog["tools"] ?? []), message,
                 ])
@@ -95,7 +94,6 @@ extension SQLiteAssistantMessageRepository {
 
     static func assistantMessageDecision(_ row: Row) throws -> AssistantDecisionMetadata? {
         var selection = try SQLiteRecordCoding.object(row["decision_json"])
-        selection["skills"] = try JSONSerialization.jsonObject(with: Data((row["skills_json"] as String).utf8))
         selection["catalogJSON"] = try SQLiteRecordCoding.json([
             "actions": JSONSerialization.jsonObject(with: Data((row["action_catalog_json"] as String).utf8)),
             "tools": JSONSerialization.jsonObject(with: Data((row["tool_catalog_json"] as String).utf8)),

@@ -3,7 +3,8 @@
 import unittest
 from unittest.mock import patch
 
-from evaluate_control_tools import CASES, Context, parse_calls, trial
+from experiments.assistant import evaluate_control_tools as experiment
+from experiments.assistant.evaluate_control_tools import CASES, Context, parse_calls, trial
 
 
 def text(value):
@@ -48,7 +49,7 @@ class ControlToolExperimentTests(unittest.TestCase):
             response(text('<History.list offset="0" limit="5"/>')),
             response(text("最近的聊天标题是琥珀色的书桌。")),
         ]
-        with patch("evaluate_control_tools.safe_request", side_effect=responses):
+        with patch.object(experiment, "safe_request", side_effect=responses):
             result = trial(self.context, "fixture", "mixed", self.cases["load-then-action"], "", "")
         self.assertTrue(result["passed"], result["issue"])
         first, second, third = [round_["request"]["input"] for round_ in result["rounds"]]
@@ -60,7 +61,7 @@ class ControlToolExperimentTests(unittest.TestCase):
         self.assertEqual(third[-2]["role"], "system")
 
     def test_native_control_and_paired_xml_action_can_share_response(self):
-        with patch("evaluate_control_tools.safe_request", return_value=response(
+        with patch.object(experiment, "safe_request", return_value=response(
             text('<express emotion="smile">一。二。</express>'),
             native("state_set_0", '{"name":"mood","value":"语气轻松"}'),
         )):

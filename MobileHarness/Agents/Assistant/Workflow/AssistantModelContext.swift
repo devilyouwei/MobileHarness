@@ -5,6 +5,8 @@ import StorageChat
 import StorageCore
 import StorageTasks
 
+import struct Actions.ForegroundTaskJournal
+
 extension AssistantContextState {
     public static func buildChatMessages(system: String, user: String, conversation: AssistantConversation)
         throws -> [ChatMessage]
@@ -15,43 +17,54 @@ extension AssistantContextState {
     }
 
     public static func systemPrompt(_ capabilities: CapabilityRegistry) throws -> String {
-        try systemPrompt(capabilities, skills: nil)
+        try systemPrompt(capabilities, tasks: nil)
     }
-    public static func systemPrompt(_ capabilities: CapabilityRegistry, skills: AgentTaskSkillState?) throws -> String {
+    public static func systemPrompt(_ capabilities: CapabilityRegistry, tasks: ForegroundTaskJournal?) throws -> String
+    {
         try systemPrompt(
-            capabilities, skills: skills,
+            capabilities, tasks: tasks,
             communication: AgentConfigurations.load(named: configurationName).communication)
     }
     public static func systemPrompt(
-        _ capabilities: CapabilityRegistry, skills: AgentTaskSkillState?, communication: CommunicationDeclaration
+        _ capabilities: CapabilityRegistry, tasks: ForegroundTaskJournal?, communication: CommunicationDeclaration
     ) throws -> String {
-        guard capabilities.channels.contains("Speech") else { throw GenerationError.unknownCapability }
-        var base = AgentTaskSkillState()
-        if skills == nil {
-            try base.initialize(
-                fixed: capabilities, baseSkills: AgentConfigurations.baseSkills(named: configurationName))
-        }
-        let skillInstructions = try (skills ?? base).instructions(includeOverview: false)
-        let delegates =
-            capabilities.controls.contains { $0.destination == .peer }
-            ? try AgentConfigurations.delegationOverview(requester: agentID, communication: communication) : ""
-        let capabilityContext = try AgentPrompts.capabilityContext()
-        // Stable framing first, then what can be used (Controls, directories, Actions), then how (Skill instructions).
-        let sections = [
+        var sections = [
             try AgentConfigurations.identityInstructions(
                 named: configurationName, variables: ["default": AgentPrompts.defaultOutputLanguage]),
             try AgentPrompts.assistantInput(),
-            try capabilityContext.protocolRules(),
-            try capabilityContext.controlsSection(capabilities),
-            try AgentStatePrompt.declarations(
-                AgentConfigurations.stateSchema(named: configurationName), agent: configurationName),
-            try AgentPrompts.skillCatalog().render("availableHeading"), try AgentConfigurations.skillOverview(),
-            try AgentPrompts.agentCatalog().render("heading"), delegates,
-            try capabilityContext.catalogSection(capabilities),
-            skillInstructions,
+            try AgentPrompts.load(role: "Assistant", asset: "OutputProtocol.md").render("body"),
         ]
+        if capabilities.actions.contains(where: { $0.path.description == "send" }) {
+            let templates = try AgentPrompts.load(role: configurationName, asset: "Delegation.json")
+            let peers = try delegationEntries(communication: communication, templates: templates)
+            if !peers.isEmpty { sections += [try templates.render("heading"), peers] }
+        }
         let result = sections.joined(separator: "\n")
         guard result.utf8.count <= 65_536 else { throw PromptTemplateError.outputTooLarge }
+        return result
+    }
+
+    private static func delegationEntries(communication: CommunicationDeclaration, templates: PromptTemplates) throws
+        -> String
+    {
+        var entries: [String] = []
+        for name in try AgentConfigurations.installedRoleNames() {
+            let target = try AgentConfigurations.load(named: name)
+            guard AgentTaskMessaging.permits(target: target.agentID, requester: agentID, communication: communication)
+            else { continue }
+            guard target.communication.requests.contains(AgentTaskRequest.contract) else {
+                throw CommunicationError.unsupportedContract
+            }
+            entries.append(
+                try templates.render(
+                    "entry",
+                    variables: [
+                        "id": target.agentID.rawValue,
+                        "description": AgentConfigurations.publicDescription(named: name),
+                    ]))
+        }
+        let result = entries.joined(separator: "\n")
+        guard result.utf8.count <= 8192 else { throw AgentConfigurationError.invalidField("Agent discovery capacity") }
         return result
     }
 }

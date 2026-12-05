@@ -1,4 +1,3 @@
-import Actions
 import AgentCore
 import CallRuntime
 import ExecutionRuntime
@@ -8,6 +7,7 @@ import Gateway
 import Testing
 import UI
 
+@testable import Actions
 @testable import Agents
 
 private struct WindowToolsFixture: ToolModule { let definitions: [ActionBinding] }
@@ -18,7 +18,7 @@ private struct WindowToolsFixture: ToolModule { let definitions: [ActionBinding]
         await Task.yield()
     }
 }
-@Test(.actionCatalog) @MainActor func windowButtonsCrossApplicationControlGatewayAndCanonicalActions() async throws {
+@Test(.actionCatalog) @MainActor func windowButtonsUseApplicationControlAndDirectActions() async throws {
     let ui = UIContainer()
     try ui.start()
     ui.windows.layout(width: 390, height: 750)
@@ -28,12 +28,13 @@ private struct WindowToolsFixture: ToolModule { let definitions: [ActionBinding]
     ui.windows.complete(item.id, revision: item.revision, generation: ui.windows.generation, success: true)
     let id = try await opening.value
     let service = WindowExecutionService(state: ui.windows, lifecycles: [:])
-    let bindings = try WindowModule(windows: service).definitions.map(BehaviorProtocolBindings.bind)
+    let bindings = try UIActionApp(windows: HomeWindows(controls: service)).definitions.map(
+        BehaviorProtocolBindings.bind)
     let manager = AgentManager()
     let policy = try CommunicationPolicy(
         contracts: AgentContracts.communication, configurations: AgentConfigurations.all())
-    let input = InputGateway(manager: manager, policy: policy)
-    let output = await OutputGateway(
+    let input = AgentPeerTransport(manager: manager, policy: policy)
+    let output = await AgentOutputRouter(
         manager: manager, requests: input,
         tools: try ToolRegistry(modules: [WindowToolsFixture(definitions: bindings)]),
         actions: ChannelScheduler(registry: try ActionRegistry(definitions: bindings)), policy: policy, sink: { _ in })
@@ -59,48 +60,36 @@ private struct WindowToolsFixture: ToolModule { let definitions: [ActionBinding]
     await service.stop()
     await ui.stop()
 }
-@Test(.actionCatalog) func windowSkillsShareAliasesWithoutExpandingBasicInteraction() throws {
-    let configuration = try AgentConfigurations.load(named: "Assistant")
-    let shared = try AgentSkillLoader.registry(
-        ["camera-and-vision", "application-control"], fixed: configuration.capabilities)
-    #expect(shared.actions.filter { $0.path.description.hasPrefix("UI.Window.") }.count == 9)
-    let base = try AgentSkillLoader.registry(["basic-interaction"], fixed: configuration.capabilities)
-    #expect(!base.actions.contains { $0.path.description.hasPrefix("UI.Window.") })
+@Test(.actionCatalog) func startupUIProvidesWindowCommandsBeforeOtherAppsAreLoaded() throws {
+    let base = try fixtureAssistantRegistry()
+    let expanded = try fixtureAssistantRegistry(loading: ["Camera", "Settings.Bluetooth"])
+    let initialWindowCommands = base.actions.filter { $0.path.domain == "UI" }
+    #expect(initialWindowCommands.contains { $0.alias == "UI.move" })
+    #expect(initialWindowCommands.contains { $0.alias == "UI.close" })
+    #expect(
+        Set(initialWindowCommands.map(\.alias)) == Set(expanded.actions.filter { $0.path.domain == "UI" }.map(\.alias)))
+    #expect(!base.actions.contains { $0.path.domain == "Camera" })
 }
 
-@Test(.actionCatalog) func cameraAndVisionSkillKeepsCaptureAndPerceptionIndependent() throws {
-    let fixed = try AgentConfigurations.load(named: "Assistant").capabilities
-    let application = try AgentSkillLoader.registry(["application-control"], fixed: fixed)
-    let camera = try AgentSkillLoader.registry(["camera-and-vision"], fixed: fixed)
-    let base = try AgentSkillLoader.registry(["basic-interaction"], fixed: fixed)
-    for (alias, function) in [
-        ("Vision.open", "openVision"), ("Vision.close", "closeVision"),
-        ("Vision.flip", "flipVision"), ("Vision.retry", "retryVision"),
-    ] {
-        let action = try #require(camera.actions.first { $0.alias == alias })
-        #expect(action.path.description == "Camera.Perception.\(function)")
-        #expect(action.defaultChannel == "Vision")
+@Test(.actionCatalog) func cameraAppSchedulesItsCaptureAndPerceptionCommandsOnCamera() throws {
+    let camera = try fixtureAssistantRegistry(loading: ["Camera"])
+    for name in ["openVision", "closeVision", "flipVision", "retryVision"] {
+        let action = try #require(camera.actions.first { $0.alias == "Camera." + name })
+        #expect(action.path.description == "Camera." + name)
+        #expect(action.defaultChannel == "Camera")
     }
-    let openCamera = try #require(camera.actions.first { $0.alias == "openCamera" })
-    #expect(openCamera.path.description == "Camera.Capture.open")
-    #expect(openCamera.defaultChannel == "Camera")
-    #expect(camera.actions.first { $0.alias == "takePhoto" }?.path.description == "Camera.Capture.takePhoto")
-    #expect(!application.actions.contains { $0.path.description.hasPrefix("Camera.") })
-    #expect(
-        try AgentSkillLoader.useStates(["application-control"]) == [
-            "actions.ui.screenshot", "ui.navigation", "ui.windows",
-        ])
-    #expect(!base.actions.contains { $0.path.description.hasPrefix("Camera.") })
+    let capture = try #require(camera.actions.first { $0.alias == "Camera.open" })
+    #expect(capture.defaultChannel == "Camera")
+    #expect(camera.actions.contains { $0.alias == "Camera.takePhoto" })
 }
 
-@Test(.actionCatalog) func albumSkillUsesCollectedMediaAndWindowActions() throws {
-    let fixed = try AgentConfigurations.load(named: "Assistant").capabilities
-    let registry = try AgentSkillLoader.registry(["album"], fixed: fixed)
+@Test(.actionCatalog) func albumNodeExposesCollectedMediaAndWindowActions() throws {
+    let registry = try fixtureAssistantRegistry(loading: ["Album"])
+    let album = registry.actions.filter { $0.path.domain == "Album" }
     #expect(
-        Set(registry.actions.map { $0.path.description }) == [
-            "Album.Library.list", "Album.Window.open", "Album.Window.openPhoto", "Album.Window.playVideo",
-            "Album.Window.pause", "Album.Window.resume", "Album.Window.back",
+        Set(album.map(\.alias)) == [
+            "Album.list", "Album.open", "Album.openPhoto", "Album.playVideo", "Album.zoomPhoto",
+            "Album.pause", "Album.resume", "Album.back",
         ])
-    #expect(registry.actions.allSatisfy { $0.defaultChannel == "Album" })
-    #expect(registry.tools.isEmpty)
+    #expect(album.allSatisfy { $0.defaultChannel == "Album" })
 }

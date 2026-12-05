@@ -16,8 +16,4 @@ The Speech settings editor submits read, open, begin, cancel, save, delete and c
 
 ## Passive state observation
 
-The owning stateSnapshot entry point reads current local business/capability values and runtime admission/work facts in the owner's isolation domain. It performs no action, acquisition or device activation. The module root composes the explicitly selected fields; unknown diagnostic coverage is not healthy evidence. Domain-specific completion and failure contracts above remain authoritative.
-
-Diagnostic test running/stopping, audio workflow phase, support/capture/fallback and sample rate are Runtime. The audio child Business contains actual input route, signal/level, direction/angles and optional permission observations. Stable raw-value enums, units and value sets describe these fields. Reading does not refresh, alter expiry or activate capture. Business sampleAgeSeconds/signalFresh/directionFresh distinguish historical display values from current receipt/angle evidence; missing receipt/deadline remains unknown.
-
-UIDiagnosticsContainer returns only its local admission and speech/audio indices. SpeechDiagnosticState and AudioDetectionState own independent stateSnapshot() async throws readers. Sampling the root never reads child workflow, configuration or sensory values.
+The native diagnostic workflow retains presentation values and operation lifecycle only. It publishes no State tree or context serializer. Actions' Speech.Detection and Settings.SpeechCheck project those retained values without starting a diagnostic run.

@@ -155,7 +155,7 @@ func saturatedControlMemoryRestoresPreferencesAcrossRootGatewayAndRetainsBounded
     let binding = PreferenceBindingFixture()
     let runtime = try await resourceRuntime(binding, preferences: preferencesService(store, installed: installed))
     await binding.failNext()
-    await #expect(throws: (any Error).self) {
+    await #expect(throws: ApplicationControlIntentFailure.self) {
         _ = try await runtime.preferences(
             .saveSource(endpoint: "https://hf-mirror.com", allowsCellular: false, recognition: true, synthesis: false))
     }
@@ -224,226 +224,32 @@ func saturatedControlMemoryRestoresPreferencesAcrossRootGatewayAndRetainsBounded
     await agent.stop()
 }
 
-private enum PreferencePresentationError: Error { case preferencePresentation }
-private actor PreferencePresentationFixture: ResourcePresentationCapability {
-    var reasons: [ResourcePreferenceFailureReason] = []
-    var messages: [String] = []
-    var fails = false
-    var holds = false
-    private var release: CheckedContinuation<Void, Never>?
-    nonisolated let entered: AsyncStream<ResourcePreferenceFailureReason>
-    private let enteredContinuation: AsyncStream<ResourcePreferenceFailureReason>.Continuation
-    init() {
-        let pair = AsyncStream<ResourcePreferenceFailureReason>.makeStream(bufferingPolicy: .bufferingOldest(8))
-        entered = pair.stream
-        enteredContinuation = pair.continuation
-    }
-    func hold() { holds = true }
-    func fail() { fails = true }
-    func resume() {
-        holds = false
-        release?.resume()
-        release = nil
-    }
-    func presentResources(_ inventory: ModelResourceInventory, generation: UInt64, invocation: any FunctionInput)
-        throws
-    { throw CancellationError() }
-    func presentResourceFailure(_ message: String, generation: UInt64, invocation: any FunctionInput) throws {
-        throw CancellationError()
-    }
-    func presentResourceOperationFailure(_ message: String, invocation: any FunctionInput) throws {
-        throw CancellationError()
-    }
-    func presentResourcePreferenceFailure(
-        _ reason: ResourcePreferenceFailureReason, message: String, invocation: any FunctionInput
-    ) async throws {
-        reasons.append(reason)
-        messages.append(message)
-        if holds {
-            await withCheckedContinuation { continuation in
-                release = continuation
-                if case .dropped = enteredContinuation.yield(reason) { Issue.record("Fixture entry queue overflow") }
-            }
-        }
-        try Task.checkCancellation()
-        if fails { throw PreferencePresentationError.preferencePresentation }
-    }
-}
-@Test(.actionCatalog) func preferenceFailureCodesSelectRegisteredNoticeReasonsWithoutBindingOrCommit() async throws {
+@Test(.actionCatalog) func preferenceFailureCodesSelectBusinessErrorsWithoutBindingOrCommit() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
     let store = try FileDocumentStore<ModelResourcePreferences>(
         url: root.appendingPathComponent("source.json"), maximumBytes: 4096)
     let installed = InstalledPreferenceFixture()
     let binding = PreferenceBindingFixture()
-    let presentation = PreferencePresentationFixture()
     let runtime = try await resourceRuntime(
-        binding, preferences: preferencesService(store, installed: installed), presentation: presentation)
+        binding, preferences: preferencesService(store, installed: installed))
+    var codes: [String] = []
     for intent in [
         ModelResourceIntent.saveSource(endpoint: "bad", allowsCellular: true, recognition: false, synthesis: false),
         .saveSource(endpoint: "https://huggingface.co", allowsCellular: true, recognition: true, synthesis: false),
         .saveSource(endpoint: "https://huggingface.co", allowsCellular: true, recognition: false, synthesis: true),
     ] {
-        await #expect(throws: ApplicationControlIntentFailure.self) { _ = try await runtime.preferences(intent) }
+        do {
+            _ = try await runtime.preferences(intent)
+            Issue.record("Expected a preference failure")
+        } catch let failure as ResourceRequestFailure { codes.append(failure.code) }
     }
-    #expect(await presentation.reasons == [.invalidSource, .recognitionRequired, .synthesisRequired])
-    #expect(await presentation.messages.count == 3)
+    #expect(codes == ["resource.source.invalid", "resource.selection.recognition", "resource.selection.synthesis"])
     #expect(await binding.calls.isEmpty)
     #expect(try await store.refresh() == nil)
     #expect(await runtime.agent.status().queuedInputs == 0)
     await runtime.shutdown()
 }
-@Test(.actionCatalog) func bindingFailureUsesThirdPresentationCallAndPreservesDurablePreference() async throws {
-    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-    defer { try? FileManager.default.removeItem(at: root) }
-    let store = try FileDocumentStore<ModelResourcePreferences>(
-        url: root.appendingPathComponent("source.json"), maximumBytes: 4096)
-    let installed = InstalledPreferenceFixture()
-    await installed.set(["nemotron"])
-    let binding = PreferenceBindingFixture()
-    let presentation = PreferencePresentationFixture()
-    let runtime = try await resourceRuntime(
-        binding, preferences: preferencesService(store, installed: installed), presentation: presentation)
-    await binding.failNext()
-    do {
-        _ = try await runtime.preferences(
-            .saveSource(endpoint: "https://hf-mirror.com", allowsCellular: true, recognition: true, synthesis: false))
-        Issue.record("Binding failure must remain failed after presentation")
-    } catch ApplicationControlIntentFailure.presented(let message) {
-        #expect(message.contains("resource.source.invalid"))
-    }
-    #expect(await presentation.reasons == [.execution])
-    #expect(await binding.calls == [[true, false]])
-    #expect(try await store.refresh()?.value.useCustomRecognition == true)
-    #expect(try await store.refresh()?.value.endpoint == "https://hf-mirror.com")
-    #expect(await runtime.agent.status().queuedInputs == 0)
-    _ = try await runtime.preferences(.restoreSource)
-    #expect(await binding.calls == [[true, false], [true, false]])
-    #expect(await presentation.reasons == [.execution])
-    await runtime.shutdown()
-}
-@Test(.actionCatalog, .timeLimit(.minutes(1)), arguments: [false, true])
-func preferenceGateStaysHeldUntilFailurePresentationCompletes(
-    bindingFailure: Bool
-) async throws {
-    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-    defer { try? FileManager.default.removeItem(at: root) }
-    let store = try FileDocumentStore<ModelResourcePreferences>(
-        url: root.appendingPathComponent("source.json"), maximumBytes: 4096)
-    let installed = InstalledPreferenceFixture()
-    let binding = PreferenceBindingFixture()
-    if bindingFailure {
-        await installed.set(["nemotron"])
-        await binding.failNext()
-    }
-    let presentation = PreferencePresentationFixture()
-    await presentation.hold()
-    var entries = presentation.entered.makeAsyncIterator()
-    let runtime = try await resourceRuntime(
-        binding, preferences: preferencesService(store, installed: installed), presentation: presentation)
-    let request = Task {
-        try await runtime.preferences(
-            .saveSource(endpoint: "https://huggingface.co", allowsCellular: true, recognition: true, synthesis: false))
-    }
-    #expect(await entries.next() == (bindingFailure ? .execution : .recognitionRequired))
-    let queued = Task { try await runtime.preferences(.restoreSource) }
-    for _ in 0..<200 {
-        if await runtime.resources.requests.outstanding == 2 { break }
-        try await Task.sleep(for: .milliseconds(5))
-    }
-    #expect(await runtime.resources.requests.outstanding == 2)
-    queued.cancel()
-    await #expect(throws: CancellationError.self) { _ = try await queued.value }
-    #expect(await binding.calls == (bindingFailure ? [[true, false]] : []))
-    await presentation.resume()
-    do {
-        _ = try await request.value
-        Issue.record("Validation/binding failure must terminate failed")
-    } catch ApplicationControlIntentFailure.presented {}
-    await installed.set(["nemotron"])
-    _ = try await runtime.preferences(
-        .saveSource(endpoint: "https://huggingface.co", allowsCellular: true, recognition: true, synthesis: false))
-    #expect(await binding.calls == (bindingFailure ? [[true, false], [true, false]] : [[true, false]]))
-    #expect(await runtime.agent.status().queuedInputs == 0)
-    await runtime.shutdown()
-}
-@Test(.actionCatalog) func preferencePresentationFailureAndMissingHandlerRetainCausesAndReleaseGate() async throws {
-    for missing in [false, true] {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: root) }
-        let store = try FileDocumentStore<ModelResourcePreferences>(
-            url: root.appendingPathComponent("source.json"), maximumBytes: 4096)
-        let installed = InstalledPreferenceFixture()
-        let binding = PreferenceBindingFixture()
-        let presentation = PreferencePresentationFixture()
-        await presentation.fail()
-        let runtime = try await resourceRuntime(
-            binding, preferences: preferencesService(store, installed: installed), presentation: presentation,
-            includePreferenceFailurePresentation: !missing)
-        do {
-            _ = try await runtime.preferences(
-                .saveSource(
-                    endpoint: "https://huggingface.co", allowsCellular: true, recognition: true, synthesis: false))
-            Issue.record("Missing or failed presentation must not claim accepted state")
-        } catch ApplicationControlIntentFailure.execution(let message) {
-            #expect(message.contains("resource.selection.recognition"))
-            #expect(message.contains(missing ? "Unknown tool" : "preferencePresentation"))
-        }
-        #expect(await presentation.reasons.count == (missing ? 0 : 1))
-        #expect(await runtime.agent.status().queuedInputs == 0)
-        await installed.set(["nemotron"])
-        _ = try await runtime.preferences(
-            .saveSource(endpoint: "https://huggingface.co", allowsCellular: true, recognition: true, synthesis: false))
-        #expect(await binding.calls == [[true, false]])
-        await runtime.shutdown()
-    }
-}
-private struct SpoofedPreferenceFailure: ModelResourcePreferencesCapability {
-    func restoreSource() throws -> ModelResourcePreferences {
-        throw ActionExecutionFailure(code: .handlerFailed, message: "resource.selection.recognition")
-    }
-    func saveSource(_ preferences: ModelResourcePreferences) throws -> ModelResourcePreferences { try restoreSource() }
-}
-@Test(.actionCatalog) func preferenceFailureTextDoesNotSubstituteForProducerCode() async throws {
-    let presentation = PreferencePresentationFixture()
-    let runtime = try await resourceRuntime(
-        UnusedModelResourceCapability(), preferences: SpoofedPreferenceFailure(), presentation: presentation)
-    do {
-        _ = try await runtime.preferences(.restoreSource)
-        Issue.record("Fixture must fail")
-    } catch ApplicationControlIntentFailure.presented {}
-    #expect(await presentation.reasons == [.execution])
-    await runtime.shutdown()
-}
-@Test(.actionCatalog) func preferenceFailureFunctionValidatesReasonsAndMessageBeforeEndpoint() async throws {
-    let presentation = PreferencePresentationFixture()
-    func invocation(_ reason: String, message: String = "fixture failure") -> FunctionInvocation {
-        FunctionInvocation(
-            call: FunctionRequest(
-                actionPath: ActionIdentifier(
-                    domain: "UI", module: "ResourcePresentation", function: "showResourcePreferenceFailure"),
-                parameters: ["reason": reason, "message": message]),
-            context: ActionExecutionContext(
-                source: "fixture", sessionID: UUID().uuidString, inputID: UUID().uuidString),
-            executionID: UUID().uuidString,
-            results: ActionReportStore())
-    }
-    await #expect(throws: ActionArguments.ValidationError.self) {
-        _ = try await UIActions.showResourcePreferenceFailure(invocation: invocation("unknown"), using: presentation)
-    }
-    await #expect(throws: ActionArguments.ValidationError.self) {
-        _ = try await UIActions.showResourcePreferenceFailure(
-            invocation: invocation("execution", message: String(repeating: "x", count: 2049)), using: presentation)
-    }
-    #expect(await presentation.reasons.isEmpty)
-    for reason in [ResourcePreferenceFailureReason.recognitionRequired, .synthesisRequired, .invalidSource, .execution]
-    {
-        try await UIActions.showResourcePreferenceFailure(
-            invocation: invocation(reason.rawValue), using: presentation)
-    }
-    #expect(await presentation.reasons == [.recognitionRequired, .synthesisRequired, .invalidSource, .execution])
-}
-
 @Test(.actionCatalog) func resourcePreferencesRestoresOriginalDocumentWithoutReset() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }

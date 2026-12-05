@@ -179,13 +179,11 @@ func uiExpressionCancellationJoinsWaitAndPreservesRendererFailure() async throws
     let state = root.home.conversation
     let endpoint = RuntimePresentation(
         rootSessionID: "root", effects: root.home.effects, expressions: root.home.expressions,
-        homeBluetooth: state, deviceBluetooth: root.devices.state)
+        homeBluetooth: state)
     func update(_ enabled: Bool, _ request: String, _ sequence: UInt64) async throws {
         let call = FunctionInvocation(
-            tool: .init(id: request, toolPath: "UI.Expression.setReplyWaiting"),
-            context: .init(
-                source: "assistant", sessionID: "root", inputID: request, sequence: sequence, allowsSessionControl: true
-            ))
+            tool: .init(id: request, toolPath: "Expression.setReplyWaiting"),
+            context: .init(source: "assistant", sessionID: "root", inputID: request, sequence: sequence))
         try await endpoint.setReplyWaiting(enabled, requestID: request, invocation: call)
     }
     try await update(true, "first", 1)

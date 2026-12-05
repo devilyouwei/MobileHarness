@@ -53,21 +53,17 @@ public protocol DatabaseStorage: Sendable {
     var media: any MediaRepository { get throws }
     var devices: any DeviceRepository { get throws }
     var listeningDialogs: any ListeningDialogRepository { get throws }
-    func stateSnapshot() async throws -> StorageStateSnapshot
+    var phase: DatabasePhase { get async }
     func start() async throws
     func stop() async throws
 }
 
-/// Backend lifecycle is Runtime; no repository getter or database operation is performed by inspection.
+/// Native backend lifecycle; reading performs no repository lookup or database operation.
 public enum DatabasePhase: String, CaseIterable, Sendable {
     case unknown, cold, starting, ready, stopping, stopped, failed
 }
 extension DatabaseStorage {
+    public var phase: DatabasePhase { get async { .unknown } }
     public var listeningDialogs: any ListeningDialogRepository { get throws { throw RecordStorageError.invalidRecord } }
-    public func stateSnapshot() async throws -> StorageStateSnapshot {
-        try Task.checkCancellation()
-        return .init(
-            path: "storage.database", runtime: ["phase": .unknown],
-            stateValues: ["runtime.phase": DatabasePhase.allCases.map(\.rawValue)])
-    }
+
 }

@@ -1,4 +1,3 @@
-import Actions
 import AgentCore
 import CallRuntime
 import ExecutionRuntime
@@ -10,6 +9,7 @@ import StorageCore
 import Testing
 import UI
 
+@testable import Actions
 @testable import Agents
 @testable import PlatformKit
 
@@ -60,35 +60,52 @@ private actor CaptionEndpoint {
                 source: source, context: input.context,
                 output: .toolCall(call), sequence: sequence, taskScope: input.taskScope))
     }
-    try await UIActions.beginReplyTurn(invocation: invocation("beginReplyTurn", source: .assistant, sequence: 1)) {
-        await endpoint.begin($0)
-    }
+    try await AvatarActionApp(
+        captions: CaptionControl(
+            updates: ClosureAvatarUpdates(onBegin: {
+                await endpoint.begin($0)
+            })
+        )
+    ).beginReplyTurn(invocation: invocation("beginReplyTurn", source: .assistant, sequence: 1))
     let first = invocation("print", text: "第一句。", source: .assistant, sequence: 2)
     for _ in 0..<2 {
-        try await UIActions.print(invocation: first) { await endpoint.append($0, $1) }
+        try await AvatarActionApp(
+            captions: CaptionControl(updates: ClosureAvatarUpdates(onText: { await endpoint.append($0, $1) }))
+        ).print(
+            invocation: first)
     }
-    try await UIActions.print(invocation: invocation("print", text: "第二句。", source: .assistant, sequence: 3)) {
-        await endpoint.append($0, $1)
-    }
+    try await AvatarActionApp(
+        captions: CaptionControl(
+            updates: ClosureAvatarUpdates(onText: {
+                await endpoint.append($0, $1)
+            })
+        )
+    ).print(invocation: invocation("print", text: "第二句。", source: .assistant, sequence: 3))
     #expect(await endpoint.reply == "第一句。第二句。")
     for (offset, text) in ["你", "你好", "你好世界"].enumerated() {
-        try await UIActions.setTranscript(
+        try await AvatarActionApp(
+            captions: CaptionControl(updates: ClosureAvatarUpdates(onTranscript: { await endpoint.replace($0, $1) }))
+        )
+        .setTranscript(
             invocation: invocation(
                 "setTranscript", text: text,
-                source: .speechPerception, sequence: UInt64(offset + 1))
-        ) { await endpoint.replace($0, $1) }
+                source: .speechPerception, sequence: UInt64(offset + 1)))
     }
     #expect(await endpoint.transcript == "你好世界")
-    try await UIActions.finishTranscript(
-        invocation: invocation("finishTranscript", source: .speechPerception, sequence: 4)
-    ) {
-        await endpoint.close($0)
-    }
-    try await UIActions.setTranscript(
+    try await AvatarActionApp(
+        captions: CaptionControl(
+            updates: ClosureAvatarUpdates(onFinish: {
+                await endpoint.close($0)
+            })
+        )
+    ).finishTranscript(invocation: invocation("finishTranscript", source: .speechPerception, sequence: 4))
+    try await AvatarActionApp(
+        captions: CaptionControl(updates: ClosureAvatarUpdates(onTranscript: { await endpoint.replace($0, $1) }))
+    )
+    .setTranscript(
         invocation: invocation(
             "setTranscript", text: "迟到的结果",
-            source: .speechPerception, sequence: 5)
-    ) { await endpoint.replace($0, $1) }
+            source: .speechPerception, sequence: 5))
     #expect(await endpoint.transcript == "你好世界")
     #expect(await endpoint.transcriptFinalized)
     #expect(await endpoint.reply == "第一句。第二句。")
@@ -159,7 +176,7 @@ private actor CaptionEndpoint {
         await ui.stop()
         return
     }
-    #expect(call.toolPath == "Speech.Listening.update")
+    #expect(call.toolPath == "Speech.update")
     let rawRevision = try #require(call.arguments["revision"])
     let revision = try #require(UInt64(rawRevision))
     try await perception.captureEnded(revision: revision + 1, sessionID: "voice-root")
@@ -397,18 +414,18 @@ func diagnosticContainerRequestsReachTheAgentAndStopJoinsProtectedExecution() as
     let manager = AgentManager()
     let policy = try CommunicationPolicy(
         contracts: AgentContracts.communication, configurations: AgentConfigurations.all())
-    let input = InputGateway(manager: manager, policy: policy)
+    let input = AgentPeerTransport(manager: manager, policy: policy)
     let capability = HeldDetectionCapability()
-    let function = SpeechActions.detectionFunction(using: capability)
+    let function = SpeechDetectionOperation.detectionFunction(using: capability)
     let tools = try ToolRegistry(modules: [
         DetectionFunctionModule(definitions: [BehaviorProtocolBindings.bind(function)])
     ])
-    let output = await OutputGateway(
+    let output = await AgentOutputRouter(
         manager: manager, requests: input, tools: tools,
         actions: ChannelScheduler(registry: ActionRegistry()), policy: policy, sink: { _ in })
     try await manager.register(agent)
-    let consumer = try await output.consumer(for: agent)
-    await agent.bindUIExecution(consumer)
+    let consumer = try await output.bindOutput(for: agent)
+    await agent.bindUIExecution(consumer.execution)
     try await manager.start(.applicationControl)
     let request = Task { try await ui.diagnostics.detectionRequests.submit(.start) }
     for await _ in capability.entered.stream { break }
@@ -460,7 +477,7 @@ func listeningPressIsDirectTypedInputAndDoesNotGrantCaptureConsent() async throw
             Issue.record("Expected private feedback execution")
             break
         }
-        #expect(call.toolPath == "Speech.Listening.prepare")
+        #expect(call.toolPath == "Speech.prepare")
         #expect(call.arguments == ["pressed": String(pressed)])
         #expect(envelope.inputMetadata.origin == .local)
         #expect(envelope.context.generation == ui.home.listeningRequests.generation.uuidString)

@@ -23,7 +23,7 @@ private enum TrackingUnavailable: Error { case offline }
         stream.continuation.yield(
             OutputEnvelope(
                 source: .visionPerception, context: input.context,
-                output: .toolCall(ToolCall(id: UUID().uuidString, toolPath: "NexArm.Tracking.aim")),
+                output: .toolCall(ToolCall(id: UUID().uuidString, toolPath: "NexArm.aim")),
                 sequence: sequence, taskScope: input.taskScope))
     }
     stream.continuation.finish()
@@ -45,7 +45,7 @@ private enum TrackingUnavailable: Error { case offline }
     stream.continuation.yield(
         OutputEnvelope(
             source: .visionPerception, context: input.context,
-            output: .toolCall(ToolCall(id: UUID().uuidString, toolPath: "NexArm.Tracking.aim")),
+            output: .toolCall(ToolCall(id: UUID().uuidString, toolPath: "NexArm.aim")),
             taskScope: input.taskScope))
     stream.continuation.finish()
     let record = OutputRecord()
@@ -170,16 +170,16 @@ private actor ProtocolDispatchGate {
         (
             UInt64(6),
             AgentOutput.actionCall(
-                .init(actionPath: .init(domain: "Shell", module: "Scheduler", function: "wait"), scope: .start))
+                .init(actionPath: .init(domain: "System", module: "", function: "wait"), scope: .start))
         ),
         (
             7,
             .actionCall(
                 ActionCall(
-                    actionPath: .init(domain: "UI", module: "Expression", function: "express"), channel: "Expression")
+                    actionPath: .init(domain: "Expression", module: "", function: "express"))
             )
         ),
-        (8, .actionCall(.init(actionPath: .init(domain: "Shell", module: "Scheduler", function: "wait"), scope: .end))),
+        (8, .actionCall(.init(actionPath: .init(domain: "System", module: "", function: "wait"), scope: .end))),
         (9, .roundFinished(round)),
         (10, .control("agent.finished")),
     ] {
@@ -220,7 +220,7 @@ private actor ProtocolDispatchGate {
             source: .assistant, context: input.context,
             output: .actionCall(
                 ActionCall(
-                    actionPath: .init(domain: "UI", module: "Expression", function: "express"), channel: "Expression")
+                    actionPath: .init(domain: "Expression", module: "", function: "express"))
             ),
             sequence: 1, roundID: round, taskScope: input.taskScope))
     outputs.continuation.yield(
@@ -264,7 +264,7 @@ private actor ProtocolDispatchGate {
             source: .assistant, context: input.context,
             output: .actionCall(
                 ActionCall(
-                    actionPath: .init(domain: "UI", module: "Expression", function: "express"), channel: "Expression")
+                    actionPath: .init(domain: "Expression", module: "", function: "express"))
             ),
             sequence: 1, roundID: round, taskScope: input.taskScope))
     outputs.continuation.yield(
@@ -327,7 +327,7 @@ private actor ProtocolDispatchGate {
             source: .assistant, context: input.context,
             output: .actionCall(
                 ActionCall(
-                    actionPath: .init(domain: "UI", module: "Expression", function: "express"), channel: "Expression")
+                    actionPath: .init(domain: "Expression", module: "", function: "express"))
             ),
             sequence: 1, roundID: round, taskScope: input.taskScope))
     let consumer = Task {
@@ -362,7 +362,7 @@ private actor ProtocolDispatchGate {
             2,
             .actionCall(
                 ActionCall(
-                    actionPath: .init(domain: "UI", module: "Expression", function: "express"), channel: "Expression")
+                    actionPath: .init(domain: "Expression", module: "", function: "express"))
             )
         ),
     ] {

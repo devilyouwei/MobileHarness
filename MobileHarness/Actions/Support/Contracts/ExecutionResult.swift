@@ -18,10 +18,8 @@ public struct ExecutionStart: Sendable {
     }
 }
 
-/// Action → Agent terminal fact (internal Signal feedback), redelivered by the result ledger without re-executing.
+/// Action → Agent terminal fact, redelivered by the result ledger without re-executing.
 public struct ExecutionResult: Sendable {
-    public static let contract = "action.call.result.v1"
-    public static let channel = "action.call.result"
     public enum Status: String, Sendable { case succeeded, partialFailure, failed, cancelled }
     public enum Effect: String, Sendable { case notStarted, contractCompleted, unknown }
     public enum Failure: String, Sendable { case handlerFailed, cancelled, resourceUnavailable }
@@ -50,69 +48,6 @@ public struct ExecutionResult: Sendable {
         self.invocation = invocation
     }
     public var batchID: String? { envelope.batchID }
-}
-
-public struct ToolExecutionResult: Sendable {
-    public static let contract = "tool.call.result.v1"
-    public static let channel = "tool.call.result"
-    public let executionID: String
-    public let owner: ExecutionOwner
-    public let inputID: String
-    public let batchID: String?
-    public let outcome: Result<ActionCompletion, any Error>
-}
-
-/// Terminal execution payload sent to the original caller independently of call acknowledgment.
-public enum CallResultSignal: Sendable {
-    public var contract: String {
-        switch self {
-        case .action: ExecutionResult.contract
-        case .tool: ToolExecutionResult.contract
-        }
-    }
-
-    case action(ExecutionResult)
-    case tool(ToolExecutionResult)
-
-    public var executionID: String {
-        switch self {
-        case .action(let result): result.executionID
-        case .tool(let result): result.executionID
-        }
-    }
-
-    public var owner: ExecutionOwner {
-        switch self {
-        case .action(let result): result.owner
-        case .tool(let result): result.owner
-        }
-    }
-}
-
-/// Execution lifecycle notifications, independent of terminal call results and control acknowledgments.
-public enum ActionExecutionEventSignal: Sendable {
-    public static let contract = "action.execution.event.v1"
-    public static let channel = "action.execution.event"
-    case started(ExecutionStart)
-    case control(ActionControlFeedback)
-
-    public var executionID: String {
-        switch self {
-        case .started(let event): return event.executionID
-        case .control(let event):
-            switch event.event {
-            case .stateChanged(let change): return change.executionID
-            case .receipt(let receipt): return receipt.executionID
-            }
-        }
-    }
-
-    public var owner: ExecutionOwner {
-        switch self {
-        case .started(let event): event.owner
-        case .control(let event): event.owner
-        }
-    }
 }
 
 extension ActionStatus {

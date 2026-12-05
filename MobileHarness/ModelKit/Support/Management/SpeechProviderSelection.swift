@@ -71,7 +71,7 @@ actor SpeechSelection {
         self.recognitionLocale = recognitionLocale
     }
 
-    func stateSnapshot() -> (recognition: Bool, synthesis: Bool) {
+    func customProviderSelection() -> (recognition: Bool, synthesis: Bool) {
         (selectedOption(for: .recognition)?.artifactID != nil, selectedOption(for: .synthesis)?.artifactID != nil)
     }
 

@@ -61,7 +61,7 @@ import StorageFiles
         let memorySession: MemoryExecutionSession
         let interaction: AssistantExecutionSession
         let interactionSessionID: String
-        private var skillObservation: Task<Void, Never>?
+        private var taskObservation: Task<Void, Never>?
         private let containerFailures: ContainerFailureChannel
         private var containerFailuresConnected = false
         func connectFailures() {
@@ -82,18 +82,17 @@ import StorageFiles
             containerFailuresConnected = false
             await output.shutdown(closeResources: false)
             await runtimeLogWorkflow.shutdown()
-            skillObservation?.cancel()
-            await skillObservation?.value
-            business.bindTracking { false }
-            assistantControl.bind(nil)
+            taskObservation?.cancel()
+            await taskObservation?.value
+            assistantActions.bind(nil)
         }
-        private let assistantControl: AssistantControlLink
+        private let assistantActions: AssistantActionBindings
         private let assistantContext: AgentContextRepository<AssistantContextState>
         let conversations: AssistantHistoryStore
         let observations: AgentObservationAccess
         let manager: AgentManager
-        let input: InputGateway
-        let output: OutputGateway
+        let input: AgentPeerTransport
+        let output: AgentOutputRouter
         let wakeNames: WakeNameEnrollment
         let interruptionWords: InterruptionKeywordSettings
         let business: AgentBusinessBindings
@@ -108,12 +107,12 @@ import StorageFiles
             assistantContainer: AssistantContainer, applicationControlContainer: ApplicationControlContainer,
             memoryContainer: MemoryContainer, visionContainer: VisionPerceptionContainer,
             writerContainer: WriterContainer,
-            stateContext: AgentStateContext, cache: CacheContainer,
+            stateContext: AgentActionsContext, cache: CacheContainer,
             repositories: AgentRepositories,
             cameraUI: UICameraContainer, albumUI: UIAlbumContainer? = nil, windowsUI: WindowState? = nil,
             settingsUI: UISettingsContainer,
             resourcesUI: UIModelResourcesContainer, devicesUI: UIDeviceSettingsContainer, historyUI: UIHistoryContainer,
-            diagnosticsUI: UIDiagnosticsContainer, cameraControl: any AgentCameraAccess,
+            diagnosticsUI: UIDiagnosticsContainer,
             resourceChanges: @escaping @MainActor @Sendable () async throws -> ModelKit.StateSignalListener<UInt64>,
             summarizeTitle: @escaping @Sendable (AssistantConversation) async throws -> String,
             modelName: @escaping @Sendable () async throws -> String = { "Unspecified model" },
@@ -133,36 +132,25 @@ import StorageFiles
             let applicationControlSessionID = UUID().uuidString
             let activity = AgentRuntimeLogWorkflow(log: log, language: { AppLanguage(preferredLanguage: language()) })
             let conversations = historyStore
+            let assistantActions = AssistantActionBindings()
             let request = AgentBusinessRequest(
                 sessionID: applicationControlSessionID,
                 conversations: conversations, failures: activity,
                 maintenance: maintenance, summarizeTitle: summarizeTitle,
                 titlePositions: { ConversationTitleGenerator.samplePositions(count: $0) },
-                resourcePolicies: (1...6).map { motor in
-                    ResourcePolicy(
-                        id: ResourceID(rawValue: "nexarm.motor.\(motor)"),
-                        allowedOwners: Set([
-                            AgentID.assistant.rawValue, AgentID.applicationControl.rawValue,
-                            AgentID.visionPerception.rawValue,
-                        ]),
-                        executionGroup: ResourceID(rawValue: "nexarm.writer"),
-                        preempts: [
-                            AgentID.assistant.rawValue: [AgentID.visionPerception.rawValue],
-                            AgentID.applicationControl.rawValue: [AgentID.visionPerception.rawValue],
-                        ])
-                })
+                foregroundTasks: assistantActions, speaking: assistantActions, messenger: assistantActions)
             return AgentExecutionPreparation(request: request) { business in
                 let applicationContext = try Self.context(
                     .applicationControl, ApplicationControlContextState(), scope: contextScope)
                 let cameraContext = try Self.context(
-                    .visionPerception, CameraTransactionContextState(), scope: contextScope)
+                    .visionPerception, CameraRequestContext(), scope: contextScope)
                 let memoryContext = try Self.context(.memory, MemoryContextState(), scope: contextScope)
                 let applicationControlAgent = try ApplicationControlAgent(
                     sessionID: applicationControlSessionID,
                     wakeNameSettings: { try await wakeNames.handle($0) },
                     keywordSettings: { try await interruptionWords.handle($0) }, uiSettings: settingsUI,
                     uiResources: resourcesUI, uiDevices: devicesUI,
-                    uiDiagnostics: diagnosticsUI, uiWindows: windowsUI,
+                    uiDiagnostics: diagnosticsUI, uiWindows: windowsUI, uiHome: home, uiHistory: historyUI,
                     connectionFacts: business.connectionFacts,
                     resourceChanges: resourceChanges,
                     observationFailure: { error in
@@ -170,7 +158,7 @@ import StorageFiles
                             module: "agents", component: "resources", operation: "observe", error: error)
                     },
                     uiProviderSettings: business.settings, uiProviderDiscovery: business.discovery,
-                    uiProviderPresentation: business.providerPresentation, decodeResources: business.decodeResources,
+                    decodeResources: business.decodeResources,
                     language: { AppLanguage(preferredLanguage: language()) },
                     publishIssue: { [weak home] issue, showsToast in
                         log?.record(.issue(issue))
@@ -179,36 +167,18 @@ import StorageFiles
                     context: applicationContext)
                 let visionSessionID = applicationControlSessionID
                 let visionAgent = try VisionPerceptionAgent(
-                    sessionID: visionSessionID, uiCamera: cameraUI, controlsArm: true, uiAlbum: albumUI,
+                    sessionID: visionSessionID, uiCamera: cameraUI, uiAlbum: albumUI,
                     cameraObservationFailure: { error in
                         containerFailures.report(
                             module: "agents", component: "camera", operation: "observe", error: error)
                     },
-                    controlAvailable: business.trackingAvailable,
                     context: cameraContext)
-                business.bindTracking { [weak visionAgent] in
-                    await visionAgent?.hasFreshPose() ?? false
-                }
                 let historySessionID = applicationControlSessionID
-                let assistantControl = AssistantControlLink()
                 let policy = try CommunicationPolicy(
                     contracts: AgentContracts.communication,
-                    configurations: [
-                        "Assistant", "SpeechPerception", "VisionPerception",
-                        "Memory", "ApplicationControl", "Writer",
-                    ]
-                    .map {
-                        try AgentConfigurations.load(named: $0)
-                    })
+                    configurations: AgentConfigurations.all())
                 let historyAgent = try MemoryAgent(
-                    sessionID: historySessionID, uiHistory: historyUI,
-                    beforeNewConversation: {
-                        if try await assistantContext.snapshot().state.skillState?.activeTaskID != nil {
-                            try await assistantControl.clearForegroundTask(
-                                summary: "The user started a new conversation and ended the current goal.",
-                                sessionID: applicationControlSessionID)
-                        }
-                    }, context: memoryContext)
+                    sessionID: historySessionID, context: memoryContext)
                 let catalog = business.catalog
                 try CapabilityCoverage.validate(
                     catalog: catalog,
@@ -217,8 +187,8 @@ import StorageFiles
                         SpeechPerceptionAgent.runtimeCapabilities(),
                         VisionPerceptionAgent.runtimeCapabilities(),
                         historyAgent.descriptor.capabilities, applicationControlAgent.descriptor.capabilities,
-                        WriterAgent.capabilities(),
-                    ] + AgentConfigurations.skillRegistries(), locallyExecutedTools: AgentContracts.localToolPaths)
+                        WriterAgent.capabilities(tree: business.capabilities),
+                    ], locallyExecutedTools: AgentContracts.localToolPaths)
                 let configuration = AgentGatewayConfiguration(
                     catalog: catalog, policy: policy,
                     signalSummary: { input in
@@ -227,24 +197,24 @@ import StorageFiles
                         case .observation(let message):
                             if case .transcript(let text, _) = message.perception { return String(text.prefix(256)) }
                             let report = message.content(as: AgentTaskResponse.self)
-                            if let rejection = report?.rejection { return String(rejection.text.prefix(256)) }
                             if let task = report?.signal ?? message.content(as: AgentTaskSignal.self),
                                 let content = try? AgentTaskContent.decode(task)
                             {
                                 return String(content.text.prefix(256))
-                            }
-                            if let task = message.content(as: AgentTaskSignal.self),
-                                task.businessContract == "runtime.taskTermination"
-                            {
-                                return String(String(decoding: task.data, as: UTF8.self).prefix(256))
                             }
                             return ""
                         case .toolResult(let result): return String(result.value.prefix(256))
                         default: return ""
                         }
                     },
-                    observedContracts: [PerceptionMessage.speechProtocol],
+                    observedContracts: [PerceptionMessage.speechProtocol, "perception.vision.pose.v1"],
                     observeEvent: { input in
+                        if input.metadata.source == AgentID.visionPerception.rawValue, !input.metadata.expired,
+                            case .observation(let message) = input.payload, case .pose(let pose) = message.perception
+                        {
+                            try await business.personPose(
+                                .observation(pose, session: input.sessionID, capturedAt: input.metadata.capturedAt))
+                        }
                         if let recognition = input.payload.speechRecognition, recognition.kind == .final,
                             !recognition.text.isEmpty
                         {
@@ -256,7 +226,7 @@ import StorageFiles
                             input.payload.speechRecognition?.kind == .final,
                             !delivered.contains(.assistant)
                         else { return }
-                        await assistantControl.speechPublicationFailed(
+                        await assistantActions.speechPublicationFailed(
                             input, reason: rejected[.assistant] ?? "Assistant did not receive the transcript")
                     }, sink: { await business.output($0.actionObservation) })
                 return AgentExecutionBinding(configuration: configuration) { facilities in
@@ -266,12 +236,12 @@ import StorageFiles
                         business: business, contextScope: contextScope,
                         home: home,
                         containerFailures: containerFailures, cache: cache, assistantContext: assistantContext,
-                        assistantControl: assistantControl,
+                        assistantActions: assistantActions,
                         conversations: conversations, communications: repositories.agentMessages,
                         applicationControlSessionID: applicationControlSessionID,
                         activity: activity, log: log, visionAgent: visionAgent,
                         applicationControlAgent: applicationControlAgent, historyAgent: historyAgent,
-                        stateContext: stateContext, cameraControl: cameraControl, chatProvider: chatProvider,
+                        stateContext: stateContext, chatProvider: chatProvider,
                         inputDecision: decision, inputQueueStatus: business.inputQueueStatus,
                         listening: ListeningCoordinator(
                             judge: QuietExitJudge(decision: decision),
@@ -298,13 +268,13 @@ import StorageFiles
             interruptionWords: InterruptionKeywordSettings, business: AgentBusinessBindings,
             contextScope: String,
             home: UIHomeContainer, containerFailures: ContainerFailureChannel, cache: CacheContainer,
-            assistantContext: AgentContextRepository<AssistantContextState>, assistantControl: AssistantControlLink,
+            assistantContext: AgentContextRepository<AssistantContextState>, assistantActions: AssistantActionBindings,
             conversations: AssistantHistoryStore,
             communications: any AgentMessageRepository,
             applicationControlSessionID: String, activity: AgentRuntimeLogWorkflow, log: (any RuntimeLogWriting)?,
             visionAgent: VisionPerceptionAgent,
             applicationControlAgent: ApplicationControlAgent, historyAgent: MemoryAgent,
-            stateContext: AgentStateContext, cameraControl: any AgentCameraAccess,
+            stateContext: AgentActionsContext,
             chatProvider: @escaping @Sendable () async throws -> any ChatCapability,
             inputDecision: AssistantInputDecision? = nil,
             inputQueueStatus: @escaping @MainActor @Sendable (Int, Int) -> Void = { _, _ in },
@@ -319,17 +289,17 @@ import StorageFiles
             self.containerFailures = containerFailures
             self.cacheStorage = cache
             self.assistantContext = assistantContext
-            self.assistantControl = assistantControl
+            self.assistantActions = assistantActions
             self.conversations = conversations
             self.interactionSessionID = applicationControlSessionID
             let manager = facilities.manager
             let input = facilities.input
-            let gateway = facilities.output
+            let outputRouter = facilities.output
             self.observations = facilities.observations
             self.manager = manager
             self.input = input
             self.execution = facilities.execution
-            self.output = gateway
+            self.output = outputRouter
             self.wakeNames = wakeNames
             self.interruptionWords = interruptionWords
             self.business = business
@@ -337,41 +307,36 @@ import StorageFiles
                 throw WriterFailure.unavailable
             }
             try writerContainer.install(
-                manager: manager, output: gateway, model: writerModel, streaming: streaming, language: language)
+                manager: manager, output: outputRouter, model: writerModel, streaming: streaming,
+                tree: business.capabilities, language: language)
             runtimeLogWorkflow = activity
+            let feedbackDelivery = outputRouter.feedback
             business.bindDeferredFailure { result in
                 let feedback = ActionResult(
                     executionID: result.executionID, owner: result.owner,
                     path: .init(domain: result.path.domain, module: result.path.module, function: result.path.function),
-                    causality: .init(inputID: result.context.inputID, rootID: result.context.inputID, hops: 0),
+                    causality: .root(id: result.context.inputID),
                     status: result.report?.status == .partialFailure ? .partialFailure : .failed,
                     effect: .unknown, completion: result.report.map { .report($0.agentValue) }, failure: .handlerFailed)
-                return await input.deliverActionResult(feedback) == .accepted
+                return await feedbackDelivery.deliverActionResult(feedback) == .accepted
             }
             let visionExecution = VisionPerceptionExecutionSession(
                 manager: manager,
-                output: gateway, agent: visionAgent,
+                output: outputRouter, agent: visionAgent,
                 report: { message in
                     Logger(subsystem: "dev.mobileharness", category: "VisionPerception").error(
                         "\(message, privacy: .private)")
                 })
             visionSession = visionExecution
             let intents = ApplicationControlExecutionSession(
-                manager: manager, output: gateway,
+                manager: manager, output: outputRouter,
                 agent: applicationControlAgent)
             applicationControlSession = intents
             let history = MemoryExecutionSession(
-                manager: manager, output: gateway, agent: historyAgent)
+                manager: manager, output: outputRouter, agent: historyAgent)
             memorySession = history
-            try stateContext.registerMedia(
-                "actions.camera.preview",
-                read: { scope in
-                    try await cameraControl.previewSnapshot(scope: scope)
-                }, reset: { scope in await cameraControl.resetPreviewSelection(scope: scope) })
-            try stateContext.registerMedia(
-                "actions.web.screenshot", read: business.readWebScreenshot, reset: { _ in })
-            try stateContext.registerMedia(
-                "actions.ui.screenshot", read: business.readPresentationSnapshots, reset: { _ in })
+            guard let actions = facilities.actions else { throw AgentContainerError.unavailable }
+            try stateContext.bind(actions)
             let speechOutput = AssistantSpeechOutput()
             let decisionLog: @MainActor @Sendable (InputDecisionSnapshot, InputDecisionOutcome, Duration) -> Void = {
                 [weak home] snapshot, decision, duration in
@@ -408,11 +373,14 @@ import StorageFiles
                     return (reply.text, reply.fileID)
                 },
                 modelName: modelName,
-                context: assistantContext, language: language)
-            assistantControl.bind(main)
-            log?.provideStateVariables { await main.stateVariables() }
+                context: assistantContext, speakingPolicyChanges: assistantActions.speakingPolicyChanges,
+                foregroundTaskChanges: assistantActions.foregroundTaskChanges, language: language)
+            assistantActions.bind(main)
+            activity.bindActionsStateLog(context: stateContext, role: .assistant) {
+                await main.actionsLogSession()
+            }
             let interaction = AssistantExecutionSession(
-                agent: main, manager: manager, output: gateway, speech: speechOutput,
+                agent: main, manager: manager, output: outputRouter, speech: speechOutput,
                 report: { message in
                     Logger(subsystem: "dev.mobileharness", category: "Agents").error("\(message, privacy: .private)")
                 })
@@ -421,10 +389,10 @@ import StorageFiles
                 cancelReply: { [interactionSessionID] in
                     try await interaction.interruptConversation(sessionID: interactionSessionID)
                 },
-                enableListening: { [assistantControl] in
-                    try await assistantControl.setHostState("speaking", to: "true")
+                enableListening: { [assistantActions] in
+                    try await assistantActions.updateSpeakingFromHost(true)
                 },
-                release: { [weak main] in try await main?.receiveAwakeningSpeech($0) })
+                release: { [weak main] in try await main?.receiveAwakeningInput($0) })
             try assistantContainer.install(interaction)
             try applicationControlContainer.install(intents)
             try memoryContainer.install(history)
@@ -439,7 +407,8 @@ import StorageFiles
             let manager = manager
             let interaction = interaction
             let main = interaction.agent
-            let gateway = output
+            let presentForegroundTask = business.presentForegroundTask
+            let outputRouter = output
             activity.startAgents {
                 var values: [(String, AgentLifecycle)] = []
                 for descriptor in await manager.descriptors() {
@@ -449,14 +418,14 @@ import StorageFiles
                 }
                 return values
             }
-            skillObservation = Task {
-                for await skills in main.skillUpdates {
+            taskObservation = Task {
+                for await taskState in main.taskUpdates {
                     guard !Task.isCancelled else { return }
-                    await interaction.presentTaskState(skills)
+                    presentForegroundTask(taskState)
                 }
             }
 
-            activity.startFailures { try await gateway.observeFailures() }
+            activity.startFailures { try await outputRouter.observeFailures() }
         }
         private let contextScope: String
         private static func context<State: AgentContextState>(_ agent: AgentID, _ state: State, scope: String)
@@ -488,7 +457,7 @@ import StorageFiles
                 },
                 makePerception: {
                     [
-                        interaction, interactionSessionID, uiHome, contextScope,
+                        interactionSessionID, uiHome, contextScope, containerFailures,
                         detection = business.speechDetection, enhancementEnabled = business.speechEnhancementEnabled,
                         wakeNames, interruptionWords, keywordDetection = business.keywordDetection
                     ] in
@@ -498,21 +467,20 @@ import StorageFiles
                         keywordDetection: keywordDetection,
                         sessionID: $2, interactionSessionID: interactionSessionID,
                         residentListening: true, uiHome: uiHome, microphoneInput: $3, microphoneSpectrum: $4,
-                        speechDetection: detection,
+                        policyPublicationFailure: { error in
+                            containerFailures.report(
+                                module: "agents", component: "speechPerception", operation: "publishListeningPolicy",
+                                error: error)
+                        }, speechDetection: detection,
                         context: try Self.context(
                             .speechPerception, SpeechPerceptionContextState(), scope: contextScope))
-                    await perception.bindListeningConsent { [weak assistant = interaction.agent] consent in
-                        await assistant?.updateListeningConsent(
-                            enabled: consent.enabled, cancelsReply: consent.cancelsReply, sessionID: consent.sessionID,
-                            changedAt: consent.changedAt)
-                    }
                     await perception.bindKeywordSettings(interruptionWords)
                     await perception.bindWakeProfile { try await wakeNames.profile() }
                     return perception
                 })
         }
-        func visionContext() throws -> AgentContextRepository<VisionPerceptionContextState> {
-            try Self.context(.visionPerception, VisionPerceptionContextState(), scope: contextScope)
+        func visionContext() throws -> AgentContextRepository<PoseInferenceContext> {
+            try Self.context(.visionPerception, PoseInferenceContext(), scope: contextScope)
         }
 
     }

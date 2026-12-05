@@ -19,7 +19,7 @@ public struct ResourceLease: Equatable, Sendable {
     }
 }
 
-/// Bound by OutputGateway to an Agent instance/session, never reconstructed from model arguments.
+/// Bound by AgentOutputRouter to an Agent instance/session, never reconstructed from model arguments.
 public struct ResourceControl: Sendable {
     public let acquire: @Sendable (Set<ResourceID>, Duration) async throws -> ResourceLease
     public let renew: @Sendable (ResourceLease, Duration) async throws -> ResourceLease
@@ -49,6 +49,6 @@ public struct ResourceExecutionPermit: Sendable {
 public enum ResourceExecutionContext {
     @TaskLocal public static var held: Set<ResourceID> = []
     @TaskLocal public static var permit: ResourceExecutionPermit?
-    /// Bound by Gateway, including intent Tools whose host worker outlives dispatch.
+    /// Bound by the Actions runtime, including intent Tools whose host worker outlives dispatch.
     @TaskLocal public static var owner: ExecutionOwner?
 }

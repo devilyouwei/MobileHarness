@@ -6,7 +6,6 @@ public enum SignalDisposition: Sendable, Equatable {
     case merge(key: String)
     case replaceLatest(key: String)
     case updateState
-    case feedback
     case control
 }
 
@@ -125,6 +124,15 @@ public final class AgentAdmissionGate: @unchecked Sendable {
     private var closed = false
     private var waiters: [(String, CheckedContinuation<Void, any Error>)] = []
     public init(capacity: Int = 32) { self.capacity = capacity }
+    package func tryAcquireIfIdle() -> Bool {
+        lock.withLock {
+            guard !busy, !closed else { return false }
+            busy = true
+            return true
+        }
+    }
+    package var hasWaitingAdmissions: Bool { lock.withLock { !waiters.isEmpty } }
+
     public func acquire() async throws {
         let id = UUID().uuidString
         try await withTaskCancellationHandler {

@@ -2,7 +2,7 @@
 
 ## Supervised serial App/Agent acceptance
 
-Serial acceptance calls the same explicit workflow connection operation as the list button and asserts matching native connectivity; it does not claim to exercise SwiftUI navigation.
+Serial acceptance calls the same explicit workflow connection operation as the list button and asserts matching native connectivity.
 
 `NexArmSerialAcceptanceTests` supplies opt-in read-only preflight, Settings/Assistant motor control, Photographer Tool/Settings takeover and full preset trials. `SerialSettingsLink` is a test-only connection façade for App's currently BLE-specific injection seam; every write, query and position receipt goes through the real PlatformKit serial transport. It reuses the SDK's 30 ms budget, keeps one latest telemetry/snapshot/target and no command queue, rejects more than 512 writes or 1024 logged samples, and fences observation/live owners. No motor feedback, IK response, motion success or ATT acknowledgment is fabricated.
 
@@ -11,7 +11,7 @@ flowchart LR
     Manual[UI state and Settings intents] --> Workflow[Production BluetoothWorkflow]
     Model[Fixed model text fixture] --> Assistant[Real Assistant and parser]
     Pose[Injected pose observations] --> Photographer[Real Photographer]
-    Assistant --> Output[OutputGateway]
+    Assistant --> Output[Agent execution port]
     Photographer --> Output
     Output --> Runtime[Action or Tool runtime and resource coordinator]
     Runtime --> Bindings[Test composition bindings]
@@ -28,11 +28,11 @@ flowchart LR
 
 Deadline and Bluetooth queue fixtures join the admitted group with its original endpoint, incarnation and session before checking results or issuing further operations.
 
-Tests use the real Assistant and Actions Shell scheduler, domain Action/Tool registration, production business workflow and shared Action recipes. Model text, pose observations and non-device presentation handlers are explicit fixtures; App's private application assembly and native SwiftUI touches are outside this test seam. Finite Agent success requires terminal execution records and measured movement. Tool acceptance is checked separately from measured tracking. Manual submission, cancellation/replacement, an Agent lease bypass, release hold, invalid arguments and disconnected admission have separate checks. No gripper, torque, firmware or calibration change is part of these trials. Failures stop software owners and close the port without movement replay or automatic return home.
+Tests use the real Assistant and Actions Shell scheduler, canonical `NexArm` Action paths, production business workflow and shared Action recipes. The Assistant fixture mounts `NexArm` before submitting model output. Partial hosts register only the functions bound by their concrete NexArm App ports. Model text, pose observations and presentation handlers are explicit fixtures. Finite Agent success requires terminal execution records and measured movement. Person tracking uses the Actions switch and typed camera observations. The Bluetooth fixture checks explicit movement takeover, capture-time fencing and fresh-pose resumption. Serial acceptance checks measured tracking independently of pose admission. Manual submission, cancellation/replacement, an Agent lease bypass, release hold, invalid arguments and disconnected admission have separate checks. Trials use the existing gripper, torque, firmware and calibration settings. Failures stop software owners and close the port. Further movement, including a return home, requires a new explicit request.
 
 Run one explicitly selected physical test per process with `NEXARM_PORT=/dev/cu.usbserial-110` and its gate: `NEXARM_SERIAL_PREFLIGHT`, `NEXARM_SERIAL_ACCEPTANCE`, `NEXARM_SERIAL_TRACKING_ACCEPTANCE`, or `NEXARM_SERIAL_PRESETS_ACCEPTANCE` set to `1`. Default repository checks leave all gates disabled. Stop phone control and clear the physical workspace first. Serial results do not certify CoreBluetooth, radio recovery, native UI hit-testing, real model decisions, YOLO perception or sustained tracking under load. Dated observations belong to [physical acceptance](../../../docs/validation/NexArm_Physical_Acceptance.md).
 
-## 文件归属
+## Test files
 
 - [NexArmAimTests.swift](NexArmAimTests.swift)
 - [NexArmArrivalPolicyTests.swift](NexArmArrivalPolicyTests.swift)
@@ -43,12 +43,12 @@ Run one explicitly selected physical test per process with `NEXARM_PORT=/dev/cu.
 - [NexArmTelemetryTests.swift](NexArmTelemetryTests.swift)
 - [NexArmTests.swift](NexArmTests.swift)
 
-## 测试分层
+## Test layers
 
-| 文件 | 层级与边界 |
+| File | Scope |
 | --- | --- |
-| [NexArmConnectionPolicyTests.swift](NexArmConnectionPolicyTests.swift) | Unit Tests：独立运动规划、速度/限位、发现/恢复策略及错误投影；无注册、数据库和设备连接。 |
-| [NexArmBluetoothIntegrationTests.swift](NexArmBluetoothIntegrationTests.swift) | Integration Tests：真实 BluetoothWorkflow、控制器、Gateway/Agent 与 SQLite；BluetoothArmFixture 明确模拟原生 link；保留 LiveRuntimeTests 串行隔离。 |
-| [PlatformKit BLE 单元测试](../../PlatformKit/Connectivity/NexArmBluetoothTests.swift) | Unit Tests：协议/ACK、写入准入与连接预算由底层模块拥有。 |
+| [NexArmConnectionPolicyTests.swift](NexArmConnectionPolicyTests.swift) | Unit tests for motion planning, speed and position limits, discovery, recovery and failure projection. |
+| [NexArmBluetoothIntegrationTests.swift](NexArmBluetoothIntegrationTests.swift) | Serial `LiveRuntimeTests` use the production Bluetooth workflow, controller, Agent execution and SQLite with a simulated native link. |
+| [PlatformKit BLE tests](../../PlatformKit/Connectivity/NexArmBluetoothTests.swift) | Unit tests for native packet and acknowledgement handling, write admission and connection budgets. |
 
-其他 NexArm 文件混合规划/反馈单元与执行集成；串口 gate 是运行条件和验收目的，不是独立测试层。默认回归不动硬件。
+The remaining files cover planning and feedback units and execution integration. Physical serial acceptance requires an explicit gate. Default engineering regressions use simulated hardware.

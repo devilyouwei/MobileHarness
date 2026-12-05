@@ -40,12 +40,13 @@ public struct ProcessingContext: Sendable {
         else { throw CommunicationError.invalidPayload }
         guard deadline.map({ ContinuousClock.now < $0 }) ?? true else { throw CommunicationError.expired }
     }
-    /// A private processing value, not a Signal to be routed through InputGateway.
-    public func input(_ payload: InputPayload) -> AgentInput {
+    /// A private processing value, not a Signal to be routed through AgentPeerTransport.
+    public func input(_ payload: InputPayload, capturedAt: TimeInterval? = nil) -> AgentInput {
         AgentInput(
             id: requestID, sessionID: sessionID, payload: payload,
             metadata: InputMetadata(
-                payload: payload, source: source, origin: .local, sequence: sequence, rootID: rootID,
+                payload: payload, source: source, origin: .local, capturedAt: capturedAt, sequence: sequence,
+                rootID: rootID,
                 parentID: parentID, hops: hops, deadline: deadline, generation: generation), turn: turn)
     }
 }

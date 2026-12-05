@@ -15,13 +15,19 @@ import time
 from urllib.parse import urlsplit
 from xml.etree import ElementTree
 
-from compare_qwen_protocols import safe_request
-from evaluate_qwen import read_aliyun_env
-from workflow_scoring import control_state
+if __package__:
+    from .compare_qwen_protocols import safe_request
+    from .evaluate_qwen import read_aliyun_env
+    from .workflow_scoring import control_state
+else:
+    from compare_qwen_protocols import safe_request
+    from evaluate_qwen import read_aliyun_env
+    from workflow_scoring import control_state
 
 ROOT = Path(__file__).resolve().parents[2]
-RESOURCES = ROOT / "MobileHarness/Agents/Resources"
-LOCALIZATION = ROOT / "MobileHarness/Actions/Resources/Localization"
+SNAPSHOT = Path(__file__).with_name("control-protocol-snapshot.json")
+RESOURCES = Path("MobileHarness/Agents/Resources")
+ACTION_TABLES = Path("MobileHarness/Actions/Resources/Localization")
 ASSISTANT = "Agents/Assistant/"
 SHARED = "Agents/Shared/"
 BASE = "basic-interaction"
@@ -94,6 +100,9 @@ def render(template, **values):
 
 class Context:
     def __init__(self):
+        snapshot = json.loads(SNAPSHOT.read_bytes())
+        self.revision = snapshot["revision"]
+        self.fixture = snapshot["files"]
         self.sources = {}
         self.catalog = self.read(RESOURCES / "Catalog.json")
         self.controls = {
@@ -134,14 +143,15 @@ class Context:
         }
 
     def read(self, path):
-        data = path.read_bytes()
-        self.sources[str(path.relative_to(ROOT))] = hashlib.sha256(data).hexdigest()
-        return json.loads(data) if path.suffix == ".json" else data.decode()
+        key = path.as_posix()
+        data = self.fixture[key]
+        self.sources[key] = hashlib.sha256(data.encode()).hexdigest()
+        return json.loads(data) if path.suffix == ".json" else data
 
     def localized(self, name):
         path = RESOURCES / name
         localized = path.with_suffix(".zh-Hans" + path.suffix)
-        return self.read(localized if localized.exists() else path)
+        return self.read(localized if localized.as_posix() in self.fixture else path)
 
     def templates(self, name):
         return self.localized(name)["templates"]
@@ -163,7 +173,7 @@ class Context:
                                key=lambda item: item["alias"]):
                 alias = item["alias"]
                 domain, module, function = item["path"].split(".")
-                details = self.read(LOCALIZATION / domain / f"{module}.zh-Hans.json")["entries"][function]
+                details = self.read(ACTION_TABLES / domain / f"{module}.zh-Hans.json")["entries"][function]
                 lines.extend((render(self.action_templates["action"], alias=alias), details["description"]))
                 required, optional, _ = ACTION_SHAPE[alias]
                 for name in sorted(required) + sorted(optional):
@@ -494,7 +504,8 @@ def main():
     with args.output.open("x", encoding="utf-8") as report_file:
         report = dict(
             version=1, timestamp=datetime.now(timezone.utc).isoformat(), locale="zh-Hans",
-            sources=context.sources, scriptSHA256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
+            sources=context.sources, resourceRevision=context.revision,
+            scriptSHA256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
             gitBaseline=subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
             cases=cases, repeats=args.repeats, models={model: [] for model in MODELS})
 

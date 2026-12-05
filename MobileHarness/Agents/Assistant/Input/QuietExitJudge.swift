@@ -1,6 +1,8 @@
 import Foundation
 import ModelKit
 
+import enum Actions.SpeakingPolicyTransition
+
 public struct QuietJudgement: Sendable, Equatable {
     public enum Decision: Sendable, Equatable { case stay, exit }
     public let decision: Decision
@@ -12,7 +14,6 @@ public struct QuietJudgement: Sendable, Equatable {
 /// Builds the quiet question. The shared Decision service owns model selection and inference.
 public struct QuietExitJudge: Sendable {
     public static let maximumSentenceCharacters = 512
-    static let literalPrefix = "literal:"
     private let decision: AssistantInputDecision
 
     public init(decision: AssistantInputDecision) { self.decision = decision }
@@ -25,8 +26,9 @@ public struct QuietExitJudge: Sendable {
         let utterance = String(
             sentence.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.maximumSentenceCharacters))
         let condition = wakeCondition.map { value in
-            guard value.hasPrefix(Self.literalPrefix) else { return value }
-            return "The user must say this exact phrase: " + value.dropFirst(Self.literalPrefix.count)
+            let prefix = SpeakingPolicyTransition.literalPrefix
+            guard value.hasPrefix(prefix) else { return value }
+            return "The user must say this exact phrase: " + value.dropFirst(prefix.count)
         }
         let outcome = await decision.classify(receivedAt: started) {
             let text: String

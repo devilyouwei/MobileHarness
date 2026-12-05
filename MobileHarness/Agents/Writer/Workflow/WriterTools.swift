@@ -1,8 +1,5 @@
-import AgentCore
-import Foundation
 import FunctionContracts
 import ModelKit
-import UI
 
 /// Tool-name groups shared by the control loop, presentation and diagnostics.
 enum WriterToolGroup {
@@ -17,6 +14,7 @@ enum WriterToolGroup {
 public struct WriterTools: Sendable {
     public let definitions: [ChatToolDefinition]
     let library: [ChatToolDefinition]?
+    let instructions: [String: String]
     public let execute: @Sendable (ChatToolCall) async throws -> WriterToolOutcome
     public let append: @Sendable (String, String) async throws -> Void
     public let complete: @Sendable (String) async throws -> String
@@ -29,7 +27,7 @@ public struct WriterTools: Sendable {
         complete: @escaping @Sendable (String) async throws -> String,
         abort: @escaping @Sendable (String) async throws -> Void,
         refresh: @escaping @Sendable () async -> Void = {},
-        library: [ChatToolDefinition]? = nil
+        library: [ChatToolDefinition]? = nil, instructions: [String: String] = [:]
     ) {
         self.definitions = definitions
         self.execute = execute
@@ -38,6 +36,7 @@ public struct WriterTools: Sendable {
         self.abort = abort
         self.refresh = refresh
         self.library = library
+        self.instructions = instructions
     }
 }
 public struct WriterWorkspaceContext: Sendable, Encodable {
@@ -53,82 +52,6 @@ public struct WriterWorkspaceContext: Sendable, Encodable {
 
 enum WriterMilestone: Sendable {
     case draftUpdated, recovering, renderIssue
-}
-
-enum WriterControlDomain: String {
-    case library
-    case editing = "workspace"
-
-    func skillIDs() throws -> [String] {
-        let roots: [String]
-        switch self {
-        case .library: roots = try AgentConfigurations.baseSkills(named: "Writer")
-        case .editing: roots = ["writer-file-editing"]
-        }
-        return try AgentSkillLoader.expand(roots, owner: .writer)
-    }
-
-    func registry() throws -> CapabilityRegistry {
-        try AgentSkillLoader.toolRegistry(skillIDs())
-    }
-
-    func definitions(_ registry: CapabilityRegistry) throws -> [ChatToolDefinition] {
-        try registry.tools.map { tool in
-            guard let definition = tool.definition else { throw WriterFailure.invalidOutput }
-            return try ChatToolDefinition(
-                declaration: JSONEncoder().encode(definition),
-                integerStringParameters: tool.path == "Artifacts.Workspace.read" ? ["line", "offset", "limit"] : [])
-        }
-    }
-
-    func toolDefinitions(_ tools: WriterTools) -> [ChatToolDefinition] {
-        switch self {
-        case .library: tools.library ?? []
-        case .editing: tools.definitions
-        }
-    }
-}
-enum WriterLocalTools {
-    static let declarations: [ActionDeclaration] = [
-        tool(
-            "ask", "Pause for essential user information.",
-            [.init("question", description: "Nonempty question for the user, up to 2048 UTF-8 bytes.")]),
-        tool(
-            "finish", "End the delegation in a separate tool round. Report actual results.",
-            [
-                .init("summary", description: "Brief factual completion summary."),
-                .init(
-                    "outcome", required: false,
-                    description:
-                        "Use artifact for publishing or library operations, explanation for a completed answer, declined for infeasible work, or cancelled when the user asks you to stop. Cancelled preserves the draft without publishing.",
-                    values: ["artifact", "explanation", "declined", "cancelled"]),
-            ]),
-        tool(
-            "enter", "Enter a saved workspace for editing or switch to another saved workspace. Call alone.",
-            [
-                .init(
-                    "workspaceID",
-                    description: "Exact workspace_N known from the user, current context, or workspace.search.")
-            ]),
-        tool(
-            "create", "Create a new workspace, initialize an empty entry file and enter it for editing. Call alone.",
-            [
-                .init("title", description: "Nonempty display title in the user’s language."),
-                .init(
-                    "entry",
-                    description:
-                        "Workspace-relative file path ending in .html, .md or .txt, such as flowchart.html or docs/flowchart.md. Pass the path only. Write source content with edit."
-                ),
-            ]),
-    ]
-
-    static func contains(_ path: String) -> Bool {
-        declarations.contains { $0.path.description == path }
-    }
-
-    private static func tool(_ name: String, _ doc: String, _ parameters: [ActionParameter]) -> ActionDeclaration {
-        .init(path: .init(domain: "Agent", module: "Writer", function: name), doc: doc, parameters: parameters)
-    }
 }
 
 public struct WriterNeedsInput: Error, Sendable { public let question: String }

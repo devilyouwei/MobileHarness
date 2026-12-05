@@ -35,7 +35,7 @@
                                 camera: assembly.cameraState, controls: assembly.cameraControls,
                                 blocksNewActions: container == nil || assembly.startupIssue != nil,
                                 openSettings: {
-                                    assembly.navigate(.settings)
+                                    assembly.navigation.show(.settings)
                                 }
                             ) {
                                 startupContent
@@ -60,7 +60,7 @@
                     .overlay { windowOverlay }
                 } destination: { destination in
                     destinationView(destination)
-                        .navigationContext(destination.contextPage)
+                        .navigationContext(destination.contextPage, itemID: destination.contributedID)
                         .id(assembly.navigation.generation)
                 }
                 .background {
@@ -70,7 +70,6 @@
                     }
                 }
                 .environment(\.navigationContext, assembly.navigation)
-                .background { PresentationWindowAnchor(navigation: assembly.navigation).allowsHitTesting(false) }
                 .onChange(of: assembly.navigation.path, initial: true) { _, path in
                     if !path.contains(.language) { brainProviderDraft = nil }
                     assembly.cameraState.windows = assembly.windows
@@ -100,7 +99,7 @@
                     onDismiss: {
                         if opensModelsAfterWelcome {
                             opensModelsAfterWelcome = false
-                            assembly.navigate(.language)
+                            assembly.navigation.show(.language)
                         }
                     }
                 ) {
@@ -137,14 +136,15 @@
             WindowHost(
                 state: assembly.windows, topBoundary: assembly.island.localFrame.map { Double($0.maxY) }
             ) { item in
-                if item.content == WindowContent.camera.rawValue {
+                if let contributed = assembly.windows.contributedView(item) {
+                    AnyView(contributed.environment(\.locale, appCopyLocale))
+                } else if item.content == WindowContent.camera.rawValue {
                     AnyView(
                         CameraWindowContent(
                             camera: assembly.cameraState, controls: assembly.cameraControls,
                             rendersPreview: !assembly.windows.isCovered(item.id)
                         ) { assembly.cameraPreview() })
-                } else if item.content == WindowContent.album.rawValue {
-                    AnyView(AlbumWindowView(album: assembly.album).environment(\.locale, appCopyLocale))
+
                 } else if item.content == WindowContent.artifact.rawValue || item.content == WindowContent.web.rawValue
                 {
                     AnyView(
@@ -166,7 +166,7 @@
             switch destination {
             case .settings:
                 SettingsView(bluetooth: assembly.bluetoothState, languagePreference: languagePreference) { page in
-                    assembly.navigate(page)
+                    assembly.navigation.show(page)
                 }
             case .language:
                 LanguageModelSettingsView(
@@ -175,9 +175,9 @@
                     notices: assembly.notices, providerDraft: $brainProviderDraft, save: saveSettings,
                     navigate: { brain in
                         switch brain {
-                        case .assistant: assembly.navigate(.assistantBrain)
-                        case .writer: assembly.navigate(.writerBrain)
-                        case .decision: assembly.navigate(.decision)
+                        case .assistant: assembly.navigation.show(.assistantBrain)
+                        case .writer: assembly.navigation.show(.writerBrain)
+                        case .decision: assembly.navigation.show(.decision)
                         }
                     })
             case .assistantBrain, .writerBrain, .decision:
@@ -205,6 +205,8 @@
                     group: destination == .vision ? .vision : .recognition,
                     audioDetection: destination == .vision ? nil : container?.audioDetectionState,
                     audioDetectionRequests: destination == .vision ? nil : container?.audioDetectionRequests)
+            default:
+                assembly.navigation.registeredPage(destination)
             }
         }
         private func saveSettings(_ change: BrainSettingsChange) async -> Bool {
@@ -289,31 +291,6 @@
             }
         }
 
-    }
-
-    @MainActor private struct PresentationWindowAnchor: UIViewRepresentable {
-        let navigation: NavigationState
-        func makeUIView(context: Context) -> Anchor { Anchor() }
-        func updateUIView(_ view: Anchor, context: Context) {
-            view.navigation = navigation
-            view.bindWindow()
-        }
-        final class Anchor: UIView {
-            weak var navigation: NavigationState?
-            private weak var attached: UIWindow?
-            override func didMoveToWindow() {
-                super.didMoveToWindow()
-                bindWindow()
-            }
-            func bindWindow() {
-                if let window {
-                    attached = window
-                    navigation?.captureWindow = window
-                } else if navigation?.captureWindow === attached {
-                    navigation?.captureWindow = nil
-                }
-            }
-        }
     }
 
 #endif

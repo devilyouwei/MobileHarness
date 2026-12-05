@@ -13,6 +13,17 @@ public struct ActionArguments: Sendable {
 
     public init(_ values: [String: String]) { self.values = values }
 
+    public func argument<T: LosslessStringConvertible>(_ key: String, as type: T.Type) throws -> T {
+        guard let raw = values[key] else { throw ValidationError.missing(key) }
+        guard let value = T(raw) else { throw ValidationError.invalidValue(key) }
+        return value
+    }
+
+    public func optionalArgument<T: LosslessStringConvertible>(_ key: String, as type: T.Type) throws -> T? {
+        guard values[key] != nil else { return nil }
+        return try argument(key, as: type)
+    }
+
     public func validateAllowedKeys(_ allowed: Set<String>) throws {
         guard Set(values.keys).isSubset(of: allowed) else { throw ValidationError.invalidKeys }
     }

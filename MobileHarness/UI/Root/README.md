@@ -4,6 +4,8 @@ ApplicationRootView mounts the persistent Home surface, navigation, window host 
 
 ## Responsibilities and interfaces
 
+NavigationState.registerPage installs a view factory under appPage:App.Page and returns its destination. The normal navigation stack renders and confirms that identity. An active stack entry prevents unregistering its renderer. Existing built-in destinations keep their raw strings.
+
 Root composes the feature states created by UIContainer, reusable components and the ApplicationRootProviding and ApplicationSessionProviding interfaces injected by App. It owns page routing, persistent home mounting, the Window and Island hosts, and global transient notices. The injected owners supply business operations, devices and models.
 
 | File | Responsibility |
@@ -29,7 +31,7 @@ Home and the startup placeholder share a background gradient from RGB(0.08, 0.20
 
 ## Routes and settings
 
-The root anchors the actual App scene window in NavigationState. App page capture awaits the settled page identity and uses the full App viewport. Direct destinations use the existing route builder. A mounted item can be addressed by `page:itemID`. Island and Toast use App-owned overlay windows included in the capture. Page controls register their navigation identity so retained Home controls cannot be activated through a settings capture. [Shared capture](../Shared/README.md#presentation-capture-and-input)
+Native controls call NavigationState.show directly to update the stack. The Home settings gear, native page controls and credential sheets accept manual input. Home windows provide the surfaces used by model-driven capture and input. NavigationState.isHomePresented confirms that Home has settled before window input can proceed.
 
 ApplicationRootProviding exposes web content. Root mounts each WebPageView by window UUID and supplies the window subtitle. The placeholder remains until the session exists. Camera sizing uses zero reserved control height because its controls overlay live video.
 

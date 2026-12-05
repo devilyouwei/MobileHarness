@@ -9,12 +9,12 @@ Retain the existing iPhone portrait interface policy by default; the user explic
 ## Intended implementation and boundaries
 
 - PlatformKit/Vision CameraFrame/CameraFrameReceiver/AppleCamera: retain gravity-upright frame rotation/size and JPEG capture rotation. Record an additional optional portrait sensor reference, measured from the active camera with the public iOS 27 RotationCoordinator static orientation API during camera graph configuration. Publish it atomically with each existing immutable frame; no pixel conversion, hardware polling, per-frame Task or second stream. Lens changes drain old callbacks and bind the new reference under the existing generation fences.
-- Actions/Camera CameraCoordinator: forward native portrait-reference metadata into the UI-owned immutable frame adapter. No UI scene lookup, model reorientation, command change or new capture ownership.
+- Actions/Apps/Camera CameraCoordinator: forward native portrait-reference metadata into the UI-owned immutable frame adapter. No UI scene lookup, model reorientation, command change or new capture ownership.
 - UI/Camera: own a pure interface-orientation/preview-geometry mapping alongside CameraVideoFrame. Derive display dimensions, crop, raw texture rotation and upright-joint projection from the native sensor reference plus the current window scene orientation. Metal image and skeleton share this mapping, with mirroring applied once in display coordinates. Add the interface basis/reference to mailbox and mesh invalidation keys. Legacy/synthetic frames lacking a reference keep their explicitly supplied upright rotation.
 - CameraFrameSurface: read actual UIWindowScene effectiveGeometry.interfaceOrientation during layout/submission. Report discrete interface changes back to CameraState via one coalesced, generation-fenced view-owned task; cancel it on detach/renderer replacement. Do not use device-gravity notifications to rotate a locked interface.
 - CameraState/CameraConversationSurface: keep a small orientation basis only when it changes, not a per-frame SwiftUI gaze dependency. Transform the existing already-mirrored gaze vector into the same display axes. Preserve frame/pose freshness, source matching, independent expiry and GPU cleanup.
 
-Affected implemented design documents: PlatformKit/Vision README, UI/Camera README, Actions/Camera README and overall camera-flow design. New implementation remains in existing files/directories; no new module, dependency or interface-orientation entitlement/configuration change.
+Affected implemented design documents: PlatformKit/Vision README, UI/Camera README, Actions/Apps/Camera README and overall camera-flow design. New implementation remains in existing files/directories; no new module, dependency or interface-orientation entitlement/configuration change.
 
 ## Validation
 

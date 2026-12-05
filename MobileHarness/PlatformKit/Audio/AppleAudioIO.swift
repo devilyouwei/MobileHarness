@@ -580,7 +580,6 @@
         public func requestPermissions() async throws {
             do {
                 let granted = await AVAudioApplication.requestRecordPermission()
-                NotificationCenter.default.post(name: NativeStateCollection.permissionsDidChange, object: nil)
                 guard granted else { throw AudioIOError.microphoneDenied }
             } catch {
                 platformAdmission?.report("audio", "requestPermissions", error)

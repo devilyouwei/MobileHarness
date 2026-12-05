@@ -77,7 +77,7 @@ NativeVisionAuthorization queries camera and Photos add-only/read-write statuses
 
 ## Passive state observation
 
-The owning stateSnapshot entry point reads current local business/capability values and runtime admission/work facts in the owner's isolation domain. It performs no action, acquisition or device activation. The module root composes the explicitly selected fields; unknown diagnostic coverage is not healthy evidence. Domain-specific completion and failure contracts above remain authoritative.
+Native capability observations return typed values from the existing owner. No model State schema, path registry or context serialization belongs to this module. Actions Apps own public projection and interpretation.
 
 State classifies authorization as Business; camera allocation, import task existence and admission as Runtime.
 
@@ -89,17 +89,7 @@ CameraFrame.rotation/width/height and gray64 describe the gravity-upright observ
 
 ## Native geometry and authoritative Camera facts
 
-AppleCamera configures unrotated, unmirrored video and explicitly enables native preview-sized buffers after disabling automatic buffer-size configuration. It requests BGRA without custom width/height keys: AVFoundation owns preview downscaling and its active-format/orientation constraints. It reads the resulting native preview and source dimensions after configuration, using dynamicDimensions for formats supporting dynamic aspect ratio and formatDescription otherwise; CameraOutputDimensions requires positive dimensions, matching source aspect up to the native output’s quarter-turn orientation, at most 4096 per preview side and 4194304 preview pixels. Photo dimensions select the smallest supported size with that aspect and no side above 4096. Missing dimensions, incompatible aspect or exceeded budgets fail configuration explicitly. Start and healthy lens switch use the same configuration path. Preview stabilization is disabled to avoid a video-only field-of-view crop. JPEG uses the selected maxPhotoDimensions, native capture rotation and front-lens mirroring, retaining the 4 MiB output limit. Video mode validates its preview against the active video dimensions; it does not configure a photo output. No full-resolution continuous BGRA or synthetic image stretching is used.
-
-CameraHardwareSnapshot is resident native state protected by a mutex. Graph operations and native interruption/error callbacks update phase, actual running, actual input facing and selected photo dimensions. VisionContainer.cameraStateSnapshot projects this into platform.vision.camera without creating AppleCamera, querying hardware or performing effects. An uncreated camera is stopped with unknown facing/dimensions. platform.vision indexes the child; PlatformContainer registers its exact reader. UI/Actions intent does not determine these facts.
-
-One capture receiver broadcasts immutable frames to independent read-only subscribers, while the primary stream feeds presentation. Stopping a subscriber does not stop the device; only explicit native control does. Business demand and lens priority remain outside this module.
-
-Photo settings request native JPEG quality 0.85 using AVVideoCompressionPropertiesKey/AVVideoQualityKey, as supported by the SDK's AVCapturePhotoSettings format contract. The 4 MiB returned-image bound remains strict. Native codec quality is not a byte-size guarantee, so cameraPhotoJPEG performs bounded preparation when the native image exceeds that bound; invalid input or exhausted encoding budgets fail explicitly.
-
-The native preview configuration follows [Apple preview-buffer documentation](https://developer.apple.com/documentation/avfoundation/avcapturevideodataoutput/deliverspreviewsizedoutputbuffers) and [videoSettings constraints](https://developer.apple.com/documentation/avfoundation/avcapturevideodataoutput/videosettings). Invalid custom width/height can throw an Objective-C exception outside Swift error handling; the capability does not pass those keys. Frame admission independently enforces the same preview pixel budget.
-
-In -direct-input-diagnostics mode, photo callbacks report processing/terminal error domains and codes, dimensions, and input/output byte counts only. Photos are never written or logged by this diagnostic path.
+CameraHardwareSnapshot is native resident capture telemetry. Graph operations and interruption/error callbacks update actual running, lens, photo dimensions, zoom and recording facts. VisionContainer.currentCameraTelemetry returns nil before camera creation and never calls the lazy camera getter. isImportingMedia reports the native Photos task. Actions' Camera.Hardware owns the State schema and unknown-value interpretation. UI intent is not native capture evidence.
 
 ## Settings, movies and native audio ownership
 

@@ -75,7 +75,7 @@ Weights are acquired in Settings through Management/ModelKitHub and installed in
 
 ## MobileHarness/Actions/Camera/README.md
 
-[现行 README](../../MobileHarness/Actions/Camera/README.md)
+[现行 README](../../MobileHarness/Actions/Apps/Camera/README.md)
 
 ````markdown
 ## 接口与完成语义
@@ -91,7 +91,7 @@ Weights are acquired in Settings through Management/ModelKitHub and installed in
 
 ## MobileHarness/Actions/History/README.md
 
-[现行 README](../../MobileHarness/Actions/History/README.md)
+[现行 README](../../MobileHarness/Actions/Apps/History/README.md)
 
 ````markdown
 ## 生命周期与失败处理
@@ -125,7 +125,7 @@ stage 以待领取项加 completed 项少于 32 作为准入条件。❌ 发现�
 
 ## MobileHarness/Actions/UI/Support/README.md
 
-[现行 README](../../MobileHarness/Actions/UI/README.md#ui-shared-ports)
+[现行 README](../../MobileHarness/Actions/Apps/UI/README.md#ui-shared-ports)
 
 ````markdown
 ## 姿态载荷与校验
@@ -1450,7 +1450,7 @@ Model exposure comes from [../../Resources/Agents/VisionPerception/Agent.json](.
 
 ## MobileHarness/App/Workflows/Bluetooth/README.md
 
-[现行 README](../../MobileHarness/Actions/NexArm/Support/README.md)
+[现行 README](../../MobileHarness/Actions/Apps/NexArm/Support/README.md)
 
 ````markdown
 ## Foreground and manual ownership
@@ -1476,7 +1476,7 @@ Model exposure comes from [../../Resources/Agents/VisionPerception/Agent.json](.
 
 ## MobileHarness/App/Workflows/Presentation/README.md
 
-[现行 README](../../MobileHarness/Actions/UI/README.md#ui-shared-ports)
+[现行 README](../../MobileHarness/Actions/Apps/UI/README.md#ui-shared-ports)
 
 ````markdown
 ## Vision replacement

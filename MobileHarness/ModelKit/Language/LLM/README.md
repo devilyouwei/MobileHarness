@@ -43,10 +43,13 @@ Cloud serialization preserves every original message boundary. For no-tool text,
 | Messages | One to 64 messages, with up to 65,536 UTF-8 bytes of content and native names and IDs. The provider checks its token budget. |
 | Native history | Assistant calls have unique IDs and paired results. Call IDs and names allow 512 and 64 bytes respectively. |
 | Images | User JPEG or PNG attachments, at most 4 MiB each and five images totaling at most 16 MiB. |
+| Audio | User audio attachments, at most sixteen clips totaling at most 16 MiB. |
 | Tools | Up to 128 unique names. Encoded definitions together fit in 65,536 bytes. |
 | Generation | Finite temperature from 0 to 2 and a positive explicit output-token budget. |
 
 Invalid construction throws invalidRequest. The request retains the caller's message order and boundaries.
+
+`ChatImage.maximumBytes` and the `ChatRequest` media limits let request adapters budget attachments before construction.
 
 integerStringParameters allows an adapter to normalize JSON integers for declared string parameters. Other arguments retain the declared representation. [Responses](OpenAI/README.md)
 

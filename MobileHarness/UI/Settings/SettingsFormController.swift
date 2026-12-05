@@ -28,28 +28,14 @@ import Foundation
     public func restore() async throws {
         guard !stopped else { throw CancellationError() }
         guard !restored else { return }
-        let value = try await operations.restore()
-        // A coalesced restore must not overwrite edits after the first caller applied its result.
-        guard !restored else { return }
-        if !operations.presentsResults {
-            state.decisionProviderID = value.decisionProviderID
-            state.decisionModel = value.decisionModel
-            state.decisionUsesLocal = value.decisionUsesLocal
-            state.decisionLocalModelID = value.decisionLocalModelID
-            state.assistantLocalModelID = value.assistantLocalModelID
-            state.writerProviderID = value.writerProviderID
-            state.writerModel = value.writerModel
-            state.writerThinking = value.writerThinking
-            state.writerUsesLocal = value.writerUsesLocal
-            state.writerLocalModelID = value.writerLocalModelID
-            state.providers =
-                value.providers.isEmpty && value.enabled && !value.url.isEmpty
-                ? [.init(enabled: false, url: value.url, key: value.key, model: value.model)] : value.providers
-            state.present(.isEnabled(value.enabled))
-            state.present(.url(value.url))
-            state.present(.key(value.key))
-            state.present(.selectedModel(value.model.isEmpty ? defaultModel : value.model))
+        let revision = state.revision
+        var value = try await operations.restore()
+        guard !stopped, !restored else { return }
+        if value.providers.isEmpty, value.enabled, !value.url.isEmpty {
+            value.providers = [.init(enabled: false, url: value.url, key: value.key, model: value.model)]
         }
+        if value.model.isEmpty { value.model = defaultModel }
+        guard state.presentRestored(value, revision: revision) else { return }
         restored = true
     }
     /// Only a successful restore can establish that no cloud provider is configured.
@@ -66,9 +52,10 @@ import Foundation
             if let host = URL(string: provider.url)?.host, host.utf8.count <= 128 { provider.name = host }
             var value = draft
             value.providers = [provider]
+            let revision = state.revision
             guard await save(value) else { return false }
             // Publish only after the existing configuration/credential transaction succeeds.
-            guard !stopped, state.isPresentationAvailable else { return true }
+            guard !stopped, revision == state.revision, state.isPresentationAvailable else { return true }
             state.providers = value.providers
             state.invalidateRevision()
             return true
@@ -196,8 +183,9 @@ import Foundation
                 candidate.decisionModel = choice.usesLocal || selected == nil ? "" : model
             }
         }
+        let revision = state.revision
         guard await save(candidate) else { return false }
-        guard !stopped, state.isPresentationAvailable else { return true }
+        guard !stopped, revision == state.revision, state.isPresentationAvailable else { return true }
         for provider in previous.providers {
             let current = candidate.providers.first { $0.id == provider.id }
             if provider.url != current?.url || provider.key != current?.key {
@@ -219,15 +207,13 @@ import Foundation
         state.present(.error(nil))
         state.present(.notice(nil))
         defer { state.present(.isSaving(false)) }
+        let revision = state.revision
         do {
             try await operations.save(value)
-            restored = true
-            if !operations.presentsResults { state.present(.notice("Model settings saved")) }
+            if !stopped, state.presentNotice("Model settings saved", revision: revision) { restored = true }
             return true
         } catch {
-            if (error as? any SettingsFailurePresenting)?.wasPresented != true {
-                self.state.present(.error(error.localizedDescription))
-            }
+            if !stopped { _ = state.presentFailure(error.localizedDescription, revision: revision) }
             return false
         }
     }

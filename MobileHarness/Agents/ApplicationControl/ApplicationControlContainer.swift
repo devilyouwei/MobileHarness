@@ -8,68 +8,42 @@
     @available(iOS 27, *)
     @MainActor @Observable
     public final class ApplicationControlContainer {
-        public func stateSnapshot() async throws -> AgentStateSnapshot {
-            try Task.checkCancellation()
-            let presentationFailure = await session?.agent.presentationFailure
+        public func activity() async -> AgentRoleActivity {
             let status = await session?.agent.status()
-            let context = await session?.agent.residentContext()
-            let environment = try await contextSnapshotIfAvailable()
-            return AgentStateSnapshot(
-                path: "agents.applicationcontrol",
-                business: [
-                    "lifecyclePhase": .lifecyclePhase(status?.lifecycle, closed: closed),
-                    "modelPreparation": environment.map { .text($0.modelPreparation) } ?? .unknown,
-                    "taskPhases": context?.state.taskViews.map { .texts($0.values.map { $0.stage.rawValue }.sorted()) }
-                        ?? .unknown,
-                ],
-                runtime: [
-                    "presentationFailure": presentationFailure.map { .text($0) } ?? .unknown,
-                    "scene": environment.map { .text($0.scene) } ?? .unknown,
-                    "sceneSequence": environment?.sceneSequence.map { .unsigned($0) } ?? .unknown,
-                    "modelPreparationSequence": environment?.modelPreparationSequence.map { .unsigned($0) }
-                        ?? .unknown, "rolePhase": status.map { .text($0.lifecycle.rawValue) } ?? .unknown,
-                    "queuedInputs": status.map { .count($0.queuedInputs) } ?? .unknown,
-                    "processedInputs": status.map { .count($0.processedInputs) } ?? .unknown,
-                    "taskViews": context?.state.taskViews.map { .count($0.count) } ?? .unknown, "closed": .flag(closed),
-                    "installed": .flag(session != nil),
-                ])
+            return .init(
+                id: "applicationcontrol", phase: status?.lifecycle.rawValue, queuedInputs: status?.queuedInputs,
+                processedInputs: status?.processedInputs, installed: session != nil, closed: closed)
         }
 
         @ObservationIgnored private var session: ApplicationControlExecutionSession?
         @ObservationIgnored private var closed = false
+        private let historyUI: UIHistoryContainer
         private let settingsUI: UISettingsContainer
         private let resourcesUI: UIModelResourcesContainer
+        private let deviceAccess: any AgentDeviceAccess
         private let devicesUI: UIDeviceSettingsContainer
         private let diagnosticsUI: UIDiagnosticsContainer
-        private let navigationUI: UINavigationContainer
         private let facades: AgentUIFacades
         private let failures: ContainerFailureChannel
         init(
-            settings: UISettingsContainer, resources: UIModelResourcesContainer, diagnostics: UIDiagnosticsContainer,
-            devices: UIDeviceSettingsContainer, navigation: UINavigationContainer, facades: AgentUIFacades,
+            history: UIHistoryContainer, settings: UISettingsContainer, resources: UIModelResourcesContainer,
+            diagnostics: UIDiagnosticsContainer,
+            devices: UIDeviceSettingsContainer, deviceAccess: any AgentDeviceAccess, facades: AgentUIFacades,
             failures: ContainerFailureChannel
         ) {
+            historyUI = history
             diagnosticsUI = diagnostics
             settingsUI = settings
             resourcesUI = resources
+            self.deviceAccess = deviceAccess
             devicesUI = devices
-            navigationUI = navigation
             self.facades = facades
             self.failures = failures
         }
         public var devices: BluetoothSettingsState { devicesUI.state }
-        public var navigation: NavigationState { navigationUI.state }
-
-        private func contextSnapshotIfAvailable() async throws -> ApplicationStateSnapshot? {
-            guard !closed, let session else { return nil }
-            let status = await session.agent.status()
-            guard status.lifecycle == .running || status.lifecycle == .paused else { return nil }
-            let value = try await session.agent.applicationState()
-            guard !closed else { return nil }
-            return value.value
-        }
 
         func setInputAvailable(_ value: Bool) {
+            historyUI.requests.setAvailable(value)
             settingsUI.requests.setAvailable(value)
             resourcesUI.requests.setAvailable(value)
             devicesUI.requests.setAvailable(value)
@@ -81,6 +55,17 @@
             guard !closed else { throw AgentContainerError.stopped }
             guard self.session == nil else { throw AgentContainerError.busy }
             self.session = session
+            observeDeviceSnapshot()
+        }
+        private func observeDeviceSnapshot() {
+            guard !closed else { return }
+            // Track reads of device facts only. Applying a reply changes UI-owned presentation state.
+            let snapshot = withObservationTracking {
+                deviceAccess.snapshot
+            } onChange: { [weak self] in
+                Task { @MainActor in self?.observeDeviceSnapshot() }
+            }
+            devicesUI.state.apply(snapshot)
         }
         func start() async throws {
             guard !closed else { throw AgentContainerError.stopped }

@@ -2,27 +2,19 @@
 
 ActionExecutionCoordinator routes scheduled actions and direct tools through shared resource admission. The result ledger retains their outcomes and the coordinator joins outstanding work during shutdown.
 
-ActionsContainer owns the execution Shell that runs admitted Agent → Action invocation Signals and produces Action → Agent feedback Signals. Agents binds the neutral [ActionExecutionEndpoint](../Contracts/ActionExecutionEngine.swift) to Gateway using the host supplied by App. Gateway carries the registered requests and replies. Actions uses neutral contracts for identity and feedback. The Shell compiles in ExecutionRuntime; its invocation/result contracts (ExecutionEnvelope, ScheduledAction, ExecutionResult, ActionSchedulingError) compile in FunctionContracts.
+ActionsContainer exposes the coordinator directly to its caller.
 
 ```mermaid
 flowchart LR
-    Agents["Agents · invocation Signal"] --> Gateway["Gateway · SignalTransport"]
-    Gateway --> Receive["Actions · ActionExecutionEndpoint"]
-    Receive --> Shell["ActionExecutionCoordinator"]
-    Shell --> Scheduler["ChannelScheduler · Action calls"]
-    Shell --> Direct["DirectExecutionDispatcher · Tool calls"]
-    Scheduler --> Resources["ResourceCoordinator"]
-    Direct --> Resources
-    Scheduler --> Port["Container prepare / execute"]
-    Direct --> Port
-    Scheduler --> Ledger["ActionResultLedger"]
-    Ledger -->|"Action terminal"| Results["CallResultSignal"]
-    Direct -->|"Tool terminal"| Results
-    Results --> Gateway
-    Gateway -->|"addressed result"| Agents
+    Caller --> Container[ActionsContainer]
+    Container --> Scheduler
+    Container --> Direct[Direct tool dispatcher]
+    Scheduler --> Ledger
+    Ledger -->|ExecutionResult| Caller
+    Direct -->|ActionCompletion| Caller
 ```
 
-[ActionExecutionCoordinator.swift](ActionExecutionCoordinator.swift) is the facade. ActionsContainer builds it from the container's own preparation/execution and the resource definitions supplied at composition; it owns an ActionsAdmission that opens at start and closes at invalidation or stop. suspend cancels and joins scheduler, direct and resource work and releases leases so the Shell can reopen. shutdown additionally closes the Shell permanently and preserves primary and cleanup failures. Agents binds the execution host once at service startup through bindSignals, supplying the endpoint-identity check and the feedback exit; before binding, scope checks pass and feedback reports closed. Direct Tool calls, scheduled Action calls and resource leases use the same preparation, permit and cancellation contracts. State nodes are `actions.scheduler`, `actions.direct` and `actions.resources`.
+[ActionExecutionCoordinator.swift](ActionExecutionCoordinator.swift) is the facade. ActionsContainer builds it from the container's own preparation/execution and the resource definitions supplied at composition; it owns an ActionsAdmission that opens at start and closes at invalidation or stop. suspend cancels and joins scheduler, direct and resource work and releases leases so the Shell can reopen. shutdown additionally closes the Shell permanently and preserves primary and cleanup failures. Agents binds the execution host once at service startup through bindFeedback, supplying the endpoint-identity check and the feedback exit; before binding, scope checks pass and feedback reports closed. Direct Tool calls, scheduled Action calls and resource leases use the same preparation, permit and cancellation contracts. The direct dispatcher rejects a second active call with the same owner, execution ID, input and batch before starting its handler. State nodes are `actions.scheduler`, `actions.direct` and `actions.resources`.
 
 [Config.swift](Config.swift) provides Shell defaults and policy bounds. Active work, pending result delivery and settled history each have explicit capacity. Existing constructor overrides are validated by the owning component.
 
@@ -30,15 +22,15 @@ flowchart LR
 
 [`Scheduling/`](Scheduling/) holds ChannelScheduler, diagnostics and the passive execution ledger. Inside ChannelScheduler, each Channel holds its queued jobs and one running job.
 
-The scheduling rules apply to every registered Action. A source, scheduling scope, lane, tag phase and unfinished dependencies determine when a job can run. The scheduler compares Action identifiers when matching an end to its opening. It delegates argument validation and effects through the injected [ActionsExecutionPort](../Contracts/ActionsExecutionPort.swift). Adding a handler that uses the existing tag forms and lane rules requires changes only to its capability and registration. For example, the [Wait handler](../../Shell/Scheduler/SchedulerActions.swift) implements its own delay.
+The scheduling rules apply to every registered Action. A source, scheduling scope, lane, tag phase and unfinished dependencies determine when a job can run. The scheduler compares Action identifiers when matching an end to its opening. It delegates argument validation and effects through the injected [ActionsExecutionPort](../Contracts/ActionsExecutionPort.swift). Adding a handler that uses the existing tag forms and lane rules requires changes only to its capability and registration. For example, the [Wait handler](../../System/SystemActions.swift) implements its own delay.
 
-[ChannelScheduler](Scheduling/ChannelScheduler.swift) owns the source main queues and the business sub-channels within the App-scoped Shell. Each registered Agent incarnation has a main FIFO. Agent Signals supply the incarnation from the first token. Scopes opened through the ownerless host interface use a source-only main FIFO. The ordered sender receives a short admission receipt for each token and can append more tokens while that FIFO is blocked. Actions reserves capacity at admission. It transfers the job to its configured business FIFO when the main queue releases it. This transfer on the Shell actor determines order between sources.
+[ChannelScheduler](Scheduling/ChannelScheduler.swift) owns the source main queues and the business sub-channels within the App-scoped Shell. Each registered Agent incarnation has a main FIFO. Agent Signals supply the incarnation from the first token. Scopes opened through the ownerless host interface use a source-only main FIFO. The ordered sender receives a short admission receipt for each token and can append more tokens while that FIFO is blocked. Actions reserves capacity at admission. It transfers the job to its owning node FIFO when the main queue releases it. This transfer on the Shell actor determines order between sources.
 
-![Assistant and Writer each handle waits on their own main FIFO. The Shell routes released Actions to the shared Speech, Caption, Expression or Camera FIFO.](../../../../imgs/actions-shell-channels.svg)
+![Assistant and Writer each handle waits on their own main FIFO. The Shell routes released Actions to the shared Speech, Avatar, Expression or Camera FIFO.](../../../../imgs/actions-shell-channels.svg)
 
 | Token at the main queue head | Condition for advancing |
 | --- | --- |
-| Self-closing Action | Release it to its named business FIFO, or run it on this source main when the Skill omits the channel. A main action holds later releases through completion. |
+| Self-closing Action | Release it to its named business FIFO, or run it on this source main for root functions. A main action holds later releases through completion. |
 | Opening tag | A source-main opening joins earlier phases on this main, including released business work. A business opening takes its turn on its own global FIFO. Start holds the body until it succeeds, then releases its execution slot. |
 | Closing tag | Join the matching instance’s children, then queue end on the opening lane. On the source main, end gates all later tokens. On a business lane it gates later siblings on that lane. Other business lanes may proceed. |
 
@@ -49,7 +41,7 @@ sequenceDiagram
     participant M as Source main
     participant E as Expression FIFO
     participant S as Speech FIFO
-    participant C as Caption FIFO
+    participant C as Avatar FIFO
     M->>E: Release express.start
     E-->>M: Smile presented, lane free
     par Mapped speech
@@ -90,7 +82,7 @@ The scheduler creates the per-execution [ActionControlRuntime](Scheduling/Action
 
 ### Direct calls
 
-Tool calls have no scheduling Channel. Each admitted call goes from ActionExecutionCoordinator.execute to DirectExecutionDispatcher in its own task, independently of other calls, including calls to the same function. A Tool never enters a source main FIFO or a business FIFO and an Action wait cannot hold it. A Skill’s optional channel is ignored for Tools. The Gateway channels `tool.call` and `tool.call.result` carry the request and its result. Resource permits, admission capacity and explicit ordering chosen by the caller still apply.
+Tool calls have no scheduling Channel. Each admitted call goes from ActionExecutionCoordinator.execute to DirectExecutionDispatcher in its own task, independently of other calls, including calls to the same function. A Tool never enters a source main FIFO or a business FIFO and an Action wait cannot hold it. Tool requests use the direct execution interface and return results in process. Resource permits, admission capacity and explicit ordering chosen by the caller still apply.
 
 [DirectExecutionDispatcher.swift](DirectExecutionDispatcher.swift) admits up to 128 active Tool calls and rejects overflow with directCapacityExceeded. Each accepted ToolCall starts its own task and can run alongside other calls. A caller that requires ordering awaits each completion before submitting the next call. The dispatcher validates endpoint scope, prepares the Tool, rechecks admission and acquires the shared resource permit before execution. It discards preparation on every terminal path. Caller cancellation, suspension and stop join actual work.
 
@@ -125,12 +117,18 @@ The Actions root, coordinator and scheduler share the default result delivery ti
 
 [`Results/`](Results/) owns the result ledger and [scheduled result delivery](Results/ScheduledResultDelivery.swift). The ledger reserves slots, records delivery outcomes and decides when retries are due. The worker sends starts and terminals and retries when the ledger makes a delivery eligible. A batch waiter reads the outcome under its endpoint, incarnation, session and opaque batch ID. Suspension joins the current attempt, and shutdown joins the attempt and the worker. These operations run on the ChannelScheduler actor, so reserving or completing a result stays ordered with queue updates. ExecutionResult is a [contract](../Contracts/ExecutionResult.swift).
 
-[ExecutionResult.swift](../Contracts/ExecutionResult.swift) preserves status, effect certainty, completion, report and failure separately. Queued cancellation is `notStarted`, a failure or cancellation after starting may leave an unknown effect, and success is `contractCompleted`. The scheduler-owned [ActionResultLedger.swift](Results/ActionResultLedger.swift) reserves one of 512 terminal slots by default (configurable 1–1,024) before admitting a feedback-producing action; overflow rejects admission. The feedback policy is `none`, `failuresOnly` or `terminal`. For feedback-enabled Assistant model calls, the ledger records actual execution start before the terminal result. A queued cancellation records the terminal after discarding preparation. A single worker redelivers immutable evidence through the Gateway result signal with backoff capped at one second until acceptance, scope closure, shutdown or a 60-second limit measured from result completion. A temporarily unconfirmed delivery past the limit ends as `expired`, keeps its result and invocation snapshot as evidence and counts toward `expiredResults`. finishBatchDelivery treats `expired` like `closed` and fails the batch with resultDeliveryFailed, and reports unconfirmed native cleanup after the batch’s deliveries settle. Diagnostic history keeps 256 outcomes and at most 32 MiB of invocation evidence. The batch ledger retains pending counts, the first failed delivery and cleanup status separately. It reserves up to 1,024 uncollected batches and rejects further openings or admissions at capacity. Empty Action batches register at start. Collection or explicit retirement makes a settled batch eligible for a 256-batch replay window. A lookup after eviction fails with `invalidSchedule`.
+[ExecutionResult.swift](../Contracts/ExecutionResult.swift) preserves status, effect certainty, completion, report and failure separately. Queued cancellation is `notStarted`, a failure or cancellation after starting may leave an unknown effect, and success is `contractCompleted`. The scheduler-owned [ActionResultLedger.swift](Results/ActionResultLedger.swift) reserves one of 512 terminal slots by default (configurable 1–1,024) before admitting a feedback-producing action; overflow rejects admission. The feedback policy is `none`, `failuresOnly` or `terminal`. For feedback-enabled Assistant model calls, the ledger records actual execution start before the terminal result. A queued cancellation records the terminal after discarding preparation. A single worker redelivers immutable evidence through the caller-bound feedback callback with backoff capped at one second until acceptance, scope closure, shutdown or a 60-second limit measured from result completion. A temporarily unconfirmed delivery past the limit ends as `expired`, keeps its result and invocation snapshot as evidence and counts toward `expiredResults`. finishBatchDelivery treats `expired` like `closed` and fails the batch with resultDeliveryFailed, and reports unconfirmed native cleanup after the batch’s deliveries settle. Diagnostic history keeps 256 outcomes and at most 32 MiB of invocation evidence. The batch ledger retains pending counts, the first failed delivery and cleanup status separately. It reserves up to 1,024 uncollected batches and rejects further openings or admissions at capacity. Empty Action batches register at start. Collection or explicit retirement makes a settled batch eligible for a 256-batch replay window. A lookup after eviction fails with `invalidSchedule`.
 
-Direct Tools send their value or execution error through the same addressed result exit. The Actions endpoint awaits delivery under the original request's bounded lifetime, retrying temporary pressure without executing the Tool again. Its request reply acknowledges the execution ID after result delivery. Scheduled Action request replies acknowledge enqueue admission. The direct dispatcher attaches the authenticated execution owner before invoking the handler. Independent Tools require no scheduler scope or batch seal.
+Direct Tools return a value or execution error to the waiting caller. Roles that need a Tool result in an active generation deliver it through their in-process feedback adapter. Scheduled calls acknowledge enqueue admission separately from start and terminal receipts. The direct dispatcher attaches the original execution owner before invoking the handler. Independent Tools require no scheduler scope or batch seal.
 
 Execution envelopes carry the immutable ActionInvocationSnapshot captured by the producing adapter before effects, so archived references survive scheduling and retries. Agents owns schema projection; Storage owns large evidence archives.
 
 ### Passive execution observation
 
 Diagnostics retains 256 records by default (configurable 1–4096) with counted oldest overwrite. ActionExecutionLedger retains all active executions and 100 terminal entries with an eviction count. Eight observers receive newest-one complete snapshots, including initial and final state, and the optional App callback also receives each update; no observer await can block execution. The canonical function path, bounded parameter previews (2048 UTF-8 bytes each, credentials masked) and completion evidence are retained; failure text is limited to 512 characters. Tools never appear in this ledger. Rejected admission has no execution record. Execution IDs are shared across scheduled scopes. Admission rechecks the ID after asynchronous preparation. An original admission ticket can acknowledge its own ID again in the same live scope. Another ticket with that ID is rejected while the scope, execution or result ledger, diagnostics, delivery worker or control history still references it.
+
+The scheduler gives matching opening and closing jobs the same execution identity. Queued body calls capture ancestor identities at admission. Node classes own their scoped business values and use these identities to remove inner values and resolve outer values after a closing phase. The scheduler does not retain business State.
+
+## Resource lifecycle completion
+
+ActionExecutionCoordinator joins ResourceCoordinator.closeLifecycle during suspension and shutdown. This internal operation propagates native stop and cleanup failures. There is no separate nonthrowing ResourceCoordinator shutdown adapter; standalone resource tests observe the same throwing lifecycle operation. Execution lease scopes and lexical Action scopes remain distinct from shared app State, which has no caller scope.

@@ -17,9 +17,9 @@
 
 | 直接父层 | 并入的简单叶目录 |
 | --- | --- |
-| [Actions/Speech](../../MobileHarness/Actions/Speech/README.md) | Playback、Support |
+| [Actions/Speech](../../MobileHarness/Actions/Apps/Speech/README.md) | Playback、Support |
 | [Actions/System](../../MobileHarness/Actions/System/README.md) | Device、Diagnostics |
-| [Actions/UI](../../MobileHarness/Actions/UI/README.md) | Support |
+| [Actions/UI](../../MobileHarness/Actions/Apps/UI/README.md) | Support |
 | [Agents/Support/Core](../../MobileHarness/Agents/Support/Core/README.md) | Input |
 | [Gateway/Output](../../MobileHarness/Gateway/Output/README.md) | Dispatch、Results |
 | [ModelKit/Speech/VAD](../../MobileHarness/ModelKit/Speech/VAD/README.md) | Energy |

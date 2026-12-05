@@ -1,15 +1,6 @@
 import Foundation
 import FunctionContracts
 
-public struct AgentTaskTermination: Sendable {
-    public let scope: AgentTaskScope
-    public let recipient: ExecutionOwner
-    public let executorOwner: ExecutionOwner
-    public let requesterStopped: Bool
-    public let schedulingScopes: Set<ExecutionScope>
-    public let reason: String
-}
-
 public actor AgentManager {
     private struct TaskGrant: Sendable {
         let scope: AgentTaskScope
@@ -29,6 +20,7 @@ public actor AgentManager {
     @discardableResult public func grantTask(_ scope: AgentTaskScope, sender: AgentID) throws -> String {
         guard sender == scope.requester, scope.requester != scope.executor,
             taskGrants[scope.id] == nil, taskGrants.count < 32,
+            stopping[scope.requester] == nil, stopping[scope.executor] == nil,
             let requester = identities[scope.requester], let executor = identities[scope.executor]
         else { throw CommunicationError.unauthorized }
         try validate(scope.requester, incarnation: requester, sessionID: scope.sessionID)
@@ -51,8 +43,8 @@ public actor AgentManager {
         guard let grant = taskGrants[id], grant.scope.sessionID == sessionID,
             agent == grant.scope.executor || agent == grant.scope.requester
         else { throw CommunicationError.scopeClosed }
-        try validate(grant.scope.requester, incarnation: grant.requester, sessionID: sessionID)
-        try validate(grant.scope.executor, incarnation: grant.executor, sessionID: sessionID)
+        try validate(
+            agent, incarnation: agent == grant.scope.executor ? grant.executor : grant.requester, sessionID: sessionID)
         return grant
     }
     public func validateTask(_ id: String, agent: AgentID, sessionID: String) throws {
@@ -64,11 +56,8 @@ public actor AgentManager {
         -> (admissionID: String, owner: ExecutionOwner, schedulingScopes: Set<ExecutionScope>)
     {
         try validateTask(scope, agent: executor, sessionID: scope.sessionID)
-        guard scope.executor == executor, let grant = taskGrants[scope.id] else {
+        guard scope.executor == executor, let grant = taskGrants[scope.id], grant.scope == scope else {
             throw CommunicationError.unauthorized
-        }
-        guard !taskGrants.values.contains(where: { $0.scope.parentID == scope.id }) else {
-            throw CommunicationError.scopeClosed
         }
         taskGrants[scope.id]?.finishing = true
         return (grant.admissionID, grant.owner, grant.schedulingScopes)
@@ -114,33 +103,15 @@ public actor AgentManager {
     public func failTask(
         _ scope: AgentTaskScope, executor: AgentID, incarnation: String, reason: String, admissionID: String? = nil
     ) throws
-        -> [AgentTaskTermination]
+        -> Set<ExecutionScope>
     {
         let root = try validatedGrant(scope.id, agent: executor, sessionID: scope.sessionID)
         guard admissionID == nil || root.admissionID == admissionID else { throw CommunicationError.scopeClosed }
         guard root.scope == scope, scope.executor == executor, root.executor == incarnation else {
             throw CommunicationError.unauthorized
         }
-        var ids: Set<String> = [scope.id]
-        var prior = -1
-        while prior != ids.count {
-            prior = ids.count
-            for grant in taskGrants.values where grant.scope.parentID.map(ids.contains) == true {
-                ids.insert(grant.scope.id)
-            }
-        }
-        let events = taskGrants.values.filter { ids.contains($0.scope.id) }.map { grant in
-            let child = grant.scope.id != scope.id
-            return AgentTaskTermination(
-                scope: grant.scope,
-                recipient: ExecutionOwner(
-                    agent: child ? grant.scope.executor : grant.scope.requester,
-                    incarnation: child ? grant.executor : grant.requester, sessionID: grant.scope.sessionID),
-                executorOwner: grant.owner, requesterStopped: child, schedulingScopes: grant.schedulingScopes,
-                reason: String(reason.prefix(512)))
-        }
-        for id in ids { taskGrants[id] = nil }
-        return events
+        taskGrants[scope.id] = nil
+        return root.schedulingScopes
     }
     @discardableResult public func retireTask(_ id: String, admissionID: String? = nil) -> Bool {
         if let admissionID, taskGrants[id]?.admissionID != admissionID { return false }
@@ -149,10 +120,10 @@ public actor AgentManager {
     private var identities: [AgentID: String] = [:]
     private var sessions: [AgentID: String] = [:]
     private var registry = AgentRegistry()
-    private var stopObservers: [String: @Sendable (AgentID, String, [AgentTaskTermination]) async -> Void] = [:]
+    private var stopObservers: [String: @Sendable (AgentID, String, [String]) async -> Void] = [:]
 
     public func observeStops(
-        id: String, observer: @escaping @Sendable (AgentID, String, [AgentTaskTermination]) async -> Void
+        id: String, observer: @escaping @Sendable (AgentID, String, [String]) async -> Void
     ) throws {
         if stopObservers[id] != nil { return }
         guard stopObservers.count < 4 else { throw CommunicationError.capacityExceeded }
@@ -196,38 +167,17 @@ public actor AgentManager {
             return
         }
         let target = try agent(id)
-        var endingIDs = Set(
-            taskGrants.values.filter {
-                $0.scope.requester == id || $0.scope.executor == id
-            }.map { $0.scope.id })
-        // Revocation follows task ancestry, including grandchildren whose Agent remains alive.
-        var prior = -1
-        while prior != endingIDs.count {
-            prior = endingIDs.count
-            for grant in taskGrants.values where grant.scope.parentID.map(endingIDs.contains) == true {
-                endingIDs.insert(grant.scope.id)
-            }
-        }
-        let ending = taskGrants.values.filter { endingIDs.contains($0.scope.id) }
-        let terminations = ending.map { grant in
-            let requesterStopped = grant.scope.requester == id || grant.scope.parentID.map(endingIDs.contains) == true
-            return AgentTaskTermination(
-                scope: grant.scope,
-                recipient: ExecutionOwner(
-                    agent: requesterStopped ? grant.scope.executor : grant.scope.requester,
-                    incarnation: requesterStopped ? grant.executor : grant.requester, sessionID: grant.scope.sessionID),
-                executorOwner: grant.owner, requesterStopped: requesterStopped,
-                schedulingScopes: grant.schedulingScopes,
-                reason: requesterStopped ? "Requesting task or Agent ended" : "Executing Agent stopped")
-        }
-        for grant in ending { taskGrants[grant.scope.id] = nil }
-        let identity = identities.removeValue(forKey: id)
-        let observers = Array(stopObservers.values)
+        guard let identity = identities[id] else { return }
+        let affected = taskGrants.values.filter { $0.scope.executor == id && $0.executor == identity }
         let cleanup = Task {
+            if target is any AgentReportingOnStop { await target.stop() }
+            identities[id] = nil
+            for grant in affected { _ = retireTask(grant.scope.id, admissionID: grant.admissionID) }
+            let observers = Array(stopObservers.values)
             await withTaskGroup(of: Void.self) { group in
-                group.addTask { await target.stop() }
-                if let identity {
-                    for observer in observers { group.addTask { await observer(id, identity, terminations) } }
+                if !(target is any AgentReportingOnStop) { group.addTask { await target.stop() } }
+                for observer in observers {
+                    group.addTask { await observer(id, identity, affected.map { $0.scope.id }) }
                 }
             }
         }
@@ -263,5 +213,30 @@ private struct AgentRegistry {
     func agent(_ id: AgentID) throws -> any Agent {
         guard let agent = agents[id] else { throw HarnessError.unknownAgent }
         return agent
+    }
+}
+
+/// A task observer can see peer delivery and local retirement independently.
+public enum AgentTaskDiagnostic: Identifiable, Sendable {
+    case delivery(SignalTraceRecord)
+    case retirement(id: String, task: AgentTaskSignal, owner: ExecutionOwner)
+
+    public var id: String {
+        switch self {
+        case .delivery(let record): record.id
+        case .retirement(let id, _, _): id
+        }
+    }
+}
+
+public struct AgentTaskDiagnosticsSnapshot: Sendable {
+    public let revision: UInt64
+    public let records: [AgentTaskDiagnostic]
+    public let evictedCount: UInt64
+
+    public init(revision: UInt64, records: [AgentTaskDiagnostic], evictedCount: UInt64) {
+        self.revision = revision
+        self.records = records
+        self.evictedCount = evictedCount
     }
 }

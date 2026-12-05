@@ -7,6 +7,7 @@ public enum SpeechPlaybackSource: Equatable, Sendable {
 
 @MainActor
 public protocol VoiceOutputHandling: VoicePresentationHandling {
+    @MainActor func listeningPolicy() throws -> SpeechActions.ListeningPolicy
     func setListening(enabled: Bool, invocation: any FunctionInput) async throws
     func prepareListening(pressed: Bool, invocation: any FunctionInput) async throws
     func validateCameraControl(invocation: any FunctionInput) throws
@@ -20,6 +21,10 @@ public protocol VoiceOutputHandling: VoicePresentationHandling {
 }
 
 extension VoiceOutputHandling {
+    @MainActor public func listeningPolicy() throws -> SpeechActions.ListeningPolicy {
+        throw SpeechActionError.listeningUnavailable
+    }
+
     public func setListening(enabled: Bool, invocation: any FunctionInput) async throws {
         throw SpeechActionError.listeningUnavailable
     }

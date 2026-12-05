@@ -1,4 +1,3 @@
-import Actions
 import AgentCore
 import CallRuntime
 import ExecutionRuntime
@@ -10,6 +9,7 @@ import StorageCore
 import Testing
 import UI
 
+@testable import Actions
 @testable import Agents
 
 private actor CameraProbe {
@@ -79,9 +79,6 @@ private actor CameraBridge: CameraControlCapability {
     func configureCapture(_ settings: CameraCaptureSettings.Update, invocation: any FunctionInput) async throws {
         try await perform(.configure, invocation: invocation)
     }
-    func cancelCapture(invocation: any FunctionInput) async throws {
-        try await perform(.cancelCapture, invocation: invocation)
-    }
     func startRecording(durationSeconds: Int?, invocation: any FunctionInput) async throws -> CameraVideoReceipt {
         try await perform(.startRecording, invocation: invocation)
         return .init(recordingID: "11111111-2222-4333-8444-555555555555", state: "recording")
@@ -136,8 +133,7 @@ private actor CameraCaller: Agent {
         descriptor = AgentDescriptor(
             category: .cognition,
             id: .assistant, name: "Assistant fixture", inputs: [], outputs: [.toolCall, .actionCall, .control],
-            capabilities: try AgentSkillLoader.registry(
-                ["camera-and-vision"], fixed: AgentConfigurations.load(named: "Assistant").capabilities))
+            capabilities: try fixtureAssistantRegistry(loading: ["Camera"]))
     }
     func start() {}
     func pause() {}
@@ -149,7 +145,7 @@ private actor CameraCaller: Agent {
 private struct CameraFixture {
     let runtime: CameraTestRuntime
     let probe: CameraProbe
-    let gateway: OutputGateway
+    let gateway: AgentOutputRouter
     let manager: AgentManager
     let root: String
     @MainActor init(uiCamera: UICameraContainer? = nil) async throws {
@@ -161,10 +157,13 @@ private struct CameraFixture {
         let policy = try CommunicationPolicy(
             contracts: AgentContracts.communication,
             configurations: AgentConfigurations.all())
-        let input = InputGateway(manager: manager, policy: policy)
+        let input = AgentPeerTransport(manager: manager, policy: policy)
         probe = CameraProbe()
         let bridge = CameraBridge(probe: probe)
-        let bindings = CameraModule(camera: bridge).definitions.map {
+        let bindings = CameraActionApp(
+            capture: CameraCapture(camera: bridge), perception: CameraPerception(camera: bridge),
+            video: CameraVideo(camera: bridge)
+        ).definitions.map {
             ActionBinding(
                 function: $0,
                 protocols: ["savePhoto"].contains($0.path.function) ? [.action, .tool] : [.tool],
@@ -172,7 +171,7 @@ private struct CameraFixture {
         }
         let tools = try ToolRegistry(modules: [CameraTools(definitions: bindings)])
         let actions = try ActionRegistry(definitions: bindings.filter { $0.protocols.contains(.action) })
-        gateway = await OutputGateway(
+        gateway = await AgentOutputRouter(
             manager: manager, requests: input, tools: tools,
             actions: ChannelScheduler(registry: actions), policy: policy, sink: { _ in })
         let host = VisionPerceptionExecutionSession(
@@ -181,7 +180,7 @@ private struct CameraFixture {
                 sessionID: root, uiCamera: cameraUI,
                 context: try AgentContextRepository(
                     agent: AgentID(rawValue: "visionPerception"), scope: UUID().uuidString,
-                    state: CameraTransactionContextState())
+                    state: CameraRequestContext())
             ))
         runtime = CameraTestRuntime(host: host, ui: ui, camera: cameraUI)
     }
@@ -236,22 +235,14 @@ func photographerCameraUsesSharedFunctionsAndRetainsFailuresBeforeRecovering()
     _ = try await retry.value
     await f.runtime.shutdown()
 }
-@Test(.actionCatalog, .timeLimit(.minutes(1))) func photographerSurvivesVisionDetachAndRejectsRetiredPoseScopes()
+@Test(.actionCatalog, .timeLimit(.minutes(1))) func photographerSurvivesCaptureCleanup()
     async throws
 {
     let f = try await CameraFixture()
     let vision = UUID().uuidString
-    try await f.runtime.attachTracking(sessionID: vision)
-    await f.runtime.detachTracking(sessionID: vision)
+    try await f.runtime.prepareForInteraction()
+    await f.runtime.host.finishCapture(sessionID: vision)
     #expect(await f.runtime.agent.status().lifecycle == .running)
-    let pose = try PoseObservation(width: 100, height: 100, sequence: 1, timestamp: 1, rotation: 1, people: [])
-    let payload = InputPayload.observation(.pose(pose))
-    await #expect(throws: CommunicationError.scopeClosed) {
-        try await f.runtime.agent.track(
-            pose,
-            input:
-                AgentInput(id: UUID().uuidString, sessionID: vision, payload: payload))
-    }
     try await f.runtime.perform(.close)
     try await f.runtime.perform(.open)
     await f.runtime.shutdown()
@@ -267,7 +258,7 @@ func photographerCameraUsesSharedFunctionsAndRetainsFailuresBeforeRecovering()
             source: .assistant, context: parent.context,
             output: .toolCall(
                 ToolCall(
-                    id: UUID().uuidString, toolPath: "Camera.Capture.flip", arguments: ["facing": "back"])),
+                    id: UUID().uuidString, toolPath: "Camera.flip", arguments: ["facing": "back"])),
             taskScope: parent.taskScope))
     #expect(result.isError)
     #expect(await f.probe.operations.isEmpty)
@@ -281,7 +272,7 @@ func photographerCameraUsesSharedFunctionsAndRetainsFailuresBeforeRecovering()
         sessionID: root,
         context: try AgentContextRepository(
             agent: AgentID(rawValue: "visionPerception"), scope: UUID().uuidString,
-            state: CameraTransactionContextState())
+            state: CameraRequestContext())
     )
     try await agent.start()
     await #expect(throws: CommunicationError.unauthorized) {
@@ -354,6 +345,7 @@ func photographerCameraUsesSharedFunctionsAndRetainsFailuresBeforeRecovering()
     }
     #expect(await fixture.probe.photoVisible)
     await #expect(throws: CameraIntentFailure.self) { try await fixture.runtime.perform(.savePhoto) }
+    #expect(await fixture.probe.exports == 1)
     try await fixture.runtime.perform(.open)
     #expect(await fixture.probe.sources.allSatisfy { $0 == "visionPerception" })
     await fixture.runtime.shutdown()
@@ -424,21 +416,20 @@ func cameraContainerCallsPhotographerDirectlyAndWaitsForNativeCompletion() async
     _ = try await requests.submit(.init(.stopRecording, recordingID: receipt.recordingID))
     _ = try await requests.submit(.init(.saveVideo, recordingID: receipt.recordingID))
     _ = try await requests.submit(.init(.ignoreVideo, recordingID: receipt.recordingID))
-    _ = try await requests.submit(.init(.cancelCapture))
     #expect(
         await fixture.probe.operations == [
-            .configure, .open, .startRecording, .stopRecording, .saveVideo, .ignoreVideo, .cancelCapture,
+            .configure, .open, .startRecording, .stopRecording, .saveVideo, .ignoreVideo,
         ])
     #expect(await fixture.probe.sources.allSatisfy { $0 == "visionPerception" })
-    let catalog = try AgentSkillLoader.registry(
-        ["camera-and-vision"], fixed: AgentConfigurations.load(named: "Assistant").capabilities)
+    let catalog = try fixtureAssistantRegistry(loading: ["Camera"])
     for (alias, path) in [
-        ("configureCamera", "Camera.Capture.configure"), ("startRecording", "Camera.Video.startRecording"),
-        ("stopRecording", "Camera.Video.stopRecording"), ("saveVideo", "Camera.Video.saveVideo"),
-        ("ignoreVideo", "Camera.Video.ignoreVideo"),
+        ("Camera.configure", "Camera.configure"), ("Camera.startRecording", "Camera.startRecording"),
+        ("Camera.stopRecording", "Camera.stopRecording"), ("Camera.saveVideo", "Camera.saveVideo"),
+        ("Camera.ignoreVideo", "Camera.ignoreVideo"),
     ] {
         let parameters =
-            ["stopRecording", "saveVideo", "ignoreVideo"].contains(alias) ? ["recordingID": receipt.recordingID] : [:]
+            ["Camera.stopRecording", "Camera.saveVideo", "Camera.ignoreVideo"].contains(alias)
+            ? ["recordingID": receipt.recordingID] : [:]
         #expect(try catalog.resolveAction(alias, parameters: parameters).actionPath.description == path)
     }
     await fixture.runtime.shutdown()

@@ -10,12 +10,10 @@ struct NativeNetworkSnapshot: Sendable {
     var expensive: Bool?
     var constrained: Bool?
     var observedAt: Date?
-    func encoded() throws -> Data {
-        try NativeSystemState.encode([
-            "status": status, "interfaces": interfaces,
-            "expensive": expensive as Any? ?? NSNull(), "constrained": constrained as Any? ?? NSNull(),
-            "observedAt": observedAt.map { ISO8601DateFormatter().string(from: $0) } as Any? ?? NSNull(),
-        ])
+    var reading: NativeNetworkPath {
+        .init(
+            status: status, interfaces: interfaces, expensive: expensive, constrained: constrained,
+            observedAt: observedAt)
     }
 }
 
@@ -79,7 +77,7 @@ final class NativeNetworkObservation: Sendable {
         invalidate()
         await withCheckedContinuation { continuation in queue.async { continuation.resume() } }
     }
-    func snapshot() throws -> Data { try observation.snapshot().encoded() }
+    func currentPath() -> NativeNetworkPath { observation.snapshot().reading }
     static var bluetoothAuthorization: String {
         switch CBManager.authorization {
         case .notDetermined: "notDetermined"

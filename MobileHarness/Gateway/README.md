@@ -12,10 +12,9 @@ GatewayContainer owns the App-scoped transport, admission and bounded observatio
 flowchart LR
     App["App Composition"] -.->|configure transport and register connections| G["GatewayContainer"]
     Agents["Agents endpoints"] <-->|requests, replies and events| G
-    Actions["Actions execution endpoint"] <-->|requests, acknowledgments and feedback| G
 ```
 
-App configures the transport and connects the [Agents adapters](../Agents/Support/README.md) and [Actions execution endpoint](../Actions/Support/Shell/README.md). Each receiving endpoint owns authorization, payload interpretation and business results. Addressed sends carry in-process `Sendable` values and dispatch them to the registered endpoint without serialization.
+App configures Gateway for [peer role communication](../Agents/Support/Communication/README.md). Agents invoke the injected Actions container and receive execution feedback in process. Each receiving endpoint owns authorization, payload interpretation and business results. Addressed sends carry in-process `Sendable` values and dispatch them to the registered endpoint without serialization.
 
 ## Internal flow
 
@@ -37,7 +36,7 @@ flowchart TB
 
 ## Signal channel ordering
 
-Addressed Send and Request can run concurrently on the same channel and target within the shared capacity budget. A deadline applies after dispatch, and the transport joins cancelled delivery tasks. Pub/Sub delivers in admission order for each channel and subscriber. Each branch has its own bounded queue. Publishers receive local admission without waiting for subscriber completion. SignalChannelDispatcher also offers bounded per-channel producer queues for callers that must preserve their own submission order.
+Addressed Send and Request can run concurrently on the same channel and target within the shared capacity budget. A deadline applies after dispatch, and the transport joins cancelled delivery tasks. Pub/Sub delivers in admission order for each channel and subscriber. Each branch has its own bounded queue. Publishers receive local admission without waiting for subscriber completion. Producer-side output queues belong to Agents.
 
 ## Lifetime and capacity
 
@@ -49,8 +48,6 @@ SignalTransport allows up to 128 endpoints. Each envelope can declare up to 8 Mi
 
 [Config.swift](Config.swift) owns envelope fields, addressed admission and cleanup reserves, event schema and binding limits, and ordered dispatcher capacity. [SignalEventConfiguration](Input/SignalEvents.swift) validates per-transport event overrides and builds its standard instance from those defaults. GatewayContainer admits one isolated observation scope at a time.
 
-## Reflexive state reads
+## Operational statistics
 
-Gateway state reports transport phase, endpoint and delivery counts, bytes, publications, branches and observers. State readers are independent actor-isolated snapshots. Execution, resource and role state belong to their respective owners.
-
-A transport retains channel names and kinds in memory. Each endpoint binds its own protocol and direction. Directed sends check the source grant and receiving endpoint. Pub/Sub uses the producer and subscription handles. [channel declaration contract](../Agents/Resources/AgentAuthoring.md#channels--信道声明)
+Gateway exposes no State tree or model-context serializer. SignalTransport.statistics returns typed capacity and delivery counts; absent event facilities remain optional and are not created by a read. GatewayContainer exposes its lifecycle phase and observation scope count for host diagnostics. Actions' Diagnostics.Gateway projects these values into a read-only State. Counts describe resident transport work, never completion of a business operation.

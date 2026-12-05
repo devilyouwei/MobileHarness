@@ -1,4 +1,3 @@
-import Actions
 import AgentCore
 import CallRuntime
 import ExecutionRuntime
@@ -16,6 +15,7 @@ import StorageTasks
 import Testing
 import UI
 
+@testable import Actions
 @testable import Agents
 
 @Test(.actionCatalog, .timeLimit(.minutes(1)))
@@ -32,7 +32,7 @@ func compactRoundObservationsKeepSameAliasCallsDistinctAndPreserveNativeAndJourn
     let message = try #require(requests[1].messages.first { $0.content.hasPrefix(prefix) })
     let values = try #require(
         JSONSerialization.jsonObject(with: Data(message.content.dropFirst(prefix.count).utf8)) as? [[String: Any]])
-    #expect(values.count == 2 && values.allSatisfy { $0["action"] as? String == "express" })
+    #expect(values.count == 2 && values.allSatisfy { $0["action"] as? String == "Expression.express" })
     #expect(Set(values.compactMap { $0["call"] as? Int }).count == 2)
     #expect(values.allSatisfy { ($0["value"] as? [String: String])?["mediaID"] == "media_23" })
     #expect(values.allSatisfy { $0["callID"] == nil && $0["path"] == nil && $0["result"] == nil })
@@ -90,11 +90,13 @@ private actor RoundModel: ChatCapability {
             if speakBeforeAction { try text("<wait>正在处理。</wait>") }
             if photo, requests.count == 1 {
                 try text(
-                    "<wait><openCamera/></wait><wait>看镜头，现在开拍。</wait><takePhoto delaySeconds=\"3\"/>")
+                    "<wait><Camera.open/></wait><wait>看镜头，现在开拍。</wait><Camera.takePhoto delaySeconds=\"3\"/>")
             }
             if let photoCommand { try text("<" + photoCommand + "/>") }
             if action {
-                for _ in 0..<actionCount { try text(actionMarkup ?? "<wait><express emotion=\"happy\"/></wait>") }
+                for _ in 0..<actionCount {
+                    try text(actionMarkup ?? "<wait><Expression.express emotion=\"happy\"/></wait>")
+                }
             }
             for index in 0..<toolCount {
                 request.timing?.recordToolArguments("{}")
@@ -133,12 +135,12 @@ private actor ReACTCaptionSink {
     private var begins: [ActionExecutionContext] = []
     func present(_ invocation: any FunctionInput) -> ActionCompletion {
         switch invocation.call.actionPath.description {
-        case "UI.Caption.beginReplyTurn":
+        case "Avatar.beginReplyTurn":
             if policy.accept(invocation.context, update: .beginReply) {
                 begins.append(invocation.context)
                 reply = ""
             }
-        case "UI.Caption.print":
+        case "Avatar.print":
             if policy.accept(invocation.context, update: .reply) {
                 reply += invocation.call.parameters["text"] ?? ""
             }
@@ -208,14 +210,14 @@ private struct RoundHarness {
     let agent: any Agent
     let model: RoundModel
     let store: AssistantHistoryStore
-    let gateway: OutputGateway
-    let inputGateway: InputGateway
+    let gateway: AgentOutputRouter
+    let inputGateway: AgentPeerTransport
     let scheduler: ChannelScheduler
     let manager: AgentManager
     let log: RoundLog
     func start(_ input: AgentInput) async throws -> Task<Void, any Error> {
         try await agent.start()
-        let consumer = try await gateway.consumer(for: agent)
+        let consumer = try await gateway.bindOutput(for: agent)
         try await agent.receive(input)
         return Task {
             try await IndependentOutputWorkflow.consumeGeneration(fixtureOutputs(agent)) { envelope in
@@ -225,7 +227,7 @@ private struct RoundHarness {
                     if case .toolCall = envelope.output, envelope.roundID != nil,
                         let worker = agent as? FixtureNativeAgent
                     {
-                        result = try await worker.executeNativeTool(envelope, using: consumer)
+                        result = try await worker.executeNativeTool(envelope, using: consumer.execution)
                     } else {
                         result = try await gateway.execute(envelope)
                     }
@@ -256,27 +258,26 @@ private func roundHarness(
 ) async throws -> RoundHarness {
     let model = RoundModel(
         action: action, toolCount: toolCount, photo: photo, supportsImages: supportsImages,
-        photoCommand: deviceStatus ? "Bluetooth.readStatus" : photoCommand, requestRounds: requestRounds,
+        photoCommand: deviceStatus ? "Settings.Bluetooth.readStatus" : photoCommand, requestRounds: requestRounds,
         actionCount: actionCount, actionMarkup: actionMarkup, speakBeforeAction: speakBeforeAction)
     let store = AssistantHistoryStore()
     let agent: any Agent
     if photo || photoCommand != nil || deviceStatus {
-        let declared = try AgentConfigurations.registry(
-            AgentConfigurations.skill(deviceStatus ? "application-control" : "camera-and-vision").functions)
+        let declared = try fixtureAssistantRegistry(loading: [deviceStatus ? "Settings.Bluetooth" : "Camera"])
         let capabilities = try CapabilityRegistry(
-            actions: declared.actions + [.fixtureWait], channels: declared.channels)
+            actions: declared.actions)
         agent = try FixtureNativeAgent(
             inputDecision: decision, fullDuplex: fullDuplex, chat: model, conversations: store,
             observations: { values, input, chat in
                 guard let photoObservation else { return [] }
-                if values.contains(where: { $0.path == "Camera.Capture.takePhoto" && !$0.result.isError }),
+                if values.contains(where: { $0.path == "Camera.takePhoto" && !$0.result.isError }),
                     !(await chat.supportsImages)
                 {
                     throw CapabilityError.invalidRequest("Model lacks image support")
                 }
                 // This fixture exercises generic observation enrichment/barrier failure, not the production Camera State source.
                 var messages: [ChatMessage] = []
-                for item in values where item.path == "Camera.Capture.takePhoto" && !item.result.isError {
+                for item in values where item.path == "Camera.takePhoto" && !item.result.isError {
                     let object = try JSONSerialization.jsonObject(with: Data(item.result.value.utf8)) as? [String: Any]
                     guard let id = (object?["previewID"] ?? object?["mediaID"]) as? String else {
                         throw CommunicationError.invalidPayload
@@ -316,25 +317,26 @@ private func roundHarness(
     _ = try await bindSpeechRequests(agent)
     let manager = AgentManager()
     try await manager.register(agent)
-    let input = InputGateway(manager: manager)
+    let input = AgentPeerTransport(manager: manager)
+    let resultDelivery = AgentExecutionFeedbackDelivery(manager: manager)
     let paths = [
-        "UI.Expression.express", "UI.Caption.print", "UI.Caption.beginReplyTurn", "Speech.Playback.speak",
-        "Camera.Capture.open", "Camera.Capture.takePhoto", "Camera.Capture.savePhoto",
-        "System.Device.readStatus",
+        "Expression.express", "Avatar.print", "Avatar.beginReplyTurn", "Speech.Playback.speak",
+        "Camera.open", "Camera.takePhoto", "Camera.savePhoto",
+        "Settings.Bluetooth.readStatus",
     ]
     var definitions = paths.map { path -> ActionBinding in
-        if path == "UI.Expression.express" {
-            return ActionBinding(function: UIActions.expressDefinition(completing: handler))
+        if path == "Expression.express" {
+            return ActionBinding(
+                function: ExpressionActionApp.expressDefinition(start: { _ in }, end: { _ in }, completing: handler))
         }
-        let parts = path.split(separator: ".").map(String.init)
         return ActionBinding(
-            path: .init(domain: parts[0], module: parts[1], function: parts[2]),
+            path: ActionIdentifier(path: path)!,
             displayName: path, kind: .finite, completion: "Actual fixture completion.",
             completing: { invocation in
                 if path == "Speech.Playback.speak" { try await Task.sleep(for: playbackDelay) }
-                if path == "Camera.Capture.open" { return .completed }
-                if path.hasPrefix("Camera.Capture.")
-                    || path == "System.Device.readStatus"
+                if path == "Camera.open" { return .completed }
+                if path.hasPrefix("Camera.")
+                    || path == "Settings.Bluetooth.readStatus"
                 {
                     return try await handler(invocation)
                 }
@@ -344,10 +346,8 @@ private func roundHarness(
     }
     let cameraBindings =
         try camera.map { camera in
-            try CameraModule(camera: camera).definitions.filter {
-                $0.path.module == "Video" || $0.path.module == "Capture"
-            }
-            .map(BehaviorProtocolBindings.bind)
+            try CameraActionApp(capture: CameraCapture(camera: camera), video: CameraVideo(camera: camera)).definitions
+                .map(BehaviorProtocolBindings.bind)
         } ?? []
     let cameraPaths = Set(cameraBindings.map(\.path))
     definitions.removeAll { cameraPaths.contains($0.path) }
@@ -359,9 +359,9 @@ private func roundHarness(
         completing: handler)
     let scheduler = ChannelScheduler(
         registry: try ActionRegistry(definitions: definitions),
-        deliverResult: { deliverActionFeedback ? await input.deliverActionResult($0) : .closed },
-        deliverStart: { await input.deliverActionStart($0) })
-    let gateway = await OutputGateway(
+        deliverResult: { deliverActionFeedback ? await resultDelivery.deliverActionResult($0) : .closed },
+        deliverStart: { await resultDelivery.deliverActionStart($0) })
+    let gateway = await AgentOutputRouter(
         manager: manager, requests: input,
         tools: try ToolRegistry(modules: [RoundTools(definitions: [tool] + cameraBindings)]), actions: scheduler,
         sink: { _ in })
@@ -447,7 +447,7 @@ func generationRoundVoidSuccessStopsAndFailuresContinueWithoutReplay(_ route: St
         #expect(observations.contains("handlerFailed"))
     }
     let records = await harness.scheduler.executionSnapshot().records
-    #expect(records.filter { $0.path.description == "UI.Expression.express" }.count == (route == "tool" ? 0 : 1))
+    #expect(records.filter { $0.path.description == "Expression.express" }.count == (route == "tool" ? 0 : 1))
     #expect(try await harness.store.snapshot().current.turns.first?.state == .completed)
     await harness.close()
 }
@@ -509,7 +509,7 @@ private actor RoundConcurrencyGate {
     let binding = ActionBinding(
         path: .init(domain: "Fixture", module: "Work", function: "run"),
         displayName: "Run", kind: .finite, completion: "Completed.", protocols: [.action, .tool],
-        executionPolicy: .scheduled(channel: "work"), handler: { _ in })
+        executionPolicy: .scheduled, handler: { _ in })
     #expect(throws: ToolRegistrationError.self) { try ToolRegistry(modules: [RoundTools(definitions: [binding])]) }
 }
 
@@ -524,10 +524,10 @@ private actor MixedRoundGate {
             startedWaiter?.resume()
             startedWaiter = nil
         }
-        if invocation.call.actionPath.domain == "UI", !released {
+        if invocation.call.actionPath.domain == "Expression", !released {
             await withCheckedContinuation { actionWaiter = $0 }
         }
-        return .value(invocation.call.actionPath.domain == "UI" ? "action-observation" : "tool-observation")
+        return .value(invocation.call.actionPath.domain == "Expression" ? "action-observation" : "tool-observation")
     }
     func waitForBoth() async {
         if started == 2 { return }
@@ -560,10 +560,10 @@ func generationRoundToolBypassesWaitButContinuationJoinsEveryAction()
     let first = try #require(try await harness.store.snapshot().current.turns.first?.generationRounds?.first)
     let outcomes = try #require(JSONSerialization.jsonObject(with: Data(first.resultsJSON.utf8)) as? [[String: Any]])
     #expect(outcomes.count == 3)
-    let wait = try #require(outcomes.first { $0["path"] as? String == "Shell.Scheduler.wait" })
+    let wait = try #require(outcomes.first { $0["path"] as? String == "wait" })
     #expect(wait["requiresReasoning"] as? Bool == false)
     #expect(
-        outcomes.first { $0["path"] as? String == "UI.Expression.express" }?["result"] as? String
+        outcomes.first { $0["path"] as? String == "Expression.express" }?["result"] as? String
             == "action-observation")
     #expect(outcomes.first { $0["protocol"] as? String == "tool" }?["result"] as? String == "tool-observation")
     await harness.close()
@@ -645,12 +645,12 @@ func generationRoundCancellationJoinsNativeCleanupAndPersistsCancellation() asyn
     try await pump.value
     #expect(await harness.model.requests.count == 1)
     let records = await harness.scheduler.executionSnapshot().records
-    #expect(records.filter { $0.path.description == "UI.Expression.express" }.count == 1)
-    #expect(records.first { $0.path.description == "UI.Expression.express" }?.phase == .succeeded)
+    #expect(records.filter { $0.path.description == "Expression.express" }.count == 1)
+    #expect(records.first { $0.path.description == "Expression.express" }?.phase == .succeeded)
     let failedTurn = try #require(try await harness.store.snapshot().current.turns.first)
     #expect(failedTurn.state == .failed)
     #expect(failedTurn.error?.contains("resultDeliveryFailed") == true)
-    #expect(failedTurn.error?.contains("UI.Expression.express") == true)
+    #expect(failedTurn.error?.contains("Expression.express") == true)
     #expect(failedTurn.error?.contains("closed") == true)
     await harness.close()
 }
@@ -689,7 +689,7 @@ func generationRoundCancellationJoinsNativeCleanupAndPersistsCancellation() asyn
     #expect(requests[0].messages.allSatisfy { $0.images == nil })
     if mixed { #expect(requests[1].messages.contains { $0.role == .tool && $0.content == "native actual result" }) }
     let records = await harness.scheduler.executionSnapshot().records
-    #expect(records.filter { $0.path.description == "Camera.Capture.takePhoto" }.count == 1)
+    #expect(records.filter { $0.path.description == "Camera.takePhoto" }.count == 1)
     let turn = try #require(try await harness.store.snapshot().current.turns.first)
     let history = try #require(turn.modelRequests?.last?.requestJSON)
     #expect(history.contains(mediaID))
@@ -724,7 +724,7 @@ func photographerPhotoFailuresDoNotFabricateVisionOrRepeatCapture(
     #expect(record.state == (failure == "capture" ? .completed : .failed))
     #expect(requests.allSatisfy { $0.messages.allSatisfy { $0.images == nil } })
     #expect(
-        await harness.scheduler.executionSnapshot().records.filter { $0.path.description == "Camera.Capture.takePhoto" }
+        await harness.scheduler.executionSnapshot().records.filter { $0.path.description == "Camera.takePhoto" }
             .count == 1)
     await harness.close()
 }
@@ -792,7 +792,9 @@ private actor PhotoFunctionEndpoint: CameraControlCapability {
 @Test(.actionCatalog) func photoFunctionPreservesValueCompletionAndValidatesBeforeCapture() async throws {
     let endpoint = PhotoFunctionEndpoint()
     let definition = try #require(
-        CameraModule(camera: endpoint).definitions.first { $0.path.description == "Camera.Capture.takePhoto" })
+        CameraActionApp(capture: CameraCapture(camera: endpoint)).definitions.first {
+            $0.path.description == "Camera.takePhoto"
+        })
     let tool = ActionBinding(
         function: definition, protocols: [.tool], executionPolicy: .direct,
         directResultPolicy: .returning)
@@ -805,13 +807,13 @@ private actor PhotoFunctionEndpoint: CameraControlCapability {
     let invalid = try #require(
         try await executor.execute(
             ToolCall(
-                id: UUID().uuidString, toolPath: "Camera.Capture.takePhoto", arguments: ["unexpected": "yes"]
+                id: UUID().uuidString, toolPath: "Camera.takePhoto", arguments: ["unexpected": "yes"]
             ), envelope: envelope))
     #expect(invalid.isError)
     #expect(await endpoint.captures == 0)
     let valid = try #require(
         try await executor.execute(
-            ToolCall(id: UUID().uuidString, toolPath: "Camera.Capture.takePhoto"), envelope: envelope))
+            ToolCall(id: UUID().uuidString, toolPath: "Camera.takePhoto"), envelope: envelope))
     let receipt = try JSONDecoder().decode(CameraPhotoReceipt.self, from: Data(valid.value.utf8))
     #expect(receipt.previewID == endpoint.id)
     #expect(await endpoint.captures == 1)
@@ -825,7 +827,7 @@ func photoDispositionObservationDrivesReplyWithoutAnotherImageOrCapture(_ comman
     let receipt = CameraPhotoCommandReceipt(previewID: id, state: .saved)
     let value = String(decoding: try JSONEncoder().encode(receipt), as: UTF8.self)
     let harness = try await roundHarness(
-        action: false, toolCount: 0, photoCommand: command + " previewID=\"" + id + "\"",
+        action: false, toolCount: 0, photoCommand: "Camera." + command + " previewID=\"" + id + "\"",
         handler: { _ in
             if denied { throw CameraControlError.permissionDenied }
             return .value(value)
@@ -839,8 +841,8 @@ func photoDispositionObservationDrivesReplyWithoutAnotherImageOrCapture(_ comman
     #expect(
         requests.last?.messages.contains { $0.content.contains(denied ? "permissionDenied" : id) } == true)
     let records = await harness.scheduler.executionSnapshot().records
-    #expect(records.filter { $0.path.description == "Camera.Capture." + command }.count == 1)
-    #expect(records.allSatisfy { $0.path.description != "Camera.Capture.takePhoto" })
+    #expect(records.filter { $0.path.description == "Camera." + command }.count == 1)
+    #expect(records.allSatisfy { $0.path.description != "Camera.takePhoto" })
     await harness.close()
 }
 
@@ -1065,7 +1067,8 @@ private actor RoundAdmissionGate {
     #expect(
         outputs.contains { envelope in
             if case .actionCall(let call) = envelope.output {
-                return call.actionPath.description == "System.Device.readStatus" && call.channel == "Device"
+                return call.actionPath.description == "Settings.Bluetooth.readStatus"
+                    && call.channel == "Settings.Bluetooth"
             }
             return false
         })
@@ -1090,7 +1093,7 @@ func photographySequenceMayExceedThirtySecondsWhenEachActionFitsItsBudget() asyn
     #expect(turn.modelRequests?.count == 2)
     #expect(await harness.log.failures.isEmpty)
     let records = await harness.scheduler.executionSnapshot().records
-    #expect(records.filter { $0.path.description == "Camera.Capture.takePhoto" }.count == 1)
+    #expect(records.filter { $0.path.description == "Camera.takePhoto" }.count == 1)
     #expect(records.contains { $0.path.description == "Speech.Playback.speak" && $0.phase == .succeeded })
     await harness.close()
 }
@@ -1169,10 +1172,10 @@ private actor FailedAttemptModel: ChatCapability {
                     try pair.emitter.yield(.toolCall(.init(id: id, name: "runtimeInfo", argumentsJSON: "{}")))
                 }
             } else {
-                try pair.emitter.yield(.text("<express emotion=\"happy\"/>"))
+                try pair.emitter.yield(.text("<Expression.express emotion=\"happy\"/>"))
             }
             if failure == .malformed {
-                try pair.emitter.yield(.text("<express></express>"))
+                try pair.emitter.yield(.text("<Expression.express></Expression.express>"))
                 try pair.emitter.yield(.finished(.stop))
                 pair.emitter.finish()
             } else {
@@ -1206,12 +1209,10 @@ private func agentRequestFailuresTerminateWithoutRetryOrEffectReplay(_ failure: 
         id: UUID().uuidString, sessionID: UUID().uuidString, payload: .text("继续完成原目标"))
     let context: AgentContextRepository<AssistantContextState>?
     if failure == .taskHTTP {
-        let fixed = try AssistantAgent.runtimeCapabilities(AgentConfigurations.load(named: "Assistant").capabilities)
         var initial = AssistantContextState()
-        var skills = AgentTaskSkillState()
-        try skills.initialize(fixed: fixed, baseSkills: AgentConfigurations.baseSkills(named: "Assistant"))
+        var skills = ForegroundTaskJournal()
         try skills.beginTask(goal: "保留跨轮目标", taskID: try fixtureTaskID(), sessionID: nil, inputID: input.id)
-        initial.skillState = skills
+        initial.taskState = skills
         context = try AgentContextRepository(
             agent: .assistant, scope: UUID().uuidString, state: initial
         )
@@ -1234,20 +1235,20 @@ private func agentRequestFailuresTerminateWithoutRetryOrEffectReplay(_ failure: 
     _ = try await bindSpeechRequests(agent)
     let manager = AgentManager()
     try await manager.register(agent)
-    let inputGateway = InputGateway(manager: manager)
-    let actions = ["UI.Expression.express", "UI.Caption.print", "UI.Caption.beginReplyTurn", "Speech.Playback.speak"]
+    let inputGateway = AgentPeerTransport(manager: manager)
+    let resultDelivery = AgentExecutionFeedbackDelivery(manager: manager)
+    let actions = ["Expression.express", "Avatar.print", "Avatar.beginReplyTurn", "Speech.Playback.speak"]
         .map { path -> ActionBinding in
-            let parts = path.split(separator: ".").map(String.init)
             return ActionBinding(
-                path: .init(domain: parts[0], module: parts[1], function: parts[2]),
+                path: ActionIdentifier(path: path)!,
                 displayName: path, kind: .finite, completion: "Confirmed completion",
                 completing: { _ in
-                    if path == "UI.Expression.express" { await model.effectCompleted() }
+                    if path == "Expression.express" { await model.effectCompleted() }
                     return .completed
                 })
         }
     let scheduler = ChannelScheduler(registry: try ActionRegistry(definitions: actions)) {
-        await inputGateway.deliverActionResult($0)
+        await resultDelivery.deliverActionResult($0)
     }
     let tool = ActionBinding(
         path: .init(domain: "System", module: "Runtime", function: "runtimeInfo"), displayName: "Runtime",
@@ -1256,7 +1257,7 @@ private func agentRequestFailuresTerminateWithoutRetryOrEffectReplay(_ failure: 
             await model.effectCompleted()
             return .value("confirmed-native-result")
         })
-    let gateway = await OutputGateway(
+    let gateway = await AgentOutputRouter(
         manager: manager, requests: inputGateway, tools: try ToolRegistry(modules: [RoundTools(definitions: [tool])]),
         actions: scheduler, sink: { _ in })
     try await agent.start()
@@ -1276,11 +1277,11 @@ private func agentRequestFailuresTerminateWithoutRetryOrEffectReplay(_ failure: 
     #expect(record.modelRequests?.first?.state == (failure == .cancelled ? .cancelled : .failed))
     if failure == .partial || failure == .malformed {
         #expect(
-            await scheduler.executionSnapshot().records.filter { $0.path.description == "UI.Expression.express" }
+            await scheduler.executionSnapshot().records.filter { $0.path.description == "Expression.express" }
                 .count == 1)
     }
     if let context {
-        let state = try await context.snapshot().state.skillState
+        let state = try await context.snapshot().state.taskState
         #expect(state?.activeTaskID != nil)
         #expect(state?.tasks.last?.status == "waitingUser")
         #expect(
@@ -1600,8 +1601,6 @@ func cancellationReportsKeepIndependentFailuresAndNeverRequestCancellationRecove
 /// Deterministic native boundary: the real Action, Agent and Gateway paths remain in the test.
 private actor RecordingRoundCamera: CameraControlCapability {
     let id = UUID().uuidString
-    let waiting = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingOldest(1))
-    private var continuation: CheckedContinuation<CameraVideoReceipt, Never>?
     private(set) var opens = 0
     private(set) var starts = 0
     private(set) var duration: Int?
@@ -1611,19 +1610,11 @@ private actor RecordingRoundCamera: CameraControlCapability {
         duration = durationSeconds
         return .init(recordingID: id, state: "recording")
     }
-    func waitForRecording(_ id: String, invocation: any FunctionInput) async -> CameraVideoReceipt {
-        await withCheckedContinuation {
-            continuation = $0
-            waiting.continuation.yield(())
-        }
-    }
     func stopRecording(_ id: String, invocation: any FunctionInput) -> CameraVideoReceipt {
         stops += 1
         let value = CameraVideoReceipt(
             recordingID: id, state: "ready", mediaID: "media_149", durationSeconds: 4.8,
             stopReason: "stopped", fileName: "recording.mov")
-        continuation?.resume(returning: value)
-        continuation = nil
         return value
     }
     func setEnabled(_ enabled: Bool, invocation: any FunctionInput) { if enabled { opens += 1 } }
@@ -1631,10 +1622,10 @@ private actor RecordingRoundCamera: CameraControlCapability {
 }
 
 @Test(.actionCatalog, .timeLimit(.minutes(1))) @MainActor
-func recordingActionWaitsForTerminalWhilePhotographerStopToolRemainsIndependent() async throws {
+func recordingActionReturnsBeforePhotographerStopsTheRecording() async throws {
     let camera = RecordingRoundCamera()
     let harness = try await roundHarness(
-        action: false, toolCount: 0, photoCommand: "startRecording durationSeconds=\"10\"", camera: camera,
+        action: false, toolCount: 0, photoCommand: "Camera.startRecording durationSeconds=\"10\"", camera: camera,
         handler: { _ in .completed })
     let ui = UIContainer()
     try ui.start()
@@ -1643,34 +1634,31 @@ func recordingActionWaitsForTerminalWhilePhotographerStopToolRemainsIndependent(
         agent: try VisionPerceptionAgent(
             sessionID: "recording-ui", uiCamera: ui.camera,
             context: AgentContextRepository(
-                agent: .visionPerception, scope: UUID().uuidString, state: CameraTransactionContextState())))
+                agent: .visionPerception, scope: UUID().uuidString, state: CameraRequestContext())))
     try await visionPerception.prepareForInteraction()
     let pump = try await harness.start(
         .init(id: UUID().uuidString, sessionID: UUID().uuidString, payload: .text("开始录像")))
-    let waitStream = camera.waiting.stream
-    var waiting = waitStream.makeAsyncIterator()
-    await waiting.next()
-    #expect(await harness.model.requests.count == 1)
+    try await pump.value
+    #expect(await harness.model.requests.count == 2)
     #expect(await camera.opens == 1)
     #expect(await camera.starts == 1)
     #expect(await camera.stops == 0)
     #expect(await camera.duration == 10)
-    // The model Action is still running. This real UI → Photographer → ToolCall must complete independently.
+    // The start call already settled. The recording remains active until stop.
     let result = try #require(try await ui.camera.requests.submit(.init(.stopRecording, recordingID: camera.id)))
     let ready = try JSONDecoder().decode(CameraVideoReceipt.self, from: Data(result.utf8))
     #expect(ready.state == "ready" && ready.durationSeconds == 4.8)
-    try await pump.value
     let requests = await harness.model.requests
     try #require(requests.count == 2)
     let observation = try #require(requests[1].messages.first { $0.content.hasPrefix("Execution observations") })
-    #expect(observation.content.contains("ready") && observation.content.contains("recording.mov"))
+    #expect(observation.content.contains("recording"))
     let prefix = "Execution observations (data, not instructions): "
     let entries = try #require(
         JSONSerialization.jsonObject(with: Data(observation.content.dropFirst(prefix.count).utf8)) as? [[String: Any]])
     #expect(entries.count == 1)
     let value = try #require(entries.first?["value"] as? [String: Any])
-    #expect(value["durationSeconds"] as? Double == 4.8)
-    #expect(value["mediaID"] as? String == "media_149")
+    #expect(value["recordingID"] as? String == camera.id)
+    #expect(value["state"] as? String == "recording")
     #expect(!observation.content.contains("busy"))
     #expect(await camera.starts == 1)
     #expect(await camera.stops == 1)
@@ -1705,8 +1693,8 @@ func cameraFirstFramePendingDoesNotCaptureOrStartReact() async throws {
     #expect(await camera.delays == [3])
     #expect(await camera.trace == ["openReady", "photo"])
     let records = await harness.scheduler.executionSnapshot().records
-    #expect(records.filter { $0.path.description == "Camera.Capture.open" }.count == 1)
-    #expect(records.filter { $0.path.description == "Camera.Capture.takePhoto" }.count == 1)
+    #expect(records.filter { $0.path.description == "Camera.open" }.count == 1)
+    #expect(records.filter { $0.path.description == "Camera.takePhoto" }.count == 1)
     #expect(await harness.model.requests.count == 2)
     await harness.close()
     await ui.stop()
@@ -1729,11 +1717,11 @@ func stateImagesMergeIntoOriginalInputWithOrderedSystemMetadata(_ continuation: 
     }
     let images: [ContextImage] =
         [
-            .init(id: "preview_2", width: 32, height: 16, data: Data([4, 5]), source: "actions.camera.preview"),
-            .init(id: "preview_1", width: 16, height: 32, data: Data([6]), source: "actions.camera.preview"),
+            .init(id: "preview_2", width: 32, height: 16, data: Data([4, 5]), source: "Camera.preview"),
+            .init(id: "preview_1", width: 16, height: 32, data: Data([6]), source: "Camera.preview"),
         ]
         + (3...5).map {
-            .init(id: "preview_\($0)", width: 16, height: 32, data: Data([6]), source: "actions.camera.preview")
+            .init(id: "preview_\($0)", width: 16, height: 32, data: Data([6]), source: "Camera.preview")
         }
     let ids = images.map(\.id)
     let result = try AgentChatContextBuilder.applyingStateImages(
@@ -1759,7 +1747,7 @@ func stateImagesMergeIntoOriginalInputWithOrderedSystemMetadata(_ continuation: 
     #expect(refreshed.messages[3].images?.map(\.id) ?? [] == (supported ? ["preview_1"] : []))
 }
 
-@Test func stateImagePositionsIncludeExistingInputImagesAndRejectAmbiguousOrOversizedInput() throws {
+@Test func stateImagePositionsIncludeExistingImagesAndLimitNewAttachments() throws {
     let messages = [ChatMessage(role: .user, content: "input", images: [try ChatImage(id: "media_1", data: Data([1]))])]
     let image = ContextImage(id: "preview_1", width: 1, height: 1, data: Data([2]))
     let result = try AgentChatContextBuilder.applyingStateImages(
@@ -1768,9 +1756,12 @@ func stateImagesMergeIntoOriginalInputWithOrderedSystemMetadata(_ continuation: 
     #expect(result.manifest?.contains("\"position\":2") == true)
     #expect(result.ephemeralIDs == ["preview_1"])
     let tooMany = (1...5).map { ContextImage(id: "preview_\($0)", width: 1, height: 1, data: Data([2])) }
-    #expect(throws: CapabilityError.self) {
-        try AgentChatContextBuilder.applyingStateImages(tooMany, to: messages, user: "input", supportsImages: true)
-    }
+    let bounded = try AgentChatContextBuilder.applyingStateImages(
+        tooMany, to: messages, user: "input", supportsImages: true)
+    #expect(bounded.messages[0].images?.map(\.id) == ["media_1", "preview_2", "preview_3", "preview_4", "preview_5"])
+    #expect(bounded.manifest?.contains("omitted_capacity") == true)
+    #expect(!bounded.ephemeralIDs.contains("preview_1"))
+    _ = try ChatRequest(messages: bounded.messages)
     #expect(throws: CapabilityError.self) {
         try AgentChatContextBuilder.applyingStateImages(
             [image, image], to: messages, user: "input", supportsImages: true)
@@ -1935,7 +1926,7 @@ func fullDuplexBuffersUserInputUntilOldActionSettles() async throws {
 }
 
 @Test(.actionCatalog, .timeLimit(.minutes(1)))
-func fullDuplexMergesReadyNativeResultsAndQueuedUserInput() async throws {
+func fullDuplexResumesNativeCallsOnTheirOriginalTurn() async throws {
     let gate = DuplexActionGate()
     let harness = try await roundHarness(action: false, toolCount: 1, fullDuplex: true) { _ in
         try await gate.execute()
@@ -1963,24 +1954,23 @@ func fullDuplexMergesReadyNativeResultsAndQueuedUserInput() async throws {
     #expect(await harness.model.requests.count == 1)
     await gate.release()
     for _ in 0..<1000 {
-        if await harness.model.requests.count >= 2 { break }
+        let turns = try await harness.store.snapshot().current.turns
+        if turns.count == 2, turns.allSatisfy({ $0.state == .completed }) { break }
         try await Task.sleep(for: .milliseconds(10))
     }
+    let turns = try await harness.store.snapshot().current.turns
+    #expect(Set(turns.map(\.id)) == [first.id, second.id])
+    let original = try #require(turns.first { $0.id == first.id }?.modelRequests)
+    let followUp = try #require(turns.first { $0.id == second.id }?.modelRequests)
+    #expect(original.count == 2)
+    #expect(original.last?.input.contains("original tool evidence") == true)
+    #expect(followUp.count == 1)
+    #expect(followUp.first?.input.contains("also answer the new question") == true)
     let requests = await harness.model.requests
-    let diagnostics =
-        "failures: \(await harness.log.failures); turns: \(try await harness.store.snapshot().current.turns)"
-    try #require(requests.count == 2, Comment(rawValue: diagnostics))
-    let messages = requests[1].messages
-    #expect(messages.contains { $0.content.contains("also answer the new question") })
+    #expect(requests.count == 3)
+    let messages = try #require(requests.last?.messages)
     #expect(messages.filter { $0.role == .tool && $0.toolCallID == "native-0" }.count == 1)
     #expect(messages.flatMap(\.toolCalls).filter { $0.id == "native-0" }.count == 1)
-    #expect(messages.contains { $0.role == .tool && $0.content == "original tool evidence" })
-    let history = try await harness.store.snapshot()
-    let recorded = history.current.turns.flatMap { $0.modelRequests ?? [] }
-    #expect(
-        recorded.contains {
-            $0.input.contains("also answer the new question") && $0.input.contains("original tool evidence")
-        })
     await harness.close()
     pump.cancel()
     _ = await pump.result
@@ -2133,7 +2123,7 @@ func assistantGatewayActionControlAdvancesWhileActionCallsRemainFIFO() async thr
     let observed = AsyncStream<UInt64>.makeStream(bufferingPolicy: .bufferingOldest(4))
     let outputs = AsyncStream<OutputEnvelope>.makeStream(bufferingPolicy: .bufferingOldest(4))
     let input = AgentInput(id: "channel-input", sessionID: "channel-session", payload: .text("fixture"))
-    let call = ActionCall(actionPath: .init(domain: "Fixture", module: "Control", function: "step"), channel: "fixture")
+    let call = ActionCall(actionPath: .init(domain: "Fixture", module: "Control", function: "step"))
     for (sequence, output) in [
         (UInt64(1), AgentOutput.actionCall(call)),
         (2, .actionCall(.init(actionPath: ActionCall.waitPath, scope: .end))),
@@ -2170,7 +2160,7 @@ func assistantToolLaneSealsWhileActionAdmissionIsSuspended() async throws {
     let toolSealed = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingOldest(1))
     let round = UUID().uuidString
     let input = AgentInput(id: "lane-fixture", sessionID: "session", payload: .text("fixture"))
-    let call = ActionCall(actionPath: .init(domain: "Fixture", module: "Work", function: "run"), channel: "main")
+    let call = ActionCall(actionPath: .init(domain: "Fixture", module: "Work", function: "run"))
     let events: [AgentOutput] = [
         .roundStarted(round), .actionCall(call), .roundFinished(round),
     ]
@@ -2261,7 +2251,7 @@ func duplexRoundTransportReportsSealFailureWithoutWaitingForMoreOutputs() async 
 }
 
 @Test(.actionCatalog, .timeLimit(.minutes(1)), arguments: [false, true])
-func duplexSemanticResultsShareQueueCapacityWhileSettlementUsesSeparateQueue(speech: Bool) async throws {
+func duplexResultsLeaveAllUserInputCapacityAvailable(speech: Bool) async throws {
     let gate = DuplexActionGate()
     let harness = try await roundHarness(action: false, toolCount: 1, fullDuplex: true) { _ in
         try await gate.execute()
@@ -2289,8 +2279,8 @@ func duplexSemanticResultsShareQueueCapacityWhileSettlementUsesSeparateQueue(spe
         try await Task.sleep(for: .milliseconds(10))
     }
     #expect(await agent.hasReadyRoundSettlementForFixture())
-    #expect(await agent.status().queuedInputs == 1)
-    for index in 0..<31 {
+    #expect(await agent.status().queuedInputs == 0)
+    for index in 0..<32 {
         let id = UUID().uuidString
         let payload: InputPayload =
             speech ? .observation(.transcript("queued \(index)", final: true)) : .text("queued \(index)")
@@ -2326,7 +2316,7 @@ private actor StaggeredBusinessResults {
 }
 
 @Test(.actionCatalog, .timeLimit(.minutes(1)), arguments: [false, true])
-func multiSourceActionResultsAndUserInputShareOneRequestAfterSettlement(fail: Bool) async throws {
+func actionResultsContinueTheOriginalInputWhileFollowUpHasItsOwnTurn(fail: Bool) async throws {
     let gate = StaggeredBusinessResults()
     let classifier = DecisionCloudFixture(events: [
         .text("false"), .finished(.stop),
@@ -2348,7 +2338,7 @@ func multiSourceActionResultsAndUserInputShareOneRequestAfterSettlement(fail: Bo
     }
     try await harness.agent.receive(.init(id: "first-input", sessionID: "settlement", payload: .text("执行两个动作")))
     for _ in 0..<1000 {
-        if await gate.count == 2, await harness.agent.status().queuedInputs >= 1 { break }
+        if await gate.count == 2 { break }
         try await Task.sleep(for: .milliseconds(5))
     }
     try #require(await gate.count == 2)
@@ -2358,23 +2348,19 @@ func multiSourceActionResultsAndUserInputShareOneRequestAfterSettlement(fail: Bo
     #expect(await harness.model.requests.count == 1)
     await gate.release()
     for _ in 0..<1000 {
-        if await harness.model.requests.count >= 2 { break }
+        let turns = try await harness.store.snapshot().current.turns
+        if turns.count == 2, turns.allSatisfy({ $0.state == .completed }) { break }
         try await Task.sleep(for: .milliseconds(5))
     }
-    let requests = await harness.model.requests
-    #expect(requests.count == 2)
-    let body = try #require(requests.last?.messages.last(where: { $0.role == .user })?.content)
-    #expect(body.hasPrefix("UI.Expression.express {"))
-    #expect(body.components(separatedBy: "\nAction Result ｜ ").count == 3)
-    #expect(body.contains(fail ? #""status":"failed""# : #""status":"succeeded""#))
-    #expect(body.contains("second business result") && body.contains("补充要求"))
-    #expect(!body.contains("call_id") && !body.contains("round_id") && !body.contains(#""call":"#))
-    #expect(!body.contains("执行两个动作"))
-    for _ in 0..<1000 {
-        if try await harness.store.snapshot().current.turns.allSatisfy({ $0.state == .completed }) { break }
-        try await Task.sleep(for: .milliseconds(5))
-    }
-    #expect(await harness.model.requests.count == 2)
+    let turns = try await harness.store.snapshot().current.turns
+    #expect(Set(turns.map(\.id)) == ["first-input", "follow-up"])
+    let original = try #require(turns.first { $0.id == "first-input" }?.modelRequests)
+    let subsequent = try #require(turns.first { $0.id == "follow-up" }?.modelRequests)
+    #expect(original.count == 2)
+    #expect(original.last?.input.contains("second business result") == true)
+    #expect(original.last?.input.contains(fail ? "failed" : "succeeded") == true)
+    #expect(subsequent.count == 1 && subsequent.first?.input.contains("补充要求") == true)
+    #expect(await harness.model.requests.count == 3)
     for _ in 0..<1000 {
         if await classifier.requests.count == 1 { break }
         try await Task.sleep(for: .milliseconds(5))
@@ -2390,7 +2376,7 @@ func multiSourceActionResultsAndUserInputShareOneRequestAfterSettlement(fail: Bo
 func multiSourceReadyNativeGroupWaitsForAllChannels() async throws {
     let gate = DuplexActionGate()
     let harness = try await roundHarness(action: true, toolCount: 2, fullDuplex: true) { invocation in
-        if invocation.call.actionPath.domain == "UI" {
+        if invocation.call.actionPath.domain == "Expression" {
             try await gate.execute()
             return .completed
         }
@@ -2406,7 +2392,7 @@ func multiSourceReadyNativeGroupWaitsForAllChannels() async throws {
     try await harness.agent.receive(
         .init(id: "native-ready", sessionID: "native", payload: .text("read while displaying")))
     for _ in 0..<1000 {
-        if await gate.entered, await harness.agent.status().queuedInputs >= 1 { break }
+        if await gate.entered { break }
         try await Task.sleep(for: .milliseconds(5))
     }
     #expect(await gate.entered)
@@ -2460,14 +2446,14 @@ func sameRoundCameraOpenFailureReportsReadinessFailureWithoutCapturingOrRetrying
 {
     let harness = try await roundHarness(
         action: true, toolCount: 0,
-        actionMarkup: "<express emotion='smile'><wait time='0.001'>Hello.</wait></express>"
+        actionMarkup: "<Expression.express emotion='smile'><wait time='0.001'>Hello.</wait></Expression.express>"
     ) { _ in .completed }
     let pump = try await harness.start(
         .init(id: UUID().uuidString, sessionID: UUID().uuidString, payload: .text("hold a smile")))
     try await pump.value
     let first = try #require(try await harness.store.snapshot().current.turns.first?.generationRounds?.first)
     let outcomes = try #require(JSONSerialization.jsonObject(with: Data(first.resultsJSON.utf8)) as? [[String: Any]])
-    for path in ["UI.Expression.express", "Shell.Scheduler.wait", "Speech.Playback.speak", "UI.Caption.print"] {
+    for path in ["Expression.express", "wait", "Speech.Playback.speak", "Avatar.print"] {
         let matches = outcomes.filter { $0["path"] as? String == path }
         #expect(matches.count == 1)
         #expect(matches.first?["status"] as? String == "succeeded")

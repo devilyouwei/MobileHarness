@@ -18,33 +18,31 @@ public enum AgentActionCompletion: Codable, Equatable, Sendable {
 }
 
 /// Causal identity only; retaining feedback never retains the initiating media or service lifetime.
-public struct SignalCausality: Codable, Sendable, Equatable {
+public struct ExecutionCausality: Codable, Sendable, Equatable {
     public let inputID: String
     public let rootID: String
-    public let hops: Int
     public let turn: AgentTurn?
     public let sequence: UInt64
     public let taskScope: AgentTaskScope?
     public init(
-        inputID: String, rootID: String, hops: Int, turn: AgentTurn? = nil, sequence: UInt64 = 0,
+        inputID: String, rootID: String, turn: AgentTurn? = nil, sequence: UInt64 = 0,
         taskScope: AgentTaskScope? = nil
     ) {
         self.inputID = inputID
         self.taskScope = taskScope
         self.rootID = rootID
-        self.hops = hops
         self.turn = turn
         self.sequence = sequence
     }
     public init(envelope: OutputEnvelope) {
         self.init(
-            inputID: envelope.inputID, rootID: envelope.inputMetadata.rootID,
-            hops: envelope.inputMetadata.hops, turn: envelope.turn, sequence: envelope.sequence,
+            inputID: envelope.inputID, rootID: envelope.context.rootID,
+            turn: envelope.turn, sequence: envelope.sequence,
             taskScope: envelope.taskScope)
     }
     /// Explicit host activity root when no Agent input exists.
     public static func root(id: String = UUID().uuidString) -> Self {
-        .init(inputID: id, rootID: id, hops: 0)
+        .init(inputID: id, rootID: id)
     }
 }
 
@@ -58,7 +56,7 @@ public struct ActionResult: Codable, Sendable, Equatable {
     public let roundID: String?
     public let executionID: String?
     public let owner: ExecutionOwner
-    public let causality: SignalCausality
+    public let causality: ExecutionCausality
     public var inputID: String { causality.inputID }
     public var turn: AgentTurn? { causality.turn }
     public let path: ActionPath
@@ -73,7 +71,7 @@ public struct ActionResult: Codable, Sendable, Equatable {
     }
 
     public init(
-        executionID: String?, owner: ExecutionOwner, path: ActionPath, causality: SignalCausality,
+        executionID: String?, owner: ExecutionOwner, path: ActionPath, causality: ExecutionCausality,
         status: Status, effect: Effect, completion: AgentActionCompletion? = nil, failure: Failure? = nil,
         callID: String? = nil, roundID: String? = nil, invocation: ActionInvocationSnapshot? = nil
     ) {
@@ -91,15 +89,17 @@ public struct ActionResult: Codable, Sendable, Equatable {
     }
 }
 
-public struct ActivityEvent: Sendable, Equatable {
+public struct ActivityEvent: Codable, Sendable, Equatable {
     public enum State: String, Codable, Sendable { case started, stopped, failed, revoked }
     public let activityID: String
-    public let causality: SignalCausality
+    public let causality: ExecutionCausality
     public let owner: ExecutionOwner
     public let state: State
     public let sequence: UInt64
 
-    public init(activityID: String, owner: ExecutionOwner, state: State, sequence: UInt64, causality: SignalCausality) {
+    public init(
+        activityID: String, owner: ExecutionOwner, state: State, sequence: UInt64, causality: ExecutionCausality
+    ) {
         self.causality = causality
         self.activityID = activityID
         self.owner = owner

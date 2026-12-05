@@ -13,12 +13,12 @@ import UI
 @testable import Actions
 
 private func captureInput(
-    _ function: String = "startRecording", parameters: [String: String] = [:], module: String = "Video"
+    _ action: ActionDeclaration = CameraActionApp.startRecordingDeclaration, parameters: [String: String] = [:]
 )
     -> FunctionInvocation
 {
     FunctionInvocation(
-        call: .init(actionPath: .init(domain: "Camera", module: module, function: function), parameters: parameters),
+        call: .init(actionPath: action.path, parameters: parameters),
         context: .init(source: "assistant", sessionID: "recording-session", inputID: "recording-input"),
         executionID: UUID().uuidString, results: ActionReportStore())
 }
@@ -65,13 +65,16 @@ private actor CameraCommandProbe: CameraControlCapability {
 }
 @Test func cameraPhotoBatchActionsValidateParametersAndReturnResults() async throws {
     let probe = CameraCommandProbe()
-    let definitions = CameraModule(camera: probe).definitions
+    let definitions = CameraActionApp(
+        capture: CameraCapture(camera: probe), perception: CameraPerception(camera: probe),
+        video: CameraVideo(camera: probe), nativeAlbum: nil
+    ).definitions
     let load = try #require(definitions.first { $0.path.function == "loadPreviewImage" })
     let save = try #require(definitions.first { $0.path.function == "saveAllPhotos" })
     let ids = (1...5).map { "preview_\($0)" }
     let array = String(decoding: try JSONEncoder().encode(ids), as: UTF8.self)
     let loaded = try await FunctionExecutor.perform(
-        captureInput("loadPreviewImage", parameters: ["previewIDs": array], module: "Capture"), definition: load)
+        captureInput(CameraActionApp.loadPreviewImageDeclaration, parameters: ["previewIDs": array]), definition: load)
     #expect(loaded == .value("selected"))
     for parameters in [
         ["previewIDs": array, "previewID": "preview_1"],
@@ -80,12 +83,12 @@ private actor CameraCommandProbe: CameraControlCapability {
     ] {
         await #expect(throws: ActionArguments.ValidationError.self) {
             _ = try await FunctionExecutor.perform(
-                captureInput("loadPreviewImage", parameters: parameters, module: "Capture"), definition: load)
+                captureInput(CameraActionApp.loadPreviewImageDeclaration, parameters: parameters), definition: load)
         }
     }
     #expect(await probe.selections == [ids])
     let completion = try await FunctionExecutor.perform(
-        captureInput("saveAllPhotos", module: "Capture"), definition: save)
+        captureInput(CameraActionApp.saveAllPhotosDeclaration), definition: save)
     guard case .value(let json) = completion else {
         Issue.record("Missing batch receipt")
         return
@@ -96,20 +99,24 @@ private actor CameraCommandProbe: CameraControlCapability {
 
 @Test func cameraSettingsValidateBeforeCallingHardware() async throws {
     let probe = CameraCommandProbe()
-    let configure = try #require(CameraModule(camera: probe).definitions.first { $0.path.function == "configure" })
+    let configure = try #require(
+        CameraActionApp(
+            capture: CameraCapture(camera: probe), perception: CameraPerception(camera: probe),
+            video: CameraVideo(camera: probe), nativeAlbum: nil
+        ).definitions.first { $0.path.function == "configure" })
     for parameters in [
         ["delaySeconds": "31"], ["zoom": "nan"], ["zoom": "0"], ["flash": "torch"], ["mode": "portrait"],
         ["durationSeconds": "0"], ["extra": "true"],
     ] {
         await #expect(throws: (any Error).self) {
             _ = try await FunctionExecutor.perform(
-                captureInput("configure", parameters: parameters, module: "Capture"), definition: configure)
+                captureInput(CameraActionApp.configureDeclaration, parameters: parameters), definition: configure)
         }
     }
     #expect(await probe.settings.isEmpty)
     let completion = try await FunctionExecutor.perform(
         captureInput(
-            "configure", parameters: ["mode": "video", "durationSeconds": "10", "zoom": "2"], module: "Capture"),
+            CameraActionApp.configureDeclaration, parameters: ["mode": "video", "durationSeconds": "10", "zoom": "2"]),
         definition: configure)
     #expect(completion == .completed)
     #expect(await probe.settings == [.init(mode: "video", zoom: 2, durationSeconds: 10)])
@@ -120,7 +127,10 @@ private actor CameraCommandProbe: CameraControlCapability {
 
 @Test func cameraCaptureRangesMatchDeclarationsAndSettingsValidation() throws {
     let camera = CameraCommandProbe()
-    let definitions = CameraModule(camera: camera).definitions
+    let definitions = CameraActionApp(
+        capture: CameraCapture(camera: camera), perception: CameraPerception(camera: camera),
+        video: CameraVideo(camera: camera), nativeAlbum: nil
+    ).definitions
     let configure = try #require(definitions.first { $0.path.function == "configure" })
     let photo = try #require(definitions.first { $0.path.function == "takePhoto" })
     let video = try #require(definitions.first { $0.path.function == "startRecording" })
@@ -140,11 +150,10 @@ private actor CameraCommandProbe: CameraControlCapability {
         try CameraCaptureSettings(delaySeconds: delay, zoom: zoom, durationSeconds: duration).validate()
         try configure.validateInput(
             captureInput(
-                "configure",
-                parameters: ["delaySeconds": String(delay), "zoom": String(zoom), "durationSeconds": String(duration)],
-                module: "Capture"))
+                CameraActionApp.configureDeclaration,
+                parameters: ["delaySeconds": String(delay), "zoom": String(zoom), "durationSeconds": String(duration)]))
         try photo.validateInput(
-            captureInput("takePhoto", parameters: ["delaySeconds": String(delay)], module: "Capture"))
+            captureInput(CameraActionApp.takePhotoDeclaration, parameters: ["delaySeconds": String(delay)]))
         try video.validateInput(captureInput(parameters: ["durationSeconds": String(duration)]))
     }
     #expect(CameraCaptureSettings().durationSeconds == 600)
@@ -160,14 +169,17 @@ private actor CameraCommandProbe: CameraControlCapability {
 @Test func unloadingCameraPreviewReturnsOnlyCompletionAndPreservesErrors() async throws {
     let probe = CameraCommandProbe()
     let unload = try #require(
-        CameraModule(camera: probe).definitions.first { $0.path.function == "unloadPreviewImage" })
+        CameraActionApp(
+            capture: CameraCapture(camera: probe), perception: CameraPerception(camera: probe),
+            video: CameraVideo(camera: probe), nativeAlbum: nil
+        ).definitions.first { $0.path.function == "unloadPreviewImage" })
     let completion = try await FunctionExecutor.perform(
-        captureInput("unloadPreviewImage", parameters: ["previewID": "preview_1"], module: "Capture"),
+        captureInput(CameraActionApp.unloadPreviewImageDeclaration, parameters: ["previewID": "preview_1"]),
         definition: unload)
     #expect(completion == .completed)
     await #expect(throws: CameraControlError.self) {
         _ = try await FunctionExecutor.perform(
-            captureInput("unloadPreviewImage", parameters: ["previewID": "preview_2"], module: "Capture"),
+            captureInput(CameraActionApp.unloadPreviewImageDeclaration, parameters: ["previewID": "preview_2"]),
             definition: unload)
     }
     #expect(await probe.unloaded == ["preview_1"])
@@ -294,11 +306,18 @@ private actor RecordingCameraFixture: CameraCapturing {
     #expect(ui.camera.snapshot.settings.zoom == 2 && ui.camera.snapshot.settings.delaySeconds == 3)
     #expect(ui.camera.snapshot.settings.durationSeconds == 10)
     #expect(start.state == "recording" && ui.camera.snapshot.recording.active)
+    do {
+        try session.requirePhotoAccess()
+        Issue.record("Photo access granted during recording")
+    } catch let error as ActionExecutionFailure {
+        #expect(error.executionFailureCode == .resourceBusy)
+    }
     #expect(await native.recordedRotation == 90)
     await #expect(throws: CameraControlError.busy) {
         _ = try await session.start(duration: 10, invocation: captureInput())
     }
     let ready = try await session.stop(start.recordingID)
+    try session.requirePhotoAccess()
     #expect(ready.state == "ready" && ready.mediaID != nil)
     #expect(audio == ["pause", "resume"])
     #expect(activities.contains("Recording") && activities.contains("Finalizing"))
@@ -482,8 +501,8 @@ func recordingAudioHandoffWaitsForSessionOwnerRelease(_ outcome: String) async t
     if outcome != "success" { #expect(!audio.trace.contains("cameraMayAcquire")) }
 }
 
-@Test(.timeLimit(.minutes(1)), arguments: ["stopped", "durationLimit", "cancelled", "invalidFile"]) @MainActor
-func recordingTerminalWaitJoinsSingleFileAndPublishesBeforeAudioResume(_ ending: String) async throws {
+@Test(.timeLimit(.minutes(1)), arguments: ["stopped", "durationLimit", "invalidFile"]) @MainActor
+func recordingStopJoinsSingleFileAndPublishesBeforeAudioResume(_ ending: String) async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -513,16 +532,9 @@ func recordingTerminalWaitJoinsSingleFileAndPublishesBeforeAudioResume(_ ending:
             return .init(width: 1920, height: 1080, duration: 4.8)
         })
     let started = try await session.start(duration: 10, invocation: captureInput())
-    let waiting = Task { try await session.wait(started.recordingID) }
-    if ending == "cancelled" {
-        waiting.cancel()
-    } else {
-        await native.complete(ending == "invalidFile" ? "stopped" : ending)
-    }
-    if ending == "cancelled" {
-        await #expect(throws: CancellationError.self) { _ = try await waiting.value }
-        #expect(releases == [.ready])
-    } else if ending == "invalidFile" {
+    await native.complete(ending == "invalidFile" ? "stopped" : ending)
+    let waiting = Task { try await session.stop(started.recordingID) }
+    if ending == "invalidFile" {
         await #expect(throws: CameraControlError.unavailable) { _ = try await waiting.value }
         #expect(releases == [.failed])
     } else {
@@ -532,7 +544,6 @@ func recordingTerminalWaitJoinsSingleFileAndPublishesBeforeAudioResume(_ ending:
         #expect(ready.fileName?.contains("/") == false)
         #expect(releases == [.ready])
         // Repeated completion reads join the same result and do not prepare another file.
-        #expect(try await session.wait(started.recordingID) == ready)
         #expect(try await session.stop(started.recordingID) == ready)
     }
     #expect(!ui.camera.snapshot.recording.active && session.hasClip)
@@ -550,15 +561,17 @@ func recordingTerminalWaitJoinsSingleFileAndPublishesBeforeAudioResume(_ ending:
         ["durationSeconds": "601"], ["durationSeconds": "nan"], ["durationSeconds": "1.5"],
     ] {
         await #expect(throws: ActionArguments.ValidationError.self) {
-            _ = try await CameraActions.startRecording(invocation: captureInput(parameters: parameters), using: camera)
+            _ = try await CameraActionApp(video: CameraVideo(camera: camera)).startRecording(
+                invocation: captureInput(parameters: parameters))
         }
     }
     let definition = try #require(
-        CameraModule(camera: camera).definitions.first { $0.path.function == "startRecording" })
-    #expect(try definition.executionBudget(for: captureInput().call).timeout == .seconds(780))
-    #expect(
-        try definition.executionBudget(for: captureInput(parameters: ["waitForCompletion": "false"]).call).timeout
-            == .seconds(120))
+        CameraActionApp(
+            capture: CameraCapture(camera: camera), perception: CameraPerception(camera: camera),
+            video: CameraVideo(camera: camera), nativeAlbum: nil
+        ).definitions.first { $0.path.function == "startRecording" })
+    #expect(try definition.executionBudget(for: captureInput().call).timeout == .seconds(120))
+
 }
 
 @Test(.timeLimit(.minutes(1)), arguments: [false, true]) @MainActor
@@ -610,7 +623,7 @@ private actor AutomaticCaptureProbe: CameraControlCapability {
     }
     func setEnabled(_ enabled: Bool, invocation: any FunctionInput) throws {
         trace.append("open")
-        #expect(invocation.call.actionPath.description == "Camera.Capture.open")
+        #expect(invocation.call.actionPath.description == "Camera.open")
         #expect(invocation.call.parameters.isEmpty)
         #expect(invocation.context.inputID == "recording-input")
         if denyOpen { throw CameraControlError.permissionDenied }
@@ -627,19 +640,17 @@ private actor AutomaticCaptureProbe: CameraControlCapability {
         if failCapture { throw CameraControlError.busy }
         return .init(recordingID: "11111111-2222-4333-8444-555555555555", state: "recording")
     }
-    func waitForRecording(_ id: String, invocation: any FunctionInput) -> CameraVideoReceipt {
-        trace.append("ready")
-        return .init(
-            recordingID: id, state: "ready", mediaID: "media_152", durationSeconds: 10,
-            stopReason: "durationLimit", fileName: "video.mov")
-    }
 }
 
 @Test(.actionCatalog, arguments: [false, true])
 func openingCameraReturnsOnlyCompletionAndPreservesPermissionFailure(_ deny: Bool) async throws {
     let camera = AutomaticCaptureProbe(denyOpen: deny)
-    let definition = try #require(CameraModule(camera: camera).definitions.first { $0.path.function == "open" })
-    let input = captureInput("open", module: "Capture")
+    let definition = try #require(
+        CameraActionApp(
+            capture: CameraCapture(camera: camera), perception: CameraPerception(camera: camera),
+            video: CameraVideo(camera: camera), nativeAlbum: nil
+        ).definitions.first { $0.path.function == "open" })
+    let input = captureInput(CameraActionApp.openDeclaration)
     if deny {
         await #expect(throws: CameraControlError.permissionDenied) {
             _ = try await FunctionExecutor.perform(input, definition: definition)
@@ -669,18 +680,22 @@ func openingCameraReturnsOnlyCompletionAndPreservesPermissionFailure(_ deny: Boo
     await ui.stop()
 }
 
-@Test(.actionCatalog, arguments: ["video", "interactiveVideo"], ["success", "openFailure", "captureFailure"])
-func recordingCompositeReturnsOnlyCaptureResultAndStopsOnPreparationFailure(_ kind: String, _ outcome: String)
+@Test(.actionCatalog, arguments: ["success", "openFailure", "captureFailure"])
+func recordingCompositeReturnsOnlyCaptureResultAndStopsOnPreparationFailure(_ outcome: String)
     async throws
 {
     let camera = AutomaticCaptureProbe(denyOpen: outcome == "openFailure", failCapture: outcome == "captureFailure")
-    let parameters = ["durationSeconds": "10", "waitForCompletion": kind == "video" ? "true" : "false"]
+    let parameters = ["durationSeconds": "10"]
     let input = FunctionInvocation(
         call: .init(
-            actionPath: .init(domain: "Camera", module: "Video", function: "startRecording"),
+            actionPath: .init(domain: "Camera", module: "", function: "startRecording"),
             parameters: parameters),
         context: captureInput().context, executionID: UUID().uuidString, results: ActionReportStore())
-    let definition = try #require(CameraModule(camera: camera).definitions.first { $0.path == input.call.actionPath })
+    let definition = try #require(
+        CameraActionApp(
+            capture: CameraCapture(camera: camera), perception: CameraPerception(camera: camera),
+            video: CameraVideo(camera: camera), nativeAlbum: nil
+        ).definitions.first { $0.path == input.call.actionPath })
     let completion = try await FunctionExecutor.perform(input, definition: definition)
     let trace = await camera.trace
     #expect(trace.first == "open")
@@ -690,8 +705,8 @@ func recordingCompositeReturnsOnlyCaptureResultAndStopsOnPreparationFailure(_ ki
             return
         }
         let receipt = try JSONDecoder().decode(CameraVideoReceipt.self, from: Data(value.utf8))
-        #expect(receipt.state == (kind == "video" ? "ready" : "recording"))
-        #expect(trace == (kind == "video" ? ["open", "video:10", "ready"] : ["open", "video:10"]))
+        #expect(receipt.state == "recording")
+        #expect(trace == ["open", "video:10"])
     } else {
         guard case .report(let report) = completion else {
             Issue.record("Expected step failure report")
@@ -731,9 +746,13 @@ func photoCountdownForwardsSingleShotOverrideWithoutOpeningOrConfiguring(_ delay
     let camera = AutomaticCaptureProbe(denyOpen: true)
     let endpoint = await CameraExecutionEndpoint(
         camera: camera, rootSessionID: "recording-session", validateSession: { _ in })
-    let definition = try #require(CameraModule(camera: endpoint).definitions.first { $0.path.function == "takePhoto" })
+    let definition = try #require(
+        CameraActionApp(
+            capture: CameraCapture(camera: endpoint), perception: CameraPerception(camera: endpoint),
+            video: CameraVideo(camera: endpoint), nativeAlbum: nil
+        ).definitions.first { $0.path.function == "takePhoto" })
     let input = captureInput(
-        "takePhoto", parameters: delay.map { ["delaySeconds": String($0)] } ?? [:], module: "Capture")
+        CameraActionApp.takePhotoDeclaration, parameters: delay.map { ["delaySeconds": String($0)] } ?? [:])
     let completion = try await FunctionExecutor.perform(input, definition: definition)
     guard case .value(let value) = completion else {
         Issue.record("Missing photo receipt")
@@ -748,18 +767,101 @@ func photoCountdownForwardsSingleShotOverrideWithoutOpeningOrConfiguring(_ delay
 @Test(.actionCatalog, arguments: ["-1", "31", "1.5", "abc", "", "999999999999999999999999"])
 func photoCountdownRejectsInvalidValuesBeforeAnyEffect(_ delay: String) async throws {
     let camera = AutomaticCaptureProbe()
-    let definition = try #require(CameraModule(camera: camera).definitions.first { $0.path.function == "takePhoto" })
-    let input = captureInput("takePhoto", parameters: ["delaySeconds": delay], module: "Capture")
-    #expect(throws: (any Error).self) { try definition.validateInput(input) }
+    let definition = try #require(
+        CameraActionApp(
+            capture: CameraCapture(camera: camera), perception: CameraPerception(camera: camera),
+            video: CameraVideo(camera: camera), nativeAlbum: nil
+        ).definitions.first { $0.path.function == "takePhoto" })
+    let input = captureInput(CameraActionApp.takePhotoDeclaration, parameters: ["delaySeconds": delay])
     await #expect(throws: (any Error).self) { _ = try await FunctionExecutor.perform(input, definition: definition) }
     #expect(await camera.trace.isEmpty)
 }
 
 @Test(.actionCatalog) func photoFailureDoesNotRetryOrImplicitlyOpen() async throws {
     let camera = AutomaticCaptureProbe(failCapture: true)
-    let definition = try #require(CameraModule(camera: camera).definitions.first { $0.path.function == "takePhoto" })
+    let definition = try #require(
+        CameraActionApp(
+            capture: CameraCapture(camera: camera), perception: CameraPerception(camera: camera),
+            video: CameraVideo(camera: camera), nativeAlbum: nil
+        ).definitions.first { $0.path.function == "takePhoto" })
     await #expect(throws: CameraControlError.busy) {
-        _ = try await FunctionExecutor.perform(captureInput("takePhoto", module: "Capture"), definition: definition)
+        _ = try await FunctionExecutor.perform(
+            captureInput(CameraActionApp.takePhotoDeclaration), definition: definition)
     }
     #expect(await camera.trace == ["photo"])
+}
+
+private actor PreviewSaveProbe {
+    private var writes: [Data] = []
+    func save(_ data: Data) -> String {
+        writes.append(data)
+        return "media_\(writes.count)"
+    }
+    func count() -> Int { writes.count }
+}
+
+@Test @MainActor func sharedPreviewStateReturnsEveryImageWithoutPersisting() async throws {
+    let saved = PreviewSaveProbe()
+    let previews = CameraPreviewStore(persist: { await saved.save($0) })
+    try previews.open()
+    var ids: [String] = []
+    for byte in UInt8(1)...7 {
+        let id = try await previews.reserve()
+        ids.append(id)
+        try await previews.publish(Data([byte]), id: id, width: 1, height: 1)
+    }
+    let path = try #require(ActionIdentifier(path: "Camera.preview"))
+    let reader = ReadOnlyAppState<CameraPreviewStore>(path: path, doc: "Shared previews", schema: .array(.image)) {
+        try $0.snapshot()
+    }.bound(to: previews)
+    let root = try ActionCapabilityNode(
+        path: "", summary: "System",
+        children: [
+            .init(path: "Camera", summary: "Camera", states: [reader])
+        ])
+    let first = try ActionCapabilityMount(root: root, startup: ["Camera"])
+    let second = try ActionCapabilityMount(root: root, startup: ["Camera"])
+    let one = try await first.context()
+    let two = try await second.context()
+    #expect(one.media.count == 7 && two.media.count == 7)
+    #expect(one.media.map(\.reference) == two.media.map(\.reference))
+    #expect(try previews.snapshot().images.map(\.id) == ids)
+    #expect(await saved.count() == 0)
+    try previews.unload(ids[0])
+    #expect(try previews.snapshot().images.count == 6)
+    #expect(try previews.original(ids[0]) == Data([1]))
+    try await previews.load(ids[0])
+    #expect(try previews.snapshot().images.count == 7)
+    try await previews.load([ids[1], ids[2]])
+    #expect(try previews.snapshot().images.map(\.id) == [ids[1], ids[2]])
+    try await previews.load(ids[0])
+    #expect(try previews.snapshot().images.count == 3)
+    try await previews.load(ids)
+    #expect(try previews.snapshot().images.count == 7)
+    await previews.clear()
+    #expect(try await first.context().media.isEmpty)
+    #expect(try await second.context().media.isEmpty)
+    #expect(previews.catalog.isEmpty)
+    #expect(throws: CameraControlError.photoUnavailable) { _ = try previews.original(ids[0]) }
+    try previews.open()
+    let next = try await previews.reserve()
+    #expect(!ids.contains(next))
+}
+
+@Test @MainActor func previewSaveIsExplicitAndIdempotentAndCloseClearsState() async throws {
+    let saved = PreviewSaveProbe()
+    let previews = CameraPreviewStore(persist: { await saved.save($0) })
+    try previews.open()
+    let id = try await previews.reserve()
+    try await previews.publish(Data([42]), id: id, width: 1, height: 1)
+    let first = try await previews.save(id)
+    let repeated = try await previews.save(id)
+    #expect(first.mediaID == repeated.mediaID)
+    #expect(repeated.alreadySaved)
+    #expect(await saved.count() == 1)
+    #expect(try previews.original(id) == Data([42]))
+    try await previews.close()
+    #expect(previews.catalog.isEmpty)
+    #expect(try previews.snapshot().images.isEmpty)
+    #expect(throws: CameraControlError.unavailable) { try previews.open() }
 }

@@ -6,18 +6,17 @@ public enum AssistantHistoryError: Error, Equatable, Sendable {
     case busy, capacityExceeded, invalidRecord, missingTurn, emptyConversation, conflict
 }
 
-/// Exact per-request Skill, task and selected State evidence.
+/// Recorded task, function catalog and sampled Actions State paths for one request.
 public struct AssistantDecisionMetadata: Codable, Sendable {
     public var delegateID: String? = nil
     public var states: [String]? = nil
     public let taskID: String?
     public let mode: String
-    public let skills: [String: Int]
     public var catalogJSON: String
     public let taskGoal: String?
     public let execution: String?
     public init(
-        taskID: String?, mode: String, skills: [String: Int], catalogJSON: String, taskGoal: String? = nil,
+        taskID: String?, mode: String, catalogJSON: String, taskGoal: String? = nil,
         execution: String? = nil, states: [String]? = nil
     ) {
         self.states = states
@@ -25,7 +24,6 @@ public struct AssistantDecisionMetadata: Codable, Sendable {
         self.execution = execution
         self.taskID = taskID
         self.mode = mode
-        self.skills = skills
         self.catalogJSON = catalogJSON
     }
 }

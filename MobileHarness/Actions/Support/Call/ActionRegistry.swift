@@ -2,7 +2,7 @@ import ExecutionRuntime
 import Foundation
 import FunctionContracts
 
-/// Immutable implementation catalog. Agent declarations remain the authorization source.
+/// Immutable implementation catalog.
 public struct ActionRegistry: Sendable {
     public let functions: FunctionRegistry
     private let definitions: [ActionIdentifier: ActionBinding]

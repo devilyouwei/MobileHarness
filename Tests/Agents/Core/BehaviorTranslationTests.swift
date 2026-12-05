@@ -37,7 +37,7 @@ import Testing
         turn: turn)
     let owner = ExecutionOwner(agent: .assistant, incarnation: UUID().uuidString, sessionID: input.sessionID)
     let call = ActionCall(
-        actionPath: .init(domain: "Fixture", module: "Control", function: "move"), channel: "Robot",
+        actionPath: .init(domain: "Fixture", module: "Control", function: "move"),
         parameters: ["target": "2048"])
     let envelope = OutputEnvelope(
         source: .assistant, context: input.context, output: .actionCall(call), sequence: 42, taskScope: input.taskScope)

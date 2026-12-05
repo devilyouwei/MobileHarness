@@ -1,23 +1,24 @@
-# PlatformKit 开发规范
+# PlatformKit development guide
 
-适用于本目录及其子目录。先读[仓库规则](../../AGENTS.md)、[模块设计](README.md)和受影响的原生能力 README。
+Read the [repository rules](../../AGENTS.md), [module design](README.md) and each affected capability README. Native capabilities and system observations.
 
-## 职责归属
+## Ownership
 
-| 位置 | 开发职责 |
+| Area | Responsibility |
 | --- | --- |
-| 模块根、[Core](Core/README.md) | 原生根接纳、被动系统事实、状态契约和有界观察机制。 |
-| [Audio](Audio/README.md) | 音频采集与播放、会话、音效、触觉和实际音频状态。 |
-| [Vision](Vision/README.md) | 摄像头、帧源、原生照片和视频、相关系统权限。 |
-| [Connectivity](Connectivity/README.md) | 蓝牙和网络事实、设备通信、原生范围和约束。 |
+| Root and [Core](Core/README.md) | Native admission, typed device readings and bounded observation mechanisms. |
+| [Audio](Audio/README.md) | Capture/playback, native sessions, feedback and audio observations. |
+| [Vision](Vision/README.md) | Cameras, frame sources, photo/video I/O and native permissions. |
+| [Connectivity](Connectivity/README.md) | Bluetooth/network capabilities, device communication and native constraints. |
 
-## 开发边界
+## Development boundaries
 
-- 保持 SDK 只依赖系统框架。禁止引入其他项目模块、封装业务 Signal、解释 Agent 意图或持有应用级资源仲裁规则。
-- 用公开系统 API，按实际权限、可用能力、原生返回和中断事件报告结果。禁止用业务请求目标代替设备事实。被动 State 或观察订阅不得启动设备或申请权限。
-- 采集、播放、连接和观察由原生能力所有者维护。明确帧或 PCM 的所有权、队列上限和流行为。回收、权限改变和代际切换必须阻断迟到回调，取消后加入必要清理。
-- 设备范围、连接背压和错误留在原生能力。业务目标、追踪策略、告警解释和重试决策归上层相应所有者。物理设备安全不得依赖 iOS 持续后台执行。
+- Use system frameworks only. Never import another project module, wrap business Signals, interpret Agent intent or implement application resource policy.
+- Expose ordinary typed native operation results. Do not declare or serialize public Agent/App States, metadata, paths, classifications or registries. Actions owns that surface.
+- Use public platform APIs and report actual permission, capability, operation and interruption outcomes. Passive reads/subscriptions must not start hardware or request authorization.
+- Native owners retain capture, playback, connection and observation lifetime. Specify byte/frame ownership, bounded queues, overflow and cancellation/join; fence stale callbacks after cleanup or replacement.
+- Keep device limits, connection backpressure and native errors here. Business targets, tracking policies, alert interpretation and retry decisions belong to callers. Physical safety cannot depend on iOS background execution.
 
-## 示例
+## Example
 
-相机开始请求以实际采集会话结果为准。切换镜头时，先通过 [Vision](Vision/README.md) 的能力完成系统切换，再发布当前镜头事实。上层选择切换时机。用 [PlatformKit 测试](../../Tests/PlatformKit/README.md)验证权限拒绝、原生失败、取消和晚到回调。
+Return one native Date/TimeZone pair from readClock. The Device app formats it and declares State metadata. Camera telemetry reads an existing capture owner without creating one. Verify native refusal, failure, cancellation and late callbacks in [PlatformKit tests](../../Tests/PlatformKit/README.md).

@@ -6,9 +6,7 @@ The default byte store admits 256 objects and 64 MiB, with up to 256 leases per 
 
 ## Passive state reads
 
-CacheContainer.stateSnapshot returns StorageCore.StorageStateSnapshot directly, with all budgets, handle counts and closure in Runtime and a matching snapshot.stateDescriptor. BufferCache.runtimeStatistics is the low-level locked observation used to compose the container State; it is not another container State format. It neither acquires a buffer lease nor creates an audio scope. Retained bytes include live leased storage, so removing a key does not imply memory release.
-
-CacheContainer.swift owns the Cache entry/lifecycle and namespaces; BufferCache.swift owns immutable buffers and leases.
+CacheContainer.statistics returns native capacity/accounting values without acquiring buffer leases or creating audio scopes. Retained bytes include live leases, so removing a key does not imply memory release. Public State formatting belongs to Actions.
 
 ## Session image cache
 

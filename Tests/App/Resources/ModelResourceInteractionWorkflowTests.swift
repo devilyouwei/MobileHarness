@@ -18,20 +18,19 @@ import Testing
     var blockAdmission = false
     var blockCancellation = false
     var active = false
-    var commandFailurePresented = false
+    var commandReturnsFailure = false
     var failDownload = false
     var failRefresh = false
-    var refreshErrorPresented = false
-    var preferenceFailurePresented = false
-    var restoreFailurePresented = false
+    var refreshReturnsError = false
+    var preferenceReturnsFailure = false
+    var restoreReturnsFailure = false
     var failSave = false
     var missingGroup: ModelResourceGroup?
     var storedSource = ModelResourceSourceDraft()
-    func refresh(generation: UInt64?) throws -> ModelResourceViewSnapshot {
+    func refresh() throws -> ModelResourceViewSnapshot {
         if failRefresh {
-            if refreshErrorPresented, let generation {
-                _ = state.applyRefreshFailure("primary refresh failure", generation: generation)
-                throw ApplicationControlIntentFailure.presented("primary refresh failure")
+            if refreshReturnsError {
+                throw ApplicationControlIntentFailure.execution("primary refresh failure")
             }
             throw CocoaError(.fileReadUnknown)
         }
@@ -41,7 +40,6 @@ import Testing
                 progress: 0.42, installed: false, active: active, failure: "previous failure",
                 activity: active ? .downloading : nil)
         ])
-        if let generation { _ = state.applySnapshot(snapshot, generation: generation) }
         return snapshot
     }
     var restoreCalls = 0
@@ -57,9 +55,8 @@ import Testing
             try await withCheckedThrowingContinuation { restoreGate = $0 }
         }
         try Task.checkCancellation()
-        if restoreFailurePresented {
-            state.error = "accepted restore failure"
-            throw ApplicationControlIntentFailure.presented("restore chain details")
+        if restoreReturnsFailure {
+            throw ApplicationControlIntentFailure.execution("accepted restore failure")
         }
         return storedSource
     }
@@ -71,16 +68,13 @@ import Testing
         }
         try Task.checkCancellation()
         if let missingGroup {
-            if preferenceFailurePresented {
-                state.installationNotice = missingGroup.installationMessage
-                state.error = nil
-                throw ApplicationControlIntentFailure.presented("selection chain details")
+            if preferenceReturnsFailure {
+                throw ResourceRequestFailure(code: "resource.selection.recognition", message: "not installed")
             }
             throw ModelResourceSelectionError(group: missingGroup)
         }
-        if failSave, preferenceFailurePresented {
-            state.error = "accepted preference failure"
-            throw ApplicationControlIntentFailure.presented("preference chain details")
+        if failSave, preferenceReturnsFailure {
+            throw ApplicationControlIntentFailure.execution("accepted preference failure")
         }
         if failSave { throw CocoaError(.fileWriteUnknown) }
         storedSource = source
@@ -90,9 +84,8 @@ import Testing
         if blockAdmission { try await withCheckedThrowingContinuation { admission = $0 } }
         try Task.checkCancellation()
         if failDownload { throw CocoaError(.fileReadUnknown) }
-        if commandFailurePresented {
-            state.error = "accepted operation error"
-            throw ApplicationControlIntentFailure.presented("accepted operation error; downstream details")
+        if commandReturnsFailure {
+            throw ApplicationControlIntentFailure.execution("accepted operation error")
         }
         active = true
     }
@@ -366,13 +359,13 @@ import Testing
     #expect(!state.applySnapshot(.init(items: []), generation: current))
 }
 
-@MainActor @Test func alreadyPresentedRefreshFailureIsNotOverwrittenByWorkflowErrorProjection() async {
+@MainActor @Test func refreshFailurePreservesTheCurrentInventory() async {
     let state = ModelResourcesState()
     let operations = ResourceOperationsFixture(state: state)
     let workflow = ModelResourceInteractionWorkflow(state: state, operations: operations)
     await workflow.restore()
     operations.failRefresh = true
-    operations.refreshErrorPresented = true
+    operations.refreshReturnsError = true
     await workflow.refresh()
     #expect(state.error == "primary refresh failure")
     #expect(state.items.count == 1)
@@ -389,7 +382,7 @@ import Testing
     operations.active = false
     operations.failRefresh = false
     let generation = state.beginRefresh()
-    _ = try? operations.refresh(generation: generation)
+    if let snapshot = try? operations.refresh() { _ = state.applySnapshot(snapshot, generation: generation) }
     #expect(state.isBusy(state.items[0]))
     workflow.acceptPresentedSnapshot()
     #expect(!state.isBusy(state.items[0]))
@@ -397,16 +390,16 @@ import Testing
     #expect(operations.removals == 1)
 }
 
-@MainActor @Test func alreadyPresentedCommandFailurePreservesAcceptedErrorAndReleasesAdmissionLocks() async {
+@MainActor @Test func commandFailureReturnsItsErrorAndReleasesAdmissionLocks() async {
     let state = ModelResourcesState()
     let operations = ResourceOperationsFixture(state: state)
     let workflow = ModelResourceInteractionWorkflow(state: state, operations: operations)
     await workflow.restore()
-    operations.commandFailurePresented = true
+    operations.commandReturnsFailure = true
     await workflow.perform("model", operation: .download)
     #expect(state.error == "accepted operation error")
     #expect(!state.isBusy(state.items[0]))
-    operations.commandFailurePresented = false
+    operations.commandReturnsFailure = false
     await workflow.perform("model", operation: .download)
     #expect(operations.downloads == 2)
 }
@@ -417,7 +410,7 @@ import Testing
     let workflow = ModelResourceInteractionWorkflow(state: state, operations: operations)
     await workflow.restore()
     operations.missingGroup = .recognition
-    operations.preferenceFailurePresented = true
+    operations.preferenceReturnsFailure = true
     await workflow.setCustomModel(.recognition, enabled: true)
     #expect(state.installationNotice == ModelResourceGroup.recognition.installationMessage)
     #expect(state.error == nil)
@@ -434,7 +427,7 @@ import Testing
     await workflow.restore()
     state.source.useCustomRecognition = true
     operations.failSave = true
-    operations.preferenceFailurePresented = true
+    operations.preferenceReturnsFailure = true
     await workflow.saveSource()
     #expect(state.error == "accepted preference failure")
     #expect(!state.source.useCustomRecognition && !state.saving)
@@ -447,14 +440,14 @@ import Testing
     let state = ModelResourcesState()
     let operations = ResourceOperationsFixture(state: state)
     let workflow = ModelResourceInteractionWorkflow(state: state, operations: operations)
-    operations.restoreFailurePresented = true
+    operations.restoreReturnsFailure = true
     await workflow.restore()
     #expect(state.error == "accepted restore failure" && !state.hasRestored)
-    operations.restoreFailurePresented = false
+    operations.restoreReturnsFailure = false
     await workflow.restore()
     state.source.endpoint = "https://new.example"
     operations.failSave = true
-    operations.preferenceFailurePresented = true
+    operations.preferenceReturnsFailure = true
     #expect(!(await workflow.saveDownloadSource()))
     #expect(state.error == "accepted preference failure" && !state.saving)
     #expect(state.source.endpoint == "https://new.example")

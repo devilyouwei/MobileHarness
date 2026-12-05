@@ -7,7 +7,7 @@ import StorageCore
 import StorageTasks
 import UI
 
-public actor WriterAgent: Agent {
+public actor WriterAgent: AgentReportingOnStop {
     public nonisolated let descriptor: AgentDescriptor
     public nonisolated let outputs: AsyncStream<OutputEnvelope>
     private let continuation: AsyncStream<OutputEnvelope>.Continuation
@@ -20,7 +20,8 @@ public actor WriterAgent: Agent {
     let language: @Sendable () -> String
     let island: WriterIslandPresentation
     var messaging: AgentMessaging?
-    var consumer: GatewayOutputConsumer?
+    var executionPort: AgentExecutionPort?
+    var peerOutput: AgentPeerOutputPort?
     var lifecycle = AgentLifecycle.registered
     var workers: [String: Task<Void, Never>] = [:]
     var backgroundRuns: [String: UUID] = [:]
@@ -45,15 +46,14 @@ public actor WriterAgent: Agent {
     // One pending fact per kind plus one immutable in-flight fact. The first draft and retry are emitted once.
     var pendingReports: [String: [PendingReport]] = [:]
     var reportWorker: Task<Void, Never>?
-    var deliveringEvent: String?
     var deliveryFailures: [String: String] = [:]
     var eventSequences: [String: UInt64] = [:]
     var reportedMilestones: [String: Set<AgentTaskEvent.Kind>] = [:]
     var lastSteps: [String: String] = [:]
     var windowIDs: [String: String] = [:]
     var phases: [String: String] = [:]
-    var inbox: [(AgentTaskRequest, AgentInput)] = []
-    var inboxWorker: Task<Void, Never>?
+    var questionDelivery: (interactionID: String, task: Task<Void, Never>)?
+    var admission: Task<AgentRequestReply, any Error>?
     var finalizing: Set<String> = []
     var preparedWorkspaces: Set<String> = []
     struct CreationKey: Hashable {
@@ -70,11 +70,12 @@ public actor WriterAgent: Agent {
     var workspaceContexts: [String: WriterWorkspaceContext] = [:]
     var processed = 0
     var sequence: UInt64 = 0
-    static let workspacePath = "Artifacts.Workspace."
+    let actionTree: ActionCapabilityNode
+    static let workspacePath = "Artifacts."
     private static let internalWorkspaceTools = ["start", "resume", "describe", "preview", "publish"]
 
-    public static func capabilities() throws -> CapabilityRegistry {
-        let editing = try WriterControlDomain.editing.registry()
+    public static func capabilities(tree: ActionCapabilityNode) throws -> CapabilityRegistry {
+        let editing = try WriterControlDomain.editing.projection(tree: tree).registry
         let lifecycle = try AgentConfigurations.registry(
             internalWorkspaceTools.map {
                 .init(path: workspacePath + $0, alias: $0)
@@ -84,12 +85,13 @@ public actor WriterAgent: Agent {
             internalTools: lifecycle.tools.map {
                 .init(path: $0.path, required: $0.requiredParameters, optional: $0.optionalParameters)
             } + [
-                .init(path: "UI.Island.present", required: ["activityID", "revision", "content"]),
-                .init(path: "UI.Island.end", required: ["activityID", "revision"]),
+                .init(path: "UI.presentActivity", required: ["activityID", "revision", "content"]),
+                .init(path: "UI.endActivity", required: ["activityID", "revision"]),
             ])
     }
     public init(
-        model: @escaping @Sendable () async throws -> ChatModel, streaming: any ArtifactStreaming,
+        tree: ActionCapabilityNode, model: @escaping @Sendable () async throws -> ChatModel,
+        streaming: any ArtifactStreaming,
         history: WriterHistoryStore? = nil, executions: any WriterExecutionRepository,
         communications: any AgentMessageRepository, startBackground: WriterBackgroundExecution.Start? = nil,
         language: @escaping @Sendable () -> String = { "en" }
@@ -103,19 +105,21 @@ public actor WriterAgent: Agent {
         self.language = language
         island = WriterIslandPresentation(language: language)
         self.history = history
+        actionTree = tree
         self.model = model
         self.streaming = streaming
         let config = try AgentConfigurations.load(named: "Writer")
         descriptor = AgentDescriptor(
             category: config.category, publicationChannels: config.communication.publicationChannels,
-            id: .writer, name: "Writer", inputs: config.communication.inputKinds,
-            outputs: [.toolCall, .communication, .control], capabilities: try Self.capabilities())
+            id: .writer, name: "Writer", inputs: config.inputKinds, executionContracts: config.executionFeedback,
+            outputs: [.toolCall, .communication, .control], capabilities: try Self.capabilities(tree: tree))
         let pair = AsyncStream<OutputEnvelope>.makeStream(bufferingPolicy: .bufferingOldest(16))
         outputs = pair.stream
         continuation = pair.continuation
     }
-    public func bind(_ consumer: GatewayOutputConsumer, messaging: AgentMessaging) async {
-        self.consumer = consumer
+    public func bind(execution: AgentExecutionPort, peer: AgentPeerOutputPort, messaging: AgentMessaging) async {
+        executionPort = execution
+        peerOutput = peer
         self.messaging = messaging
         await island.bind { [weak self] operation, parameters, session in
             guard let self else { throw WriterFailure.unavailable }
@@ -123,7 +127,7 @@ public actor WriterAgent: Agent {
         }
     }
     public func start() async throws {
-        guard lifecycle == .registered, consumer != nil else { throw WriterFailure.unavailable }
+        guard lifecycle == .registered, executionPort != nil else { throw WriterFailure.unavailable }
         lifecycle = .running
         await island.start()
     }
@@ -134,8 +138,9 @@ public actor WriterAgent: Agent {
     public func pause() async throws {
         guard lifecycle == .running else { return }
         lifecycle = .paused
-        inboxWorker?.cancel()
-        await inboxWorker?.value
+        await stopQuestionDelivery()
+        admission?.cancel()
+        _ = await admission?.result
         for admission in Array(cancellationAdmissions.values) { _ = await admission.result }
         let selected = workers
         suspending.formUnion(selected.keys)
@@ -157,20 +162,16 @@ public actor WriterAgent: Agent {
         for (id, input) in inputs where workers[id] == nil {
             guard let scope = input.taskScope else { continue }
             if waiting[id] == nil, let request = requests[id] {
-                workers[id] = Task { await run(request, input: input, scope: scope) }
+                launchWorker(request, input: input, scope: scope)
             }
         }
         startReports()
-        startInbox()
     }
     public func stop() async {
         lifecycle = .stopped
-        inboxWorker?.cancel()
-        await inboxWorker?.value
-        for (message, input) in inbox {
-            await rejectMessage(message, text: "Writer has stopped.", input: input)
-        }
-        inbox.removeAll()
+        await stopQuestionDelivery()
+        admission?.cancel()
+        _ = await admission?.result
         for admission in Array(cancellationAdmissions.values) { _ = await admission.result }
         let selected = workers
         for worker in selected.values { worker.cancel() }
@@ -196,18 +197,19 @@ public actor WriterAgent: Agent {
         await island.stop()
         messaging = nil
         continuation.finish()
-        consumer = nil
+        executionPort = nil
+        peerOutput = nil
     }
     public func status() -> AgentStatus {
         .init(
-            lifecycle: lifecycle, queuedInputs: inbox.count + updates.values.reduce(0) { $0 + $1.count },
+            lifecycle: lifecycle, queuedInputs: (admission == nil ? 0 : 1) + updates.values.reduce(0) { $0 + $1.count },
             processedInputs: processed)
     }
     var modelChanging = false
 
     func beginModelChange() async {
         modelChanging = true
-        await inboxWorker?.value
+        _ = await admission?.result
         let active = workers
         for id in active.keys {
             guard let input = inputs[id], let scope = input.taskScope else { continue }
@@ -218,7 +220,6 @@ public actor WriterAgent: Agent {
 
     func endModelChange() {
         modelChanging = false
-        startInbox()
     }
 
     var presentationCopy: AppLanguage { AppLanguage(preferredLanguage: language()) }

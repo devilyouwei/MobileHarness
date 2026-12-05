@@ -14,21 +14,11 @@ extension AssistantChatWorker {
         -> DeliveryReport
     {
         let signal = message.content(as: AgentTaskSignal.self)
-        let action = try CommunicationAction(
+        let action = try OutgoingAgentMessage(
             id: signal?.scope.execution == .background && target != nil && signal?.kind == .request
                 ? signal?.scope.id : message.content(as: AgentTaskRequest.self)?.id,
             message: message, target: target)
-        let evidence = try JSONEncoder().encode(
-            SignalEvidence(
-                AgentInput(
-                    id: action.id, sessionID: parent.sessionID, payload: .observation(message),
-                    metadata: parent.metadata, turn: parent.turn, taskScope: parent.taskScope)))
-        try await contextRepository.update {
-            try $0.append(
-                .init(
-                    id: action.id, taskID: parent.taskScope?.id ?? parent.id,
-                    kind: "communication.output", data: evidence))
-        }
+        try await contextRepository.recordOutgoing(action, parent: parent)
         guard let messaging else { throw CommunicationError.unavailableTarget }
         let report: DeliveryReport
         if let target {
@@ -51,44 +41,22 @@ extension AssistantChatWorker {
                     else { throw CancellationError() }
                 }
                 try Task.checkCancellation()
-                report = try await messaging.sendResult(message, parent: parent, to: target)
+                report = try await messaging.sendResult(action.message, parent: parent, to: target)
             } catch {
                 if created, let reference { await stopTrackingTask(reference) }
                 throw error
             }
-            if created, let reference, report.failure != nil || !report.rejected.isEmpty {
+            if created, let reference,
+                report.failure != nil || !report.rejected.isEmpty
+                    || (report.reply != nil && report.reply?.reference != reference)
+            {
                 await stopTrackingTask(reference)
             }
         } else {
-            try await messaging.publish(message, parent: parent)
+            try await messaging.publish(action.message, parent: parent)
             report = DeliveryReport()
         }
         return report
-    }
-
-    public func ownsFeedback(_ input: AgentInput) -> Bool {
-        switch input.payload {
-        case .executionFeedback(.roundFinished(let value)), .executionFeedback(.roundBranchFinished(_, let value)):
-            return executionRoundSources[value.id] != nil
-        case .executionFeedback(.roundStarted(let id)):
-            return executionRoundSources[id] != nil
-        case .executionFeedback(.actionStarted(let id, _, _, _, _)):
-            return id.map { executionRoundSources[$0] != nil } ?? (decisionTurn?.sessionID == input.sessionID)
-        case .executionFeedback(.actionStateChanged(let change)):
-            return change.executionID == activePlaybackExecutionID
-        case .executionFeedback(.actionControlReceipt(let receipt)):
-            return receipt.executionID == activePlaybackExecutionID
-        case .executionFeedback(.interruptionStarted(let id)):
-            return activeInterruption?.id == id
-        case .executionFeedback(.interruptionFinished(let value)):
-            return activeInterruption?.id == value.id
-        case .executionFeedback(.actionFinished(let value)):
-            return value.roundID.map { ownsExecutionRound($0, input: input) } == true
-        case .toolResult(let value):
-            return roundCalls.contains { $0.id == value.callID }
-                || pendingRounds.values.contains { $0.calls.contains { $0.id == value.callID } }
-        default: return false
-        }
     }
 
     public func admitFixedTask(_ signal: AgentTaskSignal, input: AgentInput) async throws {
@@ -118,13 +86,14 @@ extension AssistantChatWorker {
 
     func receiveTask(_ signal: AgentTaskSignal, input: AgentInput) async throws {
         guard lifecycle == .running || lifecycle == .paused else { throw HarnessError.notRunning }
-        if usesSkills && signal.scope.execution == .background && (signal.kind == .request || signal.kind == .input) {
+        if usesActionTree && signal.scope.execution == .background && (signal.kind == .request || signal.kind == .input)
+        {
             throw CommunicationError.unsupportedContract
         }
         let content: AgentTaskContent
-        if signal.kind == .cancel || signal.businessContract == "runtime.taskTermination" {
+        if signal.kind == .cancel {
             content = try AgentTaskContent(
-                text: (try AgentPrompts.text("Shared/CommunicationContext", "stopped")),
+                text: (try AgentPrompts.text("Assistant/CommunicationContext", "stopped")),
                 stage: signal.kind == .result ? .completed : .running)
         } else if signal.scope.execution == .background && signal.businessContract != AgentTaskContent.contract {
             guard signal.kind == .progress || signal.kind == .result else {
@@ -134,18 +103,11 @@ extension AssistantChatWorker {
                 text: String(
                     (String(data: signal.data, encoding: .utf8)
                         ?? (try AgentPrompts.text(
-                            "Shared/CommunicationContext", "opaqueEvidence", ["bytes": String(signal.data.count)])))
+                            "Assistant/CommunicationContext", "opaqueEvidence", ["bytes": String(signal.data.count)])))
                         .prefix(1024)),
                 stage: signal.kind == .result ? .completed : .running)
         } else {
             content = try AgentTaskContent.decode(signal)
-        }
-        if AgentTaskMessaging.isPeer(signal.scope.executor), signal.scope.execution == .background,
-            signal.kind == .result,
-            signal.businessContract == "runtime.taskTermination"
-        {
-            // The Writer persists and reports its own terminal outcome independently of the grant.
-            return
         }
         let prior = (try await contextRepository.snapshot()).state.taskViews?[signal.scope.id]
         if signal.kind == .input, signal.scope.execution == .foreground, prior?.stage == .waitingUser {
@@ -162,7 +124,6 @@ extension AssistantChatWorker {
                 scope: signal.scope, content: content, terminal: signal.kind == .result)
             if signal.scope.execution == .background {
                 views[signal.scope.id]?.goal = prior?.goal ?? signal.goal
-                views[signal.scope.id]?.skills = prior?.skills ?? signal.requestedSkills
                 views[signal.scope.id]?.createdAt = prior?.createdAt
             }
             context.state.taskViews = views
@@ -206,7 +167,7 @@ extension AssistantChatWorker {
             try await reportFixedTask(
                 signal.scope, input: input,
                 result: ToolResult(
-                    callID: input.id, value: (try AgentPrompts.text("Shared/CommunicationContext", "cancelled")),
+                    callID: input.id, value: (try AgentPrompts.text("Assistant/CommunicationContext", "cancelled")),
                     isError: true), status: .cancelled)
         case .request, .input:
             if fullDuplex {
@@ -225,8 +186,7 @@ extension AssistantChatWorker {
 
     func messageScopeForReport(_ report: AgentTaskResponse, input: AgentInput) -> String? {
         guard case .observation(let message) = input.payload else { return nil }
-        if let signal = report.signal { return message.eventScope == signal.scope.id ? signal.scope.id : nil }
-        return message.eventScope
+        return message.eventScope == report.signal.scope.id ? message.eventScope : nil
     }
 
     @discardableResult
@@ -243,13 +203,8 @@ extension AssistantChatWorker {
         guard let tracked = trackedTasks[reference], tracked.producer == AgentID(rawValue: input.metadata.source),
             tracked.sessionID == input.sessionID
         else { return false }
-        if let rejection = report.rejection {
-            guard rejection.sessionID == input.sessionID else { throw CommunicationError.unauthorized }
-            try await receiveTaskMessageRejection(rejection, reference: reference, input: input)
-            if rejection.messageID == reference { await stopTrackingTask(reference) }
-            return true
-        }
-        guard let signal = report.signal, signal.scope.requester == descriptor.id,
+        let signal = report.signal
+        guard signal.scope.requester == descriptor.id,
             signal.scope.executor.rawValue == input.metadata.source,
             signal.scope.sessionID == input.sessionID
         else { throw CommunicationError.unauthorized }
@@ -259,7 +214,7 @@ extension AssistantChatWorker {
             try await receivePeerCompletion(signal: signal, content: content, event: event, input: input)
             await stopTrackingTask(reference)
         } else {
-            try await receivePeerEvent(signal, content: content, event: event, input: input)
+            try await receivePeerEvent(scope: signal.scope, content: content, event: event, input: input)
         }
         return true
     }
@@ -267,7 +222,7 @@ extension AssistantChatWorker {
     /// Only called after the owning task's identity and sequence have been validated.
     func admitPeerText(_ text: String, input: AgentInput, scope: AgentTaskScope? = nil) async throws {
         let candidate = AgentInput(
-            id: input.id + ".semantic", sessionID: input.sessionID,
+            id: input.id, sessionID: input.sessionID,
             payload: .text(text), metadata: input.metadata, turn: input.turn, taskScope: scope)
         let semantic = try makeSemanticMessage(
             input: candidate, role: .agent, channel: "agent." + input.metadata.source, content: text)
@@ -304,7 +259,8 @@ extension AssistantChatWorker {
             result: ToolResult(
                 callID: input.id,
                 value: String(
-                    (turn?.raw ?? (try AgentPrompts.text("Shared/CommunicationContext", "completed"))).prefix(1024))))
+                    (turn?.raw ?? (try AgentPrompts.text("Assistant/CommunicationContext", "completed"))).prefix(1024)))
+        )
     }
 
     func requireTaskSignal(_ input: AgentInput) throws -> AgentTaskSignal {
@@ -377,12 +333,16 @@ extension AssistantChatWorker {
         }
     }
 
+    func deliverPeerText(target: String, text: String, sessionID: String, inputID: String, decisionID: String?)
+        async throws
+    {
+        let parent = try liveActionInput(sessionID: sessionID, inputID: inputID, decisionID: decisionID)
+        try await sendTaskMessage(targetID: target, text: text, parent: parent, sessionID: sessionID, inputID: inputID)
+    }
+
     func sendTaskMessage(
-        arguments: [String: String], parent: AgentInput?, sessionID: String, inputID: String
+        targetID: String, text: String, parent: AgentInput?, sessionID: String, inputID: String
     ) async throws {
-        guard Set(arguments.keys) == ["agent_id", "text"], let targetID = arguments["agent_id"],
-            let text = arguments["text"]
-        else { throw CommunicationError.invalidPayload }
         let target = AgentID(rawValue: targetID)
         guard
             AgentTaskMessaging.permits(target: target, requester: descriptor.id, communication: communicationPolicy)
@@ -404,27 +364,6 @@ extension AssistantChatWorker {
         let report = try await communicate(message.message, parent: parent, to: target, originDialog: dialog)
         guard report.failure == nil, report.rejected.isEmpty, report.delivered.contains(target) else {
             throw CapabilityError.unavailable(report.rejected[target] ?? report.failure ?? "Message unavailable")
-        }
-    }
-
-    func receiveTaskMessageRejection(
-        _ rejection: AgentTaskResponse.Rejection, reference: String, input: AgentInput
-    ) async throws {
-        guard let origin = trackedTasks[reference]?.originDialog,
-            origin == (try await contextRepository.snapshot()).state.history.current.id
-        else { return }
-        let notice = AgentInput(
-            id: rejection.eventID, sessionID: input.sessionID, payload: input.payload, metadata: input.metadata)
-        if fullDuplex {
-            try await admitPeerText(rejection.text, input: notice)
-            return
-        }
-        try await recordPeerTurn(id: rejection.eventID, text: rejection.text, originDialog: origin)
-        if presentsReply {
-            enqueuePeerTaskNotice(
-                .init(
-                    input: notice, scopeID: rejection.messageID, originDialog: origin, kind: nil, interactionID: nil,
-                    text: try Self.peerNoticeText(rejection.text, from: AgentID(rawValue: input.metadata.source))))
         }
     }
 }

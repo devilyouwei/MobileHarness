@@ -9,7 +9,7 @@ public actor MemoryExecutionSession {
     public nonisolated let agent: MemoryAgent
     public private(set) var cleanupFailure: AgentFailure?
     private let manager: AgentManager
-    private let output: OutputGateway
+    private let output: AgentOutputRouter
     private var starting: Task<Void, Error>?
     private var pump: Task<Void, Never>?
     private var closing: Task<Void, Never>?
@@ -18,7 +18,7 @@ public actor MemoryExecutionSession {
     private var closed = false
     public private(set) var lastExecutionFailure: String?
 
-    public init(manager: AgentManager, output: OutputGateway, agent: MemoryAgent) {
+    public init(manager: AgentManager, output: AgentOutputRouter, agent: MemoryAgent) {
         self.manager = manager
         self.output = output
         self.agent = agent
@@ -32,8 +32,8 @@ public actor MemoryExecutionSession {
             registered = true
             do {
                 try Task.checkCancellation()
-                let consumer = try await output.consumer(for: agent)
-                await agent.bindUIExecution(consumer)
+                let binding = try await output.bindOutput(for: agent)
+                await agent.bindExecution(binding.execution)
                 try await manager.start(.memory)
                 try Task.checkCancellation()
                 guard !closed else { throw CommunicationError.scopeClosed }
@@ -41,19 +41,23 @@ public actor MemoryExecutionSession {
                 pump = Task {
                     for await envelope in agent.outputs {
                         do {
-                            let result = try await agent.executeHistoryOutput(envelope, using: consumer)
+                            let result =
+                                if case .toolCall = envelope.output {
+                                    try await agent.executeHistoryOutput(envelope, using: binding.execution)
+                                } else {
+                                    try await binding.route(envelope)
+                                }
                             if result.isError {
                                 throw HistoryIntentFailure.execution(
                                     result.failure ?? result.tool?.value ?? "History operation failed")
                             }
-                            if case .toolCall(let call) = envelope.output,
-                                call.toolPath == MemoryHistoryWorkflow.presentation.path
-                            {
+                            if case .toolCall = envelope.output {
                                 try await agent.completeFixedTask(inputID: envelope.inputID, value: result.tool?.value)
                             }
                         } catch {
                             await self.recordFailure(error)
                             do {
+                                try await agent.clearPending(for: envelope.inputID)
                                 try await agent.completeFixedTask(
                                     inputID: envelope.inputID, value: nil, failure: String(describing: error))
                             } catch { await self.recordFailure(error) }

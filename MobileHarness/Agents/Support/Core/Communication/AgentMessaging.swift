@@ -4,7 +4,7 @@ import Foundation
 public struct AgentMessage: Sendable {
     public let eventScope: String?
     public let eventOwner: AgentID?
-    public let id: String?
+    public private(set) var id: String?
     public let taskSignal: AgentTaskSignal?
     public let operation: AgentRequestOperation?
     public let event: String?
@@ -28,6 +28,11 @@ public struct AgentMessage: Sendable {
         value = content
         self.maximumBytes = maximumBytes
         validateContent = { try validate(content) }
+    }
+    func identified(ifMissing identity: String) -> Self {
+        var message = self
+        if message.id == nil { message.id = identity }
+        return message
     }
     public func content<Content: Encodable & Sendable>(as type: Content.Type) -> Content? {
         value as? Content

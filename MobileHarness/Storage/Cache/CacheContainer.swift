@@ -20,18 +20,16 @@ public actor CacheContainer {
         self.failures = failures
         buffers = BufferCache(failures: failures)
     }
-    public func stateSnapshot() async throws -> StorageStateSnapshot {
-        try Task.checkCancellation()
+
+    public func statistics() -> (
+        entries: Int, bytes: Int, capacityBytes: Int, audioScopes: Int, cameraImages: Int, cameraImageBytes: Int,
+        closingScopes: Int, closed: Bool
+    ) {
         let value = buffers.runtimeStatistics()
-        return StorageStateSnapshot(
-            path: "storage.cache",
-            runtime: [
-                "entries": .count(value.entries), "retainedBytes": .count(value.retainedBytes),
-                "maximumBytes": .count(value.maximumBytes), "audioScopes": .count(audio.count),
-                "cameraImages": .count(cameraImages.entries.count),
-                "cameraImageBytes": .count(cameraImages.retainedBytes),
-                "closingScopes": .count(closing.count), "closed": .flag(value.closed),
-            ], units: ["runtime.retainedBytes": "bytes", "runtime.maximumBytes": "bytes"])
+        return (
+            value.entries, value.retainedBytes, value.maximumBytes, audio.count, cameraImages.entries.count,
+            cameraImages.retainedBytes, closing.count, value.closed
+        )
     }
     public func audioScope(_ id: String) throws -> AudioCache {
         do {

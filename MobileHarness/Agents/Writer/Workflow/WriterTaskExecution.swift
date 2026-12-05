@@ -8,10 +8,10 @@ import StorageTasks
 import UI
 
 extension WriterAgent {
-    func processMessage(_ content: AgentTaskRequest, input: AgentInput) async throws {
-        guard try await !communications.isAgentMessageConsumed(content.id) else { return }
+    func processMessage(_ content: AgentTaskRequest, input: AgentInput) async throws -> AgentRequestReply {
         if let active = inputs.values.first, let scope = active.taskScope {
             guard scope.sessionID == input.sessionID, scope.requester.rawValue == input.metadata.source,
+                active.metadata.incarnation == input.metadata.incarnation || waiting[scope.id] != nil,
                 let request = requests[scope.id]
             else { throw WriterToolFailure("Writer is working on another assignment.") }
             guard !cancelling.contains(scope.id), cancellationAdmissions[scope.id] == nil,
@@ -31,7 +31,7 @@ extension WriterAgent {
                 if let held { selected = held } else { selected = try await model() }
                 direction = try await WriterWorkflow.inboxIntent(
                     content.text, goal: request.request,
-                    question: content.interactionID == nil ? nil : lastSteps[scope.id], model: selected.capability,
+                    question: question == nil ? nil : lastSteps[scope.id], model: selected.capability,
                     language: request.language)
             }
             guard direction != .newWork else {
@@ -41,7 +41,7 @@ extension WriterAgent {
             guard lifecycle == .running else { throw CancellationError() }
             guard inputs[scope.id]?.taskScope == scope, waiting[scope.id] == question, !finalizing.contains(scope.id)
             else { throw WriterToolFailure("The assignment or question changed. Send the message again.") }
-            if direction == .followUp, question != nil, content.interactionID != question {
+            if direction == .followUp, question != nil, content.replyTo != nil, content.interactionID != question {
                 throw WriterToolFailure("Wait for Writer’s question before answering.")
             }
             try await communications.associateAgentMessage(content.id, receiver: "writer", replyTo: scope.id)
@@ -51,24 +51,26 @@ extension WriterAgent {
                 try await acceptInput(
                     AgentTaskContent(text: content.text, interactionID: question), messageID: content.id, scope: scope)
             }
-            return
+            return .init(
+                requestID: input.id, reference: scope.id,
+                state: direction == .stop ? "cancelling" : (question == nil ? "updated" : "answered"))
         }
-        guard content.replyTo == nil
-        else { throw WriterToolFailure("This Writer assignment has ended.") }
-        guard let consumer else { throw WriterFailure.unavailable }
+        guard content.replyTo == nil, content.operation == nil || content.operation == .submit else {
+            throw WriterToolFailure("This Writer assignment has ended.")
+        }
+        guard let peerOutput else { throw WriterFailure.unavailable }
         let scope = AgentTaskScope(
-            id: input.id, requester: AgentID(rawValue: input.metadata.source), executor: .writer,
-            sessionID: input.sessionID, execution: .background)
-        try Task.checkCancellation()
-        guard lifecycle == .running else { throw CancellationError() }
-        let release = try await consumer.authorizeReceivedTask(scope, input)
+            id: input.id, requester: AgentID(rawValue: input.metadata.source),
+            executor: descriptor.id, sessionID: input.sessionID, execution: .background)
+        let release = try await peerOutput.authorizeReceivedTask(scope, input)
         do {
+            try Task.checkCancellation()
             try await startRequest(
                 Request(request: content.text),
                 input: AgentInput(
                     id: input.id, sessionID: input.sessionID, payload: input.payload, metadata: input.metadata,
-                    turn: input.turn, taskScope: scope),
-                scope: scope)
+                    turn: input.turn, taskScope: scope), scope: scope)
+            return .init(requestID: input.id, reference: scope.id, state: "accepted")
         } catch {
             await release()
             throw error
@@ -92,12 +94,13 @@ extension WriterAgent {
             guard
                 try await executions.acceptWriterInput(
                     messageID, requestID: id, questionID: interaction)
-            else { return }
+            else { throw CommunicationError.scopeClosed }
+            questionDelivery?.task.cancel()
             requests[id] = request
             waiting.removeValue(forKey: id)
             phases[id] = "running"
             if lifecycle == .running, workers[id] == nil {
-                workers[id] = Task { await run(request, input: original, scope: scope, userInitiated: true) }
+                launchWorker(request, input: original, scope: scope, userInitiated: true)
             }
             let event = AgentTaskEvent(
                 sequence: (eventSequences[id] ?? 0) + 1, kind: .inputAccepted)
@@ -141,21 +144,13 @@ extension WriterAgent {
         inputs[id] = input
         updates[id] = []
         phases[id] = "starting"
-        await island.begin(delegateID: id, goal: goal)
-        if lifecycle == .paused {
-            phases[id] = "paused"
-            await island.update(delegateID: id, phase: .paused)
-            return
+        guard lifecycle == .running, !Task.isCancelled else {
+            try await report(
+                "Writer stopped during admission; no creative effects ran.", scope: scope, input: input,
+                status: .failed, persistedStatus: "interrupted", publish: false)
+            throw WriterFailure.unavailable
         }
-        if lifecycle != .running {
-            if requests[id] != nil {
-                try await report(
-                    "Writer stopped during admission; no creative effects ran.", scope: scope, input: input,
-                    status: .failed, persistedStatus: "interrupted")
-            }
-            return
-        }
-        workers[id] = Task { await run(request, input: input, scope: scope, userInitiated: true) }
+        launchWorker(request, input: input, scope: scope, userInitiated: true)
         processed += 1
     }
 
@@ -181,6 +176,7 @@ extension WriterAgent {
     func cancelExecution(_ scope: AgentTaskScope, original: AgentInput) async {
         let id = scope.id
         cancelling.insert(id)
+        questionDelivery?.task.cancel()
         phases[id] = "cancelling"
         if let worker = workers[id] {
             worker.cancel()
@@ -231,7 +227,14 @@ extension WriterAgent {
         worker.cancel()
         await streaming.revoke(editorID: AgentTaskScope.workspaceEditorID(for: id))
     }
-    func run(_ request: Request, input: AgentInput, scope: AgentTaskScope, userInitiated: Bool = false) async {
+    func launchWorker(_ request: Request, input: AgentInput, scope: AgentTaskScope, userInitiated: Bool = false) {
+        // A delegation outlives the addressed send that admitted it and starts its own Gateway request chain.
+        workers[scope.id] = Task.detached {
+            await self.run(request, input: input, scope: scope, userInitiated: userInitiated)
+        }
+    }
+
+    private func run(_ request: Request, input: AgentInput, scope: AgentTaskScope, userInitiated: Bool = false) async {
         await AgentPrompts.$language.withValue(request.language) {
             await runInLanguage(request, input: input, scope: scope, userInitiated: userInitiated)
         }
@@ -256,6 +259,8 @@ extension WriterAgent {
             try Task.checkCancellation()
             let goal = request.request
             if eventSequences[scope.id] == nil {
+                await island.begin(delegateID: scope.id, goal: goal)
+                try Task.checkCancellation()
                 try await report("Assignment received. Working on it.", scope: scope, input: input, kind: .started)
             }
             failureStage = "Model setup"
@@ -368,9 +373,10 @@ extension WriterAgent {
             do {
                 try await report(question.question, scope: scope, input: input, interactionID: interaction)
                 await background?.finish(true)
+                if cancelling.contains(scope.id) || lifecycle == .stopped { throw CancellationError() }
                 workers.removeValue(forKey: scope.id)
                 if waiting[scope.id] == nil, lifecycle == .running, let next = requests[scope.id] {
-                    workers[scope.id] = Task { await run(next, input: input, scope: scope, userInitiated: true) }
+                    launchWorker(next, input: input, scope: scope, userInitiated: true)
                 }
                 return
             } catch { failure = error }
@@ -398,14 +404,14 @@ extension WriterAgent {
             let diagnostic = failure.map {
                 WriterDiagnostics.make($0, stage: failureStage, details: details, request: requestFailure)
             }
-            if let diagnostic, status == .failed, !interrupted, let consumer {
+            if let diagnostic, status == .failed, !interrupted, let executionPort {
                 failures[scope.id] = diagnostic.message
                 sequence += 1
                 let output = OutputEnvelope(
                     source: .writer, context: input.context,
                     output: .control("agent.error: " + diagnostic.message), sequence: sequence,
                     taskScope: scope, failure: WriterDiagnostics.output(diagnostic))
-                do { _ = try await consumer.execute(output) } catch {
+                do { _ = try await executionPort.execute(output) } catch {
                     failures[scope.id] = "Failed to deliver diagnostic: " + String(describing: error)
                 }
             }

@@ -64,23 +64,25 @@ private func faceObservation(
 @Test(.actionCatalog, arguments: [[:], ["x": "nan", "y": "0"], ["x": "0", "y": "inf"], ["x": "1.1", "y": "0"]])
 func moveEyesRejectsInvalidTarget(parameters: [String: String]) async throws {
     let valid = ActionCall(
-        actionPath: .init(domain: "UI", module: "Gaze", function: "moveEyes"), channel: "Gaze",
+        actionPath: .init(domain: "Avatar", module: "", function: "moveEyes"),
         parameters: ["x": "0", "y": "0"])
-    let call = ActionCall(actionPath: valid.actionPath, channel: valid.channel, parameters: parameters)
+    let call = ActionCall(actionPath: valid.actionPath, parameters: parameters)
     let input = AgentInput(
         id: UUID().uuidString, sessionID: UUID().uuidString, payload: .text("test"))
     let envelope = OutputEnvelope(
         source: .visionPerception, context: input.context, output: .actionCall(call), taskScope: input.taskScope)
     await #expect(throws: UIActions.GazeError.invalidTarget) {
-        try await UIActions.moveEyes(invocation: uiActionInvocation(ActionInvocation(envelope: envelope))) { _, _ in
-            Issue.record("Invalid gaze reached presentation")
-        }
+        try await GazeControl(
+            updates: ClosureAvatarUpdates(onGaze: { _, _ in
+                Issue.record("Invalid gaze reached presentation")
+            })
+        ).moveEyes(invocation: ActionInvocation(envelope: envelope))
     }
 }
 
 @Test(.actionCatalog) func moveEyesAcceptsBoundaryAndPropagatesPresentationFailure() async throws {
     let call = ActionCall(
-        actionPath: .init(domain: "UI", module: "Gaze", function: "moveEyes"), channel: "Gaze",
+        actionPath: .init(domain: "Avatar", module: "", function: "moveEyes"),
         parameters: ["x": "-1", "y": "1"])
     let envelope = OutputEnvelope(
         source: .visionPerception,
@@ -88,10 +90,13 @@ func moveEyesRejectsInvalidTarget(parameters: [String: String]) async throws {
             id: UUID().uuidString, sessionID: UUID().uuidString, payload: .text("test"))).context,
         output: .actionCall(call))
     let invocation = try ActionInvocation(envelope: envelope)
-    try await UIActions.moveEyes(invocation: uiActionInvocation(invocation)) { target, _ in
-        #expect(target.x == -1 && target.y == 1)
-    }
+    try await GazeControl(
+        updates: ClosureAvatarUpdates(onGaze: { target, _ in
+            #expect(target.x == -1 && target.y == 1)
+        })
+    ).moveEyes(invocation: invocation)
     await #expect(throws: CancellationError.self) {
-        try await UIActions.moveEyes(invocation: uiActionInvocation(invocation)) { _, _ in throw CancellationError() }
+        try await GazeControl(updates: ClosureAvatarUpdates(onGaze: { _, _ in throw CancellationError() })).moveEyes(
+            invocation: invocation)
     }
 }

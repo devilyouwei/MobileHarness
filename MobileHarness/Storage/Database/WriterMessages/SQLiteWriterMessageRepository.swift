@@ -84,7 +84,6 @@ extension SQLiteWriterMessageRepository {
         var decision = WriterDecisionMetadata(
             workspaceID: (row["workspace_id"] as Int64?).map { "workspace_\($0)" },
             mode: row["phase"] as String? ?? "control",
-            skills: [:],
             catalogJSON: try SQLiteRecordCoding.json([
                 "actions": [],
                 "tools": JSONSerialization.jsonObject(with: Data((row["tool_catalog_json"] as String).utf8)),

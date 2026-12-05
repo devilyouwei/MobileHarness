@@ -25,11 +25,9 @@ extension VisionPerceptionAgent {
             var outcome: OutputExecutionResult?
             for _ in 0..<8 {
                 try Task.checkCancellation()
-                guard let pendingEnvelope = try uiExecution.next(context.requestID, maximumCalls: 1) else {
+                guard let envelope = try uiExecution.next(context.requestID, maximumCalls: 1) else {
                     throw CommunicationError.invalidPayload
                 }
-                let envelope = pendingEnvelope.bindingResources(
-                    value.previewSession.map { ["actions.camera.preview": $0] } ?? [:])
                 let result: OutputExecutionResult
                 if case .toolCall = envelope.output {
                     result = try await executeCameraTool(envelope, using: consumer)

@@ -24,6 +24,8 @@ extension PoseInferenceWorkflow {
             width: frame.width, height: frame.height, attachment: frame,
             sequence: frame.sequence, timestamp: frame.timestamp, rotation: frame.rotation, capturedAt: frame.capturedAt
         )
-        try admitCamera(context.input(.image(image)))
+        let age = frame.capturedAt.duration(to: .now).components
+        let seconds = Double(age.seconds) + Double(age.attoseconds) / 1e18
+        try admitCamera(context.input(.image(image), capturedAt: ProcessInfo.processInfo.systemUptime - seconds))
     }
 }

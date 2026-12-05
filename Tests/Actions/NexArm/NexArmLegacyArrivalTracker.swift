@@ -1,6 +1,6 @@
 import Foundation
 
-// Historical causal-test policy only. Production uses Actions.NexArmSegmentTracker.
+// Historical causal-test policy only. Production uses Actions.NexArmPositionObservation.
 /// Host observation watchdog. Receipt timestamps are not device sampling timestamps.
 public struct NexArmArrivalTracker: Sendable {
     public enum Outcome: Sendable, Equatable { case waiting, arrived, feedbackTimeout, completionTimeout }

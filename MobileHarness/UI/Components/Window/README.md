@@ -1,5 +1,7 @@
 # Home windows
 
+WindowState accepts content renderers keyed by kind. Instances keep independent IDs and geometry. A live instance retains access to its renderer. The shared state includes the frame in scene points and the presentation revision. Resize applies to settled normal windows within the available scene and waits for native completion.
+
 WindowState manages up to twelve windows. Camera and Album have single-instance kinds. Web and artifact content are identified by window. The state owns focus order, frame, mode, display title and optional subtitle. A presentation revision ties each transition receipt to its initiating request.
 
 WindowHost mounts native panes on Home and reports when presentation settles. Minimized content retains its identity. Close removes the pane and its external reference. Domain owners decide how window transitions affect capture, playback or editing.

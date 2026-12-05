@@ -5,11 +5,11 @@ import StorageCore
 import UI
 
 extension VisionPerceptionAgent {
-    func executeCameraTool(_ envelope: OutputEnvelope, using consumer: GatewayOutputConsumer) async throws
+    func executeCameraTool(_ envelope: OutputEnvelope, using consumer: AgentExecutionPort) async throws
         -> OutputExecutionResult
     {
         let result = try await consumer.callTool(envelope)
-        try await processInput(result.toolReplyInput(for: envelope))
+        try await advanceTransaction(result.correlatedToolResult(for: envelope))
         return result
     }
 

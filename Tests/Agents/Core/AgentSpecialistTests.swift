@@ -42,7 +42,7 @@ private func specialistEventually(_ predicate: @Sendable () async throws -> Bool
         try restored.validateContextState()
     }
     try verify(MemoryContextState())
-    try verify(CameraTransactionContextState())
+    try verify(CameraRequestContext())
     try verify(ApplicationControlContextState())
 }
 
@@ -56,17 +56,17 @@ private struct SpecialistTools: ToolModule { let definitions: [ActionBinding] }
     let policy = try CommunicationPolicy(
         contracts: AgentContracts.communication,
         configurations: AgentConfigurations.all())
-    let input = InputGateway(manager: manager, policy: policy)
+    let input = AgentPeerTransport(manager: manager, policy: policy)
     let effects = SpecialistEffects()
     let definition = ActionBinding(
-        path: .init(domain: "Camera", module: "Capture", function: "open"),
+        path: .init(domain: "Camera", module: "", function: "open"),
         displayName: "Synthetic open", kind: .finite, completion: "Synthetic camera.", protocols: [.tool],
         executionPolicy: .direct, directResultPolicy: .returning,
         completing: { invocation in
             await effects.capture(invocation.context.source)
             return .completed
         })
-    let gateway = await OutputGateway(
+    let gateway = await AgentOutputRouter(
         manager: manager, requests: input,
         tools: try ToolRegistry(modules: [SpecialistTools(definitions: [definition])]),
         actions: ChannelScheduler(registry: ActionRegistry()), policy: policy, sink: { _ in })
@@ -80,7 +80,7 @@ private struct SpecialistTools: ToolModule { let definitions: [ActionBinding] }
             sessionID: session, uiCamera: ui.camera,
             context: try AgentContextRepository(
                 agent: AgentID(rawValue: "visionPerception"), scope: UUID().uuidString,
-                state: CameraTransactionContextState())
+                state: CameraRequestContext())
         ), report: { await effects.fail($0) })
     try await camera.prepareForInteraction()
     let root = AssistantExecutionSession(
@@ -167,7 +167,7 @@ private actor SpecialistRobotModel: ChatCapability {
         let pair = InferenceSession<ChatEvent>.make(limits: try StreamLimits(), estimatedBytes: { $0.estimatedBytes })
         let text =
             requests.count == 1
-            ? "<skill.load skills='[\"robot-interaction\"]'/>" : "<dance cycles=\"1\"/>"
+            ? "<load path=\"NexArm\"/>" : "<NexArm.dance cycles=\"1\"/>"
         try pair.emitter.yield(.text(text))
         try pair.emitter.yield(.finished(.stop))
         pair.emitter.finish()
@@ -188,7 +188,9 @@ extension LiveRuntimeTests {
         let policy = try CommunicationPolicy(
             contracts: AgentContracts.communication,
             configurations: AgentConfigurations.all())
-        let input = InputGateway(manager: manager, policy: policy)
+        let input = AgentPeerTransport(manager: manager, policy: policy)
+        let resultDelivery = AgentExecutionFeedbackDelivery(
+            manager: manager)
         let resource = ResourceID(rawValue: "nexarm.motor.1")
         let resources = try ResourceCoordinator(definitions: [
             ResourceDefinition(
@@ -199,7 +201,7 @@ extension LiveRuntimeTests {
         ])
         let effects = SpecialistEffects()
         let binding = ActionBinding(
-            path: .init(domain: "NexArm", module: "Gesture", function: "dance"),
+            path: .init(domain: "NexArm", module: "", function: "dance"),
             displayName: "Synthetic dance", kind: .finite, completion: "Synthetic effect.", resources: [resource],
             completing: { invocation in
                 #expect(ResourceExecutionContext.owner?.agent == .assistant)
@@ -208,18 +210,18 @@ extension LiveRuntimeTests {
             })
         let scheduler = ChannelScheduler(
             registry: try ActionRegistry(definitions: [binding]), resources: resources,
-            deliverResult: { await input.deliverActionResult($0) },
-            deliverStart: { await input.deliverActionStart($0) })
-        let gateway = await OutputGateway(
+            deliverResult: { await resultDelivery.deliverActionResult($0) },
+            deliverStart: { await resultDelivery.deliverActionStart($0) })
+        let gateway = await AgentOutputRouter(
             manager: manager, requests: input, tools: ToolRegistry(), actions: scheduler, policy: policy, sink: { _ in }
         )
         try await manager.register(assistant)
         try await assistant.start()
-        let consumer = try await gateway.consumer(for: assistant)
+        let consumer = try await gateway.bindOutput(for: assistant)
         let pump = Task {
             do {
                 try await IndependentOutputWorkflow.consumeGeneration(assistant.outputs) { envelope in
-                    let result = try await consumer.execute(envelope)
+                    let result = try await consumer.route(envelope)
                     if case .control("agent.finished") = envelope.output { await effects.finish(envelope.source) }
                     if let failure = result.failure { await effects.fail(failure) }
                 }
@@ -232,16 +234,19 @@ extension LiveRuntimeTests {
             #expect(await effects.owners == ["assistant"])
             let requests = await model.requests
             #expect(requests.count == 2)
-            #expect(requests.first?.messages.first?.content.contains("Action dance:") == false)
-            #expect(requests.last?.messages.first?.content.contains("Action dance:") == true)
+            func exposesDance(_ request: ChatRequest?) -> Bool {
+                request?.messages.contains { $0.role == .system && $0.content.contains("- `NexArm.dance`") } == true
+            }
+            #expect(!exposesDance(requests.first))
+            #expect(exposesDance(requests.last))
             #expect(await effects.failures.isEmpty)
             let snapshot = try await context.snapshot()
             #expect(snapshot.state.taskViews?.isEmpty != false)
             let receipts = try snapshot.records
                 .filter { [ExecutionFeedback.contract, ExecutionFeedback.actionResultContract].contains($0.kind) }
-                .compactMap {
-                    let signal = try JSONDecoder().decode(SignalEvidence.self, from: $0.data)
-                    return try signal.content.map { try JSONDecoder().decode(ExecutionFeedback.self, from: $0) }
+                .map { record in
+                    #expect((try? JSONDecoder().decode(SignalEvidence.self, from: record.data)) == nil)
+                    return try JSONDecoder().decode(ExecutionFeedback.self, from: record.data)
                 }
             var events: [String] = []
             for receipt in receipts {
@@ -278,8 +283,8 @@ extension LiveRuntimeTests {
             let signals = try #require(await observations.next()).records
             #expect(!signals.contains { $0.task?.kind == .request })
             #expect(
-                signals.contains {
-                    $0.contract == ExecutionFeedback.contract && $0.branches.first?.target == .assistant
+                !signals.contains {
+                    [ExecutionFeedback.contract, ExecutionFeedback.actionResultContract].contains($0.contract)
                 })
         } catch {
             await manager.stopAll()
@@ -296,8 +301,8 @@ extension LiveRuntimeTests {
 
 @Test(.actionCatalog, .timeLimit(.minutes(1))) func interactionSceneChangeOnlyControlsItsOwnRole() async throws {
     let manager = AgentManager()
-    let input = InputGateway(manager: manager)
-    let gateway = await OutputGateway(
+    let input = AgentPeerTransport(manager: manager)
+    let gateway = await AgentOutputRouter(
         manager: manager, requests: input, tools: ToolRegistry(), actions: ChannelScheduler(registry: ActionRegistry()),
         sink: { _ in })
     let parent = try AssistantAgent(
@@ -309,7 +314,7 @@ extension LiveRuntimeTests {
         sessionID: UUID().uuidString,
         context: try AgentContextRepository(
             agent: AgentID(rawValue: "visionPerception"), scope: UUID().uuidString,
-            state: CameraTransactionContextState())
+            state: CameraRequestContext())
     )
     try await manager.register(child)
     try await child.start()
@@ -331,7 +336,7 @@ extension LiveRuntimeTests {
         sessionID: session,
         context: try AgentContextRepository(
             agent: AgentID(rawValue: "visionPerception"), scope: UUID().uuidString,
-            state: CameraTransactionContextState())
+            state: CameraRequestContext())
     )
     try await agent.start()
     let first = CameraStateObservation(
@@ -372,7 +377,7 @@ extension LiveRuntimeTests {
     #expect(snapshot.work.isEmpty && snapshot.records.isEmpty)
     #expect(await agent.status().processedInputs == 2)
     var recovered = try JSONDecoder().decode(
-        CameraTransactionContextState.self, from: JSONEncoder().encode(snapshot.state))
+        CameraRequestContext.self, from: JSONEncoder().encode(snapshot.state))
     recovered.recoverInterruptedWork()
     #expect(recovered.cameraState == nil)
     #expect(throws: CommunicationError.invalidPayload) {
@@ -397,69 +402,123 @@ extension LiveRuntimeTests {
     let input = AgentInput(
         id: UUID().uuidString, sessionID: task.sessionID, payload: .text("photo"), taskScope: task)
     var context = AgentContext(
-        agentID: .visionPerception, scopeID: UUID().uuidString, state: CameraTransactionContextState())
+        agentID: .visionPerception, scopeID: UUID().uuidString, state: CameraRequestContext())
     try context.tasks.register(task)
     try context.beginWork(input.id, sessionID: input.sessionID)
-    #expect(CameraTransactionContextState.phase(context, input: input) == .preparing)
+    #expect(CameraRequestContext.phase(context, input: input) == .preparing)
     try context.transitionWork(input.id, to: .running)
     try context.transitionWork(input.id, to: .awaitingFeedback)
-    #expect(CameraTransactionContextState.phase(context, input: input) == .awaitingFeedback)
+    #expect(CameraRequestContext.phase(context, input: input) == .awaitingFeedback)
     try context.transitionWork(input.id, to: .continuation)
     let photo = UUID().uuidString
     try context.append(.init(taskID: task.id, kind: "user.text", data: JSONEncoder().encode(SignalEvidence(input))))
     context.state.photoOwners = [photo: input.id]
-    #expect(CameraTransactionContextState.phase(context, input: input) == .reviewingPhoto)
+    #expect(CameraRequestContext.phase(context, input: input) == .reviewingPhoto)
     context.state.taskViews = [
         task.id: AgentTaskView(
             scope: task,
             content: try AgentTaskContent(
                 text: "Save?", stage: .waitingUser, interactionID: UUID().uuidString, artifactID: photo))
     ]
-    #expect(CameraTransactionContextState.phase(context, input: input) == .waitingUser)
+    #expect(CameraRequestContext.phase(context, input: input) == .waitingUser)
     let failed = try AgentTaskContent(text: "failure").signal(.result, scope: task, status: .failed)
     try context.tasks.report(failed, agent: .visionPerception)
-    #expect(CameraTransactionContextState.phase(context, input: input) == .failed)
+    #expect(CameraRequestContext.phase(context, input: input) == .failed)
     #expect(context.state.cameraState == nil)
     #expect(context.state.taskViews?[task.id]?.scope.id == task.id)
 }
 
 @Test(.actionCatalog, .timeLimit(.minutes(1))) @MainActor
-func memoryOwnsItsInjectedHistoryContainerWithoutAnInputHost() async throws {
+func applicationControlOwnsHistoryReads() async throws {
     let ui = UIContainer()
     try ui.start()
     let store = AssistantHistoryStore()
     let runtime = try await intentRuntime(
         sessionID: "history-ui",
-        presentation: HistoryPresentationAdapter(state: ui.history.presentation, store: store, sessionID: "history-ui"),
+        store: store,
         reads: HistoryReadFixture { _ in .archives([]) }, uiHistory: ui.history)
     try await runtime.prepareForInteraction()
     guard case .archives(let values) = try await ui.history.requests.submit(.archives(0)) else {
-        Issue.record("Memory must return the protected typed read")
+        Issue.record("ApplicationControl must return the protected typed read")
         await runtime.shutdown()
         return
     }
     #expect(values.isEmpty)
-    #expect(await runtime.agent.status().processedInputs == 1)
+    #expect(await runtime.controls.agent.status().processedInputs == 1)
     await runtime.shutdown()
     await ui.stop()
 }
 
+@Test(.actionCatalog, .timeLimit(.minutes(1)), arguments: [true, false])
+func newConversationContactsMemoryOnlyAfterAssistantAcknowledges(assistantAvailable: Bool) async throws {
+    let session = UUID().uuidString
+    let control = try ApplicationControlAgent(
+        sessionID: session,
+        context: AgentContextRepository(
+            agent: .applicationControl, scope: session, state: ApplicationControlContextState()))
+    let observations = SpecialistEffects()
+    await control.bindMessaging(
+        AgentMessaging { message, parent, target in
+            let target = try #require(target)
+            await observations.capture(target.rawValue + "/" + message.contract)
+            if target == .assistant && !assistantAvailable { throw CommunicationError.unavailableTarget }
+            return DeliveryReport(delivered: [target], reply: .init(requestID: parent.id, reference: parent.id))
+        })
+    let context = ProcessingContext(sessionID: session)
+    if assistantAvailable {
+        _ = try await control.handleHistory(.startNew, context: context)
+        #expect(
+            await observations.owners == [
+                "assistant/conversation.new.v1", "memory/" + MemoryHistoryIntent.requestContract,
+            ])
+    } else {
+        await #expect(throws: CommunicationError.unavailableTarget) {
+            _ = try await control.handleHistory(.startNew, context: context)
+        }
+        #expect(await observations.owners == ["assistant/conversation.new.v1"])
+    }
+}
+
 @Test(.actionCatalog, .timeLimit(.minutes(1))) @MainActor
-func assistantOwnsHomeRequestsAndPreservesUIRequestGenerationAndTurn() async throws {
+func perceptionRoutesHomeRequestsAndPreservesUIRequestGenerationAndTurn() async throws {
     let ui = UIContainer()
     try ui.start()
     let agent = try AssistantAgent(
         stateContext: publicStateFixture(), uiHome: ui.home, uiSessionID: "assistant-ui", chat: FixedTextChat(),
         context: AgentContextRepository(agent: .assistant, scope: UUID().uuidString, state: AssistantContextState()))
+    let manager = AgentManager()
+    let policy = try CommunicationPolicy(
+        contracts: AgentContracts.communication, configurations: AgentConfigurations.all())
+    let peer = AgentPeerTransport(manager: manager, policy: policy)
+    let router = await AgentOutputRouter(
+        manager: manager, requests: peer, tools: try ToolRegistry(modules: []),
+        actions: ChannelScheduler(registry: ActionRegistry()), policy: policy, sink: { _ in })
+    try await manager.register(agent)
     try await agent.start()
+    let controls = try ApplicationControlExecutionSession(
+        manager: manager, output: router,
+        agent:
+            ApplicationControlAgent(
+                sessionID: "assistant-ui", uiHome: ui.home,
+                context:
+                    AgentContextRepository(
+                        agent: .applicationControl, scope: "assistant-ui", state: ApplicationControlContextState())))
+    try await controls.prepareForInteraction()
+    // Publication succeeds before Assistant has subscribed, with no replay on binding.
+    try await ui.home.requests.submit(.text("before subscription"))
+    await peer.flushPublications()
+    _ = try await router.bindOutput(for: agent)
     var outputs = agent.outputs.makeAsyncIterator()
     ui.home.conversation.appendReply("previous reply")
     try await ui.home.requests.submit(.text("hello"))
+    await peer.flushPublications()
     #expect(ui.home.conversation.assistantReply == "previous reply" && ui.home.conversation.liveTranscript == "hello")
     let first = try #require(await outputs.next())
     #expect(first.sessionID == "assistant-ui")
+    #expect(first.inputMetadata.source == AgentID.applicationControl.rawValue && first.inputMetadata.origin == .agent)
     #expect(first.inputMetadata.generation == ui.home.requests.generation.uuidString)
     #expect(first.turn?.id == first.inputID && first.turn?.ordinal == 1)
+    await controls.shutdown()
     await agent.stop()
     await #expect(throws: UIRequestError.unavailable) { try await ui.home.requests.submit(.text("late")) }
     await ui.stop()
@@ -484,19 +543,19 @@ func directIslandResultMustNotBecomeAssistantInputDuringAReply() async throws {
     let manager = AgentManager()
     try await manager.register(agent)
     try await manager.start(.assistant)
-    let path = ActionIdentifier(domain: "UI", module: "Island", function: "present")
+    let path = ActionIdentifier(domain: "UI", module: "", function: "presentActivity")
     let binding = ActionBinding(
         path: path, displayName: "Island fixture", kind: .finite, completion: "Presentation acknowledged",
         protocols: [.tool], executionPolicy: .direct, directResultPolicy: .returning,
         completing: { _ in .value("presented") })
-    let gateway = await OutputGateway(
-        manager: manager, requests: InputGateway(manager: manager),
+    let gateway = await AgentOutputRouter(
+        manager: manager, requests: AgentPeerTransport(manager: manager),
         tools: try ToolRegistry(modules: [SpecialistTools(definitions: [binding])]),
         actions: ChannelScheduler(registry: ActionRegistry()), sink: { _ in })
-    let consumer = try await gateway.consumer(for: agent)
+    let consumer = try await gateway.bindOutput(for: agent)
     try await agent.receive(.init(id: UUID().uuidString, sessionID: session, payload: .text("Photo review pending")))
     try await specialistEventually { await agent.status().queuedInputs == 0 }
-    let result = try await consumer.callInternalTool(
+    let result = try await consumer.execution.callInternalTool(
         .init(
             source: .assistant, context: .init(sessionID: "independent-island", source: "assistant"),
             output: .toolCall(
@@ -520,14 +579,14 @@ func wakePlaybackBusyReturnsOnlyToTheCaller() async throws {
     let manager = AgentManager()
     try await manager.register(agent)
     try await manager.start(.assistant)
-    let resource = SpeechActions.playbackResourceDefinition
+    let resource = SpeechPlayer.resourceDefinition
     let coordinator = try ResourceCoordinator(definitions: [resource])
-    let binding = try BehaviorProtocolBindings.bind(SpeechActions.speakDefinition(handler: { _ in }))
-    let gateway = await OutputGateway(
-        manager: manager, requests: InputGateway(manager: manager),
+    let binding = try BehaviorProtocolBindings.bind(SpeechPlaybackNode.speakDefinition(handler: { _ in }))
+    let gateway = await AgentOutputRouter(
+        manager: manager, requests: AgentPeerTransport(manager: manager),
         tools: try ToolRegistry(modules: [SpecialistTools(definitions: [binding])]),
         actions: ChannelScheduler(registry: ActionRegistry(), resources: coordinator), sink: { _ in })
-    let consumer = try await gateway.consumer(for: agent)
+    let consumer = try await gateway.bindOutput(for: agent)
     func wake() throws -> OutputEnvelope {
         .init(
             source: .assistant, context: .init(sessionID: "wake", source: "assistant"),
@@ -535,12 +594,12 @@ func wakePlaybackBusyReturnsOnlyToTheCaller() async throws {
     }
     let attempt = try wake()
     let busy = try await coordinator.run(resources: [resource.id], owner: nil, lease: nil) {
-        try await consumer.callInternalTool(attempt, ifAvailable: true)
+        try await consumer.execution.callInternalTool(attempt, ifAvailable: true)
     }
     #expect(busy.isError && busy.isResourceBusy)
     var failures = try await gateway.observeFailures().makeAsyncIterator()
     #expect(await failures.next()?.records.isEmpty == true)
-    #expect(try await !consumer.callInternalTool(wake(), ifAvailable: true).isError)
+    #expect(try await !consumer.execution.callInternalTool(wake(), ifAvailable: true).isError)
     await agent.stop()
     await gateway.shutdown()
     await manager.stopAll()

@@ -47,7 +47,7 @@
 
 核对现行实现，`UIActions.express` / `setExpression` 已是 `async throws -> Void`，没有需要删除的成功返回值。内部 `.completed` 是调度完成标记，`AgentActionCompletion.hasBusinessOutput` 对它返回 false；`ToolResult.requiresReasoning` 对成功 `.completed` 为 false，对真正失败为 true。`AgentChatWorker` 不为纯成功 Void 发起下一次推理。内部调度仍需知道演出已结束，以推进 FIFO、恢复表情及释放资源，但不把完成通知当成用户/模型输入。
 
-前文关于“表情完成导致循环”的说法混淆了内部执行完成与业务返回值，撤回对当前表情实现的这一推断。统一 Q 改造只需沿用上述返回契约；不能把所有完成事件包装成文本放入 Q。证据见 [表情函数](../../MobileHarness/Actions/UI/Expression/ExpressionActions.swift)、[完成契约](../../MobileHarness/Agents/Support/Core/Output/ActionResult.swift)、[推理判定](../../MobileHarness/Agents/Support/Core/Output/ToolResult.swift)。
+前文关于“表情完成导致循环”的说法混淆了内部执行完成与业务返回值，撤回对当前表情实现的这一推断。统一 Q 改造只需沿用上述返回契约；不能把所有完成事件包装成文本放入 Q。证据见 [表情函数](../../MobileHarness/Actions/Apps/UI/Expression/ExpressionActions.swift)、[完成契约](../../MobileHarness/Agents/Support/Core/Output/ActionResult.swift)、[推理判定](../../MobileHarness/Agents/Support/Core/Output/ToolResult.swift)。
 
 ### 2026-11-10 方案流程图（历史）
 
@@ -268,11 +268,11 @@ Agents/Assistant、Support/Chat/Core 拥有输入批次、原调用续接和会�
 
 每次请求详情的 User Request 显示本次完整业务输入（包括合并 Q 的来源/时间/正文以及本次续轮观察），Assistant Response 显示完整模型正文；列表继续使用有界预览。AssistantMessages 在 user_input_json 增加 requestText，和原始 text/coordination 分开，首次请求及 ReACT 均在接纳时保存，并在后续 checkpoint 保留。无需重建表或清空数据；清理 model_request_log 不删除该业务文本。读取 message/window/input/read 不能再用主输入原文覆盖已保存的请求文本。
 
-Support/Chat 在合并续轮时把批次文本与本次观察一起留证。旧的多成员批次仅在完整日志存在且 inputs 成员身份全部吻合时恢复实际批次文本，不能凭当前队列重建旧请求；日志缺失时无法保证补回既往完整文本。涉及 Storage/Database/AssistantMessages、Agents/Support/Chat、Actions/History 和 UI/Settings 的契约与回归同步维护，验证真实 SQLite 重开、后续 checkpoint、清日志及完整详情投影。
+Support/Chat 在合并续轮时把批次文本与本次观察一起留证。旧的多成员批次仅在完整日志存在且 inputs 成员身份全部吻合时恢复实际批次文本，不能凭当前队列重建旧请求；日志缺失时无法保证补回既往完整文本。涉及 Storage/Database/AssistantMessages、Agents/Support/Chat、Actions/Apps/History 和 UI/Settings 的契约与回归同步维护，验证真实 SQLite 重开、后续 checkpoint、清日志及完整详情投影。
 
 ### 历史尝试：输入记录与模型请求详情区分（2026-11-10，已被下节替代）
 
-修复历史预览与详情将未产生模型调用的原始输入包装为虚构 AssistantModelRequest，导致空 Assistant Response、无上下文和伪 Request ID 的问题。保留所有输入及 enqueue/discard/interrupt 证据，不删除或过滤原始记录。AssistantMessages 的 page/message 返回真实输入或真实模型请求；预览透传有界 coordination，详情保留完整来源、时间、分类路径、批次身份和实际输入状态。UI/Settings 接收独立的协调证据值，列表与详情区分输入记录和模型请求：输入记录显示等待分类/已排队/丢弃/合并批次/失败取消等已记录事实，不展示不存在的回复和模型上下文；真实请求没有正文时明确区分生成中、失败、取消、仅工具调用及已结束但无输出，保留错误证据。原始输入仍可导出，批次身份可核对，不复制批次回复。Actions/History 保持事实转换，不推测模型是否执行。
+修复历史预览与详情将未产生模型调用的原始输入包装为虚构 AssistantModelRequest，导致空 Assistant Response、无上下文和伪 Request ID 的问题。保留所有输入及 enqueue/discard/interrupt 证据，不删除或过滤原始记录。AssistantMessages 的 page/message 返回真实输入或真实模型请求；预览透传有界 coordination，详情保留完整来源、时间、分类路径、批次身份和实际输入状态。UI/Settings 接收独立的协调证据值，列表与详情区分输入记录和模型请求：输入记录显示等待分类/已排队/丢弃/合并批次/失败取消等已记录事实，不展示不存在的回复和模型上下文；真实请求没有正文时明确区分生成中、失败、取消、仅工具调用及已结束但无输出，保留错误证据。原始输入仍可导出，批次身份可核对，不复制批次回复。Actions/Apps/History 保持事实转换，不推测模型是否执行。
 
 修改既有 AssistantMessages、UI/Settings 和测试文件，无新增目录或数据库表；同步 Storage、Actions/History、UI/Settings 及总体数据流文档。回归覆盖真实 SQLite 的输入-only 预览/详情、三类决策、批次成员、清日志、真实空回复及失败/中断，保证不虚构调用、无空白回复框、不隐藏真实请求。真机数据库只读核对截图输入的实际状态，副本不进入仓库。
 
@@ -645,9 +645,9 @@ ModelKit 返回候选分布和推理失败信息，Assistant 决定是否采用�
 实施计划：
 - PlatformKit/Audio 的 AppleAudioIO 保留同一采播图，优先尝试 iOS 18.2+ 受支持设备的 playAndRecord/default 回声消除输入，以激活后的 isEchoCancelledInputEnabled 确认；不支持或设置失败时显式回退 voiceChat + AVAudioEngine voice processing，关闭 bypass，检查输入/输出双节点，不同时叠加两种 AEC。原生错误保留报告，不再吞掉启用失败。
 - AudioCaptureContext 增加实际回声处理路径事实；仅确认 AEC 可用才标记 fullDuplex。引擎启动后、每次输出提交前重新校验，不把偏好或单节点配置当成实际能力。两路径不可用保持已有受限聆听策略；路由变化继续关闭旧代重建，不靠全文相似度误删用户插话。
-- Actions/Speech/Listening 展示真实 AEC 路径与受限状态；不改 Decision、Q、消息持久化边界。设备实际回声抑制效果必须由扬声器单讲及双方同时说话检验，开关状态不能证明抑制效果。
+- Actions/Apps/Speech/Listening 展示真实 AEC 路径与受限状态；不改 Decision、Q、消息持久化边界。设备实际回声抑制效果必须由扬声器单讲及双方同时说话检验，开关状态不能证明抑制效果。
 - UI/Conversation 的 ConversationCaptionLayout 改为固定用户上方、助手下方的两个不相交区域，位置与 ASR 是否定稿及任务活动无关。移除 transcriptFinalized 引起的上飘动画；保留文字淡入，不移动角色位置。队列/提示保持下方区域内有界布局。
-- 更新 PlatformKit/Audio、PlatformKit、Actions/Speech/Listening、UI/Conversation、UI 与总体设计；调整布局和音频选择/失败回归，运行 check.sh、build-ios.sh，完成后覆盖安装真机，不清数据。
+- 更新 PlatformKit/Audio、PlatformKit、Actions/Apps/Speech/Listening、UI/Conversation、UI 与总体设计；调整布局和音频选择/失败回归，运行 check.sh、build-ios.sh，完成后覆盖安装真机，不清数据。
 
 依据：[Apple 回声消除输入](https://developer.apple.com/documentation/avfaudio/avaudiosession/setprefersechocancelledinput%28_%3A%29) 与 [AVAudioEngine 语音处理](https://developer.apple.com/videos/play/wwdc2019/510/)。回声输入仅适用于支持硬件及指定 session 配置，Voice Processor 已自带 AEC，两者不叠加。
 

@@ -277,9 +277,6 @@ func multiSourcePreparationFailureRetainsBatchWithoutCreatingMessageOrRetryLoop(
             seq: 4, time: time.addingTimeInterval(0.2), senderRole: .agent, channel: "agent.writer",
             content: "初稿已完成\n请确认标题"),
         .init(
-            seq: 3, time: time.addingTimeInterval(0.2), senderRole: .action, channel: "action.Camera.Capture.takePhoto",
-            content: #"{"status":"succeeded"}"#),
-        .init(
             seq: 2, time: time.addingTimeInterval(-1), senderRole: .user, channel: "speechPerception",
             content: "请拍照\nAgent (writer) ｜ 08:00:00\n# Interrupted User Intent"),
         .init(
@@ -294,9 +291,6 @@ func multiSourcePreparationFailureRetainsBatchWithoutCreatingMessageOrRetryLoop(
             # Interrupted User Intent
             用后置摄像头
             User (ASR) ｜ 08:00:00
-
-            Camera.Capture.takePhoto {"status":"succeeded"}
-            Action Result ｜ 08:00:00
 
             初稿已完成
             请确认标题
@@ -347,7 +341,7 @@ func binaryContextContainsOnlyCurrentReplyAndLatestInput(language: String) throw
             text: "不是这个", currentAssistantReply: "北京是")
         let request = try snapshot.request()
         let pending = try InputDecisionSnapshot(input: snapshot.input, text: "等一下").request()
-        let templates = try AgentPrompts.shared.load("Agents/Assistant/Input/InputDecision.json")
+        let templates = try AgentPrompts.load(role: "Assistant", asset: "Input/InputDecision.json")
         #expect(
             try request.text == templates.render("context", variables: ["assistantReply": "北京是", "userInput": "不是这个"]))
         #expect(try pending.text == templates.render("context", variables: ["assistantReply": "", "userInput": "等一下"]))
@@ -453,7 +447,7 @@ func lateDecisionForFinishedReplyDoesNotCancelSuccessor() async throws {
     let logs = BinaryLogProbe()
     let agent = try FixtureNativeAgent(
         inputDecision: service, fullDuplex: true,
-        decisionLog: { snapshot, outcome, _ in logs.statuses[snapshot.input.id] = outcome.signalStatus },
+        decisionLog: { snapshot, outcome, _ in logs.statuses[snapshot.input.id] = outcome.interruptStatus },
         chat: main, context: context)
     _ = try await bindSpeechRequests(agent)
     let pump = Task { for try await _ in FixtureGenerationOutputs(agent: agent) {} }
@@ -487,7 +481,7 @@ func lateDecisionForFinishedReplyDoesNotCancelSuccessor() async throws {
     #expect(logs.statuses["b"] == "target_expired")
     let request = try #require(await deferred.requests.last)
     let content = try #require(request.messages.first?.content)
-    let templates = try AgentPrompts.shared.load("Agents/Assistant/Input/InputDecision.json", language: "en")
+    let templates = try AgentPrompts.load(role: "Assistant", asset: "Input/InputDecision.json", language: "en")
     #expect(
         try content.contains(
             templates.render("context", variables: ["assistantReply": "", "userInput": "Stop A and explain B"])))
@@ -558,7 +552,7 @@ func keywordAndModelShareOneInterruptionAndLogTheWinningSignal(order: String) as
             roundID: nil, callID: nil, executionID: playbackExecutionID,
             controlCapabilities: [ActionControl.Command.pause.rawValue, ActionControl.Command.resume.rawValue],
             path: .init(domain: "Speech", module: "Playback", function: "speak")))
-    try await agent.receive(
+    try await agent.receiveExecution(
         .init(
             id: "playback-start", sessionID: "s", payload: playbackStarted,
             metadata: .init(
@@ -640,7 +634,7 @@ func keywordAndModelShareOneInterruptionAndLogTheWinningSignal(order: String) as
         for _ in 0..<500 where !log.decisions.contains(where: { $0.route == .keyword }) {
             try await Task.sleep(for: .milliseconds(2))
         }
-        try #require(log.decisions.contains { $0.route == .keyword && $0.signalStatus == "interrupted" })
+        try #require(log.decisions.contains { $0.route == .keyword && $0.interruptStatus == "interrupted" })
     }
     let text = keywordWins && keywordUtterance == "ongoing" ? "Stop now" : ""
     let finalSpeech = InputPayload.observation(SpeechRecognition(.final, text: text, generation: "capture").message())
@@ -672,13 +666,13 @@ func keywordAndModelShareOneInterruptionAndLogTheWinningSignal(order: String) as
     let model = log.decisions.first { $0.id == "command-final" }
     if keywordWins {
         #expect(keyword?.inputText == "stop")
-        #expect(keyword?.signalStatus == "interrupted")
+        #expect(keyword?.interruptStatus == "interrupted")
         #expect(keyword?.modelName == "Keyword Fixture" && keyword?.modelID == "fixture-kws")
         #expect(keyword?.duration == .milliseconds(220) && keyword?.inferenceDuration == .milliseconds(23))
-        #expect(model?.signalStatus == "interrupt_superseded")
+        #expect(model?.interruptStatus == "interrupt_superseded")
     } else {
         #expect(keyword == nil)
-        #expect(model?.booleanResult == true && model?.signalStatus == "interrupted")
+        #expect(model?.booleanResult == true && model?.interruptStatus == "interrupted")
     }
     let followUp = await main.requests.last?.messages.map(\.content).joined(separator: "\n") ?? ""
     #expect(followUp.contains("Stop the story") && followUp.contains("Tell me something else"))
@@ -780,7 +774,7 @@ func twoInterruptSignalsForOneReplyCancelOnlyOnceAndKeepBothInputs() async throw
             conversations: database.assistantConversations, logs: database.logs))
     let agent = try FixtureNativeAgent(
         inputDecision: service, fullDuplex: true,
-        decisionLog: { snapshot, outcome, _ in logs.statuses[snapshot.input.id] = outcome.signalStatus },
+        decisionLog: { snapshot, outcome, _ in logs.statuses[snapshot.input.id] = outcome.interruptStatus },
         chat: main, conversations: store, context: context)
     _ = try await bindSpeechRequests(agent)
     let pump = Task { for try await _ in FixtureGenerationOutputs(agent: agent) {} }
@@ -1058,7 +1052,7 @@ func isolatedWakeAcknowledgementDispatchesAsSoonAsInterruptionCleanupSettles(sce
     #expect(playedClips.withLock { $0.isEmpty })
 
     if scenario == "revoked" {
-        await assistant.updateListeningConsent(enabled: false, cancelsReply: false, sessionID: "s", changedAt: .now)
+        try await assistant.updateListeningConsent(enabled: false, cancelsReply: false, sessionID: "s", changedAt: .now)
     } else if scenario == "captureReplaced" {
         try await assistant.receive(speechSignal(.init(.captureStarted, generation: "replacement")))
     }
@@ -1142,7 +1136,7 @@ private final class QuietListeningProbe: ListeningControlling, Sendable {
     private let texts = Mutex<[String]>([])
     var received: [String] { texts.withLock { $0 } }
     var isSpeaking: Bool { false }
-    func apply(_ listening: Bool, source: AgentStateSource, wakeCondition: String?) async throws {}
+    func apply(_ listening: Bool, source: AssistantSpeakingSource, wakeCondition: String?) async throws {}
     func receiveQuiet(_ text: String, _ input: AgentInput) { texts.withLock { $0.append(text) } }
 }
 
@@ -1194,7 +1188,9 @@ func quietFinalSpeechIsJudgedInsteadOfEnteringTheConversation() async throws {
 @Test(
     .actionCatalog, .timeLimit(.minutes(1)),
     arguments: [
-        "gestureDuringReply", "gestureDuringWait", "actionDuringWait", "reopenBeforeCancel", "staleStop",
+        "gestureDuringReply", "delayedStopDuringASRReply", "gestureDuringWait", "actionDuringWait", "actionDuringReply",
+        "reopenBeforeCancel",
+        "staleStop",
         "captureFault",
     ])
 @MainActor
@@ -1202,11 +1198,12 @@ func listeningConsentControlsInterruptionRecovery(scenario: String) async throws
     let main = DeferredBooleanChat(blocksFirst: true)
     let ui = UIContainer()
     try ui.start()
+    let context = try AgentContextRepository(
+        agent: FixtureNativeChatState.agentID, scope: UUID().uuidString, state: FixtureNativeChatState())
     let agent = try FixtureNativeAgent(
         fullDuplex: true, uiHome: ui.home, uiSessionID: "ui", speechSessionID: "s",
         listeningInitiallyEnabled: false, chat: main,
-        context: AgentContextRepository(
-            agent: FixtureNativeChatState.agentID, scope: UUID().uuidString, state: FixtureNativeChatState()))
+        context: context)
     _ = try await bindSpeechRequests(agent)
     let pump = Task { for try await _ in FixtureGenerationOutputs(agent: agent) {} }
     defer { pump.cancel() }
@@ -1215,19 +1212,32 @@ func listeningConsentControlsInterruptionRecovery(scenario: String) async throws
     }
     try await agent.start()
     let initialEnable = ContinuousClock.now
-    await agent.updateListeningConsent(enabled: true, cancelsReply: false, sessionID: "s", changedAt: initialEnable)
+    try await agent.updateListeningConsent(enabled: true, cancelsReply: false, sessionID: "s", changedAt: initialEnable)
     try await agent.receive(speechSignal(SpeechActivity(.captureStarted, generation: "capture")))
-    try await agent.receive(.init(id: "original", sessionID: "s", payload: .text("original")))
+    let gestureTime = ContinuousClock.now
+    if scenario == "delayedStopDuringASRReply" {
+        let final = InputPayload.observation(
+            SpeechRecognition(.final, text: "original", generation: "capture").message())
+        try await agent.receive(
+            .init(
+                id: "original", sessionID: "s", payload: final,
+                metadata: .init(payload: final, source: "speechPerception", origin: .agent, rootID: "original"),
+                turn: .init(id: "original-utterance", ordinal: 1)))
+    } else {
+        try await agent.receive(.init(id: "original", sessionID: "s", payload: .text("original")))
+    }
     for _ in 0..<1000 where await main.requests.isEmpty { try await Task.sleep(for: .milliseconds(2)) }
     try #require(await main.requests.count == 1)
     try await agent.receive(.init(id: "queued", sessionID: "s", payload: .text("queued text")))
 
-    if scenario != "gestureDuringReply", scenario != "reopenBeforeCancel" {
+    if !["gestureDuringReply", "delayedStopDuringASRReply", "actionDuringReply", "reopenBeforeCancel"].contains(
+        scenario)
+    {
         #expect(try await agent.requestInterrupt(.init(), sessionID: "s") == .interrupted)
         try #require(await agent.interruptionWait != nil)
     }
     if scenario == "staleStop" {
-        await agent.updateListeningConsent(
+        try await agent.updateListeningConsent(
             enabled: false, cancelsReply: true, sessionID: "s", changedAt: initialEnable - .milliseconds(1))
         try #require(await agent.interruptionWait != nil)
         try await finishVADWindow(agent)
@@ -1237,24 +1247,63 @@ func listeningConsentControlsInterruptionRecovery(scenario: String) async throws
         #expect(await main.requests.count == 1)
         for _ in 0..<1200 where ui.home.notices.errorToast == nil { try await Task.sleep(for: .milliseconds(10)) }
         #expect(ui.home.notices.errorToast?.failureCode == "interruption.capture")
-        await agent.updateListeningConsent(enabled: false, cancelsReply: true, sessionID: "s", changedAt: .now)
+        try await agent.updateListeningConsent(enabled: false, cancelsReply: true, sessionID: "s", changedAt: .now)
         for _ in 0..<100 where ui.home.notices.errorToast != nil { try await Task.sleep(for: .milliseconds(2)) }
         #expect(ui.home.notices.errorToast == nil)
     } else {
-        await agent.updateListeningConsent(
-            enabled: false, cancelsReply: scenario != "actionDuringWait", sessionID: "s", changedAt: .now)
+        if scenario == "gestureDuringWait" {
+            let final = InputPayload.observation(
+                SpeechRecognition(.final, text: "queued speech", generation: "capture").message())
+            try await agent.receive(
+                .init(
+                    id: "queued-final", sessionID: "s", payload: final,
+                    metadata: .init(payload: final, source: "speechPerception", origin: .agent, rootID: "queued-final"),
+                    turn: .init(id: "queued-utterance", ordinal: 1)))
+        }
+        let policy = ListeningPolicyChange(
+            enabled: false, cancelsReply: !["actionDuringReply", "actionDuringWait"].contains(scenario),
+            elapsed: ListeningPolicyChange.clockOrigin.duration(
+                to: scenario == "delayedStopDuringASRReply" ? gestureTime : .now))
+        let payload = InputPayload.observation(policy.message())
+        let id = UUID().uuidString
+        try await agent.receive(
+            AgentInput(
+                id: id, sessionID: "s", payload: payload,
+                metadata: .init(
+                    payload: payload, source: AgentID.speechPerception.rawValue, incarnation: "i",
+                    origin: .agent, rootID: id, topic: "speech.listening.policy")))
         try await agent.receive(speechSignal(SpeechActivity(.captureStopped, generation: "capture")))
         if scenario == "reopenBeforeCancel" {
-            await agent.updateListeningConsent(enabled: true, cancelsReply: false, sessionID: "s", changedAt: .now)
+            try await agent.updateListeningConsent(enabled: true, cancelsReply: false, sessionID: "s", changedAt: .now)
             try await agent.receive(speechSignal(SpeechActivity(.captureStarted, generation: "reopened")))
+        }
+        if scenario == "gestureDuringWait" {
+            #expect(try await context.snapshot().work["queued-final"]?.state == .cancelled)
+        }
+        if scenario == "gestureDuringWait" || scenario == "reopenBeforeCancel" {
+            let stale = InputPayload.observation(
+                SpeechRecognition(.final, text: "discarded speech", generation: "capture").message())
+            try await agent.receive(
+                .init(
+                    id: "late-final", sessionID: "s", payload: stale,
+                    metadata: .init(payload: stale, source: "speechPerception", origin: .agent, rootID: "late-final"),
+                    turn: .init(id: "late-utterance", ordinal: 1)))
+            #expect(try await context.snapshot().work["late-final"] == nil)
         }
         try await agent.interruptReplyAtListeningRevocation(sessionID: "s")
         #expect(await agent.interruptionWait == nil)
         #expect(ui.home.notices.errorToast == nil)
     }
+    if scenario == "actionDuringReply" {
+        try #require(await main.requests.count == 1)
+        await main.release()
+    }
     for _ in 0..<1000 where await main.requests.count < 2 { try await Task.sleep(for: .milliseconds(2)) }
     #expect(await main.requests.count == 2)
     #expect(await main.requests.last?.messages.contains { $0.content.contains("queued text") } == true)
+    if scenario == "actionDuringReply" {
+        #expect(try await context.snapshot().work["original"]?.state == .completed)
+    }
     await agent.stop()
     await ui.stop()
 }
@@ -1582,7 +1631,7 @@ func modelInterruptObservesVADWhilePlaybackActionCleansUp(keyword: Bool) async t
     var reply = FixtureNativeAgent.ReplyActions(requestID: "round")
     let speech = FixtureNativeAgent.playback.path
     let caption = FixtureNativeAgent.caption.path
-    let expression = ActionPath(domain: "UI", module: "Expression", function: "express")
+    let expression = ActionPath(domain: "Expression", module: "", function: "express")
     let opening = 0..<10
     let text = 10..<20
     let closing = 20..<30
@@ -1594,7 +1643,7 @@ func modelInterruptObservesVADWhilePlaybackActionCleansUp(keyword: Bool) async t
             sequence: 1, roundID: "round", callID: id)
         return .init(
             executionID: id, owner: .init(agent: .assistant, incarnation: "fixture", sessionID: "session"),
-            path: path, causality: SignalCausality(envelope: envelope), status: .succeeded,
+            path: path, causality: ExecutionCausality(envelope: envelope), status: .succeeded,
             effect: .contractCompleted, completion: .completed, callID: id, roundID: "round")
     }
 
@@ -1617,9 +1666,9 @@ func modelInterruptObservesVADWhilePlaybackActionCleansUp(keyword: Bool) async t
 
 @Test(.actionCatalog, .timeLimit(.minutes(1)), arguments: [false, true], [false, true])
 func interruptedReplyPersistsCompletedFunctionTokensAcrossTracks(keepCompleted: Bool, keyword: Bool) async throws {
-    let expression = "<express emotion='happy'/>"
-    let opening = "<express emotion='happy'>"
-    let closing = "</express>"
+    let expression = "<Expression.express emotion='happy'/>"
+    let opening = "<Expression.express emotion='happy'>"
+    let closing = "</Expression.express>"
     let omitted = "删掉 &amp; missed."
     let captionText = "保留 &amp; kept."
     let original = expression + omitted + opening + captionText + closing
@@ -1664,7 +1713,7 @@ func interruptedReplyPersistsCompletedFunctionTokensAcrossTracks(keepCompleted: 
     #expect(actions.last?.callID == nil)
 
     @Sendable func feedback(_ payload: InputPayload, from envelope: OutputEnvelope) async throws {
-        try await agent.receive(
+        try await agent.receiveExecution(
             .init(
                 id: UUID().uuidString, sessionID: envelope.sessionID, payload: payload,
                 metadata: .init(
@@ -1691,7 +1740,7 @@ func interruptedReplyPersistsCompletedFunctionTokensAcrossTracks(keepCompleted: 
         let receipt = ActionResult(
             executionID: executionID,
             owner: .init(agent: envelope.source, incarnation: "fixture", sessionID: envelope.sessionID),
-            path: call.actionPath, causality: SignalCausality(envelope: envelope), status: status,
+            path: call.actionPath, causality: ExecutionCausality(envelope: envelope), status: status,
             effect: status == .succeeded ? .contractCompleted : .unknown, completion: .completed,
             callID: envelope.callID, roundID: round)
         try await feedback(.executionFeedback(.actionFinished(receipt)), from: envelope)
@@ -1949,7 +1998,7 @@ func unavailableInterruptTargetSkipsDecisionBeforeInference() async throws {
             updated: {}, canClassify: { false }), using: service)
     var iterator = completion.stream.makeAsyncIterator()
     let outcome = try #require(await iterator.next())
-    #expect(outcome.signalStatus == "interrupt_superseded")
+    #expect(outcome.interruptStatus == "interrupt_superseded")
     #expect(outcome.requests.isEmpty && outcome.failure == nil)
     #expect(await classifier.requests.isEmpty)
     await queue.cancelAndWait()
@@ -2048,7 +2097,7 @@ func spokenStopUsesTheDecisionResult(_ transcript: String) async throws {
     var iterator = completion.stream.makeAsyncIterator()
     let outcome = try #require(await iterator.next())
     #expect(outcome.modelResult == false)
-    #expect(outcome.signalStatus == "not_requested")
+    #expect(outcome.interruptStatus == "not_requested")
     #expect(await classifier.requests.count == 1)
     #expect(await probe.signals == 0)
     await queue.cancelAndWait()
@@ -2088,7 +2137,7 @@ func latestDecisionCancelsOldRequestWaitsForCleanupAndSkipsIntermediateInput() a
     let results = await probe.results
     #expect(results.count == 3)
     for id in ["old", "middle"] {
-        #expect(results[id]?.signalStatus == "superseded")
+        #expect(results[id]?.interruptStatus == "superseded")
         #expect(results[id]?.modelResult == nil)
         #expect(results[id]?.failure == nil)
     }
@@ -2109,7 +2158,7 @@ func latestDecisionRetiresSupersededAttemptAndCancelsClosedSession() async throw
     await native.waitForCleanup()
     let replacement = Task { await service.classify(snapshot("replacement")) }
     await native.waitForCancellation()
-    #expect(await old.value.signalStatus == "superseded")
+    #expect(await old.value.interruptStatus == "superseded")
     replacement.cancel()
     #expect(await replacement.value.modelResult == nil)
 
@@ -2162,23 +2211,14 @@ extension LiveRuntimeTests {
 @Test(.actionCatalog, .timeLimit(.minutes(1)))
 func unifiedInterruptGatewayRequiresDeclaredSenderPermission() async throws {
     func configuration(_ id: String, allowed: Bool = false) throws -> AgentConfiguration {
-        try AgentConfiguration(
-            contracts: AgentContracts.communication,
-            data: JSONSerialization.data(withJSONObject: [
-                "version": 9, "category": "cognition", "id": id, "actions": [String: [String]](), "tools": [],
-                "signals": [
-                    "requests": [], "feedback": [],
-                    "subscriptions": id == "assistant"
-                        ? [
-                            [
-                                "channel": "agent.interruption", "protocol": AssistantInterrupt.contract,
-                                "sources": ["producer"],
-                            ]
-                        ] : [],
-                    "publications": allowed
-                        ? [["channel": "agent.interruption", "protocol": AssistantInterrupt.contract]] : [],
-                ],
-            ]))
+        let route = AssistantInterrupt.contract
+        let channel = "agent.interruption"
+        return try fixtureAgentConfiguration(
+            id,
+            communication: .init(
+                requests: [], publications: allowed ? [.init(channel: channel, protocol: route)] : [],
+                subscriptions: id == "assistant"
+                    ? [.init(channel: channel, protocol: route, sources: ["producer"])] : []))
     }
     let policy = try CommunicationPolicy(
         contracts: AgentContracts.communication,
@@ -2197,8 +2237,8 @@ func unifiedInterruptGatewayRequiresDeclaredSenderPermission() async throws {
         try await manager.register(item, sessionID: "s")
         try await item.start()
     }
-    let input = InputGateway(manager: manager, policy: policy)
-    let output = await OutputGateway(
+    let input = AgentPeerTransport(manager: manager, policy: policy)
+    let output = await AgentOutputRouter(
         manager: manager, requests: input, tools: ToolRegistry(), policy: policy, sink: { _ in })
     let port = try await output.messaging(for: source.descriptor.id)
     let forbidden = try await output.messaging(for: untrusted.descriptor.id)
@@ -2214,7 +2254,7 @@ func unifiedInterruptGatewayRequiresDeclaredSenderPermission() async throws {
 
 private struct FullKeywordListening: ListeningControlling {
     var isSpeaking: Bool { true }
-    func apply(_ listening: Bool, source: AgentStateSource, wakeCondition: String?) async throws {}
+    func apply(_ listening: Bool, source: AssistantSpeakingSource, wakeCondition: String?) async throws {}
     func receiveQuiet(_ text: String, _ input: AgentInput) {}
 }
 

@@ -349,7 +349,7 @@ public actor ChannelScheduler {
         do {
             let declaration = ticket.descriptor.declaration
             let form = declaration?.tagForm ?? .single
-            guard submitted.scope == .start ? form.acceptsPair : form != .paired else {
+            guard submitted.scope != .start || form.acceptsPair else {
                 throw ActionSchedulingError.invalidSchedule
             }
             if submitted.scope == .start {
@@ -401,7 +401,8 @@ public actor ChannelScheduler {
             mains[state.mainKey] = main
             let lane = channel.isEmpty ? main.lane : channel
             let job = Job(
-                nodeID: UUID(), lane: lane, boundary: invocation.scope, ancestors: state.stack.map(\.id),
+                nodeID: UUID(), lane: lane, boundary: invocation.scope,
+                ancestors: state.stack.map(\.id),
                 markerCost: cost, kind: definition.kind, resources: required, invocation: invocation)
             if let closingTicket {
                 let close = Job(

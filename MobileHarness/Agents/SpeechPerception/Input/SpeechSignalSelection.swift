@@ -10,7 +10,6 @@ public struct SpeechPerceptionSignalPreprocessor: SignalPreprocessor {
     public func classify(_ input: AgentInput, state: SpeechPerceptionContextState) throws -> SignalDisposition {
         guard !input.metadata.expired else { throw CommunicationError.expired }
         switch input.payload {
-        case .actionResult: return .feedback
         case .observation(let message)
         where [
             ListeningIntent.contract, SpeechCaptureEnded.contract,

@@ -103,24 +103,6 @@ extension CameraPresenting {
 public final class UICameraContainer: CameraPresenting, CameraFactsObserving {
     public let requests = UIRequests<CameraInput, String?>(producer: "ui.camera")
 
-    public func stateSnapshot() async throws -> UIStateSnapshot {
-        try Task.checkCancellation()
-        return UIStateSnapshot(
-            path: "ui.camera",
-            business: [
-                "mode": .text(state.settings.mode),
-                "countdown": state.countdown.map { .count($0) } ?? .unknown,
-                "recordingPhase": .text(state.recording.phase.rawValue),
-                "recordingID": state.recording.id.map { .text($0) } ?? .unknown,
-                "perceptionEnabled": .flag(state.perceptionEnabled),
-                "lensOwner": state.lensOwner.map { .text($0.rawValue) } ?? .unknown,
-                "enabled": .flag(state.isEnabled), "visible": .flag(state.isVisible),
-                "busy": .flag(state.isBusy || state.controlBusy || state.photoBusy),
-                "facing": .text(state.facing == .front ? "front" : "back"), "needsSettings": .flag(state.needsSettings),
-            ],
-            runtime: ["available": .flag(state.isPresentationAvailable)])
-    }
-
     public let state: CameraState
     public private(set) var isAvailable = false
     private var stopped = false
@@ -277,7 +259,7 @@ public final class UICameraContainer: CameraPresenting, CameraFactsObserving {
 public struct CameraInput: Sendable {
     public let previewSession: String?
     public enum Operation: String, Sendable {
-        case open, close, flip, retry, takePhoto, savePhoto, configure, cancelCapture, startRecording,
+        case open, close, flip, retry, takePhoto, savePhoto, configure, startRecording,
             stopRecording, saveVideo, ignoreVideo, perceptionOpen, perceptionClose,
             perceptionFlip, perceptionRetry
     }

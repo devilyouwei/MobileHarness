@@ -1,4 +1,5 @@
 import Foundation
+import FunctionContracts
 
 /// OpenAI Chat Completions function declaration. The current transport supports string arguments only.
 public struct NativeToolDefinition: Codable, Sendable {
@@ -29,6 +30,28 @@ public struct ToolRegistration: Sendable {
     public let requiredParameters: Set<String>
     public let optionalParameters: Set<String>
     public let definition: NativeToolDefinition?
+
+    /// Project a mounted Action onto the native string-argument transport.
+    public init(alias: String, declaration: ActionDeclaration) {
+        let parameters = declaration.parameters
+        let required = parameters.filter(\.required).map(\.name)
+        var properties: [String: NativeToolDefinition.Property] = [:]
+        for parameter in parameters {
+            let text = [parameter.description, parameter.constraints].filter { !$0.isEmpty }.joined(separator: " ")
+            properties[parameter.name] = .init(
+                type: "string", description: text.isEmpty ? nil : text,
+                enum: parameter.values.isEmpty ? nil : parameter.values)
+        }
+        let schema = NativeToolDefinition.Parameters(
+            type: "object", properties: properties, required: required, additionalProperties: false)
+        self.init(
+            alias: alias, path: declaration.path.description, requiredParameters: Set(required),
+            optionalParameters: Set(properties.keys).subtracting(required),
+            definition: .init(
+                type: "function",
+                function: .init(
+                    name: alias, description: declaration.doc, parameters: schema, strict: nil)))
+    }
 
     public init(
         alias: String, path: String, requiredParameters: Set<String> = [], optionalParameters: Set<String> = [],

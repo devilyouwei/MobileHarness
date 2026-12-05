@@ -74,18 +74,17 @@ public enum VisionPipelineWorkflow {
             let session = runtime.visionSession
             let vision = try PoseInferenceWorkflow(
                 pose: pose, sessionID: sessionID, cameraInput: camera, mirroredGaze: mirrored,
-                track: { pose, input in
-                    await session.track(pose, input: input)
-                }, context: runtime.visionContext())
-            try await session.attachTracking(sessionID: sessionID)
+                context: runtime.visionContext())
+            try await session.prepareForInteraction()
+            try await runtime.business.personPose(.opened(session: sessionID))
             do {
-                let consumer = try await session.boundConsumer()
+                let binding = try await session.boundOutput()
                 try await vision.start()
                 try await VisionPipelineWorkflow.run(
                     input: { try await vision.waitForInput() },
                     inputFailed: { error in await vision.failInput(error) },
                     output: {
-                        try await IndependentOutputWorkflow.consumeSignals(
+                        try await IndependentOutputWorkflow.consumeOutputs(
                             vision.outputs, publicationChannels: session.agent.descriptor.publicationChannels,
                             replacementKey: { PoseInferenceWorkflow.outputReplacementKey($0.output) },
                             onMediaExpired: { envelope in
@@ -100,9 +99,9 @@ public enum VisionPipelineWorkflow {
                                 }
                                 let result =
                                     if case .toolCall = envelope.output {
-                                        try await consumer.callTool(envelope)
+                                        try await binding.execution.callTool(envelope)
                                     } else {
-                                        try await consumer.execute(envelope)
+                                        try await binding.route(envelope)
                                     }
                                 if envelope.media != nil, !result.isCancellationOnly {
                                     let details = [
@@ -126,11 +125,13 @@ public enum VisionPipelineWorkflow {
                 try Task.checkCancellation()
             } catch {
                 await vision.stop()
-                await session.detachTracking(sessionID: sessionID)
+                await session.finishCapture(sessionID: sessionID)
+                try await runtime.business.personPose(.closed(session: sessionID))
                 throw error
             }
             await vision.stop()
-            await session.detachTracking(sessionID: sessionID)
+            await session.finishCapture(sessionID: sessionID)
+            try await runtime.business.personPose(.closed(session: sessionID))
         }
 
         private func monitorVision(

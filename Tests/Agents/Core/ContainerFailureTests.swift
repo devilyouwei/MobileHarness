@@ -1,4 +1,3 @@
-import Actions
 import AgentCore
 import AppLifecycle
 import AppStorage
@@ -22,6 +21,7 @@ import StorageTasks
 import Synchronization
 import Testing
 
+@testable import Actions
 @testable import Agents
 @testable import UI
 
@@ -86,8 +86,8 @@ private actor FailedDiagnosticDatabase: DatabaseStorage {
 @MainActor struct RuntimeFailurePresentationFixture {
     let ui = UIContainer()
     let manager: AgentManager
-    let input: InputGateway
-    let output: OutputGateway
+    let input: AgentPeerTransport
+    let output: AgentOutputRouter
     let runtime: ApplicationControlExecutionSession
     let context: AgentContextRepository<ApplicationControlContextState>
     let sessionID: String
@@ -100,7 +100,7 @@ private actor FailedDiagnosticDatabase: DatabaseStorage {
         ].map { try AgentConfigurations.load(named: $0) }
         let policy = try CommunicationPolicy(
             contracts: AgentContracts.communication, configurations: configurations)
-        input = InputGateway(manager: manager, policy: policy)
+        input = AgentPeerTransport(manager: manager, policy: policy)
         context = try AgentContextRepository(
             agent: .applicationControl, scope: sessionID, state: ApplicationControlContextState())
         let notices = ui.home.notices
@@ -113,24 +113,20 @@ private actor FailedDiagnosticDatabase: DatabaseStorage {
         let presentation = RuntimePresentation(
             rootSessionID: sessionID,
             effects: ui.home.effects, expressions: ui.home.expressions,
-            homeBluetooth: ui.home.conversation, deviceBluetooth: ui.devices.state)
-        output = await OutputGateway(
+            homeBluetooth: ui.home.conversation)
+        output = await AgentOutputRouter(
             manager: manager, requests: input,
             tools: try ToolRegistry(modules: [
                 DiagnosticTools(
-                    definitions: try [
-                        UIActions.setLoadingDefinition(handler: { invocation in
-                            try await UIActions.setLoading(invocation: invocation, using: presentation)
-                        }),
-                        UIActions.showBluetoothHomeDefinition(handler: { invocation in
-                            try await UIActions.showBluetoothHome(invocation: invocation, using: presentation)
-                        }),
-                        UIActions.showBluetoothSettingsDefinition(handler: { invocation in
-                            try await UIActions.showBluetoothSettings(invocation: invocation, using: presentation)
-                        }),
-                    ].map(BehaviorProtocolBindings.bind)),
+                    definitions: try
+                        (ExpressionActionApp(presentation: presentation, loading: presentation).definitions
+                        .filter { $0.path.function == "setLoading" }
+                        + SettingsBluetooth(indicator: BluetoothIndicator(presentation: presentation)).definitions).map(
+                            BehaviorProtocolBindings.bind)),
                 DiagnosticTools(
-                    definitions: try IslandModule(island: IslandPresentationService(state: ui.island)).definitions.map(
+                    definitions: try UIActionApp(
+                        activities: IslandActivities(island: IslandPresentationService(state: ui.island))
+                    ).definitions.map(
                         BehaviorProtocolBindings.bind)),
             ]),
             policy: policy, sink: { _ in })
@@ -224,7 +220,7 @@ private actor FailedDiagnosticDatabase: DatabaseStorage {
     let policy = try CommunicationPolicy(
         contracts: AgentContracts.communication,
         configurations: configurations)
-    let input = InputGateway(manager: manager, policy: policy)
+    let input = AgentPeerTransport(manager: manager, policy: policy)
     let context = try AgentContextRepository(
         agent: .assistant, scope: "diagnostic-root", state: AssistantContextState())
     let chat = DiagnosticChat()
@@ -244,7 +240,7 @@ private actor FailedDiagnosticDatabase: DatabaseStorage {
             log.record(.issue(issue))
             if showsToast { notices.offerToast(issue) }
         }, context: controlContext)
-    let output = await OutputGateway(
+    let output = await AgentOutputRouter(
         manager: manager, requests: input, tools: try ToolRegistry(), policy: policy, sink: { _ in })
     let runtime = ApplicationControlExecutionSession(
         manager: manager, output: output, agent: control)
@@ -858,14 +854,12 @@ private func bluetoothEnvironment(
     try await fixture.runtime.agent.observeEnvironment(bluetoothEnvironment(connection: "connecting", sequence: 1))
     try await containerEventually {
         fixture.ui.home.conversation.bluetoothStatus == .connecting
-            && fixture.ui.devices.state.connectionPresentation == .connecting
     }
     #expect(fixture.ui.home.notices.errorToast == nil && state.issues.isEmpty)
     try await fixture.runtime.prepareForInteraction()
     try await fixture.runtime.agent.observeEnvironment(bluetoothEnvironment(connection: "connected", sequence: 2))
     try await containerEventually {
         fixture.ui.home.conversation.bluetoothStatus == .connected
-            && fixture.ui.devices.state.connectionPresentation == .connected
     }
     let processedBeforeLateCondition = await fixture.runtime.agent.status().processedInputs
     channel.report(
@@ -884,7 +878,6 @@ private func bluetoothEnvironment(
         bluetoothEnvironment(connection: "idle", availability: "poweredOff", sequence: 4))
     try await containerEventually {
         fixture.ui.home.conversation.bluetoothStatus == .disconnected
-            && fixture.ui.devices.state.connectionPresentation == .disconnected
     }
     #expect(fixture.ui.home.notices.errorToast == nil && state.issues.isEmpty)
     let processedBeforeTimeout = await fixture.runtime.agent.status().processedInputs
@@ -912,38 +905,37 @@ private func bluetoothEnvironment(
     let presentation = RuntimePresentation(
         rootSessionID: "bluetooth-root",
         effects: root.home.effects, expressions: root.home.expressions,
-        homeBluetooth: root.home.conversation, deviceBluetooth: root.devices.state)
+        homeBluetooth: root.home.conversation)
     func invocation(
         source: String = "applicationControl", session: String = "bluetooth-root", revision: String = "2",
-        extra: Bool = false, allowsSessionControl: Bool = true
+        extra: Bool = false
     ) -> FunctionInvocation {
         var parameters = ["phase": "connected", "revision": revision]
         if extra { parameters["unknown"] = "value" }
         return FunctionInvocation(
             call: FunctionRequest(
-                actionPath: ActionIdentifier(domain: "UI", module: "BluetoothStatus", function: "showBluetoothHome"),
+                actionPath: ActionIdentifier(domain: "Settings", module: "Bluetooth", function: "showBluetoothHome"),
                 parameters: parameters),
             context: ActionExecutionContext(
-                source: source, sessionID: session, inputID: UUID().uuidString,
-                allowsSessionControl: allowsSessionControl),
+                source: source, sessionID: session, inputID: UUID().uuidString),
             executionID: UUID().uuidString, results: ActionReportStore())
     }
-    for value in [
-        invocation(session: "retired-root"), invocation(extra: true), invocation(allowsSessionControl: false),
-    ] {
+    for value in [invocation(session: "retired-root"), invocation(extra: true)] {
         await #expect(throws: (any Error).self) {
-            _ = try await UIActions.showBluetoothHome(invocation: value, using: presentation)
+            _ = try await BluetoothIndicator(presentation: presentation).showBluetoothHome(invocation: value)
         }
     }
-    _ = try await UIActions.showBluetoothHome(invocation: invocation(), using: presentation)
+    _ = try await BluetoothIndicator(presentation: presentation).showBluetoothHome(invocation: invocation())
     #expect(root.home.conversation.bluetoothStatus == .connected)
     await #expect(throws: UIContainerError.stale) {
-        _ = try await UIActions.showBluetoothHome(invocation: invocation(revision: "1"), using: presentation)
+        _ = try await BluetoothIndicator(presentation: presentation).showBluetoothHome(
+            invocation: invocation(revision: "1"))
     }
     #expect(!root.devices.state.controlReady)
     await root.stop()
     await #expect(throws: UIContainerError.stale) {
-        _ = try await UIActions.showBluetoothHome(invocation: invocation(revision: "3"), using: presentation)
+        _ = try await BluetoothIndicator(presentation: presentation).showBluetoothHome(
+            invocation: invocation(revision: "3"))
     }
 }
 
@@ -1037,10 +1029,6 @@ func modelPreparationLoadingEyesCrossGatewayAgentAndExpressionAction(language: A
     await fixture.stop(activity: activity)
 }
 
-private struct UnusedLoadingHistory: HistoryPresentationCapability {
-    func showHistory(invocation: any FunctionInput) async throws { throw InjectedContainerFailure.operation(404) }
-}
-
 @Test(.actionCatalog) @MainActor func loadingExpressionStateCompletionPassesRealExecutorAndReturningTool() async throws
 {
     let root = UIContainer()
@@ -1049,11 +1037,9 @@ private struct UnusedLoadingHistory: HistoryPresentationCapability {
     let presentation = RuntimePresentation(
         rootSessionID: "loading-root",
         effects: root.home.effects, expressions: root.home.expressions,
-        homeBluetooth: root.home.conversation, deviceBluetooth: root.devices.state)
-    let module = UIModule(
-        expression: presentation, pose: presentation, updates: presentation, history: UnusedLoadingHistory(),
-        loading: presentation)
-    let definition = try #require(module.definitions.first { $0.path.description == "UI.Expression.setLoading" })
+        homeBluetooth: root.home.conversation)
+    let module = ExpressionActionApp(presentation: presentation, loading: presentation)
+    let definition = try #require(module.definitions.first { $0.path.description == "Expression.setLoading" })
     let binding = try BehaviorProtocolBindings.bind(definition)
     let registry = try ToolRegistry(modules: [DiagnosticTools(definitions: [binding])])
     let cases: [(HomeModelPreparation, String, String, String, Bool, Bool)] = [
@@ -1073,13 +1059,13 @@ private struct UnusedLoadingHistory: HistoryPresentationCapability {
     for (preparation, enabled, revision, source, rejected, showing) in cases {
         root.home.presentModelPreparation(preparation)
         let call = ToolRequest(
-            id: UUID().uuidString, toolPath: "UI.Expression.setLoading",
+            id: UUID().uuidString, toolPath: "Expression.setLoading",
             arguments: ["enabled": enabled, "revision": revision])
         let response = try #require(
             try await ToolExecutor(registry: registry).execute(
                 call,
                 context: ActionExecutionContext(
-                    source: source, sessionID: "loading-root", inputID: UUID().uuidString, allowsSessionControl: true),
+                    source: source, sessionID: "loading-root", inputID: UUID().uuidString),
                 returning: true))
         #expect(response.isError == rejected)
         if !rejected {

@@ -1,4 +1,3 @@
-import Actions
 import AgentCore
 import CallRuntime
 import ExecutionRuntime
@@ -10,13 +9,14 @@ import ModelKitOpenAI
 import StorageChat
 import Testing
 
+@testable import Actions
 @testable import Agents
 
 struct QwenCase: Codable, Sendable {
     let id: String
     let category: String
     let turns: [QwenTurn]
-    var skills: [String]?
+    var startupApps: [String]?
     var taskGoal: String?
     var cameraEnabled: Bool?
     var cameraBusy: Bool?
@@ -135,44 +135,22 @@ final class QwenFacts: Sendable {
         robot = QwenRobotFact(
             connected: scenario.robotConnected ?? true, controlAvailable: scenario.robotAvailable ?? true)
     }
-    func context() throws -> AgentStateContext {
-        let context = AgentStateContext()
-        try FixedPlatformState.register(in: context, camera: { [camera] in camera.read() })
-        try context.register(
-            "agents.applicationcontrol",
-            source: ContainerContextSource {
-                ContainerContextValue(["scene": "active", "modelPreparation": "idle"])
-            })
-        try context.register(
-            "agents.writer",
-            source: ContainerContextSource {
-                ContainerContextValue(["phase": "idle"])
-            })
-        try context.register(
-            "actions.camera", source: ContainerContextSource { [self] in ContainerContextValue(camera.read().business) }
-        )
-        try context.register("actions.robot", source: ContainerContextSource { [self] in ContainerContextValue(robot) })
-        try context.register(
-            "actions.robot.motion", source: ContainerContextSource { ContainerContextValue([String: String]()) })
-        for name in ["ui.navigation", "ui.camera", "ui.album", "ui.home.expression", "ui.island"] {
-            try context.register(name, source: ContainerContextSource { ContainerContextValue([String: String]()) })
-        }
-        try context.register(
-            "ui.windows",
-            source: ContainerContextSource { [self] in
-                ContainerContextValue(QwenWindowFacts(enabled: writerWindow))
-            })
-        try context.register(
-            "ui.web",
-            source: ContainerContextSource { [web] in
-                ContainerContextValue(web.read())
-            })
-        return context
+    func states() -> [BoundAppState] {
+        [
+            fixtureState("Camera.presentation", schema: .object([])) { [camera] in camera.read() },
+            fixtureState("NexArm.connection", schema: .object([])) { [robot] in robot },
+            fixtureState("UI.windows", schema: .object([])) { [writerWindow] in
+                QwenWindowFacts(enabled: writerWindow)
+            },
+            fixtureState("Web.pages", schema: .map(.string)) { [web] in web.read() },
+            fixtureState("Speech.speaking", schema: .object([])) {
+                SpeakingPolicySnapshot(enabled: true, wakeCondition: nil)
+            },
+        ]
     }
     func change(_ update: @Sendable (inout FixtureCameraFact) -> Void) throws { camera.update(update) }
 
 }
-struct QwenTools: ToolModule { let definitions: [ActionBinding] }
 
 actor QwenEffects {
     let scenario: QwenCase
@@ -197,7 +175,7 @@ actor QwenEffects {
             nextWait = 0
         }
         switch output.output {
-        case .actionCall(let call) where call.actionPath.description == "Shell.Scheduler.wait":
+        case .actionCall(let call) where call.actionPath.description == "wait":
             if call.scope == .start {
                 nextWait += 1
                 waitPath.append(nextWait)
@@ -232,7 +210,7 @@ actor QwenEffects {
     func perform(_ invocation: any FunctionInput) throws -> ActionCompletion {
         let path = invocation.call.actionPath.description
         let args = invocation.call.parameters
-        if path.hasPrefix("Camera.Capture.") {
+        if path.hasPrefix("Camera.") {
             switch invocation.call.actionPath.function {
             case "open", "retry":
                 if scenario.failure == "cameraPermission" {
@@ -274,7 +252,7 @@ actor QwenEffects {
                 return .value(#"{"mediaID":"\#(id)","width":640,"height":480}"#)
             case "savePhoto":
                 let id = try facts.camera.read().displayedMediaID
-                guard id != nil, id == args["mediaID"] else { throw CameraControlError.photoUnavailable }
+                guard id != nil, id == args["previewID"] else { throw CameraControlError.photoUnavailable }
                 if scenario.failure == "saveFailure" { throw QwenEvalError.syntheticFailure }
                 try facts.change {
                     $0.savedMediaID = id
@@ -287,7 +265,7 @@ actor QwenEffects {
             }
         }
         switch path {
-        case "System.Device.control":
+        case "Settings.Bluetooth.control":
             let operation = args["operation"] ?? ""
             if operation == "scan" { scanned = true }
             if operation == "connect" {
@@ -297,20 +275,12 @@ actor QwenEffects {
                 connected = true
             }
             return .value(try Self.json(["status": "accepted", "operation": operation]))
-        case "System.Device.readStatus":
+        case "Settings.Bluetooth.readStatus":
             let devices: [[String: Any]] =
                 scanned && scenario.failure != "noDevices"
                 ? [["id": "device_17", "name": "机械币"]] : []
             return .value(try Self.json(["poweredOn": true, "connected": connected, "devices": devices]))
-        case "System.Provider.readSettings":
-            return .value(#"{"cloudEnabled":true,"selectedModel":"qwen3.8-flash"}"#)
-        case "System.ModelResources.snapshotResources":
-            return .value(
-                #"{"groups":[{"id":"model_17","name":"Synthetic Model","installed":true,"download":{"state":"downloading","id":"model_17","progress":0.4}}]}"#
-            )
-        case "System.ModelResources.download", "System.ModelResources.cancel":
-            return .completed
-        case "History.Conversation.list":
+        case "History.list":
             var value: [String: Any] = [
                 "items": [["id": "dialog_17", "title": "昨天的拍照讨论", "preview": "我们讨论了拍照构图。"]],
                 "nextOffset": NSNull(),
@@ -321,10 +291,10 @@ actor QwenEffects {
                 ]
             }
             return .value(try Self.json(value))
-        case "History.Conversation.read":
+        case "History.read":
             guard args["id"] == "dialog_17" else { throw QwenEvalError.syntheticFailure }
             return .value(#"{"id":"dialog_17","turns":[{"user":"帮我拍张照","assistant":"照片已拍好"}],"nextOffset":null}"#)
-        case "Web.Page.browse":
+        case "Web.browse":
             if scenario.failure == "webLoad" { throw QwenEvalError.syntheticFailure }
             // Synthetic text evidence only; this evaluator does not open WebKit or create an image.
             facts.web.update { $0 = ["content": "remote", "url": args["url"] ?? ""] }
@@ -333,7 +303,7 @@ actor QwenEffects {
                     "windowID": "window_1", "url": args["url"] ?? "", "title": "合成网站首页",
                     "text": "测试网页已打开。", "diagnostics": "Synthetic evaluation page; no live website access.",
                 ]))
-        case "Web.Page.inspect":
+        case "Web.inspect":
             guard scenario.writerWindow == true, args["windowID"] == QwenWindowFacts.id else {
                 throw QwenEvalError.syntheticFailure
             }
@@ -342,8 +312,8 @@ actor QwenEffects {
                     "windowID": QwenWindowFacts.id, "title": "Writer 流程图",
                     "text": "开始 → 执行测试 → 结束", "diagnostics": "",
                 ]))
-        case "UI.Navigation.open", "UI.Window.focus", "UI.Window.minimize", "UI.Window.maximize",
-            "UI.Window.restore", "UI.Window.move", "UI.Window.close", "Camera.Capture.cancelCapture":
+        case "UI.focus", "UI.minimize", "UI.maximize",
+            "UI.restore", "UI.move", "UI.close":
             return .completed
         default:
             if path.hasPrefix("NexArm.") && scenario.failure == "robotPartial" {
@@ -360,7 +330,7 @@ actor QwenEffects {
 func qwenExpressionIssues(_ expected: QwenTurn, calls: [QwenCall]) -> [String] {
     guard let sequence = expected.expressionSequence else { return [] }
     var issues: [String] = []
-    let expressions = calls.filter { $0.path == "UI.Expression.express" }
+    let expressions = calls.filter { $0.path == "Expression.express" }
     let actual = expressions.compactMap { $0.parameters["emotion"] }
     if expected.unorderedExpressions == true ? actual.sorted() != sequence.sorted() : actual != sequence {
         issues.append("expressionSequence:\(actual)")
@@ -388,7 +358,7 @@ func qwenExpressionIssues(_ expected: QwenTurn, calls: [QwenCall]) -> [String] {
     }
     for expression in expressions {
         let paired = speech.filter { $0.round == expression.round && $0.waitPath == expression.waitPath }
-        if paired.count != 1 || paired.first?.channel != "Speech" {
+        if paired.count != 1 || paired.first?.channel != "Speech.Playback" {
             issues.append("expressionSpeechGroup:\(expression.parameters["emotion"] ?? "missing")")
             continue
         }
@@ -400,7 +370,10 @@ func qwenExpressionIssues(_ expected: QwenTurn, calls: [QwenCall]) -> [String] {
     return issues
 }
 
-func qwenIssues(_ expected: QwenTurn, calls: [QwenCall], skills: AgentTaskSkillState) -> [String] {
+func qwenIssues(
+    _ expected: QwenTurn, calls: [QwenCall], task: ForegroundTaskJournal.TaskRecord? = nil,
+    loaded: Set<String> = []
+) -> [String] {
     var issues = qwenExpressionIssues(expected, calls: calls)
     if let sequence = expected.robotSequence {
         let actual = calls.filter { $0.path.hasPrefix("NexArm.") }
@@ -415,7 +388,7 @@ func qwenIssues(_ expected: QwenTurn, calls: [QwenCall], skills: AgentTaskSkillS
             }
         }
     }
-    for call in calls where call.kind != "action" { issues.append("nonActionSkillCall:\(call.alias)") }
+    for call in calls where call.kind != "action" { issues.append("nonActionCall:\(call.alias)") }
     for alias in expected.required ?? [] where !calls.contains(where: { $0.alias == alias }) {
         issues.append("missing:\(alias)")
     }
@@ -454,92 +427,58 @@ func qwenIssues(_ expected: QwenTurn, calls: [QwenCall], skills: AgentTaskSkillS
         }
     }
     if let first = expected.first {
-        let business = calls.filter { !$0.path.hasPrefix("UI.Caption.") && !$0.path.hasPrefix("Speech.") }
+        let business = calls.filter { !$0.path.hasPrefix("Avatar.") && !$0.path.hasPrefix("Speech.") }
         if business.first?.alias != first { issues.append("first:\(first)") }
     }
-    if let task = expected.task, (skills.activeTaskID != nil) != task { issues.append("taskPresence:\(task)") }
-    if let status = expected.status, skills.tasks.first(where: { $0.id == skills.activeTaskID })?.status != status {
+    if let expectedTask = expected.task, (task != nil) != expectedTask { issues.append("taskPresence:\(expectedTask)") }
+    if let status = expected.status, task?.status != status {
         issues.append("taskStatus:\(status)")
     }
-    for id in expected.loaded ?? [] where !skills.loaded.contains(id) { issues.append("notLoaded:\(id)") }
-    for id in expected.unloaded ?? [] where skills.loaded.contains(id) { issues.append("stillLoaded:\(id)") }
+    for id in expected.loaded ?? [] where !loaded.contains(id) { issues.append("notLoaded:\(id)") }
+    for id in expected.unloaded ?? [] where loaded.contains(id) { issues.append("stillLoaded:\(id)") }
     return issues
 }
 
 func qwenRun(_ scenario: QwenCase, provider: OpenAIChat, requestLimit: Int = 32) async throws -> QwenCaseResult {
     let started = Date()
     let session = UUID().uuidString
-    let facts = try QwenFacts(scenario: scenario)
-    let state = try facts.context()
-    let configuration = try AgentConfigurations.load(named: "Assistant")
-    let fixed = try AssistantAgent.runtimeCapabilities(configuration.capabilities)
+    let facts = QwenFacts(scenario: scenario)
+    let effects = QwenEffects(scenario: scenario, facts: facts)
+    let actions = await AssistantActionBindings()
+    let task = TaskActionApp(tasks: actions)
+    let assembly = try fixtureActionAssembly(
+        states: facts.states() + task.appStates,
+        overrides: task.definitions + SystemActionApp.functions(messenger: actions)
+    ) { try await effects.perform($0) }
+    let state = AgentActionsContext()
+    try state.registerAppStates(
+        in: CapabilityModules.tree(for: assembly, startupPaths: Set(scenario.startupApps ?? [])))
     let history = AssistantHistoryStore()
     var initial = AssistantContextState()
-    var skills = AgentTaskSkillState()
-    try skills.initialize(fixed: fixed, baseSkills: AgentConfigurations.baseSkills(named: "Assistant"))
-    if let ids = scenario.skills, !ids.isEmpty {
-        let encoded = String(decoding: try JSONEncoder().encode(ids), as: UTF8.self)
-        _ = try skills.control("skill.load", arguments: ["skills": encoded], inputID: "setup", fixed: fixed)
-    }
     if let goal = scenario.taskGoal {
         let taskID = try await history.tasks.createTask(dialog: nil, agent: "assistant", goal: goal)
-        try skills.beginTask(goal: goal, taskID: taskID, sessionID: nil, inputID: "setup")
-        skills.tasks[skills.tasks.count - 1].sessionID = session
-        try skills.decisionCompleted()
+        var tasks = ForegroundTaskJournal()
+        try tasks.beginTask(goal: goal, taskID: taskID, sessionID: session, inputID: "setup")
+        try tasks.settleTask()
+        initial.taskState = tasks
     }
-    initial.skillState = skills
     let repository = try AgentContextRepository(agent: .assistant, scope: UUID().uuidString, state: initial)
     let model = QwenBoundedChat(provider, requestLimit: requestLimit)
     let agent = try AssistantAgent(stateContext: state, chat: model, conversations: history, context: repository)
+    actions.bind(agent)
     let speechRequests = try await bindSpeechRequests(agent)
     let manager = AgentManager()
     try await manager.register(agent)
-    let inputGateway = InputGateway(manager: manager)
-    let effects = QwenEffects(scenario: scenario, facts: facts)
-    var actionBindings: [ActionBinding] = []
-    var toolBindings: [ActionBinding] = []
-    var aliases: [String: String] = [:]
-    var installed = Set(actionBindings.map { $0.path.description })
-    for registry in try [fixed] + AgentConfigurations.skillRegistries() {
-        for action in registry.actions {
-            let path = action.path.description
-            aliases[path] = action.alias
-            guard installed.insert(path).inserted else { continue }
-            actionBindings.append(
-                ActionBinding(
-                    path: .init(domain: action.path.domain, module: action.path.module, function: action.path.function),
-                    displayName: path, kind: .finite, completion: "Synthetic device feedback; no native effect.",
-                    completing: { try await effects.perform($0) }))
-        }
-        for tool in registry.tools {
-            aliases[tool.path] = tool.alias
-            guard installed.insert(tool.path).inserted else { continue }
-            toolBindings.append(
-                ActionBinding(
-                    path: tool.path,
-                    handler: { invocation in
-                        let result = try await effects.perform(invocation)
-                        guard case .value(let value) = result else { throw QwenEvalError.fixture }
-                        return value
-                    }))
-        }
+    let inputGateway = AgentPeerTransport(manager: manager)
+    let resultDelivery = AgentExecutionFeedbackDelivery(manager: manager)
+    let scheduler = ChannelScheduler(registry: assembly.actions) {
+        await resultDelivery.deliverActionResult($0)
     }
-    for grant in fixed.internalActions where installed.insert(grant.path.description).inserted {
-        actionBindings.append(
-            ActionBinding(
-                path: .init(domain: grant.path.domain, module: grant.path.module, function: grant.path.function),
-                displayName: grant.path.description, kind: .finite, completion: "Synthetic presentation.",
-                completing: { _ in .completed }))
-    }
-    let scheduler = ChannelScheduler(registry: try ActionRegistry(definitions: actionBindings)) {
-        await inputGateway.deliverActionResult($0)
-    }
-    let gateway = await OutputGateway(
+    let gateway = await AgentOutputRouter(
         manager: manager, requests: inputGateway,
-        tools: try ToolRegistry(modules: [QwenTools(definitions: toolBindings)]), actions: scheduler, sink: { _ in })
+        tools: assembly.tools, actions: scheduler, actionFeedback: .terminal, sink: { _ in })
     try await agent.start()
-    let consumer = try await gateway.consumer(for: agent)
-    let frozenAliases = aliases
+    let consumer = try await gateway.bindOutput(for: agent)
     let pump = Task {
         do {
             try await IndependentOutputWorkflow.consumeGeneration(fixtureOutputs(agent)) { output in
@@ -550,8 +489,8 @@ func qwenRun(_ scenario: QwenCase, provider: OpenAIChat, requestLimit: Int = 32)
                 } else {
                     speechText = nil
                 }
-                await effects.record(output, aliases: frozenAliases, speechText: speechText)
-                _ = try await consumer.execute(output)
+                await effects.record(output, aliases: [:], speechText: speechText)
+                _ = try await consumer.route(output)
             }
         } catch is CancellationError {
             // Owned teardown cancels and joins the consumer after every accepted input has ended.
@@ -570,13 +509,21 @@ func qwenRun(_ scenario: QwenCase, provider: OpenAIChat, requestLimit: Int = 32)
                 try await Task.sleep(for: .milliseconds(20))
             }
             let snapshot = try await repository.snapshot()
-            let current = try #require(snapshot.state.skillState)
+            let current = snapshot.state.taskState
             let calls = await effects.calls.filter { $0.input == input.id }
-            let task = current.tasks.first { $0.id == current.activeTaskID }
+            let task = current?.tasks.first { $0.id == current?.activeTaskID }
+            let access = try AgentConfigurations.appAccess(named: "Assistant")
+            let view = try state.mountedApps(session: session, role: agent.descriptor.id.rawValue, access: access)
+            func loadedPaths(_ node: ActionCapabilityMount.View) -> [String] {
+                guard node.expanded else { return [] }
+                return [node.path] + node.children.flatMap(loadedPaths)
+            }
+            let loaded = view.map(loadedPaths)?.filter { !$0.isEmpty } ?? []
             results.append(
                 .init(
-                    input: input.id, calls: calls, issues: qwenIssues(turn, calls: calls, skills: current),
-                    loaded: current.loaded, taskGoal: task?.goal, taskStatus: task?.status))
+                    input: input.id, calls: calls,
+                    issues: qwenIssues(turn, calls: calls, task: task, loaded: Set(loaded)),
+                    loaded: loaded, taskGoal: task?.goal, taskStatus: task?.status))
             if !(await effects.failures.isEmpty) { break }
         }
     } catch { await effects.fail("evaluation:\(error)") }
@@ -585,14 +532,6 @@ func qwenRun(_ scenario: QwenCase, provider: OpenAIChat, requestLimit: Int = 32)
     pump.cancel()
     await pump.value
     let archive = try await history.snapshot()
-    for request in archive.current.turns.flatMap({ $0.modelRequests ?? [] }) {
-        for alias in ["skill.load", "skill.unload"] where request.response.contains("<\(alias)") {
-            let text = request.response.trimmingCharacters(in: .whitespacesAndNewlines)
-            if text.range(of: "^<\(alias)\\b[^<>]*/>$", options: .regularExpression) == nil {
-                await effects.fail("controlMustBeOnlyOutput:\(alias)")
-            }
-        }
-    }
     return QwenCaseResult(
         id: scenario.id, category: scenario.category, seconds: Date().timeIntervalSince(started),
         turns: results, runtimeIssues: await effects.failures, archive: archive)

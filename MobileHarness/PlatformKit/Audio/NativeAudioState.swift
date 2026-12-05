@@ -57,19 +57,15 @@ final class NativeAudioInterruption: Sendable {
         for observer in observers { NotificationCenter.default.removeObserver(observer) }
         observers.removeAll()
     }
-    func snapshot() throws -> Data {
+    func currentRoute() -> NativeAudioRoute {
         #if os(iOS)
             let route = AVAudioSession.sharedInstance().currentRoute
-            return try NativeSystemState.encode([
-                "inputs": Array(Set(route.inputs.map { $0.portType.rawValue })).sorted(),
-                "outputs": Array(Set(route.outputs.map { $0.portType.rawValue })).sorted(),
-                "inputMuted": AVAudioApplication.shared.isInputMuted,
-                "interrupted": interruption.snapshot() as Any? ?? NSNull(),
-            ])
+            return .init(
+                inputs: Array(Set(route.inputs.map { $0.portType.rawValue })).sorted(),
+                outputs: Array(Set(route.outputs.map { $0.portType.rawValue })).sorted(),
+                inputMuted: AVAudioApplication.shared.isInputMuted, interrupted: interruption.snapshot())
         #else
-            return try NativeSystemState.encode([
-                "inputs": [String](), "outputs": [String](), "inputMuted": NSNull(), "interrupted": NSNull(),
-            ])
+            return .init(inputs: [], outputs: [], inputMuted: nil, interrupted: nil)
         #endif
     }
     static var microphoneAuthorization: String {

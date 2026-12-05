@@ -1,9 +1,10 @@
+import Actions
 import AgentCore
 import Foundation
 import FunctionContracts
 import Gateway
 
-/// Agent-owned interpretation and policy; Gateway sees only the injected neutral execution engine.
+/// Composition inputs for peer delivery and role execution feedback.
 public struct AgentGatewayConfiguration: Sendable {
     public let catalog: ActionCatalogSnapshot
     public let policy: CommunicationPolicy?
@@ -11,7 +12,7 @@ public struct AgentGatewayConfiguration: Sendable {
     public let observedContracts: Set<String>
     public let observeEvent: (@Sendable (AgentInput) async throws -> Void)?
     public let publicationSettled: @Sendable (AgentInput, Set<AgentID>, [AgentID: String]) async -> Void
-    public let sink: OutputGateway.Sink
+    public let sink: AgentOutputRouter.Sink
     public init(
         catalog: ActionCatalogSnapshot, policy: CommunicationPolicy? = nil,
         signalSummary: @escaping @Sendable (AgentInput) -> String = { _ in "" },
@@ -19,7 +20,7 @@ public struct AgentGatewayConfiguration: Sendable {
         publicationSettled: @escaping @Sendable (AgentInput, Set<AgentID>, [AgentID: String]) async -> Void = {
             _, _, _ in
         },
-        sink: @escaping OutputGateway.Sink = { _ in }
+        sink: @escaping AgentOutputRouter.Sink = { _ in }
     ) {
         self.catalog = catalog
         self.policy = policy
@@ -33,9 +34,22 @@ public struct AgentGatewayConfiguration: Sendable {
 public struct AgentGatewayCapabilities: Sendable {
     public let observations: AgentObservationAccess
     public let manager: AgentManager
-    public let input: InputGateway
-    public let output: OutputGateway
+    public let input: AgentPeerTransport
+    public let output: AgentOutputRouter
     public let execution: any ActionExecutionEngine
+    public let actions: ActionsContainer?
+
+    init(
+        observations: AgentObservationAccess, manager: AgentManager, input: AgentPeerTransport,
+        output: AgentOutputRouter, execution: any ActionExecutionEngine, actions: ActionsContainer? = nil
+    ) {
+        self.observations = observations
+        self.manager = manager
+        self.input = input
+        self.output = output
+        self.execution = execution
+        self.actions = actions
+    }
 }
 public struct AgentObservationSession: Sendable {
     let scope: GatewayObservationSession

@@ -1,4 +1,3 @@
-import Actions
 import AgentCore
 import CallRuntime
 import ExecutionRuntime
@@ -8,6 +7,7 @@ import PlatformKit
 import StorageCore
 import Testing
 
+@testable import Actions
 @testable import Agents
 @testable import ExecutionRuntime
 @testable import Gateway
@@ -37,10 +37,10 @@ private actor ObservationGate {
 }
 
 private func observationCall(
-    _ path: ActionPath, input: AgentInput, channel: String, parameters: [String: String] = [:]
+    _ path: ActionPath, input: AgentInput, parameters: [String: String] = [:]
 ) -> ScheduledAction {
     ScheduledAction(
-        source: .assistant, input: input, call: ActionCall(actionPath: path, channel: channel, parameters: parameters),
+        source: .assistant, input: input, call: ActionCall(actionPath: path, parameters: parameters),
         executionID: UUID().uuidString)
 }
 
@@ -50,7 +50,7 @@ func actionObservationTracksParallelChannelsAndQueuedWorkWithoutFeedbackOptIn()
 {
     let arm = ObservationGate()
     let speech = ObservationGate()
-    let armPath = ActionPath(domain: "NexArm", module: "Gesture", function: "dance")
+    let armPath = ActionPath(domain: "NexArm", module: "", function: "dance")
     let speechPath = ActionPath(domain: "Speech", module: "Playback", function: "speak")
     let registry = try ActionRegistry(definitions: [
         ActionBinding(path: armPath, displayName: "测试动作", kind: .finite, completion: "Fixture gate.") { _ in
@@ -67,9 +67,9 @@ func actionObservationTracksParallelChannelsAndQueuedWorkWithoutFeedbackOptIn()
     #expect(initial?.records.isEmpty == true)
     let input = AgentInput(
         id: UUID().uuidString, sessionID: UUID().uuidString, payload: .event("observation"))
-    let armID = try await scheduler.enqueue(invocation: observationCall(armPath, input: input, channel: "Robot"))
-    let speechID = try await scheduler.enqueue(invocation: observationCall(speechPath, input: input, channel: "Speech"))
-    let queuedID = try await scheduler.enqueue(invocation: observationCall(armPath, input: input, channel: "Robot"))
+    let armID = try await scheduler.enqueue(invocation: observationCall(armPath, input: input))
+    let speechID = try await scheduler.enqueue(invocation: observationCall(speechPath, input: input))
+    let queuedID = try await scheduler.enqueue(invocation: observationCall(armPath, input: input))
     await arm.waitForEntry()
     await speech.waitForEntry()
     let snapshot = await scheduler.executionSnapshot()
@@ -91,7 +91,7 @@ func actionObservationTracksParallelChannelsAndQueuedWorkWithoutFeedbackOptIn()
     async throws
 {
     let gate = ObservationGate()
-    let path = ActionPath(domain: "NexArm", module: "Gesture", function: "dance")
+    let path = ActionPath(domain: "NexArm", module: "", function: "dance")
     let scheduler = ChannelScheduler(
         registry: try ActionRegistry(definitions: [
             ActionBinding(path: path, displayName: "测试动作", kind: .finite, completion: "Committed fixture is joined.") {
@@ -101,9 +101,9 @@ func actionObservationTracksParallelChannelsAndQueuedWorkWithoutFeedbackOptIn()
         ]))
     let input = AgentInput(
         id: UUID().uuidString, sessionID: UUID().uuidString, payload: .event("cancel"))
-    let activeID = try await scheduler.enqueue(invocation: observationCall(path, input: input, channel: "Robot"))
+    let activeID = try await scheduler.enqueue(invocation: observationCall(path, input: input))
     await gate.waitForEntry()
-    let queuedID = try await scheduler.enqueue(invocation: observationCall(path, input: input, channel: "Robot"))
+    let queuedID = try await scheduler.enqueue(invocation: observationCall(path, input: input))
     let stream = try await scheduler.observeExecutions()
     let cancel = Task { await scheduler.cancel(scope: .input(input.id), source: AgentID(rawValue: "assistant")) }
     for await snapshot in stream {
@@ -130,12 +130,12 @@ func actionObservationTracksParallelChannelsAndQueuedWorkWithoutFeedbackOptIn()
     let input = AgentInput(
         id: UUID().uuidString, sessionID: UUID().uuidString, payload: .event("bounds"))
     let path = ActionPath(domain: "Fixture", module: "Control", function: "work")
-    let active = observationCall(path, input: input, channel: "Robot")
+    let active = observationCall(path, input: input)
     ledger.admit(active, kind: .finite)
     ledger.transition(active.executionID, to: .running)
     var lastID = UUID().uuidString
     for _ in 0..<20 {
-        let job = observationCall(path, input: input, channel: "Speech")
+        let job = observationCall(path, input: input)
         ledger.admit(job, kind: .finite)
         ledger.transition(job.executionID, to: .succeeded, completion: .completed)
         lastID = job.executionID
@@ -152,7 +152,7 @@ func actionObservationTracksParallelChannelsAndQueuedWorkWithoutFeedbackOptIn()
 }
 
 @Test(.actionCatalog) func actionObservationPublishesStructuredFailureAndRejectsExcessSubscribers() async throws {
-    let path = ActionPath(domain: "NexArm", module: "Gesture", function: "dance")
+    let path = ActionPath(domain: "NexArm", module: "", function: "dance")
     let scheduler = ChannelScheduler(
         registry: try ActionRegistry(definitions: [
             ActionBinding(path: path, displayName: "测试动作", kind: .finite, completion: "Failure fixture.") {
@@ -165,7 +165,7 @@ func actionObservationTracksParallelChannelsAndQueuedWorkWithoutFeedbackOptIn()
     await #expect(throws: ChannelScheduler.ObservationError.self) { try await scheduler.observeExecutions() }
     let input = AgentInput(
         id: UUID().uuidString, sessionID: UUID().uuidString, payload: .event("failure"))
-    try await scheduler.enqueue(invocation: observationCall(path, input: input, channel: "Robot"))
+    try await scheduler.enqueue(invocation: observationCall(path, input: input))
     try await scheduler.finish(scope: .input(input.id), source: AgentID(rawValue: "assistant"))
     let result = try #require(await scheduler.executionSnapshot().records.first)
     #expect(result.phase == .failed)
@@ -208,7 +208,7 @@ func actionObservationTracksParallelChannelsAndQueuedWorkWithoutFeedbackOptIn()
     let input = AgentInput(
         id: UUID().uuidString, sessionID: UUID().uuidString, payload: .event("metadata fixture"))
     let id = try await scheduler.enqueue(
-        invocation: observationCall(path, input: input, channel: "CustomLane", parameters: parameters))
+        invocation: observationCall(path, input: input, parameters: parameters))
     try await scheduler.finish(scope: .input(input.id), source: AgentID(rawValue: "assistant"))
     let snapshot = await scheduler.executionSnapshot()
     let deadline = ContinuousClock.now.advanced(by: .seconds(2))
@@ -222,7 +222,7 @@ func actionObservationTracksParallelChannelsAndQueuedWorkWithoutFeedbackOptIn()
     #expect(shortened.utf8.count <= 2048 && shortened.hasSuffix("…[truncated]"))
     #expect(shortened.hasPrefix(String(repeating: "汉", count: 650)))
     #expect(item.output == "实际输出")
-    #expect(item.channel == "CustomLane")
+    #expect(item.channel == "NewDomain.Control")
     #expect(item.status == "Completed")
     #expect(snapshot.records.first?.path == path.executionIdentifier)
     #expect(await scheduler.resultSnapshot().isEmpty)
@@ -267,7 +267,7 @@ func actionObservationTracksParallelChannelsAndQueuedWorkWithoutFeedbackOptIn()
         ]))
     let input = AgentInput(
         id: UUID().uuidString, sessionID: UUID().uuidString, payload: .event("fixture"))
-    _ = try await scheduler.enqueue(invocation: observationCall(path, input: input, channel: "Fixture"))
+    _ = try await scheduler.enqueue(invocation: observationCall(path, input: input))
     try await scheduler.finish(scope: .input(input.id), source: .assistant)
     let record = try #require(await scheduler.executionSnapshot().records.first)
     #expect(record.phase == .failed)
@@ -298,7 +298,7 @@ func cancelledActionPresentationRetainsOnlyIndependentRealIssues(_ mixed: Bool) 
     )
     .withExecutionFailure(.cancelled, description: "CancellationError()")
     let record = ActionExecutionRecord(
-        id: UUID().uuidString, path: .init(domain: "UI", module: "Caption", function: "print"),
+        id: UUID().uuidString, path: .init(domain: "Avatar", module: "", function: "print"),
         source: AgentID.assistant.rawValue, sessionID: UUID().uuidString,
         inputID: UUID().uuidString, channel: "Display",
         semantics: .finite, phase: mixed ? .failed : .cancelled, completion: .report(report))

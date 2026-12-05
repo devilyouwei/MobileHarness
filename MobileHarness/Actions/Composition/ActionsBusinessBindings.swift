@@ -15,15 +15,9 @@
 
     @MainActor public protocol ActionsCameraAccess: AnyObject {
         func pauseVisionForModelMaintenance() async
-        func previewSnapshot(scope: String) async throws -> MultimodalContextSnapshot
-        func resetPreviewSelection(scope: String) async
     }
     @MainActor public protocol ActionsDeviceAccess: AnyObject {
-        func openPage()
-        func closePage()
-        func openSystemSettings()
-        var initialFence: String { get }
-        func stopFence() -> String
+        var snapshot: BluetoothViewSnapshot { get }
     }
     @MainActor public struct ActionsHostCapabilities {
         public let camera: any ActionsCameraAccess
@@ -31,6 +25,7 @@
         public let facades: ActionsUIFacades
     }
     @MainActor public struct ActionsDependencies {
+        let diagnostics: DiagnosticsSources?
         let cache: CacheContainer
         let files: FilesContainer
         let model: ModelContainer
@@ -42,6 +37,7 @@
         let devices: @Sendable () throws -> any DeviceRepository
         let connectVision: @MainActor (String, Bool, any CameraOutputHandling) async throws -> Void
         public init(
+            diagnostics: DiagnosticsSources? = nil,
             files: FilesContainer, cache: CacheContainer = CacheContainer(), model: ModelContainer,
             platform: PlatformContainer, ui: UIContainer,
             presentationLanguage: @escaping @Sendable () -> AppLanguage = { .english },
@@ -50,6 +46,7 @@
             devices: @escaping @Sendable () throws -> any DeviceRepository,
             connectVision: @escaping @MainActor (String, Bool, any CameraOutputHandling) async throws -> Void
         ) {
+            self.diagnostics = diagnostics
             self.cache = cache
             self.files = files
             self.model = model
@@ -115,8 +112,7 @@
         }
     }
     @MainActor public struct ActionsBusinessBindings {
-        public let readWebScreenshot: @Sendable (String) async throws -> MultimodalContextSnapshot
-        public let readPresentationSnapshots: @Sendable (String) async throws -> MultimodalContextSnapshot
+        public let presentForegroundTask: @MainActor @Sendable (ForegroundTaskJournal) -> Void
         public let artifactStreaming: (any ArtifactStreaming)?
         public let writerArtifacts: (any WriterArtifactsControlling)?
         public let writerModel: (@Sendable () async throws -> ChatModel)?
@@ -126,15 +122,14 @@
         public let decisionStatus: @MainActor @Sendable (String) -> Void
         public let decisionConfiguration:
             (@Sendable () async throws -> (String?, (@Sendable () async throws -> ChatModel)?))?
+        public let capabilities: ActionCapabilityNode
         public let catalog: ActionCatalogSnapshot
         public let settings: any ProviderSettingsStaging
         public let discovery: any ProviderDiscoveryStaging
-        public let providerPresentation: any ProviderPresentationRegistering
         public let resources: [ResourceDefinition]
         public let connectionFacts:
             @MainActor @Sendable () throws -> PlatformKit.StateSignalListener<NexArmConnectionFacts>
-        public let trackingAvailable: @Sendable () async -> Bool
-        public let bindTracking: @MainActor (@escaping @Sendable () async -> Bool) -> Void
+        public let personPose: @MainActor @Sendable (PersonPoseInput) async throws -> Void
         public let bindDeferredFailure: @MainActor (@escaping @Sendable (DeferredActionFailure) async -> Bool) -> Void
         public let observeTranscript: @MainActor @Sendable (String, String) throws -> Void
         public let output: @Sendable (ActionOutputObservation) async -> Void
@@ -144,9 +139,8 @@
         public let decodeResources: @Sendable (String) throws -> ModelResourceViewSnapshot
         public let makeVoice: @MainActor (ActionsVoiceHost) throws -> ActionsVoiceExecution
         public init(
-            catalog: ActionCatalogSnapshot,
-            readWebScreenshot: @escaping @Sendable (String) async throws -> MultimodalContextSnapshot,
-            readPresentationSnapshots: @escaping @Sendable (String) async throws -> MultimodalContextSnapshot,
+            catalog: ActionCatalogSnapshot, capabilities: ActionCapabilityNode,
+            presentForegroundTask: @escaping @MainActor @Sendable (ForegroundTaskJournal) -> Void = { _ in },
             artifactStreaming: (any ArtifactStreaming)? = nil,
             writerArtifacts: (any WriterArtifactsControlling)? = nil,
             writerModel: (@Sendable () async throws -> ChatModel)? = nil,
@@ -159,12 +153,10 @@
             decisionStatus: @escaping @MainActor @Sendable (String) -> Void = { _ in },
             inputQueueStatus: @escaping @MainActor @Sendable (Int, Int) -> Void = { _, _ in },
             settings: any ProviderSettingsStaging, discovery: any ProviderDiscoveryStaging,
-            providerPresentation: any ProviderPresentationRegistering,
             resources: [ResourceDefinition],
             connectionFacts:
                 @escaping @MainActor @Sendable () throws -> PlatformKit.StateSignalListener<NexArmConnectionFacts>,
-            trackingAvailable: @escaping @Sendable () async -> Bool,
-            bindTracking: @escaping @MainActor (@escaping @Sendable () async -> Bool) -> Void,
+            personPose: @escaping @MainActor @Sendable (PersonPoseInput) async throws -> Void,
             bindDeferredFailure:
                 @escaping @MainActor (@escaping @Sendable (DeferredActionFailure) async -> Bool) -> Void,
             observeTranscript: @escaping @MainActor @Sendable (String, String) throws -> Void,
@@ -177,8 +169,7 @@
             decodeResources: @escaping @Sendable (String) throws -> ModelResourceViewSnapshot,
             makeVoice: @escaping @MainActor (ActionsVoiceHost) throws -> ActionsVoiceExecution
         ) {
-            self.readWebScreenshot = readWebScreenshot
-            self.readPresentationSnapshots = readPresentationSnapshots
+            self.presentForegroundTask = presentForegroundTask
             self.artifactStreaming = artifactStreaming
             self.writerArtifacts = writerArtifacts
             self.writerModel = writerModel
@@ -186,14 +177,13 @@
             self.decisionConfiguration = decisionConfiguration
             self.decisionStatus = decisionStatus
             self.inputQueueStatus = inputQueueStatus
+            self.capabilities = capabilities
             self.catalog = catalog
             self.settings = settings
             self.discovery = discovery
-            self.providerPresentation = providerPresentation
             self.resources = resources
             self.connectionFacts = connectionFacts
-            self.trackingAvailable = trackingAvailable
-            self.bindTracking = bindTracking
+            self.personPose = personPose
             self.bindDeferredFailure = bindDeferredFailure
             self.observeTranscript = observeTranscript
             self.output = output

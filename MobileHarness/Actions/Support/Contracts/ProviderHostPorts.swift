@@ -57,7 +57,6 @@ public struct ProviderDiscoveryConfiguration: Sendable {
         self.key = key
     }
 }
-public enum ProviderPresentationOperation: Sendable { case restore, save }
 @MainActor public protocol ProviderSettingsStaging: Sendable {
     func stageRestore(sessionID: String) throws -> String
     func stageSave(_ value: ProviderSettings, sessionID: String) throws -> String
@@ -67,8 +66,4 @@ public enum ProviderPresentationOperation: Sendable { case restore, save }
 public protocol ProviderDiscoveryStaging: Sendable {
     func stage(_ configuration: ProviderDiscoveryConfiguration, sessionID: String) async throws -> String
     func discard(_ requestID: String, sessionID: String) async
-}
-@MainActor public protocol ProviderPresentationRegistering: Sendable {
-    func register(_ id: String, operation: ProviderPresentationOperation) throws
-    func discard(_ id: String)
 }

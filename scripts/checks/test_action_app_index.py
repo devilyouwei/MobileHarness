@@ -1,0 +1,303 @@
+"""Source-index checks that run without compiling the Actions target."""
+import json
+from pathlib import Path
+import re
+import runpy
+from tempfile import TemporaryDirectory
+import unittest
+import xml.etree.ElementTree as ET
+
+
+generate = runpy.run_path(str(Path(__file__).resolve().parents[1] / 'resources/index-action-apps.py'))['generate']
+
+
+class ActionAppIndexTests(unittest.TestCase):
+    def setUp(self):
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.apps = Path(temp.name) / 'Apps'
+        self.apps.mkdir()
+
+    def put(self, name, body):
+        file = self.apps / name
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(body, encoding='utf-8')
+        return file
+
+    def test_moving_sources_and_guides_preserves_the_index(self):
+        entry = self.put('Album/AlbumActionApp.swift', '')
+        guide = self.put('Album/Window/Instructions.en.md', '<!-- path: Album.Window -->\nOpen the window.\n')
+        before = generate(self.apps)
+        entry.rename(self.apps / entry.name)
+        guide.rename(self.put('Shared guides/en/Instructions.en.md', ''))
+        self.put('Assets/Album.bundle/IgnoredActionApp.swift', '')
+        self.assertEqual(generate(self.apps), before)
+        self.assertIn('[AlbumActionApp.self]', before)
+        self.assertIn('"Album.Window": ["en": "Open the window.\\n"]', before)
+        self.assertNotIn('<!--', before)
+
+    def test_duplicate_scopes_and_entry_types_report_errors(self):
+        self.put('One/Instructions.en.md', '<!-- path: Album.Window -->\nFirst')
+        self.put('Two/Resources/Instructions.en.md', '<!-- path: Album.Window -->\nSecond')
+        with self.assertRaisesRegex(ValueError, 'Duplicate instructions'):
+            generate(self.apps)
+        (self.apps / 'Two/Resources/Instructions.en.md').unlink()
+        for name in ['One', 'Two']:
+            self.put(name + '/AlbumActionApp.swift', '')
+        with self.assertRaisesRegex(ValueError, 'duplicate app entry'):
+            generate(self.apps)
+
+    def test_only_system_can_supply_the_root_guide(self):
+        guide = self.put('Notes/Instructions.en.md', '<!-- path:  -->\nGuide')
+        with self.assertRaisesRegex(ValueError, 'root workflow'):
+            generate(self.apps)
+        guide.unlink()
+        system = self.apps.parent / 'System'
+        system.mkdir()
+        (system / 'Instructions.en.md').write_text('<!-- path:  -->\nRoot guide')
+        self.assertIn('"": ["en": "Root guide"]', generate(self.apps))
+
+    def test_malformed_scope_reports_the_source(self):
+        self.put('Notes/Instructions.en.md', '<!-- path: Album..Window -->\nGuide')
+        with self.assertRaisesRegex(ValueError, 'Notes/Instructions.en.md'):
+            generate(self.apps)
+
+    def test_language_variants_are_indexed_without_a_required_guide(self):
+        self.put('Notes/NotesActionApp.swift', '')
+        self.assertNotIn('"Notes":', generate(self.apps))
+        for language, body in [('en', 'Read a note.'), ('zh-Hans', '读取笔记。')]:
+            self.put(f'Notes/Resources/Instructions.{language}.md', '<!-- path: Notes -->\n' + body)
+        index = generate(self.apps)
+        self.assertIn('"en": "Read a note."', index)
+        self.assertIn('"zh-Hans": "读取笔记。"', index)
+
+    def test_unsuffixed_and_empty_guides_are_rejected(self):
+        self.put('Notes/Resources/Instructions.md', '<!-- path: Notes -->\nGuide')
+        with self.assertRaisesRegex(ValueError, 'Invalid instruction filename'):
+            generate(self.apps)
+        (self.apps / 'Notes/Resources/Instructions.md').unlink()
+        self.put('Notes/Resources/Instructions.en.md', '<!-- path: Notes -->\n  \n')
+        with self.assertRaisesRegex(ValueError, 'Empty instructions'):
+            generate(self.apps)
+
+
+class ActionDocumentationTests(unittest.TestCase):
+    def test_shipped_nodes_have_unique_addresses_and_localized_discovery_docs(self):
+        actions = Path(__file__).resolve().parents[2] / 'MobileHarness/Actions'
+        catalogs = {p.stem: json.loads(p.read_text()) for p in actions.rglob('*.xcstrings')}
+        paths = set()
+        for folder in (actions / 'System', actions / 'Apps'):
+            for source in folder.rglob('*.swift'):
+                for args in re.findall(r'@Node\(([^)]*)\)', source.read_text()):
+                    with self.subTest(source=source, args=args):
+                        match = re.fullmatch(r'\s*path:\s*"([\w.-]*)",\s*doc:\s*"([\w.-]+)"\s*', args)
+                        self.assertIsNotNone(match)
+                        path, table = match.groups()
+                        self.assertNotIn(path, paths)
+                        paths.add(path)
+                        localized = catalogs[table]['strings']['summary' if not path else path + '.summary']['localizations']
+                        for language in ('en', 'zh-Hans'):
+                            self.assertTrue(localized[language]['stringUnit']['value'].strip())
+        self.assertIn('', paths)
+        for path in paths:
+            if '.' in path:
+                self.assertIn(path.rsplit('.', 1)[0], paths)
+
+    def test_bilingual_catalog_and_missing_translation(self):
+        package = runpy.run_path(str(Path(__file__).resolve().parents[1] / 'resources/package-action-docs.py'))
+        with TemporaryDirectory() as temporary:
+            file = Path(temporary) / 'System.xcstrings'
+            variants = {lang: {'stringUnit': {'value': value}} for lang, value in [('en', 'Wait'), ('zh-Hans', '等待')]}
+            catalog = {'sourceLanguage': 'en', 'version': '1.0', 'strings': {'wait.doc': {'localizations': variants}}}
+            file.write_text(json.dumps(catalog))
+            result = package['tables']([file])
+            self.assertEqual(result[Path('zh-Hans.lproj/System.strings')], {'wait.doc': '等待'})
+            with self.assertRaisesRegex(ValueError, 'duplicate localization table'):
+                package['tables']([file, file])
+            del variants['zh-Hans']
+            file.write_text(json.dumps(catalog))
+            with self.assertRaisesRegex(ValueError, 'missing zh-Hans for wait.doc'):
+                package['tables']([file])
+
+
+class AppInterfaceTests(unittest.TestCase):
+    def test_nodes_document_members_at_their_declared_paths(self):
+        actions = Path(__file__).resolve().parents[2] / 'MobileHarness/Actions'
+        catalogs = {p.stem: json.loads(p.read_text())['strings'] for p in actions.rglob('*.xcstrings')}
+        addresses = set()
+        for source in (actions / 'Apps').rglob('*.swift'):
+            text = source.read_text()
+            match = re.search(r'@Node\(path: "([^"]+)", doc: "([^"]+)"', text)
+            members = re.findall(r'@(?:Action|State)\(\s*name: "([^"]+)"', text)
+            if not match:
+                self.assertFalse(members, source)
+                continue
+            node, table = match.groups()
+            module = node.partition('.')[2]
+            for member in members:
+                with self.subTest(node=node, member=member):
+                    self.assertNotIn('.', member)
+                    address = node + '.' + member
+                    self.assertNotIn(address, addresses)
+                    addresses.add(address)
+                    key = '.'.join(filter(None, (module, member, 'doc')))
+                    self.assertIn(key, catalogs[table])
+
+    def test_workspace_settings_and_album_keep_business_entry_points(self):
+        root = Path(__file__).resolve().parents[2] / 'MobileHarness/Actions/Apps'
+        index = generate(root)
+        for scope in ('Artifacts.Files', 'Settings.Bluetooth'):
+            self.assertIn('"' + scope + '":', index)
+        self.assertNotIn('"Album.Window":', index)
+        self.assertNotIn('BluetoothActionApp.self', index)
+
+    def test_settings_children_keep_model_resources_in_one_node(self):
+        settings = Path(__file__).resolve().parents[2] / 'MobileHarness/Actions/Apps/Settings'
+        sources = [source.read_text() for source in settings.rglob('*.swift')]
+        nodes = dict(re.findall(r'@Node\(path: "([^"]+)", doc: "([^"]+)"', '\n'.join(sources)))
+        for child in ('Bluetooth', 'Models', 'Provider'):
+            self.assertIn('Settings.' + child, nodes)
+        self.assertFalse(any(path.startswith('Settings.Models.') for path in nodes))
+        for name in ('Models.inventory.doc', 'Provider.confirmed.doc'):
+            table = settings / name.split('.')[0] / 'Resources' / ('Settings.' + name.split('.')[0] + '.xcstrings')
+            self.assertIn(name, json.loads(table.read_text())['strings'])
+
+
+def swift_arguments(text, opening):
+    """Read one annotation/initializer argument list without compiling Swift."""
+    depth, quoted, escaped = 0, False, False
+    for index in range(opening, len(text)):
+        char = text[index]
+        if quoted:
+            if escaped:
+                escaped = False
+            elif char == '\\':
+                escaped = True
+            elif char == '"':
+                quoted = False
+        elif char == '"':
+            quoted = True
+        elif char == '(':
+            depth += 1
+        elif char == ')':
+            depth -= 1
+            if depth == 0:
+                return text[opening + 1:index]
+    raise ValueError('Unclosed Swift argument list')
+
+
+class NodeResourceAndGuideTests(unittest.TestCase):
+    actions = Path(__file__).resolve().parents[2] / 'MobileHarness/Actions'
+
+    def nodes(self):
+        for folder in (self.actions / 'System', self.actions / 'Apps'):
+            for source in folder.rglob('*.swift'):
+                text = source.read_text()
+                match = re.search(r'@Node\(path: "([^"]*)", doc: "([^"]+)"', text)
+                if match:
+                    yield source, match[1], match[2], text
+
+    def test_each_node_owns_its_catalog_and_optional_bilingual_guides(self):
+        catalogs = {p.stem: p for p in self.actions.rglob('*.xcstrings')}
+        used_catalogs, used_guides = set(), set()
+        for source, path, table, text in self.nodes():
+            catalog = catalogs[table]
+            resources = catalog.parent
+            self.assertEqual(resources.name, 'Resources')
+            self.assertTrue(catalog.is_file(), catalog)
+            self.assertNotIn(catalog, used_catalogs)
+            used_catalogs.add(catalog)
+            keys = json.loads(catalog.read_text())['strings']
+            # A parent's table must not retain another Node's atomic member documentation.
+            if path in ('Artifacts', 'Settings'):
+                prefix = 'Files.' if path == 'Artifacts' else 'Bluetooth.'
+                self.assertFalse(any(key.startswith(prefix) for key in keys), catalog)
+            guides = [guide for guide in resources.glob('Instructions*.md')
+                      if guide.read_text().splitlines()[0] == '<!-- path: ' + path + ' -->']
+            if guides:
+                self.assertEqual({p.name for p in guides}, {'Instructions.en.md', 'Instructions.zh-Hans.md'})
+                for guide in guides:
+                    self.assertEqual(guide.read_text().splitlines()[0], '<!-- path: ' + path + ' -->')
+                    used_guides.add(guide)
+        self.assertEqual(used_catalogs, set(self.actions.rglob('*.xcstrings')))
+        self.assertEqual(used_guides, set(self.actions.rglob('Instructions*.md')))
+
+    def test_xml_examples_match_exposed_actions_and_parameter_contracts(self):
+        declarations = {}
+        nodes = list(self.nodes())
+        paths = {path for _, path, _, _ in nodes}
+        for source, path, table, text in nodes:
+            for match in re.finditer(r'@Action\(', text):
+                args = swift_arguments(text, match.end() - 1)
+                name = re.search(r'name: "([^"]+)"', args)[1]
+                canonical = (path + '.' if path else '') + name
+                parameters = {}
+                if 'parameters:' in args:
+                    for parameter in re.finditer(r'\.init\(\s*"([^"]+)"', args.split('parameters:', 1)[1]):
+                        entry = swift_arguments(args.split('parameters:', 1)[1], parameter.start() + 5)
+                        parameters[parameter[1]] = {
+                            'required': not re.search(r'required:\s*false', entry),
+                            'type': re.search(r'type:\s*\.(\w+)', entry),
+                            'values': re.search(r'values:\s*\[([^]]*)\]', entry),
+                        }
+                declarations[canonical] = (parameters, 'start:' in args and 'end:' in args)
+        guide_shapes = {}
+        for guide in self.actions.rglob('Instructions*.md'):
+            calls = []
+            body = guide.read_text()
+            for snippet in re.findall(r'```xml\n(.*?)\n```', body, re.S):
+                tree = ET.fromstring('<calls>' + snippet + '</calls>')
+                for call in tree.iter():
+                    if call.tag == 'calls':
+                        continue
+                    with self.subTest(guide=guide, action=call.tag):
+                        self.assertIn(call.tag, declarations)
+                        parameters, paired = declarations[call.tag]
+                        self.assertLessEqual(set(call.attrib), set(parameters))
+                        self.assertLessEqual({k for k, v in parameters.items() if v['required']}, set(call.attrib))
+                        for name, value in call.attrib.items():
+                            kind = parameters[name]['type']
+                            allowed = parameters[name]['values']
+                            if allowed and not re.fullmatch(r'\{\w+\}', value):
+                                self.assertIn(value, re.findall(r'"([^"]+)"', allowed[1]))
+                            if kind and not re.fullmatch(r'\{\w+\}', value):
+                                if kind[1] == 'integer':
+                                    int(value)
+                                elif kind[1] == 'number':
+                                    float(value)
+                                elif kind[1] == 'boolean':
+                                    self.assertIn(value, ('true', 'false'))
+                        calls.append((call.tag, tuple(sorted(call.attrib))))
+                        if call.tag in ('load', 'unload'):
+                            self.assertIn(call.attrib['path'], paths | set(declarations))
+                for paired_tag in re.findall(r'</([\w.-]+)>', snippet):
+                    self.assertTrue(declarations[paired_tag][1], paired_tag)
+            self.assertTrue(calls, guide)
+            scope = body.splitlines()[0]
+            guide_shapes.setdefault(scope, []).append(calls)
+        for scope, variants in guide_shapes.items():
+            self.assertEqual(len(variants), 2, scope)
+            self.assertEqual(variants[0], variants[1], scope)
+
+
+class PublicStateOwnershipTests(unittest.TestCase):
+    def test_only_actions_declares_public_state_metadata(self):
+        root = Path(__file__).resolve().parents[2] / 'MobileHarness'
+        retired = (
+            'ActionsStateSnapshot', 'AgentStateSnapshot', 'GatewayStateSnapshot', 'ModelStateSnapshot',
+            'PlatformStateSnapshot', 'StorageStateSnapshot', 'UIStateSnapshot', 'ApplicationStateInspection',
+            'AgentStateBindings', 'PlatformStateReading', 'PlatformStateSource', 'NativeStateCollection',
+            'NexArmBluetoothState',
+        )
+        for source in root.rglob('*.swift'):
+            with self.subTest(source=source.relative_to(root)):
+                text = source.read_text()
+                for name in retired:
+                    self.assertNotRegex(text, r'\b' + name + r'\b')
+                if not source.is_relative_to(root / 'Actions'):
+                    self.assertNotRegex(text, r'@(?:Node|Action|State)\s*\(\s*(?:name|path|fields):')
+                    self.assertNotRegex(text, r'func stateReaders\s*\(')
+
+
+if __name__ == '__main__':
+    unittest.main()

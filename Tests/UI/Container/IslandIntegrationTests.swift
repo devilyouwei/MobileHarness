@@ -1,4 +1,3 @@
-import Actions
 import AgentCore
 import CallRuntime
 import ExecutionRuntime
@@ -7,6 +6,7 @@ import FunctionContracts
 import Gateway
 import Testing
 
+@testable import Actions
 @testable import Agents
 @testable import UI
 
@@ -32,33 +32,31 @@ private func islandInput(_ function: String, parameters: [String: String], sourc
         ["activityID": id.uuidString, "size": "expanded", "animation": "spring"],
     ] {
         await #expect(throws: IslandError.systemControlled) {
-            _ = try await IslandActions.setPresentation(
-                invocation: islandInput("setPresentation", parameters: params), using: service)
+            _ = try await IslandActivities(island: service).setPresentation(
+                invocation: islandInput("setPresentation", parameters: params))
         }
     }
     await #expect(throws: IslandError.owner) {
-        _ = try await IslandActions.end(
+        _ = try await IslandActivities(island: service).end(
             invocation: islandInput(
-                "end", parameters: ["activityID": id.uuidString, "revision": "2"], source: "other"), using: service)
+                "end", parameters: ["activityID": id.uuidString, "revision": "2"], source: "other"))
     }
     // Ordinary status has no details: no generic tap or Action may invent an expanded panel.
     await #expect(throws: IslandError.invalid) {
-        _ = try await IslandActions.setPresentation(
-            invocation: islandInput("setPresentation", parameters: ["activityID": id.uuidString, "size": "expanded"]),
-            using: service)
+        _ = try await IslandActivities(island: service).setPresentation(
+            invocation: islandInput("setPresentation", parameters: ["activityID": id.uuidString, "size": "expanded"]))
     }
     #expect(state.activities.count == 1)
 }
-@Test(.actionCatalog) func islandControlsStayOutsideSkillCatalogs() throws {
-    for registry in try AgentConfigurations.skillRegistries() {
-        #expect(!registry.actions.contains { $0.path.description.hasPrefix("UI.Island.") })
-        #expect(!registry.tools.contains { $0.path.hasPrefix("UI.Island.") })
+@Test(.actionCatalog) func islandControlsArePublishedByUIApp() throws {
+    let declarations = CapabilityModules.declarations
+    for name in ["presentActivity", "endActivity", "setActivityPresentation"] {
+        #expect(declarations.contains { $0.path.description == "UI." + name })
     }
-    #expect(try !AgentSkillLoader.useStates(["camera-and-vision", "application-control"]).contains("ui.island"))
 }
 
 @Test @MainActor func islandModuleSupportsBothCallRoutesAndReturnsToolReceipts() throws {
-    let module = IslandModule(island: IslandPresentationService(state: IslandState()))
+    let module = UIActionApp(activities: IslandActivities(island: IslandPresentationService(state: IslandState())))
     for definition in module.definitions {
         let binding = try BehaviorProtocolBindings.bind(definition)
         #expect(binding.protocols == [.action, .tool])
@@ -84,22 +82,22 @@ private func islandInput(_ function: String, parameters: [String: String], sourc
     let content = String(
         decoding: try JSONEncoder().encode(
             IslandContent(title: "任务", primary: .symbol(name: "scope"), detail: .init(text: "任务目标"))), as: UTF8.self)
-    let result = try await IslandActions.present(
+    let result = try await IslandActivities(island: service).present(
         invocation: islandInput(
             "present",
             parameters: [
                 "activityID": id.uuidString, "revision": "1", "content": content,
-            ]), using: service)
+            ]))
     let receipt = try #require(try JSONSerialization.jsonObject(with: Data(result.utf8)) as? [String: Any])
     #expect(receipt["state"] as? String == "submitted")
     #expect(receipt["presentation"] as? String == "localAndSystem" && receipt["systemStatus"] as? String == "active")
     #expect(receipt["width"] == nil && receipt["height"] == nil)
-    _ = try await IslandActions.setPresentation(
+    _ = try await IslandActivities(island: service).setPresentation(
         invocation: islandInput(
             "setPresentation",
             parameters: [
                 "activityID": id.uuidString, "size": "expanded",
-            ]), using: service)
+            ]))
     #expect(driver.snapshots.last.flatMap { $0 }?.attentionID != nil)
     try state.publish(
         id: id, owner: "fixture:island-test", revision: 2,
@@ -107,20 +105,20 @@ private func islandInput(_ function: String, parameters: [String: String], sourc
         generation: state.generation, creating: false)
     try await state.flushSystem(expectedGeneration: state.generation)
     #expect(driver.snapshots.last.flatMap { $0 }?.attentionID?.hasSuffix(":next-stage") == true)
-    _ = try await IslandActions.end(
+    _ = try await IslandActivities(island: service).end(
         invocation: islandInput(
             "end",
             parameters: [
                 "activityID": id.uuidString, "revision": "3",
-            ]), using: service)
+            ]))
     #expect(driver.snapshots.last.flatMap { $0 } == nil && state.activities.isEmpty)
     driver.enabled = false
-    _ = try await IslandActions.present(
+    _ = try await IslandActivities(island: service).present(
         invocation: islandInput(
             "present",
             parameters: [
                 "activityID": UUID().uuidString, "revision": "1", "content": content,
-            ]), using: service)
+            ]))
     #expect(state.compact != nil && state.localStatus == "pending")
     #expect(state.systemStatus == .disabled)
     await state.stop()
@@ -138,10 +136,10 @@ private func islandInput(_ function: String, parameters: [String: String], sourc
             content: .init(title: "详情", primary: .symbol(name: "scope"), priority: priority, detail: .init(text: "目标")),
             generation: state.generation, creating: true)
     }
-    _ = try await IslandActions.setPresentation(
+    _ = try await IslandActivities(island: service).setPresentation(
         invocation: islandInput(
             "setPresentation",
-            parameters: ["activityID": low.uuidString, "size": "compact"]), using: service)
+            parameters: ["activityID": low.uuidString, "size": "compact"]))
     #expect(state.compact?.id == high && state.expanded)
     try state.remove(id: high, owner: "fixture:island-test", revision: 2, generation: state.generation)
     #expect(state.compact?.id == low && !state.expanded && state.detailActivity?.content.detail?.text == "目标")
@@ -149,7 +147,7 @@ private func islandInput(_ function: String, parameters: [String: String], sourc
 }
 
 @Test func islandActionCatalogOmitsRetiredGeometryAndAnimationParameters() throws {
-    let declaration = IslandActions.setPresentationDeclaration
+    let declaration = UIActionApp.setActivityPresentationDeclaration
     #expect(declaration.parameters.map(\.name) == ["activityID", "size"])
     for value in ["large", "custom"] {
         #expect(throws: IslandError.systemControlled) {
@@ -171,13 +169,13 @@ private func islandInput(_ function: String, parameters: [String: String], sourc
     let writer = WriterIslandPresentation(terminalDuration: .seconds(1))
     await writer.bind { operation, parameters, session in
         let input = FunctionInvocation(
-            call: .init(actionPath: .init(domain: "UI", module: "Island", function: operation), parameters: parameters),
+            call: .init(actionPath: try #require(ActionIdentifier(path: operation)), parameters: parameters),
             context: .init(source: "writer", sessionID: session, inputID: "display"),
             executionID: UUID().uuidString, results: ActionReportStore())
-        if operation == "end" {
-            _ = try await IslandActions.end(invocation: input, using: service)
+        if operation == "UI.endActivity" {
+            _ = try await IslandActivities(island: service).end(invocation: input)
         } else {
-            _ = try await IslandActions.present(invocation: input, using: service)
+            _ = try await IslandActivities(island: service).present(invocation: input)
         }
     }
     await writer.start()
@@ -241,13 +239,13 @@ private actor WriterIslandPublicationProbe {
     await writer.bind { operation, parameters, session in
         try await probe.accept()
         let input = FunctionInvocation(
-            call: .init(actionPath: .init(domain: "UI", module: "Island", function: operation), parameters: parameters),
+            call: .init(actionPath: try #require(ActionIdentifier(path: operation)), parameters: parameters),
             context: .init(source: "writer", sessionID: session, inputID: "display"),
             executionID: UUID().uuidString, results: ActionReportStore())
-        if operation == "end" {
-            _ = try await IslandActions.end(invocation: input, using: service)
+        if operation == "UI.endActivity" {
+            _ = try await IslandActivities(island: service).end(invocation: input)
         } else {
-            _ = try await IslandActions.present(invocation: input, using: service)
+            _ = try await IslandActivities(island: service).present(invocation: input)
         }
     }
     await writer.start()
@@ -313,13 +311,13 @@ private actor WriterIslandPublicationProbe {
     let writer = WriterIslandPresentation(terminalDuration: .milliseconds(250))
     await writer.bind { operation, parameters, session in
         let input = FunctionInvocation(
-            call: .init(actionPath: .init(domain: "UI", module: "Island", function: operation), parameters: parameters),
+            call: .init(actionPath: try #require(ActionIdentifier(path: operation)), parameters: parameters),
             context: .init(source: "writer", sessionID: session, inputID: "display"),
             executionID: UUID().uuidString, results: ActionReportStore())
-        if operation == "end" {
-            _ = try await IslandActions.end(invocation: input, using: service)
+        if operation == "UI.endActivity" {
+            _ = try await IslandActivities(island: service).end(invocation: input)
         } else {
-            _ = try await IslandActions.present(invocation: input, using: service)
+            _ = try await IslandActivities(island: service).present(invocation: input)
         }
     }
     await writer.start()
@@ -349,52 +347,31 @@ private actor WriterIslandPublicationProbe {
     await state.stop()
 }
 
-@Test(.actionCatalog) func assistantTaskIslandUsesOwnSkillLifecycle() throws {
-    var skills = AgentTaskSkillState()
-    let fixed = try AssistantContextState.runtimeCapabilities(AgentConfigurations.load(named: "Assistant").capabilities)
-    try skills.initialize(fixed: fixed, baseSkills: AgentConfigurations.baseSkills(named: "Assistant"))
-    #expect(AssistantExecutionSession.taskContent(skills) == nil)
-    let input = UUID().uuidString
-    try skills.beginTask(goal: "测试前台目标", taskID: "task_1", sessionID: nil, inputID: input)
-    let content = try #require(AssistantExecutionSession.taskContent(skills))
+@Test func assistantTaskIslandFollowsTaskJournalLifecycle() throws {
+    var tasks = ForegroundTaskJournal()
+    #expect(tasks.islandContent == nil)
+    try tasks.beginTask(goal: "测试前台目标", taskID: "task_1", sessionID: nil, inputID: UUID().uuidString)
+    let content = try #require(tasks.islandContent)
     #expect(content.detail?.text == "测试前台目标")
-    #expect(content.expansionID == skills.activeTaskID)
-    try skills.requestFinish(summary: "完成")
-    try skills.decisionCompleted()
-    #expect(AssistantExecutionSession.taskContent(skills) == nil)
+    #expect(content.expansionID == tasks.activeTaskID)
+    try tasks.requestFinish(summary: "完成")
+    try tasks.settleTask()
+    #expect(tasks.islandContent == nil)
 }
 
-@Test(.actionCatalog) @MainActor func assistantTaskIslandPublishesThroughItsOwnGatewayAndEndsOnShutdown() async throws {
+@Test @MainActor func taskAppPublishesActivityAndEndsItOnShutdown() async throws {
     let state = IslandState()
     state.setAvailable(true)
-    let service = IslandPresentationService(state: state)
-    let manager = AgentManager()
-    let policy = try CommunicationPolicy(
-        contracts: AgentContracts.communication, configurations: AgentConfigurations.all())
-    let input = InputGateway(manager: manager, policy: policy)
-    let assembly = try BehaviorAssembly(capabilityModules: [IslandModule(island: service)])
-    let gateway = await OutputGateway(
-        manager: manager, requests: input, tools: assembly.tools, policy: policy, sink: { _ in })
-    let repository = try AgentContextRepository(
-        agent: AgentID.assistant, scope: UUID().uuidString, state: AssistantContextState())
-    let agent = try AssistantAgent(stateContext: try publicStateFixture(), context: repository)
-    let session = AssistantExecutionSession(agent: agent, manager: manager, output: gateway)
-    try await session.start()
-    var skills = AgentTaskSkillState()
-    let fixed = agent.descriptor.capabilities
-    try skills.initialize(fixed: fixed, baseSkills: AgentConfigurations.baseSkills(named: "Assistant"))
-    try skills.beginTask(goal: "Assistant 独立前台目标", taskID: "task_1", sessionID: nil, inputID: UUID().uuidString)
-    await session.presentTaskState(skills)
+    let failures = AgentRuntimeLogWorkflow()
+    let presentation = ForegroundTaskPresentation(island: state, failures: failures)
+    var tasks = ForegroundTaskJournal()
+    try tasks.beginTask(goal: "Assistant 独立前台目标", taskID: "task_1", sessionID: nil, inputID: UUID().uuidString)
+    presentation.submit(tasks)
     let deadline = ContinuousClock.now + .seconds(5)
     while state.detailActivity == nil, ContinuousClock.now < deadline { await Task.yield() }
-    #expect(state.detailActivity?.owner.hasPrefix("assistant:") == true)
     #expect(state.detailActivity?.content.detail?.text == "Assistant 独立前台目标")
-    #expect(await session.presentationFailure == nil)
-    #expect(try await repository.snapshot().state.history.current.turns.isEmpty)
-    await session.shutdown()
+    try await presentation.stop()
     #expect(state.activities.isEmpty)
-    #expect(await session.presentationFailure == nil)
-    await gateway.shutdown()
     await state.stop()
 }
 
@@ -405,15 +382,15 @@ func photographerAndApplicationControlPublishOwnActivitiesWithoutAssistant() asy
     let manager = AgentManager()
     let policy = try CommunicationPolicy(
         contracts: AgentContracts.communication, configurations: AgentConfigurations.all())
-    let input = InputGateway(manager: manager, policy: policy)
+    let input = AgentPeerTransport(manager: manager, policy: policy)
     let service = IslandPresentationService(state: ui.island)
-    let assembly = try BehaviorAssembly(capabilityModules: [IslandModule(island: service)])
-    let output = await OutputGateway(
+    let assembly = try BehaviorAssembly(capabilityModules: [UIActionApp(activities: IslandActivities(island: service))])
+    let output = await AgentOutputRouter(
         manager: manager, requests: input, tools: assembly.tools, policy: policy, sink: { _ in })
     let visionPerception = try VisionPerceptionAgent(
         sessionID: UUID().uuidString, uiCamera: ui.camera,
         context: AgentContextRepository(
-            agent: .visionPerception, scope: UUID().uuidString, state: CameraTransactionContextState()))
+            agent: .visionPerception, scope: UUID().uuidString, state: CameraRequestContext()))
     let application = try ApplicationControlAgent(
         sessionID: UUID().uuidString,
         context: AgentContextRepository(
@@ -465,16 +442,16 @@ func photographerAndApplicationControlPublishOwnActivitiesWithoutAssistant() asy
     ] {
         let content = AssistantExecutionSession.inputDecisionContent(id: String(revision))
         let payload = String(decoding: try JSONEncoder().encode(content), as: UTF8.self)
-        _ = try await IslandActions.present(
+        _ = try await IslandActivities(island: service).present(
             invocation: islandInput(
                 "present", parameters: ["activityID": id, "revision": String(revision), "content": payload],
-                source: "assistant"), using: service)
+                source: "assistant"))
         #expect(state.expanded && state.detail?.text == text)
         #expect(state.selected?.owner == "test.task")
         try state.setExpanded(false)
     }
-    _ = try await IslandActions.end(
+    _ = try await IslandActivities(island: service).end(
         invocation: islandInput(
-            "end", parameters: ["activityID": id, "revision": "3"], source: "assistant"), using: service)
+            "end", parameters: ["activityID": id, "revision": "3"], source: "assistant"))
     #expect(state.expanded && state.detail?.text == "当前任务")
 }

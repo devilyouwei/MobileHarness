@@ -14,7 +14,7 @@
     final class VoiceInteractionSession {
         private var starting: Task<Void, any Error>?
         private var started = false
-        private let voiceAgents: VoiceAgentSession
+        private let voiceBindings: VoiceInteractionBindings
         private let stopDiagnostic: @MainActor () async throws -> Void
         private let recognition: any SpeechRecognitionCapability
         private let enhancement: any SpeechEnhancementCapability
@@ -29,19 +29,19 @@
             if let starting { return try await starting.value }
             let task = Task { [self] in
                 do {
-                    let store = try await voiceAgents.audioStore()
-                    let perception = try await voiceAgents.start(
+                    let store = try await voiceBindings.audioStore()
+                    let perception = try await voiceBindings.start(
                         recognition, vad: vad, enhancement: enhancement, keywordSpotting: keywordSpotting,
                         endpointConfirmation: endpointConfirmation, synthesis: synthesis,
                         input: voiceInput, store: store)
                     try Task.checkCancellation()
                     try await lifecycle.start(perception: perception, audioStore: store)
-                    try await voiceAgents.startInteraction()
+                    try await voiceBindings.startInteraction()
                     started = true
                 } catch {
                     let primary = error
                     await lifecycle.shutdown()
-                    do { try await voiceAgents.stop() } catch {
+                    do { try await voiceBindings.stop() } catch {
                         throw AgentFailure(
                             component: "speech", operation: "start", underlying: primary,
                             cleanupErrors: [error])
@@ -71,7 +71,7 @@
             await detectionInvalidation?.value
             await audioDetection.stopAndWait()
             await lifecycle.stopVoiceAndWait()
-            do { try await voiceAgents.stop() } catch { cleanupErrors.append(error) }
+            do { try await voiceBindings.stop() } catch { cleanupErrors.append(error) }
             started = false
             do { try await stopDiagnostic() } catch { cleanupErrors.append(error) }
             if !cleanupErrors.isEmpty { throw NativeCleanupFailure(errors: cleanupErrors) }
@@ -147,10 +147,10 @@
             #if DEBUG
                 validateVoiceModels = native.validate
             #endif
-            let voiceAgents = VoiceAgentSession(
+            let voiceBindings = VoiceInteractionBindings(
                 runtime: runtime.voiceDependencies, spectrum: spectrum,
                 perception: perceptionContainer)
-            self.voiceAgents = voiceAgents
+            self.voiceBindings = voiceBindings
             self.lifecycle = native.lifecycle
             self.audioDetection = native.detection
             detectionRequests = diagnostics.detectionRequests

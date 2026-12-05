@@ -154,14 +154,14 @@ public typealias AudioDetectionConnections = DetectionConnections<any AudioCaptu
             let output = session.capabilities.output
             try await manager.register(speech, sessionID: id)
             try await speech.start()
-            let consumer = try await output.consumer(for: speech)
+            let binding = try await output.bindOutput(for: speech)
             outputTask = Task {
                 do {
-                    try await IndependentOutputWorkflow.consumeSignals(
+                    try await IndependentOutputWorkflow.consumeOutputs(
                         speech.outputs, publicationChannels: speech.descriptor.publicationChannels
                     ) { envelope in
                         try Task.checkCancellation()
-                        try await consumer.execute(envelope)
+                        try await binding.route(envelope)
                     }
                     if !closing, await speech.status().lifecycle == .failed {
                         await fail(AudioDetectionError.perceptionFailed)

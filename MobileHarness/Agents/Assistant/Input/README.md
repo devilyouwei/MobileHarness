@@ -1,8 +1,10 @@
 # Assistant input
 
-Assistant input admission groups eligible signals into batches and decides when to start, continue or interrupt a reply. Listening consent, quiet-mode exit and feedback admission have separate gates.
+Assistant input admission groups eligible signals into batches and decides when to start, continue or interrupt a reply. Listening consent and quiet-mode exit have dedicated gates. A received terminal task publication closes its matched delegation. A send-time admission error returns to the calling workflow, as do local execution callbacks.
 
-Assistant owns input admission, batch text, quiet wake and interruption policy. Prompt resources are under [Resources/Agents/Assistant/Input](../../Resources/Agents/Assistant/Input).
+On UI listening revocation the Assistant removes undispatched speech finals, retires the capture and closes its continuation wait. After reopening, finals must match the current capture. Typed inputs remain eligible.
+
+Assistant owns input admission, batch text, quiet wake and interruption policy. Prompt resources are under [Resources/Assistant.bundle/Input](../Resources/Assistant.bundle/Input/).
 
 The localized input protocol shows the reply interruption marker from Assistant's prompt resources. It describes retained reply text as function tokens whose mapped Actions all completed and Action Results as the source of returned values and execution errors.
 
@@ -11,6 +13,8 @@ The localized input protocol shows the reply interruption marker from Assistant'
 | [AssistantChatInput.swift](AssistantChatInput.swift) | Authenticated speech and control intake, input admission, keyword policy, queue drain and reply-turn start. |
 | [AssistantInputBatch.swift](AssistantInputBatch.swift) | Trusted source timeline, batch text, source-line markers and input prompt access. |
 | [AssistantInputDecision.swift](AssistantInputDecision.swift) | Settings-selected Decision provider, bounded inference and interruption queue. |
+| [AssistantSpeakingPolicy.swift](AssistantSpeakingPolicy.swift) | Reads `Speech.speaking` and applies the typed policy to listening and conversation persistence. |
+| [AssistantSpeechInterruption.swift](AssistantSpeechInterruption.swift) | Holds the worker's private speech-interruption data and handles VAD progress, playback feedback, watchdogs and cleanup settlement. |
 | [AssistantInterrupt.swift](AssistantInterrupt.swift) | Application and runtime interruption target, Signal and result. |
 | [ListeningControl.swift](ListeningControl.swift) and [ListeningCoordinator.swift](ListeningCoordinator.swift) | Private conversation gate, quiet episodes, judgment scheduling and release. |
 | [QuietExitJudge.swift](QuietExitJudge.swift) | Builds the quiet wake question from the latest utterance and optional wake agreement. |
@@ -25,10 +29,11 @@ AssistantInputDecision owns at most one inference worker and one waiting attempt
 
 ## Speech activity and listening Signals
 
-SpeechPerception publishes three facts through Gateway within the interaction session. Their contracts are defined in [Support/Communication](../../Support/Communication/README.md).
+SpeechPerception publishes capture, recognition and keyword observations and committed listening policy through Gateway within the interaction session. Their contracts are defined in [Support/Communication](../../Support/Communication/README.md).
 
 | Contract | Assistant handling |
 | --- | --- |
+| `speech.listening.policy.v1` | Apply the newest policy by commit time. A UI stop interrupts a still-active reply that started by the policy commit or includes an ASR final admitted before stop delivery. A listening Action preserves the reply. |
 | `perception.speech.activity.v1` | Track capture generation, onset candidate, confirmed utterance and progress through the VAD windows. |
 | `user.input.speech.v1` | Subscribe to final ASR results. Nonempty text enters ordinary admission or quiet wake. Empty and failed results settle the utterance. |
 | `perception.speech.keyword.v1` | Check keyword label, capture generation, utterance and arrival relative to the current reply. |
@@ -65,9 +70,9 @@ For each onset, the VAD and ASR Signals carry the oldest capture time of its pre
 
 ### `speaking` and `quiet`
 
-The Assistant owns a Boolean conversation gate, `state.speaking`, with default `true`. Legacy `full` and `half` restore as `true`. Legacy `quiet` restores as `false` with its saved wake agreement. PlatformKit and SpeechPerception own the physical duplex policy.
+Assistant reads the committed `Speech.speaking` State through the Actions interface. Speech accepts model-directed changes through `Speech.setSpeaking`. PlatformKit and SpeechPerception own the physical duplex policy.
 
-While the gate is false, the selected Decision handles nonempty ASR finals. The default prompt considers an invitation to speak. An explicit condition uses a JSON request with the condition and latest sentence. The exact phrase following `literal:` becomes a requirement in that request. A newer utterance or changed condition retires the previous judgment. A current positive result writes `true`, clears the condition and admits the same input once. Negative results and failures preserve quiet. Three consecutive failures are reported once. Judgment evidence goes to [listening_dialogs](../../../Storage/Database/ListeningDialogs/README.md).
+While the gate is false, the selected Decision handles nonempty final ASR and local text. The default prompt considers an invitation to speak. An explicit condition uses a JSON request with the condition and latest sentence. The exact phrase following `literal:` becomes a requirement in that request. A newer utterance or changed condition retires the previous judgment. A current positive result writes `true`, clears the condition and admits the same input once. Negative results and failures preserve quiet. Three consecutive failures are reported once. Judgment evidence goes to [listening_dialogs](../../../Storage/Database/ListeningDialogs/README.md).
 
 After validating the session, capture generation, utterance and saved revision, the Assistant applies the two name-match permissions independently. Wake permission opens a quiet listening gate. Interrupt permission lets the existing interruption barrier drain a reply active at onset. The final ASR repeats the match, and up to 128 utterance receipts prevent duplicate actions. For an eligible isolated call, Input looks up the persistent file ID for the matched profile revision and submits the saved reply independently of generation. A final that contains the name and a command goes through ordinary admission. Speech after a separate name endpoint also receives ordinary admission, including when it falls inside the post-interruption window. A wake-only isolated call during an active reply leaves playback alone. An interrupt-only isolated call stops an eligible reply silently. The written name remains available to prompt construction with both switches off.
 
@@ -79,7 +84,7 @@ A host write entering quiet joins interruption cleanup. A model write settles in
 
 The composed Assistant validates each interruption label and phrase against the saved shared lexicon. A removed or renamed entry cannot interrupt a reply using a stale detection. Valid hits must belong to the active speech session and start after the current reply. Keyword and Decision hits use the same interruption barrier as ApplicationControl. The Assistant records the phrase, model, onset-to-match latency, model inference time and cleanup outcome in the Decision log.
 
-[AssistantSignalSelection.swift](AssistantSignalSelection.swift) classifies signals and selects the decision batch. [AssistantFeedbackAdmission.swift](AssistantFeedbackAdmission.swift) verifies feedback origin, session and turn.
+[AssistantSignalSelection.swift](AssistantSignalSelection.swift) classifies signals and selects the decision batch. [AssistantChatRoundFeedback.swift](../Workflow/AssistantChatRoundFeedback.swift) verifies feedback origin, session and turn.
 
 For a VAD utterance that triggered an interruption keyword, Assistant consumes the final transcript when it contains only the matched phrase, ignoring case, whitespace and punctuation. A longer transcript enters admission in full. The final carries the acoustic match so its processing can precede delivery of the standalone keyword event.
 

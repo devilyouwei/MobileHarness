@@ -230,7 +230,6 @@
             case .notDetermined:
                 let granted = await AVCaptureDevice.requestAccess(for: .video)
                 await MainActor.run {
-                    NotificationCenter.default.post(name: NativeStateCollection.permissionsDidChange, object: nil)
                 }
                 return granted
             default: return false
@@ -587,7 +586,6 @@
             defer { preparingMovie = false }
             let granted = await AVCaptureDevice.requestAccess(for: .audio)
             await MainActor.run {
-                NotificationCenter.default.post(name: NativeStateCollection.permissionsDidChange, object: nil)
             }
             try Task.checkCancellation()
             try admission?.check()

@@ -9,6 +9,7 @@ public struct AgentRepositories: Sendable {
     public let assistantTasks: any AssistantTaskRepository & AssistantTaskSummaryRepository
     public let writerMessages: any WriterMessageRepository
     public let writerExecutions: any WriterExecutionRepository
+    public let invocationEvidence: (any InvocationEvidenceRepository)?
     public let agentMessages: any AgentMessageRepository
     public let logs: any ModelRequestLogRepository
     public let media: any MediaRepository
@@ -19,7 +20,8 @@ public struct AgentRepositories: Sendable {
         assistantTasks: any AssistantTaskRepository & AssistantTaskSummaryRepository,
         writerMessages: any WriterMessageRepository, writerExecutions: any WriterExecutionRepository,
         agentMessages: any AgentMessageRepository, logs: any ModelRequestLogRepository, media: any MediaRepository,
-        devices: any DeviceRepository, listeningDialogs: (any ListeningDialogRepository)? = nil
+        devices: any DeviceRepository, listeningDialogs: (any ListeningDialogRepository)? = nil,
+        invocationEvidence: (any InvocationEvidenceRepository)? = nil
     ) {
         self.listeningDialogs = listeningDialogs
         self.assistantConversations = assistantConversations
@@ -27,6 +29,7 @@ public struct AgentRepositories: Sendable {
         self.assistantTasks = assistantTasks
         self.writerMessages = writerMessages
         self.writerExecutions = writerExecutions
+        self.invocationEvidence = invocationEvidence ?? (agentMessages as? any InvocationEvidenceRepository)
         self.agentMessages = agentMessages
         self.logs = logs
         self.media = media

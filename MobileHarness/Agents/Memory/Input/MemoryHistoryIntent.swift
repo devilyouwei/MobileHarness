@@ -11,6 +11,7 @@ public enum MemoryHistoryIntent: Codable, Sendable, Equatable {
     case clearLogs(String?)
     case cancel(String)
     public static let contract = "history.intent"
+    static let requestContract = "history.intent.v1"
     public func validate() throws {
         switch self {
         case .summarize(let id), .delete(let id), .cancel(let id):

@@ -180,8 +180,13 @@ private enum RootCompositionFailure: Error { case startup }
                 await #expect(throws: SignalTransportError.staleEndpoint) {
                     try await ports.signals.endpoint(address: "actions.execution")
                 }
-                _ = try await ActionExecutionTransport.connect(ports: ports, engine: #require(root.executionEngine))
-                _ = try await ports.signals.endpoint(address: "actions.execution")
+                let assembly = AgentGatewayAssembly(
+                    signals: ports.signals, admission: ports.admission,
+                    configuration: .init(catalog: try root.catalog()))
+                _ = try assembly.bind(ports: ports, observations: gateway.observations, actions: root)
+                await #expect(throws: SignalTransportError.staleEndpoint) {
+                    try await ports.signals.endpoint(address: "actions.execution")
+                }
                 order.append("agents")
             },
             stop: {
@@ -216,8 +221,11 @@ private enum RootCompositionFailure: Error { case startup }
         ManagedService(
             id: "agents", dependencies: ["gateway"],
             start: {
-                _ = try await ActionExecutionTransport.connect(
-                    ports: gateway.capabilities, engine: #require(actions.executionEngine))
+                let ports = try gateway.capabilities
+                let assembly = AgentGatewayAssembly(
+                    signals: ports.signals, admission: ports.admission,
+                    configuration: .init(catalog: try actions.catalog()))
+                _ = try assembly.bind(ports: ports, observations: gateway.observations, actions: actions)
                 throw RootCompositionFailure.startup
             }, stop: {}),
     ])

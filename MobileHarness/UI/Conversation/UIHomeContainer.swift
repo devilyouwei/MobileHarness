@@ -2,25 +2,6 @@ import Foundation
 
 @MainActor
 public final class UIHomeContainer {
-    public func stateSnapshot() async throws -> UIStateSnapshot {
-        try Task.checkCancellation()
-        return UIStateSnapshot(
-            path: "ui.home",
-            business: [
-                "voicePhase": .text(conversation.voicePhase.rawValue), "voiceActive": .flag(conversation.isVoiceActive),
-                "replyActive": .flag(conversation.isReplyActive),
-                "queuedInputs": .count(conversation.queuedInputs),
-                "classifyingInputs": .count(conversation.classifyingInputs),
-            ], runtime: ["available": .flag(admission.active), "ready": .flag(conversation.isReady)],
-            children: [.init(path: "ui.home.expression")],
-            stateValues: ["business.voicePhase": VoicePhase.allCases.map(\.rawValue)])
-    }
-    public func stateReaders() async throws -> [String: UIStateSnapshot.Reader] {
-        [
-            "ui.home": UIStateSnapshot.reader(of: self) { try await $0.stateSnapshot() },
-            "ui.home.expression": UIStateSnapshot.reader(of: expressionOwner) { try await $0.stateSnapshot() },
-        ]
-    }
 
     public let requests: UIRequests<HomeInput, Void>
     public let listeningRequests = UIRequests<ListeningInput, Void>(producer: "ui.home.listening", controlOnly: true)
@@ -48,6 +29,9 @@ public final class UIHomeContainer {
         effectOwner.bind(conversation)
         expressionOwner = ConversationExpressionPresentation(state: conversation)
         expressionOwner.presentationAdmission = admission
+    }
+    public var expressionRendering: ConversationExpressionPresentation.ExpressionSnapshot {
+        expressionOwner.expressionSnapshot()
     }
     public var token: UIPresentationToken { admission.token }
     @discardableResult

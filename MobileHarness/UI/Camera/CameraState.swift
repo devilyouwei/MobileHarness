@@ -264,7 +264,6 @@ public protocol CameraControlling: AnyObject {
     func saveVideo(_ id: String)
     func ignoreVideo(_ id: String)
     func configure(_ settings: CameraSettings)
-    func cancelCapture()
     func takePhoto()
     func open()
     func toggle()
@@ -370,7 +369,6 @@ extension CameraControlling {
     public func saveVideo(_ id: String) {}
     public func ignoreVideo(_ id: String) {}
     public func configure(_ settings: CameraSettings) {}
-    public func cancelCapture() {}
     public func open() { retry() }
     public func togglePerception() {}
     public func retryPerception() {}

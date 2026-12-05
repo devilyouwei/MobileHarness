@@ -9,7 +9,6 @@
             _ = try await NativeAlbumMovie.inspect(file)
             let permission = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
             await MainActor.run {
-                NotificationCenter.default.post(name: NativeStateCollection.permissionsDidChange, object: nil)
             }
             guard permission == .authorized || permission == .limited else { throw Failure.permissionDenied }
             try Task.checkCancellation()
@@ -30,7 +29,6 @@
             try Task.checkCancellation()
             let permission = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
             await MainActor.run {
-                NotificationCenter.default.post(name: NativeStateCollection.permissionsDidChange, object: nil)
             }
             guard permission == .authorized || permission == .limited else { throw Failure.permissionDenied }
             // A cancelled permission request must not later issue an album write.

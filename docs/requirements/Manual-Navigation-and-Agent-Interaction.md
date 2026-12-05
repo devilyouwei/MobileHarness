@@ -11,7 +11,7 @@
 
 ## 现有链路与迁移范围
 
-当前 `ApplicationControl` Skill 的 `openPage` 通过 `UI.Navigation.open` 打开相册，属于本需求要撤除的模型导航路径。实施时核对模型可见的 Skill、Action 和 Tool 声明、Gateway 绑定及实际执行入口，撤除页面导航授权与旧入口的可执行路径。UI 根继续拥有手动导航，Window 继续通过独立的呈现接口管理。现有 WindowHost 位于首页层，导航页会遮挡它。用户停留在导航页且窗口无法呈现时，先口述结果或提示用户手动返回，具体跨页面呈现方案在实施时确定。[当前导航执行契约](../../MobileHarness/Actions/UI/Navigation/README.md) · [当前根页面组合](../../MobileHarness/UI/Root/README.md)
+当前 `ApplicationControl` Skill 的 `openPage` 通过 `UI.Navigation.open` 打开相册，属于本需求要撤除的模型导航路径。实施时核对模型可见的 Skill、Action 和 Tool 声明、Gateway 绑定及实际执行入口，撤除页面导航授权与旧入口的可执行路径。UI 根继续拥有手动导航，Window 继续通过独立的呈现接口管理。现有 WindowHost 位于首页层，导航页会遮挡它。用户停留在导航页且窗口无法呈现时，先口述结果或提示用户手动返回，具体跨页面呈现方案在实施时确定。[当前导航执行契约](../../MobileHarness/Actions/Apps/UI/Navigation/README.md) · [当前根页面组合](../../MobileHarness/UI/Root/README.md)
 
 ## 验收条件
 

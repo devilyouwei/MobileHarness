@@ -1,6 +1,10 @@
 import Foundation
 import Observation
 
+#if os(iOS)
+    import SwiftUI
+#endif
+
 public enum WindowSizing: Sendable, Equatable {
     case standard
     case image(aspect: Double, controlsHeight: Double)
@@ -80,6 +84,24 @@ public struct WindowPresentation: Identifiable, Sendable {
 /// One root-owned presentation state. Business lifecycle is supplied by Actions, never owned here.
 @Observable @MainActor public final class WindowState {
     #if os(iOS)
+        public typealias Renderer = @MainActor (WindowPresentation) -> AnyView
+        @ObservationIgnored private var renderers: [String: Renderer] = [:]
+
+        public init(renderers: [String: Renderer]) { self.renderers = renderers }
+
+        /// Install at package startup, before presenting an instance of this content kind.
+        public func register(_ content: WindowContent, renderer: @escaping Renderer) throws {
+            guard !stopped, renderers[content.rawValue] == nil,
+                ![WindowContent.camera, .web, .artifact].contains(where: { $0.rawValue == content.rawValue })
+            else { throw WindowError.busy }
+            renderers[content.rawValue] = renderer
+        }
+        public func unregister(_ content: WindowContent) throws {
+            guard !windows.contains(where: { $0.content == content.rawValue }) else { throw WindowError.busy }
+            renderers.removeValue(forKey: content.rawValue)
+        }
+        func contributedView(_ item: WindowPresentation) -> AnyView? { renderers[item.content]?(item) }
+
         @ObservationIgnored weak var presentationHost: WindowHostView?
 
         public func captureSurface(id: UUID) -> PresentationSurface? {
@@ -133,6 +155,9 @@ public struct WindowPresentation: Identifiable, Sendable {
         let current = Array(inputs.values)
         for task in current { await task.value }
         windows.removeAll()
+        #if os(iOS)
+            renderers.removeAll()
+        #endif
         focusedID = nil
     }
     public func layout(width: Double, height: Double, maximized: WindowGeometry? = nil, titleSize: Double? = nil) {
@@ -300,6 +325,24 @@ public struct WindowPresentation: Identifiable, Sendable {
         windows[i].phase = .changing
         try await wait(id)
     }
+    /// Resize a normal window in scene points and wait for the native host to settle.
+    public func resize(_ id: UUID, width requestedWidth: Double, height requestedHeight: Double) async throws {
+        try Task.checkCancellation()
+        guard available, isHostVisible else { throw WindowError.unavailable }
+        guard let i = windows.firstIndex(where: { $0.id == id }) else { throw WindowError.missing }
+        guard windows[i].phase == .settled, windows[i].mode == .normal else { throw WindowError.busy }
+        guard requestedWidth.isFinite, requestedHeight.isFinite, requestedWidth >= 120, requestedHeight >= 96,
+            requestedWidth <= width, requestedHeight <= height
+        else { throw WindowError.invalidPosition }
+        var frame = windows[i].normal
+        frame.width = requestedWidth
+        frame.height = requestedHeight
+        windows[i].normal = frame.constrained(width: width, height: height, card: false)
+        windows[i].revision += 1
+        windows[i].phase = .changing
+        try await wait(id)
+    }
+
     public func drag(_ id: UUID, x: Double, y: Double) throws {
         let before = try find(id)
         guard before.phase == .settled, before.mode != .maximized else { return }
@@ -411,24 +454,7 @@ public struct WindowPresentation: Identifiable, Sendable {
         }
         prompts.removeValue(forKey: id)?.continuation.resume(returning: choice)
     }
-    public func stateSnapshot() async throws -> UIStateSnapshot {
-        try Task.checkCancellation()
-        return .init(
-            path: "ui.windows",
-            business: [
-                "focusedID": focusedID.flatMap { reference(for: $0) }.map { .text($0) } ?? .unknown,
-                "windows": .array(
-                    windows.map {
-                        .object([
-                            "windowID": .text(reference(for: $0.id) ?? "unknown"),
-                            "title": .text(String($0.title.prefix(80))),
-                            "content": .text($0.content),
-                            "mode": .text($0.mode.rawValue), "phase": .text($0.phase.rawValue),
-                            "subtitle": $0.subtitle.map { .text(String($0.prefix(64))) } ?? .unknown,
-                        ])
-                    }),
-            ], runtime: ["available": .flag(available)])
-    }
+
     public func complete(_ id: UUID, revision: UInt64, generation: UUID, success: Bool) {
         guard self.generation == generation, let i = windows.firstIndex(where: { $0.id == id }),
             windows[i].revision == revision

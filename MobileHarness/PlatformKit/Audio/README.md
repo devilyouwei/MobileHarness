@@ -34,7 +34,7 @@ Three NotificationCenter observers synchronously update one generation-fenced in
 
 ## Passive state observation
 
-The owning stateSnapshot entry point reads current local business/capability values and runtime admission/work facts in the owner's isolation domain. It performs no action, acquisition or device activation. The module root composes the explicitly selected fields; unknown diagnostic coverage is not healthy evidence. Domain-specific completion and failure contracts above remain authoritative.
+Native capability observations return typed values from the existing owner. No model State schema, path registry or context serialization belongs to this module. Actions Apps own public projection and interpretation.
 
 State classifies microphone authorization as Business; scope owner/counts and admission as Runtime.
 
@@ -45,3 +45,7 @@ The Runtime scope owner is encoded using Scope.rawValue with a finite descriptor
 ## Camera audio reservation
 
 PlatformContainer injects AudioContainer's native owner fence into VisionContainer/AppleCamera. acquireCameraRecording requires no current owner and reserves camera scope; voice, diagnostic and detection I/O then reject busy. Native movie finalization removes its microphone and releases that reservation. The shared synchronous AVAudioSession setup is reused within PlatformKit; it permits native system sounds while recording. This module does not decide whether listening should resume; Actions owns that intent and generation fence.
+
+## Native usage accounting
+
+AudioContainer.usage returns the existing native reservation owner and created audio-instance count. It creates no session, takes no reservation and exposes no model State metadata. Actions Diagnostics.Application owns public reflection of these operational facts.

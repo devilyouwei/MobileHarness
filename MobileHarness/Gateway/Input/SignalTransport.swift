@@ -61,6 +61,15 @@ public actor SignalTransport {
     private let admission: GatewayAdmission?
     private let eventConfiguration: SignalEventConfiguration
     private var eventFacility: SignalEventTransport?
+    public func statistics() async -> SignalTransportStatistics {
+        let events = await eventFacility?.statistics()
+        return .init(
+            channels: definitions.count, endpoints: endpoints.count, deliveries: deliveries.count,
+            active: active, bytes: bytes, closed: closed, eventFacility: eventFacility != nil,
+            eventPublications: events?.publications, eventProducers: events?.producers,
+            eventSubscriptions: events?.subscriptions, eventBranches: events?.branches,
+            eventBytes: events?.bytes, eventObservers: events?.observers)
+    }
     public func events() throws -> SignalEventTransport {
         guard !closed else { throw SignalTransportError.closed }
         if let eventFacility { return eventFacility }
@@ -68,18 +77,7 @@ public actor SignalTransport {
         eventFacility = facility
         return facility
     }
-    public func stateSnapshot() async throws -> GatewayStateSnapshot {
-        try Task.checkCancellation()
-        let events = await eventFacility?.runtimeCounts() ?? [:]
-        var runtime: [String: GatewayStateSnapshot.Value] = [
-            "channels": .count(definitions.count), "endpoints": .count(endpoints.count),
-            "deliveries": .count(deliveries.count),
-            "active": .count(active), "bytes": .count(bytes),
-            "closed": .flag(closed), "eventFacility": .flag(eventFacility != nil),
-        ]
-        runtime.merge(events) { _, current in current }
-        return GatewayStateSnapshot(path: "gateway.signals", runtime: runtime)
-    }
+
     private var endpoints: [String: Endpoint] = [:]
     private var sendChannels: [SignalEndpoint: Set<String>] = [:]
     private var channelBindings: [SignalEndpoint: [String: SignalChannelKind]] = [:]
@@ -409,69 +407,18 @@ public actor SignalTransport {
     }
 }
 
-/// Bounded producer admission before asynchronous authorization and publication.
-/// Each selected channel has one worker. The producer supplies its business channel and admission order.
-public struct SignalChannelDispatcher<Value: Sendable>: Sendable {
-    private let queues: [String: AsyncStream<Value>.Continuation]
-    private let streams: [AsyncStream<Value>]
-
-    public init(channels: Set<String>, capacities: [String: Int] = [:]) {
-        let entries = channels.sorted().map { channel in
-            let range = GatewayLimits.Dispatch.orderedCapacity
-            let capacity = min(
-                max(capacities[channel] ?? GatewayLimits.Dispatch.defaultOrderedCapacity, range.lowerBound),
-                range.upperBound)
-            return (channel, AsyncStream<Value>.makeStream(bufferingPolicy: .bufferingOldest(capacity)))
-        }
-        queues = Dictionary(uniqueKeysWithValues: entries.map { ($0.0, $0.1.continuation) })
-        streams = entries.map { $0.1.stream }
-    }
-
-    public func enqueue(_ value: Value, channel: String) throws {
-        guard let queue = queues[channel] else { throw SignalTransportError.unsupportedProtocol }
-        switch queue.yield(value) {
-        case .enqueued: return
-        case .dropped: throw SignalTransportError.capacityExceeded
-        case .terminated: throw SignalTransportError.closed
-        @unknown default: throw SignalTransportError.closed
-        }
-    }
-
-    public func dispatch(_ delivery: @escaping @Sendable (Value) async throws -> Void) async throws {
-        try await withThrowingTaskGroup(of: Void.self) { group in
-            for stream in streams {
-                group.addTask {
-                    for await value in stream {
-                        try Task.checkCancellation()
-                        try await delivery(value)
-                    }
-                }
-            }
-            while try await group.next() != nil {}
-        }
-    }
-
-    public func finish() {
-        for queue in queues.values { queue.finish() }
-    }
-}
-
-/// Gateway-owned admission for independent sends before asynchronous routing.
-public actor SignalWorkPool {
-    private var inFlight = 0
-
-    public init() {}
-
-    public func submit(
-        _ operation: @escaping @Sendable () async throws -> Void
-    ) throws -> Task<Void, any Error> {
-        try Task.checkCancellation()
-        guard inFlight < GatewayLimits.Dispatch.runningWork else { throw SignalTransportError.capacityExceeded }
-        inFlight += 1
-        return Task {
-            defer { inFlight -= 1 }
-            try Task.checkCancellation()
-            try await operation()
-        }
-    }
+public struct SignalTransportStatistics: Sendable {
+    public let channels: Int
+    public let endpoints: Int
+    public let deliveries: Int
+    public let active: Int
+    public let bytes: Int
+    public let closed: Bool
+    public let eventFacility: Bool
+    public let eventPublications: Int?
+    public let eventProducers: Int?
+    public let eventSubscriptions: Int?
+    public let eventBranches: Int?
+    public let eventBytes: Int?
+    public let eventObservers: Int?
 }

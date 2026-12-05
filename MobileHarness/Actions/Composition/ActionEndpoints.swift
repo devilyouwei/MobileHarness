@@ -9,7 +9,7 @@ import UI
     public init(
         cameraControl: any CameraControlCapability, rootSessionID: String,
         effects: any HomeEffectsPresenting, expressions: any ExpressionPresenting,
-        homeBluetooth: any BluetoothConnectionPresenting, deviceBluetooth: any BluetoothConnectionPresenting
+        homeBluetooth: any BluetoothConnectionPresenting
     ) {
         let speech = SpeechExecutionEndpoint(rootSessionID: rootSessionID)
         self.speech = speech
@@ -18,7 +18,7 @@ import UI
             validateSession: { try speech.validateCameraControl(invocation: $0) })
         presentation = RuntimePresentation(
             rootSessionID: rootSessionID, effects: effects, expressions: expressions,
-            homeBluetooth: homeBluetooth, deviceBluetooth: deviceBluetooth)
+            homeBluetooth: homeBluetooth)
         presentation.feedback = speech
     }
     public func bindVoice(_ voice: any VoiceOutputHandling) throws {

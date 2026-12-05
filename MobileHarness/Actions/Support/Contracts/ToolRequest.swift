@@ -17,11 +17,7 @@ extension FunctionInvocation {
     public init(
         tool: ToolRequest, context: ActionExecutionContext, attachment: (any Sendable)? = nil, batchID: String? = nil
     ) {
-        let parts = tool.toolPath.split(separator: ".", omittingEmptySubsequences: false).map(String.init)
-        let address =
-            parts.count == 3
-            ? ActionIdentifier(domain: parts[0], module: parts[1], function: parts[2])
-            : ActionIdentifier(domain: "", module: "", function: tool.toolPath)
+        let address = ActionIdentifier(path: tool.toolPath) ?? .init(domain: "", module: "", function: tool.toolPath)
         self.init(
             call: .init(actionPath: address, parameters: tool.arguments),
             context: context,
@@ -33,7 +29,7 @@ extension ActionInvocation {
     public init(tool: ToolRequest, context: ActionExecutionContext) {
         let input = FunctionInvocation(tool: tool, context: context)
         self.init(
-            call: .init(actionPath: input.call.actionPath, channel: "", parameters: input.call.parameters),
+            call: .init(actionPath: input.call.actionPath, parameters: input.call.parameters),
             context: context, executionID: tool.id)
     }
 }

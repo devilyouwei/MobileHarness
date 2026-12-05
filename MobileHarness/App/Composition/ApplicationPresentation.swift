@@ -14,6 +14,8 @@
     @MainActor @Observable public final class ApplicationPresentation: ApplicationRootProviding {
         private let features: AgentContainer
         private let home: UIHomeContainer
+        private let nativeUI: UIContainer
+        private var writerArtifacts: (any WriterArtifactsControlling)?
         private let language: @Sendable () -> AppLanguage
         private let speechDiagnostic: SpeechDiagnosticState?
         public let runtimeLog: RuntimeLogState
@@ -34,14 +36,15 @@
         private var startupFailure: (any Error)?
         public var startupIssue: String? { startupFailure.map { String(describing: $0) } }
         public init(
-            features: AgentContainer, home: UIHomeContainer, web: WebPageContainer, runtimeLog: RuntimeLogState,
+            features: AgentContainer, nativeUI: UIContainer,
             speechDiagnostic: SpeechDiagnosticState? = nil,
             language: @escaping @Sendable () -> AppLanguage = { .english }
         ) {
             self.features = features
-            self.home = home
-            self.web = web
-            self.runtimeLog = runtimeLog
+            self.nativeUI = nativeUI
+            home = nativeUI.home
+            web = nativeUI.web
+            runtimeLog = nativeUI.runtimeLog
             self.language = language
             self.speechDiagnostic = speechDiagnostic
             updateLanguage()
@@ -63,9 +66,9 @@
             }
             return sessionPresentation
         }
-        public var windows: WindowState { features.windows }
-        public var island: IslandState { features.island }
-        public var navigation: NavigationState { features.navigation }
+        public var windows: WindowState { nativeUI.windows }
+        public var island: IslandState { nativeUI.island }
+        public var navigation: NavigationState { nativeUI.navigation.state }
         public var cameraState: CameraState { features.visionPerception.cameraState }
         public var cameraControls: any CameraControlling { features.visionPerception.cameraControls }
         public var bluetoothState: BluetoothSettingsState { features.applicationControl.devices }
@@ -76,7 +79,7 @@
         public var modelResourceControls: any ModelResourcesControlling {
             features.applicationControl.modelResourceControls
         }
-        public var album: UIAlbumContainer { features.album }
+        public var album: UIAlbumContainer { nativeUI.album }
         public var recordDestinations: [AgentRecordDestination] {
             let state = features.memory.historyState
             let controls = features.memory.history
@@ -88,7 +91,7 @@
                     ConversationHistoryView(state: state, controls: controls)
                 }
             ]
-            if let records = features.writer.records, let artifacts = features.writerArtifacts {
+            if let records = features.writer.records, let artifacts = writerArtifacts {
                 destinations.append(
                     AgentRecordDestination(
                         id: "writer", name: language().text("My Writer"),
@@ -99,14 +102,16 @@
             }
             return destinations
         }
-        public func navigate(_ destination: AppDestination?) { features.navigate(destination) }
+        func bindWriterArtifacts(_ controls: (any WriterArtifactsControlling)?) {
+            writerArtifacts = controls
+        }
         public func cameraPreview() -> AnyView {
             AnyView(
                 CameraFrameView(state: features.visionPerception.cameraState, showsPose: false).id(
                     features.visionPerception.cameraState.videoGeneration))
         }
         public func navigationChanged() {
-            onHomeVisibilityChanged?(features.navigation.path.isEmpty)
+            onHomeVisibilityChanged?(nativeUI.navigation.state.path.isEmpty)
         }
         public func prepare(progress: @MainActor (String) -> Void) async throws {
             if let startupFailure { throw startupFailure }

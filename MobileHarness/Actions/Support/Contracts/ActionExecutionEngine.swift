@@ -25,14 +25,14 @@ public struct ExecutionSettlement: Sendable {
 }
 
 /// Endpoint-identity check and feedback exit supplied by application composition.
-public struct ActionSignalBinding: Sendable {
+public struct ActionExecutionFeedback: Sendable {
     public let validate: @Sendable (FunctionInvocation, ExecutionOwner?) async throws -> Void
-    public let deliver: @Sendable (CallResultSignal) async -> ActionResultDelivery
+    public let deliver: @Sendable (ExecutionResult) async -> ActionResultDelivery
     public let deliverControl: @Sendable (ActionControlFeedback) async -> ActionResultDelivery
     public let deliverStart: @Sendable (ExecutionStart) async -> ActionResultDelivery
     public init(
-        validate: @escaping @Sendable (FunctionInvocation, ExecutionOwner?) async throws -> Void,
-        deliver: @escaping @Sendable (CallResultSignal) async -> ActionResultDelivery,
+        validate: @escaping @Sendable (FunctionInvocation, ExecutionOwner?) async throws -> Void = { _, _ in },
+        deliver: @escaping @Sendable (ExecutionResult) async -> ActionResultDelivery,
         deliverStart: @escaping @Sendable (ExecutionStart) async -> ActionResultDelivery,
         deliverControl: @escaping @Sendable (ActionControlFeedback) async -> ActionResultDelivery = { _ in .closed }
     ) {
@@ -40,95 +40,6 @@ public struct ActionSignalBinding: Sendable {
         self.deliver = deliver
         self.deliverStart = deliverStart
         self.deliverControl = deliverControl
-    }
-}
-
-public enum ActionCallSignal: Sendable {
-    public static let channel = "action.call"
-    public static let contract = "action.call.v1"
-    case call(ScheduledAction)
-    case batch(ExecutionBoundary)
-}
-
-public enum ToolCallSignal: Sendable {
-    public static let channel = "tool.call"
-    public static let contract = "tool.call.v1"
-    case call(FunctionInvocation)
-    case batch(ExecutionBoundary)
-}
-
-public enum CallReply: Sendable {
-    case acknowledged(String)
-    case batch(ExecutionSettlement?)
-}
-
-/// The Actions receiver consumes an identity derived from the registered transport endpoint.
-public struct ActionExecutionEndpoint: Sendable {
-    private let engine: any ActionExecutionEngine
-    private let deliverResult: @Sendable (CallResultSignal) async -> ActionResultDelivery
-
-    public init(
-        engine: any ActionExecutionEngine,
-        deliverResult: @escaping @Sendable (CallResultSignal) async -> ActionResultDelivery
-    ) {
-        self.engine = engine
-        self.deliverResult = deliverResult
-    }
-
-    public func receive(_ signal: ActionCallSignal, owner: ExecutionOwner) async throws -> CallReply {
-        switch signal {
-        case .call(let action):
-            guard action.owner == owner else { throw ActionExecutionError.invalidInvocation }
-            return .acknowledged(try await engine.enqueue(invocation: action))
-        case .batch(let boundary):
-            return .batch(try await engine.scopeBoundary(boundary, lane: .action, owner: owner))
-        }
-    }
-
-    public func receive(_ signal: ToolCallSignal, owner: ExecutionOwner) async throws -> CallReply {
-        switch signal {
-        case .call(let invocation):
-            guard invocation.context.source == owner.endpoint, invocation.context.sessionID == owner.sessionID else {
-                throw ActionExecutionError.invalidInvocation
-            }
-            let outcome: Result<ActionCompletion, any Error>
-            do {
-                outcome = .success(try await engine.execute(invocation, owner: owner))
-            } catch {
-                // A cancelled request can still report an actual execution or cleanup failure.
-                if Task.isCancelled { throw error }
-                outcome = .failure(error)
-            }
-            let result = ToolExecutionResult(
-                executionID: invocation.executionID, owner: owner, inputID: invocation.context.inputID,
-                batchID: invocation.batchID, outcome: outcome)
-            do {
-                while true {
-                    try Task.checkCancellation()
-                    switch await deliverResult(.tool(result)) {
-                    case .accepted: return .acknowledged(result.executionID)
-                    case .retry: try await Task.sleep(for: .milliseconds(20))
-                    case .closed:
-                        try Task.checkCancellation()
-                        throw ActionSchedulingError.resultDeliveryFailed(
-                            executionID: result.executionID, path: invocation.call.actionPath.description,
-                            state: "closed")
-                    }
-                }
-            } catch {
-                _ = try outcome.get()
-                throw error
-            }
-        case .batch(let boundary):
-            return .batch(try await engine.scopeBoundary(boundary, lane: .tool, owner: owner))
-        }
-    }
-
-    public func receive(_ control: ActionControl, owner: ExecutionOwner) async throws -> ActionControlReceipt? {
-        guard UUID(uuidString: control.executionID) != nil, control.controlSequence > 0 else {
-            throw ActionExecutionError.invalidInvocation
-        }
-        return try await engine.control(control, owner: owner)
     }
 }
 
@@ -161,8 +72,8 @@ public protocol ActionExecutionEngine: ActionExecutionManagement {
 }
 
 public protocol ActionExecutionHost: ActionExecutionEngine {
-    /// Binds once; a second binding fails so one engine never serves two Signal roots.
-    func bindSignals(_ binding: ActionSignalBinding) throws
+    /// Binds once; a second binding fails so results retain a single delivery owner.
+    func bindFeedback(_ binding: ActionExecutionFeedback) throws
 }
 
 extension ActionExecutionManagement {

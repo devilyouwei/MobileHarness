@@ -23,6 +23,9 @@ public actor ApplicationControlAgent: Agent {
     var resourceObservation: ResourceObservationSession?
     let keywordSettings: (@Sendable (InterruptionKeywordInput) async throws -> [String])?
     let wakeNameSettings: (@Sendable (WakeNameInput) async throws -> WakeNameViewValue)?
+    let uiHome: UIHomeContainer?
+    let uiHistory: UIHistoryContainer?
+    var historyReadWorkers: [String: Task<HistoryReply, any Error>] = [:]
     let uiDiagnostics: UIDiagnosticsContainer?
     var detectionScope: AudioDetectionReadiness?
     var wakeDetectionRun: UUID?
@@ -34,7 +37,6 @@ public actor ApplicationControlAgent: Agent {
     let uiDevices: UIDeviceSettingsContainer?
     let uiProviderSettings: (any ProviderSettingsStaging)?
     let uiProviderDiscovery: (any ProviderDiscoveryStaging)?
-    let uiProviderPresentation: (any ProviderPresentationRegistering)?
     var uiInputs = AgentUIInputs()
     var uiExecution = AgentUIExecution()
     let contextRepository: AgentContextRepository<ApplicationControlContextState>
@@ -51,16 +53,6 @@ public actor ApplicationControlAgent: Agent {
     var providerSettingsRequest: String?
     var preferenceRequest: String?
     var preferenceCalls: Set<String> = []
-    struct PresentationStep {
-        let generation: UInt64
-        let failure: Bool
-        var failureTerminatesRequest = true
-    }
-    var presentationCalls: [String: PresentationStep] = [:]
-    var providerPresentationCalls: [String: Bool] = [:]
-    var hostFailureCalls: Set<String> = []
-    var terminalFailureCalls: Set<String> = []
-    var observationSequence: UInt64 = 0
     var bluetoothState: ApplicationControlBluetoothState?
     var bluetoothPresented: ApplicationControlBluetoothState?
     var bluetoothRevision: UInt64 = 0
@@ -74,7 +66,7 @@ public actor ApplicationControlAgent: Agent {
     let publishIssue: @MainActor @Sendable (ExecutionIssue, Bool) -> Void
     let diagnosticContracts: Set<String> = [ContainerFailureEvent.contract, RuntimeFailureEvent.contract]
 
-    private var messaging: AgentMessaging?
+    var messaging: AgentMessaging?
     let taskCoordinator: AgentFixedTaskCoordinator<ApplicationControlContextState>
     var fixedTaskInputs: [String: AgentInput] = [:]
     let admission = AgentAdmissionGate(capacity: 32)
@@ -88,14 +80,13 @@ public actor ApplicationControlAgent: Agent {
         keywordSettings: (@Sendable (InterruptionKeywordInput) async throws -> [String])? = nil,
         uiSettings: UISettingsContainer? = nil, uiResources: UIModelResourcesContainer? = nil,
         uiDevices: UIDeviceSettingsContainer? = nil, uiDiagnostics: UIDiagnosticsContainer? = nil,
-        uiWindows: WindowState? = nil,
+        uiWindows: WindowState? = nil, uiHome: UIHomeContainer? = nil, uiHistory: UIHistoryContainer? = nil,
         connectionFacts: (@MainActor @Sendable () throws -> PlatformKit.StateSignalListener<NexArmConnectionFacts>)? =
             nil,
         resourceChanges: (@MainActor @Sendable () async throws -> ModelKit.StateSignalListener<UInt64>)? = nil,
         observationFailure: @escaping @Sendable (any Error) -> Void = { _ in },
         uiProviderSettings: (any ProviderSettingsStaging)? = nil,
         uiProviderDiscovery: (any ProviderDiscoveryStaging)? = nil,
-        uiProviderPresentation: (any ProviderPresentationRegistering)? = nil,
         decodeResources: @escaping @Sendable (String) throws -> ModelResourceViewSnapshot = { _ in
             throw CommunicationError.invalidPayload
         },
@@ -115,10 +106,11 @@ public actor ApplicationControlAgent: Agent {
         self.uiSettings = uiSettings
         self.uiResources = uiResources
         self.uiDevices = uiDevices
+        self.uiHome = uiHome
+        self.uiHistory = uiHistory
         self.uiWindows = uiWindows
         self.uiProviderSettings = uiProviderSettings
         self.uiProviderDiscovery = uiProviderDiscovery
-        self.uiProviderPresentation = uiProviderPresentation
         self.contextRepository = context
         guard contextRepository.agentID == .applicationControl else { throw AgentConfigurationError.identityMismatch }
         let configuration = try configuration ?? AgentConfigurations.load(named: "ApplicationControl")
@@ -126,23 +118,21 @@ public actor ApplicationControlAgent: Agent {
         descriptor = AgentDescriptor(
             category: configuration.category, publicationChannels: configuration.communication.publicationChannels,
             id: .applicationControl, name: "ApplicationControl",
-            inputs: configuration.communication.inputKinds,
+            inputs: configuration.inputKinds, executionContracts: configuration.executionFeedback,
             outputs: [.communication, .toolCall, .control],
             capabilities: try CapabilityRegistry(
                 internalTools: [
-                    InternalTool(path: "Speech.Detection.run"),
+                    InternalTool(path: "Speech.runDetection"),
                     ApplicationControlFunctions.bluetoothHome,
-                    ApplicationControlFunctions.bluetoothSettings, ApplicationControlFunctions.loadingExpression,
+                    ApplicationControlFunctions.loadingExpression,
                     ApplicationControlFunctions.download, ApplicationControlFunctions.cancellation,
                     ApplicationControlFunctions.removal, ApplicationControlFunctions.speechBinding,
                     ApplicationControlFunctions.restoration, ApplicationControlFunctions.saving,
                     ApplicationControlFunctions.inventory,
-                    ApplicationControlFunctions.presentation, ApplicationControlFunctions.failurePresentation,
-                    ApplicationControlFunctions.operationFailurePresentation,
-                    ApplicationControlFunctions.preferenceFailurePresentation,
                     ApplicationControlFunctions.providerDiscovery, ApplicationControlFunctions.providerRestoration,
-                    ApplicationControlFunctions.providerSaving, ApplicationControlFunctions.providerPresentation,
-                    ApplicationControlFunctions.deviceControl, ApplicationControlFunctions.navigation,
+                    ApplicationControlFunctions.providerSaving,
+                    ApplicationControlFunctions.deviceControl, ApplicationControlFunctions.armControl,
+                    InternalTool(path: "History.readFull"),
                 ] + ApplicationControlFunctions.windows + AgentIslandPublication.permissions))
         taskCoordinator = AgentFixedTaskCoordinator(context: self.contextRepository)
         self.sessionID = sessionID
@@ -155,11 +145,6 @@ public actor ApplicationControlAgent: Agent {
     public func observeEnvironment(_ fact: AppEnvironmentFact) async throws {
         try fact.validate()
         try await receive(fact.input(sessionID: sessionID))
-    }
-    public func observeResource(_ fact: ModelResourceObservation, sequence: UInt64) async throws {
-        try fact.validate()
-        guard sequence > 0 else { throw CommunicationError.invalidPayload }
-        try await receive(fact.input(sessionID: sessionID, sequence: sequence))
     }
     let island = AgentIslandPublication()
     let preparationIsland = AgentIslandPublication()
@@ -337,10 +322,6 @@ public actor ApplicationControlAgent: Agent {
         providerSettingsRequest = nil
         preferenceRequest = nil
         preferenceCalls.removeAll()
-        presentationCalls.removeAll()
-        hostFailureCalls.removeAll()
-        providerPresentationCalls.removeAll()
-        terminalFailureCalls.removeAll()
         fixedTaskInputs.removeAll()
         await taskCoordinator.stop()
         continuation.finish()
@@ -359,10 +340,10 @@ public actor ApplicationControlAgent: Agent {
 
     // MARK: - Observability
 
-    public func applicationState() throws -> ContainerContextValue<ApplicationStateSnapshot> {
+    func environmentSnapshot() throws -> ContainerContextValue<ApplicationEnvironmentSnapshot> {
         guard lifecycle == .running || lifecycle == .paused else { throw HarnessError.notRunning }
         return ContainerContextValue(
-            ApplicationStateSnapshot(
+            ApplicationEnvironmentSnapshot(
                 scene: environment[.scene]?.value ?? "unknown",
                 modelPreparation: environment[.modelPreparation]?.value ?? "unknown",
                 sceneSequence: environment[.scene]?.sequence,

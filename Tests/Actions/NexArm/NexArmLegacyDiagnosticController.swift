@@ -1,9 +1,10 @@
-import Actions
 import CallRuntime
 import ExecutionRuntime
 import Foundation
 import FunctionContracts
 import PlatformKit
+
+@testable import Actions
 
 /// Historical USB diagnostics only. Never bind this polling controller into the application.
 /// Kept for explicit opt-in reproduction of the retired settlement algorithm.

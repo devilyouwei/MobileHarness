@@ -17,7 +17,7 @@ extension SpeechPerceptionAgent {
             case .setEnabled(let value): enabled = value
             case .toggle: enabled = nil
             case .press(let pressed):
-                let call = try InternalTool(path: "Speech.Listening.prepare", required: ["pressed"]).call([
+                let call = try InternalTool(path: "Speech.prepare", required: ["pressed"]).call([
                     "pressed": String(pressed)
                 ])
                 try await agent.emit(.toolCall(call), input: context.input(.event("listening.press")))
@@ -118,6 +118,6 @@ extension SpeechPerceptionAgent {
         let disposition = try preprocessor.classify(input, state: snapshot.state)
         try await contextRepository.recordSignal(
             input, disposition: disposition, admissionSequence: snapshot.revision + 1,
-            consumed: disposition != .feedback, retainingLast: SpeechPerceptionSignalPreprocessor.evidenceCapacity)
+            consumed: true, retainingLast: SpeechPerceptionSignalPreprocessor.evidenceCapacity)
     }
 }

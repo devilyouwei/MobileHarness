@@ -196,7 +196,7 @@ extension LiveRuntimeTests {
         #expect(
             Set(original.communication.publications.map(\.protocol)) == [
                 SpeechRecognition.contract, SpeechActivity.contract, SpeechKeywordMatch.contract,
-                "perception.audio.source.v1",
+                ListeningPolicyChange.contract, "perception.audio.source.v1",
             ])
         #expect(configuration.agentID == original.agentID && configuration.version == original.version)
         let policy = try CommunicationPolicy(
@@ -213,14 +213,10 @@ extension LiveRuntimeTests {
         #expect(speech.descriptor.capabilities.internalTools.isEmpty)
         #expect(speech.descriptor.capabilities.internalActions.isEmpty)
         let root = await GatewayContainer()
-        let assembly = await AgentGatewayAssembly(
-            signals: root.signals, admission: root.admissionPort,
-            configuration: .init(catalog: .init(revision: UUID(), entries: [])))
-        let ports = try await root.configure()
-        let main = try await assembly.bind(
-            ports: ports, observations: root.observations, engine: DetachedActionExecution())
+        _ = try await root.configure()
         try await root.start()
-        let diagnostic = try await main.observations.open(
+        let observations = await AgentObservationAccess(access: root.observations)
+        let diagnostic = try await observations.open(
             policy: policy, observedContracts: ["perception.audio.source.v1"],
             observeEvent: { input in
                 if case .soundSource(let value)? = input.payload.perception { await values.append(value) }
@@ -229,10 +225,10 @@ extension LiveRuntimeTests {
         let output = diagnostic.capabilities.output
         try await manager.register(speech, sessionID: session)
         try await speech.start()
-        let consumer = try await output.consumer(for: speech)
+        let consumer = try await output.bindOutput(for: speech)
         let pump = Task {
-            try await IndependentOutputWorkflow.consumeSignals(speech.outputs) { envelope in
-                try await consumer.execute(envelope)
+            try await IndependentOutputWorkflow.consumeOutputs(speech.outputs) { envelope in
+                try await consumer.route(envelope)
             }
         }
         #expect(await manager.descriptors().map(\.id) == [.speechPerception])
@@ -251,7 +247,7 @@ extension LiveRuntimeTests {
         #expect(await speech.status().lifecycle == .running)
         await speech.stop()
         try await pump.value
-        try await main.observations.close(diagnostic)
+        try await observations.close(diagnostic)
         #expect(await root.isAvailable)
         try await root.stop()
     }
@@ -365,21 +361,15 @@ extension LiveRuntimeTests {
 extension LiveRuntimeTests {
     @Test(.actionCatalog) func soundSourceBroadcastCrossesGatewaysWithBoundIdentityAndCaptureDeadline() async throws {
         let speechConfiguration = try AgentConfigurations.load(named: "SpeechPerception")
-        let listenerData: [String: Any] = [
-            "version": 9, "category": "cognition", "id": "soundListener", "actions": [:], "tools": [],
-            "signals": [
-                "requests": [], "feedback": [],
-                "subscriptions": [
-                    [
-                        "channel": "perception.audio.source", "protocol": "perception.audio.source.v1",
-                        "sources": ["speechPerception"],
-                    ]
-                ],
-                "publications": [],
-            ],
-        ]
-        let listener = try AgentConfiguration(
-            contracts: AgentContracts.communication, data: JSONSerialization.data(withJSONObject: listenerData))
+        let listener = try fixtureAgentConfiguration(
+            "soundListener",
+            communication: .init(
+                requests: [], publications: [],
+                subscriptions: [
+                    .init(
+                        channel: "perception.audio.source", protocol: "perception.audio.source.v1",
+                        sources: ["speechPerception"])
+                ]))
         let policy = try CommunicationPolicy(
             contracts: AgentContracts.communication,
             configurations: try AgentConfigurations.all().filter { $0.agentID != speechConfiguration.agentID } + [
@@ -397,10 +387,10 @@ extension LiveRuntimeTests {
         try await manager.register(speech, sessionID: session)
         try await manager.register(recorder, sessionID: session)
         await recorder.start()
-        let input = InputGateway(manager: manager, policy: policy)
-        let output = await OutputGateway(
+        let input = AgentPeerTransport(manager: manager, policy: policy)
+        let output = await AgentOutputRouter(
             manager: manager, requests: input, tools: ToolRegistry(), policy: policy, sink: { _ in })
-        _ = try await output.consumer(for: recorder)
+        _ = try await output.bindOutput(for: recorder)
         try await speech.bind(output.messaging(for: .speechPerception))
         try await speech.start()
         // This test verifies routing of fresh capture; expired capture has separate rejection coverage.
@@ -577,8 +567,8 @@ extension LiveRuntimeTests {
             contracts: AgentContracts.communication,
             configurations: AgentConfigurations.all())
         try await manager.register(speech, sessionID: session)
-        let input = InputGateway(manager: manager, policy: policy)
-        let output = await OutputGateway(
+        let input = AgentPeerTransport(manager: manager, policy: policy)
+        let output = await AgentOutputRouter(
             manager: manager, requests: input, tools: ToolRegistry(), policy: policy, sink: { _ in })
         let port = try await output.messaging(for: .speechPerception)
         try await speech.bind(port)
@@ -713,8 +703,15 @@ extension LiveRuntimeTests {
             interactionSessionID: "listening-ui", residentListening: true, uiHome: ui.home,
             context: AgentContextRepository(
                 agent: .speechPerception, scope: UUID().uuidString, state: SpeechPerceptionContextState()))
-        let consent = Mutex<[SpeechPerceptionAgent.ListeningConsent]>([])
-        await agent.bindListeningConsent { snapshot in consent.withLock { $0.append(snapshot) } }
+        let consent = Mutex<[ListeningPolicyChange]>([])
+        await agent.bindMessaging(
+            AgentMessaging { message, parent, target in
+                #expect(target == nil && message.operation == nil)
+                #expect(parent.sessionID == "listening-ui")
+                let change = try #require(message.content(as: ListeningPolicyChange.self))
+                consent.withLock { $0.append(change) }
+                return DeliveryReport(publicationAccepted: true)
+            })
         try await agent.start()
         var outputs = agent.outputs.makeAsyncIterator()
         try await ui.home.listeningRequests.submitControl(.setEnabled(true))
@@ -724,7 +721,7 @@ extension LiveRuntimeTests {
             await agent.stop()
             return
         }
-        #expect(call.toolPath == "Speech.Listening.update")
+        #expect(call.toolPath == "Speech.update")
         #expect(call.arguments["enabled"] == "true")
         #expect(enabled.roundID == nil)
         #expect(enabled.inputMetadata.generation == ui.home.listeningRequests.generation.uuidString)
@@ -744,7 +741,6 @@ extension LiveRuntimeTests {
         #expect(!action.enabled)
         let actionUpdate = try #require(consent.withLock { $0.last })
         #expect(!actionUpdate.enabled && !actionUpdate.cancelsReply)
-        #expect(actionUpdate.sessionID == "listening-ui")
         #expect(actionUpdate.changedAt > (try #require(gestureUpdates.last)).changedAt)
         await agent.stop()
         await ui.stop()
@@ -761,12 +757,13 @@ extension LiveRuntimeTests {
             interactionSessionID: "listening-revoke", residentListening: true, uiHome: ui.home,
             context: AgentContextRepository(
                 agent: .speechPerception, scope: UUID().uuidString, state: SpeechPerceptionContextState()))
+        await agent.bindMessaging(AgentMessaging { _, _, _ in throw CommunicationError.scopeClosed })
         try await agent.start()
         var outputs = agent.outputs.makeAsyncIterator()
         try await ui.home.listeningRequests.submitControl(.setEnabled(true))
         let enabled = try #require(await outputs.next())
         guard case .toolCall(let enableCall) = enabled.output else { throw HarnessError.invalidTransition }
-        #expect(enableCall.toolPath == "Speech.Listening.update")
+        #expect(enableCall.toolPath == "Speech.update")
         ui.invalidate()
         try await agent.pause()
         try await agent.stopListening(sessionID: "listening-revoke")
@@ -777,7 +774,7 @@ extension LiveRuntimeTests {
             await agent.stop()
             return
         }
-        #expect(call.toolPath == "Speech.Listening.update" && call.arguments["enabled"] == "false")
+        #expect(call.toolPath == "Speech.update" && call.arguments["enabled"] == "false")
         await #expect(throws: UIRequestError.unavailable) {
             try await ui.home.listeningRequests.submitControl(.setEnabled(true))
         }
@@ -835,7 +832,7 @@ extension LiveRuntimeTests {
             await agent.stop()
             return
         }
-        #expect(call.toolPath == "Speech.Listening.update" && call.arguments["enabled"] == "false")
+        #expect(call.toolPath == "Speech.update" && call.arguments["enabled"] == "false")
         await agent.stop()
         await ui.stop()
     }

@@ -75,7 +75,7 @@ func interruptedReplyPromptAndHistoryUseTheSameLocalizedMarker(language: String)
     let store = AssistantHistoryStore(records: records)
     let id = UUID().uuidString
     let request = UUID().uuidString
-    let text = "<express emotion=\"smile\"/>"
+    let text = "<Expression.express emotion=\"smile\"/>"
     _ = try await store.admitUserInput(id: id, user: "Start", model: "Fixture")
     try await store.beginModelRequest(.init(id: request, input: "Start", requestJSON: "[]"), for: id)
     try await store.append(text, to: id)
@@ -452,7 +452,7 @@ func assistantLoadsSQLiteHistoryWithFreshRuntimeWithoutReplayingActions(interrup
     let previousID = UUID().uuidString
     _ = try await firstStore.beginFixture(id: previousID, user: "previous user", system: "old system", model: "fixture")
     let priorRequest = UUID().uuidString
-    let priorReply = "<express emotion=\"happy\"/>"
+    let priorReply = "<Expression.express emotion=\"happy\"/>"
     try await firstStore.beginModelRequest(
         .init(id: priorRequest, input: "previous user", requestJSON: "[]"), for: previousID)
     try await firstStore.append(priorReply, to: previousID)
@@ -462,7 +462,7 @@ func assistantLoadsSQLiteHistoryWithFreshRuntimeWithoutReplayingActions(interrup
             .init(roundID: priorRequest, completedCallIDs: ["action"]), fragments: [0..<priorReply.utf8.count],
             inputID: previousID, requestID: priorRequest)
     }
-    let model = HistoryModel("<express emotion=\"smile\"/>")
+    let model = HistoryModel("<Expression.express emotion=\"smile\"/>")
     let repository = try AgentContextRepository(
         agent: .assistant, scope: scope, state: AssistantContextState()
     )
@@ -482,9 +482,9 @@ func assistantLoadsSQLiteHistoryWithFreshRuntimeWithoutReplayingActions(interrup
     if interrupted { #expect(request.messages[3] == .init(role: .system, content: "{\"replyInterrupted\":true}")) }
     #expect(request.messages.last?.content == "continue")
     #expect(
-        request.messages.dropLast().last?.content.contains("# CURRENT STATE") == true)
+        request.messages.dropLast().last?.content.contains("# System") == true)
     #expect(request.messages[1].content == "previous user")
-    #expect(request.messages[2].content == "<express emotion=\"happy\"/>")
+    #expect(request.messages[2].content == "<Expression.express emotion=\"happy\"/>")
     let stored = try #require(try await restored.snapshot().current.turns.last?.modelRequests?.first)
     #expect(stored.requestParametersJSON == nil)
     let detail = try await restored.message(try #require(stored.messageID))
@@ -557,12 +557,12 @@ private struct NativeRuntimeHistoryChat: ChatCapability {
         #expect(request.tools.contains { $0.name == "runtimeInfo" })
         let pair = InferenceSession<ChatEvent>.make(limits: try StreamLimits(), estimatedBytes: { $0.estimatedBytes })
         if request.messages.last?.role == .tool {
-            try pair.emitter.yield(.text("<express emotion=\"smile\"/>"))
+            try pair.emitter.yield(.text("<Expression.express emotion=\"smile\"/>"))
             try pair.emitter.yield(.finished(.stop))
             pair.emitter.finish()
             return pair.session
         }
-        try pair.emitter.yield(.text("<express emotion=\"smile\"/>"))
+        try pair.emitter.yield(.text("<Expression.express emotion=\"smile\"/>"))
         try pair.emitter.yield(
             .toolCall(ChatToolCall(id: "cloud-runtime", name: "runtimeInfo", argumentsJSON: "{}")))
         try pair.emitter.yield(.usage(try ChatTokenUsage(input: 100, generated: 20, total: 120)))
@@ -600,7 +600,7 @@ private struct NativeRuntimeHistoryChat: ChatCapability {
     let call = try #require(native)
     #expect(call.toolPath == "System.Runtime.runtimeInfo")
     let feedbackPayload = InputPayload.toolResult(.init(callID: call.id, value: "completed"))
-    try await agent.receive(
+    try await agent.receiveExecution(
         AgentInput(
             id: UUID().uuidString,
             sessionID: input.sessionID, payload: feedbackPayload,
@@ -929,7 +929,7 @@ extension AssistantHistoryStore {
     let firstStore = try fixtureAssistantStore(repository: first, directory: root)
     let agent = try AssistantAgent(
         stateContext: try publicStateFixture(),
-        chat: HistoryModel("<express emotion=\"happy\"/>"), conversations: firstStore, context: first)
+        chat: HistoryModel("<Expression.express emotion=\"happy\"/>"), conversations: firstStore, context: first)
     try await agent.start()
     try await agent.receive(
         .init(
@@ -950,10 +950,10 @@ extension AssistantHistoryStore {
     try await restarted.start()
     let restored = try await second.snapshot()
     #expect(restored.state.history.current.turns.first?.user == "remember this")
-    #expect(restored.state.history.current.turns.first?.response == "<express emotion=\"happy\"/>")
+    #expect(restored.state.history.current.turns.first?.response == "<Expression.express emotion=\"happy\"/>")
     #expect(restored.state.history.current.turns.first?.state == .completed)
     #expect(restored.records.isEmpty && restored.consumedBatches.isEmpty && restored.state.history.past.isEmpty)
-    #expect(restored.state.skillState?.loaded.isEmpty == false)
+    #expect(restored.state.taskState?.activeTaskID == nil)
     await restarted.stop()
 }
 

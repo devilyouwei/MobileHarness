@@ -12,15 +12,14 @@ public struct BehaviorProtocolBindings {
     }
 
     private static func toolResultPolicy(for path: ActionIdentifier) -> ActionBinding.DirectResultPolicy {
-        switch (path.domain, path.module, path.function) {
-        case ("History", "Conversation", "readFull"), ("Speech", "Detection", "run"):
-            return .completionOnly
-        case ("Artifacts", _, _), ("Web", _, _), ("UI", "Island", _),
-            ("History", "Conversation", _), ("Speech", "Detection", _),
-            ("System", "ModelResources", _), ("System", "Provider", _), ("System", "Device", _),
-            ("UI", "ResourcePresentation", _), ("UI", "BluetoothStatus", _),
-            ("UI", "Expression", "setLoading"), ("UI", "Navigation", _), ("UI", "Window", _),
-            ("Camera", "Capture", _), ("Camera", "Perception", _), ("Camera", "Video", _):
+        switch (path.domain, path.function) {
+        case ("Album", "list"), ("Artifacts", _), ("Web", _), ("UI", _), ("Settings", _),
+            ("NexArm", "control"), ("Expression", "setLoading"):
+            return .returning
+        case ("History", let name)
+        where ["clearLogs", "startNew", "summarize", "delete", "list", "read"].contains(name):
+            return .returning
+        case ("Camera", let name) where name != "performAlbum":
             return .returning
         default:
             return .completionOnly

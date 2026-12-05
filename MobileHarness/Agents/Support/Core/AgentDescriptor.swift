@@ -13,12 +13,13 @@ public struct AgentDescriptor: Sendable {
     public let name: String
     public let version: String
     public let inputs: Set<InputKind>
+    public let executionContracts: Set<String>
     public let outputs: Set<OutputKind>
     public let capabilities: CapabilityRegistry
 
     public init(
         category: AgentCategory, publicationChannels: [String: String] = [:], id: AgentID, name: String,
-        version: String = "0.1.0", inputs: Set<InputKind>,
+        version: String = "0.1.0", inputs: Set<InputKind>, executionContracts: Set<String>? = nil,
         outputs: Set<OutputKind>, capabilities: CapabilityRegistry = try! CapabilityRegistry()
     ) {
         self.category = category
@@ -27,6 +28,16 @@ public struct AgentDescriptor: Sendable {
         self.name = name
         self.version = version
         self.inputs = inputs
+        var defaults: Set<String> = []
+        if inputs.contains(.toolResult) { defaults.insert(ExecutionFeedback.toolResultContract) }
+        if inputs.contains(.actionResult) { defaults.insert(ExecutionFeedback.actionResultContract) }
+        if inputs.contains(.executionFeedback) {
+            defaults.formUnion([
+                ExecutionFeedback.contract, ExecutionFeedback.controlResultContract,
+                ExecutionFeedback.actionResultContract,
+            ])
+        }
+        self.executionContracts = executionContracts ?? defaults
         self.outputs = outputs
         self.capabilities = capabilities
     }

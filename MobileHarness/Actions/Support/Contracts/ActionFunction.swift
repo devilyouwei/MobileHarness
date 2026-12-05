@@ -1,10 +1,23 @@
 import Foundation
 
+/// Opening and closing effects execute in the scheduler's matching lexical frame.
+public struct ActionTagPhases: Sendable {
+    let start: ActionHandler
+    let end: ActionHandler
+
+    public init(
+        start: @escaping ActionHandler, end: @escaping ActionHandler
+    ) {
+        self.start = start
+        self.end = end
+    }
+}
+
 /// Protocol-neutral callable function and intrinsic execution constraints.
 public struct ActionFunction: Sendable {
     public private(set) var controlCapabilities: Set<String> = []
     public let timeout: Duration
-    public let declaration: ActionDeclaration?
+    public private(set) var declaration: ActionDeclaration?
     public enum Kind: String, Sendable {
         case finite, state, activityStart, activityUpdate, activityStop
     }
@@ -15,7 +28,7 @@ public struct ActionFunction: Sendable {
     public let kind: Kind
     public let completion: String
     public let resources: Set<ActionResource>
-    public let handler: ActionCompletionHandler
+    public private(set) var handler: ActionCompletionHandler
     private let inputValidator: (@Sendable (any FunctionInput) throws -> Void)?
     public let dynamicTimeout: (@Sendable (FunctionRequest) throws -> ActionExecutionBudget)?
     private let resourceResolver: (@Sendable (FunctionRequest) throws -> Set<ActionResource>)?
@@ -33,13 +46,14 @@ public struct ActionFunction: Sendable {
         resources: Set<ActionResource> = [], timeout: Duration? = nil,
         resolvingResources: (@Sendable (FunctionRequest) throws -> Set<ActionResource>)? = nil,
         dynamicTimeout: (@Sendable (FunctionRequest) throws -> ActionExecutionBudget)? = nil,
-        validatingInput: (@Sendable (any FunctionInput) throws -> Void)? = nil,
+        phases: ActionTagPhases? = nil, validatingInput: (@Sendable (any FunctionInput) throws -> Void)? = nil,
         handler: @escaping ActionHandler
     ) {
         self.init(
             path: path, declaration: declaration, displayName: displayName, kind: kind, completion: completion,
             resources: resources, timeout: timeout,
-            resolvingResources: resolvingResources, dynamicTimeout: dynamicTimeout, validatingInput: validatingInput,
+            resolvingResources: resolvingResources, dynamicTimeout: dynamicTimeout, phases: phases,
+            validatingInput: validatingInput,
             completing: { invocation in
                 try await handler(invocation)
                 return .completed
@@ -52,7 +66,7 @@ public struct ActionFunction: Sendable {
         resources: Set<ActionResource> = [], timeout: Duration? = nil,
         resolvingResources: (@Sendable (FunctionRequest) throws -> Set<ActionResource>)? = nil,
         dynamicTimeout: (@Sendable (FunctionRequest) throws -> ActionExecutionBudget)? = nil,
-        validatingInput: (@Sendable (any FunctionInput) throws -> Void)? = nil,
+        phases: ActionTagPhases? = nil, validatingInput: (@Sendable (any FunctionInput) throws -> Void)? = nil,
         completing handler: @escaping ActionCompletionHandler
     ) {
         self.timeout = timeout ?? ActionExecutionBudget.defaultTimeout
@@ -64,12 +78,58 @@ public struct ActionFunction: Sendable {
         self.completion = completion
         self.resourceResolver = resolvingResources
         self.resources = resources
-        self.handler = handler
-        self.inputValidator = validatingInput
+        if let phases {
+            self.handler = { input in
+                switch ActionTagRuntime.current.boundary {
+                case .start: try await phases.start(input)
+                case .end: try await phases.end(input)
+                case nil: return try await handler(input)
+                }
+                return .completed
+            }
+            self.inputValidator = { input in
+                switch ActionTagRuntime.current.boundary {
+                case .start: break
+                case .end: break
+                case nil: try validatingInput?(input)
+                }
+            }
+        } else {
+            self.handler = handler
+            self.inputValidator = validatingInput
+        }
     }
+    /// Bind pause/resume to this invocation, using the scheduler's existing registration lifetime.
+    public func supportingCallbacks(pause: @escaping ActionHandler, resume: @escaping ActionHandler) -> Self {
+        var function = supportingControls([.pause, .resume])
+        let run = handler
+        function.handler = { input in
+            if let register = ActionControlRegistration.register {
+                try await register(
+                    CallbackControl(input: input, scope: ActionTagRuntime.current, onPause: pause, onResume: resume))
+            }
+            return try await run(input)
+        }
+        return function
+    }
+
+    private struct CallbackControl: ActionPauseControl {
+        let input: any FunctionInput
+        let scope: ActionTagRuntime
+        let onPause: ActionHandler
+        let onResume: ActionHandler
+        func pause() async throws {
+            try await ActionTagRuntime.$current.withValue(scope) { try await onPause(input) }
+        }
+        func resume() async throws {
+            try await ActionTagRuntime.$current.withValue(scope) { try await onResume(input) }
+        }
+    }
+
     public func supportingControls(_ commands: Set<ActionControl.Command>) -> Self {
         var function = self
         function.controlCapabilities = Set(commands.map(\.rawValue))
+        function.declaration = declaration?.supportingControls(function.controlCapabilities)
         return function
     }
 
@@ -79,31 +139,6 @@ public struct ActionFunction: Sendable {
         guard call.parameters.count <= FunctionContractLimits.parameters,
             call.parameters.allSatisfy({ $0.key.utf8.count <= FunctionContractLimits.parameterKeyBytes })
         else { throw ActionArguments.ValidationError.invalidKeys }
-        guard let declaration, !declaration.parameters.isEmpty else { return }
-        let arguments = ActionArguments(call.parameters)
-        try arguments.validateAllowedKeys(Set(declaration.parameters.map(\.name)))
-        for parameter in declaration.parameters {
-            guard let value = call.parameters[parameter.name] else {
-                if parameter.required { throw ActionArguments.ValidationError.missing(parameter.name) }
-                continue
-            }
-            if !parameter.values.isEmpty, !parameter.values.contains(value) {
-                throw ActionArguments.ValidationError.invalidValue(parameter.name)
-            }
-            switch parameter.valueType {
-            case .string: break
-            case .integer:
-                guard Int(value) != nil else { throw ActionArguments.ValidationError.invalidValue(parameter.name) }
-            case .number:
-                guard let number = Double(value), number.isFinite else {
-                    throw ActionArguments.ValidationError.invalidValue(parameter.name)
-                }
-            case .boolean:
-                guard value == "true" || value == "false" else {
-                    throw ActionArguments.ValidationError.invalidValue(parameter.name)
-                }
-            }
-        }
     }
 
     public func validateInput(_ input: any FunctionInput) throws {

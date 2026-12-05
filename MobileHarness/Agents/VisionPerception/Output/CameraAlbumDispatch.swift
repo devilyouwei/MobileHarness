@@ -5,7 +5,7 @@ import Gateway
 import UI
 
 extension VisionPerceptionAgent {
-    public func bindUIExecution(_ consumer: GatewayOutputConsumer) async {
+    public func bindUIExecution(_ consumer: AgentExecutionPort) async {
         uiExecution.consumer = consumer
         await island.bind(consumer: consumer, source: descriptor.id)
         await island.start()
@@ -19,7 +19,7 @@ extension VisionPerceptionAgent {
         defer { uiExecution.finish(context.requestID) }
         let request = ActionRequestSlot<AlbumInput, AlbumReply>(
             input: value, requestID: context.requestID, sessionID: sessionID)
-        let call = try InternalTool(path: "Camera.Album.perform").call([:])
+        let call = try InternalTool(path: "Camera.performAlbum").call([:])
         let envelope = OutputEnvelope(
             source: descriptor.id, context: context, output: .toolCall(call), executionAttachment: request)
         let result = try await consumer.callTool(envelope)

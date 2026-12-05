@@ -1,4 +1,3 @@
-import Actions
 import AgentCore
 import ExecutionRuntime
 import Foundation
@@ -8,6 +7,7 @@ import PlatformKit
 import StorageCore
 import Testing
 
+@testable import Actions
 @testable import Agents
 
 private actor DiscoveryRecorder {
@@ -123,13 +123,16 @@ private func providerDiscoveryRejectsMalformedModelLists(value: InvalidProviderM
     let requests = ProviderDiscoveryRequests { await recorder.query($0) }
     let invocation = FunctionInvocation(
         call: FunctionRequest(
-            actionPath: .init(domain: "System", module: "Provider", function: "discoverModels"),
+            actionPath: .init(domain: "Settings", module: "Provider", function: "discoverModels"),
             parameters: ["requestID": UUID().uuidString, "key": "fixture-secret"]),
         context: .init(
             source: "fixture", sessionID: UUID().uuidString, inputID: UUID().uuidString),
         executionID: UUID().uuidString, results: ActionReportStore())
     await #expect(throws: ActionArguments.ValidationError.self) {
-        _ = try await SystemActions.discoverModels(invocation: invocation, using: requests)
+        _ = try await SettingsProvider(
+            provider: ProviderConfiguration(provider: requests, settings: UnusedProviderSettings())
+        ).discoverModels(
+            invocation: invocation)
     }
     #expect(await recorder.queries == 0)
 }
@@ -150,7 +153,7 @@ private func providerDiscoveryRejectsMalformedModelLists(value: InvalidProviderM
         Issue.record("Missing discovery call")
         return
     }
-    #expect(call.toolPath == "System.Provider.discoverModels")
+    #expect(call.toolPath == "Settings.Provider.discoverModels")
     #expect(call.arguments == ["requestID": intent.requestID])
     await agent.stop()
 }

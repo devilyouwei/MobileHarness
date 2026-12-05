@@ -65,10 +65,14 @@ Writer 自主任务回归覆盖接收端暂不可用时仍完成创作、报告�
 
 Writer independence regressions use real Gateway/SQLite with scripted models: dropped progress reports do not retain the creative slot, and execution retirement supports successive delegations beyond the live-grant bound. Assistant fixtures cover canonical-state reconciliation before new/resumed delegations and stale terminal messages after a new run.
 
-Writer task-Island regressions use actual Gateway direct, Island Actions/UI state and SQLite with scripted model/rendering. A rejecting Assistant does not prevent start/file-step/terminal display; unavailable presentation retains only the latest task state, old-run callbacks are ignored, and root stop joins its publisher. Component tests cover semantic priority independent of producer names, speech/status coexistence, manual collapse and new-stage expansion. No model is asked to call Island tools. These are not native animation or real-provider acceptance.
+Writer task-Island regressions use actual Gateway direct, Island Actions/Apps/UI state and SQLite with scripted model/rendering. A rejecting Assistant does not prevent start/file-step/terminal display; unavailable presentation retains only the latest task state, old-run callbacks are ignored, and root stop joins its publisher. Component tests cover semantic priority independent of producer names, speech/status coexistence, manual collapse and new-stage expansion. No model is asked to call Island tools. These are not native animation or real-provider acceptance.
 
 Writer failure fixtures retain exhausted attempt counts and classified causes. SQLite reopen verifies the active failed native call and unexecuted siblings have paired outcomes. Assistant notification does not redelegate or rerun generation.
 
 ## 文件归属
 
 - [CameraEnhancementTests.swift](CameraEnhancementTests.swift)
+
+Shared-preview unit fixtures use synthetic bytes and an injected save probe. They cover two independent mounts observing all seven held images, shared load/unload, explicit idempotent save, original-byte retention, close clearing, and non-reused IDs after reopening. They exercise no native camera or StorageCache implementation.
+
+Capture fixtures construct requests from the current Camera Action declarations so that input validation and business effects use the same canonical paths as the published Node.

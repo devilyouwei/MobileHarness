@@ -18,7 +18,7 @@ public struct AgentFailureDiagnostic: Equatable, Sendable {
 }
 
 public enum AgentOutput: Equatable, Sendable {
-    case communication(CommunicationAction)
+    case communication(OutgoingAgentMessage)
     case rejectedCall(CallRejection)
     case actionCall(ActionCall)
     case actionControl(ActionControl)
@@ -60,6 +60,20 @@ public enum ExecutionFeedback: Codable, Equatable, Sendable {
     public static let toolResultContract = "tool.result.v1"
     public static let controlResultContract = "action.control.result.v1"
 
+    public static let protocols: Set<String> = [
+        contract, actionResultContract, toolResultContract, controlResultContract,
+    ]
+
+    public static func inputKinds(for contracts: Set<String>) -> Set<InputKind> {
+        var kinds: Set<InputKind> = []
+        if contracts.contains(actionResultContract) { kinds.insert(.actionResult) }
+        if contracts.contains(toolResultContract) { kinds.insert(.toolResult) }
+        if contracts.contains(contract) || contracts.contains(controlResultContract) {
+            kinds.insert(.executionFeedback)
+        }
+        return kinds
+    }
+
     public var protocolID: String {
         switch self {
         case .actionFinished: Self.actionResultContract
@@ -84,18 +98,17 @@ public enum OutputKind: String, Codable, Sendable {
     case communication, actionCall, toolCall, control
 }
 
-/// Agent call intent; Gateway translates it to an Actions request. source/input/session correlation is carried by OutputEnvelope.
+/// Agent call intent for direct Actions execution. OutputEnvelope carries source, input and session correlation.
 public struct ActionCall: Equatable, Sendable {
     public let actionPath: ActionPath
-    public let channel: String
+    public var channel: String { actionPath.nodePath }
     public let parameters: [String: String]
     public let scope: CallScope?
     public init(
-        actionPath: ActionPath, channel: String? = nil, parameters: [String: String] = [:],
+        actionPath: ActionPath, parameters: [String: String] = [:],
         scope: CallScope? = nil
     ) {
         self.actionPath = actionPath
-        self.channel = ActionTagRuntime.canonicalChannel(channel)
         self.parameters = parameters
         self.scope = scope
     }

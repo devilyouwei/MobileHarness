@@ -3,7 +3,7 @@ internal import GRDB
 import StorageCore
 import StorageTasks
 
-public final class SQLiteAgentMessageRepository: AgentMessageRepository {
+public final class SQLiteAgentMessageRepository: AgentMessageRepository, InvocationEvidenceRepository {
     public var storageScope: UUID { database.storageScope }
     let database: SQLiteDatabase
     init(database: SQLiteDatabase) { self.database = database }

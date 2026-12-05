@@ -22,13 +22,10 @@ public struct AgentFunctionCatalog: Equatable, Sendable {
         declarations: [ActionDeclaration], localTools: [AgentLocalTool] = [],
         translations: [String: [String: ActionTranslation]] = [:]
     ) throws {
-        let controls = Set(try AssistantControls.all.map(\.declaration.path))
         guard !declarations.isEmpty, declarations.count <= 256, localTools.count <= 128,
             Set(declarations.map(\.path)).count == declarations.count,
             Set(localTools.map { $0.declaration.path }).count == localTools.count,
             Set(declarations.map(\.path)).isDisjoint(with: localTools.map { $0.declaration.path }),
-            controls.isDisjoint(with: declarations.map(\.path)),
-            controls.isDisjoint(with: localTools.map { $0.declaration.path }),
             localTools.allSatisfy({ ActionIdentifier.validName($0.owner.rawValue) })
         else { throw AgentConfigurationError.invalidField("function declarations") }
         for declaration in declarations { try declaration.validate() }
@@ -63,11 +60,10 @@ public enum AgentConfigurations {
         var assets: [String: Data] = [:]
         var functions: AgentFunctionCatalog?
         var agents: [String: AgentConfiguration] = [:]
-        var skills: [String: Skill] = [:]
         var toolTranslations: [String: [String: ActionTranslation]] = [:]
     }
     private static let cache = Cache()
-    /// Install the production projection before loading any Agent or Skill registry.
+    /// Install the production projection before projecting a role's execution registry.
     /// Identical reinstallation is harmless; replacement cannot mutate cached/in-flight catalogs.
     public static func installDeclarations(
         _ declarations: [ActionDeclaration], localTools: [AgentLocalTool] = [],
@@ -91,169 +87,70 @@ public enum AgentConfigurations {
         }
         return catalog
     }
-    enum SkillRoot: String {
-        case action = "ActionCall"
-        case tool = "ToolCall"
+    enum InvocationStyle { case action, tool }
 
-        static func containing(_ path: String) throws -> Self {
-            let parts = path.components(separatedBy: "/")
-            guard parts.count == 4, parts[0] == "Skills", parts[3] == "Skill.json",
-                ActionIdentifier.validName(parts[2]), let root = Self(rawValue: parts[1])
-            else { throw AgentConfigurationError.invalidField(path) }
-            return root
+    struct Binding: Sendable {
+        let path: String
+        let alias: String
+
+    }
+
+    struct AppAccess: Decodable, Equatable, Sendable {
+        let startup: [String]
+
+        init(startup: [String]) { self.startup = startup }
+
+        init(from decoder: any Decoder) throws {
+            let fields = try decoder.container(keyedBy: Resource.Key.self)
+            guard Set(fields.allKeys.map(\.stringValue)) == ["startup"],
+                let key = Resource.Key(stringValue: "startup")
+            else { throw AgentConfigurationError.invalidField("actions") }
+            startup = try fields.decode([String].self, forKey: key)
+            guard startup.count <= 128, Set(startup).count == startup.count,
+                startup.allSatisfy({ ActionIdentifier(path: $0) != nil })
+            else { throw AgentConfigurationError.invalidField("actions.startup") }
         }
     }
 
-    private struct ResourceKey: CodingKey {
-        let stringValue: String
-        var intValue: Int? { nil }
-        init(stringValue: String) { self.stringValue = stringValue }
-        init?(intValue: Int) { return nil }
+    static func appAccess(named role: String) throws -> AppAccess {
+        try resource(named: role).actions
     }
 
-    public struct Binding: Codable, Sendable, Equatable {
-        public let path: String
-        public let alias: String
-        public let channel: String?
-
-        init(path: String, alias: String, channel: String? = nil) {
-            self.path = path
-            self.alias = alias
-            let canonical = ActionTagRuntime.canonicalChannel(channel)
-            self.channel = canonical.isEmpty ? nil : canonical
-        }
-
-        public init(from decoder: any Decoder) throws {
-            let fields = try decoder.container(keyedBy: CodingKeys.self)
-            let keys = try decoder.container(keyedBy: ResourceKey.self).allKeys.map(\.stringValue)
-            let allowed =
-                Skill.rootKey.flatMap { decoder.userInfo[$0] as? SkillRoot } == .tool
-                ? ["path", "alias"] : ["path", "alias", "channel"]
-            guard Set(keys).isSubset(of: allowed) else { throw AgentConfigurationError.invalidFormat }
-            try self.init(
-                path: fields.decode(String.self, forKey: .path),
-                alias: fields.decode(String.self, forKey: .alias),
-                channel: fields.decodeIfPresent(String.self, forKey: .channel))
-        }
-    }
-    public struct Skill: Codable, Sendable {
-        public let version: Int
-        public let id: String
-        public let revision: Int
-        public let owner: String?
-        public let dependencies: [String]
-        public let functions: [Binding]
-        public let useStates: [String]
-        public let useInstructions: [String]
-        fileprivate static let rootKey = CodingUserInfoKey(rawValue: "packagedSkillRoot")
-        enum CodingKeys: String, CodingKey {
-            case version, id, revision, owner, dependencies, useStates, useInstructions
-            case functions
-        }
-        public init(from decoder: any Decoder) throws {
-            let fields = try decoder.container(keyedBy: CodingKeys.self)
-            let all = try decoder.container(keyedBy: ResourceKey.self)
-            guard
-                Set(all.allKeys.map(\.stringValue))
-                    .isSubset(
-                        of: Set([
-                            "version", "id", "revision", "owner", "dependencies", "functions",
-                            "useStates", "useInstructions",
-                        ]))
-            else {
-                throw AgentConfigurationError.invalidFormat
-            }
-            version = try fields.decode(Int.self, forKey: .version)
-            id = try fields.decode(String.self, forKey: .id)
-            revision = try fields.decode(Int.self, forKey: .revision)
-            owner = try fields.contains(.owner) ? fields.decode(String.self, forKey: .owner) : nil
-            dependencies = try fields.decode([String].self, forKey: .dependencies)
-            functions = try fields.decode([Binding].self, forKey: .functions)
-            useStates = try fields.decode([String].self, forKey: .useStates)
-            useInstructions = try fields.decode([String].self, forKey: .useInstructions)
-            guard version == 5, revision > 0, owner.map({ ActionIdentifier.validName($0) }) ?? true,
-                dependencies.count <= 16,
-                functions.count <= 128, Set(functions.map(\.path)).count == functions.count,
-                useStates.count <= 16, Set(useStates).count == useStates.count,
-                useStates.allSatisfy({
-                    !$0.isEmpty && $0.utf8.count <= 256 && $0.split(separator: ".").count >= 2 && !$0.hasPrefix(".")
-                        && !$0.hasSuffix(".") && !$0.contains("..")
-                        && $0.utf8.allSatisfy {
-                            (97...122).contains($0) || (48...57).contains($0) || [45, 46, 95].contains($0)
-                        }
-                }),
-                useInstructions.count <= 16, Set(useInstructions).count == useInstructions.count,
-                useInstructions.allSatisfy({
-                    !$0.isEmpty && $0.hasSuffix(".md") && !$0.hasPrefix("/") && !$0.contains("\\")
-                        && $0.split(separator: "/", omittingEmptySubsequences: false).allSatisfy {
-                            !$0.isEmpty && $0 != "." && $0 != ".."
-                        }
-                })
-            else { throw AgentConfigurationError.invalidFormat }
-        }
-    }
-    /// Bundled role metadata is separate from the compiled v11 function/communication contract.
+    /// Role-owned metadata is validated before registering a communication endpoint.
     struct Resource: Decodable {
         let version: Int
         let id: String
         let category: AgentCategory
         let communication: CommunicationDeclaration
-        /// Base model Skills declared by Assistant and Writer.
-        let baseSkills: [String]
-        let states: [AgentStateDeclaration]
-        private struct Key: CodingKey {
+        let actions: AppAccess
+        fileprivate struct Key: CodingKey {
             let stringValue: String
             var intValue: Int? { nil }
             init?(stringValue: String) { self.stringValue = stringValue }
             init?(intValue: Int) { return nil }
         }
         private enum CodingKeys: String, CodingKey {
-            case version, id, category, channels, skills, states
+            case version, id, category, channels, actions
         }
         init(from decoder: any Decoder) throws {
             let all = try decoder.container(keyedBy: Key.self)
             guard
-                Set(all.allKeys.map(\.stringValue)).subtracting(["skills"]) == [
-                    "version", "id", "category", "channels", "states",
+                Set(all.allKeys.map(\.stringValue)) == [
+                    "version", "id", "category", "channels", "actions",
                 ]
             else { throw AgentConfigurationError.invalidFormat }
             let fields = try decoder.container(keyedBy: CodingKeys.self)
             version = try fields.decode(Int.self, forKey: .version)
-            guard version == 15 else { throw AgentConfigurationError.unsupportedVersion(version) }
+            guard version == 17 else { throw AgentConfigurationError.unsupportedVersion(version) }
             id = try fields.decode(String.self, forKey: .id)
             category = try fields.decode(AgentCategory.self, forKey: .category)
             let role = AgentID(rawValue: id)
             communication = try .init(
                 channels: fields.decode([String: AgentChannelBinding].self, forKey: .channels),
-                feedback: AgentContracts.localFeedback(for: role), contracts: AgentContracts.communication)
-            var required = [ToolCallSignal.contract, ToolExecutionResult.contract]
-            if role == .assistant {
-                required += [
-                    ActionCallSignal.contract, ExecutionResult.contract, ActionControl.contract,
-                    ActionExecutionEventSignal.contract,
-                ]
-            }
-            if role != .speechPerception {
-                required += [CommunicationContracts.runtimeDelivery, AgentTaskRequest.contract]
-            }
-            for protocolID in required where communication.sendChannels[protocolID] == nil {
-                throw AgentProtocolStartupError(
-                    agentID: role, field: "channels." + protocolID,
-                    protocolID: protocolID, reason: .missingRequiredProtocol)
-            }
+                contracts: AgentContracts.communication)
             try AgentContracts.validateBundledPeerChannels(communication, role: role)
-            if role == .assistant || role == .writer {
-                baseSkills = try fields.decode([String].self, forKey: .skills)
-            } else {
-                baseSkills = try fields.contains(.skills) ? fields.decode([String].self, forKey: .skills) : []
-                guard baseSkills.isEmpty else { throw AgentConfigurationError.invalidField("skills: " + id) }
-            }
-            states = try fields.decode([AgentStateDeclaration].self, forKey: .states)
-            _ = try AgentStateSchema(states)
-            guard ActionIdentifier.validName(id),
-                baseSkills.count <= 16, Set(baseSkills).count == baseSkills.count,
-                baseSkills.allSatisfy({ ActionIdentifier.validName($0) })
-            else { throw AgentConfigurationError.invalidFormat }
+            actions = try fields.decode(AppAccess.self, forKey: .actions)
+            guard ActionIdentifier.validName(id) else { throw AgentConfigurationError.invalidFormat }
             try communication.validate(contracts: AgentContracts.communication, agentID: .init(rawValue: id))
         }
     }
@@ -264,68 +161,62 @@ public enum AgentConfigurations {
         return value
     }
     private static func resource(named name: String) throws -> Resource {
-        guard let path = try catalog().agents[name] else { throw AgentConfigurationError.resourceMissing(name) }
         return try decodeResource(
-            data(path), expectedID: AgentID(rawValue: name.prefix(1).lowercased() + name.dropFirst()))
+            data(roleAsset(name, "Agent.json")),
+            expectedID: AgentID(rawValue: name.prefix(1).lowercased() + name.dropFirst()))
     }
     public static func publicDescription(named name: String) throws -> String {
-        guard let path = try catalog().agents[name] else { throw AgentConfigurationError.resourceMissing(name) }
-        let text = try description(beside: path)
-        guard text.utf8.count <= 2048 else { throw AgentConfigurationError.invalidField("Agent public description") }
+        let path = try roleAsset(name, "Description.md")
+        let text = try AgentPrompts.shared.render(path).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, text.utf8.count <= 2048 else {
+            throw AgentConfigurationError.invalidField("Agent public description: " + name)
+        }
         return text
     }
-    /// Descriptions never add a task adapter or grant. Live availability remains State data.
-    public static func delegationOverview(
-        requester: AgentID, communication: CommunicationDeclaration
-    ) throws -> String {
-        let templates = try AgentPrompts.agentCatalog()
-        var entries: [String] = []
-        for name in try catalog().agents.keys.sorted() {
-            let value = try resource(named: name)
-            guard
-                AgentTaskMessaging.permits(
-                    target: AgentID(rawValue: value.id), requester: requester, communication: communication)
-            else { continue }
-            let target = try load(named: name)
-            guard target.communication.requests.contains(AgentTaskRequest.contract) else {
-                throw CommunicationError.unsupportedContract
-            }
-            entries.append(
-                try templates.render(
-                    "entry",
-                    variables: [
-                        "id": value.id,
-                        "description": publicDescription(named: name),
-                    ]))
+    private static let bundledRoleNames = Result { try discoverRoleNames(in: Bundle.module) }
+
+    static func installedRoleNames() throws -> [String] { try bundledRoleNames.get() }
+
+    static func discoverRoleNames(in bundle: Bundle) throws -> [String] {
+        let root = try resourceRoot(in: bundle)
+        let packages = try FileManager.default.contentsOfDirectory(
+            at: root, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]
+        ).filter { $0.pathExtension == "bundle" }
+        guard !packages.isEmpty, packages.count <= 32 else {
+            throw AgentConfigurationError.invalidField("role packages")
         }
-        let result = entries.joined(separator: "\n")
-        guard result.utf8.count <= 8192 else { throw AgentConfigurationError.invalidField("Agent discovery capacity") }
-        return result
+        return try packages.map { package in
+            let name = package.deletingPathExtension().lastPathComponent
+            var isDirectory: ObjCBool = false
+            let configuration = package.appendingPathComponent("Agent.json")
+            guard ActionIdentifier.validName(name, allowDots: false),
+                FileManager.default.fileExists(atPath: configuration.path, isDirectory: &isDirectory),
+                !isDirectory.boolValue
+            else { throw AgentConfigurationError.invalidField("role package: " + name) }
+            return name
+        }.sorted()
     }
-    private struct Catalog: Decodable {
-        let version: Int
-        let agents: [String: String]
-        let skills: [String: String]
-    }
-    private static func catalog() throws -> Catalog {
-        let value = try JSONDecoder().decode(Catalog.self, from: data("Catalog.json"))
-        guard value.version == 1, value.agents.count <= 32, value.skills.count <= 64 else {
-            throw AgentConfigurationError.invalidFormat
+
+    static func roleAsset(_ role: String, _ file: String) throws -> String {
+        guard try installedRoleNames().contains(role) else {
+            throw AgentConfigurationError.resourceMissing(role)
         }
-        return value
+        return role + ".bundle/" + file
     }
-    static func resourceRoot(in bundle: Bundle) throws -> URL {
-        guard let catalog = bundle.url(forResource: "Catalog", withExtension: "json") else {
-            throw AgentConfigurationError.resourceMissing("Catalog.json")
-        }
-        return catalog.deletingLastPathComponent()
+
+    private static func resourceRoot(in bundle: Bundle) throws -> URL {
+        guard let root = bundle.resourceURL else { throw AgentConfigurationError.resourceMissing("role packages") }
+        return root
+    }
+    static func assetURL(_ path: String) throws -> URL {
+        guard !path.isEmpty, !path.contains("\\"),
+            path.split(separator: "/", omittingEmptySubsequences: false)
+                .allSatisfy({ !$0.isEmpty && $0 != ".." && $0 != "." })
+        else { throw AgentConfigurationError.resourceMissing(path) }
+        return try resourceRoot(in: Bundle.module).appendingPathComponent(path)
     }
     static func readAsset(_ path: String) throws -> Data {
-        guard !path.hasPrefix("/"), !path.contains("\\"),
-            path.split(separator: "/").allSatisfy({ $0 != ".." && $0 != "." })
-        else { throw AgentConfigurationError.resourceMissing(path) }
-        let root = try resourceRoot(in: Bundle.module)
-        let file = try FileHandle(forReadingFrom: root.appendingPathComponent(path))
+        let file = try FileHandle(forReadingFrom: assetURL(path))
         defer { try? file.close() }
         let data = try file.read(upToCount: 65_537) ?? Data()
         guard data.count <= 65_536 else { throw AgentConfigurationError.invalidFormat }
@@ -343,191 +234,45 @@ public enum AgentConfigurations {
         return data
     }
     public static func all() throws -> [AgentConfiguration] {
-        let configurations = try catalog().agents.keys.sorted().map { try load(named: $0) }
+        let configurations = try installedRoleNames().map { try load(named: $0) }
         for configuration in configurations { try AgentContracts.validateProtocols(configuration) }
         return configurations
     }
-    public static func skill(_ id: String) throws -> Skill {
-        guard let path = try catalog().skills[id] else { throw AgentConfigurationError.resourceMissing(id) }
-        return try skill(id, from: SkillRoot.containing(path))
-    }
-
-    static func skill(_ id: String, from root: SkillRoot) throws -> Skill {
-        guard let path = try catalog().skills[id], try SkillRoot.containing(path) == root else {
-            throw AgentConfigurationError.resourceMissing(id)
-        }
-        if let cached = cache.lock.withLock({ cache.skills[id] }) { return cached }
-        let value = try decodeSkill(data(path), from: root)
-        guard value.id == id, root == .tool ? value.owner == AgentID.writer.rawValue : value.owner == nil else {
-            throw AgentConfigurationError.invalidFormat
-        }
-        let functions = try installedCatalog()
-        for binding in value.functions {
-            guard binding.channel.map({ ActionIdentifier.validName($0) }) ?? true else {
-                throw AgentConfigurationError.invalidField(binding.path)
-            }
-            try functions.validateLocalTool(
-                path: binding.path, callType: root == .action ? "action" : "tool",
-                owner: value.owner.map(AgentID.init(rawValue:)))
-        }
-        cache.lock.withLock { cache.skills[id] = value }
-        return value
-    }
-    static func decodeSkill(_ data: Data, from root: SkillRoot) throws -> Skill {
-        guard let key = Skill.rootKey else { throw AgentConfigurationError.invalidFormat }
-        let decoder = JSONDecoder()
-        decoder.userInfo[key] = root
-        return try decoder.decode(Skill.self, from: data)
-    }
-
-    /// Independent catalogs for implementation coverage; Skills need not all compose together.
-    public static func skillRegistries() throws -> [CapabilityRegistry] {
-        try catalog().skills.sorted { $0.key < $1.key }.map { id, path in
-            let root = try SkillRoot.containing(path)
-            let owner: AgentID? = root == .tool ? .writer : nil
-            let expanded = try AgentSkillLoader.expand([id], owner: owner)
-            return try registry(AgentSkillLoader.bindings(expanded, owner: owner), root: root, owner: owner)
-        }
-    }
-    public static func baseSkills(named name: String) throws -> [String] {
-        try resource(named: name).baseSkills
-    }
-    /// Declared preset variables of an Agent, validated at load time.
-    public static func stateSchema(named name: String) throws -> AgentStateSchema {
-        try AgentStateSchema(resource(named: name).states)
-    }
-    public static func skillInstructions(_ id: String) throws -> String {
-        guard let path = try catalog().skills[id] else { throw AgentConfigurationError.resourceMissing(id) }
-        let root = String(path.dropLast("Skill.json".count))
-        return try skill(id).useInstructions.map { try AgentPrompts.shared.render(root + $0) }.joined(separator: "\n\n")
-    }
-    public static func skillOverview() throws -> String {
-        let templates = try AgentPrompts.skillCatalog()
-        let skills = try catalog().skills.filter { try SkillRoot.containing($0.value) == .action }
-            .keys.sorted().map { try skill($0, from: .action) }
-        let overhead = try skills.reduce(max(0, skills.count - 1)) { bytes, skill in
-            try bytes + templates.render("entry", variables: ["id": skill.id, "description": ""]).utf8.count
-        }
-        guard overhead <= 4096 else { throw AgentConfigurationError.invalidField("Skill discovery capacity") }
-        let perDescription = (4096 - overhead) / max(1, skills.count)
-        let result = try skills.map { skill in
-            var description = ""
-            for character in try skillDescription(skill.id) {
-                guard description.utf8.count + String(character).utf8.count <= perDescription else { break }
-                description.append(character)
-            }
-            return try templates.render("entry", variables: ["id": skill.id, "description": description])
-        }.joined(separator: "\n")
-        guard result.utf8.count <= 4096 else { throw AgentConfigurationError.invalidField("Skill discovery capacity") }
-        return result
-    }
-    static func skillDescription(_ id: String) throws -> String {
-        guard let path = try catalog().skills[id] else { throw AgentConfigurationError.resourceMissing(id) }
-        return try description(beside: path)
-    }
-    private static func description(beside configuration: String) throws -> String {
-        let path = (configuration as NSString).deletingLastPathComponent + "/Description.md"
-        let text = try AgentPrompts.shared.render(path).trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { throw AgentConfigurationError.invalidField(path) }
-        return text
-    }
-    static func localizedStateMeaning(agent name: String, state: String, default source: String) throws -> String {
-        guard let path = try catalog().agents[name] else { return source }
-        return try AgentPrompts.shared.translation(of: path, "state." + state) ?? source
-    }
     public static func identityInstructions(named name: String, variables: [String: String] = [:]) throws -> String {
-        guard let path = try catalog().agents[name] else { throw AgentConfigurationError.resourceMissing(name) }
-        return try AgentPrompts.shared.render(
-            String(path.dropLast("Agent.json".count)) + "Instructions.md", variables: variables)
-    }
-    static func promptPath(named name: String) throws -> String {
-        guard let path = try catalog().agents[name] else { throw AgentConfigurationError.resourceMissing(name) }
-        return String(path.dropLast("Agent.json".count)) + "Prompts.json"
+        try AgentPrompts.shared.render(roleAsset(name, "Instructions.md"), variables: variables)
     }
     public static func load(named name: String) throws -> AgentConfiguration {
         if let cached = cache.lock.withLock({ cache.agents[name] }) { return cached }
-        guard let path = try catalog().agents[name] else { throw AgentConfigurationError.resourceMissing(name) }
         let metadata = try resource(named: name)
-        guard var root = try JSONSerialization.jsonObject(with: data(path)) as? [String: Any] else {
-            throw AgentConfigurationError.invalidFormat
-        }
-        root.removeValue(forKey: "skills")
-        root.removeValue(forKey: "states")
-        root["version"] = 11
-        if metadata.baseSkills.isEmpty {
-            root["actions"] = [String: [[String: Any]]]()
-            root["tools"] = []
-        } else {
-            let owner = AgentID(rawValue: metadata.id)
-            let expanded = try AgentSkillLoader.expand(metadata.baseSkills, owner: owner)
-            let generated = try declaration(
-                AgentSkillLoader.bindings(expanded, owner: owner), root: owner == .writer ? .tool : .action,
-                owner: owner)
-            root["actions"] = generated.actions
-            root["tools"] = generated.tools
-        }
         let configuration = try AgentConfiguration(
-            contracts: AgentContracts.communication,
-            localFeedback: AgentContracts.localFeedback(for: .init(rawValue: metadata.id)),
-            data: JSONSerialization.data(withJSONObject: root, options: [.sortedKeys]))
+            version: metadata.version, communication: metadata.communication, agentID: .init(rawValue: metadata.id),
+            category: metadata.category, capabilities: CapabilityRegistry(),
+            executionFeedback: Set(AgentContracts.localFeedback(for: .init(rawValue: metadata.id))))
         cache.lock.withLock { cache.agents[name] = configuration }
         return configuration
     }
-    static func registry(_ bindings: [Binding], root protocolRoot: SkillRoot = .action, owner: AgentID? = nil) throws
+    static func registry(_ bindings: [Binding], root protocolRoot: InvocationStyle = .action, owner: AgentID? = nil)
+        throws
         -> CapabilityRegistry
     {
-        let d = try declaration(bindings, root: protocolRoot, owner: owner, localize: true)
-        let root: [String: Any] = [
-            "version": 11, "id": "catalog", "category": "perception", "actions": d.actions, "tools": d.tools,
-            "channels": [String: Any](),
-        ]
-        let configuration = try AgentConfiguration(data: JSONSerialization.data(withJSONObject: root))
-        return configuration.capabilities
-    }
-    private static func declaration(
-        _ bindings: [Binding], root: SkillRoot, owner: AgentID? = nil, localize: Bool = false
-    ) throws -> (
-        actions: [String: [[String: Any]]], tools: [[String: Any]]
-    ) {
-        guard bindings.count <= 128, Set(bindings.map(\.path)).count == bindings.count else {
-            throw GenerationError.duplicateAlias
-        }
-        let functions = try installedCatalog()
-        let language = localize ? AgentPrompts.language : "en"
-        func resolve(_ binding: Binding, callType: String) throws -> ActionDeclaration {
-            guard let canonical = try functions.declaration(path: binding.path, callType: callType, owner: owner)
-            else { throw AgentConfigurationError.invalidField(binding.path) }
-            return try localized(canonical, language: language, in: functions)
-        }
-
-        switch root {
-        case .action:
-            // Natural-text playback and captions use these fixed lanes.
-            var actions: [String: [[String: Any]]] = bindings.isEmpty ? [:] : ["Speech": [], "Caption": []]
-            for binding in bindings {
-                let declaration = try resolve(binding, callType: "action")
-                let channel = binding.channel ?? ActionTagRuntime.sourceMain
-                actions[channel, default: []].append(try declaration.actionObject(alias: binding.alias))
+        let catalog = try installedCatalog()
+        var actions: [ActionRegistration] = []
+        var tools: [ToolRegistration] = []
+        for binding in bindings {
+            let type = protocolRoot == .action ? "action" : "tool"
+            guard let source = try catalog.declaration(path: binding.path, callType: type, owner: owner) else {
+                throw AgentConfigurationError.invalidField(binding.path)
             }
-            return (actions, [])
-        case .tool:
-            let tools: [[String: Any]] = try bindings.map { binding in
-                guard binding.channel == nil else { throw AgentConfigurationError.invalidField(binding.path) }
-                let declaration = try resolve(binding, callType: "tool")
-                let definition = try declaration.actionObject(alias: binding.alias)
-                return [
-                    "path": definition["path"] ?? [:],
-                    "definition": [
-                        "type": "function",
-                        "function": [
-                            "name": binding.alias, "description": definition["doc"] ?? "",
-                            "parameters": declaration.nativeSchema,
-                        ],
-                    ],
-                ]
+            let declaration = try localized(source, language: AgentPrompts.language, in: catalog)
+            switch protocolRoot {
+            case .action:
+                actions.append(
+                    ActionRegistration(alias: binding.alias, declaration: declaration))
+            case .tool:
+                tools.append(ToolRegistration(alias: binding.alias, declaration: declaration))
             }
-            return ([:], tools)
         }
+        return try CapabilityRegistry(actions: actions, tools: tools)
     }
 
     /// Action text comes from the injected catalog; Agent-owned local tools carry their translations as resources.
@@ -549,7 +294,7 @@ public enum AgentConfigurations {
         do {
             for owner in ["Writer"] {
                 let file = try JSONDecoder().decode(
-                    File.self, from: data("Agents/\(owner)/Tools.\(language).json"))
+                    File.self, from: data(roleAsset(owner, "Tools.\(language).json")))
                 for (title, translation) in file.entries { result["Agent.\(owner).\(title)"] = translation }
             }
         } catch let error as CocoaError where error.code == .fileReadNoSuchFile { result = [:] }

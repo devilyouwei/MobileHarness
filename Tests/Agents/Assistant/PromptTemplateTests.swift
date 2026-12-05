@@ -9,21 +9,14 @@ import Testing
 @Test(.actionCatalog) func localizedPromptsPreserveTechnicalMarkersAndToolSchema() throws {
     let english = try AgentPrompts.assistantInput()
     #expect(english.contains("Take a photo."))
-    let config = try AgentConfigurations.load(named: "Assistant")
-    let skillIDs = try AgentConfigurations.baseSkills(named: "Assistant")
-    let englishRegistry = try AgentSkillLoader.registry(skillIDs, fixed: config.assistantFixed)
     try AgentPrompts.$language.withValue("zh-Hans") {
         let chinese = try AgentPrompts.assistantInput()
         #expect(chinese.contains("拍张照片。"))
         #expect(chinese.contains("User (ASR) ｜ 13:06:35"))
         #expect(try AgentPrompts.inputMarker("asr") == "User (ASR)")
-        let localized = try AgentSkillLoader.registry(skillIDs, fixed: config.assistantFixed)
-        #expect(localized.actions.map(\.alias) == englishRegistry.actions.map(\.alias))
-        #expect(localized.controls.map(\.alias) == englishRegistry.controls.map(\.alias))
-        let source = try #require(englishRegistry.controls.first { $0.alias == "skill.load" })
-        let translated = try #require(localized.controls.first { $0.alias == source.alias })
-        #expect(source.path == translated.path && source.requiredParameters == translated.requiredParameters)
-        #expect(source.documentation?.doc != translated.documentation?.doc)
+        let localized = try #require(CapabilityModules.instructions(for: "Camera", language: "zh-Hans"))
+        #expect(localized.contains("<Camera.takePhoto delaySeconds=\"3\"/>"))
+        #expect(localized != CapabilityModules.instructions(for: "Camera", language: "en"))
     }
     #expect(try AgentPrompts.assistantInput() == english)
 }
@@ -110,36 +103,6 @@ func promptRenderingRejectsMalformedExpressions(body: String) throws {
     #expect(try original.render(variables: variables) == "Original sample")
 }
 
-@Test(.actionCatalog) func assistantPromptUsesSharedGrammarAndLoadedSkillInstructions() throws {
-    let config = try AgentConfigurations.load(named: "Assistant")
-    var skills = AgentTaskSkillState()
-    try skills.initialize(
-        fixed: try AssistantAgent.runtimeCapabilities(config.capabilities),
-        baseSkills: try AgentConfigurations.baseSkills(named: "Assistant"))
-    let registry = try skills.registry(fixed: try AssistantAgent.runtimeCapabilities(config.capabilities))
-    let system = try AssistantContextState.systemPrompt(registry, skills: skills)
-    let windowRule = "Window lifetime is independent of Task and Skill lifetime."
-    #expect(try AgentConfigurations.skillInstructions("basic-interaction").contains(windowRule))
-    #expect(system.components(separatedBy: windowRule).count == 2)
-    for skill in ["camera-and-vision", "application-control", "web-browsing"] {
-        #expect(!(try AgentConfigurations.skillInstructions(skill)).contains(windowRule))
-    }
-    let output = try AgentPrompts.capabilityContext()
-    #expect(system.contains(try output.protocolRules()))
-    #expect(system.contains(try output.catalog(registry)))
-    #expect(system.contains("<wait>Hello.</wait><express emotion=\"happy\"/>"))
-    #expect(!system.contains("Action takePhoto:"))
-    #expect(system.contains("AVAILABLE SKILLS") && system.contains("camera-and-vision"))
-    #expect(system.contains(try AgentConfigurations.skillInstructions("basic-interaction")))
-    #expect(!system.contains("{{functionToken}}"))
-    #expect(system.contains("in main-channel release order across all callers, tasks and rounds"))
-    #expect(system.contains("A resource conflict fails unless host policy permits takeover after cleanup"))
-    #expect(!system.contains("registered serialization"))
-    for role in ["VisionPerception", "Memory", "ApplicationControl"] {
-        #expect(throws: (any Error).self) { try AgentPrompts.load(named: role) }
-    }
-}
-
 @Test(.actionCatalog) func titleOnlyTemplatesRemainSeparateFromConversation() throws {
     let memory = try AgentPrompts.titleTemplates()
     let excerpt = try memory.render("title.excerpt", variables: ["user": "{{assistant}}", "assistant": "response"])
@@ -148,661 +111,19 @@ func promptRenderingRejectsMalformedExpressions(body: String) throws {
     #expect(throws: PromptTemplateError.missingTemplate("system")) { try memory.render("system") }
 }
 
-@Test(.actionCatalog) func assistantPromptSeparatesSkillIDsFromExecutableAliases() throws {
-    let config = try AgentConfigurations.load(named: "Assistant")
-    let registry = try AssistantAgent.runtimeCapabilities(config.capabilities)
-    let prompt = try AssistantContextState.systemPrompt(registry)
-    let headings = [
-        "# ASSISTANT ROLE", "# INPUT FORMAT", "# OUTPUT FORMAT", "# AGENT CONTROLS", "# STATE VARIABLES",
-        "# AVAILABLE SKILLS", "# DELEGATABLE AGENTS", "# EFFECTIVE ACTION CATALOG", "# LOADED SKILL INSTRUCTIONS",
-    ]
-    let positions = try headings.map { try #require(prompt.range(of: $0)).lowerBound }
-    #expect(positions == positions.sorted())
-    #expect(!prompt.contains("# RESPONSE CHECK"))
-    let input = try AgentPrompts.assistantInput()
-    #expect(prompt.contains(input) && !input.contains("Never replay"))
-    let output = try AgentPrompts.shared.load("Agents/Shared/OutputProtocol.md")
-    let catalog = try AgentPrompts.shared.load("Agents/Shared/ActionCatalog.json")
-    #expect(output.names == ["body"])
-    #expect(
-        catalog.names == [
-            "section", "alsoPaired", "pairedOnly", "channel", "action", "parameter",
-        ])
-    let skills = try AgentPrompts.skillCatalog()
-    #expect(prompt.contains(try skills.render("availableHeading") + "\n" + AgentConfigurations.skillOverview()))
-    #expect(prompt.contains(try skills.render("loadedHeading")))
-    let agents = try AgentPrompts.agentCatalog()
-    let description = try AgentConfigurations.publicDescription(named: "Writer")
-    let writer = try agents.render("entry", variables: ["id": "writer", "description": description])
-    #expect(prompt.contains(try agents.render("heading") + "\n" + writer))
-    #expect(!(try AgentPrompts.load(named: "Assistant")).names.contains("inputProtocol"))
-    let role = try AgentConfigurations.identityInstructions(
-        named: "Assistant", variables: ["default": AgentPrompts.defaultOutputLanguage])
-    let basic = try controlGuide()
-    #expect(role.contains("is converted to speech and displayed as captions"))
-    #expect(!basic.contains("is converted to speech and displayed as captions"))
-    #expect(basic.contains("**send**") && basic.contains("Do not replay effects"))
-    #expect(prompt.contains("Skill ID=camera-and-vision; description="))
-    #expect(prompt.contains("Skill IDs are arguments, not tags."))
-    #expect(prompt.contains("<state.set name=\"task\" value="))
-    #expect(!prompt.contains("Action camera-and-vision:"))
-    #expect(prompt.contains("Control state.set (self):") && !prompt.contains("Action state.set:"))
-    #expect(prompt.contains("Control send (peer):"))
-}
-
-@Test(.actionCatalog) func compactCatalogKeepsParametersAfterRobotSkillLoads() throws {
-    let config = try AgentConfigurations.load(named: "Assistant")
-    var state = AgentTaskSkillState()
-    try state.initialize(fixed: config.assistantFixed, baseSkills: AgentConfigurations.baseSkills(named: "Assistant"))
-    _ = try state.control(
-        "skill.load", arguments: ["skills": "[\"robot-interaction\"]"],
-        inputID: "robot-catalog", fixed: config.assistantFixed)
-    let registry = try state.registry(fixed: config.assistantFixed)
-    let output = try AgentPrompts.capabilityContext()
-    let catalog = try output.catalog(registry)
-    #expect(registry.actions.filter { $0.defaultChannel == "Robot" }.count == 11)
-    let actionCatalog = catalog.replacingOccurrences(of: "<state.get path=\"ui.windows\"/>", with: "")
-    #expect(!actionCatalog.contains("path=") && !catalog.contains("required string parameters="))
-    for action in registry.actions {
-        #expect(catalog.contains("Action \(action.alias):"))
-        for name in action.requiredParameters { #expect(catalog.contains("\(name):") && catalog.contains("required.")) }
-        for name in action.optionalParameters { #expect(catalog.contains("\(name):") && catalog.contains("optional.")) }
+@Test(.actionCatalog) func assistantDelegationUsesPublicDescriptionsAndItsOwnTemplate() throws {
+    try AgentPrompts.$language.withValue("en") {
+        let configuration = try AgentConfigurations.load(named: "Assistant")
+        let send = ActionRegistration(alias: "send", path: .init(domain: "", module: "", function: "send"))
+        let catalog = try AssistantAgent.runtimeCapabilities(CapabilityRegistry(actions: [send]))
+        let description = try AgentConfigurations.publicDescription(named: "Writer")
+        let allowed = try AssistantContextState.systemPrompt(
+            catalog, tasks: nil, communication: configuration.communication)
+        let denied = try AssistantContextState.systemPrompt(catalog, tasks: nil, communication: .empty)
+        #expect(allowed.contains("Agent ID=writer; description=" + description))
+        #expect(!denied.contains("# DELEGATABLE AGENTS"))
+        #expect(!allowed.contains(try AgentConfigurations.identityInstructions(named: "Writer")))
     }
-    #expect(catalog.contains("Integer 1 through 3 only; no default."))
-    #expect(catalog.contains("1–1400") && catalog.contains("1–254"))
-    #expect(!catalog.contains("Stable off-target positions"))
-    #expect(throws: PromptTemplateError.missingTemplate("system")) {
-        try AgentPrompts.load(named: "Assistant").render("system")
-    }
-}
-
-@Test(.actionCatalog) func taskFactsProjectCurrentGoalWithoutStorageBookkeeping() throws {
-    let config = try AgentConfigurations.load(named: "Assistant")
-    var skills = AgentTaskSkillState()
-    try skills.initialize(fixed: config.assistantFixed, baseSkills: AgentConfigurations.baseSkills(named: "Assistant"))
-    let input = AgentInput(
-        id: UUID().uuidString, sessionID: UUID().uuidString, payload: .text("拍照"))
-    try skills.beginTask(goal: "拍照并保存", taskID: try fixtureTaskID(), sessionID: input.sessionID, inputID: input.id)
-    var context = AssistantContextState()
-    context.skillState = skills
-    #expect(context.visibleVariables(session: input.sessionID).value("task") == "拍照并保存")
-    let facts = String(
-        decoding: try JSONEncoder().encode(skills.contextSnapshot(session: input.sessionID)), as: UTF8.self)
-    #expect(!facts.contains("inputIDs") && !facts.contains("updatedAt") && !facts.contains("loadedSkills"))
-}
-
-private func responseExamples(in text: String) -> [String] {
-    text.components(separatedBy: "```xml\n").dropFirst().map {
-        String($0.components(separatedBy: "```")[0]).trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-}
-
-private func skillResponseExamples(_ id: String) throws -> [String] {
-    responseExamples(in: try AgentConfigurations.skillInstructions(id))
-}
-
-/// The Assistant owner's control teaching (`Controls.md`), independent of any Skill.
-private func controlGuide() throws -> String { try AssistantControls.guidance.text }
-
-@Test(.actionCatalog, arguments: ["en", "zh-Hans"])
-func bundledExpressionAndWaitExamplesEmitTheirRequestedScopes(language: String) throws {
-    try AgentPrompts.$language.withValue(language) {
-        let config = try AgentConfigurations.load(named: "Assistant")
-        var skills = AgentTaskSkillState()
-        try skills.initialize(
-            fixed: config.assistantFixed, baseSkills: AgentConfigurations.baseSkills(named: "Assistant"))
-        let catalog = try skills.registry(fixed: config.assistantFixed)
-        let examples = try skillResponseExamples("basic-interaction")
-        let open = ActionCall(actionPath: ActionCall.waitPath, scope: .start)
-        let close = ActionCall(actionPath: ActionCall.waitPath, scope: .end)
-        let delay = ActionCall(actionPath: ActionCall.waitPath, parameters: ["time": "3"])
-        let delayedOpen = ActionCall(
-            actionPath: ActionCall.waitPath, parameters: ["time": "3"], scope: .start)
-        let think = try catalog.resolveAction("express", parameters: ["emotion": "thinking"])
-        let smile = try catalog.resolveAction("express", parameters: ["emotion": "happy"])
-        let eyesClosed = try catalog.resolveAction("setExpression", parameters: ["emotion": "closed"])
-        let greeting = try AssistantAgent.mapText(language == "en" ? "Welcome to the demonstration." : "欢迎大家观看这次演示。")
-            .compactMap(\.actionCall)
-        let yes = try AssistantAgent.mapText(language == "en" ? "Yes." : "好。").compactMap(\.actionCall)
-        let done = try AssistantAgent.mapText(language == "en" ? "Done." : "完成。").compactMap(\.actionCall)
-        let heart = try catalog.resolveAction("express", parameters: ["emotion": "love"], scope: .start)
-        let end = try catalog.resolveAction("express", parameters: [:], scope: .end)
-        let happyOpening = try catalog.resolveAction("express", parameters: ["emotion": "happy"], scope: .start)
-        let smiling = try catalog.resolveAction("express", parameters: ["emotion": "smile"])
-        let smileOpening = try catalog.resolveAction("express", parameters: ["emotion": "smile"], scope: .start)
-        let thinkOpening = try catalog.resolveAction("express", parameters: ["emotion": "thinking"], scope: .start)
-        let numbers = language == "en" ? ["One.", "Two.", "Three."] : ["一。", "二。", "三。"]
-        let countSegments = language == "en" ? ["One. ", "Two. ", "Three."] : numbers
-        let count = try countSegments.flatMap { try AssistantAgent.mapText($0).compactMap(\.actionCall) }
-        let spoken = try numbers.prefix(2).map { try AssistantAgent.mapText($0).compactMap(\.actionCall) }
-        let expected = [
-            [heart] + count + [end],
-            [think, open, happyOpening] + yes + [end, close, eyesClosed],
-            greeting + [delay, smile],
-            greeting + [delayedOpen, smile, close] + done,
-            [think, delay, smile],
-            [smiling, think, smile],
-            [smileOpening] + spoken[0] + [end, thinkOpening] + spoken[1] + [end],
-        ]
-        try #require(examples.count == expected.count)
-        for (example, calls) in zip(examples, expected) {
-            var trace = GenerationTrace(
-                capabilities: catalog, textMapping: AssistantAgent.mapText,
-                segmentation: try AssistantAgent.textSegmentation)
-            for character in example { try trace.append(String(character)) }
-            trace.finish()
-            #expect(trace.parserError == nil)
-            #expect(trace.events.count == calls.count)
-            #expect(trace.calls == calls)
-        }
-    }
-}
-
-@Test(.actionCatalog) func bundledTaskExamplesEmitSilentEntryAndSingleOrderedSpeech() throws {
-    let config = try AgentConfigurations.load(named: "Assistant")
-    let base = try AgentConfigurations.baseSkills(named: "Assistant")
-    let photoCatalog = try AgentSkillLoader.registry(base + ["camera-and-vision"], fixed: config.assistantFixed)
-    for id in ["controls", "camera-and-vision"] {
-        let examples = id == "controls" ? responseExamples(in: try controlGuide()) : try skillResponseExamples(id)
-        #expect(!examples.isEmpty)
-        for example in examples {
-            var trace = GenerationTrace(
-                capabilities: photoCatalog,
-                textMapping: AssistantAgent.mapText, segmentation: try AssistantAgent.textSegmentation)
-            // Parse the actual bundled examples incrementally, rather than a copied model fixture.
-            for character in example { try trace.append(String(character)) }
-            trace.finish()
-            #expect(trace.parserError == nil, "Invalid bundled response: \(example)")
-            #expect(!trace.events.contains { if case .rejected = $0 { true } else { false } })
-            if example.contains("<state.set ") || example.contains("<state.clear ") {
-                #expect(trace.controls.count == 1)
-                #expect(
-                    ["Agent.State.set", "Agent.State.clear"].contains(trace.controls.first?.path.description ?? ""))
-            }
-            let camera = trace.calls.filter { $0.channel == "Camera" }.map { $0.actionPath.function }
-            #expect(camera.count <= 1 || camera == ["open", "flip"] || camera == ["open", "takePhoto"])
-            let speech = trace.calls.filter { $0.channel == "Speech" }.compactMap { $0.parameters["text"] }
-            #expect(Set(speech).count == speech.count)
-            if example.contains("<wait>") {
-                let begin = try #require(
-                    trace.events.lastIndex(
-                        of: .action(.init(actionPath: ActionCall.waitPath, scope: .start))))
-                let end = try #require(
-                    trace.events.lastIndex(
-                        of: .action(.init(actionPath: ActionCall.waitPath, scope: .end))))
-                #expect(begin < end && speech.count == 1)
-                #expect(trace.calls.filter { $0.channel == "Caption" }.count == 1)
-                for (index, event) in trace.events.enumerated() {
-                    if let call = event.actionCall, ["Speech", "Caption"].contains(call.channel) {
-                        #expect(index > begin && index < end)
-                    }
-                    if let call = event.actionCall, call.channel == "Camera" {
-                        if call.actionPath.function == "open" { #expect(index < begin) } else { #expect(index > end) }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Test(.actionCatalog) func controlGuideCoversEveryRegisteredControlEffect() throws {
-    let skill = try AgentConfigurations.skill("basic-interaction")
-    #expect(!skill.functions.contains { $0.path.hasPrefix("Agent.") })
-    let instructions = try controlGuide()
-    var documented: [String] = []
-    for line in instructions.components(separatedBy: "\n") where line.hasPrefix("**") {
-        let parts = line.dropFirst(2).components(separatedBy: "** — ")
-        #expect(parts.count == 2 && parts.last?.isEmpty == false)
-        let title = try #require(parts.first)
-        documented += title.components(separatedBy: " / ")
-    }
-    let registered = (try AssistantControls.all).map(\.alias)
-    #expect(Set(documented) == Set(registered))
-    #expect(documented.count == registered.count)
-    #expect(instructions.contains("setting or clearing `task` never loads or unloads a Skill"))
-    #expect(instructions.contains("pass note with a truthful summary of the old goal"))
-    #expect(!instructions.contains("Never invent IDs or release Task-owned Skills this way"))
-}
-
-@Test(.actionCatalog) func defaultPromptDiscoversSharedNonBaseSkillsBeforeTheirFunctionsAreLoaded() throws {
-    struct Catalog: Decodable { let skills: [String: String] }
-    let ids = try JSONDecoder().decode(Catalog.self, from: AgentConfigurations.data("Catalog.json")).skills.keys
-        .sorted()
-    let config = try AgentConfigurations.load(named: "Assistant")
-    let fixed = try AssistantAgent.runtimeCapabilities(config.capabilities)
-    let base = try AgentConfigurations.baseSkills(named: "Assistant")
-    let basic = try controlGuide()
-    #expect(basic.contains("consult AVAILABLE SKILLS before answering that you cannot perform the request"))
-    #expect(basic.contains("A matching but unloaded Skill is a reason to load, never a reason to refuse"))
-    for id in ids where !base.contains(id) {
-        // Business-specific IDs belong in discovery data, never in generic control teaching.
-        #expect(!basic.contains(id))
-        var state = AgentTaskSkillState()
-        try state.initialize(fixed: fixed, baseSkills: base)
-        let initial = try state.registry(fixed: fixed)
-        let prompt = try AssistantContextState.systemPrompt(initial, skills: state)
-        let instructions = try AgentConfigurations.skillInstructions(id)
-        #expect(prompt.contains(try AgentConfigurations.skillOverview()))
-        #expect(prompt.contains(basic) && !prompt.contains(instructions))
-        let encoded = String(decoding: try JSONEncoder().encode([id]), as: UTF8.self)
-        var trace = GenerationTrace(capabilities: initial, textMapping: AssistantAgent.mapText)
-        try trace.append("<skill.load skills='\(encoded)'/>")
-        trace.finish()
-        #expect(trace.parserError == nil && trace.events.count == 1 && trace.controls.count == 1)
-        let call = try #require(trace.controls.first)
-        #expect(call.path.description == "Agent.Skill.load" && trace.calls.isEmpty)
-        if try AgentConfigurations.skill(id).owner != nil {
-            #expect(!prompt.contains(id))
-            #expect(throws: AgentConfigurationError.self) {
-                try state.control("skill.load", arguments: call.parameters, inputID: "discovery", fixed: fixed)
-            }
-            #expect(state.loaded == base)
-            continue
-        }
-        _ = try state.control("skill.load", arguments: call.parameters, inputID: "discovery", fixed: fixed)
-        let next = try state.registry(fixed: fixed)
-        #expect(state.activeTaskID == nil && state.loaded.contains(id))
-        #expect(try AssistantContextState.systemPrompt(next, skills: state).contains(instructions))
-        #expect(
-            try Set(AgentSkillLoader.useStates(state.loaded)).isSuperset(of: AgentConfigurations.skill(id).useStates))
-        let additions = next.actions.filter { action in !initial.actions.contains { $0.alias == action.alias } }
-        #expect(!additions.isEmpty)
-        for action in additions {
-            #expect(throws: GenerationError.unknownCapability) {
-                try initial.resolveAction(action.alias, parameters: [:])
-            }
-        }
-        _ = try state.control("skill.unload", arguments: call.parameters, inputID: "discovery", fixed: fixed)
-        let released = try state.registry(fixed: fixed)
-        #expect(Set(released.actions.map(\.alias)) == Set(initial.actions.map(\.alias)))
-        #expect(try AgentSkillLoader.useStates(state.loaded) == AgentSkillLoader.useStates(base))
-        #expect(try !AssistantContextState.systemPrompt(released, skills: state).contains(instructions))
-    }
-}
-
-@Test(.actionCatalog) func taskOutputRulesReachDefaultAndPhotographyRequestPrompts() throws {
-    let config = try AgentConfigurations.load(named: "Assistant")
-    var state = AgentTaskSkillState()
-    try state.initialize(fixed: config.assistantFixed, baseSkills: AgentConfigurations.baseSkills(named: "Assistant"))
-    let basic = try controlGuide()
-    let identity = try AgentConfigurations.identityInstructions(
-        named: "Assistant", variables: ["default": AgentPrompts.defaultOutputLanguage])
-    let capabilityContext = try AgentPrompts.capabilityContext()
-    let output = try capabilityContext.protocolRules()
-    #expect(output.contains("additional Actions may appear in the next request's catalog"))
-    #expect(!output.contains("Available Channels:") && !output.contains("Camera"))
-    #expect(!basic.contains("by default") && !basic.contains("at most “好的”"))
-    for loaded in [false, true] {
-        if loaded {
-            _ = try state.control(
-                "skill.load", arguments: ["skills": "[\"camera-and-vision\"]"],
-                inputID: UUID().uuidString, fixed: config.assistantFixed)
-        }
-        let catalog = try state.registry(fixed: config.assistantFixed)
-        let prompt = try AssistantContextState.systemPrompt(catalog, skills: state)
-        #expect(prompt.contains(output) && prompt.contains("# INPUT FORMAT"))
-        #expect(try capabilityContext.catalog(catalog).contains("Channel Camera\n") == loaded)
-        #expect(prompt.contains(basic) && prompt.contains(identity))
-        #expect(prompt.contains("skill.load and skill.unload each occupy the ENTIRE response"))
-        #expect(prompt.contains("consult AVAILABLE SKILLS before answering that you cannot perform the request"))
-        #expect(prompt.contains("never load Skills for peer-owned work"))
-        #expect(prompt.contains("pass note with a truthful summary of the old goal"))
-        #expect(prompt.contains("when the conversation clearly moves on"))
-        #expect(prompt.contains("asides keep it set"))
-        #expect(prompt.contains("it is unclear whether the user still wants it, ask"))
-        #expect(prompt.contains("retry effects only on a new user request"))
-        #expect(prompt.contains("always pass note with a truthful summary of the work and outcome"))
-        #expect(prompt.contains("A spoken confirmation alone leaves it set"))
-        #expect(prompt.contains("including wait text"))
-        #expect(prompt.contains("Say useful new information once"))
-        if loaded {
-            #expect(prompt.contains(try AgentConfigurations.skillInstructions("camera-and-vision")))
-            #expect(prompt.contains("steps in ONE response"))
-            #expect(!prompt.contains("emit these in separate requests"))
-            #expect(prompt.contains("preparation was already spoken"))
-            #expect(prompt.contains("Standalone save/close/lens operations need no new goal"))
-            #expect(prompt.contains("<savePhoto previewID=\"preview_1\"/>"))
-            #expect(prompt.contains("closeCamera returns nothing on success"))
-            #expect(prompt.contains("never Vision.close"))
-            #expect(prompt.contains("Cancelled/failed close retains Task/window"))
-            #expect(prompt.contains("Reshoot retains the SAME Task/window"))
-            #expect(!prompt.contains("<savePhoto mediaID=\"11111111-2222-4333-8444-555555555555\""))
-            #expect(!prompt.contains("<ignorePhoto mediaID=\"11111111-2222-4333-8444-555555555555\""))
-        }
-    }
-}
-
-@Test(.actionCatalog) func photographyTaskCompletionPreservesWindowUnlessClosureRequested() throws {
-    let config = try AgentConfigurations.load(named: "Assistant")
-    let catalog = try AgentSkillLoader.registry(
-        AgentConfigurations.baseSkills(named: "Assistant") + ["camera-and-vision"], fixed: config.assistantFixed)
-    let examples = try skillResponseExamples("camera-and-vision")
-    var closures = 0
-    for (index, example) in examples.enumerated() where example == "The camera is closed." {
-        #expect(index > 0 && examples[index - 1] == "<closeCamera/>")
-        var close = GenerationTrace(capabilities: catalog, textMapping: AssistantAgent.mapText)
-        try close.append(examples[index - 1])
-        close.finish()
-        #expect(close.parserError == nil)
-        #expect(close.calls.count == 1)
-        #expect(close.calls.first?.actionPath.description == "Camera.Capture.close")
-        var finish = GenerationTrace(capabilities: catalog, textMapping: AssistantAgent.mapText)
-        try finish.append(example)
-        finish.finish()
-        #expect(finish.parserError == nil)
-        #expect(finish.controls.isEmpty)
-        #expect(!finish.calls.contains { $0.actionPath.domain == "Camera" })
-        closures += 1
-    }
-    #expect(closures == 1)
-    #expect(examples.contains { $0.contains("The photo is saved") })
-    #expect(!examples.contains { $0.contains("<task.") })
-    let instructions = try AgentConfigurations.skillInstructions("camera-and-vision")
-    #expect(instructions.contains("finish that Task while retaining the Camera window"))
-    #expect(!instructions.contains("Cancel or replacement waits for close"))
-    #expect(!instructions.contains("Web.browse"))
-    #expect(!instructions.contains("Baidu"))
-}
-
-@Test(.actionCatalog) func bundledCompletionAndIntentExamplesSeparateTaskClosureFromStandaloneSuccess() throws {
-    let config = try AgentConfigurations.load(named: "Assistant")
-    let catalog = try AgentSkillLoader.registry(
-        AgentConfigurations.baseSkills(named: "Assistant") + ["camera-and-vision"], fixed: config.assistantFixed)
-    let basic = responseExamples(in: try controlGuide())
-    let photo = try skillResponseExamples("camera-and-vision")
-    for (examples, expected) in [(basic, "Goal completed."), (photo, "The photo is saved in the app album.")] {
-        let standalone = try #require(examples.first { $0 == expected })
-        var trace = GenerationTrace(capabilities: catalog, textMapping: AssistantAgent.mapText)
-        try trace.append(standalone)
-        trace.finish()
-        #expect(trace.parserError == nil)
-        #expect(trace.controls.isEmpty && !trace.calls.contains { $0.actionPath.domain == "Agent" })
-    }
-    let replacement = try #require(basic.first { $0.contains("previous goal is incomplete") })
-    var closure = GenerationTrace(capabilities: catalog, textMapping: AssistantAgent.mapText)
-    try closure.append(replacement)
-    closure.finish()
-    #expect(closure.controls.count == 1 && closure.calls.isEmpty)
-    #expect(closure.controls.first?.path.description == "Agent.State.set")
-    #expect(closure.controls.first?.parameters["note"] != nil)
-}
-
-@Test(.actionCatalog, arguments: ["camera-and-vision", "history-query"])
-func businessSkillTeachingCannotFinishAnAbsentOrUnrelatedTask(skill: String) throws {
-    let text = try AgentConfigurations.skillInstructions(skill)
-    if skill == "camera-and-vision" {
-        #expect(text.contains("matching goal was actually set"))
-        #expect(text.contains("The Agent controls own goal selection and closure"))
-        #expect(text.contains("Read `task` in AGENT STATE"))
-    } else {
-        #expect(text.contains("AGENT STATE shows a `task` that matches this query"))
-        #expect(text.contains("With no such goal, answer directly"))
-        #expect(text.contains("An unrelated query must not clear another goal"))
-    }
-}
-
-@Test(.actionCatalog) func assistantInstructionBudgetsKeepCatalogAndSafetyRules() throws {
-    let configuration = try AgentConfigurations.load(named: "Assistant")
-    let fixed = try AssistantAgent.runtimeCapabilities(configuration.capabilities)
-    var skills = AgentTaskSkillState()
-    try skills.initialize(fixed: fixed, baseSkills: AgentConfigurations.baseSkills(named: "Assistant"))
-    let base = try AssistantContextState.systemPrompt(skills.registry(fixed: fixed), skills: skills)
-    // Two discoverable Web skills add bounded metadata; model request limits are unchanged.
-    #expect(base.utf8.count < 26_000)
-    #expect(base.contains("# INPUT FORMAT") && base.contains("# OUTPUT FORMAT"))
-    #expect(base.contains("Take a photo.\nUser (ASR) ｜ 13:06:35"))
-    #expect(base.contains("Apply their latest correction in entry order"))
-    #expect(base.contains("state and images as evidence") && base.contains("Prefer relevant, current, verified facts"))
-    #expect(base.contains("Recoverable transcription errors") && base.contains("ask a brief clarification"))
-    #expect(base.contains("Lead with the answer, awaited result or blocker"))
-    #expect(base.contains("Include what changes the answer or next step"))
-    #expect(!base.contains("assistant.input_batch.v1"))
-    #expect(base.contains("web-browsing") && !base.contains("Artifact_library"))
-    _ = try skills.control(
-        "skill.load", arguments: ["skills": "[\"camera-and-vision\"]"], inputID: "budget", fixed: fixed)
-    let photography = try AssistantContextState.systemPrompt(skills.registry(fixed: fixed), skills: skills)
-    #expect(photography.utf8.count < 40_000)
-    #expect(photography.contains("Action closeCamera:"))
-    #expect(photography.contains("it is not device authorization"))
-    #expect(!photography.contains("skillOwnership/loadedSkills"))
-    print("Prompt UTF8 budgets: base=\(base.utf8.count), photography=\(photography.utf8.count)")
-}
-
-@Test(.actionCatalog) func bundledQueryTeachingAndDelegationUseOnlyXMLActions() throws {
-    let config = try AgentConfigurations.load(named: "Assistant")
-    let catalog = try AgentSkillLoader.registry(
-        AgentConfigurations.baseSkills(named: "Assistant") + ["application-control", "history-query"],
-        fixed: config.assistantFixed)
-    let output = try AgentPrompts.capabilityContext()
-    let protocolText = try output.protocolRules()
-    #expect(protocolText.contains("Emit XML Action calls"))
-    #expect(!protocolText.contains("Native Tools"))
-    #expect(catalog.tools.isEmpty)
-    #expect(catalog.controls.contains { $0.alias == "state.set" })
-    for id in ["application-control", "history-query"] {
-        let text = try AgentConfigurations.skillInstructions(id)
-        #expect(!text.contains("{{") && !text.contains("native"))
-    }
-    for (alias, channel, arguments) in [
-        ("Bluetooth.readStatus", "Device", [:]), ("Provider.readSettings", "Provider", [:]),
-        ("ModelResources.snapshot", "ModelResources", [:]),
-        ("History.list", "History", ["offset": "0", "limit": "5"]),
-        ("History.read", "History", ["id": "dialog_17", "offset": "0", "limit": "2"]),
-    ] {
-        #expect(try catalog.resolveAction(alias, parameters: arguments).channel == channel)
-        #expect(throws: GenerationError.unknownCapability) { try catalog.resolveTool(alias, arguments: arguments) }
-    }
-    // Native declarations retain their structured contract independently of the XML prompt.
-    let binding = try JSONDecoder().decode(
-        AgentConfigurations.Binding.self,
-        from: Data(#"{"path":"History.Conversation.list","alias":"History.list"}"#.utf8))
-    let native = try AgentConfigurations.registry([binding], root: .tool)
-    #expect(native.tools.first?.definition?.function.name == "History.list")
-    #expect((try output.catalog(native)).isEmpty)
-}
-
-@Test(.actionCatalog) func closedPhotoTerminalExampleParsesWithoutStartingOrRepeatingEffects() throws {
-    let config = try AgentConfigurations.load(named: "Assistant")
-    let catalog = try AgentSkillLoader.registry(
-        AgentConfigurations.baseSkills(named: "Assistant") + ["camera-and-vision"], fixed: config.assistantFixed)
-    let examples = try skillResponseExamples("camera-and-vision")
-    let terminal = try #require(examples.first { $0 == "The camera is closed." })
-    var trace = GenerationTrace(capabilities: catalog, textMapping: AssistantAgent.mapText)
-    try trace.append(terminal)
-    trace.finish()
-    #expect(trace.parserError == nil)
-    let business = trace.calls.filter { $0.actionPath.domain != "Speech" && $0.actionPath.domain != "UI" }
-    #expect(business.isEmpty && trace.controls.isEmpty)
-}
-
-@Test(.actionCatalog) func retiredPhotoActionIsAbsentFromCatalogAndTeaching() throws {
-    let config = try AgentConfigurations.load(named: "Assistant")
-    let catalog = try AgentSkillLoader.registry(["camera-and-vision"], fixed: config.assistantFixed)
-    for alias in ["ignorePhoto", "discardPhoto"] {
-        #expect(!catalog.actions.contains { $0.alias == alias })
-        #expect(throws: GenerationError.unknownCapability) {
-            try catalog.resolveAction(alias, parameters: ["previewID": "preview_1"])
-        }
-        #expect(!(try skillResponseExamples("camera-and-vision")).contains { $0.contains(alias) })
-    }
-    let output = try AgentPrompts.capabilityContext()
-    let prompt = try output.catalog(catalog)
-    #expect(!prompt.contains("<channel."))
-}
-
-@Test(.actionCatalog) func photographyExamplesCoverVideoLifecycleWithoutModeSetup() throws {
-    let examples = try skillResponseExamples("camera-and-vision")
-    let starts = examples.filter { $0.contains("<startRecording") }
-    #expect(starts.count >= 3)
-    #expect(starts.contains { $0.contains("durationSeconds=\"10\"") })
-    #expect(starts.contains { $0 == "<startRecording/>" })
-    #expect(
-        starts.allSatisfy {
-            !$0.contains("configureCamera") && !$0.contains("openCamera") && !$0.contains("waitForCompletion=\"false\"")
-        })
-    #expect(examples.contains { $0.contains("<saveVideo recordingID=") })
-    #expect(examples.contains { $0.contains("<ignoreVideo recordingID=") })
-    #expect(examples.contains { $0.contains("The video is saved") })
-    #expect(examples.contains { $0.contains("The video was discarded") })
-    #expect(examples.contains { $0.contains("recording is ready") && !$0.contains("<startRecording") })
-}
-
-@Test(.actionCatalog, arguments: ["web-browsing"])
-func webSkillExamplesParseAgainstTheirEffectiveCatalogAndStayWithinBudget(skill: String) throws {
-    let config = try AgentConfigurations.load(named: "Assistant")
-    let fixed = try AssistantAgent.runtimeCapabilities(config.capabilities)
-    var skills = AgentTaskSkillState()
-    try skills.initialize(fixed: fixed, baseSkills: AgentConfigurations.baseSkills(named: "Assistant"))
-    _ = try skills.control("skill.load", arguments: ["skills": "[\"\(skill)\"]"], inputID: "web-example", fixed: fixed)
-    let catalog = try skills.registry(fixed: fixed)
-    let examples = try skillResponseExamples(skill)
-    #expect(!examples.isEmpty)
-    var paths: Set<String> = []
-    for example in examples {
-        var trace = GenerationTrace(
-            capabilities: catalog, textMapping: AssistantAgent.mapText,
-            segmentation: try AssistantAgent.textSegmentation)
-        for character in example { try trace.append(String(character)) }
-        trace.finish()
-        #expect(trace.parserError == nil, "Invalid bundled response: \(example)")
-        #expect(!trace.events.contains { if case .rejected = $0 { true } else { false } })
-        let business = trace.calls.filter {
-            $0.actionPath.domain == "Web" || $0.actionPath.description.hasPrefix("UI.Window.")
-        }
-        #expect(business.count <= 1)  // Dependent effects belong to the request after real feedback.
-        #expect(!trace.calls.contains { $0.actionPath.domain == "Agent" })  // These examples are standalone work.
-        for call in business {
-            let path = call.actionPath.description
-            paths.insert(path)
-            if let id = call.parameters["workspaceID"] { #expect(WorkspaceID(rawValue: id) != nil) }
-            if let id = call.parameters["windowID"] { #expect(id.hasPrefix("window_")) }
-
-        }
-    }
-    if skill == "web-browsing" {
-        #expect(
-            paths.isSuperset(of: ["Web.Page.browse", "Web.Page.navigate", "Web.Page.inspect", "Web.Page.snapshot"]))
-
-    }
-    let prompt = try AssistantContextState.systemPrompt(catalog, skills: skills)
-    #expect(prompt.utf8.count < 38_000)
-    #expect(prompt.contains(try AgentConfigurations.skillInstructions(skill)))
-    print("Web prompt UTF8 budget: \(skill)=\(prompt.utf8.count)")
-}
-
-@Test(.actionCatalog) func assistantSkillsExposeOnlyScheduledXMLIntentAndVisiblePeerResponsibilities() throws {
-    let fixed = try AssistantAgent.runtimeCapabilities(AgentConfigurations.load(named: "Assistant").capabilities)
-    for skill in [
-        "basic-interaction", "robot-interaction", "camera-and-vision", "history-query",
-        "application-control", "web-browsing",
-    ] {
-        let registry = try AgentSkillLoader.registry([skill], fixed: fixed)
-        #expect(registry.tools.isEmpty)
-    }
-    let basic = try AgentSkillLoader.registry(["basic-interaction"], fixed: fixed)
-    for (name, arguments) in [
-        ("send", ["agent_id": "writer", "text": "绘制流程图"]),
-        ("send", ["agent_id": "writer", "text": "蓝色"]),
-        ("send", ["agent_id": "writer", "text": "User cancelled"]),
-    ] {
-        let call = try basic.resolveControl(name, parameters: arguments)
-        #expect(call.path.description == "Agent.Message.send" && call.destination == .peer)
-        #expect(throws: GenerationError.unknownCapability) { try basic.resolveAction(name, parameters: arguments) }
-        #expect(throws: GenerationError.unknownCapability) { try basic.resolveTool(name, arguments: arguments) }
-    }
-    #expect(!basic.actions.contains { $0.alias.hasPrefix("task.") || $0.alias.hasSuffix("Skills") })
-    #expect(!basic.controls.contains { $0.alias == "task.delegate" })
-    #expect(!basic.controls.contains { $0.alias == "agent.task.v1" })
-    #expect(throws: GenerationError.unknownCapability) {
-        try basic.resolveControl("task.delegate", parameters: ["target": "writer", "goal": "old"])
-    }
-    let start = try #require(basic.controls.first { $0.alias == "state.set" })
-    #expect(start.optionalParameters == ["note", "wakeCondition"])
-    #expect(
-        basic.controls.filter { $0.destination == .peer }.map(\.alias) == ["send"],
-        "Only relaying to another Agent is a peer control")
-
-    // Action and control never cross: a peer control inside <wait> is rejected like any control.
-    var generator = AgentGenerator(capabilities: basic)
-    let events =
-        try generator.append(
-            "<state.set name='task' value='plan'/><wait><send agent_id='writer' text='draw'/></wait>")
-        + generator.finish()
-    #expect(
-        events == [
-            .control(
-                ControlCall(
-                    path: start.path, destination: .own, parameters: ["name": "task", "value": "plan"])),
-            .action(.init(actionPath: ActionCall.waitPath, scope: .start)),
-            .rejected(CallRejection(kind: .control, alias: "send", reason: .controlInsideGroup)),
-            .action(.init(actionPath: ActionCall.waitPath, scope: .end)),
-        ])
-    #expect(events.compactMap(\.actionCall).allSatisfy { $0.isWait })
-    let send = try #require(basic.controls.first { $0.alias == "send" })
-    #expect(send.requiredParameters == ["agent_id", "text"] && send.optionalParameters.isEmpty)
-    for arguments in [["text": "蓝色"], ["agent_id": "writer"]] {
-        #expect(throws: GenerationError.invalidParameters) {
-            try basic.resolveControl("send", parameters: arguments)
-        }
-    }
-    let finish = try #require(basic.controls.first { $0.alias == "state.clear" })
-    #expect(finish.requiredParameters == ["name"] && finish.optionalParameters == ["note"])
-    let prompt = try AssistantAgent.systemPrompt(capabilities: fixed)
-    #expect(prompt.contains("Agent ID=writer; description="))
-    #expect(prompt.contains(try AgentConfigurations.publicDescription(named: "Writer")))
-    for role in [
-        "visionPerception", "memory", "speechPerception", "applicationControl",
-    ] {
-        #expect(!prompt.contains("Agent ID=" + role + ";"))
-    }
-    #expect(prompt.contains("send it directly with send"))
-    #expect(prompt.contains("Write a concise, self-contained account of what the user wants in the user's language"))
-    #expect(prompt.contains("Control send (peer):"))
-    #expect(!prompt.contains("two distinct call protocols"))
-}
-
-@Test(.actionCatalog) func writingSkillCannotBeLoadedOrGrantAssistantArtifactAccess() throws {
-    let fixed = try AssistantAgent.runtimeCapabilities(AgentConfigurations.load(named: "Assistant").capabilities)
-    var state = AgentTaskSkillState()
-    try state.initialize(fixed: fixed, baseSkills: AgentConfigurations.baseSkills(named: "Assistant"))
-    let before = state.loaded
-    #expect(throws: AgentConfigurationError.self) {
-        try state.control("skill.load", arguments: ["skills": "[\"writing\"]"], inputID: "routing", fixed: fixed)
-    }
-    #expect(state.loaded == before && state.activeTaskID == nil)
-    for registry in try AgentConfigurations.skillRegistries() {
-        #expect(!registry.actions.contains { $0.alias == "Artifact_library" })
-    }
-    let prompt = try AssistantContextState.systemPrompt(state.registry(fixed: fixed), skills: state)
-    #expect(prompt.contains("send it directly with send"))
-    #expect(prompt.contains(try AgentConfigurations.publicDescription(named: "Writer")))
-    #expect(!prompt.contains("Artifact_library"))
-}
-
-@Test(.actionCatalog) func agentDiscoveryUsesActualPermissionAndKeepsPrivateInstructionsPrivate() throws {
-    let configuration = try AgentConfigurations.load(named: "Assistant")
-    let fixed = try AssistantAgent.runtimeCapabilities(configuration.capabilities)
-    let description = try AgentConfigurations.publicDescription(named: "Writer")
-    let allowed = try AgentConfigurations.delegationOverview(
-        requester: .assistant, communication: configuration.communication)
-    #expect(allowed == "Agent ID=writer; description=" + description)
-    #expect(
-        try AgentConfigurations.delegationOverview(requester: .writer, communication: configuration.communication)
-            == allowed)
-    #expect(try AgentConfigurations.delegationOverview(requester: .assistant, communication: .empty) == allowed)
-    let deniedPrompt = try AssistantContextState.systemPrompt(fixed, skills: nil, communication: .empty)
-    #expect(deniedPrompt.contains(description) && deniedPrompt.contains("Agent ID=writer;"))
-    let allowedPrompt = try AssistantContextState.systemPrompt(
-        fixed, skills: nil, communication: configuration.communication)
-    let privateInstructions = try AgentConfigurations.identityInstructions(named: "Writer")
-    #expect(!privateInstructions.isEmpty && !allowedPrompt.contains(privateInstructions))
-    #expect(!allowedPrompt.contains("Your private workflow uses tools, never XML scheduling"))
-    let identity = try AgentConfigurations.identityInstructions(
-        named: "Assistant", variables: ["default": AgentPrompts.defaultOutputLanguage])
-    let basic = try AgentConfigurations.skillInstructions("basic-interaction")
-    #expect(!identity.contains("Writer") && !identity.contains("task.delegate") && !identity.contains("state.set"))
-    #expect(!basic.contains("Writer") && !basic.contains("writer"))
-    #expect(!(try AgentPrompts.load(named: "Assistant")).names.contains("delegation"))
 }
 
 @Test(arguments: [
@@ -831,127 +152,105 @@ func writerContentResourcesPreserveFormatAndRetryRules(path: String, rule: Strin
     #expect(throws: (any Error).self) {
         try AgentPrompts.text("Writer/ContentPrompts", "request", ["goal": "incomplete"])
     }
-    #expect(throws: (any Error).self) { try AgentPrompts.shared.load("Agents/System/OutputProtocol.md") }
-    #expect(throws: (any Error).self) { try AgentPrompts.shared.load("Agents/Shared/InputProtocol.json") }
+    #expect(throws: (any Error).self) { try AgentPrompts.shared.load("System.bundle/OutputProtocol.md") }
+    #expect(throws: (any Error).self) { try AgentPrompts.shared.load("Shared/AgentCatalog.json") }
     #expect(try AgentPrompts.assistantInput().contains("ASR"))
     #expect(try AgentPrompts.text("Writer/ContentPrompts", "instructions").contains("Output ONLY"))
     let recovery = try AgentPrompts.text("Writer/Recovery", "controlRecovery")
     #expect(recovery.contains("Keep valid earlier results"))
     // Action documentation remains attached to the canonical implementation.
-    #expect(CameraActions.savePhotoDeclaration.doc.hasPrefix("Save the exact current-session preview original"))
-    #expect(!CameraActions.savePhotoDeclaration.doc.contains("@prompt:"))
+    #expect(CameraActionApp.savePhotoDeclaration.doc.contains("preview"))
+    #expect(!CameraActionApp.savePhotoDeclaration.doc.contains("@prompt:"))
 }
 
-@Test(.actionCatalog) func allOwnedPromptResourcesArePackagedAndCompile() throws {
-    let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-        .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent(
-            "MobileHarness/Agents/Resources/Agents")
-    let paths = try #require(FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil))
-    for case let file as URL in paths where file.pathExtension == "json" {
-        let data = try Data(contentsOf: file)
-        guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-            object["templates"] != nil
-        else { continue }
-        let relative = String(file.path.dropFirst(root.path.count + 1))
-        let bundled = try AgentConfigurations.readAsset("Agents/" + relative)
-        #expect(bundled == data)
-        _ = try PromptTemplates(data: bundled)
+@Test func allOwnedPromptResourcesArePackagedAndCompile() throws {
+    let agents = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("MobileHarness/Agents")
+    let roles = try AgentConfigurations.installedRoleNames()
+    #expect(roles == ["ApplicationControl", "Assistant", "Memory", "SpeechPerception", "VisionPerception", "Writer"])
+    let packages = roles.map { role in
+        (source: agents.appendingPathComponent("\(role)/Resources/\(role).bundle"), bundlePath: "\(role).bundle")
     }
-}
-
-@Test(.actionCatalog) func photographyCountdownExampleEmitsOpenAndCaptureInOneCameraSequence() throws {
-    let config = try AgentConfigurations.load(named: "Assistant")
-    let catalog = try AgentSkillLoader.registry(["camera-and-vision"], fixed: config.assistantFixed)
-    let example = try #require(
-        try skillResponseExamples("camera-and-vision").first { $0.contains("delaySeconds=\"3\"") })
-    var trace = GenerationTrace(capabilities: catalog, textMapping: AssistantAgent.mapText)
-    for character in example { try trace.append(String(character)) }
-    trace.finish()
-    #expect(trace.parserError == nil)
-    #expect(trace.calls.map { $0.actionPath.description } == ["Camera.Capture.open", "Camera.Capture.takePhoto"])
-    #expect(trace.calls.allSatisfy { $0.channel == "Camera" })
-    #expect(trace.calls.last?.parameters == ["delaySeconds": "3"])
-}
-
-@Test(.actionCatalog) func photographySpokenPreparationSitsBetweenOpenAndPhotoInOneResponse() throws {
-    let config = try AgentConfigurations.load(named: "Assistant")
-    let catalog = try AgentSkillLoader.registry(
-        AgentConfigurations.baseSkills(named: "Assistant") + ["camera-and-vision"], fixed: config.assistantFixed)
-    let examples = try skillResponseExamples("camera-and-vision").filter {
-        $0.hasPrefix("<wait><openCamera/></wait><wait>") && $0.contains("<takePhoto")
+    for package in packages {
+        let files = try #require(FileManager.default.enumerator(at: package.source, includingPropertiesForKeys: nil))
+        for case let file as URL in files where file.pathExtension == "json" || file.pathExtension == "md" {
+            let data = try Data(contentsOf: file)
+            let relative = String(file.path.dropFirst(package.source.path.count + 1))
+            let bundled = try AgentConfigurations.readAsset(package.bundlePath + "/" + relative)
+            #expect(bundled == data)
+            if file.pathExtension == "md" {
+                _ = try PromptTemplates(data: bundled, format: .text)
+            } else if let object = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                object["templates"] != nil
+            {
+                _ = try PromptTemplates(data: bundled)
+            }
+        }
     }
-    #expect(examples.count >= 2)
-    for example in examples {
-        var trace = GenerationTrace(capabilities: catalog, textMapping: AssistantAgent.mapText)
-        for character in example { try trace.append(String(character)) }
-        trace.finish()
-        #expect(trace.parserError == nil)
-        let paths = trace.calls.map { $0.actionPath.description }
-        let open = try #require(paths.firstIndex(of: "Camera.Capture.open"))
-        let speech = try #require(paths.firstIndex(of: "Speech.Playback.speak"))
-        let photo = try #require(paths.firstIndex(of: "Camera.Capture.takePhoto"))
-        #expect(open < speech && speech < photo)
-        #expect(paths.filter { $0 == "Camera.Capture.open" }.count == 1)
-        #expect(paths.filter { $0 == "Camera.Capture.takePhoto" }.count == 1)
+    #expect(throws: AgentConfigurationError.self) {
+        try AgentConfigurations.roleAsset("MissingRole", "Agent.json")
+    }
+    #expect(throws: (any Error).self) {
+        try AgentConfigurations.readAsset("Catalog.json")
     }
 }
 
 extension AgentConfiguration {
-    /// Fixed capabilities of the Assistant including its built-in controls.
+    /// Runtime capabilities of the Assistant.
     var assistantFixed: CapabilityRegistry {
         get throws {
-            try capabilities.adding(
-                controls: try AssistantControls.registrations, controlGuidance: try AssistantControls.guidance)
+            try AssistantAgent.runtimeCapabilities(capabilities)
         }
     }
 }
 
-@Test(arguments: ["en", "zh-Hans"]) func catalogListsOnlyVisiblePairedAliases(language: String) throws {
-    try AgentPrompts.$language.withValue(language) {
-        let builder = try AgentPrompts.capabilityContext()
-        let single = ActionRegistration(alias: "snap", path: .init(domain: "Test", module: "Camera", function: "snap"))
-        let both = ActionRegistration(
-            alias: "hold", path: .init(domain: "Test", module: "Pose", function: "hold"), tagForm: .both)
-        let paired = ActionRegistration(
-            alias: "group", path: .init(domain: "Test", module: "Body", function: "group"), tagForm: .paired)
-        let singleCatalog = try builder.catalog(CapabilityRegistry(actions: [single]))
-        let mixedCatalog = try builder.catalog(CapabilityRegistry(actions: [single, both, paired]))
-        let optional = language == "en" ? "Also accept paired tags: " : "也可成对："
-        let required = language == "en" ? "Require paired tags: " : "必须成对："
-        #expect(singleCatalog == (language == "en" ? "Channel main\nAction snap:" : "通道 main\n操作 snap："))
-        #expect(try builder.catalog(CapabilityRegistry()).isEmpty)
-        let exceptions = mixedCatalog.components(separatedBy: "\n").filter {
-            $0.hasPrefix(optional) || $0.hasPrefix(required)
-        }
-        #expect(exceptions == [optional + "hold", required + "group"])
-        #expect(try builder.protocolRules().contains(language == "en" ? "self-closing tags by default" : "默认写成自闭标签"))
+@Test(.actionCatalog, arguments: ["en", "zh-Hans"])
+func assistantMountReflectsLocalizedActionsAndWorkflows(language: String) throws {
+    let root = try CapabilityModules.tree(for: fixtureActionAssembly())
+    var mount = try ActionCapabilityMount(
+        root: root, startup: AgentConfigurations.appAccess(named: "Assistant").startup)
+    let original = try ActionCapabilityPrompt(view: mount.view(language: language)).toMarkdown()
+    #expect(original.contains("<load path=" + "\"Camera\"/>"))
+    #expect(!original.contains("<Camera.takePhoto"))
+    #expect(original.contains("<wait>") && original.contains("</wait>"))
+    try mount.load("Camera")
+    let expanded = try ActionCapabilityPrompt(view: mount.view(language: language)).toMarkdown()
+    let camera = try #require(CapabilityModules.instructions(for: "Camera", language: language))
+    for line in camera.components(separatedBy: "\n") where line.hasPrefix("<Camera.") {
+        #expect(expanded.contains(line))
+    }
+    #expect(expanded.contains("delaySeconds"))
+    #expect(expanded.contains("- `Camera.takePhoto`"))
+    try mount.unload("Camera")
+    #expect(try ActionCapabilityPrompt(view: mount.view(language: language)).toMarkdown() == original)
+}
+
+@Test(.actionCatalog, arguments: ["en", "zh-Hans"])
+func cameraGuideUsesExecutableActionsAndKeepsCaptureSaveAndVideoDistinct(language: String) throws {
+    let guide = try #require(CapabilityModules.instructions(for: "Camera", language: language))
+    let registry = try fixtureAssistantRegistry(loading: ["Camera"])
+    let calls = ["Camera.open", "Camera.takePhoto", "Camera.savePhoto"]
+    var trace = GenerationTrace(capabilities: registry, textMapping: { _ in [] })
+    for line in guide.components(separatedBy: "\n") where line.hasPrefix("<Camera.") {
+        try trace.append(line.replacingOccurrences(of: "{previewID}", with: "photo_1"))
+    }
+    trace.finish()
+    #expect(trace.parserError == nil)
+    #expect(trace.calls.map(\.actionPath.description) == calls)
+    #expect(trace.calls[1].parameters["delaySeconds"] == "3")
+    #expect(trace.calls[2].parameters["previewID"] == "photo_1")
+    for name in ["startRecording", "stopRecording", "saveVideo", "ignoreVideo"] {
+        #expect(guide.contains(name))
     }
 }
 
-@Test(.actionCatalog) func waitSignatureIsListedAndItsSkillTeachesOrdering() throws {
-    let config = try AgentConfigurations.load(named: "Assistant")
-    let fixed = try AssistantAgent.runtimeCapabilities(config.capabilities)
-    let registry = try AgentSkillLoader.registry(["basic-interaction"], fixed: fixed)
-    #expect(registry.actions.contains { $0.path == ActionCall.waitPath })
-    let catalog = try AgentPrompts.capabilityContext().catalog(registry)
-    // Actions expose declarations only; ordering instructions belong to the registering Skill.
-    #expect(catalog.contains("Action wait") && catalog.contains("Also accept paired tags: express, wait"))
-    let section = try AgentPrompts.capabilityContext().controlsSection(registry)
-    let controls = try #require(section.range(of: "# AGENT CONTROLS"))
-    let guide = try #require(section.range(of: try controlGuide()))
-    #expect(controls.lowerBound < guide.lowerBound)
-    let teaching = try AgentConfigurations.skillInstructions("basic-interaction")
-    #expect(teaching.contains("32 paired groups"))
-    #expect(teaching.contains("Prefer whole seconds"))
-    let empty = try AgentPrompts.capabilityContext().catalog(CapabilityRegistry())
-    #expect(!empty.contains("Action wait") && !empty.contains("AGENT CONTROLS"))
-    #expect(throws: GenerationError.self) { try CapabilityRegistry(controlGuidance: fixed.controlGuidance) }
-    try AgentPrompts.$language.withValue("zh-Hans") {
-        let localized = try AgentSkillLoader.registry(["basic-interaction"], fixed: fixed)
-        #expect(try #require(localized.controlGuidance).text.contains("控制"))
-        let catalog = try AgentPrompts.capabilityContext().catalog(localized)
-        #expect(catalog.contains("操作 wait") && catalog.contains("也可成对：express, wait"))
-        let zh = try AgentConfigurations.skillInstructions("basic-interaction")
-        #expect(zh.contains("32 个成对组") && zh.contains("优先写整秒"))
-    }
+@Test(.actionCatalog) func writerFileWorkflowAppearsOnlyAfterExpandingTheModule() throws {
+    let root = try CapabilityModules.tree(for: fixtureActionAssembly())
+    var mount = try ActionCapabilityMount(root: root, startup: ["Artifacts"])
+    let library = try ActionCapabilityPrompt(view: mount.view()).toMarkdown()
+    #expect(library.contains("<load path=" + "\"Artifacts.Files\"/>"))
+    #expect(!library.contains("<Artifacts.Files.read"))
+    try mount.load("Artifacts.Files")
+    let workspace = try ActionCapabilityPrompt(view: mount.view()).toMarkdown()
+    #expect(workspace.contains("Artifacts.Files.read"))
 }

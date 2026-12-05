@@ -1,28 +1,24 @@
 import AgentCore
 import Foundation
+import FunctionContracts
 import Gateway
 
-/// Role-owned output pump and bounded tracking work. UI owns request receipts.
+/// Role-owned output pump and capture cleanup. UI owns request receipts.
 public actor VisionPerceptionExecutionSession {
     public nonisolated let agent: VisionPerceptionAgent
     public private(set) var cleanupFailure: AgentFailure?
     private var registeredForCleanup = false
     private let manager: AgentManager
-    private let output: OutputGateway
-    private var consumer: GatewayOutputConsumer?
+    private let output: AgentOutputRouter
+    private var outputBinding: AgentOutputBinding?
     private let report: @Sendable (String) async -> Void
     private var started = false
     private var closed = false
     private var pump: Task<Void, Never>?
     private var closing: Task<Void, Never>?
     private var starting: Task<Void, Error>?
-    private var trackingSession: String?
-    private var trackingWorker: Task<Void, Never>?
-    /// Superseded intents are observable; they have never been submitted as device actions.
-    public private(set) var supersededTrackingTargets: UInt64 = 0
-    private var pendingTracking: OutputEnvelope?
     public init(
-        manager: AgentManager, output: OutputGateway, agent: VisionPerceptionAgent,
+        manager: AgentManager, output: AgentOutputRouter, agent: VisionPerceptionAgent,
         report: @escaping @Sendable (String) async -> Void = { _ in }
     ) {
         self.manager = manager
@@ -31,9 +27,9 @@ public actor VisionPerceptionExecutionSession {
         self.report = report
     }
     public func prepareForInteraction() async throws { try await prepare() }
-    func boundConsumer() throws -> GatewayOutputConsumer {
-        guard let consumer else { throw CommunicationError.scopeClosed }
-        return consumer
+    func boundOutput() throws -> AgentOutputBinding {
+        guard let outputBinding else { throw CommunicationError.scopeClosed }
+        return outputBinding
     }
     private func prepare() async throws {
         guard !closed else { throw CommunicationError.scopeClosed }
@@ -47,15 +43,15 @@ public actor VisionPerceptionExecutionSession {
             registeredForCleanup = true
             do {
                 try Task.checkCancellation()
-                let bound = try await output.consumer(for: agent)
-                consumer = bound
-                await agent.bindUIExecution(bound)
+                let bound = try await output.bindOutput(for: agent)
+                outputBinding = bound
+                await agent.bindUIExecution(bound.execution)
                 try await manager.start(.visionPerception)
                 guard !closed else { throw CommunicationError.scopeClosed }
                 started = true
                 pump = Task.detached { [agent] in
                     do {
-                        try await IndependentOutputWorkflow.consumeSignals(
+                        try await IndependentOutputWorkflow.consumeOutputs(
                             agent.outputs, publicationChannels: agent.descriptor.publicationChannels
                         ) { envelope in
                             await self.consume(envelope)
@@ -90,68 +86,20 @@ public actor VisionPerceptionExecutionSession {
     }
     private func consume(_ envelope: OutputEnvelope) async {
         guard !closed, envelope.source == .visionPerception else { return }
-        if envelope.taskScope != nil
-            || {
-                if case .communication = envelope.output { return true }
-                return false
-            }()
-        {
-            do {
-                let consumer = try boundConsumer()
-                if case .toolCall = envelope.output {
-                    _ = try await agent.executeCameraTool(envelope, using: consumer)
-                } else {
-                    _ = try await consumer.execute(envelope)
-                }
-            } catch {
-                await report("VisionPerception output failed: \(error)")
+        do {
+            let binding = try boundOutput()
+            if case .toolCall = envelope.output {
+                _ = try await agent.executeCameraTool(envelope, using: binding.execution)
+            } else {
+                _ = try await binding.route(envelope)
             }
-            return
-        }
-        guard envelope.sessionID == trackingSession else { return }
-        if pendingTracking != nil, supersededTrackingTargets < .max {
-            supersededTrackingTargets += 1
-        }
-        pendingTracking = envelope
-        if trackingWorker == nil { trackingWorker = Task { await consumeTracking() } }
-    }
-    private func consumeTracking() async {
-        defer { trackingWorker = nil }
-        while !Task.isCancelled, let envelope = pendingTracking {
-            pendingTracking = nil
-            do {
-                let result = try await boundConsumer().callTool(envelope)
-                if result.isError { await report(result.failure ?? result.tool?.value ?? "Tracking failed") }
-            } catch is CancellationError { return } catch { await report(String(describing: error)) }
+        } catch {
+            await report("VisionPerception output failed: \(error)")
         }
     }
-    func track(_ pose: PoseObservation, input: AgentInput) async {
-        guard !closed, trackingSession == input.sessionID, !input.metadata.expired else { return }
-        do { try await agent.track(pose, input: input) } catch is CancellationError {} catch {
-            await report("Visual tracking failed: \(error)")
-        }
-    }
-
-    public func attachTracking(sessionID: String) async throws {
-        try await prepare()
-        guard trackingSession == nil else { throw CommunicationError.capacityExceeded }
-        try await agent.bindTracking(sessionID: sessionID)
-        trackingSession = sessionID
-    }
-    public func detachTracking(sessionID: String) async {
-        guard trackingSession == sessionID else { return }
-        trackingSession = nil
-        do { try await agent.unbindTracking(sessionID: sessionID) } catch {
-            await report("Could not save tracking completion: \(error)")
-        }
-        pendingTracking = nil
-        let worker = trackingWorker
-        worker?.cancel()
-        await worker?.value
+    public func finishCapture(sessionID: String) async {
         do { try await output.cancel(sessionID: sessionID) } catch {
-            cleanupFailure = AgentFailure(
-                component: "visionPerception", operation: "detachTracking", underlying: error, code: .cleanupFailed)
-            await report("Tracking cleanup failed: \(error)")
+            await report("Camera capture cleanup failed: \(error)")
         }
     }
     private func removeRegistration() async {
@@ -172,7 +120,6 @@ public actor VisionPerceptionExecutionSession {
         let task = Task {
             starting?.cancel()
             _ = await starting?.result
-            if let session = trackingSession { await detachTracking(sessionID: session) }
             if registeredForCleanup { await removeRegistration() }
             pump?.cancel()
             await pump?.value

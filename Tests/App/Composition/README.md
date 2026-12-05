@@ -1,10 +1,9 @@
 # App composition tests
 
-| 文件 | 职责与执行 |
+| File | Coverage and execution |
 | --- | --- |
-| [FoundationFailureTests.swift](FoundationFailureTests.swift) | 基础错误来源、分类和清理错误组合；默认 Swift 测试 |
-| [RootCompositionTests.swift](RootCompositionTests.swift) | ApplicationContainer 根/子能力身份和作用域隔离，以及 UI 消费者/Actions/Gateway 的生命周期顺序与回滚；默认 Swift 测试 |
-| RootCompositionTests 中的 MemoryPressureRelay 用例 | 每次警告恰好一次释放、重复 start/stop 幂等、停止时分离订阅并加入处理任务、订阅失败显式上报；默认 Swift 测试 |
-| [ProductionCompositionAcceptance.swift](ProductionCompositionAcceptance.swift) | 编译实际 ServiceFactories、ModuleRegistration、AppComposition；启动、UI 设置请求、导航、前后台、停止及停止后的拒绝 |
+| [FoundationFailureTests.swift](FoundationFailureTests.swift) | Default Swift tests cover failure sources, classification and combined cleanup errors. |
+| [RootCompositionTests.swift](RootCompositionTests.swift) | Default Swift tests cover root and child capability identity, scope isolation, lifecycle ordering and rollback across UI consumers, Actions and Gateway. Memory pressure cases cover one release per warning, repeated start and stop, subscription cleanup, and explicit reporting of subscription failures. |
+| [ProductionCompositionAcceptance.swift](ProductionCompositionAcceptance.swift) | Simulator acceptance uses production ServiceFactories, ModuleRegistration and AppComposition. It verifies cold Agent root identity, six distinct stable role instances and isolation between independent roots, followed by startup, an inventory of installed nodes, actions, states and execution-only addresses, expanded Provider prompt and generated-call parsing, a native settings save/readback with the Provider collapsed, navigation, foreground transitions, shutdown and rejection after shutdown. |
 
-生产装配通过 `./scripts/simulator/test-composition.sh` 显式执行。APP_COMPOSITION_ACCEPTANCE 仅切换 Simulator 验收入口，普通 App 不执行测试。验收创建全新模拟器，以临时根存储和独立语言偏好装配真实服务；不下载权重或发起真实模型请求，不打开麦克风或相机。验收产物独立放在 build/CompositionAcceptanceDerivedData（MOBILEHARNESS_COMPOSITION_DERIVED_DATA 可覆盖），不会替换普通 Simulator App；结果保留在该目录的 composition-acceptance.json；进程超时、失败和清理分别由运行器报告。
+Run [test-composition.sh](../../../scripts/simulator/test-composition.sh) for the production composition checks. The APP_COMPOSITION_ACCEPTANCE flag selects the simulator acceptance entry point. The runner creates a fresh simulator with temporary storage and isolated language preferences. The flow requires no model downloads, inference, microphone or camera access. Results and composition-acceptance.json reside in build/CompositionAcceptanceDerivedData. MOBILEHARNESS_COMPOSITION_DERIVED_DATA overrides that directory. The runner reports process timeouts, acceptance failures and cleanup separately from the regular simulator build.

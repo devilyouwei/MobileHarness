@@ -1,4 +1,3 @@
-import Actions
 import AgentCore
 import Foundation
 import FunctionContracts
@@ -9,6 +8,7 @@ import StorageFiles
 import Testing
 import UI
 
+@testable import Actions
 @testable import Agents
 
 @MainActor
@@ -177,7 +177,7 @@ private final class ProviderTransactionFixture: ProviderSettingsPersistence {
         return
     }
     #expect(call.arguments == ["requestID": intent.requestID])
-    #expect(call.toolPath == "System.Provider.saveSettings")
+    #expect(call.toolPath == "Settings.Provider.saveSettings")
     await #expect(throws: CommunicationError.self) {
         try await agent.receive(
             ModelResourceIntent.configureSpeech(recognition: true, synthesis: false).input(sessionID: session))
@@ -262,64 +262,6 @@ private final class ProviderCredentialFixture: ProviderCredentialStorage, @unche
     #expect(credentials.events.suffix(2) == ["insertKey", "removeKey"])
 }
 
-@MainActor private final class ProviderResultPresentationFixture: ResourcePresentationCapability {
-    let requests: ProviderSettingsRequests
-    var ids: [String] = []
-    var failures: [String?] = []
-    var reject = false
-    init(_ requests: ProviderSettingsRequests) { self.requests = requests }
-    func presentProviderResult(requestID: String, failureCode: String?, invocation: any FunctionInput) async throws {
-        ids.append(requestID)
-        failures.append(failureCode)
-        #expect(invocation.call.parameters.keys.allSatisfy { ["requestID", "failureCode"].contains($0) })
-        if reject { throw ResourcePresentationError.unavailable }
-        if failureCode == nil {
-            #expect(try requests.result(requestID, sessionID: invocation.context.sessionID).key == "fixture-secret")
-        }
-    }
-    func presentResources(_ inventory: ModelResourceInventory, generation: UInt64, invocation: any FunctionInput)
-        async throws
-    { throw CancellationError() }
-    func presentResourcePreferenceFailure(
-        _ reason: ResourcePreferenceFailureReason, message: String, invocation: any FunctionInput
-    ) async throws { throw CancellationError() }
-    func presentResourceOperationFailure(_ message: String, invocation: any FunctionInput) async throws {
-        throw CancellationError()
-    }
-    func presentResourceFailure(_ message: String, generation: UInt64, invocation: any FunctionInput) async throws {
-        throw CancellationError()
-    }
-}
-@Test(.actionCatalog) @MainActor func providerPresentationPipelineCommitsOneEffectAndKeepsOriginalFailure() async throws
-{
-    let fixture = ProviderTransactionFixture()
-    let requests = ProviderSettingsRequests(service: fixture.service())
-    let presenter = ProviderResultPresentationFixture(requests)
-    let runtime = try await resourceRuntime(
-        UnusedModelResourceCapability(), presentation: presenter, providerSettings: requests)
-    #expect(try await runtime.restoreSettings().model == "old")
-    #expect(presenter.ids.count == 1)
-    do {
-        try await runtime.saveSettings(
-            .init(enabled: true, url: "https://example.invalid", key: "fixture-secret", model: "new"))
-        Issue.record("Expected failure")
-    } catch let error as ProviderIntentFailure {
-        #expect(error.presented && error.failureCode == "provider.application")
-    }
-    #expect(presenter.ids.count == 2 && presenter.failures.last == "provider.application")
-    presenter.reject = true
-    do {
-        try await runtime.saveSettings(
-            .init(enabled: true, url: "https://example.invalid", key: "fixture-secret", model: "new"))
-        Issue.record("Expected failure")
-    } catch let error as ProviderIntentFailure {
-        #expect(!error.presented && error.failureCode == "provider.application")
-        #expect(error.message.contains("presentation"))
-    }
-    #expect(presenter.ids.count == 3)
-    #expect(await runtime.agent.status().queuedInputs == 0)
-    await runtime.shutdown()
-}
 @Test(.actionCatalog) func providerEligibilityBelongsToActionsAndPreservesOrder() throws {
     let values = ["gpt-4o-mini", "embedding-model", "my-deployment", "gpt-5-pro", "gpt-4o-mini", "whisper-1"]
     #expect(try ProviderModelList.eligible(values) == ["gpt-4o-mini", "my-deployment"])
@@ -358,23 +300,18 @@ private final class ProviderCredentialFixture: ProviderCredentialStorage, @unche
 }
 
 @Test(.actionCatalog, .timeLimit(.minutes(1))) @MainActor
-func settingsContainerRunsInItsAgentWithPrivateStagingAndActualPresentation() async throws {
+func settingsContainerRunsInItsAgentWithPrivateStagingAndTypedReply() async throws {
     let ui = UIContainer()
     try ui.start()
     let fixture = ProviderTransactionFixture()
     let requests = ProviderSettingsRequests(service: fixture.service())
     let discovery = ProviderDiscoveryRequests { _ in ["fixture-model"] }
     let session = UUID().uuidString
-    let providerPresentation = ProviderPresentationAdapter(
-        state: ui.settings.presentation, sessionID: session, settings: requests)
-    let presentation = ResourcePresentationAdapter(
-        state: ui.modelResources.presentation, sessionID: session, provider: providerPresentation,
-        navigation: ui.navigation.presentation, acknowledge: {})
     let host = try await resourceRuntime(
-        UnusedModelResourceCapability(), presentation: presentation,
+        UnusedModelResourceCapability(),
         providerDiscovery: discovery, providerSettings: requests,
         uiSettings: ui.settings, uiProviderSettings: requests, uiProviderDiscovery: discovery,
-        uiProviderPresentation: providerPresentation, sessionID: session)
+        sessionID: session)
     try await host.prepareForInteraction()
     guard case .draft(let restored) = try await ui.settings.requests.submit(.restore) else {
         Issue.record("Restore must return the actual private result")
@@ -382,7 +319,7 @@ func settingsContainerRunsInItsAgentWithPrivateStagingAndActualPresentation() as
         return
     }
     #expect(restored.key == "fixture-secret" && restored.model == "old")
-    #expect(ui.settings.state.key == "fixture-secret")
+    #expect(ui.settings.state.key.isEmpty)
     let previousModels = ui.settings.state.modelCatalogs
     guard case .models(let models) = try await ui.settings.requests.submit(.discover(restored)) else {
         Issue.record("Discovery must return actual models")
@@ -399,10 +336,9 @@ func settingsContainerRunsInItsAgentWithPrivateStagingAndActualPresentation() as
         Issue.record("Rollback failure must fail the UI receipt")
     } catch let error as ProviderIntentFailure {
         #expect(error.failureCode == "provider.rollback")
-        #expect(error.presented)
         #expect(!error.message.contains("fixture-secret"))
     }
-    #expect(ui.settings.state.error != nil)
+    #expect(ui.settings.state.error == nil)
     await host.shutdown()
     await ui.stop()
 }
@@ -580,15 +516,10 @@ func settingsContainerRunsInItsAgentWithPrivateStagingAndActualPresentation() as
     let requests = ProviderSettingsRequests(service: service)
     let discovery = ProviderDiscoveryRequests { _ in ["decision-model"] }
     let session = UUID().uuidString
-    let providerPresentation = ProviderPresentationAdapter(
-        state: ui.settings.presentation, sessionID: session, settings: requests)
-    let presentation = ResourcePresentationAdapter(
-        state: ui.modelResources.presentation, sessionID: session, provider: providerPresentation,
-        navigation: ui.navigation.presentation, acknowledge: {})
     let host = try await resourceRuntime(
-        UnusedModelResourceCapability(), presentation: presentation, providerDiscovery: discovery,
+        UnusedModelResourceCapability(), providerDiscovery: discovery,
         providerSettings: requests, uiSettings: ui.settings, uiProviderSettings: requests,
-        uiProviderDiscovery: discovery, uiProviderPresentation: providerPresentation, sessionID: session)
+        uiProviderDiscovery: discovery, sessionID: session)
     try await host.prepareForInteraction()
     _ = try await ui.settings.requests.submit(.restore)
     let provider = CloudSettingsDraft(
@@ -607,7 +538,7 @@ func settingsContainerRunsInItsAgentWithPrivateStagingAndActualPresentation() as
         return
     }
     #expect(restored.decisionProviderID == "decision" && restored.decisionModel == "decision-model")
-    #expect(ui.settings.state.decisionProviderID == "decision" && ui.settings.state.decisionModel == "decision-model")
+    #expect(ui.settings.state.decisionProviderID == nil)
     #expect(restored.model == "assistant-model")
     for (id, model) in [("missing", "model"), ("decision", " "), ("decision", String(repeating: "x", count: 513))] {
         #expect(throws: ProviderSettingsError.self) {
@@ -785,4 +716,21 @@ private func appleModelFixture(available: Bool) -> LocalModelFact {
     _ = try await service.save(draft("future-chat"))
     #expect(try await service.writerConfiguration().resolvedWriterLocalModelID == "future-chat")
     #expect(fixture.value?.writerLocalModelID == "future-chat")
+}
+
+@Test(.actionCatalog) @MainActor func providerStateReadsOnlyConfirmedPublicFieldsWithoutRestoring() async throws {
+    let fixture = ProviderTransactionFixture()
+    let service = fixture.service()
+    let node = SettingsProvider(
+        provider: ProviderConfiguration(
+            provider: UnusedProviderDiscovery(), settings: ProviderSettingsRequests(service: service)))
+    let state = try #require(node.appStates.first)
+    #expect(state.declaration.path.description == "Settings.Provider.confirmed")
+    #expect(String(decoding: try await state.read().facts, as: UTF8.self) == "null")
+    #expect(fixture.events.isEmpty)
+    _ = try await service.restore()
+    let facts = try await state.read().facts
+    let object = try #require(JSONSerialization.jsonObject(with: facts) as? [String: Any])
+    #expect(Set(object.keys) == ["cloudEnabled", "selectedCloudModel"])
+    #expect(object["selectedCloudModel"] as? String == "old")
 }

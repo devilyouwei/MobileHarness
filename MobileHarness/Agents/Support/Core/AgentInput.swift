@@ -95,7 +95,7 @@ public struct RuntimeFailureEvent: Codable, Sendable, Equatable, Identifiable {
 }
 
 /// Provenance is independent of payload meaning; Gateway entry points enforce authority.
-public enum SignalOrigin: String, Codable, Sendable {
+public enum InputOrigin: String, Codable, Sendable {
     case local, agent, runtime
 }
 
@@ -156,7 +156,7 @@ public struct AgentInput: Sendable {
 
 public struct InputMetadata: Sendable {
     public let generation: String?
-    public let origin: SignalOrigin
+    public let origin: InputOrigin
     public let contract: String
     public let version: Int
     public let topic: String
@@ -169,7 +169,7 @@ public struct InputMetadata: Sendable {
     public let hops: Int
     public let deadline: ContinuousClock.Instant?
     public init(
-        payload: InputPayload, source: String? = nil, incarnation: String? = nil, origin: SignalOrigin = .local,
+        payload: InputPayload, source: String? = nil, incarnation: String? = nil, origin: InputOrigin = .local,
         capturedAt: TimeInterval? = nil, sequence: UInt64 = 0, rootID: String,
         parentID: String? = nil, hops: Int = 0, deadline: ContinuousClock.Instant? = nil, generation: String? = nil,
         topic: String? = nil

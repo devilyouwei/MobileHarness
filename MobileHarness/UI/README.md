@@ -8,7 +8,7 @@ UI owns presentation state, native rendering and typed interaction receipts. Its
 
 App retains one UIContainer per scope. Actions submits presentation commands and role-owned subscribers consume requests from child containers. Finite transitions report what the renderer actually completed.
 
-Interaction routing follows the [overall design rule](../README.md#two-ui-interaction-paths): presentation-only changes stay in UI; business requests go through the responsible Agent, Gateway and Actions. UI handlers submit intent and do not implement business queries, persistence, device operations or domain lifecycle coordination.
+Interaction routing follows the [overall design rule](../README.md#two-ui-interaction-paths): presentation-only changes stay in UI; native pages send typed business requests to the responsible perception Agent, which can return data directly or call Actions. Gateway carries peer messages when another role is involved. UI handlers submit intent and do not implement business queries, persistence, device operations or domain lifecycle coordination.
 
 ## Upstream and downstream
 
@@ -26,7 +26,7 @@ flowchart LR
 
 | Area | Responsibility |
 | --- | --- |
-| UIContainer, UIFailure, UIStateSnapshot | Root composition, admission, failure reporting and state contracts |
+| UIContainer, UIFailure | Root composition, admission, failure reporting and native presentation lifecycle |
 | [Root](Root/README.md) | Scene composition, persistent Home, navigation and overlays |
 | [Shared](Shared/README.md) | Request sources, presentation tokens and capture surfaces |
 | [Components](Components/README.md) | Reusable views, Window, Web, Island and RuntimeLog |
@@ -39,6 +39,8 @@ flowchart LR
 Root composes the views. Each feature owns its state, rendering and typed input. The single UI target shares the admission and observation mechanisms in Shared.
 
 ## Direct interfaces and data flow
+
+An app can register a Home window renderer on WindowState or a touch-operated native page on NavigationState. Model-driven input uses the mounted Home window surface. The native page owns rendering and applies its typed business reply. [Presentation components](Components/README.md) publish selected values and supported input operations. Callers using the same scene observe the same focus, geometry and navigation. Business owners choose which private values to publish.
 
 The host supplies the application locale and a binding for the language picker on the Settings landing page. UI resolves built-in copy through its English-source String Catalog. The system island receives the locale with its presentation snapshot. The app island re-renders built-in labels when the locale changes.
 
@@ -53,7 +55,7 @@ UIContainer constructs stable child capabilities when the root is created.
 
 A view submits a typed request. Its consumer executes the operation and returns a result. Presentation values update the feature state and the native renderer. Listening controls have a dedicated single-slot source. Ordinary request sources admit up to 64 outstanding requests.
 
-The root snapshot reports lifecycle and child state paths. Each owner projects existing facts. RuntimeLog has its own reader. Credentials and media bytes stay outside public state.
+The root retains native lifecycle and presentation objects without exporting a model State tree. Actions Apps own read-only State projection. RuntimeLog retains its native display reader. Credential drafts never enter public App State.
 
 WriterRecordsControlling returns records and explicit page cursors. Settings retains loaded pages across navigation. [Writer records](Settings/README.md#writer-records-and-workspaces)
 
@@ -136,3 +138,7 @@ The Speech Recognition settings page exposes stepped onset-window and probabilit
 Speech Recognition presents the optional DeepFilterNet3 artifact and independent denoising control through existing resource requests. UI owns drafts/presentation, while Actions validates and persists installed-model requirements; it does not run audio inference.
 
 Typed external request and fact subscriptions use UI-owned [SignalListener](Shared/README.md#ui-owned-signallistener). UI owns producer identity, request receipt, bound and generation. The injected Agent owns the consumer and joined business processing. UI page lifetime does not own long-running work.
+
+## Public State boundary
+
+UI retains native observable rendering values and control operations. It exports no Agent State schema, generic reader catalog or model-context serializer. Actions Apps project their own feature observations; Actions UI owns generic Window/Toast/Island/capture States. Native presentation getters do not activate controls or capture pixels.

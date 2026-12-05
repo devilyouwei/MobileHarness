@@ -47,7 +47,7 @@ func settingsSaveKeepsOneOperationAcrossPageLifetimeAndCanRetryAfterFailure() as
     #expect(state.isSaving)
     operation.pending?.resume(throwing: CancellationError())
     #expect(await save.value == false)
-    #expect(!state.isSaving && state.error != nil)
+    #expect(!state.isSaving && state.error == nil)
     let retry = Task { await controls.save() }
     await started.next()
     operation.pending?.resume()

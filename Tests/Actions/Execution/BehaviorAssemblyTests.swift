@@ -1,4 +1,3 @@
-import Actions
 import AgentCore
 import CallRuntime
 import ExecutionRuntime
@@ -11,15 +10,20 @@ import StorageCore
 import Testing
 import UI
 
+@testable import Actions
 @testable import Agents
 
-private actor BehaviorEndpoint: UIPresentationCapability, UIUpdateCapability, SpeechPlaybackCapability,
-    PosePresentationCapability, CameraControlCapability, HistoryPresentationCapability, ResourcePresentationCapability,
+private actor BehaviorEndpoint: ExpressionPresentationCapability, AvatarPresentationCapability,
+    SpeechPlaybackCapability,
+    PosePresentationCapability, CameraControlCapability,
     WindowControlCapability, IslandControlCapability, WebCapability, ArtifactCapability
 {
     func perform(invocation: any FunctionInput) async throws -> String { throw CancellationError() }
     func perform(_ operation: String, invocation: any FunctionInput) async throws -> String {
         throw CancellationError()
+    }
+    func screenshotSnapshot() throws -> MultimodalContextSnapshot {
+        .init(facts: Data("{}".utf8))
     }
     func performIsland(_ command: IslandCommand, context: IslandActionContext) async throws -> IslandReceipt {
         throw CancellationError()
@@ -27,19 +31,6 @@ private actor BehaviorEndpoint: UIPresentationCapability, UIUpdateCapability, Sp
     func performWindow(_ operation: WindowOperation, id: String, x: Double?, y: Double?, invocation: any FunctionInput)
         async throws
     { throw CancellationError() }
-    func presentResources(_ inventory: ModelResourceInventory, generation: UInt64, invocation: any FunctionInput)
-        async throws
-    {}
-    func presentResourcePreferenceFailure(
-        _ reason: ResourcePreferenceFailureReason, message: String, invocation: any FunctionInput
-    ) async throws {
-        throw CancellationError()
-    }
-    func presentResourceOperationFailure(_ message: String, invocation: any FunctionInput) async throws {
-        throw CancellationError()
-    }
-    func presentResourceFailure(_ message: String, generation: UInt64, invocation: any FunctionInput) async throws {}
-    func showHistory(invocation: any FunctionInput) async throws {}
     private(set) var cameraCalls: [String] = []
     func setEnabled(_ enabled: Bool, invocation: any FunctionInput) async throws {
         cameraCalls.append(enabled ? "open" : "close")
@@ -82,21 +73,21 @@ private func behaviorInvocation(_ function: String, parameters: [String: String]
         input: AgentInput(
             id: UUID().uuidString, sessionID: UUID().uuidString, payload: .event("fixture")),
         call: ActionCall(
-            actionPath: ActionPath(domain: "UI", module: "Expression", function: function), channel: "main",
+            actionPath: ActionPath(domain: "Expression", module: "", function: function),
             parameters: parameters))
 }
 
 @Test(.actionCatalog) func builtInBehaviorAssemblyCoversAllAgentCatalogsAndPreservesTypedValidation() async throws {
     let endpoint = BehaviorEndpoint()
     let assembly = try BehaviorAssembly(
-        presentation: endpoint, playback: endpoint, pose: endpoint, historyPresentation: endpoint, camera: endpoint,
+        presentation: endpoint, playback: endpoint, pose: endpoint, camera: endpoint,
         history: HistoryQueryService(store: AssistantHistoryStore()),
         historyMutations: HistoryMutationService(
             store: AssistantHistoryStore(), summarizeTitle: { _ in "Unused fixture title" }),
         windows: endpoint, web: endpoint, artifacts: endpoint, island: endpoint,
         modelResources: UnusedModelResourceCapability(),
         resourcePreferences: UnusedModelResourcePreferencesCapability(), resourceInventory: UnusedResourceInventory(),
-        resourcePresentation: endpoint, providerDiscovery: UnusedProviderDiscovery(),
+        providerDiscovery: UnusedProviderDiscovery(),
         providerSettings: UnusedProviderSettings(), device: UnusedDeviceControl(),
         gesture: { _, _ in throw CancellationError() },
         shakeBase: { _, _ in throw CancellationError() },
@@ -114,8 +105,8 @@ private func behaviorInvocation(_ function: String, parameters: [String: String]
         }
     }
     #expect(await assembly.tools.handler(for: "Agent.Task.startTask") == nil)
-    #expect(await assembly.tools.handler(for: "Artifacts.Workspace.open") != nil)
-    #expect(await assembly.tools.handler(for: "Artifacts.Workspace.read") != nil)
+    #expect(await assembly.tools.handler(for: "Artifacts.open") != nil)
+    #expect(await assembly.tools.handler(for: "Artifacts.Files.read") != nil)
     #expect(await assembly.tools.handler(for: "Artifacts.Workspace.perform") == nil)
     try CapabilityCoverage.validate(
         actions: assembly.actions, toolPaths: assembly.toolPaths,
@@ -139,19 +130,20 @@ private func behaviorInvocation(_ function: String, parameters: [String: String]
     try await executor.execute(behaviorInvocation("express", parameters: ["emotion": "smile"]))
     #expect(await endpoint.emotion == .smile)
     let tool = ToolCall(
-        id: UUID().uuidString, toolPath: "History.Conversation.list", arguments: ["offset": "0", "limit": "1"])
+        id: UUID().uuidString, toolPath: "History.list", arguments: ["offset": "0", "limit": "1"])
     let result = try await ToolExecutor(registry: assembly.tools).execute(
         tool, envelope: behaviorInvocation("express").testEnvelope)
     #expect(result?.callID == tool.id)
     #expect(result?.isError == false)
     let show = ToolCall(
         id: UUID().uuidString,
-        toolPath: "UI.Pose.showPose",
+        toolPath: "Camera.showPose",
         arguments: ["payload": "{\"sequence\":1,\"timestamp\":0,\"rotation\":0,\"people\":[]}"]
     )
     let completion = try await ToolExecutor(registry: assembly.tools).execute(
         show, envelope: behaviorInvocation("express").testEnvelope)
-    #expect(completion == nil)
+    #expect(completion?.callID == show.id)
+    #expect(completion?.isError == false && completion?.completion == .completed)
     #expect(await endpoint.pose?.people.isEmpty == true)
 }
 
@@ -217,7 +209,7 @@ private func behaviorInvocation(_ function: String, parameters: [String: String]
         source: .assistant,
         input: AgentInput(
             id: UUID().uuidString, sessionID: UUID().uuidString, payload: .event("fixture")),
-        call: ActionCall(actionPath: path, channel: "main"))
+        call: ActionCall(actionPath: path))
     try await ActionExecutor(registry: assembly.actions).execute(invocation)
     let result = try await ToolExecutor(registry: assembly.tools).execute(
         ToolCall(id: UUID().uuidString, toolPath: "Fixture.Control.read", arguments: [:]),
@@ -227,12 +219,17 @@ private func behaviorInvocation(_ function: String, parameters: [String: String]
 
 @Test(.actionCatalog) func cameraToolsValidateBeforeEffectsAndKeepCompletionSemantics() async throws {
     let endpoint = BehaviorEndpoint()
-    let executor = ToolExecutor(registry: try ToolRegistry(modules: [CameraModule(camera: endpoint)]))
+    let executor = ToolExecutor(
+        registry: try ToolRegistry(modules: [
+            CameraActionApp(
+                capture: CameraCapture(camera: endpoint), perception: CameraPerception(camera: endpoint),
+                video: CameraVideo(camera: endpoint), nativeAlbum: nil)
+        ]))
     let envelope = behaviorInvocation("express").testEnvelope
     for name in ["open", "close", "flip"] {
         let result = try await executor.execute(
             ToolCall(
-                id: UUID().uuidString, toolPath: "Camera.Capture." + name,
+                id: UUID().uuidString, toolPath: "Camera." + name,
                 arguments: name == "flip" ? ["facing": "front"] : [:]),
             envelope: envelope)
         #expect(result == nil)
@@ -241,20 +238,20 @@ private func behaviorInvocation(_ function: String, parameters: [String: String]
     let invalid = try #require(
         try await executor.execute(
             ToolCall(
-                id: UUID().uuidString, toolPath: "Camera.Capture.flip", arguments: ["unexpected": "yes"]),
+                id: UUID().uuidString, toolPath: "Camera.flip", arguments: ["unexpected": "yes"]),
             envelope: envelope))
     #expect(invalid.isError)
     #expect(invalid.value.contains("invalidKeys"))
     for arguments in [[:], ["facing": "rear"], ["facing": ""], ["facing": "Front"]] {
         let rejected = try #require(
             try await executor.execute(
-                ToolCall(id: UUID().uuidString, toolPath: "Camera.Capture.flip", arguments: arguments),
+                ToolCall(id: UUID().uuidString, toolPath: "Camera.flip", arguments: arguments),
                 envelope: envelope))
         #expect(rejected.isError)
     }
     #expect(await endpoint.cameraCalls == ["open", "close", "flip:front"])
     _ = try await executor.execute(
-        ToolCall(id: UUID().uuidString, toolPath: "Camera.Capture.flip", arguments: ["facing": "back"]),
+        ToolCall(id: UUID().uuidString, toolPath: "Camera.flip", arguments: ["facing": "back"]),
         envelope: envelope)
     #expect(await endpoint.cameraCalls.last == "flip:back")
 
@@ -263,7 +260,7 @@ private func behaviorInvocation(_ function: String, parameters: [String: String]
         try Task.checkCancellation()
         try await Task.sleep(for: .seconds(30))
         return try await executor.execute(
-            ToolCall(id: UUID().uuidString, toolPath: "Camera.Capture.open", arguments: [:]),
+            ToolCall(id: UUID().uuidString, toolPath: "Camera.open", arguments: [:]),
             envelope: envelope)
     }
     cancelled.cancel()
@@ -282,24 +279,30 @@ private struct UnavailableCameraEndpoint: CameraControlCapability {
 
 @Test(.actionCatalog) func cameraToolsRecordHostFailureWithoutSuccessFeedback() async throws {
     let executor = ToolExecutor(
-        registry: try ToolRegistry(modules: [CameraModule(camera: UnavailableCameraEndpoint())]))
+        registry: try ToolRegistry(modules: [
+            CameraActionApp(
+                capture: CameraCapture(camera: UnavailableCameraEndpoint()),
+                perception: CameraPerception(camera: UnavailableCameraEndpoint()),
+                video: CameraVideo(camera: UnavailableCameraEndpoint()), nativeAlbum: nil)
+        ]))
     let envelope = behaviorInvocation("express").testEnvelope
     let open = try #require(
         try await executor.execute(
-            ToolCall(id: UUID().uuidString, toolPath: "Camera.Capture.open", arguments: [:]),
+            ToolCall(id: UUID().uuidString, toolPath: "Camera.open", arguments: [:]),
             envelope: envelope))
     #expect(open.isError && open.failureCode == .permissionDenied)
     let flip = try #require(
         try await executor.execute(
-            ToolCall(id: UUID().uuidString, toolPath: "Camera.Capture.flip", arguments: ["facing": "back"]),
+            ToolCall(id: UUID().uuidString, toolPath: "Camera.flip", arguments: ["facing": "back"]),
             envelope: envelope))
     #expect(flip.isError && flip.failureCode?.rawValue == "disabled")
 }
 
 @Test(.actionCatalog) func unifiedUIDomainBindsExpressionAndGazeWithoutChangingValidation() async throws {
     let endpoint = BehaviorEndpoint()
-    let module = UIModule(expression: endpoint, pose: endpoint, updates: endpoint, history: endpoint)
-    let assembly = try BehaviorAssembly(capabilityModules: [module])
+    let assembly = try BehaviorAssembly(capabilityModules: [
+        ExpressionActionApp(presentation: endpoint), AvatarActionApp(gaze: GazeControl(updates: endpoint)),
+    ])
     let actions = assembly.actions
     let tools = assembly.tools
     try await ActionExecutor(registry: actions).execute(
@@ -307,24 +310,24 @@ private struct UnavailableCameraEndpoint: CameraControlCapability {
     let envelope = behaviorInvocation("setExpression").testEnvelope
     let response = try await ToolExecutor(registry: tools).execute(
         ToolCall(
-            id: UUID().uuidString, toolPath: "UI.Gaze.moveEyes", arguments: ["x": "0.25", "y": "-0.5"]),
+            id: UUID().uuidString, toolPath: "Avatar.moveEyes", arguments: ["x": "0.25", "y": "-0.5"]),
         envelope: envelope)
     #expect(response == nil)
     #expect(await endpoint.emotion == .smile)
     let accepted = await endpoint.gaze
     #expect(accepted?.x == 0.25 && accepted?.y == -0.5)
     let invalid = try await ToolExecutor(registry: tools).execute(
-        ToolCall(id: UUID().uuidString, toolPath: "UI.Gaze.moveEyes", arguments: ["x": "1.1", "y": "0"]),
+        ToolCall(id: UUID().uuidString, toolPath: "Avatar.moveEyes", arguments: ["x": "1.1", "y": "0"]),
         envelope: envelope)
     #expect(invalid?.isError == true && invalid?.failureCode == .invalidArguments)
     #expect(await endpoint.gaze == accepted)
 }
 
 struct UnusedDeviceControl: DeviceControlCapability {
-    func control(_ request: DeviceControlRequest, invocation: any FunctionInput) async throws {
+    func control(_ request: DeviceControlRequest, invocation: any FunctionInput) async throws -> DeviceControlOutcome {
         throw DeviceControlError.unavailable
     }
-    func readStatus() async throws -> String { throw DeviceControlError.unavailable }
+    func readStatus() async throws -> BluetoothDeviceStatus { throw DeviceControlError.unavailable }
 }
 
 @MainActor private final class EndpointCameraFixture: CameraControlCapability {
@@ -341,14 +344,14 @@ struct UnusedDeviceControl: DeviceControlCapability {
     }
 }
 
-private func endpointInvocation(source: String, session: String, allowsSessionControl: Bool = true)
+private func endpointInvocation(source: String, session: String)
     -> FunctionInvocation
 {
     FunctionInvocation(
         call: FunctionRequest(
-            actionPath: .init(domain: "Camera", module: "Capture", function: "savePhoto"), parameters: [:]),
+            actionPath: .init(domain: "Camera", module: "", function: "savePhoto"), parameters: [:]),
         context: .init(
-            source: source, sessionID: session, inputID: "input", allowsSessionControl: allowsSessionControl),
+            source: source, sessionID: session, inputID: "input"),
         executionID: UUID().uuidString, results: ActionReportStore())
 }
 
@@ -384,14 +387,14 @@ private func endpointInvocation(source: String, session: String, allowsSessionCo
 @Test(.actionCatalog) func actionsDoNotDeclareAgentTaskControls() throws {
     let endpoint = BehaviorEndpoint()
     let assembly = try BehaviorAssembly(
-        presentation: endpoint, playback: endpoint, pose: endpoint, historyPresentation: endpoint, camera: endpoint,
+        presentation: endpoint, playback: endpoint, pose: endpoint, camera: endpoint,
         history: HistoryQueryService(store: AssistantHistoryStore()),
         historyMutations: HistoryMutationService(
             store: AssistantHistoryStore(), summarizeTitle: { _ in "fixture" }),
         modelResources: UnusedModelResourceCapability(),
         resourcePreferences: UnusedModelResourcePreferencesCapability(),
         resourceInventory: UnusedResourceInventory(),
-        resourcePresentation: endpoint, providerDiscovery: UnusedProviderDiscovery(),
+        providerDiscovery: UnusedProviderDiscovery(),
         providerSettings: UnusedProviderSettings(), device: UnusedDeviceControl(),
         gesture: { _, _ in }, shakeBase: { _, _ in }, aim: { _, _, _ in })
     // Task and Skill controls belong to Agents and are never registered as Actions.
@@ -404,6 +407,9 @@ private func endpointInvocation(source: String, session: String, allowsSessionCo
     private(set) var plays = 0
     private(set) var captions = 0
     private(set) var listening: [Bool] = []
+    func listeningPolicy() -> SpeechActions.ListeningPolicy {
+        .init(enabled: listening.last ?? false, paused: false, revision: UInt64(listening.count))
+    }
     func setListening(enabled: Bool, invocation: any FunctionInput) throws { listening.append(enabled) }
     func validateCameraControl(invocation: any FunctionInput) throws {}
     func updateListening(
@@ -435,7 +441,7 @@ private func endpointInvocation(source: String, session: String, allowsSessionCo
     let endpoints = ActionEndpoints(
         cameraControl: EndpointCameraFixture(), rootSessionID: "root",
         effects: ui.home.effects, expressions: ui.home.expressions,
-        homeBluetooth: ui.home.conversation, deviceBluetooth: ui.devices.state)
+        homeBluetooth: ui.home.conversation)
     let first = EndpointVoiceFixture()
     let replacement = EndpointVoiceFixture()
     let invocation = endpointInvocation(source: "assistant", session: "root")
@@ -474,8 +480,14 @@ private func endpointInvocation(source: String, session: String, allowsSessionCo
             enabled: true, invocation: endpointInvocation(source: "assistant", session: "other"))
     }
     #expect(voice.listening.isEmpty)
+    let app = SpeechActionApp(listener: SpeechListener(listening: endpoint))
+    let listening = try #require(app.appStates.first { $0.declaration.path.description == "Speech.listening" })
     try await endpoint.setListening(enabled: true, invocation: input)
+    let active = try JSONSerialization.jsonObject(with: await listening.read().facts) as? [String: Any]
+    #expect(active?["enabled"] as? Bool == true && active?["revision"] as? Int == 1)
     try await endpoint.setListening(enabled: false, invocation: input)
+    let stopped = try JSONSerialization.jsonObject(with: await listening.read().facts) as? [String: Any]
+    #expect(stopped?["enabled"] as? Bool == false && stopped?["revision"] as? Int == 2)
     #expect(voice.listening == [true, false])
     endpoint.unbind(voice)
     await #expect(throws: ActionHostError.scopeClosed) {
@@ -483,16 +495,22 @@ private func endpointInvocation(source: String, session: String, allowsSessionCo
     }
 }
 
-@Test(.actionCatalog) func listeningCatalogUsesBasicInteractionBindingsAndFailsWithoutCapability() async throws {
-    let registry = try AgentSkillLoader.registry(["basic-interaction"], fixed: CapabilityRegistry())
-    let module = SpeechModule(playback: BehaviorEndpoint())
-    for name in ["startListening", "stopListening"] {
-        let path = ActionIdentifier(domain: "Speech", module: "Listening", function: name)
+@Test(.actionCatalog) func listeningCatalogUsesStartupBindingsAndFailsWithoutCapability() async throws {
+    let registry = try fixtureAssistantRegistry()
+    #expect(!registry.actions.contains { $0.path.description == "Speech.Playback.speak" })
+    #expect(!registry.actions.contains { $0.path.description == "Speech.update" })
+    let expanded = try fixtureAssistantRegistry(loading: ["Speech.Playback"])
+    #expect(expanded.actions.contains { $0.path.description == "Speech.Playback.speak" })
+    let module = SpeechActionApp(
+        listener: SpeechListener(listening: nil), player: SpeechPlayer(playback: BehaviorEndpoint()),
+        nativeGesture: nil, nativeDetection: nil)
+    for enabled in ["true", "false"] {
+        let path = ActionIdentifier(domain: "Speech", module: "", function: "setListening")
         let binding = try #require(registry.actions.first { $0.path.description == path.description })
-        #expect(binding.alias == name && binding.defaultChannel == "ListeningControl")
+        #expect(binding.alias == path.description && binding.defaultChannel == "Speech")
         let definition = try #require(module.definitions.first { $0.path == path })
         let input = FunctionInvocation(
-            call: .init(actionPath: path),
+            call: .init(actionPath: path, parameters: ["enabled": enabled]),
             context: .init(source: "assistant", sessionID: "root", inputID: UUID().uuidString, sequence: 1),
             executionID: UUID().uuidString, results: ActionReportStore())
         await #expect(throws: SpeechActionError.listeningUnavailable) {

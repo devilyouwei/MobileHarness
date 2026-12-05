@@ -2,7 +2,7 @@ import Foundation
 
 /// Admission diagnostics, independent of publisher responses and Agent business completion.
 public struct SignalTraceRecord: Identifiable, Sendable {
-    public enum Mode: String, Sendable { case publish, send, feedback }
+    public enum Mode: String, Sendable { case publish, send }
     public enum Phase: String, Sendable {
         case delivering, accepted, partial, rejected, suppressed, dropped, unobserved
     }

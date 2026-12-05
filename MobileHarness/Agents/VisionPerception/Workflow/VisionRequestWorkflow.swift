@@ -1,11 +1,22 @@
 import AgentCore
 import Foundation
+import FunctionContracts
 import Gateway
 import StorageCore
 import UI
 
 extension VisionPerceptionAgent {
-    func processInput(_ input: AgentInput) async throws {
+    private func recordTransactionStep(_ input: AgentInput, cameraRequestID: String?) async throws {
+        if case .toolResult = input.payload {
+            try await contextRepository.recordExecution(input, retainingLast: 4096) { context in
+                context.state.cameraRequestID = cameraRequestID
+            }
+            return
+        }
+        try await recordRequestSignal(input, cameraRequestID: cameraRequestID)
+    }
+
+    func advanceTransaction(_ input: AgentInput) async throws {
         if case .observation(let message) = input.payload, message.contract == CameraStateObservation.contract {
             try await receiveCameraState(input, message: message)
             return
@@ -26,7 +37,7 @@ extension VisionPerceptionAgent {
                     result: ToolResult(callID: original.id, value: "Task cancelled", isError: true), status: .cancelled)
                 return
             }
-            if signal.kind == .cancel || signal.businessContract == "runtime.taskTermination"
+            if signal.kind == .cancel
                 || signal.businessContract == AgentTaskContent.contract
             {
                 try await taskCoordinator.receive(input)
@@ -44,9 +55,6 @@ extension VisionPerceptionAgent {
         defer { admission.release() }
         try Task.checkCancellation()
         guard lifecycle == .running || lifecycle == .paused else { throw HarnessError.notRunning }
-        let selection = AgentDecisionContext(snapshot: try await contextRepository.snapshot(), input: input)
-        let decision = try contextBuilder.build(state: selection, batch: selection.batch())
-        input = decision.input
         if input.payload.kind == .toolResult
             || {
                 if case .observation(let message) = input.payload { return message.cameraCaptureIntent != nil }
@@ -63,7 +71,7 @@ extension VisionPerceptionAgent {
             guard !input.metadata.expired else { throw CommunicationError.expired }
             var next = camera
             let (result, original) = try next.receive(input, rootSessionID: sessionID)
-            try await prepareSignal(input, cameraRequestID: next.requestID)
+            try await recordTransactionStep(input, cameraRequestID: next.requestID)
             guard lifecycle == .running else { throw HarnessError.notRunning }
             camera = next
             do { try emit(result, input: original, sequence: input.metadata.sequence) } catch {
@@ -74,41 +82,6 @@ extension VisionPerceptionAgent {
             return
         }
         throw HarnessError.unsupportedInput
-    }
-
-    func track(_ pose: PoseObservation, input: AgentInput) async throws {
-        try await admission.acquire()
-        defer { admission.release() }
-        try Task.checkCancellation()
-        guard lifecycle == .running || lifecycle == .paused else { throw HarnessError.notRunning }
-        guard input.sessionID == trackingSessionID else { throw CommunicationError.scopeClosed }
-        do { try pose.validate() } catch { throw CommunicationError.invalidPayload }
-        guard lastSequence.map({ pose.sequence > $0 }) ?? true,
-            lastTimestamp.map({ pose.timestamp >= $0 }) ?? true
-        else { throw CommunicationError.outOfOrder }
-        guard !input.metadata.expired else { throw CommunicationError.expired }
-        if let lastPoseReceivedAt, ContinuousClock.now - lastPoseReceivedAt >= .seconds(1) {
-            tracking.reset()
-        }
-        if let person = pose.people.first,
-            PoseTrackingPolicy.aimPoint(person, width: pose.width, height: pose.height) != nil
-        {
-            lastPoseReceivedAt = .now
-        }
-        lastSequence = pose.sequence
-        lastTimestamp = pose.timestamp
-        processed += 1
-        guard lifecycle == .running else { return }
-        let available = await controlAvailable()
-        guard lifecycle == .running, trackingSessionID == input.sessionID, lastSequence == pose.sequence else { return }
-        guard available else {
-            tracking.reset()
-            return
-        }
-        guard controlsArm, let aim = tracking.nextAim(pose) else { return }
-        let call = try Self.aimPermission.call(["base": String(aim.base), "pitch": String(aim.pitch)])
-        try emit(.toolCall(call), input: input, sequence: pose.sequence)
-        tracking.commit(base: aim.base, pitch: aim.pitch, timestamp: pose.timestamp)
     }
 
     private func receiveCameraState(_ input: AgentInput, message: AgentMessage) async throws {

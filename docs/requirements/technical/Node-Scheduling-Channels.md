@@ -1,0 +1,9 @@
+# Actions scheduling by node path
+
+Actions owns the scheduling lane of every scheduled function. The canonical address without its final function component identifies the owning node. A root member such as wait uses the existing source main. Settings.Models.download and Settings.Models.cancel share Settings.Models. Different instances retain independent main queues. Direct Tool execution and caller-local mount commands retain their existing execution protocols.
+
+Remove channel selection from Agent registrations, internal actions and submitted calls. The Actions scheduler must resolve the node before reserving queue capacity and use the same identity for paired phases, cleanup and observations. Keep scope, sequence, round barriers and resource ownership independent of lane selection. Expose the resolved node in catalog and diagnostics where needed.
+
+The implementation spans Actions contracts, Composition and Shell scheduling, Agent capability registration, output projection and Assistant text expansion. Update their owning technical READMEs and the declaration, scheduler, cancellation and inter-role tests. Verify nested paths, root waits, cross-owner FIFO ordering and independent nodes. Photo countdown cancellation belongs to Agent interruption. Remove the public cancelCapture function and its UI request. Camera.startRecording returns its identity after native startup and Camera.stopRecording ends the recording. Camera holds the capture resource through finalization; takePhoto rejects a live recording. A finished clip may remain available for explicit save while photography resumes. Keep existing duration and native safety limits.
+
+[Verification results](../../validation/Node-Scheduling-Channels.md) cover scheduler admission, camera resource ownership and the Agent recording workflow.

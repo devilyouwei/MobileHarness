@@ -1,0 +1,189 @@
+import Foundation
+
+/// Describes the public projection. Image and audio values refer to shared app-owned attachments.
+public indirect enum ActionStateSchema: Encodable, Equatable, Sendable {
+    case string, boolean, integer, number, image, audio
+    case map(ActionStateSchema)
+    case array(ActionStateSchema)
+    case optional(ActionStateSchema)
+    case object([Field])
+    case constrained(ActionStateSchema, Limits)
+
+    private enum CodingKeys: String, CodingKey { case type, fields, items, nullable, limits }
+
+    public func encode(to encoder: any Encoder) throws {
+        var output = encoder.container(keyedBy: CodingKeys.self)
+        try write(into: &output)
+    }
+    private func write(into output: inout KeyedEncodingContainer<CodingKeys>) throws {
+        switch self {
+        case .string: try output.encode("string", forKey: .type)
+        case .boolean: try output.encode("boolean", forKey: .type)
+        case .integer: try output.encode("integer", forKey: .type)
+        case .number: try output.encode("number", forKey: .type)
+        case .image: try output.encode("image", forKey: .type)
+        case .audio: try output.encode("audio", forKey: .type)
+        case .map(let value):
+            try output.encode("map", forKey: .type)
+            try output.encode(value, forKey: .items)
+        case .array(let item):
+            try output.encode("array", forKey: .type)
+            try output.encode(item, forKey: .items)
+        case .object(let fields):
+            try output.encode("object", forKey: .type)
+            try output.encode(fields, forKey: .fields)
+        case .optional(let value):
+            try value.write(into: &output)
+            try output.encode(true, forKey: .nullable)
+        case .constrained(let value, let limits):
+            try value.write(into: &output)
+            try output.encode(limits, forKey: .limits)
+        }
+    }
+
+    public struct Limits: Codable, Equatable, Sendable {
+        public let unit: String?
+        public let minimum: Double?
+        public let maximum: Double?
+        public let values: [String]?
+        public init(unit: String? = nil, minimum: Double? = nil, maximum: Double? = nil, values: [String]? = nil) {
+            self.unit = unit
+            self.minimum = minimum
+            self.maximum = maximum
+            self.values = values
+        }
+    }
+    public struct Field: Encodable, Equatable, Sendable {
+        public let name: String
+        public let doc: String
+        public let type: ActionStateSchema
+        public init(name: String, doc: String, type: ActionStateSchema) {
+            self.name = name
+            self.doc = doc
+            self.type = type
+        }
+    }
+}
+
+extension ActionStateSchema {
+    public func documentingFields(prefix: String = "fields", _ text: (String) -> String) -> Self {
+        switch self {
+        case .array(let item): return .array(item.documentingFields(prefix: prefix, text))
+        case .optional(let item): return .optional(item.documentingFields(prefix: prefix, text))
+        case .map(let item): return .map(item.documentingFields(prefix: prefix, text))
+        case .constrained(let item, let limits):
+            return .constrained(item.documentingFields(prefix: prefix, text), limits)
+        case .object(let fields):
+            return .object(
+                fields.map { field in
+                    let name = prefix + "." + field.name
+                    return .init(
+                        name: field.name, doc: text(name),
+                        type: field.type.documentingFields(prefix: name + ".fields", text))
+                })
+        default: return self
+        }
+    }
+}
+
+public enum AppStateFields: Sendable { case reflected }
+
+public protocol ActionStateReflecting: Encodable, Sendable {
+    static var stateSchema: ActionStateSchema { get }
+}
+extension String: ActionStateReflecting { public static var stateSchema: ActionStateSchema { .string } }
+extension Bool: ActionStateReflecting { public static var stateSchema: ActionStateSchema { .boolean } }
+extension Int: ActionStateReflecting { public static var stateSchema: ActionStateSchema { .integer } }
+extension UInt64: ActionStateReflecting { public static var stateSchema: ActionStateSchema { .integer } }
+extension Double: ActionStateReflecting { public static var stateSchema: ActionStateSchema { .number } }
+extension Array: ActionStateReflecting where Element: ActionStateReflecting {
+    public static var stateSchema: ActionStateSchema { .array(Element.stateSchema) }
+}
+extension Optional: ActionStateReflecting where Wrapped: ActionStateReflecting {
+    public static var stateSchema: ActionStateSchema { .optional(Wrapped.stateSchema) }
+}
+
+public struct AppStateDeclaration: Encodable, Equatable, Sendable {
+    public let path: ActionIdentifier
+    public let doc: String
+    public let schema: ActionStateSchema
+    public init(path: ActionIdentifier, doc: String, schema: ActionStateSchema) {
+        self.path = path
+        self.doc = doc
+        self.schema = schema
+    }
+
+    func validateDocumentation() throws {
+        guard path.isValid, doc.utf8.count <= FunctionContractLimits.declarationTextBytes else {
+            throw CapabilityTreeError.invalidNode(path.description)
+        }
+    }
+
+    private enum CodingKeys: String, CodingKey { case path, doc, schema }
+    public func encode(to encoder: any Encoder) throws {
+        var output = encoder.container(keyedBy: CodingKeys.self)
+        try output.encode(path.description, forKey: .path)
+        try output.encode(doc, forKey: .doc)
+        try output.encode(schema, forKey: .schema)
+    }
+}
+
+/// A host mounts a State declaration and its matching shared reader together.
+public struct BoundAppState: Sendable {
+    public let translations: [String: AppStateDeclaration]
+    public let declaration: AppStateDeclaration
+    public let read: @MainActor @Sendable () async throws -> MultimodalContextSnapshot
+    public let changeSource: ActionStateChanges?
+
+    public init(
+        translations: [String: AppStateDeclaration], declaration: AppStateDeclaration,
+        read: @escaping @MainActor @Sendable () async throws -> MultimodalContextSnapshot,
+        changeSource: ActionStateChanges? = nil
+    ) {
+        self.translations = translations
+        self.declaration = declaration
+        self.read = read
+        self.changeSource = changeSource
+    }
+
+    public func observing(_ source: ActionStateChanges) -> Self {
+        .init(translations: translations, declaration: declaration, read: read, changeSource: source)
+    }
+
+    public func localized(_ language: String) -> Self {
+        .init(
+            translations: translations,
+            declaration: translations[language] ?? declaration, read: read, changeSource: changeSource)
+    }
+}
+
+/// Read app-owned shared State. Loading controls inclusion; readers take no caller identity.
+public struct ReadOnlyAppState<Owner: Sendable>: Sendable {
+    public let translations: [String: AppStateDeclaration]
+    public let declaration: AppStateDeclaration
+    public let read: @MainActor @Sendable (Owner) async throws -> MultimodalContextSnapshot
+    public init(
+        path: ActionIdentifier, doc: String, schema: ActionStateSchema,
+        translations: [String: AppStateDeclaration] = [:],
+        read: @escaping @MainActor @Sendable (Owner) async throws -> MultimodalContextSnapshot
+    ) {
+        self.translations = translations
+        declaration = .init(path: path, doc: doc, schema: schema)
+        self.read = read
+    }
+    /// Bind a caller snapshot to its instance Node without duplicating State metadata.
+    public func projecting<Input: Sendable>(_ owner: @escaping @Sendable (Input) -> Owner) -> ReadOnlyAppState<Input> {
+        .init(path: declaration.path, doc: declaration.doc, schema: declaration.schema, translations: translations) {
+            input in try await read(owner(input))
+        }
+    }
+
+    public func bound(
+        to owner: Owner
+    ) -> BoundAppState {
+        .init(
+            translations: translations,
+            declaration: declaration,
+            read: { try await self.read(owner) })
+    }
+}

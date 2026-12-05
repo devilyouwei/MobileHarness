@@ -1,4 +1,3 @@
-import Actions
 import CallRuntime
 import ExecutionRuntime
 import Foundation
@@ -6,6 +5,8 @@ import FunctionContracts
 import PlatformKit
 import StorageCore
 import Testing
+
+@testable import Actions
 
 #if os(macOS)
     /// Supervised, opt-in comparisons only. Never selected by ordinary repository checks.

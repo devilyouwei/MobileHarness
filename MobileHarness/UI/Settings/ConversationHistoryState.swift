@@ -177,6 +177,8 @@ final class HistoryMessageLoader {
 @MainActor
 public protocol ConversationHistoryControlling: AnyObject {
     func load() async
+    func waitUntilIdle() async
+    func archiveChanges() -> AsyncStream<HistoryArchiveChange>
     func loadConversation(_ id: String) async throws -> HistoryConversation
     func loadConversation(_ id: String, after: UInt64, taskID: String?) async throws -> HistoryConversation
     func loadMessage(_ turn: HistoryTurn) async throws -> HistoryTurn
@@ -246,14 +248,10 @@ public struct HistoryDecisionMetadata: Codable, Sendable {
     public var execution: String? = nil
     public let taskID: String?
     public let mode: String
-    public let skills: [String: Int]
     public let catalogJSON: String
     public var summary: String {
-        (execution == nil
-            ? "Default conversation"
-            : (execution == "background" ? "Background task" : "Foreground task") + " · " + (taskGoal ?? ""))
-            + " · Skills: "
-            + skills.keys.sorted().map { "\($0)@\(skills[$0] ?? 0)" }.joined(separator: ", ")
+        guard let execution else { return "Default conversation" }
+        return (execution == "background" ? "Background task" : "Foreground task") + " · " + (taskGoal ?? "")
     }
 }
 
@@ -587,20 +585,19 @@ extension HistoryPresenting {
 
 @MainActor
 public final class UIHistoryContainer {
-    public func stateSnapshot() async throws -> UIStateSnapshot {
-        try Task.checkCancellation()
-        return UIStateSnapshot(
-            path: "ui.history",
-            business: [
-                "busy": .flag(state.isBusy), "refreshing": .flag(state.isRefreshing),
-                "hasMore": .flag(state.hasMoreArchives),
-            ], runtime: ["available": .flag(state.isPresentationAvailable)])
-    }
 
     public let requests = UIRequests<HistoryInput, HistoryReply>(producer: "ui.history")
 
     public let state: ConversationHistoryState
     public var presentation: any HistoryPresenting { state }
+
+    public func readSnapshot() async throws -> HistorySnapshotReply {
+        guard case .snapshot(let value) = try await requests.submit(.refresh) else {
+            throw UIRequestError.stale
+        }
+        try Task.checkCancellation()
+        return value
+    }
     init(title: String, admission: UIPresentationAdmission) {
         state = ConversationHistoryState(title: title)
         state.presentationAdmission = admission
@@ -617,12 +614,34 @@ public enum HistoryInput: Sendable {
     case page(String, UInt64, String?)
     case archives(Int64)
 }
+public struct HistoryArchiveChange: Sendable, Identifiable {
+    public let id: UUID
+    public let failure: String?
+
+    public init(failure: String?) {
+        self.id = UUID()
+        self.failure = failure
+    }
+}
+
+public struct HistorySnapshotReply: Sendable {
+    public let snapshot: HistorySnapshot
+    public let checkpointError: String?
+    public init(_ snapshot: HistorySnapshot, checkpointError: String? = nil) {
+        self.snapshot = snapshot
+        self.checkpointError = checkpointError
+    }
+}
+
 public enum HistoryReply: Sendable {
+    case snapshot(HistorySnapshotReply)
     case completed
     case conversation(HistoryConversation)
     case archives([HistoryConversation])
 }
 
 extension ConversationHistoryControlling {
+    public func waitUntilIdle() async {}
+    public func archiveChanges() -> AsyncStream<HistoryArchiveChange> { AsyncStream { $0.finish() } }
     public func clearRequestLogs(requestID: String?) async throws { throw HistoryDetailError.unavailable }
 }

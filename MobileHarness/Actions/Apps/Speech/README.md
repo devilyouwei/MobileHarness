@@ -1,0 +1,187 @@
+# Speech functions and execution
+
+[Development guide](../../AGENTS.md)
+
+## Public interface and ownership
+
+SpeechActionApp owns the root speaking and listening controls and their State readers. Loading `Speech` exposes those direct members. Its Playback child owns audio playback and gain, and its Detection child owns retained diagnostic observations. Child nodes are expanded on demand. The execution endpoint shares a single voice session across the root and children.
+
+```mermaid
+flowchart LR
+    Caller[Mounted caller] --> App[SpeechActionApp]
+    Host[Composition] -->|Injected existing owners| App
+    App --> Native[Foundation capability ports]
+```
+
+## Internal flow
+
+```mermaid
+flowchart TD
+    Entry[App instance] --> Metadata[Annotated Actions and States]
+    Metadata --> Commands[Ordinary command services]
+    Metadata --> Observations[Ordinary observation services]
+    Commands --> Owners[App-owned business services]
+    Observations --> Owners
+    Metadata --> Context[Shared tree and context reflection]
+```
+
+## Published members
+
+Root Actions: `Speech.setSpeaking` and `Speech.setListening`. Playback Actions: `Speech.Playback.speak` and `Speech.Playback.setVolume`.
+
+Root States: `Speech.speaking` and `Speech.listening`. The Detection child owns `Speech.Detection.status`. Assistant preloads the root and can expand either child on demand.
+
+The speaking policy binding supplies change notifications for Speech.speaking after model-directed or native policy changes commit.
+
+[Resources](Resources/) contains separate localization catalogs for the root, Playback and Detection. [Instructions](Resources/Instructions.en.md) contains the combined workflows. No startup loading policy is declared by this App. State readers observe existing owners and never activate native services for reflection. Host binding omits unavailable capabilities.
+
+## Source layout
+
+All Swift files live directly in this App directory. SpeechActionApp.swift owns self-description and binding. Files ending in Commands.swift implement grouped business operations; files ending in Readings.swift implement observations and their reflected value types. Other source files retain the business services, native adapters, resources and algorithms named below. SpeechPlayerCommands.swift and SpeechDetectionReadings.swift declare the two child Nodes beside their implementations.
+
+## Business contracts
+
+SpeechActionApp binds playback, listening and detection operations to their respective owners. Its execution endpoint routes each call to the current voice session.
+
+### Responsibilities and module relationships
+
+Speech owns playback, listening, audio detection and the speaking policy interface. `Speech.speaking` reads the committed enabled flag and optional wake condition. `Speech.setSpeaking` validates and projects policy changes with [SpeakingPolicyTransition.swift](SpeakingPolicyTransition.swift). The host coordinates listening, speech cleanup and conversation persistence when applying them. A wake condition is only accepted when disabling speech. Quiet mode leaves listening active. SpeechExecutionEndpoint weakly binds the root voice session and validates its identity. SpeechActionApp receives explicit speaking, playback, listening, gesture and detection capabilities. Agent generation and raw PCM consumption remain outside this App. Peer messaging does not use Speech or its execution endpoint.
+
+### Implementation
+
+| Location | Responsibility |
+| --- | --- |
+| [ActionNamespaces.swift](../../Support/Contracts/ActionNamespaces.swift) | Shared SpeechActions namespace. Callable implementations live in the App command service files. |
+| [SpeechExecutionEndpoint.swift](SpeechExecutionEndpoint.swift) | Stable session port and invocation identity validation. |
+| [SpeechActionApp.swift](SpeechActionApp.swift) | Binds playback, listening, gesture and detection. Missing optional capabilities fail explicitly. |
+| [Detection](README.md) | Consumes observations computed by the role that subscribes to raw PCM. |
+| [Listening](README.md) | Permission, capture lifecycle, half-duplex admission, activation feedback and native playback barriers. The injected perception role owns registration and the model graph. |
+| [Support](README.md) | Shared playback and listening capability ports. |
+| [Playback](README.md) | Consumes generated audio handles and joins native drain, cancellation and lease release. |
+
+### Functions and completion
+
+| Function | Inputs and completion | Timeout |
+| --- | --- | --- |
+| speak | One UUID, either audioID for a cached stream or fileID for a persistent WAV. Returns after drain and lease release. | 300 seconds |
+| setVolume | One finite volume from 0 to 1. Changes current and future playback gain. | 3 seconds |
+| setListening | Read the enabled Boolean and forward explicit listening intent to the session owner. | 90 seconds |
+| update | Strict Boolean enabled and paused, positive UInt64 revision and optional startup feedback. | 90 seconds |
+
+The root preloads listening cues before readiness. The internal Speech.prepare function remains available for gesture preparation. Home starts listening directly. Speech.runDetection associates readiness and execution with the individual request.
+
+### Listening control
+
+Speech.setListening is a finite Action with a 90-second timeout. It accepts a required enabled Boolean and rejects unknown keys. Speech.listening projects enabled, paused and revision from the voice session’s applied listening policy. A host stop clears enabled. SpeechExecutionEndpoint validates the root session and submits the intent to its weakly bound VoiceOutputHandling. The session obtains and applies the perception policy directly. Missing public control capabilities produce listeningUnavailable.
+
+SpeechPerception uses the internal update function. The endpoint verifies source, session and revision. The function rejects unknown keys and passes ListeningFeedback and the invocation to the host. Cue accepts wake, confirm, cancel, error, soft or save and defaults to wake. Volume defaults to 0.85. Haptic style accepts light, medium, heavy, rigid or soft and defaults to heavy. Haptic intensity defaults to 1. Volume and intensity must be finite and between 0 and 1. The endpoint composes feedback with capture on startup and records child outcomes through the parent invocation.
+
+<a id="playback"></a>
+
+### Playback
+
+The native speech check uses [SpeechDiagnosticWorkflow](SpeechDiagnosticWorkflow.swift) for synthesis, optional playback and joined cleanup.
+
+[PlaybackActions.swift](SpeechPlayerCommands.swift) validates arguments, maps parsing errors to missingAudio and checks cancellation before and after playback. Both routes to speak claim the exclusive speech.playback resource. A direct Tool fails busy when another call owns it. A scheduled reply retains its Speech channel position until the current use releases it. setVolume can run while speak holds the resource. The endpoint retains the target gain and synchronizes it when the voice service binds.
+
+[SpeechPlayback.swift](SpeechPlayback.swift) borrows the reserved handle while Assistant continues to produce PCM. Cancellation joins producer cleanup and native playback. Each scheduled execution registers its own SpeechPlaybackControl. Pause and resume wait for the native transition. PlatformKit applies the gain and fades in place. Assistant uses gain 1 for normal volume and 0.35 for attenuation.
+
+Playback registers the audio ID before submitting the first PCM block and reports native start and completion under that identity. Listening/VoiceNativeEffects observes first scheduling and drain and joins notification cleanup. The root session owns listening policy. Agents/SpeechPerception owns speech-onset decisions during full-duplex playback.
+
+<a id="speech-shared-contracts"></a>
+
+### Shared contracts
+
+[SpeechCapabilities.swift](SpeechCapabilities.swift) defines playback and listening ports. Public setListening accepts listening intent. Internal update carries revision and pause state. [SpeechTypes.swift](../../Support/Contracts/SpeechTypes.swift) defines speech errors and feedback values.
+
+[Actions design](../../README.md) · [Function contracts](../../Support/Contracts/README.md)
+
+### Public State observations
+
+Speech.Detection.status projects retained input, signal, keyword and direction observations. Actions computes monotonic receipt age/freshness; reading does not start capture. State metadata, descriptions and serialization belong to this app; the GUI/native SDK supplies ordinary typed values only.
+
+### Detection implementation
+
+AudioDetectionSession coordinates a diagnostic capture. The execution and presentation ports carry the request, measurements and final outcome back to the diagnostic view.
+
+### Responsibilities and interfaces
+
+Actions owns the native microphone scope and presentation task. SpeechPerception subscribes to PCM and computes diagnostic observations. Each request has its own capacity-one readiness signal. For localization, keyword tests and wake-word enrollment, the tool returns when the first microphone frame arrives. Actions retains the capture task. ApplicationControl keeps its readiness handle and can cancel and join the capture after the tool returns. Capture and cleanup failures preserve their original errors. Permission, format, capacity, contention and interruption use the corresponding diagnostic errors. A media services reset ends the session with its native failure.
+
+### Files
+
+| File | Responsibility |
+| --- | --- |
+| [AudioDetectionCapabilities.swift](AudioDetectionCapabilities.swift) | Execution ports and measurements produced by the role |
+| [AudioDetectionPresentation.swift](AudioDetectionPresentation.swift) | Readiness, UI generation and completion |
+| [AudioDetectionExecution.swift](AudioDetectionExecution.swift) | Preparation, capture facts and cleanup |
+| [DetectionActions.swift](DetectionActions.swift) | Function arguments, execution and completion values |
+
+The owning Speech app binds the standard function input. The Actions Shell schedules work and arbitrates resources; native microphone permission remains a platform concern. Peer-to-peer Agent messaging remains a Gateway concern and does not pass through Speech. [Speech app](README.md) · [Actions module](../../README.md)
+
+### Execution ownership and lifecycle
+
+ApplicationControl requests `Speech.runDetection` with a private readiness attachment that selects the diagnostic mode. AudioDetectionSession acquires the native scope and releases it on completion. DetectionConnections supplies the observation and perception ports. ActionsContainer retains pending cleanup.
+
+Sound source localization publishes acoustic observations until stopped. The keyword test uses ordinary capture and publishes each match with a new sequence number, including successive matches of the same phrase. Wake-name enrollment uses ordinary capture and the injected recording consumer. Its readied scope spans three VAD-delimited takes and any retries. Completion, cancellation, backgrounding and capture failures release the scope.
+
+### Listening implementation
+
+VoiceSessionCoordinator manages the native listening session across page changes. Actions starts and retires capture, and the perception role consumes the admitted PCM stream.
+
+### Responsibilities and relationships
+
+The listening endpoint owns native microphone permission checks, capture startup and retirement, playback admission and startup feedback. The injected perception role subscribes to raw PCM and owns its model graph. Speech publishes its Actions through ActionsContainer, which owns scheduling and resource arbitration. ActionsContainer retains the coordinator across page changes and joins native capture and playback cleanup before releasing shared audio.
+
+| File | Responsibility |
+| --- | --- |
+| [ListeningActions.swift](SpeechListenerCommands.swift) | Validate inputs, invoke listening capabilities and return execution results. |
+| [ListeningActivationFeedback.swift](ListeningActivationFeedback.swift) | Combine the actual results of activation feedback. |
+| [VoiceNativeEffects.swift](VoiceNativeEffects.swift) | Play the startup cue, haptics and speech. |
+| [VoiceOutputHandling.swift](../../Support/Contracts/VoiceOutputHandling.swift) | Declare the native speech endpoint and its independent presentation port. |
+| [VoiceSessionConnections.swift](VoiceSessionConnections.swift) | Connect the upstream perception lifecycle and execution dependencies. |
+| [VoiceSessionCoordinator.swift](VoiceSessionCoordinator.swift) | Manage permission, capture, playback admission and root cleanup. |
+
+[Speech domain](README.md) · [Actions module](../../README.md)
+
+### Execution ownership and lifecycle
+
+Before publishing isReady, VoiceSessionCoordinator.start prepares the wake cue PCM at gain 0.85 and prepares haptics. Failure propagates and triggers shutdown. Preparation runs at the root and uses neither recording permission nor active capture. prepareListening reuses the cache. A successful long press then starts feedback, lighting and capture.
+
+FunctionContracts owns the voice output, presentation and perception interfaces. The coordinator checks the current session, generation and native resources. The injected host supplies Agent cancellation policy.
+
+### Starting and stopping listening
+
+SpeechActionApp binds setListening as an Action. Validation also supports preflight. VoiceSessionCoordinator.setListening verifies root session, startup and settings, then applies the authoritative enabled, paused and revision values from VoicePerceptionHandling.setListening. Revisions reject late snapshots.
+
+Setting enabled to false revokes perception permission, invalidates the capture generation and gates the microphone while preserving active playback and the current reply’s presentation and playback admission. Completion joins cleanupTask, including prior cleanup and closeCapture. This Action leaves its caller's business task running. Host stops report revocation before requesting cancellation of the reply current at revocation. System audio interruptions retire capture while preserving the reply. Capture can resume only with valid permission and an explicit user start. Explicit stop restores the stopped status even if already stopped. Internal shutdown retains failure diagnostics.
+
+### Recording hold
+
+beginVideoAudio retains the existing voice generation, blocks listening start/resume and new speech/cue playback, joins microphone.setEnabled(false), then joins full AudioInputOutput.stop and checks cleanupFailure before allowing native recording. Stopping input samples alone does not release the shared native voice owner. The handoff does not cancel the current reply, so a voice-originated recording Action cannot wait for itself. A cancelled pause still joins native cleanup; cleanup failure prevents recording admission. It does not erase user listening intent. endVideoAudio releases the hold and resumes only if the caller remains foreground, the same non-nil generation is current, readiness remains valid, settings are unchanged and reply/playback barriers allow it. User-off, shutdown or background cannot be undone by a late recording completion. A voice owner bound during an existing recording inherits a hold without inventing earlier listening intent. Full stop closes the old native event subscription; actual listening resume binds a new subscription after microphone admission. Cancelled event observers cannot stop the resumed generation. Native microphone ownership is independently enforced by PlatformKit.
+
+Full-duplex operation requires confirmed echo cancellation. A limited route pauses recognition on playback admission and resumes it after the final playback drains or cancellation cleanup finishes. Resume checks user intent, capture generation and recording and playback holds. Perception admits the next utterance after recognition.
+
+Playback completion and listening resumption preserve both captions. A new utterance and all its partial and final transcripts affect only the user caption. Assistant transfers reply caption ownership when it dispatches a request for the next user turn. The model request owns its eye animation independently of every audio callback. See [conversation presentation](../Avatar/README.md).
+
+SpeechListening logs policy revisions, enabled and paused states, playback counts, capture presence, resume entry, return, commit and cancellation boundaries. Public logs contain state and counts. Content stays private. Resume success requires the applied state.
+
+### Playback presentation
+
+VoiceNativeEffects reports activeChanged at the first valid PCM and at drain or failure cleanup. VoiceSessionCoordinator forwards audioID and logical activity through VoiceSessionConnections to Assistant's speech capability. The player owns, cancels and joins the spectrum worker. It updates and clears the UI display through its dedicated port. Listening activation joins actual cue, haptic and capture admission results. The six cue values and their durations are defined by [UI feedback](../Avatar/README.md).
+
+<a id="采集故障隔离与受限恢复"></a>
+
+### Capture fault isolation and recovery
+
+Ordinary Action failures return to the caller. Native PCM termination, audio events and media resets retire damaged audio through captureFault while retaining the reply and the user's listening intent. They do not publish an explicit listening stop or captureEnded. An unavailable microphone clears active capture presentation and displays the fault.
+
+VoiceCaptureRecovery has one worker and one coalesced latest fault. A restart prohibition persists for that generation. Each explicit start permits at most one rebuild. Recovery cancels and joins event consumption, microphone, playback and native shutdown, checks cleanupFailure, then opens capture through existing reply and recording barriers. The native recovery deadline is ten seconds and cancellation joins cleanup. The first admitted frame confirms recovery. A further fault or failed rebuild retires capture and reports it. System interruption, route changes and interrupted PCM prohibit an automatic restart even after a later reset.
+
+Recovery waits for actual playback or recording resource release. Explicit startListening or a fresh listening session renews the budget. User stop, settings changes and shutdown revoke and join the root-owned worker.
+
+Conversation requests set preferSpatial to false. startInput uses supportsFullDuplex from the actual capture generation. The page distinguishes system echo cancellation, voice-processing cancellation and limited routes. PlatformKit confirms voice processing for both handset and Bluetooth. Full-duplex playback permits VAD, ASR and interruption. Limited backends retain half-duplex admission and drain barriers. Native and endpoint latency are independent of Decision.
+
+### Playback timing
+
+VoiceNativeEffects publishes playbackChanged(executionID, active, time) from the first scheduled PCM block in AudioInputOutput.playStream. VoiceSessionCoordinator registers a controller for each speak and registers the execution, optional cache ID, session and input before scheduling. Gateway routes ActionControl by executionID. Speech.Playback.setVolume accepts volume and applies the latest gain to current and subsequent speech. Pause retains logical playback identity and the audio lease. PlatformKit tracks actual audible intervals. Cleanup joins the start notification and reports the terminal outcome.

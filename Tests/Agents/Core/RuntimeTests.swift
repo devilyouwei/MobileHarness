@@ -59,12 +59,9 @@ import Testing
 }
 
 @Test(.actionCatalog) func capabilitiesRejectUndeclaredActions() throws {
-    let descriptor = try AssistantAgent(
-        stateContext: try publicStateFixture(),
-        chat: FixedTextChat(),
-        context: try AgentContextRepository(
-            agent: AgentID(rawValue: "assistant"), scope: UUID().uuidString, state: AssistantContextState())
-    ).descriptor
+    let descriptor = AgentDescriptor(
+        category: .cognition, id: .assistant, name: "Mounted Assistant", inputs: [.text],
+        outputs: [.actionCall, .toolCall, .control], capabilities: try fixtureAssistantRegistry())
     #expect(throws: HarnessError.forbiddenFunction) {
         try OutputValidator.validate(.actionCall(expectedActionCall(name: "move")), descriptor: descriptor)
     }
@@ -96,7 +93,7 @@ private actor Recorder {
 @Test(.actionCatalog) func islandPublicationSendsOutsideTheRequestThatSubmittedIt() async throws {
     let transport = SignalTransport()
     let producer = try await transport.register(address: "speechPerception", incarnation: "one") { _ in }
-    let execution = try await transport.register(address: "actions.execution", incarnation: "one") { _ in }
+    let peer = try await transport.register(address: "fixture.peer", incarnation: "one") { _ in }
     let capture = try SignalRequestProtocol<Int, Int>(
         id: "fixture.capture.v1", maximumRequestBytes: 8, maximumReplyBytes: nil, requestSize: { _ in 8 })
     let present = try SignalRequestProtocol<Int, Int>(
@@ -104,18 +101,18 @@ private actor Recorder {
     let recorder = Recorder()
     let island = AgentIslandPublication()
     await island.bind { operation, _, _ in
-        guard operation == "present" else { return }
-        _ = try await transport.request(source: producer, target: execution, using: present, request: 1)
+        guard operation == "UI.presentActivity" else { return }
+        _ = try await transport.request(source: producer, target: peer, using: present, request: 1)
         await recorder.act()
     }
     await island.start()
     for name in [present.id, capture.id] { try await transport.registerSender(producer, channel: name, contract: name) }
-    try await transport.registerRequest(present, endpoint: execution) { $0 }
-    try await transport.registerRequest(capture, endpoint: execution) { value in
+    try await transport.registerRequest(present, endpoint: peer) { $0 }
+    try await transport.registerRequest(capture, endpoint: peer) { value in
         await island.submit(.init(title: "Listening", primary: .symbol(name: "mic.fill")))
         return value
     }
-    _ = try await transport.request(source: producer, target: execution, using: capture, request: 1)
+    _ = try await transport.request(source: producer, target: peer, using: capture, request: 1)
     let deadline = ContinuousClock.now + .seconds(2)
     while await recorder.actions == 0, .now < deadline {
         try await Task.sleep(for: .milliseconds(10))
@@ -124,7 +121,7 @@ private actor Recorder {
     #expect(await island.lastFailure == nil)
     await island.stop()
     await transport.unregister(producer)
-    await transport.unregister(execution)
+    await transport.unregister(peer)
 }
 
 private struct StatusRoundTripChat: ChatCapability {
@@ -156,7 +153,7 @@ private struct StatusRoundTripChat: ChatCapability {
     try await manager.register(agent)
     let speechRequests = try await bindSpeechRequests(agent)
     try await manager.start(.assistant)
-    let requests = InputGateway(manager: manager)
+    let requests = AgentPeerTransport(manager: manager)
     let tools = ToolRegistry()
     try await tools.register("System.Runtime.runtimeInfo") { _ in
         if fails { throw ActionExecutionFailure(code: .init(rawValue: "busy"), message: "Fixture busy") }
@@ -166,9 +163,9 @@ private struct StatusRoundTripChat: ChatCapability {
     let actions = ChannelScheduler(
         registry: try testActionRegistry(handlers: [
             ActionPath(domain: "Speech", module: "Playback", function: "speak"): { _ in },
-            ActionPath(domain: "UI", module: "Caption", function: "print"): { _ in },
+            ActionPath(domain: "Avatar", module: "", function: "print"): { _ in },
         ]))
-    let responses = await OutputGateway(manager: manager, requests: requests, tools: tools, actions: actions) {
+    let responses = await AgentOutputRouter(manager: manager, requests: requests, tools: tools, actions: actions) {
         switch $0.output {
         case .toolCall, .actionCall: await recorder.record($0)
         default: break
@@ -228,9 +225,9 @@ private struct StatusRoundTripChat: ChatCapability {
             context: try AgentContextRepository(
                 agent: FixtureNativeChatState.agentID, scope: UUID().uuidString, state: FixtureNativeChatState())
         ))
-    let requests = InputGateway(manager: manager)
+    let requests = AgentPeerTransport(manager: manager)
     let recorder = Recorder()
-    let missing = await OutputGateway(manager: manager, requests: requests, tools: ToolRegistry()) { _ in }
+    let missing = await AgentOutputRouter(manager: manager, requests: requests, tools: ToolRegistry()) { _ in }
     let input = AgentInput(
         id: UUID().uuidString, sessionID: UUID().uuidString, payload: .event("test"))
     let envelope = OutputEnvelope(
@@ -240,9 +237,11 @@ private struct StatusRoundTripChat: ChatCapability {
     await #expect(throws: (any Error).self) { try await missing.dispatch(envelope) }
     let actions = ChannelScheduler(
         registry: try testActionRegistry(handlers: [
-            ActionPath(domain: "UI", module: "Expression", function: "express"): { _ in await recorder.act() }
+            ActionPath(domain: "Expression", module: "", function: "express"): { _ in await recorder.act() }
         ]))
-    let responses = await OutputGateway(manager: manager, requests: requests, tools: ToolRegistry(), actions: actions) {
+    let responses = await AgentOutputRouter(
+        manager: manager, requests: requests, tools: ToolRegistry(), actions: actions
+    ) {
         _ in
     }
     try await responses.dispatch(envelope)
@@ -285,10 +284,10 @@ private struct StatusRoundTripChat: ChatCapability {
     let registry = ToolRegistry()
     let input = AgentInput(
         id: UUID().uuidString, sessionID: UUID().uuidString, payload: .text("tool"))
-    let call = ToolCall(id: UUID().uuidString, toolPath: "UI.Pose.showPose")
+    let call = ToolCall(id: UUID().uuidString, toolPath: "Camera.showPose")
     let envelope = OutputEnvelope(
         source: .visionPerception, context: input.context, output: .toolCall(call), taskScope: input.taskScope)
-    try await registry.registerCompletion("UI.Pose.showPose") { invocation in
+    try await registry.registerCompletion("Camera.showPose") { invocation in
         let origin = invocation.context
         #expect(invocation.executionID == call.id)
         #expect(invocation.call.parameters == call.arguments)
@@ -297,7 +296,7 @@ private struct StatusRoundTripChat: ChatCapability {
     }
     #expect(try await ToolExecutor(registry: registry).execute(call, envelope: envelope) == nil)
     await #expect(throws: ToolRegistryError.duplicateHandler) {
-        try await registry.register("UI.Pose.showPose") { _ in "unexpected" }
+        try await registry.register("Camera.showPose") { _ in "unexpected" }
     }
     try await registry.register("Fixture.Control.value") { _ in "" }
     await #expect(throws: ToolRegistryError.duplicateHandler) {
@@ -332,15 +331,15 @@ private struct StatusRoundTripChat: ChatCapability {
     let scheduler = ChannelScheduler(
         registry: try ActionRegistry(definitions: [
             ActionBinding(
-                path: .init(domain: "UI", module: "Expression", function: "express"), displayName: "Expression",
+                path: .init(domain: "Expression", module: "", function: "express"), displayName: "Expression",
                 kind: .finite, completion: "Acknowledged",
                 resolvingResources: { request in
                     if request.parameters["emotion"] == "missing" { throw ResourceError.busy }
                     return []
                 }, handler: { _ in await recorder.act() })
         ]))
-    let gateway = await OutputGateway(
-        manager: manager, requests: InputGateway(manager: manager), tools: ToolRegistry(),
+    let gateway = await AgentOutputRouter(
+        manager: manager, requests: AgentPeerTransport(manager: manager), tools: ToolRegistry(),
         actions: scheduler
     ) { _ in }
     let input = AgentInput(
@@ -413,29 +412,29 @@ private struct StatusRoundTripChat: ChatCapability {
     try await manager.register(agent)
     try await manager.start(.assistant)
     let registry = ToolRegistry()
-    try await registry.registerCompletion("UI.Caption.print") { _ in throw HarnessError.notRunning }
-    try await registry.registerCompletion("UI.Caption.beginReplyTurn") { _ in }
-    let gateway = await OutputGateway(
-        manager: manager, requests: InputGateway(manager: manager), tools: registry,
+    try await registry.registerCompletion("Avatar.print") { _ in throw HarnessError.notRunning }
+    try await registry.registerCompletion("Avatar.beginReplyTurn") { _ in }
+    let gateway = await AgentOutputRouter(
+        manager: manager, requests: AgentPeerTransport(manager: manager), tools: registry,
         sink: { _ in })
     let failures = try await gateway.observeFailures()
     var failureIterator = failures.makeAsyncIterator()
     #expect(await failureIterator.next()?.records.isEmpty == true)
     let input = AgentInput(
         id: UUID().uuidString, sessionID: UUID().uuidString, payload: .event("fixture"))
-    let failedCall = try InternalTool(path: "UI.Caption.print", required: ["text"]).call(["text": "hello"])
+    let failedCall = try InternalTool(path: "Avatar.print", required: ["text"]).call(["text": "hello"])
     let first = try await gateway.execute(
         OutputEnvelope(
             source: .assistant, context: input.context, output: .toolCall(failedCall), taskScope: input.taskScope))
     #expect(first.isError)
     let failureSnapshot = try #require(await failureIterator.next())
     #expect(failureSnapshot.records.count == 1)
-    #expect(failureSnapshot.records.first?.title == "UI.Caption.print")
+    #expect(failureSnapshot.records.first?.title == "Avatar.print")
     #expect(failureSnapshot.records.first?.message == first.tool?.value)
     #expect(first.tool?.failureCode == .handlerFailed)
     #expect(failureSnapshot.records.first?.failureCode == "handlerFailed")
 
-    let nextCall = try InternalTool(path: "UI.Caption.beginReplyTurn").call([:])
+    let nextCall = try InternalTool(path: "Avatar.beginReplyTurn").call([:])
     let second = try await gateway.execute(
         OutputEnvelope(
             source: .assistant, context: input.context, output: .toolCall(nextCall), taskScope: input.taskScope))
@@ -473,7 +472,9 @@ private struct StatusRoundTripChat: ChatCapability {
     #expect(await gateway.executionResults().actions.records.isEmpty)
     var subscriptions = [failures]
     for _ in 0..<7 { subscriptions.append(try await gateway.observeFailures()) }
-    await #expect(throws: OutputGateway.ObservationError.capacityExceeded) { _ = try await gateway.observeFailures() }
+    await #expect(throws: AgentOutputRouter.ObservationError.capacityExceeded) {
+        _ = try await gateway.observeFailures()
+    }
     await gateway.shutdown()
     withExtendedLifetime(subscriptions) {}
 
@@ -513,15 +514,15 @@ private struct StatusRoundTripChat: ChatCapability {
         id: UUID().uuidString, sessionID: UUID().uuidString, payload: .text("occupied"))
     try await agent.receive(input)
     let tools = ToolRegistry()
-    try await tools.register("UI.Caption.print") { _ in "completed value" }
-    let gateway = await OutputGateway(
-        manager: manager, requests: InputGateway(manager: manager), tools: tools,
+    try await tools.register("Avatar.print") { _ in "completed value" }
+    let gateway = await AgentOutputRouter(
+        manager: manager, requests: AgentPeerTransport(manager: manager), tools: tools,
         sink: { _ in })
     let result = try await gateway.execute(
         OutputEnvelope(
             source: .assistant, context: input.context,
             output: .toolCall(
-                ToolCall(id: UUID().uuidString, toolPath: "UI.Caption.print", arguments: ["text": "fixture"])
+                ToolCall(id: UUID().uuidString, toolPath: "Avatar.print", arguments: ["text": "fixture"])
             ), taskScope: input.taskScope))
     #expect(result.isError)
     #expect(result.tool?.value == "completed value")
@@ -532,11 +533,16 @@ private struct StatusRoundTripChat: ChatCapability {
     await agent.stop()
 }
 
-private enum ToolTimeoutFixture {
+@Node(path: "Fixture.Control", doc: "Fixture")
+private final class ToolTimeoutFixture: Sendable {
+
     @Action(
-        domain: "Fixture", module: "Control", title: "Slow fixture",
+        name: "slow",
+        doc: .init(
+            name: "Fixture",
+            strings: ["en": ["Control.slow.title": "Slow fixture", "Control.slow.doc": "Slow fixture"]]),
         timeout: .milliseconds(10))
-    static func slow() {}
+    func slow() {}
 }
 private struct ToolTimeoutModule: ToolModule {
     let definitions: [ActionBinding]
@@ -610,7 +616,7 @@ private struct ToolTimeoutModule: ToolModule {
 }
 
 /// Bounded fixture for testing admission and feedback without model or hardware work.
-private actor SignalFeedbackRecorder: Agent {
+private actor ToolResultRecorder: Agent {
     nonisolated let descriptor: AgentDescriptor
     nonisolated let outputs = AsyncStream<OutputEnvelope> { $0.finish() }
     private(set) var inputs: [AgentInput] = []
@@ -618,7 +624,7 @@ private actor SignalFeedbackRecorder: Agent {
     init() throws {
         descriptor = AgentDescriptor(
             category: .cognition,
-            id: .assistant, name: "Signal feedback fixture", inputs: [.text, .toolResult], outputs: [.toolCall],
+            id: .assistant, name: "Tool result fixture", inputs: [.text, .toolResult], outputs: [.toolCall],
             capabilities: try CapabilityRegistry(internalTools: [InternalTool(path: "System.Runtime.runtimeInfo")]))
     }
     func start() { lifecycle = .running }
@@ -628,6 +634,7 @@ private actor SignalFeedbackRecorder: Agent {
     func status() -> AgentStatus {
         AgentStatus(lifecycle: lifecycle, queuedInputs: 0, processedInputs: inputs.count)
     }
+    func receiveExecution(_ input: AgentInput) throws { try receive(input) }
     func receive(_ input: AgentInput) throws {
         guard lifecycle == .running else { throw HarnessError.notRunning }
         guard inputs.count < 8 else { throw CommunicationError.capacityExceeded }
@@ -639,7 +646,7 @@ private actor SignalFeedbackRecorder: Agent {
     async throws
 {
     let manager = AgentManager()
-    let agent = try SignalFeedbackRecorder()
+    let agent = try ToolResultRecorder()
     let session = UUID().uuidString
     try await manager.register(agent, sessionID: session)
     await agent.start()
@@ -648,16 +655,14 @@ private actor SignalFeedbackRecorder: Agent {
         if fails { throw ActionExecutionFailure(code: .init(rawValue: "busy"), message: "Actual failure") }
         return "Actual value"
     }
-    let configuration = try AgentConfiguration(
-        data: Data(
-            #"""
-            {"version":9,"category":"cognition","id":"assistant","actions":{},"tools":[],"signals":{
-            "requests":[],"feedback":["tool.result.v1"],
-            "subscriptions":[],"publications":[]}}
-            """#.utf8))
+    let configuration = try fixtureAgentConfiguration(
+        "assistant",
+        communication: .init(
+            requests: [], publications: [], subscriptions: [],
+            sendChannels: [:]))
     let policy = try CommunicationPolicy(configurations: [configuration])
-    let gateway = await OutputGateway(
-        manager: manager, requests: InputGateway(manager: manager, policy: policy),
+    let gateway = await AgentOutputRouter(
+        manager: manager, requests: AgentPeerTransport(manager: manager, policy: policy),
         tools: registry, policy: policy
     ) { _ in }
     let root = UUID().uuidString
@@ -667,7 +672,7 @@ private actor SignalFeedbackRecorder: Agent {
         id: UUID().uuidString,
         sessionID: session, payload: payload,
         metadata: InputMetadata(
-            payload: payload, rootID: root, parentID: UUID().uuidString, hops: 2,
+            payload: payload, rootID: root, parentID: UUID().uuidString,
             deadline: .now.advanced(by: .seconds(-1))), turn: AgentTurn(id: UUID().uuidString, ordinal: 3))
     let call = ToolCall(id: UUID().uuidString, toolPath: "System.Runtime.runtimeInfo", arguments: [:])
     let envelope = OutputEnvelope(
@@ -682,7 +687,6 @@ private actor SignalFeedbackRecorder: Agent {
     #expect(feedback.metadata.incarnation == nil)
     #expect(feedback.metadata.rootID == root)
     #expect(feedback.metadata.parentID == parent.id)
-    #expect(feedback.metadata.hops == 3)
     #expect(feedback.metadata.sequence == 7)
     #expect(!feedback.metadata.expired)
     #expect(feedback.turn == parent.turn)
@@ -701,7 +705,7 @@ private actor SignalFeedbackRecorder: Agent {
 @Test(.actionCatalog, arguments: [false, true])
 func directToolRejectionReturnsOnceWithoutInboxDelivery(hasRound: Bool) async throws {
     let manager = AgentManager()
-    let agent = try SignalFeedbackRecorder()
+    let agent = try ToolResultRecorder()
     let session = UUID().uuidString
     try await manager.register(agent, sessionID: session)
     await agent.start()
@@ -710,13 +714,15 @@ func directToolRejectionReturnsOnceWithoutInboxDelivery(hasRound: Bool) async th
         Issue.record("An unauthorized call must not execute")
         return "unexpected"
     }
-    let gateway = await OutputGateway(manager: manager, requests: InputGateway(manager: manager), tools: registry) {
+    let gateway = await AgentOutputRouter(
+        manager: manager, requests: AgentPeerTransport(manager: manager), tools: registry
+    ) {
         _ in
     }
-    let consumer = try await gateway.consumer(for: agent)
+    let consumer = try await gateway.bindOutput(for: agent)
     let input = AgentInput(id: UUID().uuidString, sessionID: session, payload: .text("runtime"))
     let call = ToolCall(id: UUID().uuidString, toolPath: "System.Runtime.runtimeInfo", arguments: ["unexpected": "arg"])
-    let result = try await consumer.callTool(
+    let result = try await consumer.execution.callTool(
         .init(
             source: .assistant, context: input.context, output: .toolCall(call),
             roundID: hasRound ? UUID().uuidString : nil, callID: hasRound ? call.id : nil))
@@ -745,15 +751,15 @@ private actor HeldSignalTool {
     async throws
 {
     let manager = AgentManager()
-    let original = try SignalFeedbackRecorder()
+    let original = try ToolResultRecorder()
     let session = UUID().uuidString
     try await manager.register(original, sessionID: session)
     await original.start()
     let held = HeldSignalTool()
     let registry = ToolRegistry()
     try await registry.register("System.Runtime.runtimeInfo") { _ in try await held.execute() }
-    let gateway = await OutputGateway(
-        manager: manager, requests: InputGateway(manager: manager), tools: registry
+    let gateway = await AgentOutputRouter(
+        manager: manager, requests: AgentPeerTransport(manager: manager), tools: registry
     ) { _ in }
     let parent = AgentInput(id: UUID().uuidString, sessionID: session, payload: .text("intent"))
     let operation = Task {
@@ -768,7 +774,7 @@ private actor HeldSignalTool {
     var started = held.started.stream.makeAsyncIterator()
     _ = try #require(await started.next())
     try await manager.remove(.assistant)
-    let replacement = try SignalFeedbackRecorder()
+    let replacement = try ToolResultRecorder()
     try await manager.register(replacement, sessionID: session)
     await replacement.start()
     await held.finish()
@@ -782,9 +788,9 @@ private actor HeldSignalTool {
     await manager.stopAll()
 }
 
-@Test(.actionCatalog) func toolFeedbackHopExhaustionPreservesEffectWithoutReplay() async throws {
+@Test(.actionCatalog) func agentInitiatedToolReturnsOnceToItsOwner() async throws {
     let manager = AgentManager()
-    let agent = try SignalFeedbackRecorder()
+    let agent = try ToolResultRecorder()
     let session = UUID().uuidString
     try await manager.register(agent, sessionID: session)
     await agent.start()
@@ -794,24 +800,25 @@ private actor HeldSignalTool {
         await recorder.act()
         return "Completed once"
     }
-    let gateway = await OutputGateway(
-        manager: manager, requests: InputGateway(manager: manager), tools: registry
+    let gateway = await AgentOutputRouter(
+        manager: manager, requests: AgentPeerTransport(manager: manager), tools: registry
     ) { _ in }
-    let payload = InputPayload.text("intent")
-    let parent = AgentInput(
-        id: UUID().uuidString,
-        sessionID: session, payload: payload,
-        metadata: InputMetadata(payload: payload, rootID: UUID().uuidString, hops: 8))
-    let result = try await gateway.execute(
-        OutputEnvelope(
-            source: .assistant, context: parent.context,
-            output: .toolCall(
-                ToolCall(id: UUID().uuidString, toolPath: "System.Runtime.runtimeInfo", arguments: [:])),
-            taskScope: parent.taskScope))
+    let execution = try await gateway.bindExecution(for: agent)
+    let context = ProcessingContext(sessionID: session, source: "assistant")
+    let call = ToolCall(id: UUID().uuidString, toolPath: "System.Runtime.runtimeInfo", arguments: [:])
+    let result = try await execution.execute(
+        OutputEnvelope(source: .assistant, context: context, output: .toolCall(call)))
     #expect(result.tool?.value == "Completed once")
     #expect(result.tool?.isError == false)
-    #expect(result.tool?.deliveryFailure == String(describing: CommunicationError.hopLimitExceeded))
-    #expect(await agent.inputs.isEmpty)
+    #expect(result.tool?.deliveryFailure == nil)
+    let inputs = await agent.inputs
+    try #require(inputs.count == 1)
+    #expect(inputs[0].metadata.parentID == context.requestID)
+    guard case .toolResult(let feedback) = inputs[0].payload else {
+        Issue.record("Expected the Tool receipt")
+        return
+    }
+    #expect(feedback.callID == result.tool?.callID && feedback.value == "Completed once")
     #expect(await recorder.actions == 1)
     await gateway.shutdown()
     await manager.stopAll()
@@ -828,8 +835,8 @@ private actor RuntimeToolFixture: Agent {
             outputs: [.actionCall, .toolCall, .control],
             capabilities: try CapabilityRegistry(
                 internalTools: [
-                    InternalTool(path: "UI.Caption.print", required: ["text"]),
-                    InternalTool(path: "UI.Caption.beginReplyTurn"),
+                    InternalTool(path: "Avatar.print", required: ["text"]),
+                    InternalTool(path: "Avatar.beginReplyTurn"),
                 ] + extraTools))
     }
     private var lifecycle: AgentLifecycle = .registered
@@ -839,6 +846,7 @@ private actor RuntimeToolFixture: Agent {
     func resume() { lifecycle = .running }
     func stop() { lifecycle = .stopped }
     func status() -> AgentStatus { .init(lifecycle: lifecycle, queuedInputs: queued, processedInputs: 0) }
+    func receiveExecution(_ input: AgentInput) throws { try receive(input) }
     func receive(_ input: AgentInput) throws {
         guard queued < 1 else { throw HarnessError.queueFull }
         queued += 1
@@ -847,7 +855,7 @@ private actor RuntimeToolFixture: Agent {
 
 @Test(.actionCatalog, arguments: ["cancel", "mixed", "delivery"])
 func interruptedVoiceStateIsCancelledWithoutHidingRealFailures(mode: String) async throws {
-    let voiceState = InternalTool(path: "UI.VoiceState.setVoiceState", required: ["state"])
+    let voiceState = InternalTool(path: "Avatar.setVoiceState", required: ["state"])
     let manager = AgentManager()
     let agent = try RuntimeToolFixture(id: .speechPerception, extraTools: [voiceState])
     try await manager.register(agent)
@@ -860,9 +868,9 @@ func interruptedVoiceStateIsCancelledWithoutHidingRealFailures(mode: String) asy
         // A cancelled handler plus failed feedback delivery remains a real incident.
         try await agent.pause()
         try await agent.receive(input)
-        try await registry.register("UI.VoiceState.setVoiceState") { _ in throw CancellationError() }
+        try await registry.register("Avatar.setVoiceState") { _ in throw CancellationError() }
     } else {
-        try await registry.registerCompletion("UI.VoiceState.setVoiceState") { invocation in
+        try await registry.registerCompletion("Avatar.setVoiceState") { invocation in
             if invocation.call.parameters["state"] == "listening" { return }
             if mode == "mixed" {
                 throw ActionReportedError(
@@ -876,8 +884,8 @@ func interruptedVoiceStateIsCancelledWithoutHidingRealFailures(mode: String) asy
             throw CancellationError()
         }
     }
-    let gateway = await OutputGateway(
-        manager: manager, requests: InputGateway(manager: manager), tools: registry,
+    let gateway = await AgentOutputRouter(
+        manager: manager, requests: AgentPeerTransport(manager: manager), tools: registry,
         sink: { _ in })
     let call = try voiceState.call(["state": "processing"])
     let outcome = try await gateway.execute(

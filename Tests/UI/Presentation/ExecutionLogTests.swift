@@ -93,7 +93,7 @@ func homeCaptionsKeepFixedDisjointRoleRegions(viewportHeight: CGFloat) {
     let id = UUID().uuidString
     func item(_ phase: ActionActivityItem.Execution.Phase) -> ActionActivityItem {
         .init(
-            id: id, title: "History.Conversation.summarize", channel: "History", status: "failed",
+            id: id, title: "History.summarize", channel: "History", status: "failed",
             issueDescriptions: ["httpStatus(400)"],
             execution: .init(phase: phase, admittedAt: .now, startedAt: .now, endedAt: phase == .failed ? .now : nil),
             source: "memory")
@@ -120,7 +120,7 @@ func homeCaptionsKeepFixedDisjointRoleRegions(viewportHeight: CGFloat) {
     notices.offerToast(app)
     #expect(notices.errorToast?.id == app.id)
     let action = ExecutionIssue(
-        title: "NexArm.Tracking.aim", source: "assistant", message: "device disconnected",
+        title: "NexArm.aim", source: "assistant", message: "device disconnected",
         context: .init(workerID: UUID().uuidString, callID: UUID().uuidString))
     state.record(.issue(action))
     notices.offerToast(action)
@@ -158,7 +158,7 @@ func homeCaptionsKeepFixedDisjointRoleRegions(viewportHeight: CGFloat) {
                 .init(
                     id: id, source: "assistant", inputText: id, duration: .zero, route: route,
                     modelResult: nil, adoptedResult: .enqueue,
-                    signalStatus: id == "old" ? "superseded" : "decision_failed",
+                    interruptStatus: id == "old" ? "superseded" : "decision_failed",
                     requests: [])))
     }
     #expect(state.visibleDecisions.count == 2)
@@ -175,7 +175,7 @@ func homeCaptionsKeepFixedDisjointRoleRegions(viewportHeight: CGFloat) {
             .decision(
                 .init(
                     id: id, source: "assistant", inputText: "stop", duration: .milliseconds(20), route: .keyword,
-                    modelResult: nil, adoptedResult: .interrupt, signalStatus: status, requests: [])))
+                    modelResult: nil, adoptedResult: .interrupt, interruptStatus: status, requests: [])))
     }
     #expect(state.visibleDecisions.count == 2)
     state.selectedFilter = .succeeded
@@ -253,16 +253,16 @@ func homeCaptionsKeepFixedDisjointRoleRegions(viewportHeight: CGFloat) {
     let early = Date(timeIntervalSince1970: 100)
     box.withLock {
         $0 = [
-            .init(path: "agents.assistant.empty", category: .readWrite, value: nil),
-            .init(path: "agents.assistant.mood", category: .semantic, value: "calm", writtenAt: early),
-            .init(path: "ui.camera", category: .container, value: "{\"on\":false}"),
+            .init(path: "Camera.preview", category: .image, value: nil),
+            .init(path: "Speech.speaking", category: .container, value: "{\"enabled\":true}", writtenAt: early),
+            .init(path: "Camera.status", category: .container, value: "{\"on\":false}"),
         ]
     }
     await state.refreshStateVariables(now: Date(timeIntervalSince1970: 200))
-    #expect(state.stateVariables.map(\.path) == ["agents.assistant.mood", "ui.camera", "agents.assistant.empty"])
+    #expect(state.stateVariables.map(\.path) == ["Speech.speaking", "Camera.status", "Camera.preview"])
     box.withLock {
-        $0[2] = .init(path: "ui.camera", category: .container, value: "{\"on\":true}")
+        $0[2] = .init(path: "Camera.status", category: .container, value: "{\"on\":true}")
     }
     await state.refreshStateVariables(now: Date(timeIntervalSince1970: 300))
-    #expect(state.stateVariables.map(\.path) == ["ui.camera", "agents.assistant.mood", "agents.assistant.empty"])
+    #expect(state.stateVariables.map(\.path) == ["Camera.status", "Speech.speaking", "Camera.preview"])
 }

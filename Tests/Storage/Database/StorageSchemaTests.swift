@@ -342,7 +342,7 @@ func storageSyntheticWriterUIFixture() async throws {
             id: input, user: task.title, request: [], expecting: history.readCurrent().token, model: "synthetic-fixture"
         )
         var decision = WriterDecisionMetadata(
-            workspaceID: task.id, mode: phase, skills: [:], catalogJSON: "{}", execution: "background")
+            workspaceID: task.id, mode: phase, catalogJSON: "{}", execution: "background")
         decision.delegateID = task.delegateID
         var request = WriterModelRequest(
             id: UUID().uuidString, input: task.title, requestJSON: "[]", decisionMetadata: decision)
@@ -376,7 +376,7 @@ func storageSyntheticWriterUIFixture() async throws {
     let snapshot = try await history.readCurrent()
     _ = try await history.begin(
         id: "writer-report", user: "Writer completed", request: [], expecting: snapshot.token, model: "fixture")
-    var metadata = AssistantDecisionMetadata(taskID: task.id, mode: "writer.event", skills: [:], catalogJSON: "{}")
+    var metadata = AssistantDecisionMetadata(taskID: task.id, mode: "writer.event", catalogJSON: "{}")
     metadata.delegateID = try await database.writerExecutions.requests(task.id, agent: "writer").first?.delegateID
     try await history.beginModelRequest(
         .init(id: UUID().uuidString, input: "Writer completed", requestJSON: "[]", decisionMetadata: metadata),
@@ -581,17 +581,13 @@ func storageSyntheticWriterUIFixture() async throws {
     defer { try? FileManager.default.removeItem(at: root) }
     let database = try testSQLiteRepositories(root)
     let media = try fixtureMediaStore(root: root, repositories: database)
-    let cache = CacheContainer()
     var previews = CameraPreviewStore(
-        cache: cache.cameraImages,
-        prepare: { _ in .init(data: Data([9]), width: 1, height: 1) },
         persist: { data in
             try await media.importPhoto(
                 data, owner: .init(namespace: "photos", source: "album", session: "", input: ""),
                 metadata: .init(mime: "image/jpeg", width: 1, height: 1, capturedAt: nil, origin: "camera"))
         })
-    try previews.openSession()
-    let photoScope = try #require(previews.sessionID)
+    try previews.open()
     let photo = try await previews.reserve()
     let original = Data([1, 2, 3, 4])
     try await previews.publish(original, id: photo, width: 2, height: 2)
@@ -610,7 +606,7 @@ func storageSyntheticWriterUIFixture() async throws {
                 [
                     "role": "user", "content": "Current State images",
                     "imageReferences": [
-                        ["id": photo, "mimeType": "image/jpeg", "byteCount": 1, "resourceScope": photoScope]
+                        ["id": photo, "mimeType": "image/jpeg", "byteCount": 1]
                     ],
                 ]
             ]), as: UTF8.self)
@@ -635,46 +631,39 @@ func storageSyntheticWriterUIFixture() async throws {
     let rows = ConversationHistoryPresentation.turns(conversation)
     #expect(rows.count == 2)
     var detailIDs: [String] = []
-    let revision = try previews.snapshot(scope: "history").revision
+    let revision = try previews.snapshot().revision
     for row in rows {
         let detail = try await workflow.loadMessage(row)
         detailIDs.append(detail.id)
         #expect(detail.attachedImages.map(\.id) == [photo])
         #expect(try await workflow.imageData(photo, for: detail.id) == Data([9]))
     }
-    #expect(try previews.snapshot(scope: "history").revision == revision)
+    #expect(try previews.snapshot().revision == revision)
     #expect(try await media.albumPage().items.isEmpty)
     let saved = try await previews.save(photo)
-    #expect(try previews.snapshot(scope: "history").images.isEmpty)
+    #expect(try previews.snapshot().images.isEmpty)
     #expect(try await workflow.imageData(photo, for: detailIDs[0]) == Data([9]))
     try await previews.close()
-    await cache.close()
     try await database.shutdown()
 
     let reopened = try testSQLiteRepositories(root)
     let restored = try fixtureMediaStore(root: root, repositories: reopened)
-    let nextCache = CacheContainer()
-    previews = CameraPreviewStore(
-        cache: nextCache.cameraImages,
-        prepare: { .init(data: $0, width: 1, height: 1) },
-        persist: { _ in throw RecordStorageError.invalidRecord })
+    previews = CameraPreviewStore(persist: { _ in throw RecordStorageError.invalidRecord })
     #expect(try await workflow.imageData(photo, for: detailIDs[1]) == Data([9]))
     let mediaID = try #require(saved.mediaID)
     #expect(try await restored.readAlbum(mediaID) == original)
     let record = try #require(try await reopened.media.media(mediaID))
     #expect(record.source == "album" && record.session.isEmpty && record.input.isEmpty)
-    #expect(previews.cache.entries.isEmpty)
-    #expect(try previews.snapshot(scope: "history").images.isEmpty)
-    try previews.openSession()
+    #expect(previews.catalog.isEmpty)
+    #expect(try previews.snapshot().images.isEmpty)
+    try previews.open()
     let reused = try await previews.reserve()
     #expect(reused == photo)
-    #expect(throws: CameraControlError.self) { try previews.validateSession(photoScope) }
     try await previews.publish(Data([8]), id: reused, width: 1, height: 1)
     #expect(try await restored.readAlbum(mediaID) == original)
     try await restored.deleteAlbum(try #require(saved.mediaID))
     #expect(try await workflow.imageData(photo, for: detailIDs[0]) == Data([9]))
     try await previews.close()
-    await nextCache.close()
     await workflow.shutdown()
     try await reopened.shutdown()
 }

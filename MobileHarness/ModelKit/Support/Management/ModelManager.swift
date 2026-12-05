@@ -80,7 +80,9 @@ public actor ModelManager {
         guard !closed, let artifacts else { throw ModelArtifactError.missingArtifact }
         return try await artifacts.observeChanges()
     }
-    public func artifactStateSnapshot() async -> ModelArtifactStore.StateSnapshot? { await artifacts?.stateSnapshot() }
+    public func transferStatistics() async -> ModelArtifactStore.TransferStatistics? {
+        await artifacts?.transferStatistics()
+    }
     public func artifactSnapshots() async throws -> [ModelArtifactSnapshot] {
         guard !closed, let artifacts else { throw ModelArtifactError.missingArtifact }
         return try await artifacts.snapshots()
@@ -189,7 +191,7 @@ public actor ModelManager {
         try await warmup(defaultID(for: capability), reportLoading: reportLoading)
     }
     public func unload(_ capability: ProvidedCapability) async throws { try await unload(defaultID(for: capability)) }
-    public struct ResourceStateSnapshot: Sendable {
+    public struct ResourceUsage: Sendable {
         public let id: String
         public let phase: String
         public let inferenceActive: Bool
@@ -209,7 +211,7 @@ public actor ModelManager {
         entries.values.filter { !$0.registration.capabilities.isDisjoint(with: capabilities) }
             .map { $0.registration.id.rawValue }.sorted()
     }
-    public func resourceStateSnapshot(_ id: String) async throws -> ResourceStateSnapshot {
+    public func resourceUsage(_ id: String) async throws -> ResourceUsage {
         let key = ModelID(id)
         let item = try entry(key)
         return .init(id: id, phase: try await status(key).rawValue, inferenceActive: await item.context.inferenceActive)

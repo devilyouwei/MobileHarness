@@ -214,23 +214,9 @@ Warmup's reportLoading callback marks an actual resource load or wait.
 
 The artifact capability admits up to 16 revision observers. Each stream retains the newest revision. Native progress coalesces synchronously, cancellation detaches observers, and close ends all streams.
 
-## Reflexive state reads
+## Operational usage interface
 
-The root and four child ports expose module-local ModelStateSnapshot through stateSnapshot() async throws. Root and capability snapshots return local assembly/preferences/instrumentation and resource path indices only. stateReaders() binds existing resource identities through ModelManager.resourceIDs without sampling phase/lease data or constructing providers. Each selected resource reads its own status/lease directly. No read calls prepare, provider resolution, artifact restoration, load or file probing. Actual lifecycle/cleanup failures remain local health; retained operation failure counts remain Runtime.
-
-The scope's assembled flag means a manager was successfully published by preparation; an unobserved pending/completed assembly task is not treated as a published resource fact. Stopped is the admission fence; cleanupJoined separately confirms joined shutdown.
-
-Registration/resource phases, inference lease/activity indicators, preparation waiters and artifact transfer/deletion/failure counts are Runtime. Speech backend-routing preferences are Runtime configuration, even when a user-facing settings workflow changes them. Editable UI drafts remain owned by UI. Engineering failures are health evidence, not an automatic assertion that a business resource is unavailable.
-
-ModelState Runtime values and resource-child phases use the declared raw-value vocabulary with finite descriptor values, independently of domain preferences and inference results.
-
-Retained artifact-operation failure counts remain Runtime; they do not establish current ModelKit health. Explicit root lifecycle/cleanup failure remains independently reported.
-
-ModelPreparationRequirement and ModelPreparationStep expose generic language/recognition/synthesis/voiceActivity/vision preparation. ModelContainer.preparationSteps preserves requested order, deduplicates requirements and binds the same root capabilities. ModelKit interprets ready/unmanaged as ready and forwards actual loading reports; callers choose required capabilities and activation time. No UI, Agent or AppLifecycle dependency is introduced.
-
-chatModel(configuration:) returns a lightweight handle bound to a configuration. A default change affects later resolutions. Cloud clients are reused within the root by immutable configuration. Requests sharing a client retain independent cancellation.
-
-SerialChat admits one running local request and by default eight waiting requests. maximumPendingLocalChats changes the waiting capacity. Overflow returns inputBusy. Running cancellation joins native cleanup before the FIFO advances.
+ModelKit exports no model-facing State tree, path registry or JSON State envelope. ModelContainer.usage returns typed operational usage for an already prepared manager. It reports root admission, construction/configuration waiters, current resource phases and optional artifact transfer counts. A read never prepares a manager, constructs a provider or loads a model. ModelManager.resourceUsage and transferStatistics retain native lifecycle/accounting semantics. Actions' Diagnostics.Model supplies the State schema, localized explanations and context rendering.
 
 ## Decision models
 

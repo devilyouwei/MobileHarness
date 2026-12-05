@@ -47,7 +47,7 @@ flowchart TB
 
 ## Lifecycle and failure
 
-Construction is inert. Startup orders diagnostics → storage → model → platform → memoryPressure → ui → executionBindings → actions → gateway → agents → homePreparation. The foundation readiness edges do not create foundation compile dependencies. executionBindings prepares metadata/services, validates Skill coverage and installs host ports before business admission; it does not operate devices.
+Construction is inert. Startup orders diagnostics → storage → model → platform → memoryPressure → ui → executionBindings → actions → gateway → agents → homePreparation. The foundation readiness edges do not create foundation compile dependencies. executionBindings prepares metadata/services, validates Action capability coverage and installs host ports before business admission; it does not operate devices.
 
 Shutdown reverses that order. Agents closes requests and joins roles; Gateway joins transport and Signal delivery; Actions joins scheduling, execution, result delivery and native/business work through its Shell; executionBindings finally unbinds. Startup failure rolls back the current node and completed stages while preserving original and cleanup failures. A failed cleanup prevents replacement.
 
@@ -57,31 +57,23 @@ ForegroundPreparation is root-owned and active only for visible foreground home.
 
 ## System facts and context injection
 
-The App owns the `application.language` preference independently of runtime scope replacement. System mode resolves the first preferred system language at launch and on foreground entry. The existing SwiftUI root receives the resolved locale, while Agent composition and Apple speech selection receive read-only snapshots. A language change preserves root identities, draft forms, navigation, and active work.
+The App owns the application.language preference independently of root replacement. System mode resolves the preferred language at launch and foreground entry. The resolved locale flows to native UI, Agent configuration and speech selection without replacing roots or drafts.
 
-App binds the existing complete classified State inspection read into Agents. It also connects Camera-owned scoped preview snapshots/reset to generic multimodal State, and injects the root Storage cache into Camera. It does not mirror native facts or generate model context. Passive native observation follows Platform lifecycle; Agents requests selected snapshots while its own request admission is live. See [composition](Composition/README.md#native-state-capability-binding) and the [overall State path](../README.md#container-state-read-path).
+Composition injects NativeDeviceCapabilities into Actions' Device app and the existing native UI into app-owned observation Nodes. ApplicationActionAssembly binds narrow typed diagnostic closures to ModelKit usage, Storage/Gateway statistics, root lifecycle flags and role activity. The public DiagnosticsSources contract belongs to Actions. App converts values and holds weak root references; it neither defines State schemas nor assembles prompt context. Missing diagnostic owners fail explicitly.
 
-Application observations flow to the Agents-owned summary source; App does not bind a generic environment-query callback into Actions. Navigation is read from its existing UI State owner. See [composition](Composition/README.md#observation-and-query-composition).
+## Actions context binding
 
-## Reflexive composition
+Actions owns the only public State tree. App injects the configured ActionsContainer into Agents. AgentActionsContext obtains the bound capability tree from that container. AgentActionsContext retains caller-local mounts and consumes the complete Actions text/media context. There is no ApplicationStateInspection registry and no seven-module State protocol.
 
-App binds the seven already-owned module state ports into the exact-path ApplicationStateInspection reader registry. Generic structural encoding stays in that composition adapter; modules own domain fields and state transitions. Agents receives the complete unfiltered inspection read. Skill useStates alone selects exact nodes; Assistant projects the producer-owned complete Business dictionary. Other internal consumers choose independently. No tree tool, background sampler or automatic repair is added. See [Composition](Composition/README.md#internal-state-inspection).
-
-Container snapshots are local; App exact-path resolution does not sample ancestors. Full diagnostic traversal is an explicit inspectTree operation, not the read callback injected into Assistant.
-
-AgentContainer prepares the role requirements. Actions builds the business services, and the Agent preparation validates Skill coverage. ModuleRegistration then configures the Actions execution engine, opens the Gateway configuration ports and supplies both to AgentContainer. Agents installs endpoint bindings during startup. The executionBindings lifecycle node owns rollback of a partially configured scope.
-
-App forwards Home visibility to Actions independently of scene lifecycle. Actions coordinates camera and device cleanup. Agents coordinates role and perception cleanup.
-
-App injects foundation capabilities and deferred repositories through ActionsDependencies. ActionsContainer.makeBusiness returns a scoped root and public camera/device/UI host capabilities; ApplicationContainer caches that root. Business service construction and cleanup remain within Actions.
+ApplicationContainer retains the unique business root. Actions owns Camera previews and clears them on actual closure; App does not install media reset callbacks or cache preview bytes in Storage. Startup loading remains Agent configuration. See [Actions](../Actions/README.md) and [Composition](Composition/README.md).
 
 ## Responsibility boundaries
 
 ApplicationPresentation.prepare requires AppComposition bootstrap; it never starts a module independently. SpeechPerception publishes a complete session presentation capability with stable identity; App adapts it to UI interfaces without reconstructing readiness from optional fields.
 
-Agents declares foreground model requirements. ModelKit returns preparation steps with native readiness and warmup semantics. App owns only activation by scene/home visibility, interaction gating, the generic preparation worker and structural UI-state adaptation. The Actions Shell owns execution resource admission and leases. Gateway routes the invocation and result between registered endpoints. Model error publication classification belongs to Agents' failure channel, while App injects error sinks and structurally projects module errors.
+Agents declares foreground model requirements. ModelKit returns preparation steps with native readiness and warmup semantics. App owns activation by scene/home visibility, interaction gating, the generic preparation worker and structural UI-state adaptation. The Actions Shell owns execution resource admission and leases. The role's execution port submits the invocation and returns its result. Model error publication classification belongs to Agents' failure channel, while App injects error sinks and structurally projects module errors.
 
-ApplicationStateInspection supports exact reads, descriptors and explicit bounded trees. It contains no health ranking, diagnostic allowlist or historical-failure projection. The failure journal remains with its existing owner.
+The failure journal remains with its existing owner; diagnostic reads do not repair business state.
 
 App forwards scene changes to the existing UI island. A Live Activity link activates the scene and preserves navigation. The widget target shares the activity attributes. On process termination the delegate invokes UI's bounded cleanup hook.
 

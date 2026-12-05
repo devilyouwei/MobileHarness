@@ -1,0 +1,414 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "Expression.summary": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Set expressions and loading feedback."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "设置表情和加载反馈。"
+          }
+        }
+      }
+    },
+    "current.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Current expression targets and renderer activity. This is not a pixel receipt."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前表情目标及渲染活动，不代表像素呈现回执。"
+          }
+        }
+      }
+    },
+    "current.fields.base.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Persistent expression restored after overrides."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "覆盖结束后恢复的持久表情。"
+          }
+        }
+      }
+    },
+    "current.fields.effective.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Current display target."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前显示目标。"
+          }
+        }
+      }
+    },
+    "current.fields.loading.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Loading expression is requested."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "是否请求显示加载表情。"
+          }
+        }
+      }
+    },
+    "current.fields.overridden.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A temporary expression override is present."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "是否有临时表情覆盖。"
+          }
+        }
+      }
+    },
+    "current.fields.rendererAvailable.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Native expression renderer is connected."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "原生表情渲染器是否已连接。"
+          }
+        }
+      }
+    },
+    "current.fields.transitioning.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A transition is waiting for the renderer."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "是否有过渡等待渲染器。"
+          }
+        }
+      }
+    },
+    "express.completion": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "One expression transition and restoration finish; cancellation joins override cleanup."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "表情过渡与恢复均已完成。取消时等待覆盖状态清理。"
+          }
+        }
+      }
+    },
+    "express.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Perform one eye expression. A single call awaits transition and restoration. A paired call holds the expression through its body, then restores the parent or current base."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自闭标签执行一次表情演出并恢复。成对标签的开标签呈现表情，闭标签在组内动作结束后恢复外层或当前基础表情。"
+          }
+        }
+      }
+    },
+    "express.parameters.emotion.constraints": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exactly one of: closed, smile, happy, laugh, thinking, surprised, sad, love, angry, scared, playful. clear is invalid; use setExpression for persistent state or clearing."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "可选 closed、smile、happy、laugh、thinking、surprised、sad、love、angry、scared、playful。设置或清除持久表情请使用 setExpression。"
+          }
+        }
+      }
+    },
+    "express.parameters.emotion.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The emotion expressed by the two animated blue eyes; closed smoothly closes both eyelids. No emoji or text glyphs."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前目录支持的表情。"
+          }
+        }
+      }
+    },
+    "express.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Perform expression"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "执行表情"
+          }
+        }
+      }
+    },
+    "setExpression.completion": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Base expression target is committed; visual interpolation is not joined."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "基础表情已提交，视觉过渡可以继续。"
+          }
+        }
+      }
+    },
+    "setExpression.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Set the persistent base eye expression until replaced, cleared or reset on new user speech. Completes on state acceptance, not animation completion. Repeating the same emotion is idempotent."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "设置持续表情或清除为当前中性姿态。"
+          }
+        }
+      }
+    },
+    "setExpression.parameters.emotion.constraints": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exactly one of: clear, closed, smile, happy, laugh, thinking, surprised, sad, love, angry, scared, playful. clear resets the base to neutral."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "可选 clear、closed、smile、happy、laugh、thinking、surprised、sad、love、angry、scared、playful。clear 将基础表情恢复为中性。"
+          }
+        }
+      }
+    },
+    "setExpression.parameters.emotion.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The emotion expressed by the two animated blue eyes; closed smoothly closes both eyelids. No emoji or text glyphs."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前目录支持的表情。"
+          }
+        }
+      }
+    },
+    "setExpression.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Set persistent expression"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "设置持久表情"
+          }
+        }
+      }
+    },
+    "setLoading.completion": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Loading expression state is accepted; does not wait for model preparation or animation loops."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已接受加载表情状态，模型准备与动画循环可继续。"
+          }
+        }
+      }
+    },
+    "setLoading.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show or clear the loading expression on the eyes while resources are being prepared (enabled and a positive revision)."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按 enabled 和正整数 revision，在资源准备期间显示或清除眼部加载表情。"
+          }
+        }
+      }
+    },
+    "setLoading.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Load eyes"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "加载眼部表情"
+          }
+        }
+      }
+    },
+    "setReplyWaiting.completion": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Request waiting state is accepted; the animation loop is not joined."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已接受请求等待状态，动画循环可继续。"
+          }
+        }
+      }
+    },
+    "setReplyWaiting.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show or clear the waiting expression for one request while its reply is pending (enabled and requestID)."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按 enabled 和 requestID，在等待该请求的回复期间显示或清除等待表情。"
+          }
+        }
+      }
+    },
+    "setReplyWaiting.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Request wait"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "等待请求"
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

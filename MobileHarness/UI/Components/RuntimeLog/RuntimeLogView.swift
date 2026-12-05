@@ -172,9 +172,9 @@ import Foundation
                                 + (decision.modelName.map { " · " + $0 } ?? "")
                         ).font(.body.weight(.medium))
                         Text(
-                            (decision.signalStatus != nil
-                                ? appCopy.text("Interrupt signal") : appCopy.text("Adopted result")) + " · "
-                                + (decision.signalStatus.map { appCopy.text($0) } ?? decision.adoptedResult.rawValue)
+                            (decision.interruptStatus != nil
+                                ? appCopy.text("Interruption outcome") : appCopy.text("Adopted result")) + " · "
+                                + (decision.interruptStatus.map { appCopy.text($0) } ?? decision.adoptedResult.rawValue)
                         )
                         .foregroundStyle(
                             decision.isFailure ? .orange : .primary)
@@ -236,13 +236,7 @@ import Foundation
                 if state.visibleDecisions.isEmpty { emptyRow("No matching Decision records") }
                 retention(state.decisionEvictions)
             case .state:
-                Section("Agent state") {
-                    ForEach(state.stateVariables.filter(\.isAgentOwned)) { stateVariableRow($0) }
-                }
-                Section("Skill state") {
-                    ForEach(state.stateVariables.filter { !$0.isAgentOwned }) { stateVariableRow($0) }
-                    if !state.stateVariables.contains(where: { !$0.isAgentOwned }) { emptyRow("No Skill state loaded") }
-                }
+                ForEach(state.stateVariables) { stateVariableRow($0) }
             }
         }
         @ViewBuilder private func stateVariableRow(_ variable: StateVariableItem) -> some View {
@@ -307,21 +301,20 @@ import Foundation
             switch channel {
             case "Camera": return .cyan
             case ActionActivityItem.controlChannel: return .teal
-            case "Caption", "Display": return .indigo
+            case "Avatar": return .indigo
             case "Expression": return .orange
             case "Listening": return .teal
             case "ListeningControl": return .mint
-            case "CameraCancel": return .red
             case "Device": return .blue
             case "History": return .gray
             case "Island": return .purple
-            case "ModelResources": return .brown
+            case "Settings.Models": return .brown
             case "Provider": return .yellow
-            case "Robot": return .orange
+            case "NexArm": return .orange
             case "Speech": return .pink
             case "Vision": return .green
             case "Web": return .gray
-            case "Window": return .purple
+            case "UI": return .purple
             default:
                 let palette: [Color] = [.blue, .purple, .orange, .teal, .pink, .indigo, .brown, .cyan]
                 let hash = channel.utf8.reduce(UInt32(2_166_136_261)) { ($0 ^ UInt32($1)) &* 16_777_619 }

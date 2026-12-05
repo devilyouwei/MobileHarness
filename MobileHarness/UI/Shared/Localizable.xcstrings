@@ -1399,17 +1399,6 @@
         }
       }
     },
-    "Cancel countdown": {
-      "extractionState": "extracted",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "取消倒计时"
-          }
-        }
-      }
-    },
     "Cancel download": {
       "extractionState": "extracted",
       "localizations": {
@@ -2319,17 +2308,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "对话上下文更新失败，本次回复已中止"
-          }
-        }
-      }
-    },
-    "Countdown cancelled": {
-      "extractionState": "extracted",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已取消倒计时"
           }
         }
       }
@@ -10445,18 +10423,18 @@
         }
       }
     },
-    "Interrupt signal": {
+    "Interruption outcome": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Interrupt signal"
+            "value": "Interruption outcome"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "打断信号"
+            "value": "打断结果"
           }
         }
       }
@@ -11068,17 +11046,6 @@
         }
       }
     },
-    "No Skill state loaded": {
-      "extractionState": "manual",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "未加载 Skill 状态"
-          }
-        }
-      }
-    },
     "No conversations yet.": {
       "extractionState": "extracted",
       "localizations": {
@@ -11317,28 +11284,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "语义"
-          }
-        }
-      }
-    },
-    "Skill state": {
-      "extractionState": "manual",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Skill 状态"
-          }
-        }
-      }
-    },
-    "Skills": {
-      "extractionState": "extracted",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "技能"
           }
         }
       }

@@ -1,16 +1,12 @@
-# System tests
+# Settings and resource Action tests
 
-函数契约与能力执行中本目录能力的测试。测试通过真实接口及显式替身验证可观察行为、失败、取消和清理；真实模型及设备用例保留显式 gate。
+These tests exercise observable settings behavior, failures, cancellation and cleanup through real interfaces with explicit substitutes. Real-model and physical-device cases require their separate gates. The historical directory name does not place these capabilities under the System control Node.
 
-## 文件归属
+## Files
 
-- [ProviderDiscoveryTests.swift](ProviderDiscoveryTests.swift)
-- [ProviderSettingsTests.swift](ProviderSettingsTests.swift)
-- [ResourceInventoryTests.swift](ResourceInventoryTests.swift)
-- [ResourcePreferencesTests.swift](ResourcePreferencesTests.swift)
+- [ProviderDiscoveryTests.swift](ProviderDiscoveryTests.swift) invokes ProviderConfiguration with typed discovery and settings ports and checks opaque request arguments.
+- [ProviderSettingsTests.swift](ProviderSettingsTests.swift) covers persistence, multiple URLs, credential cleanup, names, draft isolation, validation and the confirmed provider State before and after restoration. HTTP/HTTPS IP staging uses substitutes and does not establish local-network connectivity on a device.
+- [ResourceInventoryTests.swift](ResourceInventoryTests.swift) covers inventory projection and model package grouping by catalog capability.
+- [ResourcePreferencesTests.swift](ResourcePreferencesTests.swift) invokes ResourceNotices over explicit presentation and inventory ports and checks preference persistence and classified failures.
 
-Provider 设置新增多 URL 配置重开恢复、删除清理及普通文档无密钥回归。
-
-Provider 名称持久化、默认名称生成、独立弹窗草稿、重复 URL 和空名称校验由自动化回归覆盖；原生弹窗布局与粘贴需设备验收。
-
-providerSettingsStagesHTTPIPConfiguration 覆盖 HTTP/HTTPS IP provider 的私有保存请求准入；使用替身服务，不代表真机局域网连通性。
+Native settings layout and paste behavior require device acceptance.

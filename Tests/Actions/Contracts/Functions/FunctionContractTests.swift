@@ -64,3 +64,63 @@ private actor ContractReportSink: FunctionReporting {
         ])
     }
 }
+
+@Test func lifecycleMethodsValidateOnlyTheirOwnParameters() async throws {
+    let path = try #require(ActionIdentifier(path: "Fixture.Parameters.run"))
+    let context = ActionExecutionContext(source: "fixture", sessionID: "s", inputID: "i", sequence: 0)
+    func input(_ parameters: [String: String]) -> FunctionInvocation {
+        .init(
+            call: .init(actionPath: path, parameters: parameters), context: context,
+            executionID: "fixture", results: ContractReportSink())
+    }
+    let function = ActionFunction(
+        path: path, declaration: .init(path: path, doc: "Phase arguments", parameters: [.init("id")]),
+        displayName: "Fixture", kind: .finite, completion: "Done",
+        phases: .init(
+            start: { value in
+                _ = try ActionArguments(value.call.parameters).requiredString("session", maximumUTF8Bytes: 64)
+            }, end: { _ in }),
+        handler: { value in
+            _ = try ActionArguments(value.call.parameters).requiredString("id", maximumUTF8Bytes: 64)
+        })
+    let start = input(["session": "one", "extra": "ignored"])
+    try function.validateInput(start)
+    try await ActionTagRuntime.$current.withValue(.init(boundary: .start)) {
+        _ = try await function.handler(start)
+        await #expect(throws: ActionArguments.ValidationError.self) {
+            _ = try await function.handler(input(["id": "unused"]))
+        }
+    }
+    try await ActionTagRuntime.$current.withValue(.init(boundary: .end)) {
+        _ = try await function.handler(input([:]))
+    }
+    _ = try await function.handler(input(["id": "one", "extra": "ignored"]))
+    await #expect(throws: ActionArguments.ValidationError.self) {
+        _ = try await function.handler(input(["session": "unused"]))
+    }
+}
+
+@Test func stateProjectionKeepsOriginalMediaBytesAndDescriptions() throws {
+    let image = ContextImage(id: "photo", width: 2, height: 3, data: Data([1, 2]), description: "Current photo")
+    let audio = ContextAudio(
+        id: "clip", mimeType: "audio/wav", data: Data([3, 4]),
+        description: "Recorded voice")
+    let snapshot = MultimodalContextSnapshot(facts: Data("null".utf8), images: [image], audio: [audio])
+    let value = ActionStateProjection.snapshot(snapshot)
+    #expect(value.images.first?.data == Data([1, 2]))
+    #expect(value.images.first?.description == "Current photo")
+    #expect(value.audio.first?.data == Data([3, 4]))
+    #expect(value.audio.first?.description == "Recorded voice")
+    let plain = try ActionStateProjection.snapshot(["title": "Window"])
+    #expect(try JSONDecoder().decode([String: String].self, from: plain.facts) == ["title": "Window"])
+    #expect(plain.images.isEmpty && plain.audio.isEmpty)
+}
+
+@Test func everyActionAcceptsAnOrdinaryRunAndPairedSupportIsAdditional() throws {
+    #expect(ActionTagForm.single.acceptsPair == false)
+    #expect(ActionTagForm.both.acceptsPair)
+    #expect(ActionTagForm(rawValue: "paired") == nil)
+    #expect(throws: DecodingError.self) {
+        try JSONDecoder().decode(ActionTagForm.self, from: Data("\"paired\"".utf8))
+    }
+}

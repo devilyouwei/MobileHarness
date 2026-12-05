@@ -8,17 +8,16 @@ struct MemoryHistoryWorkflow {
         let output: AgentOutput
         let input: AgentInput
     }
-    private enum Step { case deletion, archive, title }
+    private enum Step { case list, deletion, archive, title }
     private var pending: (input: AgentInput, callID: String, step: Step)?
-    private static let archive = InternalTool(path: "History.Conversation.startNew")
-    private static let title = InternalTool(path: "History.Conversation.summarize", required: ["id"])
-    private static let deletion = InternalTool(path: "History.Conversation.delete", required: ["id"])
-    private static let clearLogs = InternalTool(path: "History.Conversation.clearLogs", optional: ["requestID"])
-    static let presentation = InternalTool(path: "UI.HistoryPresentation.showHistory")
+    private static let archive = InternalTool(path: "History.startNew")
+    private static let title = InternalTool(path: "History.summarize", required: ["id"])
+    private static let deletion = InternalTool(path: "History.delete", required: ["id"])
+    private static let clearLogs = InternalTool(path: "History.clearLogs", optional: ["requestID"])
+    private static let list = InternalTool(path: "History.list", required: ["offset", "limit"])
     static func runtimeCapabilities() throws -> CapabilityRegistry {
         try CapabilityRegistry(internalTools: [
-            presentation, deletion, archive, title, clearLogs,
-            InternalTool(path: "History.Conversation.readFull"),
+            list, deletion, archive, title, clearLogs,
         ])
     }
 
@@ -48,7 +47,7 @@ struct MemoryHistoryWorkflow {
             if result.isError {
                 outputs.append(StepOutput(output: .control("history.delete.failed"), input: active.input))
             } else {
-                outputs.append(StepOutput(output: .toolCall(try Self.presentation.call([:])), input: active.input))
+                outputs.append(StepOutput(output: .control("history.finished"), input: active.input))
             }
         case .archive:
             guard !result.isError else {
@@ -62,10 +61,8 @@ struct MemoryHistoryWorkflow {
             guard archived is NSNull || (archived as? String).flatMap(BusinessRecordID.init(rawValue:)) != nil else {
                 throw CommunicationError.invalidPayload
             }
-            outputs.append(StepOutput(output: .toolCall(try Self.presentation.call([:])), input: active.input))
             outputs.append(StepOutput(output: .control("history.finished"), input: active.input))
-        case .title:
-            outputs.append(StepOutput(output: .toolCall(try Self.presentation.call([:])), input: active.input))
+        case .list, .title:
             outputs.append(
                 StepOutput(
                     output: .control(result.isError ? "history.failed" : "history.finished"), input: active.input))
@@ -77,9 +74,15 @@ struct MemoryHistoryWorkflow {
 
     private mutating func receiveIntent(_ message: AgentMessage, input: AgentInput) throws -> [StepOutput] {
         var outputs: [StepOutput] = []
-        guard message.contract == MemoryHistoryIntent.contract, let intent = message.historyIntent else {
+        guard [MemoryHistoryIntent.contract, MemoryHistoryIntent.requestContract].contains(message.contract),
+            let intent = message.historyIntent
+        else {
             throw CommunicationError.invalidPayload
         }
+        let fromUser =
+            input.metadata.source == "user" && input.metadata.origin == .local
+            || (input.metadata.source == AgentID.applicationControl.rawValue && input.metadata.origin == .agent
+                && input.metadata.incarnation != nil)
         switch intent {
         case .cancel(let id):
             guard input.metadata.source == "runtime", id == input.id, pending == nil || pending?.input.id == id
@@ -89,13 +92,15 @@ struct MemoryHistoryWorkflow {
             pending = nil
             outputs.append(StepOutput(output: .control("history.cancelled"), input: input))
         case .refresh:
-            guard input.metadata.source == "user" || AgentFixedTaskInput.isTrusted(input) else {
+            guard fromUser || AgentFixedTaskInput.isTrusted(input) else {
                 throw CommunicationError.invalidPayload
             }
             guard pending == nil else { throw CommunicationError.capacityExceeded }
-            outputs.append(StepOutput(output: .toolCall(try Self.presentation.call([:])), input: input))
+            let call = try Self.list.call(["offset": "0", "limit": "5"])
+            pending = (input, call.id, .list)
+            outputs.append(StepOutput(output: .toolCall(call), input: input))
         case .startNew:
-            guard input.metadata.source == "user" || AgentFixedTaskInput.isTrusted(input) else {
+            guard fromUser || AgentFixedTaskInput.isTrusted(input) else {
                 throw CommunicationError.invalidPayload
             }
             guard pending == nil else { throw CommunicationError.capacityExceeded }
@@ -103,7 +108,7 @@ struct MemoryHistoryWorkflow {
             pending = (input, call.id, .archive)
             outputs.append(StepOutput(output: .toolCall(call), input: input))
         case .summarize(let id):
-            guard input.metadata.source == "user" || AgentFixedTaskInput.isTrusted(input) else {
+            guard fromUser || AgentFixedTaskInput.isTrusted(input) else {
                 throw CommunicationError.invalidPayload
             }
             guard pending == nil else { throw CommunicationError.capacityExceeded }
@@ -111,13 +116,13 @@ struct MemoryHistoryWorkflow {
             pending = (input, call.id, .title)
             outputs.append(StepOutput(output: .toolCall(call), input: input))
         case .clearLogs(let id):
-            guard input.metadata.source == "user", pending == nil else { throw CommunicationError.unauthorized }
+            guard fromUser, pending == nil else { throw CommunicationError.unauthorized }
             let call = try Self.clearLogs.call(
                 id.map { ["requestID": $0] } ?? [:])
             pending = (input, call.id, .deletion)
             outputs.append(StepOutput(output: .toolCall(call), input: input))
         case .delete(let id):
-            guard input.metadata.source == "user" || AgentFixedTaskInput.isTrusted(input) else {
+            guard fromUser || AgentFixedTaskInput.isTrusted(input) else {
                 throw CommunicationError.invalidPayload
             }
             guard pending == nil else { throw CommunicationError.capacityExceeded }

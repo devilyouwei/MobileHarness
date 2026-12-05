@@ -1,12 +1,12 @@
-# Support tests
+# Actions test support
 
-## 执行与时钟隔离
+## Execution and isolation
 
-普通用例并发执行，LiveRuntimeTests 与原生窗口用例在独立阶段串行执行；任一阶段失败仍执行另一阶段并返回失败。涉及真实捕获新鲜度、机械期限、媒体到期和进程级 AppKit 状态的用例使用该阶段，用例内部业务并发仍保留。合成突发用例可显式注入采样间隔；默认 cadence／freshness 用例继续校验生产预算。
+Ordinary tests may run concurrently. Timing-sensitive and native presentation suites run separately; their failures remain visible. Tests use explicit endpoints and synthetic media where real hardware is outside the tested boundary.
 
-## 文件归属
+## Files
 
-- [ActionCatalogFixture.swift](ActionCatalogFixture.swift)
-- [ActionTestRegistry.swift](ActionTestRegistry.swift)
-- [BehaviorContractFixtures.swift](BehaviorContractFixtures.swift)
-- [ResolvedCallSupport.swift](ResolvedCallSupport.swift)
+- [ActionCatalogFixture.swift](ActionCatalogFixture.swift) installs bundled metadata for catalog assertions.
+- [ActionTestRegistry.swift](ActionTestRegistry.swift) supplies test-owned registry construction.
+- [BehaviorContractFixtures.swift](BehaviorContractFixtures.swift) supplies invocation adapters, partial host assemblies and typed UI effect substitutes. NexArm fixtures take the bound definitions from a concrete App and install only their intended functions. ClosureExpressionPort, ClosureAvatarUpdates and ClosureFeedbackPort inject typed effects and report unconfigured operations. UnusedProviderSettings and UnusedResourceInventory fail if a test crosses its declared boundary.
+- [ResolvedCallSupport.swift](ResolvedCallSupport.swift) supplies test-owned call resolution helpers.

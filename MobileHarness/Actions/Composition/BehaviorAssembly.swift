@@ -1,6 +1,8 @@
 import CallRuntime
 import ExecutionRuntime
 import FunctionContracts
+import PlatformKit
+import UI
 
 /// Pure behavior assembly. Device creation and runtime lifetime stay with the host.
 public struct BehaviorAssembly: Sendable {
@@ -9,13 +11,20 @@ public struct BehaviorAssembly: Sendable {
     public let functions: FunctionRegistry
     public let actions: ActionRegistry
     public let tools: ToolRegistry
+    public let appStates: [BoundAppState]
     public let toolPaths: Set<String>
 
     public init(
-        presentation: any UIPresentationCapability & UIUpdateCapability,
+        foregroundTasks: (any ForegroundTaskAccess)? = nil, speaking: (any SpeakingPolicyAccess)? = nil,
+        messenger: (any PeerMessageSending)? = nil, ui: UIContainer? = nil, diagnostics: DiagnosticsSources? = nil,
+        vision: VisionContainer? = nil, arm: NexArmControlService? = nil,
+        cameraExecution: (@MainActor @Sendable () -> CameraExecutionFacts)? = nil,
+        nativeDevice: (any NativeDeviceCapabilities)? = nil,
+        applicationLanguage: @escaping @Sendable () -> String? = { nil },
+        presentation: any ExpressionPresentationCapability & AvatarPresentationCapability,
         playback: any SpeechPlaybackCapability,
         pose: any PosePresentationCapability,
-        historyPresentation: any HistoryPresentationCapability, camera: any CameraControlCapability,
+        camera: any CameraControlCapability,
         history: any HistoryQueryCapability, historyMutations: any HistoryMutationCapability,
         fullHistory: (any HistoryFullReadCapability)? = nil,
         album: (any PhotoAlbumCapability)? = nil,
@@ -27,7 +36,6 @@ public struct BehaviorAssembly: Sendable {
         island: (any IslandControlCapability)? = nil,
         modelResources: any ModelResourceCapability, resourcePreferences: any ModelResourcePreferencesCapability,
         resourceInventory: any ModelResourceInventoryCapability,
-        resourcePresentation: any ResourcePresentationCapability,
         providerDiscovery: any ProviderDiscoveryCapability,
         providerSettings: any ProviderSettingsCapability, device: any DeviceControlCapability,
         feedback: (any UIFeedbackCapability)? = nil,
@@ -41,25 +49,29 @@ public struct BehaviorAssembly: Sendable {
         aim: @escaping @Sendable (Double, Double, any FunctionInput) async throws -> Void
     ) throws {
         let modules = CapabilityModules.builtIn(
+            foregroundTasks: foregroundTasks, speaking: speaking, ui: ui, diagnostics: diagnostics, vision: vision,
+            arm: arm, cameraExecution: cameraExecution,
+            nativeDevice: nativeDevice,
+            applicationLanguage: applicationLanguage,
             presentation: presentation, playback: playback, pose: pose,
-            historyPresentation: historyPresentation, camera: camera,
+            camera: camera,
             history: history, historyMutations: historyMutations, fullHistory: fullHistory, album: album,
             albumWindow: albumWindow,
             windows: windows, presentationInteraction: presentationInteraction, web: web, artifacts: artifacts,
             island: island,
             modelResources: modelResources,
             resourcePreferences: resourcePreferences, resourceInventory: resourceInventory,
-            resourcePresentation: resourcePresentation, providerDiscovery: providerDiscovery,
+            providerDiscovery: providerDiscovery,
             providerSettings: providerSettings, device: device,
             feedback: feedback, listening: listening, listeningGesture: listeningGesture,
             detection: detection, loading: loading,
             bluetoothStatus: bluetoothStatus, gesture: gesture,
             shakeBase: shakeBase, aim: aim)
-        try self.init(capabilityModules: modules)
+        try self.init(capabilityModules: modules, rootFunctions: SystemActionApp.functions(messenger: messenger))
     }
 
-    public init(capabilityModules: [any CapabilityModule]) throws {
-        let catalog = try CapabilityCatalog(modules: capabilityModules)
+    public init(capabilityModules: [any CapabilityModule], rootFunctions: [ActionFunction] = []) throws {
+        let catalog = try CapabilityCatalog(modules: capabilityModules, rootFunctions: rootFunctions)
         let bindings = try ActionBindingCatalog(definitions: catalog.definitions.map(BehaviorProtocolBindings.bind))
         // Route descriptors describe the requested protocol. The submitted Action carries its actual Channel.
         try self.init(
@@ -67,16 +79,17 @@ public struct BehaviorAssembly: Sendable {
                 ScheduledActions(
                     definitions: bindings.actions.definitions.map {
                         ActionBinding(
-                            function: $0.function, protocols: [.action], executionPolicy: .scheduled(channel: "main"),
+                            function: $0.function, protocols: [.action], executionPolicy: .scheduled,
                             directResultPolicy: $0.directResultPolicy)
                     })
             ], toolModules: [bindings.tools],
-            functions: FunctionRegistry(definitions: catalog.definitions))
+            functions: FunctionRegistry(definitions: catalog.definitions), appStates: catalog.appStates)
     }
 
     /// Explicit catalog injection for isolated tests or other hosts; never runtime discovery.
     public init(
-        actionModules: [any ActionModule], toolModules: [any ToolModule], functions: FunctionRegistry? = nil
+        actionModules: [any ActionModule], toolModules: [any ToolModule], functions: FunctionRegistry? = nil,
+        appStates: [BoundAppState] = []
     ) throws {
         let store =
             try functions
@@ -96,6 +109,7 @@ public struct BehaviorAssembly: Sendable {
                     function: try store.definition(for: $0.path), protocols: [.tool],
                     executionPolicy: $0.executionPolicy, directResultPolicy: $0.directResultPolicy)
             }
+        self.appStates = appStates
         self.functions = store
         self.actions = actions
         self.tools = tools

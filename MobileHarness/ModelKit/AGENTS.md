@@ -1,25 +1,26 @@
-# ModelKit 开发规范
+# ModelKit development guide
 
-适用于本目录及其子目录。先读[仓库规则](../../AGENTS.md)、[模块设计](README.md)和受影响的能力或后端 README。
+Read the [repository rules](../../AGENTS.md), [module design](README.md) and each affected capability README. Independent model inference and artifact lifecycle.
 
-## 职责归属
+## Ownership
 
-| 位置 | 开发职责 |
+| Area | Responsibility |
 | --- | --- |
-| 模块根、[Support/Core](Support/Core/README.md) | SDK 入口、中立输入输出值、模型错误、会话、流、租约与取消。 |
-| [Language](Language/README.md)、[Speech](Speech/README.md)、[Vision](Vision/README.md) | 各能力的接口及提供方实现。各模型自行拥有 tokenizer、提示协议、张量布局和算法状态。 |
-| [Support/Backends](Support/Backends/README.md) | 可复用原生推理后端与张量执行机制。 |
-| [Support/Management](Support/Management/README.md)、[Support/Config](Support/Config/README.md) | 制品目录、下载校验、注册、驻留管理、能力默认装配。 |
-| [Support/Speech](Support/Speech/README.md) | SDK 内共享的语音转换机制。 |
+| Root and [Support/Core](Support/Core/README.md) | Neutral values, errors, sessions, streams, leases and cancellation. |
+| [Language](Language/README.md), [Speech](Speech/README.md), [Vision](Vision/README.md) | Capability ports and providers; each model owns tokenizers, wire protocols, tensor layouts and algorithm state. |
+| [Support/Backends](Support/Backends/README.md) | Reusable native inference execution and tensor mechanisms. |
+| [Support/Management](Support/Management/README.md), [Support/Config](Support/Config/README.md) | Artifact catalog/download verification, registration, residency and default provider assembly. |
+| [Support/Speech](Support/Speech/README.md) | Reusable SDK speech conversion. |
 
-## 开发边界
+## Development boundaries
 
-- 保持基础 SDK 独立。依赖限于本模块目标、系统框架和已批准第三方库。禁止引用其他项目模块的类型或运行时。使用 ModelKit 自有中立值和窄协议供外部注入。
-- 处理推理与制品生命周期。禁止在 SDK 内决定 Agent 任务、业务提示词和历史选择、录音播放、设备行为或界面状态。模型专用协议写在其实现中，可复用图执行机制写在后端。
-- 保持请求、会话和作用域所有权。流明确容量、溢出、取消和末尾语义。模型未加载、不兼容、下载失败或推理失败以明确错误报告，禁止伪造结果或悄悄更换提供方。
-- 制品走已有目录和安装链路，使用已固定版本及校验规则。禁止把权重、凭据或样本放入源码。SDK 持有制品下载和驻留，业务方通过公开能力配置和请求。
-- App 工程接线验证放 [Swift 测试](../../Tests/ModelKit/README.md)。模型效果、提示词矩阵和性能对照按[实验规则](../../experiments/AGENTS.md)执行。
+- Depend only on this module's targets, system frameworks and approved dependencies. Never reference other project modules; use neutral injected values and narrow protocols.
+- Own inference/artifact lifecycle. Do not choose Agent tasks, business prompts/history, recording/playback, device behavior or UI state. Model-specific protocols belong to providers, shared graph execution to backends.
+- Expose native usage/accounting values without public State schemas, model paths, reader registries or prompt serialization. Actions owns diagnostic State projection.
+- Preserve request/session/scope ownership. Specify stream bounds, overflow, cancellation and completion. Missing/incompatible artifacts, load failures and inference failures must remain explicit; never fabricate results or silently switch active providers.
+- Use the pinned artifact/install pipeline. Keep weights, credentials and samples out of source. Host configuration selects capabilities through public interfaces.
+- Engineering wiring belongs to [Swift tests](../../Tests/ModelKit/README.md). Model quality, prompt matrices and performance follow [experiment rules](../../experiments/AGENTS.md).
 
-## 示例
+## Example
 
-新增语言后端时，在 [Language/LLM](Language/LLM/README.md) 的提供方实现模型适配，复用中立请求与流接口。在现有制品目录和默认装配注册，再通过缺失制品、取消和正常输出场景验证。启用真实模型之前按仓库验证入口确认预算、制品版本和平台支持。
+A language backend implements its provider under Language/LLM and reuses neutral request/stream contracts. Register artifacts/default bindings through existing owners and cover missing artifacts, cancellation and successful output before opt-in real-model acceptance.

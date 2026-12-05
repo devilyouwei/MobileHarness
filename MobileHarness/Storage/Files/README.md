@@ -26,7 +26,7 @@ FileStorageError conforms to Equatable and Sendable like other storage value err
 
 ## Passive state reads
 
-FilesContainer.stateSnapshot returns StorageCore.StorageStateSnapshot directly; closed and file/document handle counts are Runtime, sampled under the same mutex. The returned snapshot.stateDescriptor reflects the same sampled data. Paths, keys and document data are excluded. It does not call start, create a directory, open a file or alter admission.
+FilesContainer.statistics returns closed/file/document counts under its existing lock. It creates no directory, opens no file and changes no admission. Paths, keys and document data remain excluded. Public State formatting belongs to Actions.
 
 ## Bounded file-backed media
 

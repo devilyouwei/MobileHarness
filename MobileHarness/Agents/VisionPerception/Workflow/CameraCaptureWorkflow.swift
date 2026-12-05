@@ -11,21 +11,21 @@ struct CameraCaptureWorkflow {
     private var pending: Pending?
     private(set) var lastResult: ToolResult?
     private static let permissions = [
-        "open", "close", "flip", "retry", "takePhoto", "savePhoto", "configure", "cancelCapture",
+        "open", "close", "flip", "retry", "takePhoto", "savePhoto", "configure",
     ].map {
         InternalTool(
-            path: "Camera.Capture." + $0, required: $0 == "flip" ? ["facing"] : [],
+            path: "Camera." + $0, required: $0 == "flip" ? ["facing"] : [],
             optional: $0 == "configure"
                 ? ["mode", "delaySeconds", "flash", "zoom", "durationSeconds"]
                 : $0 == "savePhoto" ? ["previewID"] : [])
     }
     private static let videoPermissions = ["startRecording", "stopRecording", "saveVideo", "ignoreVideo"].map {
         InternalTool(
-            path: "Camera.Video." + $0, required: $0 == "startRecording" ? [] : ["recordingID"],
-            optional: $0 == "startRecording" ? ["waitForCompletion"] : [])
+            path: "Camera." + $0, required: $0 == "startRecording" ? [] : ["recordingID"],
+            optional: [])
     }
     private static let perceptionPermissions = ["open", "close", "flip", "retry"].map {
-        InternalTool(path: "Camera.Perception." + $0 + "Vision", required: $0 == "flip" ? ["facing"] : [])
+        InternalTool(path: "Camera." + $0 + "Vision", required: $0 == "flip" ? ["facing"] : [])
     }
     static func runtimeCapabilities(_ capabilities: CapabilityRegistry) throws -> CapabilityRegistry {
         try capabilities.adding(internalTools: permissions + perceptionPermissions + videoPermissions)
@@ -83,7 +83,6 @@ struct CameraCaptureWorkflow {
                 ]
             }
             // Interactive commands release the role/UI slot once native recording starts.
-            if intent.operation == .startRecording { arguments["waitForCompletion"] = "false" }
             if let id = intent.recordingID { arguments["recordingID"] = id }
             if let id = intent.previewID { arguments["previewID"] = id }
             let permitted = try permission.call(arguments)

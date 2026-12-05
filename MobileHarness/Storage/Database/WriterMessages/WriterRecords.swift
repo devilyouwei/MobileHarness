@@ -10,19 +10,17 @@ public struct WriterDecisionMetadata: Codable, Sendable {
     public var delegateID: String? = nil
     public let workspaceID: String?
     public let mode: String
-    public let skills: [String: Int]
     public var catalogJSON: String
     public let delegationGoal: String?
     public let execution: String?
     public init(
-        workspaceID: String?, mode: String, skills: [String: Int], catalogJSON: String, delegationGoal: String? = nil,
+        workspaceID: String?, mode: String, catalogJSON: String, delegationGoal: String? = nil,
         execution: String? = nil
     ) {
         self.delegationGoal = delegationGoal
         self.execution = execution
         self.workspaceID = workspaceID
         self.mode = mode
-        self.skills = skills
         self.catalogJSON = catalogJSON
     }
 }

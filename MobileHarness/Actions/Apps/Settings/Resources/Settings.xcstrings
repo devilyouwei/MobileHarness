@@ -1,0 +1,209 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "Settings.doc": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Load Bluetooth for peripheral connections, Models for packages and transfer progress, or Provider for the confirmed cloud selection."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "加载 Bluetooth 操作外设连接，加载 Models 查看模型包与下载进度，加载 Provider 查看已确认的云端模型配置。"
+          }
+        }
+      }
+    },
+    "Settings.summary": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inspect settings and discover Bluetooth, model resources and cloud provider configuration."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "查看设置状态，探索蓝牙、模型资源与云端配置。"
+          }
+        }
+      }
+    },
+    "settings.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Native editable configuration and its load/save activity, excluding credentials. A draft is not proof of persisted configuration."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "原生配置草稿及加载、保存活动，不含凭据。草稿不代表已持久化配置。"
+          }
+        }
+      }
+    },
+    "settings.fields.available.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Settings presentation accepts updates."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "设置呈现是否接受更新。"
+          }
+        }
+      }
+    },
+    "settings.fields.enabled.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cloud-provider switch in the editable draft, not saved configuration."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "可编辑草稿中的云服务开关，不代表已保存。"
+          }
+        }
+      }
+    },
+    "settings.fields.loading.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Provider or model discovery is in progress."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "是否正在发现服务商或模型。"
+          }
+        }
+      }
+    },
+    "settings.fields.problem.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Classified operation failure; excludes credentials."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "分类的操作失败，不包含凭证。"
+          }
+        }
+      }
+    },
+    "settings.fields.saving.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Settings save is in progress."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "是否正在保存设置。"
+          }
+        }
+      }
+    },
+    "speechCheck.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Native speech diagnostic activity; reading does not start a check or expose native settings controls."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "原生语音诊断活动；读取不会启动检查，也不开放原生设置控制。"
+          }
+        }
+      }
+    },
+    "speechCheck.fields.available.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diagnostic presentation accepts updates."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "诊断呈现是否接受更新。"
+          }
+        }
+      }
+    },
+    "speechCheck.fields.running.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Native speech diagnostic is running."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "原生语音诊断是否运行中。"
+          }
+        }
+      }
+    },
+    "speechCheck.fields.stopping.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Native speech diagnostic is stopping."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "原生语音诊断是否正在停止。"
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

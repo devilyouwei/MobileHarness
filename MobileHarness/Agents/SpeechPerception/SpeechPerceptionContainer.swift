@@ -12,20 +12,11 @@
     @available(iOS 27, *)
     @MainActor @Observable
     public final class SpeechPerceptionContainer {
-        public func stateSnapshot() async throws -> AgentStateSnapshot {
-            try Task.checkCancellation()
-            let presentationFailure = await agent?.presentationFailure
+        public func activity() async -> AgentRoleActivity {
             let status = await agent?.status()
-            return AgentStateSnapshot(
-                path: "agents.speechperception",
-                business: ["lifecyclePhase": .lifecyclePhase(status?.lifecycle, closed: closed)],
-                runtime: [
-                    "presentationFailure": presentationFailure.map { .text($0) } ?? .unknown,
-                    "rolePhase": status.map { .text($0.lifecycle.rawValue) } ?? .unknown,
-                    "queuedInputs": status.map { .count($0.queuedInputs) } ?? .unknown,
-                    "processedInputs": status.map { .count($0.processedInputs) } ?? .unknown, "closed": .flag(closed),
-                    "installed": .flag(agent != nil),
-                ])
+            return .init(
+                id: "speechperception", phase: status?.lifecycle.rawValue, queuedInputs: status?.queuedInputs,
+                processedInputs: status?.processedInputs, installed: agent != nil, closed: closed)
         }
 
         @ObservationIgnored private var agent: SpeechPerceptionAgent?
@@ -75,18 +66,18 @@
             agent = value
             manager = runtime.manager
             try await runtime.manager.start(.speechPerception)
-            let consumer = try await runtime.output.consumer(for: value)
-            await value.bindPresentation(consumer)
+            let binding = try await runtime.output.bindOutput(for: value)
+            await value.bindPresentation(binding.execution)
             outputTask = Task {
                 do {
-                    try await IndependentOutputWorkflow.consumeSignals(
+                    try await IndependentOutputWorkflow.consumeOutputs(
                         value.outputs, publicationChannels: value.descriptor.publicationChannels
                     ) { envelope in
                         do {
                             if case .toolCall = envelope.output {
-                                try await consumer.callTool(envelope)
+                                try await binding.execution.callTool(envelope)
                             } else {
-                                try await consumer.execute(envelope)
+                                try await binding.route(envelope)
                             }
                         } catch is CancellationError {
                             throw CancellationError()

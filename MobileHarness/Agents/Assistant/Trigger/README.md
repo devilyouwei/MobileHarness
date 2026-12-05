@@ -1,12 +1,26 @@
-# Assistant state triggers
+# Assistant Trigger admission
 
-Assistant registers trigger handlers for its declared state variables. A validated state write supplies the previous value, normalized new value and request context.
+[Development guide](../../AGENTS.md) · [Assistant](../README.md) · [Shared Trigger runtime](../../Support/README.md)
 
-[Controls](../Controls/README.md#state-reads-and-writes) validates a host or model write and passes its normalized value, previous table value and request context to the shared trigger dispatcher. At worker initialization, [AssistantTriggers.swift](AssistantTriggers.swift) binds handler names and validates the role schema.
+Assistant exposes typed admission for a role-owned foreground workflow. The application currently starts no Trigger subscriptions. Engineering fixtures exercise admission and the shared runtime with synthetic State and time.
 
-| Handler | Condition and effect | Publication |
-| --- | --- | --- |
-| [ListeningTrigger.swift](ListeningTrigger.swift) | Applies the listening setting to the input coordinator. When the model puts an active listener into quiet mode, the handler cancels speech for the matching initiating input. | Returns `.publish` so Controls commits the variable and wake condition together. |
-| [TaskTrigger.swift](TaskTrigger.swift) | Opens, replaces or closes the foreground goal according to the requested value, active record, summary and decision mode. | Returns `.handled` because the goal record owns the value. |
+```swift
+let speaking = ActionIdentifier(domain: "Speech", module: "", function: "speaking")
+let currentTask = ActionIdentifier(domain: "Task", module: "", function: "current")
 
-To add a trigger, bind the variable’s `trigger` in the role’s `Agent.json`, implement its condition and effect here, and register the same name in `makeStateTriggers()`. The handler decides whether a write needs an effect. A repeated value can carry a new wake condition. A thrown error propagates to the writer before table publication. The [shared dispatcher](../../Support/Context/AgentStateTriggers.swift) rejects overlapping calls to the same handler.
+AgentTriggerRule(
+    id: "taskReady",
+    observedPaths: [speaking, currentTask],
+    matches: { sample in
+        let policy = try sample.value(SpeakingPolicySnapshot.self, at: speaking)
+        let task = try sample.value(ForegroundTaskSnapshot?.self, at: currentTask)
+        return policy.enabled && task == nil
+    },
+    run: { invocation in
+        try await workflow.recordReadiness(invocation.occurrenceID)
+    })
+```
+
+The workflow in this example is a role-local dependency. Use the task callback to perform the typed work and handle cancellation. Recheck cancellation and the invocation's foreground gate before starting a new effect after a suspension. Provide a stable rule ID, describe its predicate, and give it a deadline that fits the conditions. Clock-based rules can compute the current or next half-open window. A window's start identifies the schedule occurrence. Measured inputs can have an additional freshness bound in the predicate.
+
+The Assistant worker checks its foreground permission, input admissions, active rounds and open user goal before reserving the workflow. A goal waiting for confirmation counts as occupied even when the current round is idle. The admission reservation is released when the callback settles. Existing user input drains next. Trigger work enters through the typed admission method and carries an occurrence ID.

@@ -480,15 +480,6 @@ public actor ResourceCoordinator {
         if let cleanupFailure { throw cleanupFailure }
     }
 
-    /// Standalone compatibility entry point; lifecycle failures remain observable.
-    public func shutdown() async {
-        do { try await closeLifecycle(permanently: true) } catch {
-            if cleanupFailure == nil {
-                cleanupFailure = NativeCleanupFailure(errors: [error])
-            }
-        }
-    }
-
     private func validateDuration(_ duration: Duration) throws {
         guard duration > .zero, duration <= ExecutionLimits.Resources.maximumLeaseDuration else {
             throw ResourceError.invalidDuration

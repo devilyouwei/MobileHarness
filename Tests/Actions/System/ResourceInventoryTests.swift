@@ -1,9 +1,9 @@
-import Actions
 import Foundation
 import Gateway
 import PlatformKit
 import Testing
 
+@testable import Actions
 @testable import Agents
 
 private actor InventoryFixture: ModelResourceInventoryCapability {
@@ -104,4 +104,29 @@ private actor InventoryFixture: ModelResourceInventoryCapability {
     #expect(await fixture.reads == 3)
     #expect(await runtime.agent.status().queuedInputs == 0)
     await runtime.shutdown()
+}
+
+@Test(.actionCatalog) @MainActor func modelStateGroupsPackagesByCatalogCapabilityWithoutASettingsPage() async throws {
+    let fixture = InventoryFixture()
+    await fixture.set([
+        .init(id: "voice", name: "Voice", capability: "synthesis", bytes: 30, phase: .installed),
+        .init(id: "chat", name: "Chat", capability: "chat", bytes: 20, completedBytes: 12, phase: .downloading),
+    ])
+    let node = SettingsModels(
+        resources: ResourceModels(
+            resources: UnusedModelResourceCapability(), preferences: UnusedModelResourcePreferencesCapability(),
+            inventory: fixture))
+    let state = try #require(node.appStates.first)
+    #expect(state.declaration.path.description == "Settings.Models.inventory")
+    struct Inventory: Decodable {
+        struct Group: Decodable {
+            let capability: String
+            let items: [ModelResourceFact]
+        }
+        let groups: [Group]
+    }
+    let inventory = try await JSONDecoder().decode(Inventory.self, from: state.read().facts)
+    #expect(inventory.groups.map(\.capability) == ["chat", "synthesis"])
+    #expect(inventory.groups.first?.items.first?.completedBytes == 12)
+    #expect(await fixture.reads == 1)
 }

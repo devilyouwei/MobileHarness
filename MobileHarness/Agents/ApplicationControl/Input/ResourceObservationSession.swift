@@ -37,7 +37,11 @@ import ModelKit
                 for try await _ in stream {
                     try Task.checkCancellation()
                     guard self.epoch == current else { break }
-                    try await self.changed()
+                    do { try await self.changed() } catch {
+                        try Task.checkCancellation()
+                        guard self.epoch == current else { break }
+                        self.failed(error)
+                    }
                 }
                 if !Task.isCancelled, self.epoch == current { throw CocoaError(.fileReadUnknown) }
             } catch {

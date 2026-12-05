@@ -32,3 +32,7 @@ Applies to this directory and its descendants. Read the [repository rules](../..
 ## Example
 
 Workspace updates use the atomic write capability in [Files](Files/README.md) and the transaction contract of the [database file index](Database/README.md#工作区文件索引). The caller supplies an authorized target identity. Storage validates and commits the record. [Storage tests](../../Tests/Storage/README.md) use isolated databases and temporary files to cover write failures, version conflicts, and reopening.
+
+## Public State ownership
+
+Expose ordinary typed native results and lifecycle/accounting values only. Do not add public Agent State schemas, context paths, generic State registries or model prompt serialization. Actions Apps own all public State projection. Internal observable/native state remains with its capability owner.

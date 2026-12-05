@@ -315,7 +315,7 @@ private func beginNext(_ records: SQLiteRepositories) async throws -> WriterRequ
     let conversation = try await repository.assistantConversations.current()
     let invocation = UUID().uuidString
     let metadata = AssistantDecisionMetadata(
-        taskID: nil, mode: "default", skills: ["basic": 1], catalogJSON: #"{"actions":[],"tools":[]}"#,
+        taskID: nil, mode: "default", catalogJSON: #"{"actions":[],"tools":[]}"#,
         states: ["ui.navigation", "platform.device"])
     let request = AssistantModelRequest(
         id: invocation, input: "fixture", requestJSON: "[]", decisionMetadata: metadata)
@@ -336,7 +336,7 @@ private func beginNext(_ records: SQLiteRepositories) async throws -> WriterRequ
         let response = try #require(evidence.first(where: { $0.role == "assistant" }))
         let restored = try JSONDecoder().decode(AssistantModelRequest.self, from: response.detail)
         #expect(restored.decisionMetadata?.states == metadata.states)
-        #expect(restored.decisionMetadata?.skills == metadata.skills)
+        #expect(restored.decisionMetadata?.catalogJSON == metadata.catalogJSON)
     }
     try await repository.shutdown()
 }

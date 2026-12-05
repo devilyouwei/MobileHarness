@@ -44,6 +44,7 @@ import Foundation
         @State private var deleting: HistoryConversation?
         @State private var clearingLogs = false
         @State private var initialLoad = HistoryInitialLoad()
+        @State private var lastArchiveChange: UUID?
         var body: some View {
             List {
                 if let status = state.status {
@@ -144,8 +145,19 @@ import Foundation
                     ))
             }
             .task {
-                guard initialLoad.begin() else { return }
-                await reload()
+                let changes = controls.archiveChanges()
+                if initialLoad.begin() { await reload() }
+                for await change in changes {
+                    guard lastArchiveChange != change.id else { continue }
+                    await controls.waitUntilIdle()
+                    guard !Task.isCancelled else { return }
+                    await reload()
+                    guard !Task.isCancelled else { return }
+                    lastArchiveChange = change.id
+                    if let failure = change.failure {
+                        state.present(.status(appCopy.format("Title generation failed: %@", failure)))
+                    }
+                }
             }
             .refreshable { await reload() }
             .onDisappear { controls.cancel() }
@@ -695,11 +707,6 @@ import Foundation
                         taskInformation
                     }
                     VStack(alignment: .leading, spacing: 12) {
-                        Label(appCopy.text("Skills"), systemImage: "square.stack.3d.up").foregroundStyle(.purple)
-                            .font(.subheadline.weight(.semibold))
-                        skillsInformation
-                    }
-                    VStack(alignment: .leading, spacing: 12) {
                         Label(appCopy.text("States"), systemImage: "square.stack.3d.down.right").foregroundStyle(
                             .orange
                         )
@@ -862,31 +869,12 @@ import Foundation
             }
         }
 
-        @ViewBuilder private var skillsInformation: some View {
-            if let metadata = turn.decisionMetadata {
-                if metadata.skills.isEmpty {
-                    Text(appCopy.text("None")).foregroundStyle(.secondary)
-                } else {
-                    HistorySkillFlowLayout(spacing: 8) {
-                        ForEach(metadata.skills.keys.sorted(), id: \.self) { id in
-                            Text("\(id) · v\(metadata.skills[id] ?? 0)")
-                                .font(.caption).textSelection(.enabled)
-                                .padding(.horizontal, 10).padding(.vertical, 6)
-                                .background(.purple.opacity(0.12), in: Capsule())
-                        }
-                    }
-                }
-            } else {
-                Text(appCopy.text("Not recorded")).foregroundStyle(.secondary)
-            }
-        }
-
         @ViewBuilder private var statesInformation: some View {
             if let states = turn.decisionMetadata?.states {
                 if states.isEmpty {
                     Text(appCopy.text("None")).foregroundStyle(.secondary)
                 } else {
-                    HistorySkillFlowLayout(spacing: 8) {
+                    HistoryStateFlowLayout(spacing: 8) {
                         ForEach(states, id: \.self) { path in
                             Text(verbatim: path)
                                 .font(.caption).textSelection(.enabled)
@@ -981,7 +969,7 @@ import Foundation
         }
     }
 
-    private struct HistorySkillFlowLayout: Layout {
+    private struct HistoryStateFlowLayout: Layout {
         let spacing: CGFloat
 
         func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {

@@ -1,0 +1,2454 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "NexArm.summary": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Operate the connected NexArm and inspect device feedback."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "操作已连接的机械臂并查看反馈。"
+          }
+        }
+      }
+    },
+    "aim.completion": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Complete after joined execution."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "等待执行及其子任务结束后完成。"
+          }
+        }
+      }
+    },
+    "aim.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aim the arm by sending finite base and pitch angles in radians as one tracking command."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "将有限的底座角和俯仰角（弧度）作为一条跟踪指令发送给机械臂。"
+          }
+        }
+      }
+    },
+    "aim.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "aim"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "瞄准"
+          }
+        }
+      }
+    },
+    "celebrate.completion": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fresh arrival completes each motor; failures are aggregated and later steps continue."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "每个电机收到新的到位反馈后完成；汇总失败并继续后续步骤。"
+          }
+        }
+      }
+    },
+    "celebrate.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Perform the configured celebration gesture and return home."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "执行庆祝动作后归位。"
+          }
+        }
+      }
+    },
+    "celebrate.parameters.acceleration.constraints": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Native acceleration register value, 1–254; default30."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "原生加速度寄存器值，范围 1 至 254，默认 30。"
+          }
+        }
+      }
+    },
+    "celebrate.parameters.acceleration.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Native acceleration register value, 1–254; default30."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "电机原生位置模式加速度。"
+          }
+        }
+      }
+    },
+    "celebrate.parameters.cycles.constraints": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Integer 1 through 3. No default."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 至 3 的整数，无默认值。"
+          }
+        }
+      }
+    },
+    "celebrate.parameters.cycles.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Number of complete gesture repetitions."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重复次数。"
+          }
+        }
+      }
+    },
+    "celebrate.parameters.speed.constraints": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Native motor speed, 1–1400; default1400."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "原生电机速度，范围 1 至 1400，默认 1400。"
+          }
+        }
+      }
+    },
+    "celebrate.parameters.speed.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Native motor speed, 1–1400; default1400."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "电机原生位置模式速度。"
+          }
+        }
+      }
+    },
+    "celebrate.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Celebrate"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "庆祝"
+          }
+        }
+      }
+    },
+    "connection.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Retained arm observations. Feedback and command targets are distinct; neither proves physical safety."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保留的机械臂观测。反馈与指令目标不同，两者均不证明物理安全。"
+          }
+        }
+      }
+    },
+    "connection.fields.cleanupPending.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cleanup pending."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前cleanupPending。"
+          }
+        }
+      }
+    },
+    "connection.fields.connected.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Native transport is connected."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "原生传输是否连接。"
+          }
+        }
+      }
+    },
+    "connection.fields.connectionID.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connection i d."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前connectionID。"
+          }
+        }
+      }
+    },
+    "connection.fields.controlAvailable.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Current control eligibility; not physical clearance or arrival."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前控制资格，不代表物理安全或到达。"
+          }
+        }
+      }
+    },
+    "connection.fields.feedbackAgeSeconds.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Age of the most recent feedback in seconds."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最近反馈距今的秒数。"
+          }
+        }
+      }
+    },
+    "connection.fields.feedbackFresh.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Position feedback exists for this connection and is at most two seconds old."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前连接是否有两秒内的位置反馈。"
+          }
+        }
+      }
+    },
+    "connection.fields.feedbackHealthy.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Native feedback health, null before the first receipt."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "原生反馈健康情况，首次回执前为空。"
+          }
+        }
+      }
+    },
+    "connection.fields.foreground.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Foreground."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前foreground。"
+          }
+        }
+      }
+    },
+    "connection.fields.jogging.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jogging."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前jogging。"
+          }
+        }
+      }
+    },
+    "connection.fields.motion.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Motion."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前motion。"
+          }
+        }
+      }
+    },
+    "connection.fields.nativeFault.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Native transport reported a failure."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "原生传输是否报告失败。"
+          }
+        }
+      }
+    },
+    "connection.fields.nativePhase.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Observed native connection phase."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "观测到的原生连接阶段。"
+          }
+        }
+      }
+    },
+    "connection.fields.phase.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Observed owner phase."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "观测到的所有者阶段。"
+          }
+        }
+      }
+    },
+    "connection.fields.positionsCounts.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Measured motor positions in encoder counts; null without connected feedback."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "编码器计数单位的实测位置，未连接或无反馈时为空。"
+          }
+        }
+      }
+    },
+    "connection.fields.power.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Observed Bluetooth power."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "观测到的蓝牙电源状态。"
+          }
+        }
+      }
+    },
+    "connection.fields.problem.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Problem."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前problem。"
+          }
+        }
+      }
+    },
+    "connection.fields.queriesQuarantined.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Queries quarantined."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前queriesQuarantined。"
+          }
+        }
+      }
+    },
+    "connection.fields.recovery.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recovery."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前recovery。"
+          }
+        }
+      }
+    },
+    "connection.fields.revision.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Native telemetry revision."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "原生遥测修订号。"
+          }
+        }
+      }
+    },
+    "connection.fields.scanning.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Native peripheral discovery is active."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "原生外设搜索是否活跃。"
+          }
+        }
+      }
+    },
+    "connection.fields.tracking.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tracking."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前tracking。"
+          }
+        }
+      }
+    },
+    "connection.fields.trackingTargetCounts.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Commanded base and pitch targets in encoder counts."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "编码器计数单位的底座和俯仰指令目标。"
+          }
+        }
+      }
+    },
+    "control.completion": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Complete after joined execution."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "等待执行及其子任务结束后完成。"
+          }
+        }
+      }
+    },
+    "control.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Submit a manual arm operation and preserve its session fence. Acceptance precedes physical completion."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "提交机械臂反馈刷新、预设动作、电机速度或停止命令。"
+          }
+        }
+      }
+    },
+    "control.parameters.action.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preset action"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请求的既有操作名称。"
+          }
+        }
+      }
+    },
+    "control.parameters.fence.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Device session fence UUID"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前设备会话的实际围栏值。"
+          }
+        }
+      }
+    },
+    "control.parameters.id.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "id"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "对应业务的准确标识，使用 State 或实际返回值。"
+          }
+        }
+      }
+    },
+    "control.parameters.operation.constraints": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Manual arm operation"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "手动操作机械臂"
+          }
+        }
+      }
+    },
+    "control.parameters.operation.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "operation"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "机械臂手动操作名称。"
+          }
+        }
+      }
+    },
+    "control.parameters.value.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Motor velocity"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "与该操作对应的值。"
+          }
+        }
+      }
+    },
+    "control.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "control"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "控制"
+          }
+        }
+      }
+    },
+    "dance.completion": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fresh arrival completes each motor; failures are aggregated and later steps continue."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "每个电机收到新的到位反馈后完成；汇总失败并继续后续步骤。"
+          }
+        }
+      }
+    },
+    "dance.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Perform the configured arm dance and return home."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "执行舞蹈动作后归位。"
+          }
+        }
+      }
+    },
+    "dance.parameters.acceleration.constraints": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Native acceleration register value, 1–254; default30."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "原生加速度寄存器值，范围 1 至 254，默认 30。"
+          }
+        }
+      }
+    },
+    "dance.parameters.acceleration.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Native acceleration register value, 1–254; default30."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "电机原生位置模式加速度。"
+          }
+        }
+      }
+    },
+    "dance.parameters.cycles.constraints": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Integer 1 through 3. No default."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 至 3 的整数，无默认值。"
+          }
+        }
+      }
+    },
+    "dance.parameters.cycles.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Number of complete gesture repetitions."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重复次数。"
+          }
+        }
+      }
+    },
+    "dance.parameters.speed.constraints": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Native motor speed, 1–1400; default1400."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "原生电机速度，范围 1 至 1400，默认 1400。"
+          }
+        }
+      }
+    },
+    "dance.parameters.speed.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Native motor speed, 1–1400; default1400."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "电机原生位置模式速度。"
+          }
+        }
+      }
+    },
+    "dance.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dance"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "跳舞"
+          }
+        }
+      }
+    },
+    "lookAround.completion": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fresh arrival completes each motor; failures are aggregated and later steps continue."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "每个电机收到新的到位反馈后完成；汇总失败并继续后续步骤。"
+          }
+        }
+      }
+    },
+    "lookAround.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Perform the configured arm look-around gesture and return home."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "左右张望后归位。"
+          }
+        }
+      }
+    },
+    "lookAround.parameters.acceleration.constraints": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Native acceleration register value, 1–254; default30."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "原生加速度寄存器值，范围 1 至 254，默认 30。"
+          }
+        }
+      }
+    },
+    "lookAround.parameters.acceleration.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Native acceleration register value, 1–254; default30."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "电机原生位置模式加速度。"
+          }
+        }
+      }
+    },
+    "lookAround.parameters.cycles.constraints": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Integer 1 through 3. No default."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 至 3 的整数，无默认值。"
+          }
+        }
+      }
+    },
+    "lookAround.parameters.cycles.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Number of complete gesture repetitions."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重复次数。"
+          }
+        }
+      }
+    },
+    "lookAround.parameters.speed.constraints": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Native motor speed, 1–1400; default1400."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "原生电机速度，范围 1 至 1400，默认 1400。"
+          }
+        }
+      }
+    },
+    "lookAround.parameters.speed.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Native motor speed, 1–1400; default1400."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "电机原生位置模式速度。"
+          }
+        }
+      }
+    },
+    "lookAround.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Look around"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "环顾四周"
+          }
+        }
+      }
+    },
+    "moveMotor.completion": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fresh arrival completes each motor; failures are aggregated and later steps continue."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "每个电机收到新的到位反馈后完成；汇总失败并继续后续步骤。"
+          }
+        }
+      }
+    },
+    "moveMotor.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Move one motor: absolute counts OR relative degrees from fresh feedback. No return home."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移动指定电机。绝对编码器计数和相对角度只能选一个。执行方检查真实位置和行程。"
+          }
+        }
+      }
+    },
+    "moveMotor.parameters.acceleration.constraints": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Integer 1–254; default 30."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 至 254 的整数，默认 30。"
+          }
+        }
+      }
+    },
+    "moveMotor.parameters.acceleration.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Native register value; not degrees/s²."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "电机原生位置模式加速度。"
+          }
+        }
+      }
+    },
+    "moveMotor.parameters.deltaDegrees.constraints": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Finite -360…360; exclusive with target. Result must fit axis limits; missing feedback or excess travel rejects motion."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "有限数值，范围 -360 至 360，与 target 互斥。结果须在轴限位内，缺少反馈或行程超限时拒绝动作。"
+          }
+        }
+      }
+    },
+    "moveMotor.parameters.deltaDegrees.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Relative degrees from fresh feedback; + increases counts. Motor1: + arm-right, - arm-left viewed from behind. 90°=1024 counts; not absolute degrees."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "相对于当前位置的角度变化，单位为度。"
+          }
+        }
+      }
+    },
+    "moveMotor.parameters.motor.constraints": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Integer 1–6. Default reset homes cover 1–5."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 至 6 的整数，默认归位操作覆盖电机 1 至 5。"
+          }
+        }
+      }
+    },
+    "moveMotor.parameters.motor.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 base yaw; 2 shoulder lift; 3 elbow flex; 4 wrist pitch; 5 wrist roll; 6 gripper."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "实际电机编号。"
+          }
+        }
+      }
+    },
+    "moveMotor.parameters.speed.constraints": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Integer 1–1400; default 1400."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 至 1400 的整数，默认 1400。"
+          }
+        }
+      }
+    },
+    "moveMotor.parameters.speed.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Native position speed; not degrees/s or duration."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "电机原生位置模式速度。"
+          }
+        }
+      }
+    },
+    "moveMotor.parameters.target.constraints": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "motor1=210–3826; motor2=200–3800; motor3=968–3200; motor4=728–3218; motor5=908–3128; motor6=1118–2828. Exclusive with deltaDegrees."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "电机 1 至 6 的范围依次为 210–3826、200–3800、968–3200、728–3218、908–3128、1118–2828，与 deltaDegrees 互斥。"
+          }
+        }
+      }
+    },
+    "moveMotor.parameters.target.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Absolute encoder count, NOT degrees or displacement."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "绝对编码器目标计数。"
+          }
+        }
+      }
+    },
+    "moveMotor.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Move motor"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移动电机"
+          }
+        }
+      }
+    },
+    "nodHead.completion": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fresh arrival completes each motor; failures are aggregated and later steps continue."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "每个电机收到新的到位反馈后完成；汇总失败并继续后续步骤。"
+          }
+        }
+      }
+    },
+    "nodHead.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nod using motor4, returning home; leave other motors untouched."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "执行点头后归位。"
+          }
+        }
+      }
+    },
+    "nodHead.parameters.acceleration.constraints": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Native acceleration register value, 1–254; default30."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "原生加速度寄存器值，范围 1 至 254，默认 30。"
+          }
+        }
+      }
+    },
+    "nodHead.parameters.acceleration.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Native acceleration register value, 1–254; default30."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "电机原生位置模式加速度。"
+          }
+        }
+      }
+    },
+    "nodHead.parameters.cycles.constraints": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Integer 1 through 3 only; no default."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仅接受 1 至 3 的整数，无默认值。"
+          }
+        }
+      }
+    },
+    "nodHead.parameters.cycles.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Number of complete gestures, each containing two back-and-forth sweeps."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重复次数。"
+          }
+        }
+      }
+    },
+    "nodHead.parameters.speed.constraints": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Native motor speed, 1–1400; default1400."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "原生电机速度，范围 1 至 1400，默认 1400。"
+          }
+        }
+      }
+    },
+    "nodHead.parameters.speed.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Native motor speed, 1–1400; default1400."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "电机原生位置模式速度。"
+          }
+        }
+      }
+    },
+    "nodHead.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nod"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "点头"
+          }
+        }
+      }
+    },
+    "reset.completion": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fresh arrival completes each motor; failures are aggregated and later steps continue."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "每个电机收到新的到位反馈后完成；汇总失败并继续后续步骤。"
+          }
+        }
+      }
+    },
+    "reset.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reset configured homes for motors1–5; never move the gripper."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "将机械臂所有支持的轴归位，夹爪除外。"
+          }
+        }
+      }
+    },
+    "reset.parameters.acceleration.constraints": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Native acceleration register value, 1–254; default30."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "原生加速度寄存器值，范围 1 至 254，默认 30。"
+          }
+        }
+      }
+    },
+    "reset.parameters.acceleration.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Native acceleration register value, 1–254; default30."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "电机原生位置模式加速度。"
+          }
+        }
+      }
+    },
+    "reset.parameters.speed.constraints": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Native motor speed, 1–1400; default1400."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "原生电机速度，范围 1 至 1400，默认 1400。"
+          }
+        }
+      }
+    },
+    "reset.parameters.speed.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Native motor speed, 1–1400; default1400."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "电机原生位置模式速度。"
+          }
+        }
+      }
+    },
+    "reset.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Home arm"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "机械臂归位"
+          }
+        }
+      }
+    },
+    "resetMotor.completion": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fresh arrival completes each motor; failures are aggregated and later steps continue."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "每个电机收到新的到位反馈后完成；汇总失败并继续后续步骤。"
+          }
+        }
+      }
+    },
+    "resetMotor.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reset only the selected motor to its configured home; motor6 needs an explicitly configured home."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "将指定电机归位。"
+          }
+        }
+      }
+    },
+    "resetMotor.parameters.acceleration.constraints": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Integer 1–254; default 30."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 至 254 的整数，默认 30。"
+          }
+        }
+      }
+    },
+    "resetMotor.parameters.acceleration.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Native register value; not degrees/s²."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "电机原生位置模式加速度。"
+          }
+        }
+      }
+    },
+    "resetMotor.parameters.motor.constraints": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Integer 1–6. Default reset homes cover 1–5."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 至 6 的整数，默认归位操作覆盖电机 1 至 5。"
+          }
+        }
+      }
+    },
+    "resetMotor.parameters.motor.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 base yaw; 2 shoulder lift; 3 elbow flex; 4 wrist pitch; 5 wrist roll; 6 gripper."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "实际电机编号。"
+          }
+        }
+      }
+    },
+    "resetMotor.parameters.speed.constraints": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Integer 1–1400; default 1400."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 至 1400 的整数，默认 1400。"
+          }
+        }
+      }
+    },
+    "resetMotor.parameters.speed.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Native position speed; not degrees/s or duration."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "电机原生位置模式速度。"
+          }
+        }
+      }
+    },
+    "resetMotor.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Home motor"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "电机归位"
+          }
+        }
+      }
+    },
+    "shakeBase.completion": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fresh arrival completes each motor; failures are aggregated and later steps continue."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "每个电机收到新的到位反馈后完成；汇总失败并继续后续步骤。"
+          }
+        }
+      }
+    },
+    "shakeBase.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Perform the configured base-shaking gesture and return home."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按指定次数摆动底座并返回归位位置。"
+          }
+        }
+      }
+    },
+    "shakeBase.parameters.acceleration.constraints": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Native acceleration register value, 1–254; default30."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "原生加速度寄存器值，范围 1 至 254，默认 30。"
+          }
+        }
+      }
+    },
+    "shakeBase.parameters.acceleration.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Native acceleration register value, 1–254; default30."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "电机原生位置模式加速度。"
+          }
+        }
+      }
+    },
+    "shakeBase.parameters.cycles.constraints": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Integer 1 through 3 only."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仅接受 1 至 3 的整数。"
+          }
+        }
+      }
+    },
+    "shakeBase.parameters.cycles.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Number of complete left/right/return cycles."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重复次数。"
+          }
+        }
+      }
+    },
+    "shakeBase.parameters.speed.constraints": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Native motor speed, 1–1400; default1400."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "原生电机速度，范围 1 至 1400，默认 1400。"
+          }
+        }
+      }
+    },
+    "shakeBase.parameters.speed.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Native motor speed, 1–1400; default1400."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "电机原生位置模式速度。"
+          }
+        }
+      }
+    },
+    "shakeBase.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wiggle base"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "摇动底座"
+          }
+        }
+      }
+    },
+    "shakeHead.completion": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fresh arrival completes each motor; failures are aggregated and later steps continue."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "每个电机收到新的到位反馈后完成；汇总失败并继续后续步骤。"
+          }
+        }
+      }
+    },
+    "shakeHead.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shake the head using motor5, returning home; leave other motors untouched."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "执行摇头后归位。"
+          }
+        }
+      }
+    },
+    "shakeHead.parameters.acceleration.constraints": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Native acceleration register value, 1–254; default30."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "原生加速度寄存器值，范围 1 至 254，默认 30。"
+          }
+        }
+      }
+    },
+    "shakeHead.parameters.acceleration.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Native acceleration register value, 1–254; default30."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "电机原生位置模式加速度。"
+          }
+        }
+      }
+    },
+    "shakeHead.parameters.cycles.constraints": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Integer 1 through 3 only; no default."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仅接受 1 至 3 的整数，无默认值。"
+          }
+        }
+      }
+    },
+    "shakeHead.parameters.cycles.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Number of complete gestures, each containing two back-and-forth sweeps."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重复次数。"
+          }
+        }
+      }
+    },
+    "shakeHead.parameters.speed.constraints": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Native motor speed, 1–1400; default1400."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "原生电机速度，范围 1 至 1400，默认 1400。"
+          }
+        }
+      }
+    },
+    "shakeHead.parameters.speed.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Native motor speed, 1–1400; default1400."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "电机原生位置模式速度。"
+          }
+        }
+      }
+    },
+    "shakeHead.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shake head"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "摇头"
+          }
+        }
+      }
+    },
+    "tiltWrist.completion": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fresh arrival completes each motor; failures are aggregated and later steps continue."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "每个电机收到新的到位反馈后完成；汇总失败并继续后续步骤。"
+          }
+        }
+      }
+    },
+    "tiltWrist.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tilt the wrist in the requested direction and return home."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "向指定方向歪头后归位。"
+          }
+        }
+      }
+    },
+    "tiltWrist.parameters.acceleration.constraints": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Native acceleration register value, 1–254; default30."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "原生加速度寄存器值，范围 1 至 254，默认 30。"
+          }
+        }
+      }
+    },
+    "tiltWrist.parameters.acceleration.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Native acceleration register value, 1–254; default30."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "电机原生位置模式加速度。"
+          }
+        }
+      }
+    },
+    "tiltWrist.parameters.direction.constraints": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exactly left or right."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "取值为 left 或 right。"
+          }
+        }
+      }
+    },
+    "tiltWrist.parameters.direction.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tilt direction relative to the arm."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "动作方向，以当前目录获准值为准。"
+          }
+        }
+      }
+    },
+    "tiltWrist.parameters.speed.constraints": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Native motor speed, 1–1400; default1400."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "原生电机速度，范围 1 至 1400，默认 1400。"
+          }
+        }
+      }
+    },
+    "tiltWrist.parameters.speed.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Native motor speed, 1–1400; default1400."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "电机原生位置模式速度。"
+          }
+        }
+      }
+    },
+    "tiltWrist.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tilt head"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "歪头"
+          }
+        }
+      }
+    },
+    "waveWrist.completion": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fresh arrival completes each motor; failures are aggregated and later steps continue."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "每个电机收到新的到位反馈后完成；汇总失败并继续后续步骤。"
+          }
+        }
+      }
+    },
+    "waveWrist.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wave the wrist with the configured arm gesture, then return home."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "执行挥手后归位。"
+          }
+        }
+      }
+    },
+    "waveWrist.parameters.acceleration.constraints": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Native acceleration register value, 1–254; default30."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "原生加速度寄存器值，范围 1 至 254，默认 30。"
+          }
+        }
+      }
+    },
+    "waveWrist.parameters.acceleration.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Native acceleration register value, 1–254; default30."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "电机原生位置模式加速度。"
+          }
+        }
+      }
+    },
+    "waveWrist.parameters.count.constraints": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Integer 1 through 3. No default."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 至 3 的整数，无默认值。"
+          }
+        }
+      }
+    },
+    "waveWrist.parameters.count.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Number of complete gesture repetitions."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "执行次数。"
+          }
+        }
+      }
+    },
+    "waveWrist.parameters.speed.constraints": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Native motor speed, 1–1400; default1400."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "原生电机速度，范围 1 至 1400，默认 1400。"
+          }
+        }
+      }
+    },
+    "waveWrist.parameters.speed.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Native motor speed, 1–1400; default1400."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "电机原生位置模式速度。"
+          }
+        }
+      }
+    },
+    "waveWrist.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wave"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "挥手"
+          }
+        }
+      }
+    },
+    "setTracking.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Set tracking"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "设置跟踪"
+          }
+        }
+      }
+    },
+    "setTracking.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enable or disable following a visual target."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "开启或关闭视觉目标跟踪。"
+          }
+        }
+      }
+    },
+    "setTracking.completion": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Returns after applying the tracking setting."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "应用跟踪设置后返回。"
+          }
+        }
+      }
+    },
+    "setTracking.parameters.enabled.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enable tracking."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "是否开启跟踪。"
+          }
+        }
+      }
+    },
+    "setTracking.parameters.enabled.constraints": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use true or false."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用 true 或 false。"
+          }
+        }
+      }
+    },
+    "setTracking.parameters.target.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Target type. Defaults to person."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "跟踪目标，默认为 person。"
+          }
+        }
+      }
+    },
+    "setTracking.parameters.target.constraints": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Only person is supported. Face and hand are reserved."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前支持 person，face 和 hand 为预留类型。"
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

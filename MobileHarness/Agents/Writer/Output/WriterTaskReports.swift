@@ -8,19 +8,6 @@ import StorageTasks
 import UI
 
 extension WriterAgent {
-    /// The rejection is published once; the receiver records it. Writer only closes its own received record.
-    func rejectMessage(_ content: AgentTaskRequest, text: String, input: AgentInput) async {
-        do {
-            guard try await !communications.isAgentMessageConsumed(content.id) else { return }
-            try await communications.receiveAgentMessage(content.id, receiver: descriptor.id.rawValue, consumed: true)
-            let report = try AgentTaskResponse(
-                rejecting: content.id, sessionID: input.sessionID, text: presentationCopy.text(text))
-            try await sendReport(report, reference: content.replyTo ?? content.id)
-        } catch {
-            deliveryFailures[content.id] = String(String(describing: error).prefix(256))
-        }
-    }
-
     func updateSubtitle(_ text: String, input: AgentInput) async {
         guard let run = input.taskScope?.id, preparedWorkspaces.contains(run) else { return }
         do { _ = try await execute("describe", args: ["subtitle": String(text.prefix(160))], input: input) } catch {
@@ -38,7 +25,8 @@ extension WriterAgent {
     func report(
         _ text: String, scope: AgentTaskScope, input: AgentInput, status: AgentTaskSignal.Status? = nil,
         interactionID: String? = nil, kind: AgentTaskEvent.Kind? = nil,
-        failure: AgentTaskFailure? = nil, persistedStatus: String? = nil, cancellationReason: String? = nil
+        failure: AgentTaskFailure? = nil, persistedStatus: String? = nil, cancellationReason: String? = nil,
+        publish: Bool = true
     )
         async throws
     {
@@ -103,15 +91,15 @@ extension WriterAgent {
             forget(scope.id)
             // Published once; a missed report is not resent.
             do {
-                try await sendReport(completion, reference: scope.id)
+                if publish { try await sendReport(completion, reference: scope.id) }
             } catch {
                 deliveryFailures[scope.id] =
                     "Writer report not delivered: " + String(String(describing: error).prefix(256))
             }
             var retirement: String?
             do {
-                guard let consumer else { throw WriterFailure.unavailable }
-                try await consumer.retireTask(signal)
+                guard let peerOutput else { throw WriterFailure.unavailable }
+                try await peerOutput.retireTask(signal)
             } catch {
                 retirement = String(String(describing: error).prefix(1024))
             }
@@ -127,7 +115,41 @@ extension WriterAgent {
         }
         if previews[scope.id] != nil { await updateSubtitle(summary, input: input) }
         await island.update(delegateID: scope.id, phase: displayPhase, step: summary)
+        if let interactionID {
+            await stopQuestionDelivery()
+            guard waiting[scope.id] == interactionID, lifecycle == .running, !cancelling.contains(scope.id) else {
+                return
+            }
+            let question = AgentTaskQuestion(scope: scope, content: content)
+            let task = Task { await sendQuestion(question, interactionID: interactionID, input: input) }
+            questionDelivery = (interactionID, task)
+            return
+        }
         enqueueReport(content, scope: scope, input: input, kind: eventKind)
+    }
+
+    func stopQuestionDelivery() async {
+        guard let delivery = questionDelivery else { return }
+        delivery.task.cancel()
+        await delivery.task.value
+    }
+
+    private func sendQuestion(_ question: AgentTaskQuestion, interactionID: String, input: AgentInput) async {
+        let scope = question.scope
+        defer {
+            if questionDelivery?.interactionID == interactionID { questionDelivery = nil }
+        }
+        do {
+            guard let messaging else { throw WriterFailure.unavailable }
+            let reply = try await messaging.send(question.message, parent: input, to: scope.requester)
+            guard reply.reference == scope.id, reply.state == "received" else {
+                throw CommunicationError.invalidPayload
+            }
+        } catch {
+            guard !Task.isCancelled, waiting[scope.id] == interactionID else { return }
+            deliveryFailures[scope.id] =
+                "Writer question not acknowledged: " + String(String(describing: error).prefix(256))
+        }
     }
 
     func reportMilestone(_ milestone: WriterMilestone, input: AgentInput) {
@@ -169,7 +191,7 @@ extension WriterAgent {
     ) {
         var queue = pendingReports[scope.id] ?? []
         queue.removeAll {
-            $0.content.event?.kind == kind && $0.content.event?.eventID != deliveringEvent
+            $0.content.event?.kind == kind
         }
         queue.append(PendingReport(content: content, scope: scope, input: input))
         pendingReports[scope.id] = queue
@@ -182,14 +204,14 @@ extension WriterAgent {
     }
     private func pumpReports() async {
         defer {
-            deliveringEvent = nil
             reportWorker = nil
             if lifecycle == .running { startReports() }
         }
         while !Task.isCancelled, lifecycle != .paused,
             let id = pendingReports.keys.sorted().first, let pending = pendingReports[id]?.first
         {
-            deliveringEvent = pending.content.event?.eventID
+            pendingReports[id]?.removeFirst()
+            if pendingReports[id]?.isEmpty == true { pendingReports.removeValue(forKey: id) }
             do {
                 try await deliver(pending)
                 deliveryFailures.removeValue(forKey: id)
@@ -199,8 +221,7 @@ extension WriterAgent {
                 deliveryFailures[id] =
                     "Writer report not delivered: " + String(String(describing: error).prefix(256))
             }
-            pendingReports[id]?.removeAll { $0.content.event?.eventID == deliveringEvent }
-            if pendingReports[id]?.isEmpty == true { pendingReports.removeValue(forKey: id) }
+
         }
     }
     func deliver(_ pending: PendingReport) async throws {
@@ -211,10 +232,10 @@ extension WriterAgent {
         try await messaging.publish(report.message, parent: pending.input)
     }
     func presentIsland(_ operation: String, parameters: [String: String], sessionID: String) async throws {
-        guard let consumer else { throw WriterFailure.unavailable }
-        let call = ToolCall(id: UUID().uuidString, toolPath: "UI.Island." + operation, arguments: parameters)
+        guard let executionPort else { throw WriterFailure.unavailable }
+        let call = ToolCall(id: UUID().uuidString, toolPath: operation, arguments: parameters)
         sequence += 1
-        let result = try await consumer.callInternalTool(
+        let result = try await executionPort.callInternalTool(
             .init(
                 source: .writer, context: ProcessingContext(sessionID: sessionID, source: "writer"),
                 output: .toolCall(call), sequence: sequence))
@@ -224,10 +245,9 @@ extension WriterAgent {
         }
     }
     private func sendReport(_ report: AgentTaskResponse, reference: String) async throws {
-        guard let messaging, let sessionID = report.signal?.scope.sessionID ?? report.rejection?.sessionID
-        else { throw WriterFailure.unavailable }
+        guard let messaging else { throw WriterFailure.unavailable }
         let parent = AgentInput(
-            id: report.signal?.scope.id ?? report.rejection?.messageID ?? UUID().uuidString, sessionID: sessionID,
+            id: report.signal.scope.id, sessionID: report.signal.scope.sessionID,
             payload: .observation(report.message))
         try await messaging.publish(report.publication(scope: reference), parent: parent)
     }

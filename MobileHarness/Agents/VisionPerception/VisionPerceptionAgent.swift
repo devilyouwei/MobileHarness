@@ -4,7 +4,7 @@ import Gateway
 import StorageCore
 import UI
 
-/// VisionPerception business service entry point; tracking policy is a co-located component.
+/// Camera requests and visual observation publication.
 public actor VisionPerceptionAgent: Agent {
 
     // MARK: - Interface
@@ -24,27 +24,18 @@ public actor VisionPerceptionAgent: Agent {
     let uiCamera: UICameraContainer?
     var uiInputs = AgentUIInputs()
     var uiExecution = AgentUIExecution()
-    let contextRepository: AgentContextRepository<CameraTransactionContextState>
+    let contextRepository: AgentContextRepository<CameraRequestContext>
     let preprocessor = CameraTransactionSignalPreprocessor()
     let contextBuilder = CameraTransactionContextBuilder()
 
     let continuation: AsyncStream<OutputEnvelope>.Continuation
     let sessionID: String
-    var trackingSessionID: String?
     var camera = CameraCaptureWorkflow()
-    let controlsArm: Bool
-    let controlAvailable: @Sendable () async -> Bool
     var lifecycle: AgentLifecycle = .registered
-    var lastSequence: UInt64?
-    var lastTimestamp: TimeInterval?
-    var lastPoseReceivedAt: ContinuousClock.Instant?
-    var tracking = PoseTrackingPolicy()
     var processed = 0
     var outputSequence: UInt64 = 0
 
-    static let aimPermission = InternalTool(path: "NexArm.Tracking.aim", required: ["base", "pitch"])
-
-    let taskCoordinator: AgentFixedTaskCoordinator<CameraTransactionContextState>
+    let taskCoordinator: AgentFixedTaskCoordinator<CameraRequestContext>
     var fixedTaskInputs: [String: AgentInput] = [:]
     let admission = AgentAdmissionGate(capacity: 32)
 
@@ -53,17 +44,16 @@ public actor VisionPerceptionAgent: Agent {
     public static func runtimeCapabilities() throws -> CapabilityRegistry {
         try CameraCaptureWorkflow.runtimeCapabilities(PoseInferenceWorkflow.runtimeCapabilities()).adding(
             internalTools: [
-                aimPermission, InternalTool(path: "Camera.Album.perform"),
+                InternalTool(path: "Camera.performAlbum")
             ] + AgentIslandPublication.permissions)
     }
 
     public init(
         sessionID: String, configuration: AgentConfiguration? = nil, uiCamera: UICameraContainer? = nil,
-        controlsArm: Bool = false, uiAlbum: UIAlbumContainer? = nil,
+        uiAlbum: UIAlbumContainer? = nil,
         cameraObservationFailure: @escaping @Sendable (any Error) -> Void = { _ in },
         outputCapacity: Int = CameraTransactionSignalPreprocessor.outputCapacity,
-        controlAvailable: @escaping @Sendable () async -> Bool = { true },
-        context: AgentContextRepository<CameraTransactionContextState>
+        context: AgentContextRepository<CameraRequestContext>
     ) throws {
         guard (1...8192).contains(outputCapacity) else { throw CommunicationError.invalidPayload }
         self.cameraObservationFailure = cameraObservationFailure
@@ -76,14 +66,11 @@ public actor VisionPerceptionAgent: Agent {
         descriptor = AgentDescriptor(
             category: configuration.category, publicationChannels: configuration.communication.publicationChannels,
             id: configuration.agentID, name: "VisionPerception",
-            inputs: configuration.communication.inputKinds,
+            inputs: configuration.inputKinds, executionContracts: configuration.executionFeedback,
             outputs: [.communication, .toolCall, .control],
             capabilities: try Self.runtimeCapabilities())
         taskCoordinator = AgentFixedTaskCoordinator(context: self.contextRepository)
         self.sessionID = sessionID
-        trackingSessionID = sessionID
-        self.controlsArm = controlsArm
-        self.controlAvailable = controlAvailable
         let stream = AsyncStream<OutputEnvelope>.makeStream(
             bufferingPolicy: .bufferingOldest(outputCapacity))
         outputs = stream.stream
@@ -131,8 +118,6 @@ public actor VisionPerceptionAgent: Agent {
         guard lifecycle == .running else { throw HarnessError.invalidTransition }
         await taskCoordinator.pause()
         lifecycle = .paused
-        lastPoseReceivedAt = nil
-        tracking.reset()
     }
 
     public func resume() async throws {
@@ -149,44 +134,18 @@ public actor VisionPerceptionAgent: Agent {
         uiExecution.consumer = nil
         admission.close()
         lifecycle = .stopped
-        trackingSessionID = nil
         camera.reset()
-        lastPoseReceivedAt = nil
-        tracking.reset()
         fixedTaskInputs.removeAll()
         await taskCoordinator.stop()
         continuation.finish()
     }
 
     /// Trusted host attachment: exactly one vision scope, independent of root camera requests.
-    public func bindTracking(sessionID: String) async throws {
-        guard lifecycle == .running else { throw HarnessError.notRunning }
-        guard trackingSessionID == nil || trackingSessionID == self.sessionID else {
-            throw CommunicationError.capacityExceeded
-        }
-        try await contextRepository.update { $0.state.trackingSessionID = sessionID }
-        guard lifecycle == .running else { throw HarnessError.notRunning }
-        trackingSessionID = sessionID
-        lastSequence = nil
-        lastTimestamp = nil
-        lastPoseReceivedAt = nil
-        tracking.reset()
-    }
-    public func unbindTracking(sessionID: String) async throws {
-        guard trackingSessionID == sessionID else { return }
-        try await contextRepository.update { $0.state.trackingSessionID = nil }
-        trackingSessionID = nil
-        lastSequence = nil
-        lastTimestamp = nil
-        lastPoseReceivedAt = nil
-        tracking.reset()
-    }
-
     // MARK: - Input processing
 
     public func receive(_ input: AgentInput) async throws {
         if case .toolResult = input.payload { throw CommunicationError.invalidPayload }
-        try await processInput(input)
+        try await advanceTransaction(input)
     }
 
     // MARK: - Context
@@ -202,12 +161,6 @@ public actor VisionPerceptionAgent: Agent {
 
     // MARK: - Observability
 
-    /// Read-only host signal for a usable tracking pose; sensor timestamps cannot extend freshness.
-    public func hasFreshPose(maximumAge: Duration = .seconds(1)) -> Bool {
-        guard lifecycle == .running, maximumAge > .zero, let lastPoseReceivedAt else { return false }
-        return ContinuousClock.now - lastPoseReceivedAt < maximumAge
-    }
-
     public func cameraResult() -> ToolResult? { camera.lastResult }
 
     public func status() -> AgentStatus {
@@ -215,11 +168,11 @@ public actor VisionPerceptionAgent: Agent {
     }
 
     /// Passive State reflection, independent of persistence initialization.
-    public func residentContext() async -> AgentContext<CameraTransactionContextState>? {
+    public func residentContext() async -> AgentContext<CameraRequestContext>? {
         await contextRepository.residentSnapshot()
     }
 
-    public func contextSnapshot() async throws -> AgentContext<CameraTransactionContextState> {
+    public func contextSnapshot() async throws -> AgentContext<CameraRequestContext> {
         try await contextRepository.snapshot()
     }
 }

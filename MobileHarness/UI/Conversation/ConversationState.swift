@@ -219,25 +219,6 @@ public enum LoadingExpressionUpdate: Sendable, Equatable { case applied, superse
 /// UI-owned transaction and renderer acknowledgment; IDs fence replacement and late callbacks.
 @MainActor
 public final class ConversationExpressionPresentation: ExpressionPresenting {
-    public func stateSnapshot() async throws -> UIStateSnapshot {
-        try Task.checkCancellation()
-        let expression = expressionSnapshot()
-        return UIStateSnapshot(
-            path: "ui.home.expression",
-            business: [
-                "base": .text(expression.base), "effective": .text(expression.effective),
-                "overridden": .flag(expression.overridden),
-                "transitioning": .flag(expression.transitioning), "loading": .flag(expression.loading),
-            ], runtime: ["rendererAvailable": .flag(expression.rendererAvailable)],
-            meanings: [
-                "business.effective": "Display target; not a rendered pixel receipt",
-                "business.base": "Persistent expression restored after the override",
-            ],
-            stateValues: [
-                "business.effective": EyeExpression.allCases.map(\.rawValue),
-                "business.base": EyeExpression.allCases.map(\.rawValue),
-            ])
-    }
 
     var presentationAdmission: UIPresentationAdmission?
     private let state: ConversationState

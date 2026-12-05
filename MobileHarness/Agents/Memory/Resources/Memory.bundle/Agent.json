@@ -1,0 +1,25 @@
+{
+  "version": 17,
+  "category": "cognition",
+  "id": "memory",
+  "channels": {
+    "history.intent.v1": {
+      "type": "send",
+      "name": "history.intent",
+      "receive": true
+    },
+    "agent.task.v1": {
+      "type": "send",
+      "name": "agent.request",
+      "receive": true
+    },
+    "agent.task.events.v1": {
+      "type": "pubSub",
+      "name": "agent.task",
+      "publish": true
+    }
+  },
+  "actions": {
+    "startup": []
+  }
+}

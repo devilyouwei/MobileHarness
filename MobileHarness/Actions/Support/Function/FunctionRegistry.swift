@@ -1,6 +1,6 @@
 import FunctionContracts
 
-/// Single protocol-neutral implementation store; call registries provide authorized binding views.
+/// Single protocol-neutral implementation store; call registries provide binding views.
 public struct FunctionRegistry: Sendable {
     private let definitions: [ActionIdentifier: ActionFunction]
     public init() { definitions = [:] }

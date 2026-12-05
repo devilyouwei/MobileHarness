@@ -10,8 +10,9 @@ AgentCore.Output owns cognitive calls, causal envelopes, Agent-facing outcomes, 
 flowchart LR
     Role["Role / authorized adapter"] --> Output["AgentCore.Output"]
     Output --> Contracts["FunctionContracts"]
-    Role --> Gateway["Gateway public ports"]
-    Gateway -->|neutral outcomes| Role
+    Role -->|local calls| Engine["Actions execution interface"]
+    Engine -->|correlated outcomes| Role
+    Role -->|peer messages| Gateway["Gateway public ports"]
 ```
 
 ## Files
@@ -20,7 +21,6 @@ flowchart LR
 | --- | --- |
 | [AgentOutput.swift](AgentOutput.swift) | OutputKind, ActionCall, ToolCall, unified output, bounded failure diagnostic and round acknowledgment. |
 | [OutputEnvelope.swift](OutputEnvelope.swift) | Producer/processing/round identity, private execution resources and ExecutionOwner's AgentID adapter. |
-| [CommunicationAction.swift](CommunicationAction.swift) | Role communication intent and direct request-reply projection. |
 | [AgentOutputMailbox.swift](AgentOutputMailbox.swift) | Shared-capacity discrete output and explicit latest-state replacement. |
 | [ActionResult.swift](ActionResult.swift) | Cognitive completion, causal evidence, Action feedback and activity events. |
 | [ToolResult.swift](ToolResult.swift) | Native Tool value, failure code and reasoning-continuation evidence. |
@@ -39,7 +39,7 @@ flowchart LR
 
 ActionCall retains a resolved ActionPath, channel and string parameters. ToolCall retains native call identity and string arguments without channel membership. Rejected calls cannot execute. OutputKind contains only the supported communication, scheduling, Action, Tool and control kinds. Round completion maps to control; rejected calls retain their Action/Tool kind for permission checks.
 
-OutputEnvelope retains input/session/task/turn, root/parent/hops, round/call and sequence. The actual incarnation/execution owner comes from trusted binding. Action scheduling uses the round, task or input scope. A Tool outside a round retains its original input causality and returns independently to its caller. An `ActionControl` uses the target's execution ID and its own control ID and sequence. It has no model-round scheduling scope. Private resourceBindings and attachments remain outside model arguments; bindingResources preserves provenance and scheduling identity. ExecutionOwner remains a neutral FunctionContracts value with a cognitive AgentID adapter.
+OutputEnvelope retains input/session/task/turn, root/parent/hops, round/call and sequence. The actual incarnation/execution owner comes from trusted binding. Action scheduling uses the round, task or input scope. ExecutionCausality links the local request and root identity to the turn, sequence and optional task. A Tool outside a round can start from a fresh processing context and return independently to its caller. An `ActionControl` uses the target's execution ID and its own control ID and sequence. It has no model-round scheduling scope. Private resourceBindings and attachments remain outside model arguments; bindingResources preserves provenance and scheduling identity. ExecutionOwner remains a neutral FunctionContracts value with a cognitive AgentID adapter.
 
 ## Completion and failure
 

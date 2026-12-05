@@ -1,4 +1,3 @@
-import Actions
 import Foundation
 import FunctionContracts
 import ModelKit
@@ -7,6 +6,7 @@ import StorageFiles
 import Testing
 import UI
 
+@testable import Actions
 @testable import Agents
 
 @Test func webDraftRequiresReadAndUniqueMatchWithoutPartialMutation() throws {
@@ -126,7 +126,7 @@ private func webWindowInput(_ command: String, windowID: String? = nil, extra: [
 {
     .init(
         call: .init(
-            actionPath: .init(domain: "Web", module: "Page", function: command),
+            actionPath: .init(domain: "Web", module: "", function: command),
             parameters: windowID.map { extra.merging(["windowID": $0]) { _, value in value } } ?? extra),
         context: .init(source: "assistant", sessionID: "fixture", inputID: UUID().uuidString),
         executionID: UUID().uuidString, results: ActionReportStore())
@@ -264,7 +264,7 @@ private func webWindowInput(_ command: String, windowID: String? = nil, extra: [
 @Test @MainActor func webTapConsumesOnlyTheMatchingWebCapture() async throws {
     let (windows, page, service, window) = try await currentWebScreenshotFixture()
     _ = try await service.perform("snapshot", invocation: webWindowInput("snapshot", windowID: window))
-    let id = try #require(service.screenshotSnapshot(scope: "fixture").images.first?.id)
+    let id = try #require(try await service.screenshotSnapshot().images.first?.id)
     func tap(_ id: String) async throws -> String {
         try await service.perform(
             "tap", invocation: webWindowInput("tap", extra: ["snapshotID": id, "x": "0.4", "y": "0.46"]))
@@ -295,7 +295,7 @@ private func webWindowInput(_ command: String, windowID: String? = nil, extra: [
     }
     #expect(page.navigation == ["down", "bottom", "up", "top"])
     #expect(page.reads == 1 && page.snapshots == 1)
-    #expect(try service.screenshotSnapshot(scope: "fixture").images.isEmpty)
+    #expect(try await service.screenshotSnapshot().images.isEmpty)
     page.scrollResult = .failure(.unavailable)
     await #expect(throws: WebPageError.unavailable) {
         try await service.perform(
@@ -305,26 +305,25 @@ private func webWindowInput(_ command: String, windowID: String? = nil, extra: [
     await windows.stop()
 }
 
-@Test @MainActor func webScreenshotStateKeepsOnlyCurrentImageAndScopesReads() async throws {
+@Test @MainActor func webScreenshotStateKeepsOnlyCurrentSharedImage() async throws {
     let (windows, page, service, window) = try await currentWebScreenshotFixture()
     let firstReceipt = try await service.perform("snapshot", invocation: webWindowInput("snapshot", windowID: window))
-    let first = try service.screenshotSnapshot(scope: "fixture")
+    let first = try await service.screenshotSnapshot()
     let firstID = try #require(first.images.first?.id)
     #expect(first.images.count == 1 && firstReceipt.contains(firstID) && !firstReceipt.contains("mediaID"))
-    #expect(try service.screenshotSnapshot(scope: "foreign").images.isEmpty)
-    #expect(try service.screenshotSnapshot(scope: "fixture").images.first?.id == firstID)
+    #expect(try await service.screenshotSnapshot().images.first?.id == firstID)
     #expect(page.snapshots == 1)
     _ = try await service.perform("inspect", invocation: webWindowInput("inspect", windowID: window))
-    #expect(try service.screenshotSnapshot(scope: "fixture").images.first?.id == firstID)
+    #expect(try await service.screenshotSnapshot().images.first?.id == firstID)
     _ = try await service.perform("snapshot", invocation: webWindowInput("snapshot", windowID: window))
-    let second = try service.screenshotSnapshot(scope: "fixture")
+    let second = try await service.screenshotSnapshot()
     #expect(second.images.count == 1 && second.images.first?.id != firstID)
     #expect(!String(decoding: second.facts, as: UTF8.self).contains(firstID))
     let priorIdentity = page.identity
     page.identity = UUID().uuidString
-    #expect(try service.screenshotSnapshot(scope: "fixture").images.isEmpty)
+    #expect(try await service.screenshotSnapshot().images.isEmpty)
     page.identity = priorIdentity
-    #expect(try service.screenshotSnapshot(scope: "fixture").images.isEmpty)
+    #expect(try await service.screenshotSnapshot().images.isEmpty)
     await service.stop()
     await windows.stop()
 }
@@ -333,18 +332,18 @@ private func webWindowInput(_ command: String, windowID: String? = nil, extra: [
     let (windows, page, service, window) = try await currentWebScreenshotFixture()
     func capture() async throws {
         _ = try await service.perform("snapshot", invocation: webWindowInput("snapshot", windowID: window))
-        #expect(try service.screenshotSnapshot(scope: "fixture").images.count == 1)
+        #expect(try await service.screenshotSnapshot().images.count == 1)
     }
     try await capture()
     try await service.pauseWindow(invocation: webWindowInput("pause", windowID: window))
-    #expect(try service.screenshotSnapshot(scope: "fixture").images.isEmpty)
+    #expect(try await service.screenshotSnapshot().images.isEmpty)
     try await capture()
     page.identity = nil
-    #expect(try service.screenshotSnapshot(scope: "fixture").images.isEmpty)
+    #expect(try await service.screenshotSnapshot().images.isEmpty)
     page.identity = UUID().uuidString
     try await capture()
     try await service.closeWindow(invocation: webWindowInput("close", windowID: window))
-    #expect(try service.screenshotSnapshot(scope: "fixture").images.isEmpty && page.closed)
+    #expect(try await service.screenshotSnapshot().images.isEmpty && page.closed)
     await service.stop()
     await windows.stop()
 }
@@ -365,7 +364,7 @@ private func webWindowInput(_ command: String, windowID: String? = nil, extra: [
     await #expect(throws: WebPageError.snapshotFailed) {
         try await service.perform("snapshot", invocation: webWindowInput("snapshot", windowID: window))
     }
-    #expect(try service.screenshotSnapshot(scope: "fixture").images.isEmpty)
+    #expect(try await service.screenshotSnapshot().images.isEmpty)
     await service.stop()
     await windows.stop()
 }
@@ -389,14 +388,14 @@ private func webWindowInput(_ command: String, windowID: String? = nil, extra: [
         }
         await Task.yield()
     }
-    #expect(try service.screenshotSnapshot(scope: "fixture").images.isEmpty)
+    #expect(try await service.screenshotSnapshot().images.isEmpty)
     await #expect(throws: WebPageError.busy) {
         try await service.perform("snapshot", invocation: webWindowInput("snapshot", windowID: window))
     }
     await service.stop()
     release.continuation.finish()
     await #expect(throws: CancellationError.self) { try await capture.value }
-    #expect(try service.screenshotSnapshot(scope: "fixture").images.isEmpty)
+    #expect(try await service.screenshotSnapshot().images.isEmpty)
     await #expect(throws: WebPageError.unavailable) {
         try await service.perform("snapshot", invocation: webWindowInput("snapshot", windowID: window))
     }
@@ -405,45 +404,44 @@ private func webWindowInput(_ command: String, windowID: String? = nil, extra: [
 
 @Test(.actionCatalog) @MainActor func webScreenshotStateProjectsOnlyCurrentPixelsAcrossRequests() async throws {
     let (windows, page, service, window) = try await currentWebScreenshotFixture()
-    let state = AgentStateContext()
-    try state.open(session: "fixture")
-    try state.registerMedia(
-        "actions.web.screenshot", read: { try await service.screenshotSnapshot(scope: $0) }, reset: { _ in })
-    let selected = try AgentConfigurations.skill("web-browsing").useStates
-    #expect(selected.contains("actions.web.screenshot"))
-    // Other UI facts are deliberately unregistered: choose the selected image source only.
-    let sources = selected.filter { $0 == "actions.web.screenshot" }
+    let assembly = try BehaviorAssembly(capabilityModules: [WebActionApp(page: BrowserPage(web: service))])
+    var mount = try ActionCapabilityMount(root: CapabilityModules.tree(for: assembly))
+    #expect(try await mount.context().media.isEmpty)
+    try mount.load("Web")
     var priorID: String?
     for turn in 1...2 {
         _ = try await service.perform("snapshot", invocation: webWindowInput("snapshot", windowID: window))
-        await state.synchronize(session: "fixture", dialog: "dialog_1")
-        let snapshot = try await state.multimodalSnapshot(session: "fixture", names: sources)
-        let id = try #require(snapshot.images.first?.id)
-        #expect(id != priorID && snapshot.images.count == 1)
+        let context = try await mount.context()
+        let images: [ContextImage] = context.media.compactMap { item in
+            if case .image(let image) = item.content { return image }
+            return nil
+        }
+        let id = try #require(images.first?.id)
+        #expect(id != priorID && images.count == 1)
+        #expect(context.text.contains("Web.screenshot"))
         let base = [ChatMessage(role: .user, content: "current page \(turn)")]
         for supported in [true, false] {
             let projection = try AgentChatContextBuilder.applyingStateImages(
-                snapshot.images, to: base, user: base[0].content, supportsImages: supported)
+                images, to: base, user: base[0].content, supportsImages: supported)
             let request = try ChatRequest(messages: projection.messages)
             #expect(request.messages.count == 1 && request.messages[0].content == base[0].content)
             #expect(request.messages.flatMap { $0.images ?? [] }.map(\.id) == (supported ? [id] : []))
-            #expect(projection.manifest?.contains("actions.web.screenshot") == true)
+            #expect(projection.manifest?.contains(id) == true)
             #expect(projection.manifest?.contains(supported ? "attached" : "unsupported") == true)
             if let priorID { #expect(projection.manifest?.contains(priorID) == false) }
             if supported {
                 let audit = try AgentModelRequestRecording(request).snapshot().requestJSON
                 #expect(audit.contains(id))
-                #expect(audit.contains(snapshot.images[0].data.base64EncodedString()))
+                #expect(audit.contains(images[0].data.base64EncodedString()))
             }
         }
         #expect(base[0].images == nil)
-        #expect(try await state.multimodalSnapshot(session: "fixture", names: []).images.isEmpty)
-        #expect(try await state.multimodalSnapshot(session: "fixture", names: sources).images.first?.id == id)
+        #expect(try await mount.getState(path: "Web.screenshot").images.first?.id == id)
         priorID = id
     }
     #expect(page.snapshots == 2)
     try await service.pauseWindow(invocation: webWindowInput("pause", windowID: window))
-    #expect(try await state.multimodalSnapshot(session: "fixture", names: sources).images.isEmpty)
+    #expect(try await mount.context().media.isEmpty)
     await service.stop()
     await windows.stop()
 }
@@ -470,7 +468,7 @@ private func webWindowInput(_ command: String, windowID: String? = nil, extra: [
     page.identity = UUID().uuidString
     release.continuation.finish()
     await #expect(throws: WebPageError.unavailable) { try await capture.value }
-    #expect(try service.screenshotSnapshot(scope: "fixture").images.isEmpty)
+    #expect(try await service.screenshotSnapshot().images.isEmpty)
     await service.stop()
     await windows.stop()
 }

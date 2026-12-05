@@ -1,19 +1,22 @@
 # Camera requests and visual perception
 
+[Resources/VisionPerception.bundle](Resources/VisionPerception.bundle/) contains the role configuration and localized public descriptions.
+
 VisionPerception receives camera and album requests, consumes native frames and publishes visual observations. Its camera transaction issues authorized tools and checks the actual execution result. A camera or album request can run without a pose model.
+
+[Input](Input/) selects camera requests and frames. [Workflow](Workflow/) owns capture transactions and pose inference. [Output](Output/) dispatches tools, album requests and pose presentation.
 
 ```mermaid
 flowchart LR
     Request["Camera request"] --> Tx["Camera transaction"] --> Tool["Authorized tool"]
     Frame["Latest frame"] --> Model["Pose inference"]
     Model --> Overlay["Frame-matched overlay"]
-    Model --> Aim["Tracking target"]
     Model --> Signal["Published observation"]
 ```
 
-Inference workers replace pending frames with the latest eligible input. Frame and capture identities tie pose, gaze and target updates to their source. The role owns tracking policy, while Actions checks resources and PlatformKit performs device writes. Suspending vision closes intake and joins workers before a replacement capture can publish results.
+Inference workers replace pending frames with the latest eligible input. Frame and capture identities tie pose and gaze to their source. NexArm in Actions consumes pose observations and owns person following. Suspending vision closes intake and joins workers before a replacement capture can publish results.
 
-VisionPerception sends Tool requests on `tool.call.v1` and receives completions on `tool.call.result.v1`. Fixed tasks arrive on `agent.task.v1` and report through `agent.task.events.v1`. The role publishes `perception.vision.pose.v1`, tracks poses accepted for the current generation locally and reports device failures independently.
+VisionPerception dispatches Tools through the Actions execution adapter and processes their correlated completions. Fixed tasks arrive on `agent.task.v1` and report through `agent.task.events.v1`. The role publishes `perception.vision.pose.v1`, including image geometry, capture sequence and COCO-17 joints.
 
 <a id="输入订阅与输出契约"></a>
 
@@ -56,7 +59,7 @@ Geometry/rotation changes reset gray/ROI/noise/association/stability state but r
 
 `perception.vision.pose.v1` on channel `perception.vision.pose` permits up to 300 people, each exactly 17 COCO joints, upright/unmirrored pixel coordinates, finite x/y (possibly outside frame), confidence 0–1, sequence/time/rotation and dimensions 1–4096. Encoded limit is 256 KiB, validity one second capped by parent. Empty people is an observed empty frame. One independent publisher retains one latest pending pose. Local presentation continues if a subscriber rejects delivery.
 
-The bound role consumer uses `callTool` for `UI.Pose.showPose` and `UI.Gaze.moveEyes`. The request uses `tool.call.v1` and the actual completion returns on `tool.call.result.v1` for the session to consume. The session records non-cancellation failures for media presentation health.
+The bound role consumer calls `Camera.showPose` and `Avatar.moveEyes` through the direct execution adapter, and the session consumes the returned completions. The session records non-cancellation failures for media presentation health.
 
 showPose payload is ≤3000 UTF-8 bytes with at most six full COCO-17 people. Coordinates are integer normalized×10000, bounded −10000…20000; confidence is integer×1000 and out-of-frame confidence becomes zero. Optional same-frame statistics carry wait/inference/total latency, actual FPS, replacement count, next cadence and motion evidence. UI handles crop/mirroring and rejects stale sequence.
 
@@ -66,16 +69,16 @@ OutputMailbox has 18 total slots shared by discrete output and the overlay/gaze/
 
 ## Execution ownership and lifecycle
 
-Camera/device execution and CameraInteractionWorkflow belong to ActionsContainer. VisionPerception receives narrow App-bound access interfaces and UI-owned controls, owns authorization/tracking intent and cancels its execution scopes explicitly. Private album attachments validate request/session independently of role permission.
+Camera/device execution and CameraInteractionWorkflow belong to ActionsContainer. VisionPerception receives narrow App-bound access interfaces and UI-owned controls, owns camera authorization and cancels its execution scopes explicitly. Private album attachments validate request/session independently of role permission.
 
-## Passive container state
+## Private context
 
-stateSnapshot projects local installation/closure, Agent lifecycle/queue counters and initialized committed task/Skill fields without message content. residentContext() reads the repository’s last committed memory only; context fields are unknown before initialization. Agent start owns initialization/restoration and its failures. The root catalog binds independent readers without sampling roles or maintaining another mutable role-state registry.
+[CameraRequestContext](Workflow/CameraRequestContext.swift) retains request identity, photo ownership and fixed-task evidence for [camera requests](Workflow/CameraRequestExecution.swift). [PoseInferenceContext](Workflow/PoseInferenceContext.swift) retains frame order and the perception session for [pose inference](Workflow/PoseInferenceWorkflow.swift). Their owners recover active work independently. Camera and Album own the reflected business State.
 
-The fixed camera input workflow includes takePhoto for the window shutter. Its authorized Tool is Camera.Capture.takePhoto, sharing the existing capture/receipt/ownership pipeline. Camera window management is handled by ApplicationControl; VisionPerception retains camera and album business requests.
+The fixed camera input workflow includes takePhoto for the window shutter. Its authorized Tool is Camera.takePhoto, sharing the existing capture/receipt/ownership pipeline. Camera window management is handled by ApplicationControl; VisionPerception retains camera and album business requests.
 
-Typed camera intent also includes perceptionOpen/perceptionClose/perceptionFlip/perceptionRetry, mapped to fixed Camera.Perception.openVision/closeVision/flipVision/retryVision calls. The same bounded request workflow and Gateway authorization apply. Pose/tracking scope exists independently of the photo window; stopping it joins tracking output before a replacement scope. Root model requirements include vision only while background visual demand is enabled.
+Typed camera intent also includes perceptionOpen/perceptionClose/perceptionFlip/perceptionRetry, mapped to fixed Camera.openVision, Camera.closeVision, Camera.flipVision, and Camera.retryVision calls. The same bounded request workflow and execution identity checks apply. The vision capture scope is independent of the photo window. Its closure retires that generation in Actions. Root model requirements include vision only while background visual demand is enabled.
 
 ## Capture enhancement requests
 
-CameraInput maps to a bounded CameraCaptureIntent containing optional complete CameraCaptureSettings or a UUID recordingID. Intent validation enforces operation-specific fields before the role invokes fixed Capture.configure/cancelCapture or Video.startRecording/stopRecording/saveVideo/ignoreVideo. For startRecording the fixed Tool supplies waitForCompletion=false, acknowledging native startup without retaining the request until the movie ends. UI stop remains a separate ToolCall; it does not enter ChannelScheduler or model inference and can stop an Assistant's scheduled recording whose default completion waits for the ready file. The single pending request and source/session checks are shared with photo/lens controls; file/native work remains in Actions. UI countdown cancellation cancels and joins its existing request, or submits the fixed cancelCapture operation when the countdown was started elsewhere.
+CameraInput maps to a bounded CameraCaptureIntent. The role validates camera settings and recording IDs before direct Tool calls. Start acknowledges native startup. Stop uses the returned ID and joins finalization.

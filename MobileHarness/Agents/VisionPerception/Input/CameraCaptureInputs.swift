@@ -7,17 +7,16 @@ import StorageCore
 public struct CameraCaptureIntent: Codable, Sendable, Equatable {
     public static let contract = "photography.camera"
     public enum Operation: String, Codable, Sendable {
-        case open, close, flip, retry, takePhoto, savePhoto, configure, cancelCapture, startRecording,
+        case open, close, flip, retry, takePhoto, savePhoto, configure, startRecording,
             stopRecording, saveVideo, ignoreVideo, cancel
         case perceptionOpen, perceptionClose, perceptionFlip, perceptionRetry
         var actionPath: String {
             switch self {
-            case .startRecording, .stopRecording, .saveVideo, .ignoreVideo: "Camera.Video." + rawValue
-            case .perceptionOpen: "Camera.Perception.openVision"
-            case .perceptionClose: "Camera.Perception.closeVision"
-            case .perceptionFlip: "Camera.Perception.flipVision"
-            case .perceptionRetry: "Camera.Perception.retryVision"
-            default: "Camera.Capture." + rawValue
+            case .perceptionOpen: "Camera.openVision"
+            case .perceptionClose: "Camera.closeVision"
+            case .perceptionFlip: "Camera.flipVision"
+            case .perceptionRetry: "Camera.retryVision"
+            default: "Camera." + rawValue
             }
         }
     }

@@ -1,0 +1,86 @@
+{
+  "version": 17,
+  "category": "cognition",
+  "id": "assistant",
+  "channels": {
+    "agent.task.ask.v1": {
+      "type": "send",
+      "name": "agent.task.ask",
+      "receive": true
+    },
+    "agent.task.v1": {
+      "type": "send",
+      "name": "agent.request"
+    },
+    "agent.task.events.v1": {
+      "type": "pubSub",
+      "name": "agent.task",
+      "publish": true,
+      "sources": [
+        "writer"
+      ]
+    },
+    "user.input.speech.v1": {
+      "type": "pubSub",
+      "name": "user.input.speech",
+      "sources": [
+        "speechPerception"
+      ],
+      "events": [
+        "final"
+      ]
+    },
+    "perception.speech.activity.v1": {
+      "type": "pubSub",
+      "name": "perception.speech.activity",
+      "sources": [
+        "speechPerception"
+      ]
+    },
+    "perception.speech.keyword.v1": {
+      "type": "pubSub",
+      "name": "perception.speech.keyword",
+      "sources": [
+        "speechPerception"
+      ],
+      "events": [
+        "keywordMatched"
+      ]
+    },
+    "agent.interruption.v1": {
+      "type": "pubSub",
+      "name": "agent.interruption",
+      "sources": [
+        "applicationControl"
+      ]
+    },
+    "user.input.text.v1": {
+      "type": "pubSub",
+      "name": "user.input.text",
+      "sources": [
+        "applicationControl"
+      ]
+    },
+    "speech.listening.policy.v1": {
+      "type": "pubSub",
+      "name": "speech.listening.policy",
+      "sources": [
+        "speechPerception"
+      ]
+    },
+    "conversation.new.v1": {
+      "type": "send",
+      "name": "conversation.new",
+      "receive": true
+    }
+  },
+  "actions": {
+    "startup": [
+      "Expression",
+      "Device",
+      "UI",
+      "Speech",
+      "Task"
+    ]
+  }
+}

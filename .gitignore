@@ -37,3 +37,9 @@ Config/Local.xcconfig
 
 # Shared local model artifacts, grouped by model.
 /Models/*/
+
+# Swift compiler intermediates emitted into the repository root.
+/*.d
+/*.dia
+/*.swiftdeps
+/*.swiftmodule

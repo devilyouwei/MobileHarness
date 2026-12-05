@@ -1,4 +1,3 @@
-import Actions
 import AgentCore
 import CallRuntime
 import ExecutionRuntime
@@ -10,15 +9,22 @@ import StorageCore
 import StorageMedia
 import StorageSQLite
 import StorageTasks
+import Synchronization
 import Testing
 
+@testable import Actions
 @testable import Agents
 @testable import PlatformKit
 @testable import UI
 
+extension NexArmScanOwner {
+    static let discoveryFixture = Self(session: "fixture", source: "discovery", fence: nil)
+}
+
 /// Explicit simulation. Default tests never create a CoreBluetooth manager or move physical hardware.
 private actor BluetoothArmFixture: NexArmBluetoothLink {
-    nonisolated let reflectedState: NexArmBluetoothState? = NexArmBluetoothState()
+    private nonisolated let latestTelemetry = Mutex<NexArmBluetoothSnapshot?>(nil)
+    nonisolated var currentTelemetry: NexArmBluetoothSnapshot? { latestTelemetry.withLock { $0 } }
     var ik = NexArmTestIK()
     private(set) var ikRequests: [NexArmPacket] = []
     private var rejectIK = false
@@ -99,7 +105,7 @@ private actor BluetoothArmFixture: NexArmBluetoothLink {
     }
     func installObservedState(_ value: NexArmBluetoothSnapshot) { snapshot = value }
     var snapshot = NexArmBluetoothSnapshot() {
-        didSet { reflectedState?.update(snapshot) }
+        didSet { latestTelemetry.withLock { $0 = snapshot } }
     }
     var dropPositionReplies = false
     func dropPositions() { dropPositionReplies = true }
@@ -277,7 +283,16 @@ private actor BluetoothArmFixture: NexArmBluetoothLink {
     func setDriftingPose() { driftingPose = true }
     func rename(_ value: String) { displayName = value }
     func status() -> NexArmBluetoothSnapshot { snapshot }
-    func scan() {
+    private(set) var scans = 0
+    private var rejectsScan = false
+    func rejectScan() { rejectsScan = true }
+    func discover(_ name: String) {
+        snapshot.devices = [.init(id: id, name: name, rssi: -45)]
+        emit.send(snapshot)
+    }
+    func scan() throws {
+        scans += 1
+        if rejectsScan { throw NexArmBluetoothError.unavailable }
         snapshot.power = .poweredOn
         snapshot.scanning = true
         snapshot.devices = [.init(id: id, name: displayName, rssi: -45)]
@@ -469,9 +484,16 @@ private actor BluetoothArmFixture: NexArmBluetoothLink {
 @MainActor
 private func bluetoothTestWorkflow(_ link: BluetoothArmFixture, file: URL) -> BluetoothWorkflow {
     BluetoothWorkflow(
-        state: BluetoothSettingsState(), link: link,
+        link: link,
         makeDeviceRepository: { try SQLiteRepositories(url: file).devices })
 }
+@MainActor
+func bluetoothPageSnapshot(_ workflow: BluetoothWorkflow) -> BluetoothSettingsState {
+    let state = BluetoothSettingsState()
+    state.apply(workflow.snapshot)
+    return state
+}
+
 @MainActor
 private func until(attempts: Int = 1500, context: String = "", _ predicate: @MainActor () async -> Bool) async throws {
     for _ in 0..<attempts {
@@ -494,7 +516,7 @@ extension LiveRuntimeTests {
         let link = BluetoothArmFixture()
         let workflow = bluetoothTestWorkflow(link, file: file)
         let observer = Task { await workflow.run() }
-        workflow.openPage()
+        _ = try workflow.service.beginScan(owner: .discoveryFixture)
         try await until { !workflow.state.nearby.isEmpty }
         await workflow.waitUntilIdle()
         workflow.connect(try link.businessID)
@@ -505,10 +527,9 @@ extension LiveRuntimeTests {
         #expect(connectedRecord?.reconnect == true)
         #expect(await link.feedbackCommands.isEmpty)
         #expect(await link.observedCommands.isEmpty)
-        workflow.openPage()
-        await workflow.waitUntilIdle()
+        #expect(throws: NexArmExecutionError.busy) { try workflow.service.beginScan(owner: .discoveryFixture) }
         #expect(await link.feedbackCommands.isEmpty)
-        workflow.closePage()
+        workflow.service.stopScan(owner: .discoveryFixture)
         await workflow.waitUntilIdle()
         #expect(workflow.state.phase == .connected)
         #expect(await link.disconnects == 0)
@@ -543,7 +564,7 @@ extension LiveRuntimeTests {
         let link = BluetoothArmFixture()
         let workflow = bluetoothTestWorkflow(link, file: file)
         let observer = Task { await workflow.run() }
-        workflow.openPage()
+        _ = try workflow.service.beginScan(owner: .discoveryFixture)
         try await until { !workflow.state.nearby.isEmpty }
         await link.configure(wrong: true)
         workflow.connect(try link.businessID)
@@ -572,7 +593,7 @@ extension LiveRuntimeTests {
         let link = BluetoothArmFixture()
         let workflow = bluetoothTestWorkflow(link, file: file)
         let observer = Task { await workflow.run() }
-        workflow.openPage()
+        _ = try workflow.service.beginScan(owner: .discoveryFixture)
         try await until { !workflow.state.nearby.isEmpty }
         await workflow.waitUntilIdle()
         workflow.connect(try link.businessID)
@@ -603,7 +624,7 @@ extension LiveRuntimeTests {
         let link = BluetoothArmFixture()
         let workflow = bluetoothTestWorkflow(link, file: file)
         let observer = Task { await workflow.run() }
-        workflow.openPage()
+        _ = try workflow.service.beginScan(owner: .discoveryFixture)
         try await until { !workflow.state.nearby.isEmpty }
         await workflow.waitUntilIdle()
         workflow.connect(try link.businessID)
@@ -635,7 +656,7 @@ extension LiveRuntimeTests {
         await link.configure(missing: true)
         let workflow = bluetoothTestWorkflow(link, file: file)
         let observer = Task { await workflow.run() }
-        workflow.openPage()
+        _ = try workflow.service.beginScan(owner: .discoveryFixture)
         try await until { !workflow.state.nearby.isEmpty }
         await workflow.waitUntilIdle()
         workflow.connect(try link.businessID)
@@ -645,8 +666,8 @@ extension LiveRuntimeTests {
         #expect(await link.versionReads == 0)
         #expect(await link.feedbackCommands.isEmpty)
         #expect(await link.writes == 0)
-        workflow.openPage()
-        workflow.closePage()
+        #expect(throws: NexArmExecutionError.busy) { try workflow.service.beginScan(owner: .discoveryFixture) }
+        workflow.service.stopScan(owner: .discoveryFixture)
         await workflow.waitUntilIdle()
         #expect(await link.feedbackCommands.isEmpty)
         try await runNexArmAssistantAction(cycles: 1) { try await workflow.shakeBase(cycles: $0) }
@@ -670,7 +691,7 @@ extension LiveRuntimeTests {
         await link.invalidatePose()
         let workflow = bluetoothTestWorkflow(link, file: file)
         let observer = Task { await workflow.run() }
-        workflow.openPage()
+        _ = try workflow.service.beginScan(owner: .discoveryFixture)
         try await until { !workflow.state.nearby.isEmpty }
         await workflow.waitUntilIdle()
         workflow.connect(try link.businessID)
@@ -693,7 +714,7 @@ extension LiveRuntimeTests {
         let link = BluetoothArmFixture()
         let workflow = bluetoothTestWorkflow(link, file: file)
         let observer = Task { await workflow.run() }
-        workflow.openPage()
+        _ = try workflow.service.beginScan(owner: .discoveryFixture)
         try await until { !workflow.state.nearby.isEmpty }
         await link.configure(hold: true)
         workflow.connect(try link.businessID)
@@ -718,13 +739,13 @@ extension LiveRuntimeTests {
         await link.configure(feedbackFailure: true)
         let workflow = bluetoothTestWorkflow(link, file: file)
         let observer = Task { await workflow.run() }
-        workflow.openPage()
+        _ = try workflow.service.beginScan(owner: .discoveryFixture)
         try await until { !workflow.state.nearby.isEmpty }
         await workflow.waitUntilIdle()
         workflow.connect(try link.businessID)
         await workflow.waitUntilIdle()
         #expect(workflow.state.phase == .connected && workflow.state.controlReady)
-        workflow.openPage()
+        #expect(throws: NexArmExecutionError.busy) { try workflow.service.beginScan(owner: .discoveryFixture) }
         await workflow.waitUntilIdle()
         #expect(await link.feedbackCommands.isEmpty)
         await link.configure()
@@ -773,12 +794,12 @@ extension LiveRuntimeTests {
         await link.rename("桌上的手臂")
         let workflow = bluetoothTestWorkflow(link, file: file)
         let observer = Task { await workflow.run() }
-        workflow.openPage()
+        _ = try workflow.service.beginScan(owner: .discoveryFixture)
         try await until { !workflow.state.nearby.isEmpty }
         await workflow.waitUntilIdle()
         workflow.connect(try link.businessID)
         await workflow.waitUntilIdle()
-        workflow.closePage()
+        workflow.service.stopScan(owner: .discoveryFixture)
         #expect(workflow.state.controlReady)
         #expect(await link.versionReads == 0)
         let commands = await link.feedbackCommands
@@ -840,7 +861,7 @@ extension LiveRuntimeTests {
         let link = BluetoothArmFixture()
         let workflow = bluetoothTestWorkflow(link, file: file)
         let observer = Task { await workflow.run() }
-        workflow.openPage()
+        _ = try workflow.service.beginScan(owner: .discoveryFixture)
         try await until { !workflow.state.nearby.isEmpty }
         await workflow.waitUntilIdle()
         workflow.connect(try link.businessID)
@@ -869,7 +890,7 @@ extension LiveRuntimeTests {
         let link = BluetoothArmFixture()
         let workflow = bluetoothTestWorkflow(link, file: file)
         let observer = Task { await workflow.run() }
-        workflow.openPage()
+        _ = try workflow.service.beginScan(owner: .discoveryFixture)
         try await until { !workflow.state.nearby.isEmpty }
         await workflow.waitUntilIdle()
         workflow.connect(try link.businessID)
@@ -900,7 +921,7 @@ extension LiveRuntimeTests {
         let link = BluetoothArmFixture()
         let workflow = bluetoothTestWorkflow(link, file: file)
         let observer = Task { await workflow.run() }
-        workflow.openPage()
+        _ = try workflow.service.beginScan(owner: .discoveryFixture)
         try await until { !workflow.state.nearby.isEmpty }
         await workflow.waitUntilIdle()
         workflow.connect(try link.businessID)
@@ -938,7 +959,7 @@ extension LiveRuntimeTests {
         let link = BluetoothArmFixture()
         let workflow = bluetoothTestWorkflow(link, file: file)
         let observer = Task { await workflow.run() }
-        workflow.openPage()
+        _ = try workflow.service.beginScan(owner: .discoveryFixture)
         try await until { !workflow.state.nearby.isEmpty }
         await workflow.waitUntilIdle()
         workflow.connect(try link.businessID)
@@ -998,7 +1019,7 @@ extension LiveRuntimeTests {
         let link = BluetoothArmFixture()
         let workflow = bluetoothTestWorkflow(link, file: file)
         let observer = Task { await workflow.run() }
-        workflow.openPage()
+        _ = try workflow.service.beginScan(owner: .discoveryFixture)
         try await until { !workflow.state.nearby.isEmpty }
         await workflow.waitUntilIdle()
         workflow.connect(try link.businessID)
@@ -1060,7 +1081,7 @@ extension LiveRuntimeTests {
         let link = BluetoothArmFixture()
         let workflow = bluetoothTestWorkflow(link, file: file)
         let observer = Task { await workflow.run() }
-        workflow.openPage()
+        _ = try workflow.service.beginScan(owner: .discoveryFixture)
         try await until { !workflow.state.nearby.isEmpty }
         let rows: [NexArmBluetoothDevice] = [
             .init(id: link.id, name: "NexArm", rssi: -40),
@@ -1076,7 +1097,7 @@ extension LiveRuntimeTests {
         #expect(workflow.state.controlReady)
         let connected = await link.status()
         #expect(!connected.scanning && connected.devices.isEmpty)
-        workflow.state.present(.error("旧错误"))
+        workflow.state.error = "旧错误"
         workflow.forget()
         await workflow.waitUntilIdle()
         #expect(workflow.state.remembered == nil && workflow.state.selected == nil)
@@ -1113,7 +1134,7 @@ extension LiveRuntimeTests {
         let link = BluetoothArmFixture()
         let workflow = bluetoothTestWorkflow(link, file: file)
         let observer = Task { await workflow.run() }
-        workflow.openPage()
+        _ = try workflow.service.beginScan(owner: .discoveryFixture)
         try await until { !workflow.state.nearby.isEmpty }
         await workflow.waitUntilIdle()
         workflow.connect(try link.businessID)
@@ -1148,7 +1169,7 @@ extension LiveRuntimeTests {
         await link.loseConnectionOnNextFeedback()
         let workflow = bluetoothTestWorkflow(link, file: file)
         let observer = Task { await workflow.run() }
-        workflow.openPage()
+        _ = try workflow.service.beginScan(owner: .discoveryFixture)
         try await until { !workflow.state.nearby.isEmpty }
         await workflow.waitUntilIdle()
         workflow.connect(try link.businessID)
@@ -1172,7 +1193,7 @@ extension LiveRuntimeTests {
         let link = BluetoothArmFixture()
         let workflow = bluetoothTestWorkflow(link, file: file)
         let observer = Task { await workflow.run() }
-        workflow.openPage()
+        _ = try workflow.service.beginScan(owner: .discoveryFixture)
         try await until { !workflow.state.nearby.isEmpty }
         await workflow.waitUntilIdle()
         workflow.connect(try link.businessID)
@@ -1208,7 +1229,7 @@ extension LiveRuntimeTests {
         let link = BluetoothArmFixture()
         let workflow = bluetoothTestWorkflow(link, file: file)
         let observer = Task { await workflow.run() }
-        workflow.openPage()
+        _ = try workflow.service.beginScan(owner: .discoveryFixture)
         try await until { !workflow.state.nearby.isEmpty }
         await workflow.waitUntilIdle()
         workflow.connect(try link.businessID)
@@ -1242,7 +1263,7 @@ extension LiveRuntimeTests {
         let link = BluetoothArmFixture()
         let workflow = bluetoothTestWorkflow(link, file: file)
         let observer = Task { await workflow.run() }
-        workflow.openPage()
+        _ = try workflow.service.beginScan(owner: .discoveryFixture)
         try await until { !workflow.state.nearby.isEmpty }
         await workflow.waitUntilIdle()
         workflow.connect(try link.businessID)
@@ -1277,7 +1298,7 @@ extension LiveRuntimeTests {
         let link = BluetoothArmFixture()
         let workflow = bluetoothTestWorkflow(link, file: file)
         let observer = Task { await workflow.run() }
-        workflow.openPage()
+        _ = try workflow.service.beginScan(owner: .discoveryFixture)
         try await until { !workflow.state.nearby.isEmpty }
         await workflow.waitUntilIdle()
         workflow.connect(try link.businessID)
@@ -1304,7 +1325,7 @@ extension LiveRuntimeTests {
         let link = BluetoothArmFixture()
         let workflow = bluetoothTestWorkflow(link, file: file)
         let observer = Task { await workflow.run() }
-        workflow.openPage()
+        _ = try workflow.service.beginScan(owner: .discoveryFixture)
         try await until { !workflow.state.nearby.isEmpty }
         await workflow.waitUntilIdle()
         workflow.connect(try link.businessID)
@@ -1337,7 +1358,7 @@ extension LiveRuntimeTests {
         let link = BluetoothArmFixture()
         let workflow = bluetoothTestWorkflow(link, file: file)
         let observer = Task { await workflow.run() }
-        workflow.openPage()
+        _ = try workflow.service.beginScan(owner: .discoveryFixture)
         try await until { !workflow.state.nearby.isEmpty }
         await workflow.waitUntilIdle()
         workflow.connect(try link.businessID)
@@ -1379,7 +1400,7 @@ extension LiveRuntimeTests {
         let resources = try nexArmTestResources()
         workflow.withMotorResources = bluetoothResourceGuard(resources)
         let observer = Task { await workflow.run() }
-        workflow.openPage()
+        _ = try workflow.service.beginScan(owner: .discoveryFixture)
         try await until { !workflow.state.nearby.isEmpty }
         await workflow.waitUntilIdle()
         workflow.connect(try link.businessID)
@@ -1426,7 +1447,7 @@ extension LiveRuntimeTests {
         await link.dropPositions()
         let workflow = bluetoothTestWorkflow(link, file: file)
         let observer = Task { await workflow.run() }
-        workflow.openPage()
+        _ = try workflow.service.beginScan(owner: .discoveryFixture)
         try await until { !workflow.state.nearby.isEmpty }
         await workflow.waitUntilIdle()
         workflow.connect(try link.businessID)
@@ -1458,7 +1479,7 @@ extension LiveRuntimeTests {
         let link = BluetoothArmFixture()
         let workflow = bluetoothTestWorkflow(link, file: file)
         let observer = Task { await workflow.run() }
-        workflow.openPage()
+        _ = try workflow.service.beginScan(owner: .discoveryFixture)
         try await until { !workflow.state.nearby.isEmpty }
         await workflow.waitUntilIdle()
         workflow.connect(try link.businessID)
@@ -1501,7 +1522,7 @@ extension LiveRuntimeTests {
         let link = BluetoothArmFixture()
         let workflow = bluetoothTestWorkflow(link, file: file)
         let observer = Task { await workflow.run() }
-        workflow.openPage()
+        _ = try workflow.service.beginScan(owner: .discoveryFixture)
         try await until { !workflow.state.nearby.isEmpty }
         await workflow.waitUntilIdle()
         workflow.connect(try link.businessID)
@@ -1509,7 +1530,7 @@ extension LiveRuntimeTests {
         let gestureCount = await link.feedbackCommands.count
         await link.health(false)
         await link.health(false)
-        workflow.closePage()  // Recovery has application lifetime.
+        workflow.service.stopScan(owner: .discoveryFixture)  // Recovery has application lifetime.
         await workflow.waitUntilIdle()
         try await until { workflow.state.transportIssue != nil }
         #expect(await link.connects == 1 && workflow.state.controlReady)
@@ -1532,7 +1553,7 @@ extension LiveRuntimeTests {
         let link = BluetoothArmFixture()
         let workflow = bluetoothTestWorkflow(link, file: file)
         let observer = Task { await workflow.run() }
-        workflow.openPage()
+        _ = try workflow.service.beginScan(owner: .discoveryFixture)
         try await until { !workflow.state.nearby.isEmpty }
         await workflow.waitUntilIdle()
         workflow.connect(try link.businessID)
@@ -1561,7 +1582,7 @@ extension LiveRuntimeTests {
         let link = BluetoothArmFixture()
         let workflow = bluetoothTestWorkflow(link, file: file)
         let observer = Task { await workflow.run() }
-        workflow.openPage()
+        _ = try workflow.service.beginScan(owner: .discoveryFixture)
         try await until { !workflow.state.nearby.isEmpty }
         await workflow.waitUntilIdle()
         workflow.connect(try link.businessID)
@@ -1591,7 +1612,7 @@ extension LiveRuntimeTests {
         let link = BluetoothArmFixture()
         let workflow = bluetoothTestWorkflow(link, file: file)
         let observer = Task { await workflow.run() }
-        workflow.openPage()
+        _ = try workflow.service.beginScan(owner: .discoveryFixture)
         try await until { !workflow.state.nearby.isEmpty }
         await workflow.waitUntilIdle()
         workflow.connect(try link.businessID)
@@ -1601,11 +1622,11 @@ extension LiveRuntimeTests {
         #expect(workflow.state.transportIssue == nil)
         await link.health(false)
         try await until { workflow.state.transportIssue != nil }
-        #expect(workflow.state.status(for: try link.businessID) == "Connected, issue")
-        #expect(workflow.state.canControl(try link.businessID))
+        #expect(bluetoothPageSnapshot(workflow).status(for: try link.businessID) == "Connected, issue")
+        #expect(bluetoothPageSnapshot(workflow).canControl(try link.businessID))
         await link.health(true)
         try await until { workflow.state.transportIssue == nil }
-        #expect(workflow.state.status(for: try link.businessID) == "Connected")
+        #expect(bluetoothPageSnapshot(workflow).status(for: try link.businessID) == "Connected")
         #expect(await link.connects == 1)
         await link.health(false)
         try await until { workflow.state.transportIssue != nil }
@@ -1613,7 +1634,7 @@ extension LiveRuntimeTests {
         try await until { workflow.state.transportIssue == nil }
         workflow.disconnect()
         await workflow.waitUntilIdle()
-        #expect(!workflow.state.canControl(try link.businessID))
+        #expect(!bluetoothPageSnapshot(workflow).canControl(try link.businessID))
         observer.cancel()
         await observer.value
     }
@@ -1627,7 +1648,7 @@ extension LiveRuntimeTests {
         let link = BluetoothArmFixture()
         let workflow = bluetoothTestWorkflow(link, file: file)
         let observer = Task { await workflow.run() }
-        workflow.openPage()
+        _ = try workflow.service.beginScan(owner: .discoveryFixture)
         try await until { !workflow.state.nearby.isEmpty }
         await workflow.waitUntilIdle()
         workflow.connect(try link.businessID)
@@ -1660,7 +1681,7 @@ extension LiveRuntimeTests {
         let link = BluetoothArmFixture()
         let workflow = bluetoothTestWorkflow(link, file: file)
         let observer = Task { await workflow.run() }
-        workflow.openPage()
+        _ = try workflow.service.beginScan(owner: .discoveryFixture)
         try await until { !workflow.state.nearby.isEmpty }
         await workflow.waitUntilIdle()
         workflow.connect(try link.businessID)
@@ -1696,7 +1717,7 @@ extension LiveRuntimeTests {
         let link = BluetoothArmFixture()
         let workflow = bluetoothTestWorkflow(link, file: file)
         let observer = Task { await workflow.run() }
-        workflow.openPage()
+        _ = try workflow.service.beginScan(owner: .discoveryFixture)
         try await until { !workflow.state.nearby.isEmpty }
         await workflow.waitUntilIdle()
         workflow.connect(try link.businessID)
@@ -1726,7 +1747,7 @@ extension LiveRuntimeTests {
         let link = BluetoothArmFixture()
         let workflow = bluetoothTestWorkflow(link, file: file)
         let observer = Task { await workflow.run() }
-        workflow.openPage()
+        _ = try workflow.service.beginScan(owner: .discoveryFixture)
         try await until { !workflow.state.nearby.isEmpty }
         await workflow.waitUntilIdle()
         workflow.connect(try link.businessID)
@@ -1762,7 +1783,7 @@ extension LiveRuntimeTests {
         let link = BluetoothArmFixture()
         let workflow = bluetoothTestWorkflow(link, file: file)
         let observer = Task { await workflow.run() }
-        workflow.openPage()
+        _ = try workflow.service.beginScan(owner: .discoveryFixture)
         try await until { !workflow.state.nearby.isEmpty }
         await workflow.waitUntilIdle()
         workflow.connect(try link.businessID)
@@ -1789,7 +1810,7 @@ extension LiveRuntimeTests {
         let link = BluetoothArmFixture()
         let workflow = bluetoothTestWorkflow(link, file: file)
         let observer = Task { await workflow.run() }
-        workflow.openPage()
+        _ = try workflow.service.beginScan(owner: .discoveryFixture)
         try await until { !workflow.state.nearby.isEmpty }
         await workflow.waitUntilIdle()
         workflow.connect(try link.businessID)
@@ -1826,7 +1847,7 @@ extension LiveRuntimeTests {
         let link = BluetoothArmFixture()
         let workflow = bluetoothTestWorkflow(link, file: file)
         let observer = Task { await workflow.run() }
-        workflow.openPage()
+        _ = try workflow.service.beginScan(owner: .discoveryFixture)
         try await until { !workflow.state.nearby.isEmpty }
         await workflow.waitUntilIdle()
         workflow.connect(try link.businessID)
@@ -1864,7 +1885,7 @@ extension LiveRuntimeTests {
         let link = BluetoothArmFixture()
         let workflow = bluetoothTestWorkflow(link, file: file)
         let observer = Task { await workflow.run() }
-        workflow.openPage()
+        _ = try workflow.service.beginScan(owner: .discoveryFixture)
         try await until { !workflow.state.nearby.isEmpty }
         await workflow.waitUntilIdle()
         workflow.connect(try link.businessID)
@@ -1902,7 +1923,7 @@ extension LiveRuntimeTests {
         let link = BluetoothArmFixture()
         let workflow = bluetoothTestWorkflow(link, file: file)
         let observer = Task { await workflow.run() }
-        workflow.openPage()
+        _ = try workflow.service.beginScan(owner: .discoveryFixture)
         try await until { !workflow.state.nearby.isEmpty }
         await workflow.waitUntilIdle()
         workflow.connect(try link.businessID)
@@ -1932,7 +1953,7 @@ extension LiveRuntimeTests {
         let link = BluetoothArmFixture()
         let workflow = bluetoothTestWorkflow(link, file: file)
         let observer = Task { await workflow.run() }
-        workflow.openPage()
+        _ = try workflow.service.beginScan(owner: .discoveryFixture)
         try await until { !workflow.state.nearby.isEmpty }
         await workflow.waitUntilIdle()
         workflow.connect(try link.businessID)
@@ -1969,7 +1990,7 @@ extension LiveRuntimeTests {
         let link = BluetoothArmFixture()
         let workflow = bluetoothTestWorkflow(link, file: file)
         let observer = Task { await workflow.run() }
-        workflow.openPage()
+        _ = try workflow.service.beginScan(owner: .discoveryFixture)
         try await until { !workflow.state.nearby.isEmpty }
         await workflow.waitUntilIdle()
         workflow.connect(try link.businessID)
@@ -1999,7 +2020,7 @@ extension LiveRuntimeTests {
         let workflow = bluetoothTestWorkflow(link, file: file)
         workflow.withMotorResources = bluetoothResourceGuard(try nexArmTestResources())
         let observer = Task { await workflow.run() }
-        workflow.openPage()
+        _ = try workflow.service.beginScan(owner: .discoveryFixture)
         try await until { !workflow.state.nearby.isEmpty }
         await workflow.waitUntilIdle()
         workflow.connect(try link.businessID)
@@ -2050,24 +2071,48 @@ extension LiveRuntimeTests {
         let link = BluetoothArmFixture()
         let workflow = bluetoothTestWorkflow(link, file: file)
         let resources = try ResourceCoordinator(
-            definitions: (1...6).map {
-                ResourceDefinition(
-                    id: ResourceID(rawValue: "nexarm.motor.\($0)"), allowedOwners: [.assistant, .visionPerception],
-                    executionGroup: ResourceID(rawValue: "nexarm.writer"), preempts: [.assistant: [.visionPerception]]
-                ) { await workflow.stopAgentActions() }
+            definitions: NexArmRegistration.motorPolicies.map {
+                ResourceDefinition(policy: $0, stop: { await workflow.stopAgentActions() })
             })
-        workflow.withMotorResources = bluetoothResourceGuard(resources)
+        workflow.withMotorResources = { motors, operation in
+            try await resources.runInCurrentContext(
+                resources: Set(motors.map { ResourceID(rawValue: "nexarm.motor.\($0)") }), operation: operation)
+        }
         let observer = Task { await workflow.run() }
-        workflow.openPage()
+        _ = try workflow.service.beginScan(owner: .discoveryFixture)
         try await until { !workflow.state.nearby.isEmpty }
         await workflow.waitUntilIdle()
         workflow.connect(try link.businessID)
         await workflow.waitUntilIdle()
-        let visionPerception = ExecutionOwner(
-            agent: .visionPerception, incarnation: UUID().uuidString, sessionID: UUID().uuidString)
-        try await ResourceExecutionContext.$owner.withValue(visionPerception) {
-            try await workflow.aim(base: -0.8, pitch: 0.4)
+        let capture = UUID().uuidString
+        let tracking = NexArmActionApp(trackingService: workflow.service)
+        #expect(tracking.definitions.contains { $0.path.function == "setTracking" })
+        func toggle(enabled: Bool, target: String) async throws {
+            try await tracking.setTracking(
+                invocation: ActionInvocation(
+                    call: ToolRequest(
+                        id: UUID().uuidString, toolPath: "NexArm.setTracking",
+                        arguments: ["enabled": String(enabled), "target": target]),
+                    context: ActionExecutionContext(source: "assistant", sessionID: capture, inputID: UUID().uuidString)
+                ))
         }
+        func frame(_ sequence: UInt64, at time: TimeInterval = ProcessInfo.processInfo.systemUptime) async throws {
+            let pose = try PoseObservation(
+                width: 100, height: 100, sequence: sequence,
+                timestamp: Double(sequence), rotation: 1,
+                people: [Array(repeating: .init(x: 10, y: 60, confidence: 1), count: 17)])
+            try await workflow.service.receivePersonPose(.observation(pose, session: capture, capturedAt: time))
+        }
+        try await workflow.service.receivePersonPose(.opened(session: capture))
+        try await frame(1)
+        #expect(await link.liveCommands.isEmpty)
+        try await toggle(enabled: true, target: "person")
+        for target in ["face", "hand"] {
+            await #expect(throws: NexArmTrackingTargetError.self) {
+                try await toggle(enabled: true, target: target)
+            }
+        }
+        try await frame(2)
         try await until { await !link.liveCommands.isEmpty }
         await link.blockLiveEnd()
         await link.holdTelemetry()
@@ -2084,7 +2129,7 @@ extension LiveRuntimeTests {
         let owner = ExecutionOwner(agent: .assistant, incarnation: UUID().uuidString, sessionID: session)
         for target in [2000, 2100] {
             let call = ActionCall(
-                actionPath: ActionPath(domain: "NexArm", module: "Motion", function: "moveMotor"), channel: "Robot",
+                actionPath: ActionPath(domain: "NexArm", module: "", function: "moveMotor"),
                 parameters: ["motor": String(motor), "target": String(target)])
             _ = try await scheduler.enqueue(
                 invocation: ScheduledAction(
@@ -2099,6 +2144,8 @@ extension LiveRuntimeTests {
         await link.releaseLiveEnd()
         try await until { await link.observedCommands.count == 1 }
         await #expect(throws: NexArmExecutionError.busy) { try await workflow.aim(base: 0.8, pitch: -0.4) }
+        let duringMotion = ProcessInfo.processInfo.systemUptime
+        try await frame(3, at: duringMotion)
         await link.resumeTelemetry()
         try await scheduler.finish(scope: .input(input.id), source: .endpoint(owner))
         let records = await scheduler.executionSnapshot().records
@@ -2106,14 +2153,15 @@ extension LiveRuntimeTests {
         let stopped = await link.liveCommands.count
         try await Task.sleep(for: .milliseconds(100))
         #expect(await link.liveCommands.count == stopped)
-        try await ResourceExecutionContext.$owner.withValue(visionPerception) {
-            try await workflow.aim(base: 0.5, pitch: -0.3)
-        }
+        try await frame(4, at: duringMotion)
+        #expect(await link.liveCommands.count == stopped)
+        try await frame(5)
         try await until { await link.liveCommands.count > stopped }
-        try await resources.close(sessionID: visionPerception.sessionID)
-        #expect(workflow.state.controlReady && workflow.state.error == nil && workflow.state.transportIssue == nil)
-        #expect(await link.connects == 1)
-        await scheduler.shutdown()
+        try await toggle(enabled: false, target: "person")
+        let disabled = await link.liveCommands.count
+        try await frame(6)
+        #expect(await link.liveCommands.count == disabled)
+        try await workflow.service.receivePersonPose(.closed(session: capture))
         workflow.disconnect()
         await workflow.waitUntilIdle()
         observer.cancel()
@@ -2128,37 +2176,29 @@ extension LiveRuntimeTests {
         defer { try? FileManager.default.removeItem(at: file) }
         let link = BluetoothArmFixture()
         let workflow = bluetoothTestWorkflow(link, file: file)
-        let resources = try nexArmTestResources()
-        workflow.withMotorResources = bluetoothResourceGuard(resources)
+        let resources = try ResourceCoordinator(
+            definitions: NexArmRegistration.motorPolicies.map {
+                ResourceDefinition(policy: $0, stop: { await workflow.stopAgentActions() })
+            })
+        workflow.withMotorResources = { motors, operation in
+            try await resources.runInCurrentContext(
+                resources: Set(motors.map { ResourceID(rawValue: "nexarm.motor.\($0)") }), operation: operation)
+        }
         let session = UUID().uuidString
-        let visionPerception = try VisionPerceptionAgent(
-            sessionID: session, controlsArm: true,
-            context: try AgentContextRepository(
-                agent: AgentID(rawValue: "visionPerception"), scope: UUID().uuidString,
-                state: CameraTransactionContextState())
-        )
-        try await visionPerception.start()
         let pose = try PoseObservation(
             width: 100, height: 100, sequence: 1, timestamp: 1e12, rotation: 1,
-            people: [Array(repeating: .init(x: 50, y: 50, confidence: 0.9), count: 17)])
-        let payload = InputPayload.observation(.pose(pose))
-        workflow.trackingInputAvailable = { await visionPerception.hasFreshPose() }
+            people: [Array(repeating: .init(x: 10, y: 60, confidence: 1), count: 17)])
         let observer = Task { await workflow.run() }
-        workflow.openPage()
+        _ = try workflow.service.beginScan(owner: .discoveryFixture)
         try await until { !workflow.state.nearby.isEmpty }
         await workflow.waitUntilIdle()
         workflow.connect(try link.businessID)
         await workflow.waitUntilIdle()
-        try await visionPerception.track(
-            pose,
-            input:
-                AgentInput(
-                    id: UUID().uuidString,
-                    sessionID: session, payload: payload,
-                    metadata: InputMetadata(payload: payload, source: "visionPerception", rootID: UUID().uuidString))
-        )
+        try await workflow.service.receivePersonPose(.opened(session: session))
+        try await workflow.service.setTracking(enabled: true, target: "person")
         await link.blockLiveEnd()
-        try await workflow.aim(base: -0.8, pitch: 0.4)
+        try await workflow.service.receivePersonPose(
+            .observation(pose, session: session, capturedAt: ProcessInfo.processInfo.systemUptime))
         try await until { await !link.liveCommands.isEmpty }
         try await until { await link.waitingForLiveEnd }
         await #expect(throws: ResourceError.busy) {
@@ -2172,7 +2212,7 @@ extension LiveRuntimeTests {
         #expect(await link.liveCommands.count == stopped)
         #expect(workflow.state.error == nil && workflow.state.controlReady && workflow.state.transportIssue == nil)
         #expect(await link.connects == 1)
-        await visionPerception.stop()
+        try await workflow.service.receivePersonPose(.closed(session: session))
         workflow.disconnect()
         await workflow.waitUntilIdle()
         observer.cancel()
@@ -2182,47 +2222,34 @@ extension LiveRuntimeTests {
 
 extension LiveRuntimeTests {
     @Test(.actionCatalog, .timeLimit(.minutes(1))) @MainActor
-    func bluetoothGatewayAimUpdatesUseOneWorkerAndKeepActualMotorExclusion() async throws {
+    func bluetoothPoseUpdatesKeepMotorExclusionUntilCaptureCloses() async throws {
         let file = bluetoothTestFile()
         defer { try? FileManager.default.removeItem(at: file) }
         let link = BluetoothArmFixture()
         let workflow = bluetoothTestWorkflow(link, file: file)
-        let resources = try nexArmTestResources()
+        let resources = try ResourceCoordinator(
+            definitions: NexArmRegistration.motorPolicies.map {
+                ResourceDefinition(policy: $0, stop: { await workflow.stopAgentActions() })
+            })
         workflow.withMotorResources = bluetoothResourceGuard(resources)
         let observer = Task { await workflow.run() }
-        workflow.openPage()
+        _ = try workflow.service.beginScan(owner: .discoveryFixture)
         try await until { !workflow.state.nearby.isEmpty }
         await workflow.waitUntilIdle()
         workflow.connect(try link.businessID)
         await workflow.waitUntilIdle()
         let session = UUID().uuidString
-        let visionPerception = try VisionPerceptionAgent(
-            sessionID: session, controlsArm: true,
-            context: try AgentContextRepository(
-                agent: AgentID(rawValue: "visionPerception"), scope: UUID().uuidString,
-                state: CameraTransactionContextState())
-        )
-        let manager = AgentManager()
-        try await manager.register(visionPerception, sessionID: session)
-        try await visionPerception.start()
-        let tools = try ToolRegistry(modules: [
-            NexArmTrackingModule { base, pitch, _ in try await workflow.aim(base: base, pitch: pitch) }
-        ])
-        let output = await OutputGateway(
-            manager: manager, requests: InputGateway(manager: manager), tools: tools,
-            actions: ChannelScheduler(registry: ActionRegistry(), resources: resources), sink: { _ in })
+        try await workflow.service.receivePersonPose(.opened(session: session))
+        try await workflow.service.setTracking(enabled: true, target: "person")
         for sequence: UInt64 in 1...8 {
-            let call = ToolCall(
-                id: UUID().uuidString,
-                toolPath: "NexArm.Tracking.aim",
-                arguments: ["base": String(0.5 + Double(sequence) / 100), "pitch": "0.5"])
-            let result = try await output.dispatch(
-                OutputEnvelope(
-                    source: .visionPerception,
-                    context: (AgentInput(
-                        id: UUID().uuidString, sessionID: session, payload: .text("Test tracking intent"))).context,
-                    output: .toolCall(call), sequence: sequence))
-            #expect(result == nil)
+            let pose = try PoseObservation(
+                width: 100, height: 100, sequence: sequence,
+                timestamp: Double(sequence) * 0.05, rotation: 1,
+                people: [Array(repeating: .init(x: 85, y: 65, confidence: 1), count: 17)])
+            try await workflow.service.receivePersonPose(
+                .observation(
+                    pose, session: session,
+                    capturedAt: ProcessInfo.processInfo.systemUptime))
         }
         try await until { await !link.liveCommands.isEmpty }
         await #expect(throws: ResourceError.busy) {
@@ -2232,7 +2259,7 @@ extension LiveRuntimeTests {
         }
         #expect(workflow.state.error == nil && workflow.state.controlReady)
         #expect(await link.connects == 1)
-        try await output.cancel(sessionID: session)
+        try await workflow.service.receivePersonPose(.closed(session: session))
         let stopped = await link.liveCommands.count
         try await Task.sleep(for: .milliseconds(100))
         #expect(await link.liveCommands.count == stopped)
@@ -2241,8 +2268,6 @@ extension LiveRuntimeTests {
         #expect(workflow.state.error == nil)
         workflow.disconnect()
         await workflow.waitUntilIdle()
-        await output.shutdown()
-        await visionPerception.stop()
         observer.cancel()
         await observer.value
     }
@@ -2258,7 +2283,7 @@ extension LiveRuntimeTests {
         let resources = try nexArmTestResources()
         workflow.withMotorResources = bluetoothResourceGuard(resources)
         let observer = Task { await workflow.run() }
-        workflow.openPage()
+        _ = try workflow.service.beginScan(owner: .discoveryFixture)
         try await until { !workflow.state.nearby.isEmpty }
         await workflow.waitUntilIdle()
         workflow.connect(try link.businessID)
@@ -2304,7 +2329,7 @@ extension LiveRuntimeTests {
         let resources = try nexArmTestResources()
         workflow.withMotorResources = bluetoothResourceGuard(resources)
         let observer = Task { await workflow.run() }
-        workflow.openPage()
+        _ = try workflow.service.beginScan(owner: .discoveryFixture)
         try await until { !workflow.state.nearby.isEmpty }
         await workflow.waitUntilIdle()
         workflow.connect(try link.businessID)
@@ -2353,7 +2378,7 @@ extension LiveRuntimeTests {
         let link = BluetoothArmFixture()
         let workflow = bluetoothTestWorkflow(link, file: file)
         let observer = Task { await workflow.run() }
-        workflow.openPage()
+        _ = try workflow.service.beginScan(owner: .discoveryFixture)
         try await until { !workflow.state.nearby.isEmpty }
         await workflow.waitUntilIdle()
         workflow.connect(try link.businessID)
@@ -2391,7 +2416,7 @@ extension LiveRuntimeTests {
         let resources = try nexArmTestResources()
         workflow.withMotorResources = bluetoothResourceGuard(resources)
         let observer = Task { await workflow.run() }
-        workflow.openPage()
+        _ = try workflow.service.beginScan(owner: .discoveryFixture)
         try await until { !workflow.state.nearby.isEmpty }
         await workflow.waitUntilIdle()
         workflow.connect(try link.businessID)
@@ -2437,7 +2462,7 @@ private actor BluetoothRecoveryChat: ChatCapability {
         }
         emitter = pair.emitter
         try pair.emitter.yield(
-            .text("第一句。<shakeBase cycles=\"1\"/><shakeBase cycles=\"1\"/>第二句。<wait></wait>"))
+            .text("第一句。<NexArm.shakeBase cycles=\"1\"/><NexArm.shakeBase cycles=\"1\"/>第二句。<wait></wait>"))
         return pair.session
     }
     func finishReply() throws {
@@ -2463,7 +2488,7 @@ extension LiveRuntimeTests {
         let workflow = bluetoothTestWorkflow(link, file: file)
         let chat = BluetoothRecoveryChat()
         let assistant = try AssistantChatWorker<AssistantContextState>(
-            stateContext: try publicStateFixture(),
+            stateContext: try fixtureActionsContext(startupPaths: ["NexArm"]),
             chat: chat,
             context: try AgentContextRepository(
                 agent: AgentID(rawValue: "assistant"), scope: UUID().uuidString, state: loadedRobotAssistantContext())
@@ -2474,19 +2499,20 @@ extension LiveRuntimeTests {
         try await manager.register(assistant, sessionID: session)
         try await assistant.start()
         let visionPerception = try VisionPerceptionAgent(
-            sessionID: session, controlsArm: true,
+            sessionID: session,
             context: try AgentContextRepository(
                 agent: AgentID(rawValue: "visionPerception"), scope: UUID().uuidString,
-                state: CameraTransactionContextState())
+                state: CameraRequestContext())
         )
         try await manager.register(visionPerception, sessionID: session)
         try await visionPerception.start()
-        let input = InputGateway(manager: manager)
+        let input = AgentPeerTransport(manager: manager)
+        let resultDelivery = AgentExecutionFeedbackDelivery(manager: manager)
         let releaseSpeech = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingOldest(1))
         var spoken: [String] = []
         var expressions = 0
         let speechPath = ActionPath(domain: "Speech", module: "Playback", function: "speak")
-        let expressionPath = ActionPath(domain: "UI", module: "Expression", function: "setExpression")
+        let expressionPath = ActionPath(domain: "Expression", module: "", function: "setExpression")
         let registry = try ActionRegistry(
             definitions:
                 NexArmBaseModule { count, invocation in
@@ -2513,22 +2539,20 @@ extension LiveRuntimeTests {
                             await MainActor.run { expressions += 1 }
                         }),
                     ActionBinding(
-                        path: ActionPath(domain: "UI", module: "Caption", function: "print"),
+                        path: ActionPath(domain: "Avatar", module: "", function: "print"),
                         displayName: "Simulated captions", kind: .state, completion: "Accepted.",
                         handler: { _ in await MainActor.run { expressions += 1 } }),
                 ])
         let scheduler = ChannelScheduler(registry: registry, resources: try nexArmTestResources()) {
-            await input.deliverActionResult($0)
+            await resultDelivery.deliverActionResult($0)
         }
-        let tools = try ToolRegistry(modules: [
-            NexArmTrackingModule { base, pitch, _ in try await workflow.aim(base: base, pitch: pitch) }
-        ])
-        try await tools.registerCompletion("UI.Caption.print") { _ in }
-        let output = await OutputGateway(
+        let tools = ToolRegistry()
+        try await tools.registerCompletion("Avatar.print") { _ in }
+        let output = await AgentOutputRouter(
             manager: manager, requests: input, tools: tools, actions: scheduler, actionFeedback: .terminal,
             sink: { _ in })
         let observer = Task { await workflow.run() }
-        workflow.openPage()
+        _ = try workflow.service.beginScan(owner: .discoveryFixture)
         try await until { !workflow.state.nearby.isEmpty }
         await workflow.waitUntilIdle()
         workflow.connect(try link.businessID)
@@ -2571,18 +2595,9 @@ extension LiveRuntimeTests {
         }
         await link.configure()
         await link.resumeTelemetry()
-        let failedTool = try await output.execute(
-            OutputEnvelope(
-                source: .visionPerception,
-                context: (AgentInput(
-                    id: UUID().uuidString, sessionID: session, payload: .text("Unavailable robot"))).context,
-                output: .toolCall(
-                    ToolCall(
-                        id: UUID().uuidString, toolPath: "NexArm.Tracking.aim",
-                        arguments: ["base": "0.5", "pitch": "0.5"])),
-                sequence: 1)
-        )
-        #expect(failedTool.isError && failedTool.tool?.isError == true)
+        await #expect(throws: NexArmExecutionError.self) {
+            try await workflow.aim(base: 0.5, pitch: 0.5)
+        }
         #expect(await assistant.status().lifecycle == .running)
         #expect(await visionPerception.status().lifecycle == .running)
         if fault == .radioOff { await link.power(.poweredOn) }
@@ -2608,8 +2623,8 @@ extension LiveRuntimeTests {
         releaseSpeech.continuation.finish()
         #expect(try await pump.value)
         await scheduler.finishResultDelivery()
-        let armResults = await assistant.actionResults().filter { $0.path.domain == "NexArm" }
-        let needsReply = armResults.contains { $0.status != .succeeded }
+        let armResults = await scheduler.executionSnapshot().records.filter { $0.path.domain == "NexArm" }
+        let needsReply = armResults.contains { $0.phase != .succeeded }
         #expect(await chat.requests == (needsReply ? 2 : 1))
         #expect(spoken == ["第一句。", "第二句。", "第三句。"] + (needsReply ? ["已收到机械臂执行结果，不会自动重复动作。"] : []))
         #expect(expressions == (needsReply ? 4 : 3))
@@ -2619,7 +2634,7 @@ extension LiveRuntimeTests {
             $0.phase == .succeeded
         }
         #expect(otherSucceeded)
-        #expect(await assistant.actionResults().filter { $0.path.domain == "NexArm" }.count == 2)
+        #expect(await scheduler.executionSnapshot().records.filter { $0.path.domain == "NexArm" }.count == 2)
         // A subsequent explicit command uses the replacement connection normally.
         try await workflow.shakeBase(cycles: 1)
         #expect(await link.writes > writesAfterRecovery)
@@ -2641,7 +2656,7 @@ extension LiveRuntimeTests {
         let link = BluetoothArmFixture()
         let workflow = bluetoothTestWorkflow(link, file: file)
         let observer = Task { await workflow.run() }
-        workflow.openPage()
+        _ = try workflow.service.beginScan(owner: .discoveryFixture)
         try await until { !workflow.state.nearby.isEmpty }
         await workflow.waitUntilIdle()
         workflow.connect(try link.businessID)
@@ -2686,7 +2701,7 @@ extension LiveRuntimeTests {
         let link = BluetoothArmFixture()
         let workflow = bluetoothTestWorkflow(link, file: file)
         let observer = Task { await workflow.run() }
-        workflow.openPage()
+        _ = try workflow.service.beginScan(owner: .discoveryFixture)
         try await until { !workflow.state.nearby.isEmpty }
         await workflow.waitUntilIdle()
         workflow.connect(try link.businessID)
@@ -2713,7 +2728,7 @@ extension LiveRuntimeTests {
         let link = BluetoothArmFixture()
         let workflow = bluetoothTestWorkflow(link, file: file)
         let observer = Task { await workflow.run() }
-        workflow.openPage()
+        _ = try workflow.service.beginScan(owner: .discoveryFixture)
         try await until { !workflow.state.nearby.isEmpty }
         await workflow.waitUntilIdle()
         workflow.connect(try link.businessID)
@@ -2765,7 +2780,7 @@ extension LiveRuntimeTests {
         let session = UUID().uuidString
         try await manager.register(assistant, sessionID: session)
         try await assistant.start()
-        let inputGateway = InputGateway(manager: manager)
+        let resultDelivery = AgentExecutionFeedbackDelivery(manager: manager)
         let releaseFailure = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingOldest(1))
         var attempts = 0
         var firstFailed = false
@@ -2790,10 +2805,10 @@ extension LiveRuntimeTests {
                 }
             }.definitions.map { ActionBinding(function: $0) })
         let scheduler = ChannelScheduler(registry: registry, resources: try nexArmTestResources()) {
-            await inputGateway.deliverActionResult($0)
+            await resultDelivery.deliverActionResult($0)
         }
         let observer = Task { await workflow.run() }
-        workflow.openPage()
+        _ = try workflow.service.beginScan(owner: .discoveryFixture)
         try await until { !workflow.state.nearby.isEmpty }
         await workflow.waitUntilIdle()
         workflow.connect(try link.businessID)
@@ -2806,7 +2821,7 @@ extension LiveRuntimeTests {
         let owner = ExecutionOwner(
             agent: .assistant, incarnation: try await manager.identity(.assistant), sessionID: session)
         let call = ActionCall(
-            actionPath: ActionPath(domain: "NexArm", module: "Motion", function: "shakeBase"), channel: "Robot",
+            actionPath: ActionPath(domain: "NexArm", module: "", function: "shakeBase"),
             parameters: ["cycles": "1"])
         func invocation() throws -> ScheduledAction {
             try ScheduledAction(
@@ -2833,13 +2848,17 @@ extension LiveRuntimeTests {
         await scheduler.finishResultDelivery()
         #expect(attempts == 2)
         #expect(await link.observedCommands.count > writesBeforeSecond)
-        let results = await assistant.actionResults()
+        let results = await scheduler.executionSnapshot().records
         #expect(results.count == 2)
-        #expect(results.filter { $0.status == .failed }.count == 1)
-        #expect(results.filter { $0.status == .succeeded }.count == 1)
-        let failure = try #require(results.first { $0.status == .failed })
-        #expect(failure.report?.entries.contains(where: { $0.code?.rawValue == "disconnected" }) == true)
-        #expect(failure.report?.isCancelled == false)
+        #expect(results.filter { $0.phase == .failed }.count == 1)
+        #expect(results.filter { $0.phase == .succeeded }.count == 1)
+        let failure = try #require(results.first { $0.phase == .failed })
+        guard case .report(let report) = failure.completion else {
+            Issue.record("Missing terminal NexArm report")
+            return
+        }
+        #expect(report.entries.contains { $0.code?.rawValue == "disconnected" })
+        #expect(!report.isCancelled)
         workflow.disconnect()
         await workflow.waitUntilIdle()
         await scheduler.shutdown()
@@ -2857,7 +2876,7 @@ extension LiveRuntimeTests {
         let link = BluetoothArmFixture()
         let workflow = bluetoothTestWorkflow(link, file: file)
         let observer = Task { await workflow.run() }
-        workflow.openPage()
+        _ = try workflow.service.beginScan(owner: .discoveryFixture)
         try await until { !workflow.state.nearby.isEmpty }
         await workflow.waitUntilIdle()
         workflow.connect(try link.businessID)
@@ -2875,10 +2894,12 @@ extension LiveRuntimeTests {
         try await until { await link.connects == 2 && workflow.state.phase == .connected }
         #expect(await link.waitingForObservationEnd)
         let currentDeviceID = try link.businessID
-        #expect(workflow.state.summary == "Connected" && workflow.state.status(for: currentDeviceID) == "Connected")
+        #expect(
+            bluetoothPageSnapshot(workflow).summary == "Connected"
+                && bluetoothPageSnapshot(workflow).status(for: currentDeviceID) == "Connected")
         await link.releaseObservationEnd()
         await #expect(throws: NexArmError.disconnected) { try await action.value }
-        #expect(workflow.state.phase == .connected && workflow.state.summary == "Connected")
+        #expect(workflow.state.phase == .connected && bluetoothPageSnapshot(workflow).summary == "Connected")
         workflow.disconnect()
         await workflow.waitUntilIdle()
         observer.cancel()
@@ -2894,7 +2915,7 @@ extension LiveRuntimeTests {
         let link = BluetoothArmFixture()
         let workflow = bluetoothTestWorkflow(link, file: file)
         let observer = Task { await workflow.run() }
-        workflow.openPage()
+        _ = try workflow.service.beginScan(owner: .discoveryFixture)
         try await until { !workflow.state.nearby.isEmpty }
         await workflow.waitUntilIdle()
         workflow.connect(try link.businessID)
@@ -2947,13 +2968,13 @@ extension LiveRuntimeTests {
         let diagnosticFixture = try await RuntimeFailurePresentationFixture(log: runtimeLog)
         try await diagnosticFixture.start(activity: activity)
         let observer = Task { await workflow.run() }
-        workflow.openPage()
+        _ = try workflow.service.beginScan(owner: .discoveryFixture)
         try await until { !workflow.state.nearby.isEmpty }
         await workflow.waitUntilIdle()
         workflow.connect(try link.businessID)
         await workflow.waitUntilIdle()
         try await workflow.aim(base: -0.8, pitch: 0.5) { message in
-            await activity.recordFailure(title: "NexArm.Tracking.aim", source: "Fixture", message: message.message)
+            await activity.recordFailure(title: "NexArm.aim", source: "Fixture", message: message.message)
         }
         try await until { await !link.liveCommands.isEmpty }
         await link.failLiveValidationOnce()
@@ -2983,7 +3004,7 @@ extension LiveRuntimeTests {
         let link = BluetoothArmFixture()
         let workflow = bluetoothTestWorkflow(link, file: file)
         let observer = Task { await workflow.run() }
-        workflow.openPage()
+        _ = try workflow.service.beginScan(owner: .discoveryFixture)
         try await until { !workflow.state.nearby.isEmpty }
         await workflow.waitUntilIdle()
         workflow.connect(try link.businessID)
@@ -3048,7 +3069,7 @@ extension LiveRuntimeTests {
         let diagnosticFixture = try await RuntimeFailurePresentationFixture(log: runtimeLog)
         try await diagnosticFixture.start(activity: activity)
         let observer = Task { await workflow.run() }
-        workflow.openPage()
+        _ = try workflow.service.beginScan(owner: .discoveryFixture)
         try await until { !workflow.state.nearby.isEmpty }
         await workflow.waitUntilIdle()
         workflow.connect(try link.businessID)
@@ -3058,7 +3079,7 @@ extension LiveRuntimeTests {
             callID: UUID().uuidString)
         try await workflow.aim(base: -0.8, pitch: 0.5, origin: origin) { failure in
             await activity.recordFailure(
-                title: "NexArm.Tracking.aim", source: failure.origin?.source ?? "", message: failure.message,
+                title: "NexArm.aim", source: failure.origin?.source ?? "", message: failure.message,
                 failureCode: failure.code,
                 context: .init(
                     workerID: failure.workerID, sessionID: failure.origin?.sessionID,
@@ -3185,7 +3206,7 @@ extension LiveRuntimeTests {
         let link = BluetoothArmFixture()
         let workflow = bluetoothTestWorkflow(link, file: file)
         let observer = Task { await workflow.run() }
-        workflow.openPage()
+        _ = try workflow.service.beginScan(owner: .discoveryFixture)
         try await until { !workflow.state.nearby.isEmpty }
         await workflow.waitUntilIdle()
         workflow.connect(try link.businessID)
@@ -3240,9 +3261,10 @@ extension LiveRuntimeTests {
         defer { try? FileManager.default.removeItem(at: file) }
         let link = BluetoothArmFixture()
         let workflow = bluetoothTestWorkflow(link, file: file)
-        workflow.state.present(.phase(.connected))
-        workflow.state.present(.availability(.available))
-        #expect(workflow.state.canControl)
+        let page = BluetoothSettingsState()
+        page.present(.phase(.connected))
+        page.present(.availability(.available))
+        #expect(page.canControl)
         #expect(workflow.service.state.phase == .idle)
         #expect(throws: NexArmExecutionError.controlNotReady) {
             try workflow.validateControlAdmission(.init(operation: .preset, action: "nod"))
@@ -3262,11 +3284,13 @@ extension LiveRuntimeTests {
         let link = BluetoothArmFixture()
         let workflow = bluetoothTestWorkflow(link, file: file)
         func snapshot() async throws -> String {
-            String(decoding: try await JSONEncoder().encode(workflow.service.stateSnapshot()), as: UTF8.self)
+            String(
+                decoding: try await NexArmActionApp(connection: ArmConnection(service: workflow.service)).appStates[0]
+                    .read().facts, as: UTF8.self)
         }
         #expect(try await snapshot().contains("unknown"))
         let observer = Task { await workflow.run() }
-        workflow.openPage()
+        _ = try workflow.service.beginScan(owner: .discoveryFixture)
         try await until { !workflow.state.nearby.isEmpty }
         workflow.connect(try link.businessID)
         try await until { workflow.trackingAvailable }
@@ -3282,47 +3306,65 @@ extension LiveRuntimeTests {
     }
 }
 
-@Test @MainActor func reflexivityNativePositionReadsArePassiveFreshnessAwareAndSessionScoped() async throws {
+@Test func nativeArmTelemetryIsCopiedWithoutQueriesOrDriverActivation() async throws {
     let link = BluetoothArmFixture()
-    let root = PlatformContainer(makeConnectivity: { ConnectivityContainer(admission: $0, bluetooth: link) })
     var native = NexArmBluetoothSnapshot()
     native.phase = .connected
-    native.power = .poweredOn
     native.connectionID = "first"
-    var payload = [UInt8](repeating: 0, count: 24)
-    for index in 0..<6 {
-        let position = 1000 + index
-        payload[12 + index * 2] = UInt8(position & 255)
-        payload[13 + index * 2] = UInt8(position >> 8)
-    }
-    native.feedbackPacket = try NexArmPacket(command: 11, payload: payload)
     native.feedbackReceivedAt = .now.advanced(by: .seconds(-3))
-    await link.installObservedState(native)
-    let readers = try await root.stateReaders()
-    let readArm = try #require(readers["platform.connectivity.nexarm"])
-    let readMotor = try #require(readers["platform.connectivity.nexarm.motor1"])
-    let arm = try await readArm()
-    #expect(arm.business["positionsCounts"] == .integers((1000..<1006).map { $0 }))
-    #expect(arm.business["feedbackFresh"] == .flag(false))
-    #expect(arm.children.count == 6)
-    #expect(try await readMotor().business["positionCounts"] == .count(1000))
-    #expect(arm.business["problem"] == .text("positionFeedbackUnavailable"))
-    native.feedbackReceivedAt = .now
-    native.queriesQuarantined = true
-    native.feedbackHealthy = false
     native.revision = .max
     await link.installObservedState(native)
-    let quarantined = try await readArm()
-    #expect(quarantined.business["problem"] == .unknown)
-    #expect(quarantined.business["feedbackFresh"] == .flag(true))
-    #expect(quarantined.runtime["queriesQuarantined"] == .flag(true))
-    #expect(quarantined.runtime["revision"] == .unsigned(UInt64.max))
+    #expect(link.currentTelemetry?.connectionID == "first")
+    #expect(link.currentTelemetry?.revision == .max)
     native.phase = .disconnected
     native.connectionID = "second"
     await link.installObservedState(native)
-    let disconnected = try await readArm()
-    #expect(disconnected.business["positionsCounts"] == .unknown)
+    #expect(link.currentTelemetry?.phase == .disconnected)
+    #expect(link.currentTelemetry?.connectionID == "second")
     #expect(await link.writes == 0)
     #expect(await link.connects == 0)
     #expect(await link.observedCommands.isEmpty)
+}
+
+extension LiveRuntimeTests {
+    @Test(.actionCatalog) @MainActor
+    func bluetoothScanReturnsDelayedDiscoveryWithoutAPageAndKeepsOtherCallersAlive() async throws {
+        let file = bluetoothTestFile()
+        defer { try? FileManager.default.removeItem(at: file) }
+        let link = BluetoothArmFixture()
+        await link.rename("")
+        let workflow = bluetoothTestWorkflow(link, file: file)
+        let first = NexArmScanOwner(session: "session", source: "manual", fence: nil)
+        let second = NexArmScanOwner(session: "session", source: "assistant", fence: nil)
+        let manual = Task { try await workflow.service.scanDevices(owner: first) }
+        try await until { await link.status().scanning }
+        let assistant = Task { try await workflow.service.scanDevices(owner: second) }
+        // Wait until both requests have been admitted before cancelling the first.
+        try await until { workflow.service.activeScanRequests == 2 }
+        manual.cancel()
+        await #expect(throws: CancellationError.self) { try await manual.value }
+        #expect(await link.status().scanning)
+        await link.discover("Intercom")
+        let rows = try await assistant.value
+        #expect(rows == [NexArmDeviceReference(id: try link.businessID, name: "Intercom")])
+        #expect(await link.scans == 1)
+        #expect(await !link.status().scanning)
+    }
+
+    @Test(.actionCatalog) @MainActor
+    func bluetoothScanDistinguishesEmptyDiscoveryAndNativeFailure() async throws {
+        let file = bluetoothTestFile()
+        defer { try? FileManager.default.removeItem(at: file) }
+        let link = BluetoothArmFixture()
+        await link.rename("")
+        let workflow = bluetoothTestWorkflow(link, file: file)
+        let caller = NexArmScanOwner(session: "session", source: "assistant", fence: nil)
+        let rows = try await workflow.service.scanDevices(owner: caller)
+        #expect(rows.isEmpty)
+        await link.rejectScan()
+        await #expect(throws: NexArmBluetoothError.unavailable) {
+            try await workflow.service.scanDevices(owner: caller)
+        }
+        #expect(await !link.status().scanning)
+    }
 }

@@ -1,45 +1,147 @@
-# Actions 开发规范
+# Actions development guide
 
-适用于本目录及其子目录。先读[仓库规则](../../AGENTS.md)、[模块设计](README.md)和受影响能力的 README。
+Read the [repository rules](../../AGENTS.md), [module design](README.md) and the README for each affected capability.
 
-## 职责归属
+## Ownership
 
-| 位置 | 开发职责 |
+| Area | Responsibility |
 | --- | --- |
-| 模块根、[Composition](Composition/) | 唯一执行根、明确的函数装配、域服务构造及公开端口。 |
-| [Support](Support/README.md) | 中立函数契约、调用适配、Shell 调度、资源准入和结果账本。 |
-| [Camera](Camera/README.md)、[Speech](Speech/README.md) | 相机事务、媒体处置、语音播放、聆听和诊断执行。 |
-| [NexArm](NexArm/README.md)、[System](System/README.md) | 设备动作与执行回执、连接业务、模型资源和 Provider 操作。 |
-| [UI](UI/README.md)、[Web](Web/README.md) | 展示和导航请求适配、网页交互、读取与截图。 |
-| [History](History/README.md)、[Artifacts](Artifacts/README.md) | 历史查询和更新、作品工作区与文件操作。 |
-| [Resources](Resources/README.md) | 随 Actions 打包的函数说明本地化。 |
+| Module root and [Composition](Composition) | Execution root, explicit bindings, business services and public ports |
+| [Support](Support/README.md) | Neutral function contracts, invocation adapters, scheduling, resources and result ledger |
+| [Camera](Apps/Camera/README.md), [Speech](Apps/Speech/README.md) and [Task](Apps/Task/README.md) | Camera transactions, media disposition, speech policy/playback/listening, foreground task lifecycle and progress |
+| [NexArm](Apps/NexArm/README.md) and [Bluetooth](Apps/Settings/Bluetooth/README.md) | Arm operations and feedback, peripheral discovery and connections |
+| [UI](Apps/UI/README.md) and [Web](Apps/Web/README.md) | Generic Home GUI operations, web interaction and capture |
+| [Expression](Apps/Expression/README.md), [Avatar](Apps/Avatar/README.md), [Device](Apps/Device/README.md), [Settings](Apps/Settings/README.md) | Independent expressions, conversational presentation, local host facts and native settings |
+| [History](Apps/History/README.md) and [Artifacts](Apps/Artifacts/README.md) | Record queries and updates, workspaces and files |
+| [Diagnostics](Apps/Diagnostics/README.md) | Read-only projections of operational facts supplied by their owners |
+| [App bundles](Apps/README.md#static-resources) | Resource layout and localization contract |
 
-## 开发边界
+Keep ActionsContainer limited to lifecycle and execution ownership. Native business factories and app State input binding belong in Composition. Binding indexing and immutable descriptor projection belong in Support/Call. Tree storage and Markdown algorithms belong in Support/Contracts. Only Actions Apps declare public State schemas and context projections. Foundation SDKs supply typed values and usage counters; never restore a cross-module State registry. Do not add app type checks or app-specific state paths to the container.
 
-- 将业务函数放在拥有实际副作用的能力目录。入口通过已有的 Module 和 [CapabilityModules](CapabilityModules.swift) 明确装配。域、Module 和函数共享执行根。禁止为单个函数增加容器、应用生命周期节点或服务定位器。
-- 通过注入的公开能力执行操作。禁止导入 Agents、AgentCore、Gateway 或 App，禁止在处理器中解释角色权限、Skill、Task 或组装通信消息。保持 FunctionContracts、ExecutionRuntime、CallRuntime 的独立目标边界。
-- 同一业务函数使用统一的 `@Action` 声明并支持 `ActionCall` 与 `ToolCall`。禁止在宏、模块装配、注册或处理器中按函数限制调用协议，或根据协议改变业务结果。Tool 回执策略只控制结果交付。
-- 调用方选择调用方式。ActionCall 由 Shell 按调用方提供的 Channel 与 wait 调度。ToolCall 通过准入后直接执行，默认可重叠。需要串行的调用方等前一个 Tool 完成再提交下一个。两条路径均遵守共享资源准入、容量和取消清理契约。不要用全局队列或处理器内的协议分支模拟调用方排序。
-- Skill 由 Agents 授权、注册和教学。灵动岛由 Agent 的固定内部 Tool 权限驱动。禁止在 Skill 的 `useActions` 或提示词加入灵动岛调用，也不要用 Actions 装配替代角色授权。
-- 在 `@Action` 声明中写清参数、资源、预算、完成时点。前置解码保持纯校验，禁止先做 I/O、修改状态或取得资源。执行时复核有效许可和当前业务条件。状态读取已持有的事实，禁止隐式构造服务或启动设备。
-- 明确成功代表接纳、已提交、已完成还是资源已清理。仅在有业务数据时返回值，失败保留真实异常和已完成的副作用。处理器等待自身启动的有限工作或清理完成。区分 `callID`、`executionID` 和 `roundID`，用原身份关联回执。
+## Execution contracts
 
-## Action 开发模板
+- Place each function with the capability that owns its effects. Use its App root and the existing [catalog](Composition/CapabilityModules.swift). App members share the execution root. Keep per-function containers, service locators and lifecycle roots out of handlers.
+- Use injected public ports. Keep Agents, AgentCore, Gateway and App out of Actions imports. Presentation mounts control model context. Preserve the FunctionContracts, ExecutionRuntime and CallRuntime target boundaries.
+- Use one protocol-neutral @Action declaration for scheduled and direct invocation. Tool receipt policy controls delivery. The caller chooses ordering. The Shell schedules ActionCall on the supplied Channel and wait scope. Direct ToolCalls may overlap following admission. Both paths honor resource limits, cancellation and cleanup.
+- The complete installed catalog is callable. Derive discovery from the owning Node’s annotations. Expose every bound @Action and @State on expansion, including members also invoked through internal Tools. Do not maintain a second visibility list. Use the shared tree renderer for Markdown and keep provider request serialization in Agents and ModelKit.
+- Document parameters, resources, execution budget and completion point. Keep argument preparation pure. Recheck live permits and business conditions during execution. State readers observe held facts and must not create services or start hardware.
+- Let reader and handler errors reach the shared framework. Prompt sampling renders a State read error at its own path. Action results carry handler errors with their failure status. Keep error formatting out of individual Nodes.
+- Distinguish admission, submission, completed effects and cleanup. Return actual data, propagate failures and preserve completed effects. Join finite work and cleanup. Preserve the primary failure when a later cleanup step also fails, including during suspension. Correlate receipts using the original callID, executionID and roundID.
 
-1. 在所属能力定义 `@Action` 和类型化处理器。用 `FunctionInput` 接收调用，先纯解码，再通过注入端口执行。声明固定预算或使用现有动态预算入口。使用资源的操作声明资源并验证运行时许可。宏展开与纯前置校验见[宏技术设计](../../Macros/BehaviorDefinitions/README.md)。
-2. 在所属 `CapabilityModule` 的 definitions 中绑定生成的工厂。效果型函数用 `handler:`，返回业务结果的函数用 `completing:` 并返回真实的 `ActionCompletion`。同步函数本地化和拥有目录的技术说明。
-3. 在对应 [Actions 测试](../../Tests/Actions/README.md)验证无效参数无副作用、实际结果、取消后清理和必要的资源冲突。调用顺序变更用 [Shell 的实际入口](Support/Shell/README.md)验证。实例暂停、恢复或取消沿用[执行生命周期契约](../../docs/requirements/technical/Action-Execution-Lifecycle.md#action-实例生命周期与控制)。
+## Authoring an app
 
-### 示例
+[System](System/README.md) is the permanent root. App startup loading is caller configuration, never an app default. Declare root commands as instance methods in SystemActions; SystemActionApp owns caller-local binding and scheduling selection. Add child apps under Apps and keep their declarations and instructions within their own subtree. The full owning node path determines the scheduling channel at admission. Root functions run on the source main FIFO.
 
-以现有 `UI.Expression.setExpression` 为例，[ExpressionActions](UI/Expression/ExpressionActions.swift) 先验证 emotion，再提交状态。[UIModule](UI/UIModule.swift) 的绑定将已注入的呈现端口交给处理器。
+1. Prefer keeping App Swift files directly under `Apps/<App>/`; Each Node owns its Resources, including localization and optional workflow guides. Each App has one public root Node and ordinary implementation service classes. Artifacts.Files and the Settings children demonstrate explicit hierarchical Nodes; Album remains flat. The source index discovers a compiled entry ending in `ActionApp.swift`. Folder placement is a convention. Declare the stable App path once with `@Node(path:doc:)`. Expose local members directly as App.action and App.state. The root uses an empty path; its commands and States have bare canonical names. System is only the root heading and documentation catalog name. Child app paths start with the app ID.
+2. Name each exposed method or property with a single local identifier. The complete address combines the node path and member name. An instance Action or State property declared in the class body contributes to the generated `nodeFunctions` or `nodeStates`. Private helpers and ordinary properties remain internal. State readers are instance properties or zero-argument methods on the owning Node. Do not register static Action adapters or caller-scoped media readers.
+3. Expose common business operations directly. Opening a known photo uses its media ID. Content zoom belongs to the photo operation. Generic window input is a fallback when a semantic operation is absent. Register controls inside Home business windows with the GUI SDK and share handlers with touch. Keep native navigation, form editing and page rendering in UI. Return business data or a failure to the requesting Agent. Captions, expressions, Toast, Home indicators and Island activities can deliver feedback across routes.
+4. Accept FunctionInput, decode before effects and call the injected port. Declare a fixed or dynamic budget. Return the owner’s generated nodeFunctions and nodeStates from its CapabilityModule implementation. Maintain translations and the owning technical README. See the [macro design](../../Macros/BehaviorDefinitions/README.md).
+5. Cover invalid inputs without effects, real completion, cancellation and resource conflicts in [Actions tests](../../Tests/Actions/README.md). Verify ordering through the [Shell](Support/Shell/README.md). Use the [execution lifecycle](../../docs/requirements/technical/Action-Execution-Lifecycle.md) for pause, resume and cancellation.
+
+For example, [ExpressionActionApp](Apps/Expression/ExpressionActionApp.swift) validates Expression.setExpression and invokes its injected port. Its receipt completes when the base expression has been committed.
 
 ```swift
-UIActions.setExpressionDefinition(handler: { [expression] invocation in
-    try await UIActions.setExpression(invocation: invocation) {
-        try await expression.setExpression($0, invocation: $1)
-    }
-})
+let expression = ExpressionActionApp(presentation: presentation)
+let functions = expression.nodeFunctions
+let states = expression.nodeStates
 ```
 
-该函数的完成点是基础表情状态已提交。按这个时点编写断言。
+### Node template
+
+Use one owner per path in a host assembly. Inject services when the host creates the owner. Store windows, tabs and long-running sessions in the owning business service using stable IDs. Mounts belong to individual callers. A load, refresh or unload changes capability visibility independently of the lifetime of those business objects.
+
+```swift
+@Node(path: "Notes", doc: "Notes")
+final class NotesActionApp: CapabilityModule, CompiledActionApp {
+    static func modules(using host: ActionAppHost) -> [any CapabilityModule] {
+        [NotesActionApp(store: host.notes)]
+    }
+
+    private let store: NoteStore
+
+    init(store: NoteStore) { self.store = store }
+
+    @State(name: "titles")
+    var titles: [String] { store.titles }
+
+    @Action(name: "read")
+    func read(id: String) throws -> String { try store.text(for: id) }
+
+    var definitions: [ActionFunction] { nodeFunctions }
+    var appStates: [BoundAppState] { nodeStates }
+}
+```
+
+In this template app registration adds a host.notes binding for a Sendable NoteStore with a synchronous titles projection. The factory binds one App instance. Typed Action arguments support String, Int, Double, Bool and optionals. Use one FunctionInput or [String: String] argument with explicit parameters for custom decoding. Encodable return values become a text or JSON receipt. A State property needs an explicit type with a known schema or a supplied schema. Use a no-argument instance reader for asynchronous shared image/audio State.
+
+Each Node owns its annotated interface methods in its class body. Inject ordinary command/observation services and delegate business implementation to them. Such services contain no member annotations, generated catalogs or CapabilityModule conformance. Use @State(fields:) on reflected value structures as needed. Do not add a Module merely to split source files. Most Apps remain flat. [ArtifactsActionApp](Apps/Artifacts/ArtifactsActionApp.swift) owns workspace operations and delegates file operations to [ArtifactFiles](Apps/Artifacts/Files/ArtifactFiles.swift). [SettingsActionApp](Apps/Settings/SettingsActionApp.swift) owns direct UI observations and aggregates Bluetooth, Models and Provider. Each child binds its own handlers and State. Each root explicitly supplies childDefinitions and combines both owners' definitions/appStates; each owner uses generated nodeFunctions/nodeStates. Keep child Actions, States, implementation and scoped Instructions together. Child localization keys remain App-relative within the child Node's own catalog, such as Files.read.doc or Bluetooth.connection.doc; discovery uses Artifacts.Files.summary or Settings.Bluetooth.summary. Do not fabricate States or expose native-only operations to make an example symmetrical. Folder layout remains a convention rather than runtime identity.
+
+SystemActions is the root reference for new Nodes: expose instance methods and computed State properties, inject services in init, and let the macros collect nodeFunctions and nodeStates. Do not hand-write per-Action definition factories or duplicate catalogs. Annotated root methods may delegate business execution to ordinary services; State readers use the uniform snapshot projection. The app entry chooses scheduling and session bindings. Use one owner per business lifetime; caller-local caches require caller-local bindings rather than shared mutable singleton state. Do not retain obsolete static adapters as compatibility APIs.
+
+### App migration and shared API changes
+
+All Apps follow the System instance declaration pattern while keeping their own business implementation and service ownership. Preserve stable capability addresses, effects, resource claims, cancellation and media behavior during migration. All model-facing app Actions use instance Node declarations. Private native attachment adapters remain ordinary implementation boundaries and are excluded from model discovery.
+
+Before adding or extending a macro attribute, shared protocol member or common method, describe the concrete app requirement, why the current API cannot express it, and the proposed API change. Obtain explicit developer confirmation before making that extension. Continue independent app-local work where possible. Prefer existing interfaces and app-private implementation; do not expand the common API speculatively.
+
+### Writing workflow instructions
+
+Use the owning Node's Resources directory. Atomic documentation stays in one bilingual <Node>.xcstrings catalog selected by @Node.doc. A child uses its own unique table, such as @Node(path: "Artifacts.Files", doc: "Artifacts.Files"). Keep existing App-relative member keys; do not merge child explanations into the parent's table. Folder layout is a convention, and both @Node and guide headers declare identity explicitly.
+
+A guide is optional. State-only observations or a simple atomic operation often need only their Node/Action/State descriptions. Do not create a file that merely lists members or repeats parameters. Shipped guides have explicit .en.md and .zh-Hans.md suffixes and matching scope headers. Keep translations equivalent; canonical paths, XML attributes, IDs and protocol keywords must not be translated. Keep source-language engineering documentation English and Chinese text in localized product resources.
+
+Write a concise task-oriented user manual for the model:
+
+1. Start with the user's goal and the prerequisites that actually affect the next operation, such as opening Camera, selecting a workspace or establishing a connection.
+2. Give ordered, runnable XML examples using current exposed Actions. Supply required arguments. Use only advertised self-closing or paired forms; explain lexical restoration when relevant. Do not expose native-only handlers.
+3. Separate operations that depend on an earlier result into different snippets, with an explicit instruction to wait and read that result. Mark variable values as {name}; tell the reader which real result or user input supplies them. Escape XML attribute text.
+4. Explain which States or receipts distinguish readiness, acceptance, completion and failure. Screenshots/preview/audio come through State media, not text encoding. Do not repeat field schemas or parameter tables.
+5. Include task-specific recovery and cleanup where needed: reread stale references, refresh changed snapshots, handle missing items, save before closing, or stop an explicitly started control. Never invent IDs, claim unsupported functionality or imply that unload undoes business effects.
+6. Prefer short task headings, a few useful steps and one concrete example per workflow. Avoid a compulsory template with empty sections, repeated load boilerplate or generic warnings. Keep cross-App guidance limited to the actual handoff.
+
+The source-index regressions check Node-owned catalogs, language pairs, XML paths/required attributes/scalar types/tag forms and matching bilingual example structure. These are static contract checks, not proof that a model will follow the guide. Cover exact-language selection, English fallback, child mounting and absence of the Instructions section in Actions reflection tests.
+
+### Multimodal States
+
+Use the [uniform State protocol](Support/Contracts/README.md#multimodal-state-interface). Keep images/audio as raw Data in app-owned snapshots and pair them with facts, stable media IDs, MIME types and optional descriptions. Do not put media bytes or Base64 into Instructions, JSON facts or Markdown. Ordinary State properties use Encodable values; a property returning MultimodalContextSnapshot must specify its State schema. For asynchronous reads use a no-argument instance @State method returning MultimodalContextSnapshot. The app owns shared media; do not add scope, session, Agent identity or State grants. @Node collects both forms; use the same injected service as Actions.
+
+```swift
+@State(name: "screenshot", type: .optional(.image))
+func screenshot() async throws -> MultimodalContextSnapshot {
+    try await browser.currentScreenshot()
+}
+```
+
+The injected browser in this example returns its stored observation. State readers must not initiate capture. Hand off the result of mount.context(): complete text through ActionTextContext.toMarkdown() and raw described media through ActionMultimodalContext.media. Consumers do not need Action/State internals. Preserve granular readers and projections for optional inspection. Do not add a serialized State envelope or Base64 exporter. Agent/provider request construction is outside this module.
+
+### Paired Action handlers
+
+Register separate methods directly: `@Action(name: "wait", start: Self.startWait, end: Self.endWait)`. The macro derives accepted tag forms and builds the internal adapter. Supply pause and resume together when supported. Each callback takes one unlabeled FunctionInput argument; callbacks are async throws. Each method validates only the arguments it uses before effects. The shared parameter inventory describes all phases; unused extra arguments may be ignored. For instance Actions, use Self.method references; nodeFunctions binds them to the owning instance. The scheduler matches closing tags against the innermost opening of the same path and channel.
+
+Keep scoped business values in private class properties, protected by an actor or mutex. Key them by ActionTagRuntime.current.owner, which is shared by the matching start and end. Resolve the current value through owner followed by reversed ancestors, filtering to keys owned by this class. Delete the inner key on end; subsequent reads resolve the outer value. Bound the map and reject overflow. Different sessions and channels must never share a single global current value. The owner must release retained values on failed opening and cancellation as well as normal end, and restore external UI effects when required. Pause/resume callbacks receive the original invocation and lexical context. The root wait Action needs no business value stack: its class owns timed opening validation, while the scheduler owns descendant joining.
+
+### What the model sees
+
+| Projection | Authoring contract |
+| --- | --- |
+| Node | In the named string catalog, supply `Notes.summary` in English and Simplified Chinese. The parent lists this summary beside the loadable path. Optional `Notes.doc` adds detail after loading. |
+| Actions | Use `read.doc`, `read.parameters.id.doc` and `read.returns.doc` for optional prose. Parameter types, requiredness, return type, tag form and bound execution controls come from code. |
+| States | Use `titles.doc` and nested `fields.<name>.doc` entries for explanatory text. Rendering returns a bound reader; the request owner can call sampled(view:) to include live values and typed media. |
+| Instructions | Optionally provide Resources/Instructions.en.md and Resources/Instructions.zh-Hans.md, both starting with `<!-- path: Notes -->`. Omit guides when atomic documentation suffices. |
+| Children | The installed tree lists the direct child paths and their localized summaries. Only loaded children expose their own members and guides. |
+
+When adding, renaming, moving or removing a member, update the [App capability tree](Apps/README.md#app-capability-tree) or [System root tree](System/README.md#root-capability-tree). Derive each address from the owning Node and local member. Check the Node’s annotations, bound definitions, State readers and additional native adapters. Mark unannotated native adapters as host functions. Keep runtime availability conditional on host bindings.
+
+Check discovery from the parent, exact and repeated loads, sibling isolation, subtree unload, instance identity and request-language fallback. Check that missing bindings prune discoverable members and that native-only handlers stay outside the model directory while remaining addressable through the installed execution catalog.
+
+Markdown reflection uses the prompt mount directly. Call load or unload, then toMarkdown. Visible Nodes use recursive Markdown headings. An unexpanded Node shows its documentation, exact load command and available recursive Action/State counts. Counts follow host binding, never live State sampling; count each bound State reader once; start/end handlers and State fields do not add capabilities. Action attributes use one consistent XML invocation template with canonical paths. All Actions support ordinary calls; paired calls are additional start/end behavior. State fields default to key names and descriptions. Empty return values and controls are omitted. ActionCapabilityPrompt.Options independently selects descriptions, invocation syntax, parameter details, returns, controls, State schemas, access labels, fields, values and instructions. Use sampled(view:options:) to include current State values and preserve typed attachments.
+
+Use synchronous toMarkdown() for directory metadata and await context().toMarkdown() for current State text values. Call sampled(view:) when the request also needs image or audio attachments. State field names and explanations have independent stateFields and stateFieldDescriptions options. Fields and Parameters use nested Markdown lists.
+
+## Sole public State ownership
+
+Every model-facing State belongs to System or an App Node. Foundation capabilities expose native values or usage statistics, never another State tree. Bind existing owners without activating services during reads. Business observations belong to feature Apps; operational diagnostics belong to Diagnostics. Keep private Agent variables outside this surface.
+
+For an observable App State, attach the owner's ActionStateChanges source to the generated BoundAppState with observing(_:). Publish after committing the data read by that State. Share the same source across bindings only when they change together. Keep notification sources out of State readers and prompt metadata. [Observation contract](Support/Contracts/README.md#observing-installed-state)
+
+Render the session dictionary through the common State renderer. Preserve its canonical name, map schema and session-bound value.

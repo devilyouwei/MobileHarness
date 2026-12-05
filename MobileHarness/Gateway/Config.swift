@@ -81,10 +81,4 @@ enum GatewayLimits {
         static let settledPublications = 128
     }
 
-    enum Dispatch {
-        // Per-channel capacity is clamped at construction. The work pool independently rejects overflow.
-        static let defaultOrderedCapacity = 16
-        static let orderedCapacity = 1...256
-        static let runningWork = 128
-    }
 }

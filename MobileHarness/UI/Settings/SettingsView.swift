@@ -1,7 +1,7 @@
 #if os(iOS)
     import SwiftUI
 
-    /// Native feature list. Route selection crosses the injected Agent intent interface.
+    /// Native feature list. Selecting a row updates the local navigation stack.
     @MainActor
     public struct SettingsView: View {
         @Environment(\.locale) private var appCopyLocale
@@ -57,9 +57,7 @@
             .toolbar(.visible, for: .navigationBar).preferredColorScheme(.dark)
         }
         private func destination(_ page: AppDestination, title: String, icon: String, identifier: String) -> some View {
-            Button {
-                navigate(page)
-            } label: {
+            Button(action: { navigate(page) }) {
                 HStack {
                     if page == .bluetooth {
                         Label {
@@ -79,7 +77,6 @@
                     Image(systemName: "chevron.right").foregroundStyle(.secondary)
                 }
             }.accessibilityIdentifier(identifier)
-                .presentationTap { navigate(page) }
         }
     }
 
@@ -421,16 +418,14 @@
                     modelPicker(id)
                 }
                 if brain == .writer, choice.providerID != nil {
-                    Toggle(
-                        appCopy.text("Extended thinking"),
-                        isOn: Binding(
-                            get: { draft?.writerThinking ?? false },
-                            set: {
-                                draft?.writerThinking = $0
-                                result = nil
-                            })
-                    )
-                    .accessibilityIdentifier("settings.writer.thinking")
+                    let thinking = Binding(
+                        get: { draft?.writerThinking ?? false },
+                        set: {
+                            draft?.writerThinking = $0
+                            result = nil
+                        })
+                    Toggle(appCopy.text("Extended thinking"), isOn: thinking)
+                        .accessibilityIdentifier("settings.writer.thinking")
                 }
             } footer: {
                 if let detail = details(choice) { Text(detail) }

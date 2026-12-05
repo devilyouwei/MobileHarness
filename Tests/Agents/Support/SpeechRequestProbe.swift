@@ -35,7 +35,7 @@ actor SpeechRequestProbe: AssistantSpeechProducing {
         guard case .actionCall(let call) = output, let id = call.parameters["audioID"], let text = requests[id] else {
             return normalizeToolID(output)
         }
-        return .actionCall(ActionCall(actionPath: call.actionPath, channel: call.channel, parameters: ["text": text]))
+        return .actionCall(ActionCall(actionPath: call.actionPath, parameters: ["text": text]))
     }
     func restored(_ outputs: [AgentOutput]) -> [AgentOutput] { outputs.map(restored) }
 }
@@ -93,7 +93,7 @@ struct FixtureGenerationOutputs: AsyncSequence {
                             .actionFinished(
                                 .init(
                                     executionID: UUID().uuidString, owner: owner, path: call.actionPath,
-                                    causality: SignalCausality(envelope: envelope),
+                                    causality: ExecutionCausality(envelope: envelope),
                                     status: failure == nil ? .succeeded : .failed,
                                     effect: failure == nil ? .contractCompleted : .unknown,
                                     completion: completion, failure: failure,
@@ -106,7 +106,7 @@ struct FixtureGenerationOutputs: AsyncSequence {
                     }
                     if let payload {
                         do {
-                            try await agent.receive(
+                            try await agent.receiveExecution(
                                 AgentInput(
                                     id: UUID().uuidString,
                                     sessionID: envelope.sessionID, payload: payload,
@@ -144,11 +144,11 @@ extension AssistantChatWorker {
                     id: UUID().uuidString, sessionID: session, payload: payload,
                     metadata: InputMetadata(payload: payload, source: "runtime", origin: .runtime, rootID: id))
             }
-            try await self.receive(receipt(.interruptionStarted(id)))
+            try await self.receiveExecution(receipt(.interruptionStarted(id)))
             try await work(session)
             try await self.interruptionGenerationJoined(id)
             if await self.activeInterruption?.id == id {
-                try await self.receive(receipt(.interruptionFinished(.init(id: id, reason: .interrupted))))
+                try await self.receiveExecution(receipt(.interruptionFinished(.init(id: id, reason: .interrupted))))
             }
         }
     }

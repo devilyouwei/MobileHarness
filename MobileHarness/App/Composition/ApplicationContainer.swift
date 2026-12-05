@@ -93,19 +93,24 @@ public final class ApplicationContainer: ManagedContainer, @unchecked Sendable {
                 UIContainer(
                     configuration: self.uiConfiguration,
                     systemStatus: { [platform = self.platform()] in
-                        let value = try platform.systemStatus()
+                        let battery = try platform.readBattery()
+                        let path = try platform.readNetworkPath()
                         let network: IslandDeviceStatus.Network
-                        switch value.network {
-                        case .unknown: network = .unknown
-                        case .offline: network = .offline
-                        case .wifi: network = .wifi
-                        case .cellular: network = .cellular
-                        case .wired: network = .wired
-                        case .other: network = .other
+                        switch path.status {
+                        case "satisfied":
+                            network =
+                                path.interfaces.contains("wifi")
+                                ? .wifi
+                                : path.interfaces.contains("cellular")
+                                    ? .cellular
+                                    : path.interfaces.contains("wiredEthernet") ? .wired : .other
+                        case "unsatisfied", "requiresConnection": network = .offline
+                        default: network = .unknown
                         }
                         return .init(
-                            network: network, batteryLevel: value.batteryLevel,
-                            charging: value.charging, lowPower: value.lowPower)
+                            network: network, batteryLevel: battery.level,
+                            charging: battery.condition == "charging" || battery.condition == "full",
+                            lowPower: battery.lowPowerMode)
                     },
                     onFailure: self.containerFailures().sink(module: "ui", details: Self.failureDetails))
             }

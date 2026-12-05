@@ -7,58 +7,80 @@ import StorageCore
 import StorageTasks
 import UI
 
+import struct Actions.ForegroundTaskJournal
+
 extension AssistantChatWorker {
+    func hasReplyWork(sessionID: String) -> Bool {
+        activeInput?.sessionID == sessionID
+            || pendingRounds.values.contains { $0.input.sessionID == sessionID && !$0.cancelled }
+    }
+
+    func hasActiveReply(sessionID: String) async -> Bool {
+        guard lifecycle == .running else { return false }
+        if hasReplyWork(sessionID: sessionID) { return true }
+        let playing = await speechOutput?.isPlaying(sessionID: sessionID)
+        return lifecycle == .running && (hasReplyWork(sessionID: sessionID) || playing == true)
+    }
+
+    public func status() -> AgentStatus {
+        AgentStatus(lifecycle: lifecycle, queuedInputs: queue.count, processedInputs: processed)
+    }
+
+    func contextSnapshot() async throws -> AgentContext<State> {
+        try await contextRepository.snapshot()
+    }
+
+    func actionsLogSession() -> String? { activeInput?.sessionID ?? uiSessionID }
+
     public func start() async throws {
         guard lifecycle == .registered else { throw HarnessError.invalidTransition }
         let saved = try await contextRepository.snapshot()
         if let listening {
-            let value = saved.state.variables.value("speaking")
-            if value == nil {
-                try await setHostState("speaking", to: "true")
-            } else {
-                try await listening.apply(
-                    value != "false", source: .model, wakeCondition: saved.state.listeningWakeCondition)
-            }
+            let policy = saved.state.speakingPolicy
+            try await listening.apply(policy.enabled, source: .model, wakeCondition: policy.wakeCondition)
         }
         try await AssistantHistoryContext.attach(repository: contextRepository, store: conversations)
         _ = try await conversations.readCurrent()
-        if usesSkills {
-            let fixedCapabilities = descriptor.capabilities
-            let base = try AgentConfigurations.baseSkills(named: State.configurationName)
+        if usesActionTree {
             try await contextRepository.update {
-                var skills = $0.state.skillState ?? AgentTaskSkillState()
-                try skills.initialize(fixed: fixedCapabilities, baseSkills: base)
-                $0.state.skillState = skills
+                $0.state.taskState = $0.state.taskState ?? ForegroundTaskJournal()
             }
         }
-        if let skills = try await contextRepository.snapshot().state.skillState { skillContinuation.yield(skills) }
+        if let tasks = try await contextRepository.snapshot().state.taskState { await publishTaskState(tasks) }
         lifecycle = .running
-        try await startUIInputs()
     }
-    func startUIInputs() async throws {
-        guard let uiHome, let uiSessionID else { return }
-        let source = await uiHome.requests
-        let task = try await consumeUI(source, sessionID: uiSessionID) { agent, value, context in
-            switch value {
-            case .text(let text): try await agent.handleUIText(text, context: context)
-            }
+    public func receiveRequest(_ request: AgentProtocolRequest) async throws -> AgentRequestReply {
+        let input = request.input
+        if case .custom(let message) = request.body, let question = message.content(as: AgentTaskQuestion.self) {
+            let scope = question.scope
+            guard lifecycle == .running || lifecycle == .paused else { throw HarnessError.notRunning }
+            guard State.agentID == .assistant, request.operation == .submit,
+                message.contract == AgentTaskQuestion.contract, input.metadata.origin == .agent,
+                input.metadata.incarnation != nil, input.metadata.source == scope.executor.rawValue,
+                scope.requester == descriptor.id, scope.sessionID == input.sessionID,
+                trackedTasks[scope.id]?.producer == scope.executor, trackedTasks[scope.id]?.sessionID == input.sessionID
+            else { throw CommunicationError.unauthorized }
+            try question.validate()
+            let content = question.content
+            guard let event = content.event else { throw CommunicationError.invalidPayload }
+            try await receivePeerEvent(scope: scope, content: content, event: event, input: input)
+            return .init(requestID: input.id, reference: scope.id, state: "received")
         }
-        uiInputs.append(task)
-    }
-    func stopUIInputs() async { await uiInputs.retire(for: descriptor.id)() }
-    func handleUIText(_ text: String, context: ProcessingContext) async throws {
-        guard !text.isEmpty, text.utf8.count <= 16_384, uiTextOrdinal < UInt64.max else {
-            throw CommunicationError.invalidPayload
+        guard State.agentID == .assistant, case .custom(let message) = request.body,
+            message.contract == NewConversationRequest.contract, request.operation == .submit,
+            message.content(as: NewConversationRequest.self) != nil,
+            input.metadata.origin == .agent, input.metadata.incarnation != nil,
+            input.metadata.source == AgentID.applicationControl.rawValue
+        else { throw CommunicationError.unauthorized }
+        guard !input.metadata.expired else { throw CommunicationError.expired }
+        if try await contextRepository.snapshot().state.taskState?.activeTaskID != nil {
+            try await changeTask(
+                goal: nil, summary: "The user started a new conversation and ended the current goal.",
+                sessionID: input.sessionID, inputID: input.id, decisionID: nil)
         }
-        uiTextOrdinal += 1
-        let processing = ProcessingContext(
-            requestID: context.requestID, sessionID: context.sessionID, generation: context.generation,
-            source: context.source, rootID: context.rootID, parentID: context.parentID,
-            turn: AgentTurn(id: context.requestID, ordinal: uiTextOrdinal))
-        try await receive(processing.input(.text(text)))
+        return .init(requestID: input.id, reference: input.id)
     }
     public func pause() async throws {
-        await stopUIInputs()
         guard lifecycle == .running else { throw HarnessError.invalidTransition }
         lifecycle = .paused
         cancelInterruptionWait()
@@ -98,11 +120,9 @@ extension AssistantChatWorker {
         settlementAdmissions.removeAll()
         batchMembers.removeAll()
         batchTexts.removeAll()
-        mergedResults.removeAll()
         coordination.removeAll()
         interruptedInputs.removeAll()
         semanticMessages.removeAll()
-        semanticAttachments.removeAll()
         blockedSessions.removeAll()
         queue.removeAll()
         worker?.cancel()
@@ -131,18 +151,16 @@ extension AssistantChatWorker {
             }
         }
         try await contextRepository.update {
-            try $0.state.skillState?.interruptSession()
+            try $0.state.taskState?.interruptSession()
             $0.state.reconcileTaskCompressions()
         }
-        if let skills = try await contextRepository.snapshot().state.skillState { skillContinuation.yield(skills) }
+        if let tasks = try await contextRepository.snapshot().state.taskState { await publishTaskState(tasks) }
         await publishInputQueue()
         if let cancellationFailure { throw cancellationFailure }
     }
     public func resume() async throws {
         guard lifecycle == .paused else { throw HarnessError.invalidTransition }
-        await stopUIInputs()
         lifecycle = .running
-        try await startUIInputs()
         drain()
     }
     public func stop() async {
@@ -158,7 +176,6 @@ extension AssistantChatWorker {
         await inputDecision?.stop()
         decisionTurn = nil
 
-        await stopUIInputs()
         lifecycle = .stopped
         peerNotices.removeAll()
         var seen: Set<String> = []
@@ -171,11 +188,9 @@ extension AssistantChatWorker {
         settlementAdmissions.removeAll()
         batchMembers.removeAll()
         batchTexts.removeAll()
-        mergedResults.removeAll()
         coordination.removeAll()
         interruptedInputs.removeAll()
         semanticMessages.removeAll()
-        semanticAttachments.removeAll()
         blockedSessions.removeAll()
         queue.removeAll()
         for pending in queued {
@@ -214,6 +229,6 @@ extension AssistantChatWorker {
         }
         stateContext?.close()
         continuation.finish()
-        skillContinuation.finish()
+        taskContinuation.finish()
     }
 }

@@ -2,9 +2,10 @@
     import Foundation
     import SwiftUI
     import PDFKit
+    import UI
     import WebKit
 
-    /// Standalone test host compiled with the production UI files by test-webkit-simulator.sh.
+    /// Standalone test host linked with the production UI module by test-webkit-simulator.sh.
     @main @MainActor struct WebSimulatorAcceptance: App {
         @State private var page = WebPageContainer()
         @State private var status = "Running WebKit acceptance"
@@ -169,7 +170,20 @@
                     else { throw WebPageError.navigationFailed }
                 }
                 // User can keep moving while patches arrive, rather than being returned to the old offset.
+                let viewport = "Number(window.visualViewport?.pageTop ?? window.scrollY)"
+                guard let oldTop = try await native.evaluateJavaScript(viewport) as? Double else {
+                    throw WebPageError.navigationFailed
+                }
                 scroll.setContentOffset(CGPoint(x: offset.x, y: offset.y + 300), animated: false)
+                let viewportDeadline = ContinuousClock.now + .seconds(2)
+                while true {
+                    guard let observed = try await native.evaluateJavaScript(viewport) as? Double else {
+                        throw WebPageError.navigationFailed
+                    }
+                    if abs(observed - oldTop) >= 20 { break }
+                    guard ContinuousClock.now < viewportDeadline else { throw WebPageError.navigationFailed }
+                    try await Task.sleep(for: .milliseconds(16))
+                }
                 let moved = scroll.contentOffset
                 let next = try preview(6)
                 _ = try await page.updateLocalPreview(

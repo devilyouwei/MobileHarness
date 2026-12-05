@@ -1,0 +1,35 @@
+{
+  "version": 17,
+  "category": "perception",
+  "id": "speechPerception",
+  "channels": {
+    "user.input.speech.v1": {
+      "type": "pubSub",
+      "name": "user.input.speech",
+      "publish": true
+    },
+    "perception.speech.activity.v1": {
+      "type": "pubSub",
+      "name": "perception.speech.activity",
+      "publish": true
+    },
+    "perception.speech.keyword.v1": {
+      "type": "pubSub",
+      "name": "perception.speech.keyword",
+      "publish": true
+    },
+    "perception.audio.source.v1": {
+      "type": "pubSub",
+      "name": "perception.audio.source",
+      "publish": true
+    },
+    "speech.listening.policy.v1": {
+      "type": "pubSub",
+      "name": "speech.listening.policy",
+      "publish": true
+    }
+  },
+  "actions": {
+    "startup": []
+  }
+}

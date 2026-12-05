@@ -1,49 +1,101 @@
 import AgentCore
 import Foundation
+import FunctionContracts
 import ModelKit
 import StorageChat
 import StorageCore
 
 /// Preserve provider call/result blocks when interleaving independent task rounds.
 public enum AgentChatContextBuilder {
-    public struct SkillStateContext: Sendable {
+    public struct ActionsPromptContext: Sendable {
         public let paths: [String]
         public let messages: [ChatMessage]
         public let prompt: String
         public let ephemeralImageIDs: Set<String>
-        public let imageScopes: [String: String]
-        public let resourceBindings: [String: String]
     }
 
-    /// Sample the active Skills' container state once for this model request.
-    public static func skillStateContext(
-        skills: [String], from context: AgentStateContext, session: String, dialog: String,
-        messages: [ChatMessage], user: String, supportsImages: Bool
-    ) async throws -> SkillStateContext {
-        let paths = try AgentSkillLoader.useStates(skills)
-        await context.synchronize(session: session, dialog: dialog)
-        let snapshot = try await context.multimodalSnapshot(session: session, names: paths)
-        let projection = try applyingStateImages(
-            snapshot.images, to: messages, user: user, supportsImages: supportsImages)
-        let templates = try AgentPrompts.stateContext()
-        var prompt =
-            try templates.render("frame")
-            + templates.render("skillState", variables: ["state": String(decoding: snapshot.facts, as: UTF8.self)])
-        if let manifest = projection.manifest {
-            prompt += try templates.render("images", variables: ["manifest": manifest])
+    /// Consume only the complete context published by mounted Actions apps.
+    public static func actionsPromptContext(
+        from context: AgentActionsContext, session: String, role: String,
+        messages: [ChatMessage], user: String, mediaTemplates: PromptTemplates,
+        supportsImages: Bool, supportsAudioInput: Bool = false
+    ) async throws -> ActionsPromptContext {
+        let (paths, complete) = try await context.sampledContext(session: session, role: role)
+        let images = complete.media.compactMap { media -> ContextImage? in
+            if case .image(let image) = media.content {
+                return ContextImage(
+                    id: media.reference, mimeType: image.mimeType, width: image.width, height: image.height,
+                    data: image.data, source: image.source, description: media.description)
+            }
+            return nil
         }
-        return SkillStateContext(
-            paths: paths, messages: projection.messages, prompt: prompt, ephemeralImageIDs: projection.ephemeralIDs,
-            imageScopes: Dictionary(
-                uniqueKeysWithValues: snapshot.images.compactMap { image in
-                    image.resourceScope.map { (image.id, $0) }
-                }), resourceBindings: snapshot.resourceBindings)
+        let projection = try applyingStateImages(
+            images, to: messages, user: user, supportsImages: supportsImages)
+        var prompt = complete.toMarkdown()
+        if let manifest = projection.manifest {
+            prompt += try mediaTemplates.render("images", variables: ["manifest": manifest])
+        }
+        let clips = complete.media.compactMap { item -> ContextAudio? in
+            guard case .audio(let clip) = item.content else { return nil }
+            return .init(id: item.reference, mimeType: clip.mimeType, data: clip.data, description: item.description)
+        }
+        var projected = projection.messages
+        if !clips.isEmpty {
+            guard let index = projected.lastIndex(where: { $0.role == .user && $0.content == user }) else {
+                throw CapabilityError.invalidRequest("Missing current user input for State audio")
+            }
+            var selected: Set<String> = []
+            if supportsAudioInput {
+                var budget = MediaBudget(
+                    existing: projected.flatMap { ($0.audio ?? []).map { $0.data.count } },
+                    maximumCount: ChatRequest.maximumAudioCount)
+                selected = Set(clips.reversed().compactMap { budget.admit(bytes: $0.data.count) ? $0.id : nil })
+            }
+            var entries: [[String: String]] = []
+            let input = projected[index]
+            var audio = input.audio ?? []
+            for clip in clips {
+                let attach = selected.contains(clip.id)
+                entries.append([
+                    "id": clip.id, "description": clip.description ?? clip.id,
+                    "mimeType": clip.mimeType,
+                    "delivery": attach ? "attached" : (supportsAudioInput ? "omitted_capacity" : "unsupported"),
+                ])
+                if attach {
+                    audio.append(try ChatAudio(id: clip.id, mimeType: clip.mimeType, data: clip.data))
+                }
+            }
+            projected[index] = .init(
+                role: input.role, content: input.content, toolCalls: input.toolCalls,
+                toolCallID: input.toolCallID, images: input.images ?? [], audio: audio)
+            let manifest = try JSONSerialization.data(withJSONObject: entries, options: .sortedKeys)
+            prompt += try mediaTemplates.render(
+                "audio", variables: ["manifest": String(decoding: manifest, as: UTF8.self)])
+        }
+        return .init(paths: paths, messages: projected, prompt: prompt, ephemeralImageIDs: projection.ephemeralIDs)
     }
 
     struct StateImageProjection {
         let messages: [ChatMessage]
         let manifest: String?
         let ephemeralIDs: Set<String>
+    }
+
+    private struct MediaBudget {
+        private var count: Int
+        private var bytes: Int
+
+        init(existing: [Int], maximumCount: Int) {
+            count = maximumCount - existing.count
+            bytes = ChatRequest.maximumBytesPerMediaKind - existing.reduce(0, +)
+        }
+
+        mutating func admit(bytes size: Int, maximum: Int = ChatRequest.maximumBytesPerMediaKind) -> Bool {
+            guard count > 0, size <= bytes, size <= maximum else { return false }
+            count -= 1
+            bytes -= size
+            return true
+        }
     }
 
     /// Fresh State images belong to the current input, including continuations of that input.
@@ -58,18 +110,32 @@ public enum AgentChatContextBuilder {
         var result = messages
         let input = messages[index]
         var attachments = input.images ?? []
+        var selected: Set<String> = []
+        if supportsImages {
+            let available = Set(images.map(\.id))
+            guard available.count == images.count, available.isDisjoint(with: attachments.map(\.id)) else {
+                throw CapabilityError.invalidRequest("Duplicate current input image identity")
+            }
+            var budget = MediaBudget(
+                existing: messages.flatMap { ($0.images ?? []).map { $0.data.count } },
+                maximumCount: ChatRequest.maximumImageCount)
+            selected = Set(
+                images.reversed().compactMap {
+                    budget.admit(bytes: $0.data.count, maximum: ChatImage.maximumBytes) ? $0.id : nil
+                })
+        }
         var entries: [[String: Any]] = []
         for image in images {
             var entry: [String: Any] = [
                 "id": image.id, "source": image.source ?? "state", "mimeType": image.mimeType,
                 "width": image.width, "height": image.height, "byteCount": image.data.count,
             ]
-            if supportsImages {
-                guard !attachments.contains(where: { $0.id == image.id }) else {
-                    throw CapabilityError.invalidRequest("Duplicate current input image identity")
-                }
+            if let description = image.description { entry["description"] = description }
+            if selected.contains(image.id) {
                 attachments.append(try ChatImage(id: image.id, mimeType: image.mimeType, data: image.data))
                 entry["position"] = attachments.count
+            } else if supportsImages {
+                entry["delivery"] = "omitted_capacity"
             }
             entries.append(entry)
         }
@@ -79,18 +145,15 @@ public enum AgentChatContextBuilder {
             "images": entries,
         ]
         if supportsImages {
-            guard attachments.count <= ChatRequest.maximumImageCount else {
-                throw CapabilityError.invalidRequest("Too many current input images")
-            }
             result[index] = .init(
                 role: input.role, content: input.content, toolCalls: input.toolCalls,
-                toolCallID: input.toolCallID, images: attachments)
+                toolCallID: input.toolCallID, images: attachments, audio: input.audio ?? [])
         }
         return .init(
             messages: result,
             manifest: String(
                 decoding: try JSONSerialization.data(withJSONObject: manifest, options: .sortedKeys), as: UTF8.self),
-            ephemeralIDs: supportsImages ? Set(images.map(\.id)) : [])
+            ephemeralIDs: selected)
     }
 
     /// Model-only projection. Causal IDs and full execution journals remain owned by the worker.

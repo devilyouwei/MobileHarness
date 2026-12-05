@@ -27,24 +27,40 @@ public struct ActionBinding: Sendable {
     }
     public init(
         function: ActionFunction, protocols: Set<CallProtocol> = [.action],
-        executionPolicy: ExecutionPolicy = .scheduled(channel: "main"),
+        executionPolicy: ExecutionPolicy = .scheduled,
         directResultPolicy: DirectResultPolicy = .completionOnly
     ) {
         self.function = function
         self.protocols = protocols
-        switch executionPolicy {
-        case .direct: self.executionPolicy = .direct
-        case .scheduled(let channel):
-            self.executionPolicy = .scheduled(channel: ActionTagRuntime.canonicalChannel(channel))
-        }
+        self.executionPolicy = executionPolicy
         self.directResultPolicy = directResultPolicy
     }
+    /// Group protocol-disjoint bindings without applying business routing policy.
+    public static func grouped(_ bindings: [Self]) throws -> [ActionIdentifier: [Self]] {
+        var grouped: [ActionIdentifier: [Self]] = [:]
+        for binding in bindings {
+            try binding.validate()
+            guard
+                grouped[binding.path, default: []].allSatisfy({
+                    $0.protocols.isDisjoint(with: binding.protocols)
+                })
+            else { throw ActionExecutionError.duplicateDefinition(binding.path) }
+            grouped[binding.path, default: []].append(binding)
+        }
+        return grouped
+    }
+
+    public var descriptor: ActionExecutionDescriptor {
+        .init(
+            path: path, declaration: function.declaration,
+            displayName: displayName, kind: kind, protocols: protocols,
+            executionPolicy: executionPolicy, directResultPolicy: directResultPolicy,
+            controlCapabilities: function.controlCapabilities)
+    }
+
     public func validate() throws {
         try function.validate()
         guard !protocols.isEmpty else { throw ActionExecutionError.invalidDefinition(path) }
-        if case .scheduled(let channel) = executionPolicy, !channel.isEmpty, !ActionIdentifier.validName(channel) {
-            throw ActionExecutionError.invalidDefinition(path)
-        }
     }
     public func exposed(as protocols: Set<CallProtocol>, resultPolicy: DirectResultPolicy? = nil) -> Self {
         .init(
@@ -53,7 +69,7 @@ public struct ActionBinding: Sendable {
     }
     public init(
         path: ActionIdentifier, displayName: String, kind: Kind, completion: String,
-        protocols: Set<CallProtocol> = [.action], executionPolicy: ExecutionPolicy = .scheduled(channel: "main"),
+        protocols: Set<CallProtocol> = [.action], executionPolicy: ExecutionPolicy = .scheduled,
         directResultPolicy: DirectResultPolicy = .completionOnly,
         resources: Set<ActionResource> = [], timeout: Duration? = nil,
         resolvingResources: (@Sendable (FunctionRequest) throws -> Set<ActionResource>)? = nil,
@@ -73,7 +89,7 @@ public struct ActionBinding: Sendable {
     }
     public init(
         path: ActionIdentifier, displayName: String, kind: Kind, completion: String,
-        protocols: Set<CallProtocol> = [.action], executionPolicy: ExecutionPolicy = .scheduled(channel: "main"),
+        protocols: Set<CallProtocol> = [.action], executionPolicy: ExecutionPolicy = .scheduled,
         directResultPolicy: DirectResultPolicy = .completionOnly,
         resources: Set<ActionResource> = [], timeout: Duration? = nil,
         resolvingResources: (@Sendable (FunctionRequest) throws -> Set<ActionResource>)? = nil,
@@ -109,10 +125,7 @@ public struct ActionBinding: Sendable {
             timeout: timeout, handler: completing)
     }
     private static func address(_ path: String) -> ActionIdentifier {
-        let parts = path.split(separator: ".", omittingEmptySubsequences: false).map(String.init)
-        return parts.count == 3
-            ? .init(domain: parts[0], module: parts[1], function: parts[2])
-            : .init(domain: "", module: "", function: path)
+        ActionIdentifier(path: path) ?? .init(domain: "", module: "", function: path)
     }
 }
 public protocol ActionModule: Sendable { var definitions: [ActionBinding] { get } }

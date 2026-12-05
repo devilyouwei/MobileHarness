@@ -69,7 +69,7 @@ extension LiveRuntimeTests {
             await agent.stop()
             return
         }
-        #expect(call.toolPath == "System.ModelResources.restoreSource")
+        #expect(call.toolPath == "Settings.Models.restoreSource")
         let second = try await context.snapshot()
         #expect(second.records.count == 4096 && second.consumedBatches.count == 4096)
         #expect(second.evictedRecordCount == 4098 && second.evictedBatchCount == 4098)
@@ -91,19 +91,28 @@ extension LiveRuntimeTests {
         let agent = try MemoryAgent(sessionID: session, context: context)
         try await agent.start()
         var outputs = agent.outputs.makeAsyncIterator()
-        for _ in 0..<2 {
+        for failed in [false, true] {
             try await agent.receive(MemoryHistoryIntent.refresh.input(sessionID: session))
             let output = try #require(await outputs.next())
             guard case .toolCall(let call) = output.output else {
-                Issue.record("Expected history presentation")
+                Issue.record("Expected a history metadata query")
                 await agent.stop()
                 return
             }
-            #expect(call.toolPath == "UI.HistoryPresentation.showHistory")
+            #expect(call.toolPath == "History.list")
+            #expect(try await context.snapshot().state.pendingRequestIDs == [call.id])
+            try await agent.advanceTransaction(
+                output.toolFeedbackInput(.init(callID: call.id, value: "fixture", isError: failed)))
+            let terminal = try #require(await outputs.next())
+            guard case .control(let value) = terminal.output else {
+                Issue.record("Expected correlated history completion")
+                return
+            }
+            #expect(value == (failed ? "history.failed" : "history.finished"))
         }
         let snapshot = try await context.snapshot()
         #expect(snapshot.records.count == 4096 && snapshot.consumedBatches.count == 4096)
-        #expect(snapshot.evictedRecordCount == 4098 && snapshot.evictedBatchCount == 4098)
+        #expect(snapshot.evictedRecordCount == 4100 && snapshot.evictedBatchCount == 4098)
         #expect(snapshot.state.pendingRequestIDs.isEmpty)
         #expect(await agent.status().lifecycle == .running)
         await agent.stop()
@@ -113,7 +122,7 @@ extension LiveRuntimeTests {
 extension LiveRuntimeTests {
     @Test(.actionCatalog, .timeLimit(.minutes(1)))
     func saturatedPhotographerContextPreservesAdmittedCameraRequest() async throws {
-        let seed = try saturatedEvidenceContext(agent: .visionPerception, state: CameraTransactionContextState())
+        let seed = try saturatedEvidenceContext(agent: .visionPerception, state: CameraRequestContext())
         let context = try AgentContextRepository(
             agent: seed.agentID, scope: seed.scopeID, state: seed.state,
             persistence: .init(load: { seed }, commit: { _, _ in })
@@ -130,7 +139,7 @@ extension LiveRuntimeTests {
             await agent.stop()
             return
         }
-        #expect(call.toolPath == "Camera.Capture.open" && call.id == intent.requestID)
+        #expect(call.toolPath == "Camera.open" && call.id == intent.requestID)
         let first = try await context.snapshot()
         #expect(first.records.count == 4096 && first.consumedBatches.count == 4096)
         #expect(first.evictedRecordCount == 4097 && first.evictedBatchCount == 4097)
@@ -158,31 +167,23 @@ private actor TaskFixtureChat: ChatCapability {
 }
 func taskFixtureConfiguration(parent: Bool) throws -> AgentConfiguration {
     let id = parent ? "taskParent" : "taskPhotographer"
-    let peer = parent ? "taskPhotographer" : "taskParent"
-    let actions: [String: Any] =
-        parent
-        ? [:]
-        : [
-            "Camera": [
-                [
-                    "alias": "fixtureCapture",
-                    "path": ["domain": "Fixture", "module": "Camera", "function": "capture"],
-                    "parameters": [],
-                    "doc": "Synthetic capture; no physical camera.",
-                ]
-            ]
-        ]
-    return try AgentConfiguration(
-        contracts: AgentContracts.communication,
-        data: JSONSerialization.data(withJSONObject: [
-            "version": 9, "category": "cognition", "id": id, "actions": actions, "tools": [],
-            "signals": [
-                "requests": parent ? [] : ["agent.task.v1"],
-                "feedback": parent ? [] : ["action.result.v1", "action.execution.event.v1"],
-                "subscriptions": [],
-                "publications": [["channel": "agent.task", "protocol": "agent.task.events.v1"]],
-            ],
-        ]))
+    let task = AgentTaskRequest.contract
+    let events = AgentTaskSignal.responseContract
+    let capabilities = try CapabilityRegistry(
+        actions: parent
+            ? []
+            : [
+                .init(
+                    alias: "fixtureCapture", path: .init(domain: "Fixture", module: "Camera", function: "capture"))
+            ])
+    return try fixtureAgentConfiguration(
+        id,
+        communication: .init(
+            requests: parent ? [] : [task],
+            publications: [.init(channel: "agent.task", protocol: events)], subscriptions: [],
+            sendChannels: [task: "agent.request"],
+            eventChannels: [events: "agent.task"]),
+        capabilities: capabilities, executionFeedback: parent ? [] : ["action.result.v1", "action.execution.event.v1"])
 }
 
 /// An independent model-backed child built only from shared mechanisms. No Assistant implementation is reused.
@@ -206,7 +207,7 @@ private actor TaskFixtureAgent: Agent {
         descriptor = AgentDescriptor(
             category: .cognition,
             id: configuration.agentID, name: configuration.agentID.rawValue,
-            inputs: Set(configuration.communication.inputKinds),
+            inputs: configuration.inputKinds, executionContracts: configuration.executionFeedback,
             outputs: [.communication, .actionCall, .control],
             capabilities: configuration.capabilities)
         context = try AgentContextRepository(
@@ -247,7 +248,7 @@ private actor TaskFixtureAgent: Agent {
     }
     func send(_ signal: AgentTaskSignal, parent: AgentInput) async throws {
         let incoming = signal.kind == .request || signal.kind == .input || signal.kind == .cancel
-        let action = try CommunicationAction(
+        let action = try OutgoingAgentMessage(
             message: signal.message(), target: incoming ? signal.scope.executor : signal.scope.requester)
         if signal.kind == .request {
             guard let messaging else { throw CommunicationError.unavailableTarget }
@@ -265,6 +266,7 @@ private actor TaskFixtureAgent: Agent {
         try await receive(request.input)
         return .init(requestID: request.input.id, reference: request.input.taskScope?.id ?? request.input.id)
     }
+    func receiveExecution(_ input: AgentInput) async throws { try await receive(input) }
     func receive(_ input: AgentInput) async throws {
         guard lifecycle == .running else { throw HarnessError.notRunning }
         switch input.payload {
@@ -390,26 +392,28 @@ extension LiveRuntimeTests {
         await child.start()
         let policy = try CommunicationPolicy(
             contracts: AgentContracts.communication, configurations: [parentConfig, childConfig])
-        let input = InputGateway(manager: manager, policy: policy)
+        let input = AgentPeerTransport(manager: manager, policy: policy)
+        let resultDelivery = AgentExecutionFeedbackDelivery(
+            manager: manager)
         let definition = ActionBinding(
             path: .init(domain: "Fixture", module: "Camera", function: "capture"),
             displayName: "Synthetic photo", kind: .finite, completion: "Synthetic fixture value.",
             completing: { invocation in
                 #expect(invocation.context.source == "taskPhotographer")
-                #expect(!invocation.context.allowsSessionControl && invocation.context.workspaceEditorID == nil)
+                #expect(invocation.context.workspaceEditorID == nil)
                 return .value("one actual fixture effect")
             })
         let scheduler = ChannelScheduler(
             registry: try ActionRegistry(modules: [TaskFixtureActions(definitions: [definition])])
         ) {
-            await input.deliverActionResult($0)
+            await resultDelivery.deliverActionResult($0)
         }
-        let gateway = await OutputGateway(
+        let gateway = await AgentOutputRouter(
             manager: manager, requests: input, tools: ToolRegistry(), actions: scheduler, policy: policy, sink: { _ in }
         )
         await parent.bindMessaging(try await gateway.messaging(for: parent.descriptor.id))
         let parentPump = Task {
-            try await IndependentOutputWorkflow.consumeSignals(parent.outputs) { _ = try await gateway.execute($0) }
+            try await IndependentOutputWorkflow.consumeOutputs(parent.outputs) { _ = try await gateway.execute($0) }
         }
         let childPump = Task {
             try await IndependentOutputWorkflow.consumeGeneration(child.outputs) { _ = try await gateway.execute($0) }
@@ -613,10 +617,10 @@ extension LiveRuntimeTests {
         await #expect(throws: CommunicationError.scopeClosed) {
             try await manager.registerExecution(.input(UUID().uuidString), scope: scope, agent: child.descriptor.id)
         }
-        let gateway = await OutputGateway(
-            manager: manager, requests: InputGateway(manager: manager), tools: ToolRegistry(),
+        let gateway = await AgentOutputRouter(
+            manager: manager, requests: AgentPeerTransport(manager: manager), tools: ToolRegistry(),
             sink: { _ in })
-        let consumer = try await gateway.consumer(for: parent)
+        let consumer = try await gateway.bindOutput(for: parent)
         let late = OutputEnvelope(
             source: parent.descriptor.id,
             context: AgentInput(id: UUID().uuidString, sessionID: session, payload: .text("late")).context,
@@ -624,10 +628,14 @@ extension LiveRuntimeTests {
         try await manager.remove(parent.descriptor.id)
         let replacement = try TaskFixtureAgent(configuration: configuration)
         try await manager.register(replacement)
-        await #expect(throws: CommunicationError.staleIncarnation) { _ = try await consumer.execute(late) }
-        await #expect(throws: CommunicationError.staleIncarnation) { _ = try await gateway.consumer(for: parent) }
+        await #expect(throws: CommunicationError.staleIncarnation) { _ = try await consumer.route(late) }
+        await #expect(throws: CommunicationError.staleIncarnation) { _ = try await gateway.bindOutput(for: parent) }
+        try await manager.validateTask(scope, agent: child.descriptor.id, sessionID: session)
         await #expect(throws: CommunicationError.scopeClosed) {
-            try await manager.validateTask(scope, agent: child.descriptor.id, sessionID: session)
+            try await manager.validateTaskInput(scope, agent: child.descriptor.id)
+        }
+        await #expect(throws: CommunicationError.staleIncarnation) {
+            try await manager.cancelTask(scope, requester: replacement.descriptor.id)
         }
         await gateway.shutdown()
         await manager.stopAll()
@@ -644,8 +652,8 @@ extension LiveRuntimeTests {
         await parent.start()
         let policy = try CommunicationPolicy(
             contracts: AgentContracts.communication, configurations: [parentConfiguration, childConfiguration])
-        let input = InputGateway(manager: manager, policy: policy)
-        let gateway = await OutputGateway(
+        let input = AgentPeerTransport(manager: manager, policy: policy)
+        let gateway = await AgentOutputRouter(
             manager: manager, requests: input, tools: ToolRegistry(), policy: policy, sink: { _ in })
         await parent.bindMessaging(try await gateway.messaging(for: parent.descriptor.id))
         let root = AgentInput(
@@ -658,8 +666,8 @@ extension LiveRuntimeTests {
         )
         var iterator = parent.outputs.makeAsyncIterator()
         let envelope = try #require(await iterator.next())
-        let consumer = try await gateway.consumer(for: parent)
-        _ = try await consumer.execute(envelope)
+        let consumer = try await gateway.bindOutput(for: parent)
+        _ = try await consumer.route(envelope)
         let snapshot = try await parent.context.snapshot()
         #expect(snapshot.state.receipts.isEmpty)
         #expect(snapshot.tasks.task(scope.id)?.state == .requested)
@@ -718,7 +726,7 @@ private actor TaskStopProbe {
 }
 extension LiveRuntimeTests {
     @Test(.actionCatalog, .timeLimit(.minutes(1)), arguments: [false, true])
-    func parentOrChildStopJoinsEffectsAndRecordsDistinctTerminal(_ stopParent: Bool) async throws {
+    func stoppingOnePeerPreservesTheOtherWithoutSynthesizingAReport(_ stopParent: Bool) async throws {
         let parentConfiguration = try taskFixtureConfiguration(parent: true)
         let childConfiguration = try taskFixtureConfiguration(parent: false)
         let parent = try TaskFixtureAgent(configuration: parentConfiguration)
@@ -732,7 +740,9 @@ extension LiveRuntimeTests {
         await child.start()
         let policy = try CommunicationPolicy(
             contracts: AgentContracts.communication, configurations: [parentConfiguration, childConfiguration])
-        let input = InputGateway(manager: manager, policy: policy)
+        let input = AgentPeerTransport(manager: manager, policy: policy)
+        let resultDelivery = AgentExecutionFeedbackDelivery(
+            manager: manager)
         let definition = ActionBinding(
             path: .init(domain: "Fixture", module: "Camera", function: "capture"),
             displayName: "Synthetic held effect", kind: .finite, completion: "Cancellation fixture.",
@@ -740,21 +750,21 @@ extension LiveRuntimeTests {
         let scheduler = ChannelScheduler(
             registry: try ActionRegistry(modules: [TaskFixtureActions(definitions: [definition])])
         ) {
-            await input.deliverActionResult($0)
+            await resultDelivery.deliverActionResult($0)
         }
-        let gateway = await OutputGateway(
+        let gateway = await AgentOutputRouter(
             manager: manager, requests: input, tools: ToolRegistry(), actions: scheduler, policy: policy, sink: { _ in }
         )
-        let parentConsumer = try await gateway.consumer(for: parent)
-        let childConsumer = try await gateway.consumer(for: child)
+        let parentConsumer = try await gateway.bindOutput(for: parent)
+        let childConsumer = try await gateway.bindOutput(for: child)
         let parentPump = Task {
-            try await IndependentOutputWorkflow.consumeSignals(parent.outputs) {
-                _ = try await parentConsumer.execute($0)
+            try await IndependentOutputWorkflow.consumeOutputs(parent.outputs) {
+                _ = try await parentConsumer.route($0)
             }
         }
         let childPump = Task {
             try await IndependentOutputWorkflow.consumeGeneration(child.outputs) {
-                _ = try await childConsumer.execute($0)
+                _ = try await childConsumer.route($0)
             }
         }
         let root = AgentInput(
@@ -768,18 +778,17 @@ extension LiveRuntimeTests {
         )
         try await waitForArchitecture { await probe.started }
         try await manager.stop(stopParent ? parent.descriptor.id : child.descriptor.id)
+        if stopParent {
+            #expect(await child.status().lifecycle == .running)
+            #expect(await probe.cancelled == false)
+            try await manager.validateTaskInput(scope, agent: child.descriptor.id)
+            try await manager.registerExecution(.input("next-action"), scope: scope, agent: child.descriptor.id)
+            try await manager.stop(child.descriptor.id)
+        } else {
+            #expect(try await parent.context.snapshot().tasks.task(scope.id)?.state != .failed)
+            #expect(await parent.status().lifecycle == .running)
+        }
         #expect(await probe.cancelled)
-        if stopParent {
-            #expect(try await child.context.snapshot().tasks.task(scope.id)?.state == .cancelled)
-            #expect(try await parent.context.snapshot().tasks.task(scope.id)?.state == .interrupted)
-        } else {
-            #expect(try await parent.context.snapshot().tasks.task(scope.id)?.state == .failed)
-        }
-        if stopParent {
-            #expect(try await child.context.snapshot().state.effects.allSatisfy { $0 == "cancelled" })
-        } else {
-            #expect(try await child.context.snapshot().state.effects.isEmpty)
-        }
         #expect(await model.requests.count == 1)
         let actions = await scheduler.executionSnapshot().records
         #expect(actions.count == 1 && actions.first?.phase == .cancelled)
@@ -841,18 +850,19 @@ extension LiveRuntimeTests {
         try await parent.context.update { try $0.tasks.register(scope) }
         let policy = try CommunicationPolicy(
             contracts: AgentContracts.communication, configurations: [parentConfiguration, childConfiguration])
-        let gateway = await OutputGateway(
-            manager: manager, requests: InputGateway(manager: manager, policy: policy),
+        let gateway = await AgentOutputRouter(
+            manager: manager, requests: AgentPeerTransport(manager: manager, policy: policy),
             tools: ToolRegistry(),
             policy: policy, sink: { _ in })
         let duplicate = try AgentTaskSignal(
             kind: .request, scope: scope, businessContract: "fixture.photo", data: Data())
         try await parent.emit(
-            .communication(CommunicationAction(message: duplicate.message(), target: child.descriptor.id)), input: root)
+            .communication(OutgoingAgentMessage(message: duplicate.message(), target: child.descriptor.id)), input: root
+        )
         var iterator = parent.outputs.makeAsyncIterator()
         let envelope = try #require(await iterator.next())
-        let consumer = try await gateway.consumer(for: parent)
-        _ = try await consumer.execute(envelope)
+        let consumer = try await gateway.bindOutput(for: parent)
+        _ = try await consumer.route(envelope)
         try await manager.validateTaskInput(scope, agent: child.descriptor.id)
         #expect(try await parent.context.snapshot().tasks.task(scope.id)?.state == .requested)
         #expect(try await child.context.snapshot().state.reports.isEmpty)
@@ -951,7 +961,7 @@ extension LiveRuntimeTests {
         kind: .request, scope: scope, businessContract: "fixture.work", data: Data("payload".utf8))
     let payload = InputPayload.observation(try signal.message())
     let deadline = ContinuousClock.now + .seconds(30)
-    func input(origin: SignalOrigin, incarnation: String?) -> AgentInput {
+    func input(origin: InputOrigin, incarnation: String?) -> AgentInput {
         AgentInput(
             id: "delivery", sessionID: "session", payload: payload,
             metadata: InputMetadata(
@@ -1069,7 +1079,7 @@ private struct ControlAgnosticChatState: AssistantChatState {
     release.continuation.finish()
 }
 
-@Test(.actionCatalog) func everyDeclaredActionIsGrantedOrComposedByCode() throws {
+@Test(.actionCatalog) func everyDeclaredActionHasAnAppOrLocalExecutionOwner() throws {
     var granted = Set<String>()
     func add(_ registry: CapabilityRegistry) {
         granted.formUnion(registry.actions.map(\.path.description))
@@ -1077,7 +1087,8 @@ private struct ControlAgnosticChatState: AssistantChatState {
         granted.formUnion(registry.internalActions.map(\.path.description))
         granted.formUnion(registry.internalTools.map(\.path))
     }
-    for registry in try AgentConfigurations.skillRegistries() { add(registry) }
+    let publicPaths = CapabilityModules.apps.flatMap(\.actions).map(\.path.description)
+    add(try fixtureAssistantRegistry(loading: publicPaths))
     add(try AssistantAgent.runtimeCapabilities(AgentConfigurations.load(named: "Assistant").capabilities))
     add(try SpeechPerceptionAgent.runtimeCapabilities())
     add(try VisionPerceptionAgent.runtimeCapabilities())
@@ -1089,9 +1100,8 @@ private struct ControlAgnosticChatState: AssistantChatState {
                 agent: AgentID(rawValue: "applicationControl"), scope: UUID().uuidString,
                 state: ApplicationControlContextState())
         ).descriptor.capabilities)
-    add(try WriterAgent.capabilities())
+    add(try WriterAgent.capabilities(tree: writerFixtureTree()))
     granted.formUnion(AgentContracts.localToolPaths)
     let declared = Set(CapabilityModules.declarations.map(\.path.description))
-    // Feedback cues are composed by camera and listening code rather than granted to a model.
-    #expect(declared.subtracting(granted) == ["UI.Feedback.playCue", "UI.Feedback.vibrate"])
+    #expect(declared.isSubset(of: granted))
 }

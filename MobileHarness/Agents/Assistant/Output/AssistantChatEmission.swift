@@ -108,13 +108,16 @@ extension AssistantChatWorker {
         var request = request.measuringInference()
         let recordedRequest = request
         request.onDispatch = { [self] in
+            try await self.requireChatAdmission()
             if recordedRequest.metadata?.model == nil { try await self.dispatchRequest(input, requestID: roundID) }
         }
         request.onModelDispatch = { [self] model in
+            try await self.requireChatAdmission()
             try await self.dispatchRequest(input, requestID: roundID, model: model)
         }
         let result: Result<String, any Error>
         do {
+            try await requireChatAdmission()
             try Task.checkCancellation()
             result = .success(
                 try await AgentChatDriver.collect(
@@ -322,21 +325,21 @@ extension AssistantChatWorker {
     func invocationRejectionValue(_ rejection: CallRejection) throws -> String {
         let correction =
             rejection.reason == .unknownCapability
-            ? try AgentPrompts.text("Shared/ExecutionFeedback", "unknownAlias")
+            ? try AgentPrompts.text("Assistant/ExecutionFeedback", "unknownAlias")
             : try AgentPrompts.text(
-                "Shared/ExecutionFeedback",
-                rejection.reason == .controlInsideGroup ? "controlInsideGroup" : "invalidArguments")
+                "Assistant/ExecutionFeedback",
+                rejection.reason == .mountedActionInsideGroup ? "mountedActionInsideGroup" : "invalidArguments")
         let loading =
-            usesSkills
-            ? try AgentPrompts.text("Shared/ExecutionFeedback", "loadSkill")
+            usesActionTree
+            ? try AgentPrompts.text("Assistant/ExecutionFeedback", "loadNode")
             : ""
         return try AgentPrompts.text(
-            "Shared/ExecutionFeedback", "rejection",
+            "Assistant/ExecutionFeedback", "rejection",
             [
                 "reason": String(describing: rejection.reason), "kind": String(describing: rejection.kind),
                 "alias": rejection.alias,
             ])
-            + (try AgentPrompts.text("Shared/ExecutionFeedback", "notExecuted")) + correction + loading
+            + (try AgentPrompts.text("Assistant/ExecutionFeedback", "notExecuted")) + correction + loading
     }
 
     func emitFunctions(_ calls: [GenerationEvent], for input: AgentInput, count: inout Int) async throws {
@@ -346,6 +349,7 @@ extension AssistantChatWorker {
     private func emitLocatedFunctions(
         _ calls: [AgentGenerator.LocatedEvent], for input: AgentInput, count: inout Int
     ) async throws {
+        let catalog = requestCatalog ?? modelCapabilities
         for located in calls {
             let event = located.event
             if case .rejected(let rejection) = event {
@@ -353,9 +357,7 @@ extension AssistantChatWorker {
                 try reserveGeneratedCall(count: &count)
                 if rejection.kind != .tool, roundID != nil {
                     let path =
-                        (rejection.kind == .control
-                            ? modelCapabilities.controls.first(where: { $0.alias == rejection.alias })?.path.description
-                            : modelCapabilities.actions.first(where: { $0.alias == rejection.alias })?.path.description)
+                        catalog.actions.first(where: { $0.alias == rejection.alias })?.path.description
                         ?? rejection.alias
 
                     let id = UUID().uuidString
@@ -378,31 +380,31 @@ extension AssistantChatWorker {
                 guard emit(.toolCall(call), for: input, callID: roundID == nil ? nil : call.id) else {
                     throw HarnessError.queueFull
                 }
-                try await recordSkillUse(path: call.toolPath, callType: "tool", input: input)
                 continue
             }
-            if case .control(let call) = event {
-                try Task.checkCancellation()
-                guard lifecycle == .running || lifecycle == .paused else { throw HarnessError.notRunning }
-                try reserveGeneratedCall(count: &count)
-                let id = UUID().uuidString
-                try roundCoordinator?.register(id: id)
-                let path = call.path.description
-                if roundID != nil {
-                    roundCalls.append(.init(id: id, path: path, tool: false, native: nil, modelGenerated: true))
-                }
-                // Controls run in emission order and never wait on Actions.
-                let result = try await executeControl(
-                    path: path, arguments: call.parameters, input: input, callID: id)
-                if roundID != nil { try acceptResult(result, at: roundCalls.count - 1) }
-                continue
-            }
-            guard let original = event.actionCall else { continue }
+            guard let call = event.actionCall else { continue }
             let modelGenerated: Bool
             if case .action = event { modelGenerated = true } else { modelGenerated = false }
-            let call = original
             try Task.checkCancellation()
             guard lifecycle == .running || lifecycle == .paused else { throw HarnessError.notRunning }
+            if modelGenerated, catalog.actions.contains(where: { $0.path == call.actionPath && $0.usesMount }) {
+                try reserveGeneratedCall(count: &count)
+                let id = UUID().uuidString
+                let originatingRound = roundID
+                try roundCoordinator?.register(id: id)
+                if originatingRound != nil {
+                    roundCalls.append(
+                        .init(id: id, path: call.actionPath.description, tool: false, native: nil, modelGenerated: true)
+                    )
+                }
+                let result = try await dispatchMountedAction(call, input: input, callID: id)
+                if let originatingRound, roundID == originatingRound,
+                    let index = roundCalls.firstIndex(where: { $0.id == result.callID })
+                {
+                    try acceptResult(result, at: index)
+                }
+                continue
+            }
             if call.scope == .end {
                 guard emit(.actionCall(call), for: input) else { throw HarnessError.queueFull }
                 if let source = located.source, decisionTurn?.inputID == input.id,
@@ -429,7 +431,6 @@ extension AssistantChatWorker {
             guard try emitAction(call, for: input, modelGenerated: modelGenerated, source: located.source) else {
                 throw HarnessError.queueFull
             }
-            try await recordSkillUse(path: call.actionPath.description, callType: "action", input: input)
         }
     }
 
@@ -452,20 +453,6 @@ extension AssistantChatWorker {
                     component: "assistant", operation: "speech.submit", underlying: error, cleanupErrors: [cleanup])
             }
             throw error
-        }
-    }
-
-    func recordSkillUse(path: String, callType: String, input: AgentInput) async throws {
-        guard usesSkills, roundID != nil, let catalog = requestCatalog else { return }
-        let visible =
-            callType == "action"
-            ? catalog.actions.contains { $0.path.description == path }
-            : catalog.tools.contains { $0.path == path }
-        guard visible else { return }
-        let snapshotSkills = requestSkillIDs
-        try await contextRepository.update {
-            try $0.state.skillState?.recordUse(
-                path: path, callType: callType, inputID: input.id, snapshotSkills: snapshotSkills)
         }
     }
 
@@ -531,8 +518,7 @@ extension AssistantChatWorker {
             OutputEnvelope(
                 source: descriptor.id, context: input.context, output: output, sequence: outputSequence,
                 roundID: outputRoundID,
-                callID: callID, taskScope: input.taskScope, failure: failure,
-                resourceBindings: outputRoundID == nil ? [:] : resourceBindings))
+                callID: callID, taskScope: input.taskScope, failure: failure))
         {
         case .enqueued:
             return true

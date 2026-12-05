@@ -1,5 +1,7 @@
 # Agent message records and invocation evidence
 
+SQLite exposes peer messages and immutable invocation evidence through separate repository protocols. The latter reads and writes the existing invocation_evidence table with its original owner context.
+
 AgentMessageRepository stores immutable message bodies, sender and receiver identities, correlation and receipt timestamps. A deduplication key is scoped to the sender and receiver. Reusing it with a conflicting identity or payload fails.
 
 A receiver can associate a message with an existing exchange before consumption. Writer checks consumed status to avoid processing an admitted message twice. Received and consumed timestamps describe handling of the message. The delegated task has its own terminal record. The repository also stores immutable invocation evidence for later inspection.

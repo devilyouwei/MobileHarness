@@ -1,5 +1,6 @@
 import AgentCore
 import Foundation
+import FunctionContracts
 import ModelKit
 import PlatformKit
 import StorageCore
@@ -20,13 +21,12 @@ public actor PoseInferenceWorkflow {
 
     // MARK: - State and dependencies
 
-    private let track: @Sendable (PoseObservation, AgentInput) async -> Void
-    private let contextRepository: AgentContextRepository<VisionPerceptionContextState>
+    private let contextRepository: AgentContextRepository<PoseInferenceContext>
     private static let evidenceCapacity = 256
     private let contextBuilder = VisionPerceptionContextBuilder()
 
-    private static let gaze = InternalTool(path: "UI.Gaze.moveEyes", required: ["x", "y"])
-    private static let overlay = InternalTool(path: "UI.Pose.showPose", required: ["payload"])
+    private static let gaze = InternalTool(path: "Avatar.moveEyes", required: ["x", "y"])
+    private static let overlay = InternalTool(path: "Camera.showPose", required: ["payload"])
     private let mailbox: AgentOutputMailbox
     private var cadence: FrameCadence
     private var gaze: FaceGazeTracker
@@ -72,10 +72,8 @@ public actor PoseInferenceWorkflow {
     public init(
         pose: any PoseCapability, sessionID: String, cameraInput: (any CameraFrameObserving)? = nil,
         sampling: FrameSamplingConfiguration? = nil, mirroredGaze: Bool = false,
-        track: @escaping @Sendable (PoseObservation, AgentInput) async -> Void = { _, _ in },
-        context: AgentContextRepository<VisionPerceptionContextState>
+        context: AgentContextRepository<PoseInferenceContext>
     ) throws {
-        self.track = track
         self.contextRepository = context
         guard contextRepository.agentID == .visionPerception else { throw AgentConfigurationError.identityMismatch }
         self.cadence = FrameCadence(configuration: try sampling ?? FrameSamplingConfiguration())
@@ -323,7 +321,6 @@ public actor PoseInferenceWorkflow {
             if publication.parent.metadata.expired { continue }
             do {
                 try Task.checkCancellation()
-                await track(publication.observation, publication.parent)
                 try await communicate(.pose(publication.observation), parent: publication.parent)
                 try Task.checkCancellation()
                 // Optional subscribers own their admission failures; local perception/display continues.
@@ -428,8 +425,8 @@ public actor PoseInferenceWorkflow {
         switch output {
         case .toolCall(let call):
             switch call.toolPath {
-            case "UI.Pose.showPose": return "overlay"
-            case "UI.Gaze.moveEyes": return "gaze"
+            case "Camera.showPose": return "overlay"
+            case "Avatar.moveEyes": return "gaze"
             default: return nil
             }
         case .communication(let action)
@@ -447,7 +444,7 @@ public actor PoseInferenceWorkflow {
                 taskScope: input.taskScope, media: key == "overlay" ? image : nil),
             replacing: key)
         if let replaced {
-            if case .toolCall(let call) = replaced.output, call.toolPath == "UI.Pose.showPose" {
+            if case .toolCall(let call) = replaced.output, call.toolPath == "Camera.showPose" {
                 overlayReplacements += 1
             } else if case .communication = replaced.output {
                 publicationReplacements += 1
@@ -460,19 +457,8 @@ public actor PoseInferenceWorkflow {
     // MARK: - Communication output
 
     private func communicate(_ message: AgentMessage, parent: AgentInput) async throws {
-        let action = try CommunicationAction(message: message)
-        let evidence = try JSONEncoder().encode(
-            SignalEvidence(
-                AgentInput(
-                    id: action.id, sessionID: parent.sessionID, payload: .observation(message),
-                    metadata: parent.metadata, turn: parent.turn, taskScope: parent.taskScope)))
-        try await contextRepository.update {
-            try $0.append(
-                .init(
-                    id: action.id, taskID: parent.taskScope?.id ?? parent.id,
-                    kind: "communication.output", data: evidence),
-                retainingLast: Self.evidenceCapacity)
-        }
+        let action = try OutgoingAgentMessage(message: message)
+        try await contextRepository.recordOutgoing(action, parent: parent, retainingLast: Self.evidenceCapacity)
         try emit(.communication(action), input: parent)
     }
 
@@ -482,7 +468,7 @@ public actor PoseInferenceWorkflow {
         AgentStatus(lifecycle: lifecycle, queuedInputs: pending == nil ? 0 : 1, processedInputs: processed)
     }
 
-    public func contextSnapshot() async throws -> AgentContext<VisionPerceptionContextState> {
+    public func contextSnapshot() async throws -> AgentContext<PoseInferenceContext> {
         try await contextRepository.snapshot()
     }
 }

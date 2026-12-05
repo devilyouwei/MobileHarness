@@ -1,7 +1,8 @@
-import Actions
 import Foundation
 import PlatformKit
 import Testing
+
+@testable import Actions
 
 @Test func bluetoothFailureIdentifiesNativeStep() {
     #expect(BluetoothPresentation.failure(.timeout(.connecting)) == "Bluetooth connection timed out")

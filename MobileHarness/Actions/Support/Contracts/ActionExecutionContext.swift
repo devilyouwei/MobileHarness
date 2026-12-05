@@ -1,8 +1,7 @@
 import Foundation
 
-/// Caller-projected presentation identity and capability grants used by individual handlers.
+/// Caller-projected presentation identity used by individual handlers.
 public struct ActionExecutionContext: Equatable, Sendable {
-    public let resourceBindings: [String: String]
     public let source: String
     public let sessionID: String
     public let inputID: String
@@ -12,14 +11,11 @@ public struct ActionExecutionContext: Equatable, Sendable {
     public let replyRequestID: String?
     public let replyGroupID: String?
     public let workspaceEditorID: String?
-    public let allowsSessionControl: Bool
     public init(
         source: String, sessionID: String, inputID: String, sequence: UInt64 = 0, correlationID: String? = nil,
         ordinal: UInt64? = nil, replyRequestID: String? = nil, replyGroupID: String? = nil,
-        workspaceEditorID: String? = nil, allowsSessionControl: Bool = false,
-        resourceBindings: [String: String] = [:]
+        workspaceEditorID: String? = nil
     ) {
-        self.resourceBindings = resourceBindings
         self.source = source
         self.sessionID = sessionID
         self.inputID = inputID
@@ -29,7 +25,6 @@ public struct ActionExecutionContext: Equatable, Sendable {
         self.replyRequestID = replyRequestID
         self.replyGroupID = replyGroupID
         self.workspaceEditorID = workspaceEditorID
-        self.allowsSessionControl = allowsSessionControl
     }
 }
 

@@ -1,0 +1,38 @@
+{
+  "version": 17,
+  "category": "perception",
+  "id": "applicationControl",
+  "channels": {
+    "history.intent.v1": {
+      "type": "send",
+      "name": "history.intent"
+    },
+    "agent.task.v1": {
+      "type": "send",
+      "name": "agent.request",
+      "receive": true
+    },
+    "agent.interruption.v1": {
+      "type": "pubSub",
+      "name": "agent.interruption",
+      "publish": true
+    },
+    "agent.task.events.v1": {
+      "type": "pubSub",
+      "name": "agent.task",
+      "publish": true
+    },
+    "user.input.text.v1": {
+      "type": "pubSub",
+      "name": "user.input.text",
+      "publish": true
+    },
+    "conversation.new.v1": {
+      "type": "send",
+      "name": "conversation.new"
+    }
+  },
+  "actions": {
+    "startup": []
+  }
+}

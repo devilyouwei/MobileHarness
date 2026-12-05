@@ -16,7 +16,7 @@ private func activityRecord(
     failure: ActionExecutionRecord.Failure? = nil, completion: ActionCompletion? = nil
 ) -> ActionExecutionRecord {
     ActionExecutionRecord(
-        id: id, path: ActionIdentifier(domain: "NexArm", module: "Gesture", function: "dance"),
+        id: id, path: ActionIdentifier(domain: "NexArm", module: "", function: "dance"),
         source: AgentID.assistant.rawValue,
         sessionID: UUID().uuidString, inputID: UUID().uuidString, channel: channel,
         semantics: semantics, phase: phase,
@@ -115,7 +115,7 @@ private func activityRecord(
     let failure = ActionActivityItem(
         execution: activityRecord(phase: .failed, failure: .init(rawValue: "feedbackTimeout")))
     #expect(failure.status == "Execution did not complete")
-    #expect(failure.title == "NexArm.Gesture.dance")
+    #expect(failure.title == "NexArm.dance")
     #expect(setting.output == "Completed (no return value)")
     #expect(start.output?.hasPrefix("activityStarted:") == true)
 }
@@ -181,7 +181,7 @@ extension RuntimeLogState {
     let item = ActionActivityItem(
         execution: ActionExecutionRecord(
             id: UUID().uuidString,
-            path: ActionIdentifier(domain: "NexArm", module: "Gesture", function: "dance"),
+            path: ActionIdentifier(domain: "NexArm", module: "", function: "dance"),
             source: AgentID.assistant.rawValue,
             sessionID: UUID().uuidString, inputID: UUID().uuidString, channel: "Robot",
             semantics: .finite, phase: .failed,
@@ -216,17 +216,16 @@ extension RuntimeLogState {
 }
 
 @Test(arguments: [
-    "UI.Caption.print", "UI.Caption.beginReplyTurn", "UI.Caption.setTranscript",
-    "UI.Caption.finishTranscript", "UI.Expression.setReplyWaiting", "UI.VoiceState.setVoiceState",
-    "Speech.Listening.update", "UI.Island.present", "UI.Island.end", "UI.Island.setPresentation",
+    "Avatar.print", "Avatar.beginReplyTurn", "Avatar.setTranscript",
+    "Avatar.finishTranscript", "Expression.setReplyWaiting", "Avatar.setVoiceState",
+    "Speech.update", "UI.presentActivity", "UI.endActivity", "UI.setActivityPresentation",
 ]) @MainActor func executionLogInternalFilteringMatchesHomeAndPreservesFailures(
     _ function: String
 ) {
-    let parts = function.split(separator: ".").map(String.init)
     func caption(_ phase: ActionExecutionRecord.Phase) -> ActionActivityItem {
         .init(
             execution: .init(
-                id: UUID().uuidString, path: .init(domain: parts[0], module: parts[1], function: parts[2]),
+                id: UUID().uuidString, path: ActionIdentifier(path: function)!,
                 source: AgentID.assistant.rawValue, sessionID: UUID().uuidString,
                 inputID: UUID().uuidString, channel: "Display",
                 semantics: .finite, phase: phase, admittedAt: .now))

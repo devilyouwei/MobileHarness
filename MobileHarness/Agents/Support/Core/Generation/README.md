@@ -29,7 +29,7 @@ flowchart LR
 
 | File | Responsibility |
 | --- | --- |
-| [FunctionToken.swift](FunctionToken.swift) | Parsed events including Agent controls, call rejections, errors and scheduling boundaries |
+| [FunctionToken.swift](FunctionToken.swift) | Text and XML Action tokens, call rejections, generation events and scheduling boundaries |
 | [FunctionTokenParser.swift](FunctionTokenParser.swift) | Incremental UTF-8/XML lexing, entities, limits and raw byte ranges |
 | [SentenceFunctionBuffer.swift](SentenceFunctionBuffer.swift) | Sentence and safe-word boundaries with separate first and later soft length limits |
 | [AgentGenerator.swift](AgentGenerator.swift) | Text mapping, catalog resolution and ordered events with original UTF-8 ranges and Action counts for token correlation |
@@ -75,7 +75,7 @@ Hello.
 
 Literal `<` and `&` in natural text must be escaped. Quoted attributes support the five predefined XML entities and valid numeric character references; decoded markup is not parsed again. Duplicate attributes, comments, DOCTYPE, CDATA and processing instructions reject. Internal permissions never create XML aliases. Model tokens, received fragments, parsed FunctionTokens and emitted calls have independent boundaries.
 
-Each boundary flushes preceding text. Each Action and text mapping uses its Skill binding. A missing business channel selects the source main. The parser emits completed tags as fragments arrive. Actions owns execution ordering and completion.
+Each boundary flushes preceding text. The generator resolves Actions against the current declaration catalog and uses an injected text mapping. A declaration without a business channel selects the main channel. The parser emits completed tags as fragments arrive. Actions owns execution ordering and completion.
 
 ## Bounds and errors
 
@@ -96,7 +96,7 @@ GenerationTrace retains exact raw fragments up to 256 KiB/8192 fragments, includ
 
 ## Prompt resources and rendering
 
-PromptTemplates compiles and renders caller-supplied bytes. A JSON document provides named templates, while UTF-8 Markdown and plain text compile as one `body` template. Placeholders use `{{name}}`. Substitution is single-pass and treats inserted values as literal text. Agents owns file loading and caching. See [System prompt resources](../../../Resources/AgentAuthoring.md#提示词与模板字段).
+PromptTemplates compiles and renders caller-supplied bytes. A JSON document provides named templates, while UTF-8 Markdown and plain text compile as one `body` template. Placeholders use `{{name}}`. Substitution is single-pass and treats inserted values as literal text. Agents owns file loading and caching. See [System prompt resources](../../../README.md#prompts-and-localization).
 
 Names are 1–64 ASCII bytes from letters, digits, `_` and `.`. A JSON document has exactly `version` and `templates`, version 1 and 1–64 entries, with at most 16384 UTF-8 bytes per named template. Documents, single text bodies and rendered output are limited to 65536 UTF-8 bytes. Compilation rejects stray closing delimiters, missing delimiters and invalid names. Rendering requires exactly the referenced variable keys.
 
@@ -115,7 +115,7 @@ Role assets are described by [shared Chat](../../Chat/README.md#templates-and-lo
 
 ## Protocol guidance and segmentation
 
-The caller supplies the XML Action, Channel and wait protocol and a separate Action catalog template. Native Tool definitions travel in the model request. The role’s Controls.md describes its task workflow, Skills describe device procedures and role instructions govern speech and captions.
+The role supplies its XML grammar or native Tool schemas. Actions supplies the mounted catalog and App instructions. Role instructions govern conversation policy, speech and captions.
 
 Known multi-step output can include consecutive waits. Actions on different Channels can overlap within a group. Decisions that depend on results require actual feedback. All tasks share the Shell FIFO for each Channel. The generator validates the grant and tag form and forwards the declared arguments. The Wait handler validates the duration and sleeps when execution reaches it.
 
@@ -123,4 +123,4 @@ SentenceFunctionBuffer preserves the first-segment state across XML and scope fl
 
 AgentGenerator marks code-expanded text mappings as runtimeAction and explicit XML calls as action. The actionCall accessor reads both. GenerationTrace and history previews preserve their origin so shared Chat can select model observations.
 
-AgentGenerator resolves self-closing tags against the authorized controls and Actions. A control yields a ControlCall. Controls inside any paired group produce the `controlInsideGroup` rejection code. Actions carry their registered lane and an optional start/end boundary. A closing tag has no arguments. The originating role tracks one logical call for a pair.
+AgentGenerator resolves Action Calls from the fixed XML catalog. Each ActionCall carries its canonical function path, arguments and optional start/end boundary. Actions resolves its scheduling node at admission. Caller-mounted Actions support a single call outside paired groups. An attempt inside a paired group produces `mountedActionInsideGroup`. A closing tag has no arguments. The originating role tracks one logical call for a pair.

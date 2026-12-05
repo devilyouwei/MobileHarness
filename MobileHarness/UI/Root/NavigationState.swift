@@ -3,26 +3,11 @@ import Observation
 
 #if os(iOS)
     import UIKit
+    import SwiftUI
 #endif
 
 @MainActor
 public final class UINavigationContainer {
-    public func stateSnapshot() async throws -> UIStateSnapshot {
-        try Task.checkCancellation()
-        let value = state.contextSnapshot()
-        return UIStateSnapshot(
-            path: "ui.navigation",
-            business: [
-                "depth": .count(state.path.count), "path": .texts(value.path.map(\.rawValue)),
-                "phase": .text(value.phase.rawValue),
-                "current": value.current.map {
-                    .object(["page": .text($0.page.rawValue), "itemID": $0.itemID.map { .text($0) } ?? .unknown])
-                } ?? .unknown,
-                "overlay": value.overlay.map { .text($0.rawValue) } ?? .unknown,
-                "content": .text(value.content.rawValue),
-            ],
-            runtime: ["available": .flag(state.isPresentationAvailable)])
-    }
 
     public let state = NavigationState()
     public var presentation: any NavigationPresenting { state }
@@ -31,10 +16,42 @@ public final class UINavigationContainer {
     }
 }
 
-public enum AppDestination: String, Codable, Hashable, Sendable {
-    case settings, language, speech, recognition, synthesis, vision, decision, bluetooth, assistantHistory,
-        writerHistory, album
-    case assistantBrain, writerBrain
+public struct AppDestination: RawRepresentable, Codable, Hashable, Sendable {
+    public let rawValue: String
+    private init(_ id: String) { rawValue = id }
+    public init?(rawValue: String) {
+        guard Self.builtIns.contains(Self(rawValue)) || Self.validPageID(rawValue) else { return nil }
+        self.init(rawValue)
+    }
+    private static func validPageID(_ id: String) -> Bool {
+        guard id.hasPrefix("appPage:"), id.utf8.count <= 160 else { return false }
+        let parts = id.dropFirst(8).split(separator: ".", omittingEmptySubsequences: false)
+        return parts.count == 2
+            && parts.allSatisfy { part in
+                !part.isEmpty
+                    && part.utf8.allSatisfy {
+                        (65...90).contains($0) || (97...122).contains($0) || (48...57).contains($0) || $0 == 95
+                    }
+            }
+    }
+    public var contributedID: String? { rawValue.hasPrefix("appPage:") ? String(rawValue.dropFirst(8)) : nil }
+    public static let settings = Self("settings")
+    public static let language = Self("language")
+    public static let speech = Self("speech")
+    public static let recognition = Self("recognition")
+    public static let synthesis = Self("synthesis")
+    public static let vision = Self("vision")
+    public static let decision = Self("decision")
+    public static let bluetooth = Self("bluetooth")
+    public static let assistantHistory = Self("assistantHistory")
+    public static let writerHistory = Self("writerHistory")
+    public static let album = Self("album")
+    public static let assistantBrain = Self("assistantBrain")
+    public static let writerBrain = Self("writerBrain")
+    private static let builtIns: Set<Self> = [
+        .settings, .language, .speech, .recognition, .synthesis, .vision, .decision, .bluetooth, .assistantHistory,
+        .writerHistory, .album, .assistantBrain, .writerBrain,
+    ]
     var agentBrain: AgentBrain? {
         switch self {
         case .assistantBrain: .assistant
@@ -48,34 +65,30 @@ public enum AppDestination: String, Codable, Hashable, Sendable {
 @Observable
 public final class NavigationState {
     #if os(iOS)
-        @ObservationIgnored weak var captureWindow: UIWindow?
+        @ObservationIgnored private var pageViews: [AppDestination: @MainActor () -> AnyView] = [:]
 
-        public var presentedPageID: String? {
-            guard phase == .settled, let current else { return nil }
-            return current.itemID.map { "\(current.page.rawValue):\($0)" } ?? current.page.rawValue
+        /// Register a source-built page before navigating to its returned route.
+        public func registerPage<Content: View>(
+            app: String, page: String, @ViewBuilder content: @escaping @MainActor () -> Content
+        ) throws -> AppDestination {
+            guard presentationAdmission?.stopped != true,
+                let route = AppDestination(rawValue: "appPage:" + app + "." + page),
+                pageViews[route] == nil
+            else { throw PresentationCaptureError.unsupportedTarget }
+            pageViews[route] = { AnyView(content()) }
+            return route
         }
+        public func unregisterPage(_ route: AppDestination) throws {
+            guard !path.contains(route) else { throw PresentationCaptureError.busy }
+            pageViews.removeValue(forKey: route)
+        }
+        func removePageRenderers() { pageViews.removeAll() }
+        func registeredPage(_ route: AppDestination) -> AnyView? { pageViews[route]?() }
 
-        public func showCapturePage(id: String) throws {
-            guard let captureWindow, PresentationSurface(captureWindow) != nil, isPresentationAvailable else {
-                throw PresentationCaptureError.unavailable
-            }
-            if presentedPageID == id { return }
-            if id == "home" {
-                show(nil)
-            } else if let destination = AppDestination(rawValue: id) {
-                show(destination)
-            } else {
-                throw PresentationCaptureError.unsupportedTarget
-            }
-        }
-
-        public func captureSurface(pageID: String) -> PresentationSurface? {
-            guard presentedPageID == pageID, let captureWindow else { return nil }
-            return PresentationSurface(captureWindow, pageID: pageID)
-        }
     #endif
     @ObservationIgnored var presentationAdmission: UIPresentationAdmission?
     @ObservationIgnored var onHomeVisibilityChanged: ((Bool) -> Void)?
+    public var isHomePresented: Bool { phase == .settled && current?.page == .home }
     public var isPresentationAvailable: Bool { presentationAdmission.map { $0.started && !$0.stopped } ?? true }
 
     public internal(set) var path: [AppDestination] = [] {
@@ -119,7 +132,8 @@ public final class NavigationState {
         guard generation == self.generation, isPresentationAvailable else { return false }
         let destination = path.last?.rawValue ?? "home"
         let allowed =
-            location.page.rawValue == destination
+            (location.page == .appPage && location.itemID.map { "appPage:" + $0 } == destination)
+            || location.page.rawValue == destination
             || (destination == "album" && location.page == .albumPhoto)
             || (["assistantHistory", "writerHistory"].contains(destination)
                 && [.agentRecords, .conversation, .turn].contains(location.page))
@@ -150,7 +164,12 @@ public final class NavigationState {
             path = []
             return
         }
-        if destination.agentBrain != nil {
+        if destination.contributedID != nil {
+            #if os(iOS)
+                guard pageViews[destination] != nil else { return }
+            #endif
+            path = [destination]
+        } else if destination.agentBrain != nil {
             path = [.settings, .language, destination]
         } else {
             path = destination == .settings ? [.settings] : [.settings, destination]

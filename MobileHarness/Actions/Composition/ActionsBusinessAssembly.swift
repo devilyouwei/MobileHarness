@@ -23,23 +23,27 @@
         let cache: CacheContainer
         let files: FilesContainer
         let model: ModelContainer
+        let diagnostics: DiagnosticsSources?
         let platform: PlatformContainer
         let ui: UIContainer
         let photos: MediaStore
         let bluetooth: BluetoothWorkflow
         let device: NexArmDeviceAdapter
         private let presentationLanguage: @Sendable () -> AppLanguage
+        let historyChanges = HistoryArchiveChanges()
         lazy var facades = makeUIFacades()
         var stopInteractions: @MainActor () async -> Void = {}
         private let connectVision: @MainActor (String, Bool, any CameraOutputHandling) async throws -> Void
         private var endpoints: ActionEndpoints?
         init(
+            diagnostics: DiagnosticsSources? = nil,
             actions: ActionsContainer, files: FilesContainer, cache: CacheContainer,
             workspaces: @escaping @Sendable () throws -> any WorkspaceRepository, model: ModelContainer,
             platform: PlatformContainer, ui: UIContainer, photos: MediaStore, bluetooth: BluetoothWorkflow,
             presentationLanguage: @escaping @Sendable () -> AppLanguage,
             connectVision: @escaping @MainActor (String, Bool, any CameraOutputHandling) async throws -> Void
         ) {
+            self.diagnostics = diagnostics
             self.actions = actions
             self.workspaces = workspaces
             self.cache = cache
@@ -53,11 +57,9 @@
             self.presentationLanguage = presentationLanguage
             self.connectVision = connectVision
         }
-        private var observedWeb: WebExecutionService?
-        private var observedCamera: CameraCoordinator?
         lazy var camera: CameraCoordinator = {
             let owner = CameraCoordinator(
-                camera: platform.vision.camera, presentation: ui.camera, photos: photos, cache: cache,
+                camera: platform.vision.camera, presentation: ui.camera, photos: photos,
                 photoCues: platform.audio.cue(.camera), windows: ui.windows,
                 makeRuntime: { [weak self] in
                     guard let self, let engine = self.actions.executionEngine else {
@@ -71,39 +73,9 @@
                     defer { endpoints.presentation.unbindCamera(endpoint) }
                     try await self.connectVision(session, mirrored, endpoint)
                 })
-            observedCamera = owner
             return owner
         }()
 
-        func stateReaders() async throws -> [String: ActionsStateSnapshot.Reader] {
-            var readers = try await bluetooth.service.stateReaders()
-            if let camera = observedCamera {
-                readers["actions.camera"] = ActionsStateSnapshot.reader(of: camera) { try await $0.stateSnapshot() }
-            } else {
-                readers["actions.camera"] = ActionsStateSnapshot.reader(of: self) { _ in
-                    .init(path: "actions.camera", runtime: ["created": .flag(false)])
-                }
-            }
-            readers["actions.camera.preview"] = ActionsStateSnapshot.reader(of: self) {
-                try await $0.previewStateSnapshot()
-            }
-            readers["actions.web"] = ActionsStateSnapshot.reader(of: self) { owner in
-                let created = await owner.observedWeb != nil
-                return .init(
-                    path: "actions.web", runtime: ["created": .flag(created)],
-                    children: [.init(path: "actions.web.screenshot")])
-            }
-            readers["actions.web.screenshot"] = ActionsStateSnapshot.reader(of: self) { owner in
-                try await owner.observedWeb?.stateSnapshot() ?? .init(path: "actions.web.screenshot")
-            }
-            return readers
-        }
-        private func previewStateSnapshot() throws -> ActionsStateSnapshot {
-            guard let camera = observedCamera else { return .init(path: "actions.camera.preview") }
-            let snapshot = try camera.previewSnapshot(scope: "inspection")
-            let value = try JSONDecoder().decode([String: ActionsStateSnapshot.Value].self, from: snapshot.facts)
-            return .init(path: "actions.camera.preview", business: value)
-        }
         func prepare(_ request: ActionsBusinessRequest) throws -> ActionsBusinessBindings {
             let files = self.files
             let preferences = ModelResourcePreferencesService(
@@ -136,36 +108,36 @@
                 endModelChange: request.maintenance.endModelChange)
             let providerSettings = ProviderSettingsRequests(service: providerService)
             let discovery = ProviderDiscoveryRequests(discover: SettingsProviderAdapter.discoverModels)
-            let providerPresentation = ProviderPresentationAdapter(
-                state: ui.settings.presentation, sessionID: request.sessionID,
-                settings: providerSettings)
-            let history = HistoryPresentationAdapter(
-                state: ui.history.presentation, store: request.conversations, sessionID: request.sessionID)
             let endpoints = ActionEndpoints(
                 cameraControl: camera, rootSessionID: request.sessionID,
-                effects: ui.home.effects, expressions: ui.home.expressions, homeBluetooth: ui.home.conversation,
-                deviceBluetooth: bluetooth.state)
+                effects: ui.home.effects, expressions: ui.home.expressions, homeBluetooth: ui.home.conversation)
             self.endpoints = endpoints
             let presentation = endpoints.presentation
             let resources =
                 [
-                    SpeechActions.playbackResourceDefinition,
+                    SpeechPlayer.resourceDefinition,
                     ResourceDefinition(
                         id: CameraCoordinator.captureResource, allowedOwners: [CameraCoordinator.resourceOwnerID],
                         requiresLease: true,
                         stop: { [platform] in await platform.vision.camera.stop() }),
                 ]
-                + request.resourcePolicies.map { policy in
+                + NexArmRegistration.motorPolicies.map { policy in
                     ResourceDefinition(policy: policy, stop: { [bluetooth] in await bluetooth.stopAgentActions() })
                 }
+            bluetooth.service.personTrackingFailure = { [activity = request.failures] failure in
+                await activity.recordFailure(
+                    title: "Person tracking failed", source: NexArmRegistration.trackingOwner,
+                    message: failure.message, failureCode: failure.code,
+                    context: .init(
+                        workerID: failure.workerID, sessionID: failure.origin?.sessionID,
+                        inputID: failure.origin?.inputID, callID: failure.origin?.callID))
+            }
             let robot = NexArmBehaviorAdapter(bluetooth: bluetooth, activity: request.failures)
             let mutations = HistoryMutationService(
                 store: request.conversations, summarizeTitle: request.summarizeTitle,
-                archiveChanged: { message in
-                    do { try await history.refreshAfterMutation(message: message) } catch {
-                        await history.recordRefreshFailure(error)
-                    }
-                }, titlePositions: request.titlePositions)
+                archiveChanged: { [historyChanges] in await historyChanges.publish($0) },
+                titlePositions: request.titlePositions)
+            ui.modelResources.state.didApplySnapshot = request.maintenance.resourcesPresented
             let resourceAdapter = ModelResourceCapabilityAdapter(
                 artifacts: request.maintenance.artifacts,
                 quiesce: request.maintenance.quiesce, bindSpeech: request.maintenance.bindSpeech,
@@ -175,6 +147,7 @@
                 photos: photos, export: { [platform] data in try await platform.vision.savePhoto(data) },
                 exportVideo: { [platform] file in try await platform.vision.saveVideo(file) })
             let island = IslandPresentationService(state: ui.island)
+            let taskPresentation = ForegroundTaskPresentation(island: ui.island, failures: request.failures)
             let workspace = ArtifactWorkspace(
                 disk: try files.file(files.workspaces), catalog: try workspaces())
             let exports = ArtifactExportService(
@@ -201,7 +174,6 @@
                 },
                 removePage: { [pages = ui.web] id in pages.removeSession(windowID: id) },
                 prepareImage: WebScreenshotImage.prepare)
-            observedWeb = web
             let albumWindow = AlbumWindowService(windows: ui.windows, browser: ui.album.browser, store: photos)
             let windowExecution = WindowExecutionService(
                 state: ui.windows,
@@ -211,10 +183,16 @@
                     WindowContent.artifact.rawValue: artifactPresentation,
                 ])
             let presentationInteraction = PresentationInteraction(
-                windows: ui.windows, navigation: ui.navigation.state, windowExecution: windowExecution)
+                windows: ui.windows, navigation: ui.navigation.state, windowExecution: windowExecution,
+                notices: ui.home.notices)
             let assembly = try BehaviorAssembly(
+                foregroundTasks: request.foregroundTasks, speaking: request.speaking, messenger: request.messenger,
+                ui: ui, diagnostics: diagnostics, vision: platform.vision, arm: bluetooth.service,
+                cameraExecution: { [camera] in camera.executionObservation() },
+                nativeDevice: platform,
+                applicationLanguage: { [presentationLanguage] in presentationLanguage().rawValue },
                 presentation: presentation, playback: endpoints.speech, pose: presentation,
-                historyPresentation: history, camera: endpoints.camera,
+                camera: endpoints.camera,
                 history: HistoryQueryService(store: request.conversations),
                 historyMutations: mutations,
                 fullHistory: HistoryFullReadService(store: request.conversations),
@@ -224,10 +202,6 @@
                 modelResources: resourceAdapter,
                 resourcePreferences: preferences,
                 resourceInventory: resourceAdapter,
-                resourcePresentation: ResourcePresentationAdapter(
-                    state: ui.modelResources.presentation, sessionID: request.sessionID,
-                    provider: providerPresentation, navigation: ui.navigation.presentation,
-                    acknowledge: request.maintenance.resourcesPresented),
                 providerDiscovery: discovery, providerSettings: providerSettings, device: device,
                 feedback: presentation, listening: endpoints.speech,
                 listeningGesture: endpoints.speech,
@@ -244,6 +218,7 @@
                     { presentationInteraction.stop() }, { [browser = ui.album.browser] in browser.close() },
                     { try await artifacts.shutdown() },
                     { await artifactPresentation.setSceneActive(false) },
+                    { try await taskPresentation.stop() },
                     {
                         island.stop()
                     },
@@ -278,8 +253,8 @@
             }
             return ActionsBusinessBindings(
                 catalog: try actions.catalog(),
-                readWebScreenshot: { scope in try await web.screenshotSnapshot(scope: scope) },
-                readPresentationSnapshots: { scope in try await presentationInteraction.snapshots(scope: scope) },
+                capabilities: try actions.capabilityTree(),
+                presentForegroundTask: { taskPresentation.submit($0) },
                 artifactStreaming: artifacts, writerArtifacts: exports,
                 writerModel: { [model] in
                     let selected = try await providerService.writerConfiguration()
@@ -345,11 +320,10 @@
                 inputQueueStatus: { [ui] ready, classifying in
                     ui.home.conversationPresentation.present(.inputQueue(ready: ready, classifying: classifying))
                 },
-                settings: providerSettings, discovery: discovery, providerPresentation: providerPresentation,
+                settings: providerSettings, discovery: discovery,
                 resources: resources,
                 connectionFacts: { [bluetooth] in try bluetooth.service.observeConnectionFacts() },
-                trackingAvailable: { [bluetooth] in await bluetooth.trackingAvailable },
-                bindTracking: { [bluetooth] in bluetooth.trackingInputAvailable = $0 },
+                personPose: { [bluetooth] input in try await bluetooth.service.receivePersonPose(input) },
                 bindDeferredFailure: { [device] in device.deliverActionResult = $0 },
                 observeTranscript: { text, session in try presentation.observeTranscript(text, sessionID: session) },
                 output: { await presentation.output($0) },
@@ -431,23 +405,11 @@
         let camera: CameraCoordinator
         init(_ camera: CameraCoordinator) { self.camera = camera }
         func pauseVisionForModelMaintenance() async { await camera.pauseVisionForModelMaintenance() }
-        func previewSnapshot(scope: String) async throws -> MultimodalContextSnapshot {
-            try camera.previewSnapshot(scope: scope)
-        }
-        func resetPreviewSelection(scope: String) async { camera.previews.reset(scope: scope) }
     }
     @MainActor final class ActionsDeviceHost: ActionsDeviceAccess {
         let bluetooth: BluetoothWorkflow
-        let device: NexArmDeviceAdapter
-        init(bluetooth: BluetoothWorkflow, device: NexArmDeviceAdapter) {
-            self.bluetooth = bluetooth
-            self.device = device
-        }
-        func openPage() { bluetooth.openPage() }
-        func closePage() { bluetooth.closePage() }
-        func openSystemSettings() { bluetooth.openSystemSettings() }
-        var initialFence: String { device.fence }
-        func stopFence() -> String { device.stopFence() }
+        init(bluetooth: BluetoothWorkflow) { self.bluetooth = bluetooth }
+        var snapshot: BluetoothViewSnapshot { bluetooth.snapshot }
     }
 
 #endif
@@ -461,6 +423,42 @@
                 throw ActionsContainerError.missingBinding
             }
             return try assembly.prepare(request)
+        }
+    }
+#endif
+
+#if os(iOS)
+    @available(iOS 27, *)
+    extension ActionsContainer {
+        public static func makeBusiness(
+            dependencies: ActionsDependencies,
+            onFailure: @escaping @Sendable (ActionsFailure) -> Void = { _ in }
+        ) -> (container: ActionsContainer, capabilities: ActionsHostCapabilities) {
+            let root = ActionsContainer(onFailure: onFailure)
+            let bluetooth = BluetoothWorkflow(
+                link: dependencies.platform.connectivity.bluetooth, makeDeviceRepository: dependencies.devices)
+            let photos = CameraStorageFactory.make(
+                repository: dependencies.media,
+                files: { try dependencies.files.file(dependencies.files.photos) })
+            let assembly = ActionsBusinessAssembly(
+                diagnostics: dependencies.diagnostics,
+                actions: root, files: dependencies.files, cache: dependencies.cache,
+                workspaces: dependencies.workspaces,
+                model: dependencies.model, platform: dependencies.platform, ui: dependencies.ui,
+                photos: photos, bluetooth: bluetooth, presentationLanguage: dependencies.presentationLanguage,
+                connectVision: dependencies.connectVision)
+            root.businessOwner = assembly
+            root.cleanup = [
+                { try await assembly.camera.previews.close() },
+                { try await assembly.camera.shutdown() },
+                { try await assembly.bluetooth.shutdown() }, { await assembly.stopInteractions() },
+            ]
+            return (
+                root,
+                ActionsHostCapabilities(
+                    camera: ActionsCameraHost(assembly.camera),
+                    device: ActionsDeviceHost(bluetooth: bluetooth), facades: assembly.facades)
+            )
         }
     }
 #endif

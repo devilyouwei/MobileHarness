@@ -254,6 +254,7 @@ public final class ModelResourcesState {
         if refreshGeneration == 0 { refreshGeneration = 1 }
         return refreshGeneration
     }
+    @ObservationIgnored public var didApplySnapshot: (@MainActor () -> Void)?
     public func applySnapshot(_ snapshot: ModelResourceViewSnapshot, generation: UInt64) -> Bool {
         guard presentationAdmission?.acceptsRetained() ?? true else { return false }
         guard generation == refreshGeneration, generation > 0 else { return false }
@@ -262,6 +263,7 @@ public final class ModelResourcesState {
         languageModels = snapshot.languageModels
         speechOptions = snapshot.speechOptions
         if refreshErrorGeneration != nil { error = nil }
+        didApplySnapshot?()
         return true
     }
     public func applyRefreshFailure(_ message: String, generation: UInt64) -> Bool {
@@ -387,7 +389,7 @@ extension ModelResourcesState: ModelResourcesPresenting {}
 
 @MainActor
 public protocol ModelResourcesOperating: AnyObject {
-    func refresh(generation: UInt64?) async throws -> ModelResourceViewSnapshot
+    func refresh() async throws -> ModelResourceViewSnapshot
     func restoreSource() async throws -> ModelResourceSourceDraft
     func saveSource(_ source: ModelResourceSourceDraft) async throws
     func download(_ id: String) async throws
@@ -403,20 +405,21 @@ public struct ModelResourceSelectionError: LocalizedError, Sendable {
 
 @MainActor
 public final class UIModelResourcesContainer {
-    public func stateSnapshot() async throws -> UIStateSnapshot {
-        try Task.checkCancellation()
-        return UIStateSnapshot(
-            path: "ui.modelresources",
-            business: [
-                "itemCount": .count(state.items.count),
-                "problem": state.error == nil ? .unknown : .text("resourceSettingsOperationFailed"),
-                "saving": .flag(state.saving),
-            ],
-            runtime: ["available": .flag(state.isPresentationAvailable)],
-            meanings: [
-                "business.itemCount": "Number of catalog entries currently presented; not installed model count",
-                "business.saving": "Resource-source or custom-speech preference save in progress; not a model download",
-            ])
+
+    public func refreshInventory() async throws {
+        let generation = state.beginRefresh()
+        guard generation > 0 else { return }
+        do {
+            guard case .snapshot(let snapshot) = try await requests.submit(.refresh) else {
+                throw UIRequestError.stale
+            }
+            try Task.checkCancellation()
+            _ = state.applySnapshot(snapshot, generation: generation)
+        } catch {
+            try Task.checkCancellation()
+            _ = state.applyRefreshFailure(error.localizedDescription, generation: generation)
+            throw error
+        }
     }
 
     public let requests = UIRequests<ResourcesInput, ResourcesReply>(producer: "ui.settings.resources")
@@ -427,7 +430,7 @@ public final class UIModelResourcesContainer {
 }
 
 public enum ResourcesInput: Sendable {
-    case refresh(UInt64?)
+    case refresh
     case restore
     case save(ModelResourceSourceDraft)
     case download(String, ModelResourceSourceDraft)
@@ -438,4 +441,14 @@ public enum ResourcesReply: Sendable {
     case snapshot(ModelResourceViewSnapshot)
     case source(ModelResourceSourceDraft)
     case completed
+}
+
+public struct ResourceRequestFailure: LocalizedError, Sendable {
+    public let code: String
+    public let message: String
+    public init(code: String, message: String) {
+        self.code = code
+        self.message = message
+    }
+    public var errorDescription: String? { message }
 }

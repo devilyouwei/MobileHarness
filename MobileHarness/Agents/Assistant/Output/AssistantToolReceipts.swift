@@ -9,7 +9,7 @@ import StorageTasks
 import UI
 
 extension AssistantChatWorker {
-    func executeNativeTool(_ envelope: OutputEnvelope, using consumer: GatewayOutputConsumer) async throws
+    func executeNativeTool(_ envelope: OutputEnvelope, using consumer: AgentExecutionPort) async throws
         -> OutputExecutionResult
     {
         let outcome = try await consumer.callTool(envelope)

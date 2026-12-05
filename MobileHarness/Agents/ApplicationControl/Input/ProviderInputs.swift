@@ -6,10 +6,8 @@ import UI
 public struct ProviderDiscoveryIntent: Codable, Sendable, Equatable {
     public static let contract = "provider.discovery"
     public let requestID: String
-    public let presentation: Bool
-    public init(requestID: String, presentation: Bool = false) {
+    public init(requestID: String) {
         self.requestID = requestID
-        self.presentation = presentation
     }
     public func validate() throws {
         guard !requestID.isEmpty, requestID.utf8.count <= 128 else { throw CommunicationError.invalidPayload }
@@ -29,10 +27,8 @@ public struct ProviderSettingsIntent: Codable, Sendable, Equatable {
     public static let contract = "provider.settings"
     public let operation: Operation
     public let requestID: String
-    public let presentation: Bool
-    public init(operation: Operation, requestID: String, presentation: Bool = false) {
+    public init(operation: Operation, requestID: String) {
         self.operation = operation
-        self.presentation = presentation
         self.requestID = requestID
     }
     public func validate() throws {
@@ -46,8 +42,4 @@ public struct ProviderSettingsIntent: Codable, Sendable, Equatable {
 }
 extension AgentMessage {
     public var providerSettings: ProviderSettingsIntent? { content(as: ProviderSettingsIntent.self) }
-}
-
-extension ProviderIntentFailure: SettingsFailurePresenting {
-    public var wasPresented: Bool { presented }
 }

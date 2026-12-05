@@ -1,0 +1,26 @@
+{
+  "version": 17,
+  "category": "cognition",
+  "id": "writer",
+  "channels": {
+    "agent.task.ask.v1": {
+      "type": "send",
+      "name": "agent.task.ask"
+    },
+    "agent.task.v1": {
+      "type": "send",
+      "name": "agent.request",
+      "receive": true
+    },
+    "agent.task.events.v1": {
+      "type": "pubSub",
+      "name": "agent.task",
+      "publish": true
+    }
+  },
+  "actions": {
+    "startup": [
+      "Artifacts"
+    ]
+  }
+}

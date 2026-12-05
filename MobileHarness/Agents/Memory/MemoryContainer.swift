@@ -7,24 +7,11 @@
     @available(iOS 27, *)
     @MainActor @Observable
     public final class MemoryContainer {
-        public func stateSnapshot() async throws -> AgentStateSnapshot {
-            try Task.checkCancellation()
+        public func activity() async -> AgentRoleActivity {
             let status = await session?.agent.status()
-            let context = await session?.agent.residentContext()
-            return AgentStateSnapshot(
-                path: "agents.memory",
-                business: [
-                    "lifecyclePhase": .lifecyclePhase(status?.lifecycle, closed: closed),
-                    "taskPhases": context?.state.taskViews.map { .texts($0.values.map { $0.stage.rawValue }.sorted()) }
-                        ?? .unknown,
-                ],
-                runtime: [
-                    "rolePhase": status.map { .text($0.lifecycle.rawValue) } ?? .unknown,
-                    "queuedInputs": status.map { .count($0.queuedInputs) } ?? .unknown,
-                    "processedInputs": status.map { .count($0.processedInputs) } ?? .unknown,
-                    "taskViews": context?.state.taskViews.map { .count($0.count) } ?? .unknown, "closed": .flag(closed),
-                    "installed": .flag(session != nil),
-                ])
+            return .init(
+                id: "memory", phase: status?.lifecycle.rawValue, queuedInputs: status?.queuedInputs,
+                processedInputs: status?.processedInputs, installed: session != nil, closed: closed)
         }
 
         @ObservationIgnored private var session: MemoryExecutionSession?
@@ -36,7 +23,6 @@
             self.facades = facades
         }
 
-        func setInputAvailable(_ value: Bool) { historyUI.requests.setAvailable(value) }
         func install(_ session: MemoryExecutionSession) throws {
             guard !closed else { throw AgentContainerError.stopped }
             guard self.session == nil else { throw AgentContainerError.busy }

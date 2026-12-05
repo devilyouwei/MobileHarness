@@ -52,85 +52,68 @@ private actor PreviewPersistenceProbe {
 }
 
 @Test @MainActor func reshootKeepsEarlierPhotoReadableUntilCameraSessionCloses() async throws {
-    let root = CacheContainer()
-    let store = CameraPreviewStore(
-        cache: root.cameraImages, prepare: { .init(data: $0, width: 1, height: 1) },
-        persist: { _ in throw CameraControlError.unavailable })
-    try store.openSession()
+    let store = CameraPreviewStore(persist: { _ in throw CameraControlError.unavailable })
+    try store.open()
     let first = try await store.reserve()
     try await store.publish(Data([1]), id: first, width: 1, height: 1)
     let replacement = try await store.reserve()
     try await store.publish(Data([2]), id: replacement, width: 1, height: 1)
     #expect(store.catalog.map(\.previewID) == [first, replacement])
     #expect(store.catalog.allSatisfy { $0.status == "pending" })
-    #expect(try store.snapshot(scope: "s").images.map(\.id) == [replacement])
-    try await store.load(first, scope: "s")
-    #expect(try store.snapshot(scope: "s").images.map(\.id) == [replacement, first])
+    #expect(try store.snapshot().images.map(\.id) == [first, replacement])
+    try await store.load(first)
+    #expect(try store.snapshot().images.map(\.id) == [first, replacement])
     #expect(try store.original(first) == Data([1]))
-    await store.endSession()
-    #expect(store.catalog.isEmpty && root.cameraImages.retainedBytes == 0)
-    #expect(try store.snapshot(scope: "s").images.isEmpty)
-    await #expect(throws: (any Error).self) { try await store.load(first, scope: "s") }
+    await store.clear()
+    #expect(store.catalog.isEmpty)
+    #expect(try store.snapshot().images.isEmpty)
+    await #expect(throws: (any Error).self) { try await store.load(first) }
     try await store.close()
-    await root.close()
 }
 
 @Test @MainActor func previewStateSurvivesTurnsAndSelectsOldImagesWithoutPersisting() async throws {
-    let root = CacheContainer()
     let persistence = PreviewPersistenceProbe()
-    let store = CameraPreviewStore(
-        cache: root.cameraImages,
-        prepare: { .init(data: $0, width: 1, height: 1) },
-        persist: { data in try await persistence.save(data) })
-    try store.openSession()
-    let context = AgentStateContext()
-    try context.registerMedia(
-        "actions.camera.preview", read: { try await store.snapshot(scope: $0) }, reset: { await store.reset(scope: $0) }
-    )
-    try context.open(session: "s")
-    await context.synchronize(session: "s", dialog: "dialog_1")
+    let store = CameraPreviewStore(persist: { data in try await persistence.save(data) })
+    try store.open()
+    let context = try cameraPreviewContext(store)
     let a = try await store.reserve()
     try await store.publish(Data([1, 2]), id: a, width: 10, height: 20)
     let b = try await store.reserve()
     try await store.publish(Data([3, 4]), id: b, width: 20, height: 10)
     #expect(await persistence.count == 0)
-    #expect(try store.snapshot(scope: "s").images.map(\.id) == [b])
-    let beforeHistoryRead = try store.snapshot(scope: "s")
+    #expect(try store.snapshot().images.map(\.id) == [a, b])
+    let beforeHistoryRead = try store.snapshot()
     #expect(try store.original(a) == Data([1, 2]))
-    #expect(try store.snapshot(scope: "s").images.map(\.id) == [b])
-    #expect(try store.snapshot(scope: "s").revision == beforeHistoryRead.revision)
-    try await store.load(a, scope: "s")
-    for _ in 0..<3 {
-        let snapshot = try await context.multimodalSnapshot(session: "s", names: ["actions.camera.preview"])
-        #expect(snapshot.images.map(\.id) == [b, a])
-        #expect(snapshot.images.map(\.data) == [Data([3, 4]), Data([1, 2])])
+    #expect(try store.snapshot().revision == beforeHistoryRead.revision)
+    try store.unload(a)
+    let secondAgent = try cameraPreviewContext(store)
+    #expect(try await secondAgent.getState(path: "Camera.preview").images.map(\.id) == [b])
+    try await store.load(a)
+    for consumer in [context, secondAgent] {
+        let snapshot = try await consumer.getState(path: "Camera.preview")
+        #expect(snapshot.images.map(\.id) == [a, b])
+        #expect(snapshot.images.map(\.data) == [Data([1, 2]), Data([3, 4])])
     }
-    #expect(try await context.multimodalSnapshot(session: "s", names: []).images.isEmpty)
-    #expect(try await context.multimodalSnapshot(session: "s", names: ["actions.camera.preview"]).images.count == 2)
-    await context.synchronize(session: "s", dialog: "dialog_2")
-    #expect(try store.snapshot(scope: "s").images.map(\.id) == [b])
-    try await store.load(a, scope: "s")
     await persistence.fail(true)
     await #expect(throws: CameraControlError.self) { try await store.save(a) }
-    #expect(try store.snapshot(scope: "s").images.count == 2)
+    #expect(try store.snapshot().images.count == 2)
     await persistence.fail(false)
     let saved = try await store.save(a)
     #expect(saved.previewID == a && saved.mediaID == "media_1")
     #expect(try await store.save(a).alreadySaved)
     #expect(await persistence.count == 1)
-    try await store.load(a, scope: "s")
-    #expect(try store.snapshot(scope: "s").images.map(\.id) == [b, a])
-    try store.unload(a, scope: "s")
-    #expect(try store.snapshot(scope: "s").images.map(\.id) == [b])
+    try await store.load(a)
+    #expect(try store.snapshot().images.map(\.id) == [a, b])
+    try store.unload(a)
+    #expect(try store.snapshot().images.map(\.id) == [b])
     #expect(try store.original(b) == Data([3, 4]))
-    #expect(try store.snapshot(scope: "s").images.map(\.id) == [b])
-    #expect(store.cache.entries.count == 2)
-    try await store.load(b, scope: "s")
-    #expect(try store.snapshot(scope: "s").images.map(\.id) == [b])
+    #expect(try store.snapshot().images.map(\.id) == [b])
+    #expect(store.catalog.count == 2)
+    try await store.load(b)
+    #expect(try store.snapshot().images.map(\.id) == [b])
     _ = try await store.save(b)
     #expect(store.catalog.allSatisfy { $0.status == "saved" })
     try await store.close()
-    await root.close()
 }
 
 @Test func previewCacheCommitsFIFOOnlyAfterSuccessfulCapture() throws {
@@ -157,40 +140,29 @@ private actor PreviewPersistenceProbe {
 }
 
 @Test @MainActor func previewSelectionBoundAndLatestReplacementAreExplicit() async throws {
-    let root = CacheContainer()
-    let store = CameraPreviewStore(
-        cache: root.cameraImages,
-        prepare: { .init(data: $0, width: 1, height: 1) },
-        persist: { _ in "media_1" })
-    try store.openSession()
+    let store = CameraPreviewStore(persist: { _ in "media_1" })
+    try store.open()
     var ids: [String] = []
     for value in 1...6 {
         let id = try await store.reserve()
         try await store.publish(Data([UInt8(value)]), id: id, width: 1, height: 1)
         ids.append(id)
     }
-    for id in ids.prefix(4) { try await store.load(id, scope: "s") }
-    #expect(try store.snapshot(scope: "s").images.map(\.id) == [ids[5], ids[0], ids[1], ids[2], ids[3]])
+    #expect(try store.snapshot().images.map(\.id) == ids)
     let selected = Array(ids.prefix(5))
-    try await store.load(selected, scope: "s")
-    #expect(try store.snapshot(scope: "s").images.map(\.id) == selected)
-    let state = AgentStateContext()
-    try state.open(session: "s")
-    try state.registerMedia("actions.camera.preview", read: { try await store.snapshot(scope: $0) }, reset: { _ in })
-    #expect(
-        try await state.multimodalSnapshot(session: "s", names: ["actions.camera.preview"]).images.map(\.id) == selected
-    )
-    await #expect(throws: CameraPreviewStore.SelectionError.self) { try await store.load(ids[5], scope: "s") }
-    await #expect(throws: CameraControlError.photoUnavailable) {
-        try await store.load([ids[5], "preview_99"], scope: "s")
+    try await store.load(selected)
+    let state = try cameraPreviewContext(store)
+    #expect(try await state.getState(path: "Camera.preview").images.map(\.id) == selected)
+    await #expect(throws: CameraControlError.self) {
+        try await store.load([ids[5], "preview_99"])
     }
-    #expect(try store.snapshot(scope: "s").images.map(\.id) == selected)
-    try store.unload(ids[0], scope: "s")
-    #expect(try store.snapshot(scope: "s").images.map(\.id) == [ids[5], ids[1], ids[2], ids[3], ids[4]])
-    try await store.load(selected, scope: "s")
+    #expect(try store.snapshot().images.map(\.id) == selected)
+    try store.unload(ids[0])
+    #expect(try store.snapshot().images.map(\.id) == Array(selected.dropFirst()))
+    try await store.load(ids[0])
     let new = try await store.reserve()
     try await store.publish(Data([7]), id: new, width: 1, height: 1)
-    #expect(try store.snapshot(scope: "s").images.map(\.id) == [new] + selected.dropFirst())
+    #expect(try store.snapshot().images.map(\.id) == selected + [new])
     try await store.close()
 }
 
@@ -205,56 +177,28 @@ private actor PreviewPersistenceProbe {
     #expect(retained.contains(bytes.base64EncodedString()))
 }
 
-private actor PreviewPreparationGate {
-    var fail = true
-    var held = false
-    var waiter: CheckedContinuation<Void, Never>?
-    let started = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingOldest(1))
-    func prepare(_ data: Data) async throws -> CameraPreviewStore.PreparedImage {
-        if fail { throw CameraControlError.unavailable }
-        if held {
-            await withCheckedContinuation {
-                waiter = $0
-                started.continuation.yield(())
-            }
-        }
-        return .init(data: data, width: 1, height: 1)
-    }
-    func hold() {
-        fail = false
-        held = true
-    }
-    func release() {
-        waiter?.resume()
-        waiter = nil
-        held = false
-    }
+@MainActor private func cameraPreviewContext(_ store: CameraPreviewStore) throws -> AgentActionsContext {
+    let preview = ReadOnlyAppState<CameraPreviewStore>(
+        path: ActionIdentifier(path: "Camera.preview")!, doc: "Shared camera preview images.", schema: .array(.image)
+    ) { store in
+        try await store.snapshot()
+    }.bound(to: store)
+    return try fixtureActionsContext(states: [preview])
 }
 
-@Test @MainActor func previewPreparationFailureRetainsOriginalAndResetFencesLateLoad() async throws {
-    let root = CacheContainer()
-    let gate = PreviewPreparationGate()
-    let store = CameraPreviewStore(
-        cache: root.cameraImages,
-        prepare: { try await gate.prepare($0) }, persist: { _ in "media_1" })
-    try store.openSession()
-    let id = try await store.reserve()
-    await #expect(throws: CameraControlError.self) { try await store.publish(Data([8]), id: id, width: 1, height: 1) }
-    #expect(try store.original(id) == Data([8]))
-    #expect(try store.snapshot(scope: "s").images.isEmpty)
-    #expect(String(decoding: try store.snapshot(scope: "s").facts, as: UTF8.self).contains("analysisFailure"))
-    await gate.hold()
-    let pending = Task { try await store.load(id, scope: "s") }
-    var started = await gate.started.stream.makeAsyncIterator()
-    await started.next()
-    store.reset(scope: "s")
-    await gate.release()
-    await #expect(throws: CameraControlError.self) { try await pending.value }
-    #expect(try store.snapshot(scope: "s").images.isEmpty)
-    try await store.load(id, scope: "s")
-    #expect(try store.snapshot(scope: "s").images.map(\.id) == [id])
+@Test @MainActor func invalidCaptureKeepsPreviousSharedPreviewsIntact() async throws {
+    let store = CameraPreviewStore { _ in "media_1" }
+    try store.open()
+    let previous = try await store.reserve()
+    try await store.publish(Data([1]), id: previous, width: 1, height: 1)
+    let invalid = try await store.reserve()
+    await #expect(throws: CameraPreviewStore.Failure.invalidImage) {
+        try await store.publish(Data(), id: invalid, width: 1, height: 1)
+    }
+    store.cancelReservation(invalid)
+    #expect(try store.snapshot().images.map(\.id) == [previous])
+    #expect(throws: CameraControlError.photoUnavailable) { try store.original(invalid) }
     try await store.close()
-    await #expect(throws: CameraControlError.self) { try await store.load(id, scope: "s") }
 }
 
 @Test(arguments: ["preview_1", "preview_2", "preview_9223372036854775807"])
@@ -268,110 +212,64 @@ func livePreviewIDsUseCanonicalNumbers(_ value: String) {
 func invalidAndLegacyPreviewIDsCannotBecomeLiveActions(_ value: String) {
     #expect(PreviewImageID(rawValue: value) == nil)
 }
-@Test @MainActor func previewSessionClosureJoinsLatePreparationAndFencesReusedIDs() async throws {
-    let root = CacheContainer()
-    let gate = PreviewPreparationGate()
-    let store = CameraPreviewStore(
-        cache: root.cameraImages, prepare: { try await gate.prepare($0) }, persist: { _ in "media_1" })
-    try store.openSession()
-    let oldScope = try #require(store.sessionID)
+@Test(.timeLimit(.minutes(1))) @MainActor func previewSessionClosureJoinsInFlightSaveAndClearsSharedState() async throws
+{
+    let gate = PreviewSaveGate()
+    let store = CameraPreviewStore { bytes in await gate.save(bytes) }
+    try store.open()
     let first = try await store.reserve()
-    await #expect(throws: CameraControlError.self) {
-        try await store.publish(Data([1]), id: first, width: 1, height: 1)
-    }
-    await gate.hold()
-    let loading = Task { try await store.load(first, scope: "s") }
+    try await store.publish(Data([1]), id: first, width: 1, height: 1)
+    let saving = Task { try await store.save(first) }
     var starts = await gate.started.stream.makeAsyncIterator()
-    await starts.next()
-    let closing = Task { await store.endSession() }
-    await Task.yield()
+    _ = await starts.next()
+    let closing = Task { await store.clear() }
+    while (try store.snapshot().images).isEmpty == false { await Task.yield() }
     await gate.release()
-    await #expect(throws: CameraControlError.self) { try await loading.value }
+    #expect(try await saving.value.mediaID == "media_1")
     await closing.value
-    #expect(root.cameraImages.retainedBytes == 0)
-    try store.openSession()
-    #expect(store.sessionID != oldScope)
-    #expect(try await store.reserve() == "preview_1")
-    try await store.publish(Data([2]), id: "preview_1", width: 1, height: 1)
-    #expect(throws: CameraControlError.self) { try store.validateSession(oldScope) }
-    #expect(try store.original(first) == Data([2]))
+    #expect(store.catalog.isEmpty)
+    try store.open()
+    let next = try await store.reserve()
+    #expect(next != first)
+    #expect(throws: CameraControlError.photoUnavailable) { try store.original(first) }
     try await store.close()
+}
+
+private actor PreviewSaveGate {
+    private var waiter: CheckedContinuation<Void, Never>?
+    let started = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingOldest(1))
+    func save(_ bytes: Data) async -> String {
+        await withCheckedContinuation {
+            waiter = $0
+            started.continuation.yield(())
+        }
+        return "media_\(bytes.first ?? 0)"
+    }
+    func release() {
+        waiter?.resume()
+        waiter = nil
+    }
 }
 
 @Test @MainActor func previewTwentyImageFIFOAndVisibilityPreserveDisposition() async throws {
-    let root = CacheContainer()
-    let store = CameraPreviewStore(
-        cache: root.cameraImages, prepare: { .init(data: $0, width: 1, height: 1) }, persist: { _ in "media_1" })
-    try store.openSession()
-    let scope = try #require(store.sessionID)
-    for n in 1...20 {
+    let store = CameraPreviewStore(persist: { _ in "media_1" })
+    try store.open()
+    for n in 1...21 {
         let id = try await store.reserve()
         try await store.publish(Data([UInt8(n)]), id: id, width: 1, height: 1)
-        if n == 1 { try await store.load(id, scope: "s") }
     }
-    let next = try await store.reserve()
     #expect(store.catalog.count == 20)
-    try await store.publish(Data([21]), id: next, width: 1, height: 1)
     #expect(store.catalog.first?.previewID == "preview_2" && store.catalog.last?.previewID == "preview_21")
     #expect(store.catalog.first?.status == "pending")
-    #expect(try store.snapshot(scope: "s").images.map(\.id) == ["preview_21"])
-    #expect(throws: (any Error).self) { try store.original("preview_1") }
-    store.modelVisible = false
-    #expect(try store.snapshot(scope: "s").images.isEmpty)
-    #expect(store.catalog.count == 20 && store.sessionID == scope)
-    store.modelVisible = true
-    try await store.load("preview_2", scope: "s")
-    let snapshot = try store.snapshot(scope: "s")
-    #expect(snapshot.images.map(\.id) == ["preview_21", "preview_2"])
-    #expect(snapshot.images.allSatisfy { $0.resourceScope == scope })
-    #expect(!String(decoding: snapshot.facts, as: UTF8.self).contains(scope))
-    await store.endSession()
-    #expect(store.catalog.isEmpty && root.cameraImages.retainedBytes == 0)
-    try store.openSession()
-    #expect(try await store.reserve() == "preview_1")
-    try await store.close()
-}
-
-@Test func privateImageScopeTravelsToExecutionAndAuditWithoutChangingModelIdentity() throws {
-    let scope = UUID().uuidString
-    let envelope = OutputEnvelope(
-        source: .assistant, context: ProcessingContext(sessionID: "s", source: "user"),
-        output: .control("fixture"), resourceBindings: ["actions.camera.preview": scope])
-    #expect(envelope.executionContext.resourceBindings["actions.camera.preview"] == scope)
-    let copy = envelope.bindingResources(["actions.camera.preview": "new"])
-    #expect(copy.executionContext.resourceBindings["actions.camera.preview"] == "new")
-    #expect(envelope.executionContext.resourceBindings["actions.camera.preview"] == scope)
-    let request = try ChatRequest(messages: [
-        .init(role: .user, content: "look", images: [try ChatImage(id: "preview_1", data: Data([1]))])
-    ])
-    let audit = try AgentModelRequestRecording(
-        request
-    ).snapshot().requestJSON
-    #expect(!audit.contains(scope) && audit.contains("preview_1"))
-    #expect(!String(decoding: try JSONEncoder().encode(request.messages), as: UTF8.self).contains(scope))
-}
-
-@Test @MainActor func closingCameraCancelsOwnedPreparationBeforeClearingSession() async throws {
-    let root = CacheContainer()
-    let started = AsyncStream<Void>.makeStream()
-    let store = CameraPreviewStore(
-        cache: root.cameraImages,
-        prepare: { data in
-            started.continuation.yield(())
-            try await Task.sleep(for: .seconds(60))
-            return .init(data: data, width: 1, height: 1)
-        }, persist: { _ in "media_1" })
-    try store.openSession()
-    let id = try await store.reserve()
-    let publishing = Task { try await store.publish(Data([1]), id: id, width: 1, height: 1) }
-    var events = started.stream.makeAsyncIterator()
-    await events.next()
-    await store.endSession()
-    await #expect(throws: CancellationError.self) { try await publishing.value }
-    #expect(store.sessionID == nil && store.catalog.isEmpty && root.cameraImages.retainedBytes == 0)
-    #expect(try store.snapshot(scope: "s").images.isEmpty)
-    try store.openSession()
-    #expect(try await store.reserve() == "preview_1")
+    #expect(try store.snapshot().images.map(\.id) == store.catalog.map(\.previewID))
+    #expect(throws: CameraControlError.photoUnavailable) { try store.original("preview_1") }
+    try await store.load(["preview_21", "preview_2"])
+    #expect(try store.snapshot().images.map(\.id) == ["preview_2", "preview_21"])
+    await store.clear()
+    #expect(store.catalog.isEmpty)
+    #expect(try store.snapshot().images.isEmpty)
+    try store.open()
+    #expect(try await store.reserve() == "preview_22")
     try await store.close()
 }
 
@@ -391,11 +289,8 @@ private actor BatchPhotoAlbum {
 
 @Test @MainActor func saveAllPhotosPreservesPartialSuccessAndOnlyRetriesPendingPhotos() async throws {
     let album = BatchPhotoAlbum()
-    let root = CacheContainer()
-    let store = CameraPreviewStore(
-        cache: root.cameraImages, prepare: { .init(data: $0, width: 1, height: 1) },
-        persist: { try await album.save($0) })
-    try store.openSession()
+    let store = CameraPreviewStore(persist: { try await album.save($0) })
+    try store.open()
     for n in 1...3 {
         let id = try await store.reserve()
         try await store.publish(Data([UInt8(n)]), id: id, width: 1, height: 1)
@@ -409,8 +304,8 @@ private actor BatchPhotoAlbum {
     #expect(second.saved.map(\.previewID) == ["preview_2"] && second.failures.isEmpty)
     #expect(try await store.saveAll().saved.isEmpty)
     #expect(await album.writes == [1, 3, 2])
-    await store.endSession()
-    #expect(store.catalog.isEmpty && root.cameraImages.retainedBytes == 0)
+    await store.clear()
+    #expect(store.catalog.isEmpty)
     #expect(await album.writes == [1, 3, 2])
     try await store.close()
 }

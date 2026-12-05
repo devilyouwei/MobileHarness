@@ -1,0 +1,76 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "Task.summary" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Track the active goal, its lifecycle and task progress." } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "管理当前目标、任务生命周期和进度呈现。" } }
+      }
+    },
+    "begin.doc" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Begin a foreground goal and associate this interaction with it." } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "开始一个前台目标，并将当前交互关联到该目标。" } }
+      }
+    },
+    "begin.parameters.goal.doc" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "The goal to track." } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "需要跟踪的目标。" } }
+      }
+    },
+    "begin.parameters.previousSummary.doc" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Summary of the previous goal when replacing an unfinished task; omit when there is no active task." } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "替换未完成任务时提供前一个目标的总结；当前没有活跃任务时省略。" } }
+      }
+    },
+    "current.doc" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "The current foreground task, if one exists." } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "当前前台任务；没有任务时为空。" } }
+      }
+    },
+    "current.fields.id.doc" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Stable task identifier." } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "稳定的任务标识。" } }
+      }
+    },
+    "current.fields.goal.doc" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "The goal being tracked." } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "当前跟踪的目标。" } }
+      }
+    },
+    "current.fields.status.doc" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Lifecycle status of the task." } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "任务的生命周期状态。" } }
+      }
+    },
+    "finish.doc" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Finish the active foreground task with a concise summary." } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "使用简要总结结束当前前台任务。" } }
+      }
+    },
+    "finish.parameters.summary.doc" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Summary of the completed task." } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "已完成任务的总结。" } }
+      }
+    }
+  },
+  "version" : "1.0"
+}

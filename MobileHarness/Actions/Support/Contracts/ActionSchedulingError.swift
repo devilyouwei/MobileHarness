@@ -1,6 +1,6 @@
 public enum ActionSchedulingError: Error, Equatable, Sendable {
     case unavailable
-    case signalsAlreadyBound
+    case feedbackAlreadyBound
     case resultDeliveryFailed(executionID: String, path: String, state: String)
     case cleanupUnconfirmed
     case resultCapacityExceeded

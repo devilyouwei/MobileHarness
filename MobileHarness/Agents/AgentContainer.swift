@@ -7,6 +7,7 @@ import StorageFiles
     import StorageDevices
     import FunctionContracts
     import AgentCore
+    import Actions
     import Gateway
 
     import ModelKit
@@ -36,53 +37,6 @@ import StorageFiles
         @ObservationIgnored private let speechModels: any ModelSpeechProviding
         @ObservationIgnored private let visionModels: any ModelVisionProviding
         @ObservationIgnored private let modelArtifacts: any ModelArtifactsManaging
-        private func makeStateContext() throws -> AgentStateContext {
-            let context = AgentStateContext()
-            try AgentStateBindings.register(in: context) { [weak self] path in
-                guard let self else { throw ContainerContextError.closed }
-                return try await self.readState(path)
-            }
-            return context
-        }
-        /// Complete, unfiltered inspection read. Each consumer owns its selection policy.
-        @ObservationIgnored public var readState: @Sendable (String) async throws -> any Encodable & Sendable = { _ in
-            throw ContainerContextError.missing
-        }
-        public func stateSnapshot() async throws -> AgentStateSnapshot {
-            try Task.checkCancellation()
-            return AgentStateSnapshot(
-                path: "agents",
-                runtime: [
-                    "available": .flag(lifecycle.isAvailable), "stopped": .flag(lifecycle.isStopped),
-                    "foregroundRequested": .flag(lifecycle.isForegroundRequested),
-                ], health: lifecycle.healthFailure == nil ? .unknown : .fault,
-                issues: lifecycle.healthFailure.map {
-                    [.init(code: $0.code.rawValue, impact: "agentExecutionUnavailable")]
-                } ?? [],
-                children: [
-                    .init(path: "agents.assistant"), .init(path: "agents.applicationcontrol"),
-                    .init(path: "agents.writer"), .init(path: "agents.memory"),
-                    .init(path: "agents.speechperception"),
-                    .init(path: "agents.visionperception"),
-                ])
-        }
-        public func stateReaders() async throws -> [String: AgentStateSnapshot.Reader] {
-            [
-                "agents": AgentStateSnapshot.reader(of: self) { try await $0.stateSnapshot() },
-                "agents.assistant": AgentStateSnapshot.reader(of: assistant) { try await $0.stateSnapshot() },
-                "agents.applicationcontrol": AgentStateSnapshot.reader(of: applicationControl) {
-                    try await $0.stateSnapshot()
-                },
-                "agents.writer": AgentStateSnapshot.reader(of: writer) { try await $0.stateSnapshot() },
-                "agents.memory": AgentStateSnapshot.reader(of: memory) { try await $0.stateSnapshot() },
-                "agents.speechperception": AgentStateSnapshot.reader(of: speechPerception) {
-                    try await $0.stateSnapshot()
-                },
-                "agents.visionperception": AgentStateSnapshot.reader(of: visionPerception) {
-                    try await $0.stateSnapshot()
-                },
-            ]
-        }
         public var onModelConfigurationChanged: (@MainActor () -> Void)?
         public var beginModelConfigurationChange: @MainActor @Sendable (ModelSettingsChange) async throws -> Void = {
             _ in
@@ -92,19 +46,17 @@ import StorageFiles
         private let homeUI: UIHomeContainer
         private let settingsUI: UISettingsContainer
         private let resourcesUI: UIModelResourcesContainer
-        private let navigationUI: UINavigationContainer
         private let historyUI: UIHistoryContainer
         private let devicesUI: UIDeviceSettingsContainer
         private let diagnosticsUI: UIDiagnosticsContainer
         private let cacheStorage: CacheContainer
         private let filesStorage: FilesContainer
-        let bluetooth: any AgentDeviceAccess
         let camera: any AgentCameraAccess
         private let language: @Sendable () -> String
         public init(
             containerFailures: ContainerFailureChannel,
             home: UIHomeContainer, settings: UISettingsContainer, modelResources: UIModelResourcesContainer,
-            navigation: UINavigationContainer, history: UIHistoryContainer, devices: UIDeviceSettingsContainer,
+            history: UIHistoryContainer, devices: UIDeviceSettingsContainer,
             diagnostics: UIDiagnosticsContainer, runtimeLog: (any RuntimeLogWriting)? = nil,
             repositories: @escaping @Sendable () throws -> AgentRepositories,
             cache: CacheContainer, files: FilesContainer,
@@ -120,15 +72,14 @@ import StorageFiles
             assistant = AssistantContainer(home: home)
             speechPerception = SpeechPerceptionContainer(home: home, diagnostics: diagnostics)
             applicationControl = ApplicationControlContainer(
-                settings: settings, resources: modelResources, diagnostics: diagnostics,
-                devices: devices, navigation: navigation, facades: facades, failures: containerFailures)
+                history: history, settings: settings, resources: modelResources, diagnostics: diagnostics,
+                devices: devices, deviceAccess: deviceAccess, facades: facades, failures: containerFailures)
             memory = MemoryContainer(history: history, facades: facades)
             visionPerception = VisionPerceptionContainer(camera: cameraUI, facades: facades)
             homeUI = home
             self.runtimeLog = runtimeLog
             settingsUI = settings
             resourcesUI = modelResources
-            navigationUI = navigation
             historyUI = history
             devicesUI = devices
             diagnosticsUI = diagnostics
@@ -142,7 +93,6 @@ import StorageFiles
             self.windows = windows
             self.island = island
             self.camera = cameraAccess
-            self.bluetooth = deviceAccess
             self.languageModels = languageModels
             self.speechModels = speechModels
             self.visionModels = visionModels
@@ -165,6 +115,18 @@ import StorageFiles
                     module: "agents", component: failure.component, operation: failure.operation,
                     error: failure, details: .init(code: failure.code.rawValue, isCancellation: failure.isCancellation))
             })
+        public func activity() async -> (
+            available: Bool, stopped: Bool, foregroundRequested: Bool, failureCode: String?, roles: [AgentRoleActivity]
+        ) {
+            let roles = await [
+                assistant.activity(), applicationControl.activity(), writer.activity(), memory.activity(),
+                speechPerception.activity(), visionPerception.activity(),
+            ]
+            return (
+                lifecycle.isAvailable, lifecycle.isStopped, lifecycle.isForegroundRequested,
+                lifecycle.healthFailure?.code.rawValue, roles
+            )
+        }
         public var isAvailable: Bool { lifecycle.isAvailable }
         public func start() async throws(AgentFailure) { try await lifecycle.start() }
         public func invalidate() { lifecycle.invalidate() }
@@ -188,7 +150,7 @@ import StorageFiles
             applicationControl.reportEnvironment(
                 .modelPreparation, value: modelName == nil ? "idle" : "loading", modelName: modelName)
         }
-        public func reportEnvironment(_ category: AppEnvironmentFact.Category, value: String) {
+        private func reportEnvironment(_ category: AppEnvironmentFact.Category, value: String) {
             guard isAvailable else { return }
             applicationControl.reportEnvironment(category, value: value)
         }
@@ -197,12 +159,6 @@ import StorageFiles
             return modelArtifacts
         }
 
-        public var album: UIAlbumContainer { albumUI }
-        public var navigation: NavigationState { navigationUI.state }
-
-        public func navigate(_ destination: AppDestination?) {
-            navigationUI.presentation.show(destination)
-        }
         /// App binds the native presentation endpoint before starting this cognitive receive loop.
         public func connectVision(
             sessionID: String, mirrored: Bool,
@@ -244,7 +200,7 @@ import StorageFiles
             declarations: [ActionDeclaration], translations: [String: [String: ActionTranslation]] = [:]
         ) throws -> AgentExecutionPreparation {
             guard !lifecycle.isStopped else { throw AgentContainerError.stopped }
-            guard !executionPreparationStarted else { throw GatewayContainerError.alreadyConfigured }
+            guard !executionPreparationStarted else { throw AgentContainerError.busy }
             executionPreparationStarted = true
             try Task.checkCancellation()
             _ = try repositories()
@@ -323,11 +279,10 @@ import StorageFiles
                 containerFailures: containerFailures, home: homeUI, log: runtimeLog,
                 assistantContainer: assistant, applicationControlContainer: applicationControl,
                 memoryContainer: memory, visionContainer: visionPerception, writerContainer: writer,
-                stateContext: try makeStateContext(), cache: cacheStorage,
+                stateContext: AgentActionsContext(), cache: cacheStorage,
                 repositories: try repositories(),
                 cameraUI: cameraUI, albumUI: albumUI, windowsUI: windows, settingsUI: settingsUI,
                 resourcesUI: resourcesUI, devicesUI: devicesUI, historyUI: historyUI, diagnosticsUI: diagnosticsUI,
-                cameraControl: camera,
                 resourceChanges: { [modelArtifacts] in try await modelArtifacts.observeArtifactChanges() },
                 summarizeTitle: { [weak self] conversation in
                     guard let self else { throw CancellationError() }
@@ -353,14 +308,14 @@ import StorageFiles
 
         public func configureExecution(
             _ binding: AgentExecutionBinding, ports: GatewayCapabilities,
-            observations: GatewayObservationAccess, engine: any ActionExecutionHost
+            observations: GatewayObservationAccess, actions: ActionsContainer
         ) throws {
             guard !lifecycle.isStopped else { throw AgentContainerError.stopped }
-            guard connectExecution == nil, runtimeValue == nil else { throw GatewayContainerError.alreadyConfigured }
+            guard connectExecution == nil, runtimeValue == nil else { throw AgentContainerError.busy }
             connectExecution = {
                 let assembly = AgentGatewayAssembly(
                     signals: ports.signals, admission: ports.admission, configuration: binding.configuration)
-                let facilities = try await assembly.bind(ports: ports, observations: observations, engine: engine)
+                let facilities = try assembly.bind(ports: ports, observations: observations, actions: actions)
                 return try binding.finish(facilities)
             }
         }
@@ -375,8 +330,7 @@ import StorageFiles
             guard let runtimeValue else { throw AgentContainerError.unavailable }
             return runtimeValue
         }
-        /// Host export port for Writer records; Writer itself never holds UI export capability.
-        public var writerArtifacts: (any WriterArtifactsControlling)? { runtimeValue?.business.writerArtifacts }
+
         @ObservationIgnored private var preparation: Task<Void, Error>?
         private var foreground = true
         public func foregroundDecisionModelID() async throws -> String? {
@@ -452,7 +406,9 @@ import StorageFiles
         private func startAgents() async throws {
             guard !isolatedPresentation else { return }
             let runtime = try runtime()
-            try await runtime.output.bindCommunications(try repositories().agentMessages)
+            let stores = try repositories()
+            try await runtime.output.bindCommunications(stores.agentMessages)
+            if let archive = stores.invocationEvidence { try await runtime.output.bindInvocationEvidence(archive) }
             try await applicationControl.start()
             try await visionPerception.start()
             try await memory.start()
@@ -511,7 +467,6 @@ import StorageFiles
         private func setInputAvailable(_ value: Bool) {
             assistant.setInputAvailable(value && !assistantModelChangeHeld)
             applicationControl.setInputAvailable(value)
-            memory.setInputAvailable(value)
             visionPerception.setInputAvailable(value)
             speechPerception.setInputAvailable(value)
         }

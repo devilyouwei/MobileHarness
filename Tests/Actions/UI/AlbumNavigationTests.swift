@@ -1,61 +1,88 @@
-import Actions
-import AgentCore
 import CallRuntime
-import ExecutionRuntime
 import Foundation
 import FunctionContracts
-import Gateway
+import StorageCore
+import StorageFiles
+import StorageMedia
+import StorageSQLite
 import Testing
-import UI
 
-@testable import Agents
+@testable import Actions
+@testable import UI
 
-@Test(.actionCatalog) @MainActor
-func conversationalAlbumNavigationUsesRegisteredAliasAndRealPresentation() async throws {
-    let ui = UIContainer()
-    try ui.start()
-    let sessionID = UUID().uuidString
-    let provider = ProviderPresentationAdapter(
-        state: ui.settings.presentation, sessionID: sessionID,
-        settings: ProviderSettingsRequests(service: ResourceProviderPersistence().service()))
-    let presentation = ResourcePresentationAdapter(
-        state: ui.modelResources.presentation, sessionID: sessionID, provider: provider,
-        navigation: ui.navigation.presentation, acknowledge: {})
-    let assembly = try BehaviorAssembly(capabilityModules: [NavigationModule(presentation: presentation)])
-    let executor = ActionExecutor(registry: assembly.actions)
-    let catalog = try AgentSkillLoader.registry(
-        ["application-control"], fixed: AgentConfigurations.load(named: "Assistant").capabilities)
-    var trace = GenerationTrace(capabilities: catalog, textMapping: AssistantAgent.mapText)
-    try trace.append("<openPage destination=\"album\"/>")
-    trace.finish()
-    #expect(trace.parserError == nil && trace.calls.count == 1)
-    let call = try #require(trace.calls.first)
-    #expect(call.actionPath.description == "UI.Navigation.open")
-    let input = AgentInput(id: UUID().uuidString, sessionID: sessionID, payload: .text("打开相册"))
-    let result = try await executor.execute(ActionInvocation(source: .assistant, input: input, call: call))
-    #expect(result == .completed)
-    #expect(ui.navigation.state.path == [.settings, .album])
-    #expect(ui.album.items.isEmpty)
-    let declaration = try #require(NavigationModule.declarations.first { $0.path.description == "UI.Navigation.open" })
-    #expect(declaration.parameters.first { $0.name == "destination" }?.constraints.contains("album") == true)
+@Test func albumUsesAHomeWindowAndNativePagesPublishNoModelActions() {
+    let paths = Set(CapabilityModules.declarations.map { $0.path.description })
+    #expect(paths.contains("Album.open"))
+    #expect(paths.contains("UI.snapshot"))
+    #expect(!paths.contains { $0.hasPrefix("UI.Navigation.") || $0.hasPrefix("UI.AppPage.") })
+}
 
-    for parameters in [
-        ["destination": "memory"], ["destination": "nonexistent"], ["destination": "album", "extra": "true"],
-    ] {
-        let invalid = ActionCall(actionPath: call.actionPath, channel: call.channel, parameters: parameters)
-        await #expect(throws: (any Error).self) {
-            _ = try await executor.execute(ActionInvocation(source: .assistant, input: input, call: invalid))
+@Test(.actionCatalog) @MainActor func albumQueryOpensThirdPhotoAndZoomsTheSameSelection() async throws {
+    struct Page: Decodable {
+        struct Item: Decodable { let mediaID: String }
+        let items: [Item]
+        let nextCursor: String?
+    }
+
+    let database = try SQLiteRepositories.temporary()
+    let store = MediaStore(repository: database.media, files: try MemoryFileStore())
+    let png = try #require(
+        Data(
+            base64Encoded:
+                "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC"))
+    let owner = StorageOwner(namespace: "photos", source: "assistant", session: "album", input: "test")
+    var ids: [String] = []
+    for offset in 0..<4 {
+        ids.append(
+            try await store.importPhoto(
+                png, owner: owner,
+                metadata: .init(
+                    mime: "image/png", width: 1, height: 1,
+                    capturedAt: Date(timeIntervalSince1970: Double(offset + 1)), origin: "import")))
+    }
+    let windows = WindowState()
+    windows.layout(width: 390, height: 750)
+    windows.setAvailable(true)
+    let browser = AlbumBrowser()
+    let album = AlbumWindowService(windows: windows, browser: browser, store: store)
+    let app = AlbumActionApp(library: AlbumLibrary(album: album), window: AlbumWindow(service: album))
+    let assembly = try BehaviorAssembly(capabilityModules: [app])
+    let executor = ToolExecutor(registry: assembly.tools)
+    let context = ActionExecutionContext(source: "assistant", sessionID: "album", inputID: "test")
+    func call(_ name: String, _ arguments: [String: String]) async throws -> ToolResponse? {
+        try await executor.execute(
+            .init(id: UUID().uuidString, toolPath: "Album." + name, arguments: arguments),
+            context: context)
+    }
+
+    let first = try #require(try await call("list", ["kind": "photo", "limit": "3"]))
+    let page = try JSONDecoder().decode(Page.self, from: Data(first.value.utf8))
+    #expect(page.items.map(\.mediaID) == Array(ids.reversed().prefix(3)))
+    let cursor = try #require(page.nextCursor)
+    let next = try #require(try await call("list", ["kind": "photo", "cursor": cursor]))
+    #expect(try JSONDecoder().decode(Page.self, from: Data(next.value.utf8)).items.map(\.mediaID) == [ids[0]])
+    let selected = try #require(page.items.last).mediaID
+    let opening = Task { try await call("openPhoto", ["mediaID": selected]) }
+    defer { opening.cancel() }
+    let deadline = ContinuousClock.now + .seconds(3)
+    while browser.selection != selected {
+        guard ContinuousClock.now < deadline else { throw WindowError.unavailable }
+        if let window = windows.windows.first {
+            windows.complete(window.id, revision: window.revision, generation: windows.generation, success: true)
         }
-        #expect(ui.navigation.state.path == [.settings, .album])
+        await Task.yield()
     }
-    ui.navigation.presentation.show(.settings)
-    let stale = AgentInput(id: UUID().uuidString, sessionID: "stale-session", payload: .text("打开相册"))
-    await #expect(throws: (any Error).self) {
-        _ = try await executor.execute(ActionInvocation(source: .assistant, input: stale, call: call))
-    }
-    #expect(ui.navigation.state.path == [.settings])
-    // Role availability is authorized by Agents before Gateway; this endpoint checks the live UI session.
-    _ = try await executor.execute(ActionInvocation(source: .visionPerception, input: input, call: call))
-    #expect(ui.navigation.state.path == [.settings, .album])
-    await ui.stop()
+    browser.acknowledge(browser.revision)
+    #expect(try await opening.value?.isError != true)
+    #expect(try await call("zoomPhoto", ["scale": "2"])?.isError != true)
+    let selection = try #require(app.appStates.first { $0.declaration.path.function == "selection" })
+    let value = try #require(try JSONSerialization.jsonObject(with: await selection.read().facts) as? [String: Any])
+    #expect(value["mediaID"] as? String == selected && value["zoom"] as? Double == 2)
+    #expect(try await call("zoomPhoto", ["scale": "5"])?.isError == true)
+    #expect(browser.photoScale == 2)
+    browser.grid()
+    #expect(browser.photoScale == 1)
+    #expect(try await call("zoomPhoto", ["scale": "2"])?.isError == true)
+    await windows.stop()
+    try await database.shutdown()
 }

@@ -17,7 +17,7 @@ public enum ActionHostError: Error, Sendable {
     case outOfOrder, unavailable, scopeClosed, unauthorized, unsupportedContract, staleIncarnation, invalidPayload
 }
 
-/// A local host has no Gateway incarnation. An endpoint operation belongs to its exact registered owner.
+/// Host calls carry a local name. Agent calls carry the exact owner registered for direct execution.
 public enum ExecutionSource: Hashable, Sendable {
     case host(String)
     case endpoint(ExecutionOwner)

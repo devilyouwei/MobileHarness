@@ -270,7 +270,7 @@ public final class RuntimeLogState: RuntimeLogWriting {
 public protocol RuntimeLogWriting: Sendable {
     @discardableResult
     func record(_ event: RuntimeLogEvent) -> Bool
-    /// Supplies the read-only view of the variables an Agent currently loads into its prompt.
+    /// Supplies the read-only view of the role’s mounted Actions States.
     func provideStateVariables(_ source: @escaping @MainActor @Sendable () async -> [StateVariableItem])
 }
 
@@ -278,12 +278,9 @@ extension RuntimeLogWriting {
     public func provideStateVariables(_ source: @escaping @MainActor @Sendable () async -> [StateVariableItem]) {}
 }
 
-/// One variable an Agent currently loads into its prompt, as a read-only display value.
+/// One mounted Actions State rendered as a read-only display value.
 public struct StateVariableItem: Identifiable, Sendable, Equatable {
     public enum Category: String, Sendable {
-        case readOnly = "Read-only"
-        case readWrite = "Read-write"
-        case semantic = "Semantic"
         case container = "Container"
         case image = "Image"
     }
@@ -291,10 +288,9 @@ public struct StateVariableItem: Identifiable, Sendable, Equatable {
     public let category: Category
     /// `nil` means the variable currently has no value.
     public let value: String?
-    /// Only variables the Agent owns record a write time.
+    /// Time supplied by the State reader when available.
     public let writtenAt: Date?
     public var id: String { path }
-    public var isAgentOwned: Bool { [.readOnly, .readWrite, .semantic].contains(category) }
     public init(path: String, category: Category, value: String?, writtenAt: Date? = nil) {
         self.path = path
         self.category = category
@@ -337,22 +333,22 @@ public struct DecisionLogItem: Identifiable, Sendable, Equatable {
     public let modelResult: Disposition?
     public let adoptedResult: Disposition
     public let booleanResult: Bool?
-    public let signalStatus: String?
+    public let interruptStatus: String?
     public let reason: String?
     public let requests: [String]
     public var isSuccess: Bool {
-        if route == .keyword { return signalStatus == "interrupted" }
+        if route == .keyword { return interruptStatus == "interrupted" }
         return booleanResult != nil || modelResult != nil
     }
     public var isFailure: Bool {
-        if route == .keyword { return signalStatus == "interrupt_failed" }
+        if route == .keyword { return interruptStatus == "interrupt_failed" }
         return !isSuccess && route != .superseded
     }
 
     public init(
         id: String, source: String, inputText: String, time: Date = .now, duration: Duration, route: Route,
         modelResult: Disposition?,
-        adoptedResult: Disposition, booleanResult: Bool? = nil, signalStatus: String? = nil, reason: String? = nil,
+        adoptedResult: Disposition, booleanResult: Bool? = nil, interruptStatus: String? = nil, reason: String? = nil,
         requests: [String], modelName: String? = nil, modelID: String? = nil, inferenceDuration: Duration? = nil
     ) {
         self.id = id
@@ -366,7 +362,7 @@ public struct DecisionLogItem: Identifiable, Sendable, Equatable {
         self.inferenceDuration = inferenceDuration
         self.modelResult = modelResult
         self.booleanResult = booleanResult
-        self.signalStatus = signalStatus
+        self.interruptStatus = interruptStatus
         self.adoptedResult = adoptedResult
         self.reason = reason.map { String($0.prefix(256)) }
         self.requests = requests
