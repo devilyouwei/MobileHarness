@@ -13,10 +13,10 @@ _You can now use **MobileHarness** to connect your iPhone to a **NexArm** roboti
 For humans, interaction is full-duplex: receiving multi-channel Signal input while producing multi-channel Action output. In MobileHarness, *every input is a Signal; every output is an Action*. The diagram below shows how this bio-inspired design works in practice.
 
 <p align="center">
-  <img src="imgs/full-duplex-signal-action-timing.svg" alt="Multichannel timeline showing text Signal T2 arriving while speech Action B1 is playing. Inside Agents, Perception receives external Signals and Cognition issues Actions. A dashed arrow returns Action Results directly to the initiating Agent.">
+  <img src="imgs/full-duplex-signal-action-timing.svg" alt="Multichannel timeline showing text Signal T2 arriving while speech Action B1 is playing. Speech, Text and Vision enter Perception. Peer Messages target Agents, and Cognition issues Actions. A dashed arrow returns Action Results directly to the initiating Agent.">
 </p>
 
-Signals arrive as independent streams, and Actions run across multiple channels. Each channel advances at its own pace, so new Signals can arrive while several Actions are still running. Action results return directly to the initiating Agent and inform its next decision in the [**Perception → Cognition → Action** loop](imgs/perception-cognition-action.svg).
+Signals arrive as independent streams, and Actions run across multiple channels. Each channel advances at its own pace, so new Signals can arrive while several Actions are still running. Action results return directly to the initiating Agent and inform its next decision.
 
 <p align="center">
   <img src="imgs/agent-actions-capability-tree.svg" alt="An Agent makes an Action Call or Tool Call and receives the result. The Capability Tree starts at System and shows Camera, Editor and NexArm. Files belongs to Editor, and NexArm offers the moveMotor Action. The App card shows Instructions, Actions, States and Resources.">
@@ -24,13 +24,13 @@ Signals arrive as independent streams, and Actions run across multiple channels.
 
 **Actions** gives each Agent a **Capability Tree** rooted at **System**, so the model can discover what it can do. Related capabilities are grouped into **Apps**. Each App can provide callable **Actions**, live **States**, workflow **Instructions**, and supporting **Resources**. Agents use `load` and `unload` to bring the Apps or branches they need into context and release them when the task moves on.
 
-A **Skill** gives the model instructions for carrying out a task. **Actions** lets the model complete a task by operating Apps directly. Each App is a stateful instance with live **States** the model can observe as it acts. For example, the model can ask **NexArm** to move a joint and then read its measured position.
+A **Skill** gives the model instructions for carrying out a task. **Actions** lets the model complete a task by operating Apps directly. Each App is a stateful instance with live **States** the model can observe as it acts. For example, the model can ask **NexArm** to move a joint and then read the measured position through `NexArm.connection`.
 
 <p align="center">
-  <img src="imgs/multi-agent-communication.svg" alt="Assistant delegates a goal and sends follow-up input to Writer through Gateway. Writer returns progress, questions and completion or failure while each Agent retains its own context and responsibilities.">
+  <img src="imgs/multi-agent-communication.svg" alt="Assistant delegates a goal and sends follow-up input to Writer through Gateway. Writer confirms acceptance and reports progress, questions and completion or failure while each Agent retains its own context and responsibilities.">
 </p>
 
-**Multi-Agent collaboration** lets specialized Agents exchange messages and delegate work through **Gateway**, within their declared communication permissions. For example, **Assistant** can relay a request to write an illustrated article to **Writer**, which decides whether to take it on and owns the creation workflow, context and workspace. Assistant remains available for conversation and can relay follow-ups or a request to stop. Writer reports acceptance, selected milestones, questions and the final outcome. Message delivery, work acceptance and work completion each have their own confirmation.
+**Multi-Agent collaboration** lets specialized Agents exchange messages and delegate work through **Gateway**, within their declared communication permissions. For example, **Assistant** can relay a request to write an illustrated article to **Writer**, which decides whether to take it on and owns the creation workflow, context and workspace. Assistant remains available for conversation and can relay follow-ups or a request to stop. Writer confirms whether it accepts the request, then reports selected milestones, questions and the final outcome separately.
 
 **Agents** resemble specialized parts of the human brain, processing observations and **Signals** through capabilities such as speech recognition, visual pose detection and reasoning. **Gateway** routes peer messages between Agents. **Actions** schedules execution and manages execution resources. **UI**, **PlatformKit**, **ModelKit** and **Storage** provide presentation, native I/O, inference and storage capabilities. **App** assembles the modules and owns their lifetimes.
 
