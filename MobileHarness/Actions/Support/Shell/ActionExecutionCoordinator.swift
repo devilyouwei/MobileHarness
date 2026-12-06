@@ -38,12 +38,15 @@ public final class ActionExecutionCoordinator: ActionExecutionHost {
             return await binding.deliverStart(started)
         }
     }
+    /// Captures optional caller state before enqueue and returns work to run once after admission succeeds.
+    public typealias AdmissionObserver = @Sendable (ScheduledAction) -> (@Sendable () -> Void)?
+
     public let admission: ActionsAdmission
     public let scheduler: ChannelScheduler
     public let direct: DirectExecutionDispatcher
     public let resources: ResourceCoordinator
     private let binding: Binding
-    private let capabilitySessions: ActionCapabilitySessions?
+    private let observeAdmission: AdmissionObserver?
 
     private struct BatchKey: Hashable {
         let id: String
@@ -177,14 +180,14 @@ public final class ActionExecutionCoordinator: ActionExecutionHost {
         executor: ActionsExecutionPort, resources definitions: [ResourceDefinition],
         resultDeliveryTimeout: Duration = ExecutionLimits.defaultResultDeliveryTimeout,
         onExecutionSnapshot: (@Sendable (ActionExecutionSnapshot) -> Void)? = nil,
-        capabilitySessions: ActionCapabilitySessions? = nil
+        observeAdmission: AdmissionObserver? = nil
     ) throws {
         let admission = ActionsAdmission()
         let binding = Binding()
         let resources = try ResourceCoordinator(definitions: definitions, admission: admission)
         self.admission = admission
         self.binding = binding
-        self.capabilitySessions = capabilitySessions
+        self.observeAdmission = observeAdmission
         self.resources = resources
         scheduler = ChannelScheduler(
             executor: executor, resources: resources, resultDeliveryTimeout: resultDeliveryTimeout,
@@ -232,9 +235,9 @@ public final class ActionExecutionCoordinator: ActionExecutionHost {
     public func enqueue(invocation: ScheduledAction) async throws -> String {
         let key = try beginCall(batchID: invocation.envelope.batchID, lane: .action, owner: invocation.owner)
         defer { endCall(key) }
-        let hit = capabilitySessions?.admission(for: invocation)
+        let didAdmit = observeAdmission?(invocation)
         let id = try await scheduler.enqueue(invocation: invocation)
-        if invocation.admissionTicket.claimUsage() { hit?() }
+        if invocation.admissionTicket.claimAdmissionObservation() { didAdmit?() }
         return id
     }
     public func finish(scope: ExecutionScope, source: ExecutionSource) async throws {

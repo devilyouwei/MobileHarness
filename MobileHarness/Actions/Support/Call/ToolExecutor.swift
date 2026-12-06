@@ -31,15 +31,12 @@ public struct ToolExecutor: Sendable {
             let completion = ActionCompletion.report(report)
             return ToolResponse(
                 callID: call.id, value: report.failureDescription ?? ActionReport.description(for: error),
-                isError: true, failureCode: Self.failureCode(completion, isError: true), completion: completion)
+                isError: true, failureCode: ToolResponse.failureCode(completion, isError: true), completion: completion)
         }
     }
     public static func response(
         _ completion: ActionCompletion, policy: ActionBinding.DirectResultPolicy, callID: String
     ) throws -> ToolResponse? {
         try ToolResponse.response(completion, policy: policy, callID: callID)
-    }
-    private static func failureCode(_ completion: ActionCompletion, isError: Bool) -> ActionExecutionFailureCode? {
-        ToolResponse.failureCode(completion, isError: isError)
     }
 }

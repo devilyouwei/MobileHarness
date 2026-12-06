@@ -1,6 +1,6 @@
 # Node, Action and State macros
 
-The [Actions authoring API](../../MobileHarness/Actions/Support/Call/ActionMacro.swift) declares three self-description macros. BehaviorDefinitions implements them with SwiftSyntax 603.0.2. It has no UI, device, Agent or runtime service dependency.
+The [Actions authoring API](../../MobileHarness/Actions/ActionMacros.swift) declares three self-description macros. BehaviorDefinitions implements them with SwiftSyntax 603.0.2. It has no UI, device, Agent or runtime service dependency.
 
 ## Ownership and generated members
 

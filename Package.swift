@@ -557,16 +557,16 @@ let package = Package(
             ]),
         .target(
             name: "FunctionContracts", dependencies: [], path: "MobileHarness/Actions/Support/Contracts",
-            exclude: ["README.md"]),
+            exclude: ["README.md", "CapabilityTree/README.md"]),
         .target(
             name: "ExecutionRuntime", dependencies: ["FunctionContracts"],
             path: "MobileHarness/Actions/Support",
-            exclude: ["Call", "Contracts", "Shell/README.md", "README.md"],
+            exclude: ["Call", "Contracts", "Localization", "Shell/README.md", "README.md"],
             sources: ["Function", "Shell"]),
         .target(
             name: "CallRuntime", dependencies: ["FunctionContracts", "ExecutionRuntime"],
             path: "MobileHarness/Actions/Support",
-            exclude: ["Call/ActionMacro.swift", "Contracts", "Function", "Shell", "README.md"],
+            exclude: ["Contracts", "Function", "Localization", "Shell", "README.md"],
             sources: ["Call"]),
         .target(
             name: "Gateway",
@@ -589,13 +589,7 @@ let package = Package(
                 "Support/Contracts",
                 "Support/Function",
                 "Support/Shell",
-                "Support/Call/ActionBinding.swift",
-                "Support/Call/ActionBindingModule.swift",
-                "Support/Call/ActionExecutor.swift",
-                "Support/Call/ActionRegistry.swift",
-                "Support/Call/ToolExecutor.swift",
-                "Support/Call/ToolModule.swift",
-                "Support/Call/ToolRegistry.swift",
+                "Support/Call",
             ],
             plugins: ["ActionAppIndexPlugin"]),
         .target(

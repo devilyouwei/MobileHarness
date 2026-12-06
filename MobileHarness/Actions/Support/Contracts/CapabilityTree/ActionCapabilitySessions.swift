@@ -62,6 +62,12 @@ public final class ActionCapabilitySessions: Sendable {
         let access: Configuration
         var mount: ActionCapabilityMount
         var measurement: UUID?
+
+        mutating func preparePublication(language: String) {
+            mount.weightLanguage = language
+            mount.publishContext()
+            measurement = access.pressureTieBreak == .promptBytes ? UUID() : nil
+        }
     }
 
     public struct MountedSnapshot: Sendable {
@@ -131,7 +137,7 @@ public final class ActionCapabilitySessions: Sendable {
             guard previous != nil || (value.mounts[session]?.count ?? 0) < 16 else {
                 throw ActionCapabilitySessionError.capacityExceeded
             }
-            var mount: ActionCapabilityMount
+            let mount: ActionCapabilityMount
             if let previous, previous.access == access {
                 mount = previous.mount
             } else {
@@ -140,20 +146,22 @@ public final class ActionCapabilitySessions: Sendable {
                     maximumDynamicLoads: access.maximumDynamicLoads, pressureTieBreak: access.pressureTieBreak,
                     language: language)
             }
-            var measurement = previous?.measurement
-            if previous?.access != access || operation != nil || mount.weightLanguage != language { measurement = nil }
-            mount.weightLanguage = language
+            var entry = SessionMount(access: access, mount: mount, measurement: previous?.measurement)
             if publish {
-                mount.publishContext()
-                measurement = access.pressureTieBreak == .promptBytes ? UUID() : nil
+                entry.preparePublication(language: language)
+            } else {
+                if previous?.access != access || operation != nil || mount.weightLanguage != language {
+                    entry.measurement = nil
+                }
+                entry.mount.weightLanguage = language
             }
-            if let operation { try mount.perform(operation, arguments: arguments) }
-            let view = mount.view(language: language)
+            if let operation { try entry.mount.perform(operation, arguments: arguments) }
+            let view = entry.mount.view(language: language)
             try validate(view)
-            value.mounts[session, default: [:]][role] = .init(
-                access: access, mount: mount, measurement: measurement)
+            value.mounts[session, default: [:]][role] = entry
             return MountedSnapshot(
-                mount: mount, language: language, view: view, session: session, role: role, measurement: measurement,
+                mount: entry.mount, language: language, view: view, session: session, role: role,
+                measurement: entry.measurement,
                 generation: generation)
         }
     }
@@ -219,9 +227,7 @@ public final class ActionCapabilitySessions: Sendable {
                 return snapshot
             }
             guard var entry = value.mounts[session]?[role] else { throw ActionCapabilitySessionError.missing }
-            entry.mount.weightLanguage = language
-            entry.mount.publishContext()
-            entry.measurement = entry.access.pressureTieBreak == .promptBytes ? UUID() : nil
+            entry.preparePublication(language: language)
             value.mounts[session]?[role] = entry
             return MountedSnapshot(
                 mount: entry.mount, language: language, view: entry.mount.view(language: language),

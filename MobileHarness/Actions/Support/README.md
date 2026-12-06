@@ -4,7 +4,7 @@ Support supplies the contracts, declaration adapters and runtime used by every A
 
 ## Ownership and compilation
 
-Package.swift selects sources explicitly. Function and Shell compile into ExecutionRuntime. Call supplies the CallRuntime adapters and the Action macro declarations compiled with Actions.
+Package.swift selects sources explicitly. Function and Shell compile into ExecutionRuntime. Call supplies the CallRuntime adapters. The module root declares the authoring macros.
 
 | Directory | Target | Responsibility and dependencies |
 | --- | --- | --- |
@@ -13,7 +13,7 @@ Package.swift selects sources explicitly. Function and Shell compile into Execut
 | [Shell](Shell/README.md): ActionExecutionCoordinator, DirectExecutionDispatcher; Scheduling, Resources and Results subdirectories | ExecutionRuntime | The execution Shell behind ActionExecutionEngine: Channel scheduling, direct Tool calls, resource arbitration, execution ledgers and result feedback; FunctionContracts only. |
 | Call: ActionBindingModule, ActionBinding, ActionRegistry, ToolModule, ToolRegistry, ActionExecutor, ToolExecutor | CallRuntime | Action/Tool projections over common functions and protocol metadata; FunctionContracts/ExecutionRuntime only. |
 | [Localization](Localization/): ActionLocalization | Actions | Resolves Action, parameter and typed State field prose from app-owned string catalogs packaged through `Bundle.module`; depends on FunctionContracts. |
-| Call: ActionMacro | Actions | @Node, @Action and @State authoring API. The [macro implementation](../../../Macros/BehaviorDefinitions/README.md) emits node definitions, bound methods, state readers and metadata factories for bound instance methods. |
+| [ActionMacros](../ActionMacros.swift) | Actions | @Node, @Action and @State authoring API. The [macro implementation](../../../Macros/BehaviorDefinitions/README.md) emits node definitions, bound methods, state readers and metadata factories for bound instance methods. |
 
 Actual App execution uses ActionsContainer's port and the [execution Shell](Shell/README.md) built over it. Callers invoke the container in process. Business-specific services remain in their owning domains.
 
@@ -37,12 +37,12 @@ Function value completions are not rejected by a generic byte ceiling. Activity 
 
 ## Function and call mechanisms
 
-[`Function/`](Function/) holds the canonical function table and executor, cooperative deadlines and composition. [`Call/`](Call/) holds the Action/Tool registries, bindings and executors that project common functions into call protocols, plus the ActionMacro author API. Neither owns scheduling, resources or feedback.
+[`Function/`](Function/) holds the canonical function table and executor, cooperative deadlines and composition. [`Call/`](Call/) holds the Action/Tool registries, bindings and executors that project common functions into call protocols. Neither owns scheduling, resources or feedback.
 
 ## Execution Shell
 
 [Shell](Shell/README.md) is the Actions-owned Shell that runs admitted Agent → Action calls and returns execution feedback. It owns Channel scheduling, direct Tool calls, resource arbitration and result feedback. [Contracts](Contracts/README.md) defines the call types and separate management capabilities.
 
-ActionBinding.grouped validates bindings and permits the same path only for disjoint call protocols. ActionBinding.descriptor projects immutable execution metadata without resolving business policy. ActionsContainer delegates these algorithms to CallRuntime. Tree mounting, caller sessions, usage replacement and Markdown rendering remain in [Contracts](Contracts/README.md), independent of native business composition. ActionsContainer shares its session service with the Shell; upstream callers do not implement its lifecycle algorithms.
+ActionBinding.grouped validates bindings and permits the same path only for disjoint call protocols. ActionBinding.descriptor projects immutable execution metadata without resolving business policy. ActionsContainer delegates these algorithms to CallRuntime. Tree mounting, caller sessions, usage replacement and Markdown rendering remain in [Contracts](Contracts/README.md), independent of native business composition. ActionsContainer injects a scheduled admission observer. The Shell commits the captured observation once after successful admission.
 
 FunctionContracts also owns the consumer context boundary: ActionsContext implements ActionTextContext and ActionMultimodalContext. Actions assembles the full text and described raw attachments; consumers append them to their own prompt without reflecting the Actions tree. Existing individual readers and metadata remain available.

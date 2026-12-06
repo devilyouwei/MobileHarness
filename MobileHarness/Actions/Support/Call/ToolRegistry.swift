@@ -92,9 +92,6 @@ public actor ToolRegistry {
             function: function, protocols: binding.protocols,
             executionPolicy: binding.executionPolicy, directResultPolicy: binding.directResultPolicy)
     }
-    public func returnsResult(for path: String) -> Bool {
-        (definitions[path]?.directResultPolicy ?? .returning) == .returning
-    }
 
 }
 public enum ToolRegistryError: Error { case queueFull, duplicateHandler }

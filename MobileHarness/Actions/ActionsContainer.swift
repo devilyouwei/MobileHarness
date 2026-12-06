@@ -63,7 +63,7 @@ import Foundation
         do {
             let engine = try ActionExecutionCoordinator(
                 executor: execution, resources: resources, resultDeliveryTimeout: resultDeliveryTimeout,
-                onExecutionSnapshot: onExecutionSnapshot, capabilitySessions: capabilitySessions)
+                onExecutionSnapshot: onExecutionSnapshot, observeAdmission: capabilitySessions.admission(for:))
             executionEngine = engine
             for binding in executionBindings { binding(engine) }
             return engine

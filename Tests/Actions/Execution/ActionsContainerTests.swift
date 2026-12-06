@@ -665,7 +665,7 @@ func actionsEngineReservesChannelCapacityBeforePreparation() async throws {
     let accepted = try request("used", path: path)
     _ = try await engine.enqueue(invocation: accepted)
     _ = try await engine.enqueue(invocation: accepted)
-    #expect(!accepted.admissionTicket.claimUsage())
+    #expect(!accepted.admissionTicket.claimAdmissionObservation())
     engine.closeAdmission()
     await #expect(throws: (any Error).self) { try await engine.enqueue(invocation: request("rejected", path: path)) }
     engine.open()

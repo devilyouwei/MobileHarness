@@ -519,7 +519,7 @@ for domain in [actions_root / 'System', apps_root]:
             continue
         if re.search(r'\b(?:Tool\w*|ActionInvocation|ActionRequest|ActionBinding|CallProtocol|executionPolicy|directResultPolicy|protocols)\b', source.read_text()):
             errors.append(f'Business implementation consumes native wire request: {source.relative_to(ROOT)}')
-macro_source = (actions_root / 'Support/Call/ActionMacro.swift').read_text()
+macro_source = (actions_root / 'ActionMacros.swift').read_text()
 if re.search(r'\b(?:protocols|executionPolicy|directResultPolicy|ActionBinding|Tool\w*)\b', macro_source):
     errors.append('@Action must describe callable functions without registration policies')
 if macro_source.count('public macro Action(') != 1:
@@ -563,7 +563,7 @@ if 'CapabilityModules.builtIn' not in assembly or 'CapabilityCatalog(modules:' n
 for source in (actions_root / 'Support').rglob('*.swift'):
     if 'Contracts' in source.relative_to(actions_root / 'Support').parts:
         continue
-    if source.name not in ('ActionMacro.swift', 'ActionLocalization.swift') and source.resolve() not in target_sources(targets['ExecutionRuntime']) | target_sources(targets['CallRuntime']):
+    if source.name != 'ActionLocalization.swift' and source.resolve() not in target_sources(targets['ExecutionRuntime']) | target_sources(targets['CallRuntime']):
         errors.append(f'Business implementation in shared Action Support: {source.relative_to(ROOT)}')
 for relative in ('Composition/CapabilityModules.swift', 'Apps/Speech/SpeechActionApp.swift', 'Apps/UI/UIActionApp.swift'):
     if re.search(r'as\? any \w+Capability', (actions_root / relative).read_text()):

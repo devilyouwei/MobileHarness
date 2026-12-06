@@ -2,7 +2,7 @@
 
 ActionExecutionCoordinator routes scheduled actions and direct tools through shared resource admission. The result ledger retains their outcomes and the coordinator joins outstanding work during shutdown.
 
-ActionsContainer exposes the coordinator directly to its caller and binds its ActionCapabilitySessions service. The coordinator captures eligible loaded-node usage before enqueue and commits it after successful admission, once per admission ticket. Rejections, direct Tools and late credits after session closure or node reload cannot retain a node.
+ActionsContainer exposes the coordinator directly to its caller and injects an optional admission observer. Before enqueue the coordinator asks the observer for a completion callback. It invokes that callback once per accepted admission ticket. ActionsContainer binds this interface to caller-local mount accounting. Rejections, direct Tools and late credits after session closure or node reload cannot retain a node.
 
 ```mermaid
 flowchart LR

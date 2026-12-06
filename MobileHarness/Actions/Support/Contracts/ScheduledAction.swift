@@ -44,13 +44,13 @@ public final class ActionAdmissionTicket: Sendable {
         case revoked
     }
     private let state = Mutex(State.pending)
-    private let usageRecorded = Mutex(false)
+    private let observationClaimed = Mutex(false)
 
     public init() {}
     public func revoke() { state.withLock { $0 = .revoked } }
 
-    public func claimUsage() -> Bool {
-        usageRecorded.withLock { recorded in
+    public func claimAdmissionObservation() -> Bool {
+        observationClaimed.withLock { recorded in
             guard !recorded else { return false }
             recorded = true
             return true
