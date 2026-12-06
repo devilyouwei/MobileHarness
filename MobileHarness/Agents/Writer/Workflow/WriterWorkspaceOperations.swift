@@ -8,7 +8,7 @@ import StorageTasks
 import UI
 
 extension WriterAgent {
-    func toolPorts(input: AgentInput, preview: WriterPreview) throws -> WriterTools {
+    func toolPorts(input: AgentInput, preview: WriterPreview, supportsImages: Bool) throws -> WriterTools {
         let library = try WriterControlDomain.library.projection(tree: actionTree)
         let editing = try WriterControlDomain.editing.projection(tree: actionTree)
         let editingTools = try WriterControlDomain.editing.definitions(editing.registry)
@@ -67,7 +67,9 @@ extension WriterAgent {
                 }
                 if operation == "render" {
                     if let bytes = try await self.streaming.snapshot(editorID: editorID) {
-                        return .visual(response, try ChatImage(id: UUID().uuidString, data: bytes))
+                        guard supportsImages else { return .observation(response) }
+                        let image = try await AgentModelImage.prepare(id: call.id, data: bytes)
+                        return .visual(response, image.attachment)
                     }
                     return .observation(response + (try AgentPrompts.text("Writer/WorkspaceFeedback", "noScreenshot")))
                 }

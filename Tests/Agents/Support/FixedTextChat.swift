@@ -3,6 +3,7 @@ import Foundation
 import FunctionContracts
 import ModelKit
 import Synchronization
+import Testing
 
 @testable import Actions
 @testable import Agents
@@ -63,7 +64,12 @@ final class PublicStateFixtureOwner: Sendable {
                     facts: try JSONEncoder().encode([id]),
                     images: [
                         .init(
-                            id: id, mimeType: "image/jpeg", width: 1, height: 1, data: Data([0xff, 0xd8, 0xff, 0xd9]))
+                            id: id, mimeType: "image/png", width: 1, height: 1,
+                            data: try #require(
+                                Data(
+                                    base64Encoded:
+                                        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGOY0FAAAAMkAYF793FNAAAAAElFTkSuQmCC"
+                                )))
                     ])
             }.bound(to: ()),
         ]

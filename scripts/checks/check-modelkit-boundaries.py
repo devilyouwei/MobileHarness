@@ -1771,7 +1771,7 @@ print('Support ownership, retired policies and fixed Memory commit confirmation 
 
 # Shared mechanisms never decode concrete role business schemas or construct the application graph.
 for source in support.glob('*.swift'):
-    if source.name not in {'ActionExecutionTransport.swift', 'AgentSpeechSynthesis.swift', 'AgentConfigurations.swift', 'AgentUIRequests.swift', 'AgentInputMetrics.swift', 'ContainerFailureChannel.swift', 'AgentContainerLifecycle.swift', 'RuntimeLogProjection.swift', 'AgentRuntimeLogWorkflow.swift', 'AgentGatewayAssembly.swift', 'AgentOutputRouter.swift', 'AgentTriggerRuntime.swift', 'CapabilityCoverage.swift', 'IndependentOutputWorkflow.swift'}:
+    if source.name not in {'ActionExecutionTransport.swift', 'AgentSpeechSynthesis.swift', 'AgentConfigurations.swift', 'AgentUIRequests.swift', 'AgentInputMetrics.swift', 'AgentModelImage.swift', 'ContainerFailureChannel.swift', 'AgentContainerLifecycle.swift', 'RuntimeLogProjection.swift', 'AgentRuntimeLogWorkflow.swift', 'AgentGatewayAssembly.swift', 'AgentOutputRouter.swift', 'AgentTriggerRuntime.swift', 'CapabilityCoverage.swift', 'IndependentOutputWorkflow.swift'}:
         raise SystemExit(f'Concrete assembly in Agent Support: {source.relative_to(ROOT)}')
 for source in list((support / 'Chat').glob('*.swift')) + [(support / 'Communication/AgentTasks.swift')]:
     if re.search(r'\b(?:AssistantSessionControl|CameraCaptureIntent|MemoryHistoryIntent|AppInteractionIntent|ModelResourceIntent|ProviderSettingsIntent|ProviderDiscoveryIntent)\b', source.read_text()):

@@ -403,7 +403,13 @@ private func webWindowInput(_ command: String, windowID: String? = nil, extra: [
 }
 
 @Test(.actionCatalog) @MainActor func webScreenshotStateProjectsOnlyCurrentPixelsAcrossRequests() async throws {
-    let (windows, page, service, window) = try await currentWebScreenshotFixture()
+    let png = try #require(
+        Data(
+            base64Encoded:
+                "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGOY0FAAAAMkAYF793FNAAAAAElFTkSuQmCC"))
+    let (windows, page, service, window) = try await currentWebScreenshotFixture { _ in
+        .init(data: png, width: 1, height: 1, mimeType: "image/png")
+    }
     let assembly = try BehaviorAssembly(capabilityModules: [WebActionApp(page: BrowserPage(web: service))])
     var mount = try ActionCapabilityMount(root: CapabilityModules.tree(for: assembly))
     #expect(try await mount.context().media.isEmpty)
@@ -421,7 +427,7 @@ private func webWindowInput(_ command: String, windowID: String? = nil, extra: [
         #expect(context.text.contains("Web.screenshot"))
         let base = [ChatMessage(role: .user, content: "current page \(turn)")]
         for supported in [true, false] {
-            let projection = try AgentChatContextBuilder.applyingStateImages(
+            let projection = try await AgentChatContextBuilder.applyingStateImages(
                 images, to: base, user: base[0].content, supportsImages: supported)
             let request = try ChatRequest(messages: projection.messages)
             #expect(request.messages.count == (supported ? 2 : 1) && request.messages[0] == base[0])
@@ -432,7 +438,9 @@ private func webWindowInput(_ command: String, windowID: String? = nil, extra: [
             if supported {
                 let audit = try AgentModelRequestRecording(request).snapshot().requestJSON
                 #expect(audit.contains(id))
-                #expect(audit.contains(images[0].data.base64EncodedString()))
+                let jpeg = try #require(request.messages.last?.images?.first)
+                #expect(jpeg.mimeType == "image/jpeg" && jpeg.data != png)
+                #expect(HistoryRecordedImages.data(id, json: audit) == jpeg.data)
             }
         }
         #expect(base[0].images == nil)

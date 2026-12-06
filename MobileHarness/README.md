@@ -651,7 +651,7 @@ flowchart LR
     Request --> Model["ModelKit"]
 ```
 
-Assistant consumes the Actions tree's Markdown, which includes loaded declarations, current State and App-owned workflow instructions. Available child summaries teach the model how to load deeper Nodes. Audio and images arrive as described byte attachments. The Agent message adapter appends selected State images with their descriptions in a dedicated user message. Audio attaches to the current user input. Unsupported media references remain in the context. A direct host State read remains available for installed paths at any mount state.
+Assistant consumes the Actions tree's Markdown, which includes loaded declarations, current State and App-owned workflow instructions. Available child summaries teach the model how to load deeper Nodes. Audio and images arrive as described byte attachments. Agents use PlatformKit to prepare size-limited JPEG copies for model requests and their request logs. The Agent message adapter appends selected State images with their descriptions in a dedicated user message. Audio attaches to the current user input. Unsupported media references remain in the context. A direct host State read remains available for installed paths at any mount state.
 
 A load or unload affects the next request. Each request freezes the model-visible call catalog and resamples mounted State. The role supplies identity, interaction and output policy. Actions reflects both XML Action signatures and native Tool input schemas. Writer adapts the selected Tool schemas to provider definitions for its library or selected workspace and adds its role-local tools. Peer visibility is based on the actual communication adapter.
 

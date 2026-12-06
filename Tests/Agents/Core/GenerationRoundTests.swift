@@ -1594,7 +1594,7 @@ func decisionContinuesThroughThirtySixRoundsAndOneHundredFortyFourNativeEffects(
 }
 
 @Test(arguments: [false, true])
-func rollingModelContextKeepsIntentAndWholeLatestNativeResultBlock(stateImages: Bool) throws {
+func rollingModelContextKeepsIntentAndWholeLatestNativeResultBlock(stateImages: Bool) async throws {
     var messages = [ChatMessage(role: .system, content: "fixture"), .init(role: .user, content: "original goal")]
     messages.append(.init(role: .assistant, content: "retained partial reply"))
     messages.append(.init(role: .system, content: "interrupted"))
@@ -1605,8 +1605,8 @@ func rollingModelContextKeepsIntentAndWholeLatestNativeResultBlock(stateImages: 
         messages.append(.init(role: .tool, content: "actual result \(index)", toolCallID: id))
     }
     if stateImages {
-        messages = try AgentChatContextBuilder.applyingStateImages(
-            [.init(id: "preview", width: 1, height: 1, data: Data([1]))],
+        messages = try await AgentChatContextBuilder.applyingStateImages(
+            [.init(id: "preview", width: 1, height: 1, data: try compressionFixture(width: 1, height: 1))],
             to: messages, user: "original goal", supportsImages: true
         ).messages
         messages.append(.init(role: .system, content: "current state"))
@@ -1770,7 +1770,7 @@ func cameraFirstFramePendingDoesNotCaptureOrStartReact() async throws {
 }
 
 @Test(arguments: ["input", "xml", "native"], [false, true])
-func stateImagesAppendAfterTheRoundWithOrderedMetadata(_ continuation: String, _ supported: Bool) throws {
+func stateImagesAppendAfterTheRoundWithOrderedMetadata(_ continuation: String, _ supported: Bool) async throws {
     let intent = "比较这五张照片"
     var base = [
         ChatMessage(role: .system, content: "instructions"), .init(role: .user, content: "earlier input"),
@@ -1784,16 +1784,18 @@ func stateImagesAppendAfterTheRoundWithOrderedMetadata(_ continuation: String, _
             .init(role: .assistant, content: "", toolCalls: [.init(id: "call", name: "load", argumentsJSON: "{}")]))
         base.append(.init(role: .tool, content: "Tool completed", toolCallID: "call"))
     }
+    let landscape = try compressionFixture(width: 32, height: 16)
+    let portrait = try compressionFixture(width: 16, height: 32)
     let images: [ContextImage] =
         [
-            .init(id: "preview_2", width: 32, height: 16, data: Data([4, 5]), source: "Camera.preview"),
-            .init(id: "preview_1", width: 16, height: 32, data: Data([6]), source: "Camera.preview"),
+            .init(id: "preview_2", width: 32, height: 16, data: landscape, source: "Camera.preview"),
+            .init(id: "preview_1", width: 16, height: 32, data: portrait, source: "Camera.preview"),
         ]
         + (3...5).map {
-            .init(id: "preview_\($0)", width: 16, height: 32, data: Data([6]), source: "Camera.preview")
+            .init(id: "preview_\($0)", width: 16, height: 32, data: portrait, source: "Camera.preview")
         }
     let ids = images.map(\.id)
-    let result = try AgentChatContextBuilder.applyingStateImages(
+    let result = try await AgentChatContextBuilder.applyingStateImages(
         images, to: base, user: intent, supportsImages: supported)
     #expect(result.messages.count == base.count + (supported ? 1 : 0))
     #expect(Array(result.messages.prefix(base.count)) == base)
@@ -1808,39 +1810,62 @@ func stateImagesAppendAfterTheRoundWithOrderedMetadata(_ continuation: String, _
     let entries = try #require(metadata["images"] as? [[String: Any]])
     #expect(entries.compactMap { $0["id"] as? String } == ids)
     #expect(entries.compactMap { $0["position"] as? Int } == (supported ? [1, 2, 3, 4, 5] : []))
-    #expect(entries[0]["width"] as? Int == 32 && entries[0]["byteCount"] as? Int == 2)
-    #expect(!manifest.contains(Data([4, 5]).base64EncodedString()))
+    #expect(entries[0]["width"] as? Int == 32 && entries[0]["byteCount"] as? Int == landscape.count)
+    #expect(!manifest.contains(landscape.base64EncodedString()))
     #expect(result.ephemeralIDs == (supported ? Set(ids) : []))
     _ = try ChatRequest(messages: result.messages)
-    let refreshed = try AgentChatContextBuilder.applyingStateImages(
+    let refreshed = try await AgentChatContextBuilder.applyingStateImages(
         [images[1]], to: base, user: intent, supportsImages: supported)
     #expect(refreshed.messages.last?.images?.map(\.id) ?? [] == (supported ? ["preview_1"] : []))
 }
 
-@Test func stateImageMessagePreservesExistingImagesAndLimitsNewAttachments() throws {
+@Test func stateImageMessagePreservesExistingImagesAndLimitsNewAttachments() async throws {
     let messages = [ChatMessage(role: .user, content: "input", images: [try ChatImage(id: "media_1", data: Data([1]))])]
-    let image = ContextImage(id: "preview_1", width: 1, height: 1, data: Data([2]))
-    let result = try AgentChatContextBuilder.applyingStateImages(
+    let jpeg = try compressionFixture(width: 1, height: 1)
+    let image = ContextImage(id: "preview_1", width: 1, height: 1, data: jpeg)
+    let result = try await AgentChatContextBuilder.applyingStateImages(
         [image], to: messages, user: "input", supportsImages: true)
     #expect(result.messages.first == messages.first)
     #expect(result.messages.last?.images?.map(\.id) == ["preview_1"])
     #expect(result.manifest?.contains("\"position\":1") == true)
     #expect(result.ephemeralIDs == ["preview_1"])
-    let tooMany = (1...5).map { ContextImage(id: "preview_\($0)", width: 1, height: 1, data: Data([2])) }
-    let bounded = try AgentChatContextBuilder.applyingStateImages(
+    let tooMany = (1...5).map { ContextImage(id: "preview_\($0)", width: 1, height: 1, data: jpeg) }
+    let bounded = try await AgentChatContextBuilder.applyingStateImages(
         tooMany, to: messages, user: "input", supportsImages: true)
     #expect(bounded.messages.last?.images?.map(\.id) == ["preview_2", "preview_3", "preview_4", "preview_5"])
     #expect(bounded.manifest?.contains("omitted_capacity") == true)
     #expect(!bounded.ephemeralIDs.contains("preview_1"))
     _ = try ChatRequest(messages: bounded.messages)
-    #expect(throws: CapabilityError.self) {
-        try AgentChatContextBuilder.applyingStateImages(
+    await #expect(throws: CapabilityError.self) {
+        try await AgentChatContextBuilder.applyingStateImages(
             [image, image], to: messages, user: "input", supportsImages: true)
     }
-    #expect(throws: CapabilityError.self) {
-        try AgentChatContextBuilder.applyingStateImages(
+    await #expect(throws: CapabilityError.self) {
+        try await AgentChatContextBuilder.applyingStateImages(
             [image], to: messages, user: "missing input", supportsImages: true)
     }
+}
+
+@Test func modelImagePolicyCompressesBeforeManifestAndAudit() async throws {
+    let source = try compressionFixture(width: 2000, height: 1500, noise: true, format: "public.png")
+    let images = [
+        ContextImage(id: "photo", mimeType: "image/png", width: 2000, height: 1500, data: source),
+        ContextImage(id: "broken", width: 1, height: 1, data: Data([1])),
+    ]
+    let projection = try await AgentChatContextBuilder.applyingStateImages(
+        images, to: [.init(role: .user, content: "look")], user: "look", supportsImages: true)
+    let message = try #require(projection.messages.last)
+    let sent = try #require(message.images?.first)
+    #expect(sent.id == "photo" && sent.mimeType == "image/jpeg" && sent.data.count <= 512 * 1024)
+    let info = try await NativeAlbumImage.inspect(sent.data)
+    #expect(max(info.width, info.height) <= 1568 && info.width * info.height <= 1_048_576)
+    let manifest = try #require(JSONSerialization.jsonObject(with: Data(message.content.utf8)) as? [String: Any])
+    let entries = try #require(manifest["images"] as? [[String: Any]])
+    #expect(entries[0]["width"] as? Int == info.width && entries[0]["height"] as? Int == info.height)
+    #expect(entries[0]["byteCount"] as? Int == sent.data.count && entries[0]["mimeType"] as? String == sent.mimeType)
+    #expect(entries[1]["delivery"] as? String == "preparation_failed" && entries[1]["error"] != nil)
+    let audit = try AgentModelRequestRecording(ChatRequest(messages: projection.messages)).snapshot().requestJSON
+    #expect(HistoryRecordedImages.data("photo", json: audit) == sent.data)
 }
 
 private actor RuntimeOutputFailureOnce {

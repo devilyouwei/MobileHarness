@@ -23,6 +23,7 @@ Module-wide [host bindings](../AgentHostBindings.swift) and [Gateway ports](../A
 | [IndependentOutputWorkflow.swift](IndependentOutputWorkflow.swift) | Bounded independent communication/round consumers and shared Island publication transport. |
 | [AgentRuntimeLogWorkflow.swift](AgentRuntimeLogWorkflow.swift) | Lifecycle and failure evidence, plus Actions observations for the runtime log. |
 | [ContainerFailureChannel.swift](ContainerFailureChannel.swift) | Bounded failure journal, classification/suppression and delivery without recursive reporting. |
+| [AgentModelImage.swift](AgentModelImage.swift) | Shared model image limits and PlatformKit JPEG preparation for request attachments. |
 | [AgentInputMetrics.swift](AgentInputMetrics.swift) | Opt-in content-free timing and rejection diagnostics. |
 
 ## Foreground Trigger runtime

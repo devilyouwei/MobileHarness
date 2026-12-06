@@ -171,6 +171,7 @@
 		1F6F0344AD507391063C00EE /* docs/Roadmap.md */ = {isa = PBXFileReference; lastKnownFileType = text; path = docs/Roadmap.md; sourceTree = SOURCE_ROOT; };
 		2035D4326C6CA7819A01A42F /* MobileHarness/ModelKit/Speech/TTS/MossNano/MossPCMEncoder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/ModelKit/Speech/TTS/MossNano/MossPCMEncoder.swift; sourceTree = SOURCE_ROOT; };
 		2177E8F14F4C1BC60273B0EE /* MobileHarness/Agents/Support/AgentInputMetrics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/Agents/Support/AgentInputMetrics.swift; sourceTree = SOURCE_ROOT; };
+		74E4155168E77FAF5365EF41 /* MobileHarness/Agents/Support/AgentModelImage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/Agents/Support/AgentModelImage.swift; sourceTree = SOURCE_ROOT; };
 		21C2619979080A70C5C2509A /* MobileHarness/ModelKit/Language/LLM/ChatCapability.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/ModelKit/Language/LLM/ChatCapability.swift; sourceTree = SOURCE_ROOT; };
 		22203036CED4F0818526F0FD /* Config/IslandInfo.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Config/IslandInfo.plist; sourceTree = SOURCE_ROOT; };
 		223861B53435C3C103593404 /* MobileHarness/UI/Conversation/ConversationState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/UI/Conversation/ConversationState.swift; sourceTree = SOURCE_ROOT; };
@@ -1949,6 +1950,7 @@
 				976A6F5DDF4F1F12F5E50E54 /* MobileHarness/Agents/Support/AgentTriggerRuntime.swift */,
 				5DB6E669C57E8BA6431706B7 /* MobileHarness/Agents/Support/AgentContainerLifecycle.swift */,
 				2177E8F14F4C1BC60273B0EE /* MobileHarness/Agents/Support/AgentInputMetrics.swift */,
+				74E4155168E77FAF5365EF41 /* MobileHarness/Agents/Support/AgentModelImage.swift */,
 				13DFD514256B4315AEEB5AB7 /* MobileHarness/Agents/Support/AgentSpeechSynthesis.swift */,
 				BFCBA57FF472EDCEAD9192B8 /* MobileHarness/Agents/Support/AgentUIRequests.swift */,
 				6A07A584B98F63451D0BE8C0 /* MobileHarness/Agents/Support/ContainerFailureChannel.swift */,

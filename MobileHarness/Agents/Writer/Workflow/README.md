@@ -17,4 +17,6 @@ Writer selects Actions-provided Tool contexts by querying the Editor subtree and
 
 [WriterTaskExecution.swift](WriterTaskExecution.swift) advances admitted tasks and manages cancellation and background execution. [WriterWorkspaceOperations.swift](WriterWorkspaceOperations.swift) handles library selection, editing and finalization. [WriterRequestHistory.swift](WriterRequestHistory.swift) records model requests and restores eligible history. [WriterFailureRecording.swift](WriterFailureRecording.swift) records the latest failed model request.
 
+For image-capable models, a render snapshot passes through shared Chat image preparation before it becomes a visual tool outcome. A preparation error follows the tool failure path.
+
 Recovered native Tool evidence retains its call/result pairing. When a Tool is unavailable in the current domain, Writer summarizes earlier execution as assistant history.

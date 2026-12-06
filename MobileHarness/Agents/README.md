@@ -159,7 +159,7 @@ Internal Island Tools use the bound local execution interface. SpeechPerception 
 
 Returned Actions State can carry immutable images. The owning App manages the media lifetime. Agents uses the sampled media for request assembly and metadata-only audit. The runtime log reads Actions State through its own read-only adapter.
 
-Shared Chat appends selected State images and their ordered metadata in a dedicated user-role message after the current execution results.
+Shared Chat prepares model-bound State images and Writer snapshots with a common size-limited JPEG policy backed by PlatformKit. It appends selected State images and their ordered metadata in a dedicated user-role message after the current execution results.
 
 Shared output execution carries private resource-scope bindings outside model messages. VisionPerception captures the UI camera session before queuing photo operations; Actions validates it. New camera history references retain private scope metadata to prevent preview_N reuse from resolving another session.
 

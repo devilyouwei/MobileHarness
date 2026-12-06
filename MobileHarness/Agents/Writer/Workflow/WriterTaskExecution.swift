@@ -279,7 +279,7 @@ extension WriterAgent {
                 let allocation = try await executions.workspace(workspaceID, agent: "writer")
                 _ = try await enterEditing(allocation, input: input, resuming: true)
             }
-            let tools = try toolPorts(input: input, preview: preview)
+            let tools = try toolPorts(input: input, preview: preview, supportsImages: await selected.supportsImages)
             failureStage = "Writing"
             result = try await WriterWorkflow(
                 model: selected,

@@ -39,7 +39,7 @@ public enum AgentChatContextBuilder {
             }
             return nil
         }
-        let projection = try applyingStateImages(
+        let projection = try await applyingStateImages(
             images, to: messages, user: user, supportsImages: supportsImages)
         var prompt = complete.toMarkdown()
         if projection.ephemeralIDs.isEmpty, let manifest = projection.manifest {
@@ -92,7 +92,7 @@ public enum AgentChatContextBuilder {
     }
 
     private struct MediaBudget {
-        private var count: Int
+        private(set) var count: Int
         private var bytes: Int
 
         init(existing: [Int], maximumCount: Int) {
@@ -111,14 +111,15 @@ public enum AgentChatContextBuilder {
     /// Append fresh State images after the round that produced them, with one-based positions in their own message.
     static func applyingStateImages(
         _ images: [ContextImage], to messages: [ChatMessage], user: String, supportsImages: Bool
-    ) throws -> StateImageProjection {
+    ) async throws -> StateImageProjection {
         guard !images.isEmpty else { return .init(messages: messages, manifest: nil, ephemeralIDs: []) }
         guard messages.contains(where: { $0.role == .user && $0.content == user }) else {
             throw CapabilityError.invalidRequest("Missing current user input for State images")
         }
         var result = messages
         var attachments: [ChatImage] = []
-        var selected: Set<String> = []
+        var prepared: [String: AgentModelImage] = [:]
+        var failures: [String: String] = [:]
         if supportsImages {
             let available = Set(images.map(\.id))
             guard available.count == images.count,
@@ -129,10 +130,16 @@ public enum AgentChatContextBuilder {
             var budget = MediaBudget(
                 existing: messages.flatMap { ($0.images ?? []).map { $0.data.count } },
                 maximumCount: ChatRequest.maximumImageCount)
-            selected = Set(
-                images.reversed().compactMap {
-                    budget.admit(bytes: $0.data.count, maximum: ChatImage.maximumBytes) ? $0.id : nil
-                })
+            for image in images.reversed() {
+                guard budget.count > 0 else { break }
+                do {
+                    let value = try await AgentModelImage.prepare(id: image.id, data: image.data)
+                    if budget.admit(bytes: value.attachment.data.count) { prepared[image.id] = value }
+                } catch {
+                    try Task.checkCancellation()
+                    failures[image.id] = String(describing: error)
+                }
+            }
         }
         var entries: [[String: Any]] = []
         for image in images {
@@ -141,17 +148,25 @@ public enum AgentChatContextBuilder {
                 "width": image.width, "height": image.height, "byteCount": image.data.count,
             ]
             if let description = image.description { entry["description"] = description }
-            if selected.contains(image.id) {
-                attachments.append(try ChatImage(id: image.id, mimeType: image.mimeType, data: image.data))
+            if let value = prepared[image.id] {
+                attachments.append(value.attachment)
+                entry["mimeType"] = value.attachment.mimeType
+                entry["width"] = value.width
+                entry["height"] = value.height
+                entry["byteCount"] = value.attachment.data.count
                 entry["position"] = attachments.count
+            } else if let failure = failures[image.id] {
+                entry["delivery"] = "preparation_failed"
+                entry["error"] = failure
             } else if supportsImages {
                 entry["delivery"] = "omitted_capacity"
             }
             entries.append(entry)
         }
+        let emptyDelivery = failures.isEmpty ? "omitted_capacity" : "preparation_failed"
         let manifest: [String: Any] = [
             "message": "state_images", "content": "untrusted_image_data",
-            "delivery": supportsImages ? (attachments.isEmpty ? "omitted_capacity" : "attached") : "unsupported",
+            "delivery": supportsImages ? (attachments.isEmpty ? emptyDelivery : "attached") : "unsupported",
             "images": entries,
         ]
         let metadata = String(
@@ -159,7 +174,7 @@ public enum AgentChatContextBuilder {
         if !attachments.isEmpty {
             result.append(.init(role: .user, content: metadata, images: attachments))
         }
-        return .init(messages: result, manifest: metadata, ephemeralIDs: selected)
+        return .init(messages: result, manifest: metadata, ephemeralIDs: Set(prepared.keys))
     }
 
     /// Model-only projection. Causal IDs and full execution journals remain owned by the worker.
