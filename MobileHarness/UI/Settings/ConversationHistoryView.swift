@@ -657,8 +657,14 @@ import Foundation
                 if let observations = turn.actionObservationResults {
                     Section(appCopy.text("ReACT · Execution observations")) { selectable(observations) }
                 }
-                if let request = turn.detailUserRequest {
-                    Section(appCopy.text("User Request")) { selectable(request) }
+                let images = turn.detailInputImages
+                if turn.detailUserRequest != nil || !images.isEmpty {
+                    Section(appCopy.text("User Request")) {
+                        if let request = turn.detailUserRequest { selectable(request) }
+                        if !images.isEmpty, let json = turn.requestParametersJSON {
+                            HistoryImageStrip(images: images, requestJSON: json)
+                        }
+                    }
                 }
                 Section(appCopy.text("Assistant Response")) {
                     if !turn.response.isEmpty {
@@ -1013,6 +1019,21 @@ import Foundation
     }
 
     @MainActor
+    private struct HistoryImageStrip: View {
+        let images: [HistoryImageReference]
+        let requestJSON: String
+        var body: some View {
+            ScrollView(.horizontal) {
+                HStack(spacing: 12) {
+                    ForEach(Array(images.enumerated()), id: \.offset) { _, reference in
+                        HistoryImageThumbnail(reference: reference, requestJSON: requestJSON)
+                    }
+                }
+            }
+        }
+    }
+
+    @MainActor
     private struct HistoryImageThumbnail: View {
         @Environment(\.locale) private var appCopyLocale
         private var appCopy: AppLanguage { AppLanguage(preferredLanguage: appCopyLocale.identifier) }
@@ -1209,13 +1230,7 @@ import Foundation
                 DisclosureGroup(message.role.rawValue) {
                     if !message.displayContent.isEmpty { selectable(message.displayContent) }
                     if !message.attachedImages.isEmpty {
-                        ScrollView(.horizontal) {
-                            HStack(spacing: 12) {
-                                ForEach(Array(message.attachedImages.enumerated()), id: \.offset) { _, reference in
-                                    HistoryImageThumbnail(reference: reference, requestJSON: requestJSON)
-                                }
-                            }
-                        }
+                        HistoryImageStrip(images: message.attachedImages, requestJSON: requestJSON)
                     }
                     if let id = message.toolCallID { selectable(appCopy.text("Tool Call ID: ") + id) }
                     ForEach(Array((message.toolCalls ?? []).enumerated()), id: \.offset) { _, call in

@@ -392,6 +392,23 @@ private func historyFixture(extra: [String: Any]) throws -> HistoryConversation 
     #expect(row.request.first?.content.contains("bytes omitted") == true)
 }
 
+@Test(arguments: [true, false])
+func detailShowsRecordedInputThumbnailsForNewAndLegacyImagePlacement(separate: Bool) throws {
+    let image: [String: Any] = ["type": "image_url", "image_url": ["url": "data:image/jpeg;base64,AQ=="]]
+    var messages: [[String: Any]] = [["role": "user", "content": separate ? "question" as Any : [image] as Any]]
+    messages.append(["role": "system", "content": "action result"])
+    if separate { messages.append(["role": "user", "content": [["type": "text", "text": "image metadata"], image]]) }
+    let payload = String(decoding: try JSONSerialization.data(withJSONObject: ["messages": messages]), as: UTF8.self)
+    let invocation: [String: Any] = [
+        "historyOrder": 1, "id": "react", "date": 0, "input": "", "isObservation": true,
+        "requestJSON": "[]", "requestParametersJSON": payload, "response": "", "toolCalls": [], "state": "completed",
+    ]
+    let page = try historyFixture(extra: ["modelRequests": [invocation]])
+    let row = try #require(ConversationHistoryPresentation.turns(page).first)
+    #expect(row.detailUserRequest == nil && row.detailInputImages.map(\.id) == ["http_image_1"])
+    #expect(ConversationHistoryPresentation.clearingLogs(row).detailInputImages.isEmpty)
+}
+
 @Test func historyImageReferencesRejectInvalidMetadataAndBoundTheGallery() {
     let valid = (0..<6).map { _ in
         HistoryImageReference(id: UUID().uuidString, mimeType: "image/png", byteCount: 1)

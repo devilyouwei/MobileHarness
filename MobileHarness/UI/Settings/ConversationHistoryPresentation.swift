@@ -281,6 +281,11 @@ extension HistoryToolCall {
 }
 
 extension HistoryTurn {
+    var detailInputImages: [HistoryImageReference] {
+        guard logsCleared != true, requestParametersJSON != nil else { return [] }
+        return request.flatMap(\.attachedImages)
+    }
+
     var detailUserRequest: String? {
         guard !(isReACT == true && legacyObservationInput == true),
             !user.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty

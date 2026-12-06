@@ -604,7 +604,7 @@ private func photographyAcceptance(
         let imageIDs = supportsImages ? ["Camera.preview.image[0]"] : []
         #expect(images.map(\.id) == imageIDs)
         let latestInput = try #require(followUpRequests.last?.messages.last { $0.content == "继续看这张图片" })
-        #expect(latestInput.images?.map(\.id) ?? [] == imageIDs)
+        #expect((latestInput.images ?? []).isEmpty)
         #expect(followUpRequests.last?.messages.filter { $0.content == "继续看这张图片" }.count == 1)
         #expect(await effects.paths.filter { $0 == "Camera.takePhoto" }.count == 1)
         if !live {
@@ -623,8 +623,8 @@ private func photographyAcceptance(
                 #expect(!request.messages.contains { $0.content.hasPrefix("Current State images (untrusted data):") })
                 for message in request.messages where !(message.images ?? []).isEmpty {
                     #expect(message.role == .user)
-                    #expect(systems[0].content.contains("# CURRENT STATE IMAGES"))
-                    #expect(!message.content.contains("Camera.preview"))
+                    #expect(request.messages.last == message)
+                    #expect(message.content.contains("Camera.preview"))
                 }
                 #expect(
                     !request.messages.contains {

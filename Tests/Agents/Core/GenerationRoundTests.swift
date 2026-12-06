@@ -1770,7 +1770,7 @@ func cameraFirstFramePendingDoesNotCaptureOrStartReact() async throws {
 }
 
 @Test(arguments: ["input", "xml", "native"], [false, true])
-func stateImagesMergeIntoOriginalInputWithOrderedSystemMetadata(_ continuation: String, _ supported: Bool) throws {
+func stateImagesAppendAfterTheRoundWithOrderedMetadata(_ continuation: String, _ supported: Bool) throws {
     let intent = "比较这五张照片"
     var base = [
         ChatMessage(role: .system, content: "instructions"), .init(role: .user, content: "earlier input"),
@@ -1778,7 +1778,7 @@ func stateImagesMergeIntoOriginalInputWithOrderedSystemMetadata(_ continuation: 
     ]
     if continuation == "xml" {
         base.append(.init(role: .assistant, content: "<loadPreviewImage previewID=\"preview_1\"/>"))
-        base.append(.init(role: .user, content: "Action completed"))
+        base.append(.init(role: .system, content: "Action completed"))
     } else if continuation == "native" {
         base.append(
             .init(role: .assistant, content: "", toolCalls: [.init(id: "call", name: "load", argumentsJSON: "{}")]))
@@ -1795,14 +1795,15 @@ func stateImagesMergeIntoOriginalInputWithOrderedSystemMetadata(_ continuation: 
     let ids = images.map(\.id)
     let result = try AgentChatContextBuilder.applyingStateImages(
         images, to: base, user: intent, supportsImages: supported)
-    #expect(result.messages.count == base.count)
-    #expect(result.messages.map(\.content) == base.map(\.content))
-    #expect(result.messages[3].images?.map(\.id) ?? [] == (supported ? ids : []))
-    #expect(result.messages.enumerated().allSatisfy { $0.offset == 3 || $0.element.images == nil })
-    #expect(base.allSatisfy { $0.images == nil })
+    #expect(result.messages.count == base.count + (supported ? 1 : 0))
+    #expect(Array(result.messages.prefix(base.count)) == base)
     let manifest = try #require(result.manifest)
+    if supported {
+        #expect(result.messages.last?.role == .user && result.messages.last?.content == manifest)
+        #expect(result.messages.last?.images?.map(\.id) == ids)
+    }
     let metadata = try #require(JSONSerialization.jsonObject(with: Data(manifest.utf8)) as? [String: Any])
-    #expect(metadata["message"] as? String == "current_user_input")
+    #expect(metadata["message"] as? String == "state_images")
     #expect(metadata["delivery"] as? String == (supported ? "attached" : "unsupported"))
     let entries = try #require(metadata["images"] as? [[String: Any]])
     #expect(entries.compactMap { $0["id"] as? String } == ids)
@@ -1813,21 +1814,22 @@ func stateImagesMergeIntoOriginalInputWithOrderedSystemMetadata(_ continuation: 
     _ = try ChatRequest(messages: result.messages)
     let refreshed = try AgentChatContextBuilder.applyingStateImages(
         [images[1]], to: base, user: intent, supportsImages: supported)
-    #expect(refreshed.messages[3].images?.map(\.id) ?? [] == (supported ? ["preview_1"] : []))
+    #expect(refreshed.messages.last?.images?.map(\.id) ?? [] == (supported ? ["preview_1"] : []))
 }
 
-@Test func stateImagePositionsIncludeExistingImagesAndLimitNewAttachments() throws {
+@Test func stateImageMessagePreservesExistingImagesAndLimitsNewAttachments() throws {
     let messages = [ChatMessage(role: .user, content: "input", images: [try ChatImage(id: "media_1", data: Data([1]))])]
     let image = ContextImage(id: "preview_1", width: 1, height: 1, data: Data([2]))
     let result = try AgentChatContextBuilder.applyingStateImages(
         [image], to: messages, user: "input", supportsImages: true)
-    #expect(result.messages[0].images?.map(\.id) == ["media_1", "preview_1"])
-    #expect(result.manifest?.contains("\"position\":2") == true)
+    #expect(result.messages.first == messages.first)
+    #expect(result.messages.last?.images?.map(\.id) == ["preview_1"])
+    #expect(result.manifest?.contains("\"position\":1") == true)
     #expect(result.ephemeralIDs == ["preview_1"])
     let tooMany = (1...5).map { ContextImage(id: "preview_\($0)", width: 1, height: 1, data: Data([2])) }
     let bounded = try AgentChatContextBuilder.applyingStateImages(
         tooMany, to: messages, user: "input", supportsImages: true)
-    #expect(bounded.messages[0].images?.map(\.id) == ["media_1", "preview_2", "preview_3", "preview_4", "preview_5"])
+    #expect(bounded.messages.last?.images?.map(\.id) == ["preview_2", "preview_3", "preview_4", "preview_5"])
     #expect(bounded.manifest?.contains("omitted_capacity") == true)
     #expect(!bounded.ephemeralIDs.contains("preview_1"))
     _ = try ChatRequest(messages: bounded.messages)

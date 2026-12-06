@@ -338,6 +338,9 @@ extension AssistantChatWorker {
             let catalog = try mount.map { try projectActions(in: $0.view) } ?? modelCapabilities
             requestCatalog = catalog
             var stateMessages = request.messages
+            if let actionObservations {
+                stateMessages.append(.init(role: .system, content: actionObservations))
+            }
             var requestedStates: [String]?
             ephemeralImageIDs.removeAll()
             if usesActionTree {
@@ -371,12 +374,9 @@ extension AssistantChatWorker {
                     catalog, tasks: decisionContext.state.taskState, communication: communicationPolicy)
                 stateMessages[0] = .init(role: .system, content: system + "\n\n" + block)
             }
-            if let actionObservations {
-                stateMessages.append(.init(role: .system, content: actionObservations))
-            }
             let providerMessages = try AgentChatContextBuilder.retainingRecent(
                 stateMessages, preservingUser: userIntent,
-                protectedSuffixCount: protectedSuffixCount + (actionObservations == nil ? 0 : 1),
+                protectedSuffixCount: protectedSuffixCount + (stateMessages.count - request.messages.count),
                 protectedImageIDs: ephemeralImageIDs)
             let providerRequest = try ChatRequest(
                 messages: providerMessages,

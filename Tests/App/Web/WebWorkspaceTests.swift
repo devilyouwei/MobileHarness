@@ -424,7 +424,7 @@ private func webWindowInput(_ command: String, windowID: String? = nil, extra: [
             let projection = try AgentChatContextBuilder.applyingStateImages(
                 images, to: base, user: base[0].content, supportsImages: supported)
             let request = try ChatRequest(messages: projection.messages)
-            #expect(request.messages.count == 1 && request.messages[0].content == base[0].content)
+            #expect(request.messages.count == (supported ? 2 : 1) && request.messages[0] == base[0])
             #expect(request.messages.flatMap { $0.images ?? [] }.map(\.id) == (supported ? [id] : []))
             #expect(projection.manifest?.contains(id) == true)
             #expect(projection.manifest?.contains(supported ? "attached" : "unsupported") == true)

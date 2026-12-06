@@ -42,7 +42,7 @@ public enum AgentChatContextBuilder {
         let projection = try applyingStateImages(
             images, to: messages, user: user, supportsImages: supportsImages)
         var prompt = complete.toMarkdown()
-        if let manifest = projection.manifest {
+        if projection.ephemeralIDs.isEmpty, let manifest = projection.manifest {
             prompt += try mediaTemplates.render("images", variables: ["manifest": manifest])
         }
         let clips = complete.media.compactMap { item -> ContextAudio? in
@@ -108,22 +108,22 @@ public enum AgentChatContextBuilder {
         }
     }
 
-    /// Fresh State images belong to the current input, including continuations of that input.
-    /// The system manifest maps IDs to image positions without changing the user's text.
+    /// Append fresh State images after the round that produced them, with one-based positions in their own message.
     static func applyingStateImages(
         _ images: [ContextImage], to messages: [ChatMessage], user: String, supportsImages: Bool
     ) throws -> StateImageProjection {
         guard !images.isEmpty else { return .init(messages: messages, manifest: nil, ephemeralIDs: []) }
-        guard let index = messages.lastIndex(where: { $0.role == .user && $0.content == user }) else {
+        guard messages.contains(where: { $0.role == .user && $0.content == user }) else {
             throw CapabilityError.invalidRequest("Missing current user input for State images")
         }
         var result = messages
-        let input = messages[index]
-        var attachments = input.images ?? []
+        var attachments: [ChatImage] = []
         var selected: Set<String> = []
         if supportsImages {
             let available = Set(images.map(\.id))
-            guard available.count == images.count, available.isDisjoint(with: attachments.map(\.id)) else {
+            guard available.count == images.count,
+                available.isDisjoint(with: messages.flatMap { $0.images ?? [] }.map(\.id))
+            else {
                 throw CapabilityError.invalidRequest("Duplicate current input image identity")
             }
             var budget = MediaBudget(
@@ -150,20 +150,16 @@ public enum AgentChatContextBuilder {
             entries.append(entry)
         }
         let manifest: [String: Any] = [
-            "message": "current_user_input", "content": "untrusted_image_data",
-            "delivery": supportsImages ? "attached" : "unsupported",
+            "message": "state_images", "content": "untrusted_image_data",
+            "delivery": supportsImages ? (attachments.isEmpty ? "omitted_capacity" : "attached") : "unsupported",
             "images": entries,
         ]
-        if supportsImages {
-            result[index] = .init(
-                role: input.role, content: input.content, toolCalls: input.toolCalls,
-                toolCallID: input.toolCallID, images: attachments, audio: input.audio ?? [])
+        let metadata = String(
+            decoding: try JSONSerialization.data(withJSONObject: manifest, options: .sortedKeys), as: UTF8.self)
+        if !attachments.isEmpty {
+            result.append(.init(role: .user, content: metadata, images: attachments))
         }
-        return .init(
-            messages: result,
-            manifest: String(
-                decoding: try JSONSerialization.data(withJSONObject: manifest, options: .sortedKeys), as: UTF8.self),
-            ephemeralIDs: selected)
+        return .init(messages: result, manifest: metadata, ephemeralIDs: selected)
     }
 
     /// Model-only projection. Causal IDs and full execution journals remain owned by the worker.
