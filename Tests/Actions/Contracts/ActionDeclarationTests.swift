@@ -369,6 +369,53 @@ import Testing
     #expect(throws: CapabilityTreeError.requiredNode("Album")) { try permanent.unload("Album") }
 }
 
+@Test(.actionCatalog) func systemUnloadOptionControlsDescendantSelections() throws {
+    let system = try CapabilityModules.tree(
+        for: BehaviorAssembly(capabilityModules: [], rootFunctions: SystemActionApp.functions))
+    let read = ActionDeclaration(path: try #require(ActionIdentifier(path: "Notes.Files.read")), doc: "Read")
+    let child = try ActionCapabilityNode(
+        path: "Notes.Files", summary: "Files", children: [.init(action: read)])
+    let parent = try ActionCapabilityNode(path: "Notes", summary: "Notes", children: [child])
+    let sibling = try ActionCapabilityNode(path: "NotesExtra", summary: "Neighbor")
+    let root = try ActionCapabilityNode(
+        path: "", summary: "System", actions: system.actions, children: [parent, sibling],
+        mountControls: system.mountControls)
+    let unload = SystemActions.unloadDeclaration.path
+    var mount = try ActionCapabilityMount(root: root)
+    try mount.load(sibling.path)
+    let baseline = try mount.toMarkdown()
+    try mount.load(child.path)
+    let childOnly = try mount.toMarkdown()
+    #expect(childOnly != baseline)
+    for flag: String? in [nil, "false"] {
+        try mount.load(parent.path)
+        var arguments = ["path": parent.path]
+        arguments["recursive"] = flag
+        try mount.perform(unload, arguments: arguments)
+        #expect(try mount.toMarkdown() == childOnly)
+    }
+    #expect(throws: ActionArguments.ValidationError.invalidValue("recursive")) {
+        try mount.perform(unload, arguments: ["path": parent.path, "recursive": "yes"])
+    }
+    #expect(try mount.toMarkdown() == childOnly)
+    try mount.load(read.path.description)
+    let otherCaller = mount
+    let before = try mount.toMarkdown()
+    try mount.perform(unload, arguments: ["path": parent.path, "recursive": "true"])
+    #expect(try mount.toMarkdown() == baseline)
+    #expect(!mount.view().loadedDeclarations.contains { $0.path == read.path })
+    #expect(try otherCaller.toMarkdown() == before)
+    #expect(otherCaller.view().loadedDeclarations.contains { $0.path == read.path })
+
+    var pinned = try ActionCapabilityMount(root: root, startup: [child.path])
+    try pinned.load(parent.path)
+    try pinned.perform(unload, arguments: ["path": parent.path, "recursive": "true"])
+    #expect(pinned.view().loadedDeclarations.contains { $0.path == read.path })
+    #expect(throws: CapabilityTreeError.requiredNode(child.path)) {
+        try pinned.perform(unload, arguments: ["path": child.path, "recursive": "true"])
+    }
+}
+
 @Test(.actionCatalog) func nodeOwnedDocumentationAndOptionalGuidesAreLocalized() throws {
     #expect(ArtifactFiles.readDeclaration.docTable == "Artifacts.Files")
     #expect(SettingsBluetooth.controlDeclaration.docTable == "Settings.Bluetooth")
@@ -460,6 +507,7 @@ private func assertAppHierarchy(
     #expect(try mount.toMarkdown() == parentPrompt.text)
     try mount.load(child.path)
     try mount.unload(parent.path)
+    try mount.unload(child.path)
     #expect(try mount.toMarkdown() == initial)
 
     try mount.load(exact.description)
@@ -467,7 +515,7 @@ private func assertAppHierarchy(
     #expect(leaf.actions == Set(actions.filter { $0.path == exact }.map(\.path)))
     #expect(
         leaf.states.map(\.declaration.path) == states.filter { $0.declaration.path == exact }.map(\.declaration.path))
-    try mount.unload(child.path)
+    try mount.unload(exact.description)
     #expect(try mount.toMarkdown() == initial)
 }
 

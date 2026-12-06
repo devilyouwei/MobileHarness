@@ -416,7 +416,7 @@ private final class MediaStateOwner: Sendable {
     #expect(localized.toMarkdown().contains("zh-Hans"))
     #expect(localized.media.isEmpty)
     let before = native.calls.count
-    try mount.unload("Device")
+    for path in ["Device.clock", "Device.locale", "Device.applicationLanguage"] { try mount.unload(path) }
     _ = try await mount.context()
     #expect(native.calls.count == before)
 }
@@ -466,7 +466,7 @@ private final class MediaStateOwner: Sendable {
     #expect(context.toMarkdown().contains("queuedInputs"))
     #expect(!context.toMarkdown().contains("privateContext"))
     #expect(context.media.isEmpty && reads.withLock { $0 } == 1)
-    try mount.unload("Diagnostics")
+    try mount.unload("Diagnostics.agents")
     _ = try await mount.context()
     #expect(reads.withLock { $0 } == 1)
     let failed = DiagnosticsModel { throw DiagnosticsReadError.unavailable }

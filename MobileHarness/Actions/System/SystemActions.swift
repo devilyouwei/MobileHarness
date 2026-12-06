@@ -53,10 +53,13 @@ public final class SystemActions: Sendable {
         try requireSession().load(path)
     }
 
-    @Action(name: "unload", parameters: [.init("path", type: .string)])
+    @Action(
+        name: "unload", parameters: [.init("path", type: .string), .init("recursive", type: .boolean, required: false)])
     public func unload(_ arguments: [String: String]) throws {
-        let path = try ActionArguments(arguments).requiredString("path", maximumUTF8Bytes: 256)
-        try requireSession().unload(path)
+        let args = ActionArguments(arguments)
+        let path = try args.requiredString("path", maximumUTF8Bytes: 256)
+        let recursive = try args.optionalArgument("recursive", as: Bool.self) ?? false
+        try requireSession().unload(path, recursive: recursive)
     }
 
     @Action(name: "set", parameters: [.init("key"), .init("value")])
@@ -92,7 +95,7 @@ public final class SystemActions: Sendable {
 public protocol SystemSession: Sendable {
     var globalValues: [String: String] { get }
     func load(_ path: String) throws
-    func unload(_ path: String) throws
+    func unload(_ path: String, recursive: Bool) throws
     func set(_ value: String, for key: String) throws
     func unset(_ key: String) throws
 }

@@ -33,7 +33,7 @@ flowchart TD
     Bind --> Tree[Shared tree and Markdown reflection]
 ```
 
-Loading Artifacts exposes 13 workspace Actions and the unexpanded Files summary/load hint. Loading Artifacts.Files adds eight file Actions and its workflow guide. Unloading Files preserves workspace operations; unloading Artifacts removes the subtree. Artifacts exposes no public State. Startup policy belongs to the caller; unloading does not abandon a draft or close a window.
+Loading Artifacts exposes 13 workspace Actions and the unexpanded Files summary/load hint. Loading Artifacts.Files adds eight file Actions and its workflow guide. Unloading Files preserves workspace operations; unloading Artifacts preserves an independently loaded Files child. Artifacts exposes no public State. Startup policy belongs to the caller; unloading does not abandon a draft or close a window.
 
 ## Source layout and resources
 

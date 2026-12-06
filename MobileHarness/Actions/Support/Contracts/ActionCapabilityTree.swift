@@ -203,7 +203,6 @@ public struct ActionCapabilityMount: Sendable {
 
     public struct Hit: Sendable {
         fileprivate let path: String
-        fileprivate let version: UUID?
         fileprivate let selections: [String: UUID]
     }
 
@@ -226,8 +225,6 @@ public struct ActionCapabilityMount: Sendable {
 
     private let maximumDynamicLoads: Int?
     private var selections: [String: DynamicSelection] = [:]
-    private var suppressedLeaves: Set<String> = []
-    private var leafVersions: [String: UUID] = [:]
     private var residentExpanded: Set<String> = []
     private var epoch: UInt64 = 0
 
@@ -264,8 +261,6 @@ public struct ActionCapabilityMount: Sendable {
         residentExpanded = expanded
         if let previous {
             epoch = previous.epoch
-            suppressedLeaves = previous.suppressedLeaves.filter { (try? route($0)) != nil }
-                .subtracting(resident)
             for (path, selection) in previous.selections {
                 guard let route = try? route(path), !isResidentSelection(path) else { continue }
                 var restored = footprint(route)
@@ -380,8 +375,6 @@ public struct ActionCapabilityMount: Sendable {
             loaded.formUnion(selection.loaded)
             expanded.formUnion(selection.expanded)
         }
-        loaded.subtract(suppressedLeaves)
-        expanded.subtract(suppressedLeaves)
     }
 
     private mutating func trim(to limit: Int, keeping incoming: String? = nil) throws {
@@ -417,11 +410,11 @@ public struct ActionCapabilityMount: Sendable {
         else { return nil }
         let matches = selections.filter { $0.value.loaded.contains(path) }.mapValues(\.identity)
         guard !matches.isEmpty else { return nil }
-        return Hit(path: path, version: leafVersions[path], selections: matches)
+        return Hit(path: path, selections: matches)
     }
 
     public mutating func recordHit(_ hit: Hit) {
-        guard loaded.contains(hit.path), leafVersions[hit.path] == hit.version else { return }
+        guard loaded.contains(hit.path) else { return }
         for (path, identity) in hit.selections where selections[path]?.identity == identity {
             selections[path]?.lastUsed = epoch
             selections[path]?.hits[epoch, default: 0] += 1
@@ -457,12 +450,10 @@ public struct ActionCapabilityMount: Sendable {
         let contribution = footprint(nodes)
         if selections[path] == nil {
             var next = self
-            next.suppressedLeaves.subtract(contribution.loaded)
             next.selections[path] = contribution
             if let maximumDynamicLoads { try next.trim(to: maximumDynamicLoads, keeping: path) }
             self = next
         } else {
-            suppressedLeaves.subtract(contribution.loaded)
             // An explicit repeated load is a demand reference to an existing selection.
             if maximumDynamicLoads != nil {
                 selections[path]?.lastUsed = epoch
@@ -472,18 +463,20 @@ public struct ActionCapabilityMount: Sendable {
         rebuildVisibility()
     }
 
-    public mutating func unload(_ path: String) throws {
+    public mutating func unload(_ path: String, recursive: Bool = false) throws {
         let nodes = try route(path)
-        guard !resident.contains(path), let parent = nodes.dropLast().last, let name = path.split(separator: ".").last,
-            !parent.requiredChildren.contains(String(name))
-        else { throw CapabilityTreeError.requiredNode(path) }
-        selections = selections.filter { $0.key != path && !$0.key.hasPrefix(path + ".") }
-        if nodes.last?.leafKind != nil {
-            if maximumDynamicLoads != nil { leafVersions[path] = UUID() }
-            if selections.values.contains(where: { $0.loaded.contains(path) }) { suppressedLeaves.insert(path) }
+        if selections[path] == nil {
+            guard !resident.contains(path), let parent = nodes.dropLast().last,
+                let name = path.split(separator: ".").last,
+                !parent.requiredChildren.contains(String(name))
+            else { throw CapabilityTreeError.requiredNode(path) }
         }
-        suppressedLeaves = suppressedLeaves.filter { leaf in selections.values.contains { $0.loaded.contains(leaf) } }
-        rebuildVisibility()
+        if recursive {
+            let prefix = path + "."
+            releaseLoads(selections.keys.filter { $0 == path || $0.hasPrefix(prefix) })
+        } else {
+            releaseLoads([path])
+        }
     }
 
     /// Release only these dynamic selections on a copy, preserving other sources of visibility.

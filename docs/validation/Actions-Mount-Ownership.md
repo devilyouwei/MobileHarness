@@ -47,7 +47,7 @@ The focused run passed 27 tree/session tests and the actual Shell admission regr
 
 The restoration build passed all five simulator schemes and application resource checks. The subsequent design discussion made no further code changes: capacity is a node-count policy, not a token-budget policy. The current implementation specifically counts distinct dynamic selections, rather than every expanded descendant in the visible tree; the developer confirmed that each distinct dynamic load path is one node for capacity purposes.
 
-## Parent and child unload acceptance
+## Parent and child unload acceptance before exact-path unification
 
 The new fixture loads both Notes and Notes.Files. After seven context publications, it records a hit on the child Action and branches from the same mount. On the eighth publication the parent expires. The sampled Markdown retains the parent heading, summary and load hint and the child Action, sampled State and guide. The parent Action, State and guide disappear, and the callable catalog contains only the child Action. Explicit parent unload instead restores the initial Markdown and empties the callable catalog. Reloading just the parent exposes only its own Action.
 
@@ -75,3 +75,11 @@ The snapshot fixture covers unbounded and two-slot mounts, localized headings, a
 The ordinary full check passed all 37 function-contract and 206 app workflow tests. Its parallel integration phase reported 28 issues in 1,266 tests across nine functions related to Agent decisions, history cancellation, overflow, photography timing and scheduled/direct ordering. No real-model or physical-device acceptance was attempted.
 
 All nine failing functions passed in the targeted serial rerun, including all parameter cases. The snapshot, weighted replay and shared-child fixtures also passed on the final compiled sources. All 223 isolated native tests and five simulator schemes passed, including packaged resource checks. The full parallel check remains recorded as failed.
+
+## Exact-path unload
+
+The updated parent/child regression starts from the same mount for idle eviction and explicit unload. Both produce identical sampled Markdown and retain only the independently loaded child Action in the callable catalog. Releasing the child then restores the initial directory. The exact-member tests cover Actions and States still supplied by an expanded parent. The focused serial run passed 40 tests across the mount and integration targets.
+
+## Optional recursive unload
+
+The System command regression uses the registered mount control to check omitted, false, true and invalid recursive values. It covers an independently loaded child and leaf, a sibling sharing a name prefix, a separate caller mount and startup residency. The final Actions-focused serial run passed 98 tests. In the full check, four parallel integration tests failed (speech stop classification, partial reply cancellation, duplicate interrupts and scheduled versus direct call ordering). All four passed on isolated rerun. The 223-test native phase and all five simulator builds passed. No real-model or physical-device run was performed.

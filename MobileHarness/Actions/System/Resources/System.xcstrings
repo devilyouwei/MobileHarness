@@ -109,13 +109,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Unload a directory path and its mounted descendants in this session."
+            "value": "Release a loaded path in this session."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "卸载当前会话中的节点及其后代，返回更新后的能力目录。"
+            "value": "释放当前会话中对此路径的加载。"
           }
         }
       }
@@ -133,6 +133,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "能力目录中的完整节点路径，如 Artifacts.Files。"
+          }
+        }
+      }
+    },
+    "unload.parameters.recursive.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Also release independently loaded descendants. Defaults to false."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "同时释放该路径下独立加载的后代。默认为 false。"
           }
         }
       }

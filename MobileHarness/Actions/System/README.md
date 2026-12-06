@@ -21,7 +21,7 @@ System ("")
 
 | Command | Observable effect |
 | --- | --- |
-| `load` / `unload` | Change the app, module or Action paths visible to this role and session on its next request. Loading includes ancestors and required children. A module opens its direct actions, and an exact Action path selects that leaf. Unloading releases the mounted subtree. |
+| `load` / `unload` | Change the app, module or Action paths visible to this role and session on its next request. Loading includes ancestors and required children. A module opens its direct actions, and an exact Action path selects that leaf. Unloading releases the named dynamic selection. Pass `recursive="true"` to also release descendant selections. By default other loads continue to expose their members and ancestor headings. |
 | `set` / `unset` | Set or remove a string in the root’s `GlobalState` map. Loaded apps share the same role/session scope. A fresh session starts empty. |
 | `wait` | Delay or join scheduled work on the current source. The [execution scheduler](../Support/Shell/README.md) owns ordering, cancellation and settlement. |
 | `send` | Deliver text to a peer Agent through the injected messaging port. This Action is present only when the host binds that port; Gateway remains the peer transport. |

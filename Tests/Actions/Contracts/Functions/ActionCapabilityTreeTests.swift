@@ -62,7 +62,7 @@ private struct WindowDirectory {
         #expect(prompt.text.contains("<Notes.read/>") && prompt.text.contains("Check titles before reading."))
         try mount.unload("Notes.read")
         let remaining = try ActionCapabilityPrompt(view: mount.view())
-        #expect(remaining.actions.isEmpty && remaining.states.count == 1)
+        #expect(remaining.text == prompt.text)
         #expect(mount.view().actionCount == 1 && mount.view().stateCount == 1)
     }
 
@@ -94,10 +94,12 @@ private struct WindowDirectory {
         try mount.load("Artifacts.Files.read")
         #expect(try ActionCapabilityPrompt(view: mount.view()).actions == [open.path, read.path])
         try mount.unload("Artifacts")
-        #expect(try mount.toMarkdown() == initial)
+        #expect(try ActionCapabilityPrompt(view: mount.view()).actions == [read.path])
         try mount.load("Artifacts.Files.read")
         #expect(try ActionCapabilityPrompt(view: mount.view()).actions == [read.path])
         try mount.unload("Artifacts.Files")
+        #expect(try ActionCapabilityPrompt(view: mount.view()).actions == [read.path])
+        try mount.unload("Artifacts.Files.read")
         #expect(try mount.toMarkdown() == initial)
     }
 
@@ -146,6 +148,8 @@ private struct WindowDirectory {
         let exact = try ActionCapabilityPrompt(view: mount.view())
         #expect(exact.actions.isEmpty && exact.states.map(\.declaration.path) == [states[3].declaration.path])
         try mount.unload("Settings.Bluetooth")
+        #expect(try mount.toMarkdown() == exact.text)
+        try mount.unload("Settings.Bluetooth.connection")
         #expect(try mount.toMarkdown() == initial)
         var stateOnly = try ActionCapabilityMount(root: root)
         try stateOnly.load("Settings.Bluetooth")
@@ -276,7 +280,7 @@ private struct WindowDirectory {
         #expect(throws: CapabilityTreeError.invalidNode("UI")) { try fixture.tree(required: ["Absent"]) }
     }
 
-    @Test func exactLeafLoadsAncestorsAndUnloadingRemovesOnlyThatSubtree() throws {
+    @Test func exactLeafLoadsAncestorsAndUnloadingReleasesOnlyThatSelection() throws {
         let fixture = WindowDirectory()
         var mount = try fixture.mount()
         let separate = mount
@@ -299,13 +303,19 @@ private struct WindowDirectory {
         try mount.load("UI.Window")
         #expect(try reflect(mount).actions == [fixture.resize.path, fixture.focus.path])
         try mount.unload("UI.Window.resize")
-        #expect(try reflect(mount).actions == [fixture.focus.path])
+        #expect(try reflect(mount).actions == [fixture.resize.path, fixture.focus.path])
         try mount.load("UI.Toast")
         try mount.unload("UI.Window")
         let toast = try reflect(mount)
-        #expect(toast.actions.isEmpty && toast.states.map(\.declaration.path) == [fixture.notice.declaration.path])
+        #expect(
+            toast.actions.isEmpty
+                && Set(toast.states.map(\.declaration.path)) == [
+                    fixture.notice.declaration.path, fixture.status.declaration.path,
+                ])
         #expect(!toast.text.contains("Window guide."))
         try mount.unload("UI")
+        try mount.unload("UI.Toast")
+        try mount.unload("UI.Window.status")
         #expect(try reflect(mount).text == initial.text)
     }
 
@@ -455,7 +465,7 @@ private struct WindowDirectory {
         try mount.load("Album.Playback")
         try mount.unload(id.description)
         let remaining = try ActionCapabilityPrompt(view: mount.view())
-        #expect(remaining.states.isEmpty && remaining.actions == [action.path])
+        #expect(remaining.states.map(\.declaration.path) == [id] && remaining.actions == [action.path])
         #expect(throws: CapabilityTreeError.invalidNode("Album.Playback")) {
             try ActionCapabilityNode.modules(for: "Album", actions: [.init(path: id, doc: "Conflict")], states: [state])
         }
@@ -574,7 +584,7 @@ private struct WindowDirectory {
         #expect(mount.view().loadedDeclarations.contains { $0.path == fixture.focus.path })
     }
 
-    @Test @MainActor func parentEvictionAndExplicitUnloadPublishDifferentChildVisibility() async throws {
+    @Test @MainActor func parentEvictionAndExplicitUnloadPublishTheSameChildVisibility() async throws {
         let open = ActionDeclaration(path: try #require(ActionIdentifier(path: "Notes.open")), doc: "")
         let read = ActionDeclaration(path: try #require(ActionIdentifier(path: "Notes.Files.read")), doc: "")
         let states = try ["Notes.title", "Notes.Files.name"].map { path in
@@ -610,6 +620,9 @@ private struct WindowDirectory {
         #expect(mount.view().loadedDeclarations.map(\.path) == [read.path])
 
         try explicit.unload("Notes")
+        #expect(try await explicit.context().toMarkdown() == automatic)
+        #expect(explicit.view().loadedDeclarations.map(\.path) == [read.path])
+        try explicit.unload("Notes.Files")
         #expect(try await explicit.context().toMarkdown() == initial)
         #expect(explicit.view().loadedDeclarations.isEmpty)
         try explicit.load("Notes")
@@ -998,6 +1011,7 @@ private actor ContextReadCounter {
         }
         #expect(try snapshot.prompt(.subtrees([""])) == snapshot.prompt())
         #expect(try snapshot.prompt(.removingLoads([])) == snapshot.prompt())
+        try tree.unload("A.B")
         #expect(try snapshot.prompt(.removingLoads(["A", "A.B"])) == tree.toMarkdown(language: "zh-Hans"))
         #expect(await reads.snapshot() == counts)
     }

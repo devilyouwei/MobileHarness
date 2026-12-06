@@ -28,4 +28,4 @@ Send a message to another Agent with its actual identifier. A successful receipt
 ```xml
 <send agent_id="{agent identifier}" text="{message}"/>
 ```
-Use unload to remove a capability subtree, not to close a native window or disconnect a device. Use the owning App's explicit operation for those effects. Prefer semantic Actions over generic GUI input, and use receipts and current States before claiming success.
+Use unload to release one explicitly loaded path. Add recursive="true" to release the entire dynamic branch. By default independently loaded children and members inherited from another load remain visible. Use the owning App's operation to close a window or disconnect a device. Prefer semantic Actions over generic GUI input, and use receipts and current States before claiming success.

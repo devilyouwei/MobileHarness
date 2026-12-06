@@ -42,7 +42,7 @@ public enum SystemActionApp {
     private struct CacheSnapshot: SystemSession {
         let globalValues: [String: String]
         func load(_ path: String) throws { throw ActionExecutionError.invalidInvocation }
-        func unload(_ path: String) throws { throw ActionExecutionError.invalidInvocation }
+        func unload(_ path: String, recursive: Bool) throws { throw ActionExecutionError.invalidInvocation }
         func set(_ value: String, for key: String) throws { throw ActionExecutionError.invalidInvocation }
         func unset(_ key: String) throws { throw ActionExecutionError.invalidInvocation }
     }
@@ -53,7 +53,9 @@ public enum SystemActionApp {
         var snapshot: ActionCapabilityMount { mount.withLock { $0 } }
         var globalValues: [String: String] { mount.withLock { $0.globalValues } }
         func load(_ path: String) throws { try mount.withLock { try $0.load(path) } }
-        func unload(_ path: String) throws { try mount.withLock { try $0.unload(path) } }
+        func unload(_ path: String, recursive: Bool) throws {
+            try mount.withLock { try $0.unload(path, recursive: recursive) }
+        }
         func set(_ value: String, for key: String) throws {
             try mount.withLock { try $0.setGlobalValue(value, for: key) }
         }
