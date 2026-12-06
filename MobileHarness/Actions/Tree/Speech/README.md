@@ -33,11 +33,11 @@ Root States: `Speech.speaking` and `Speech.listening`. The Detection child owns 
 
 The speaking policy binding supplies change notifications for Speech.speaking after model-directed or native policy changes commit.
 
-[Resources](Resources/) contains separate localization catalogs for the root, Playback and Detection. [Instructions](Resources/Instructions.en.md) contains the combined workflows. No startup loading policy is declared by this App. State readers observe existing owners and never activate native services for reflection. Host binding omits unavailable capabilities.
+The root, Playback and Detection each own their localization catalog in their respective Resources directory. [Instructions](Resources/Instructions.en.md) contains the combined workflows. No startup loading policy is declared by this App. State readers observe existing owners and never activate native services for reflection. Host binding omits unavailable capabilities.
 
 ## Source layout
 
-All Swift files live directly in this App directory. SpeechActionApp.swift owns self-description and binding. Files ending in Commands.swift implement grouped business operations; files ending in Readings.swift implement observations and their reflected value types. Other source files retain the business services, native adapters, resources and algorithms named below. SpeechPlayerCommands.swift and SpeechDetectionReadings.swift declare the two child Nodes beside their implementations.
+SpeechActionApp.swift owns the root declaration and binds both children. Files ending in Commands.swift implement grouped business operations; files ending in Readings.swift implement observations and their reflected value types. Other source files retain the business services, native adapters, resources and algorithms named below. [Playback](Playback/) owns its Action declarations and catalog. [Detection](Detection/) owns its State declaration and catalog.
 
 ## Business contracts
 
@@ -82,7 +82,7 @@ SpeechPerception uses the internal update function. The endpoint verifies source
 
 The native speech check uses [SpeechDiagnosticWorkflow](SpeechDiagnosticWorkflow.swift) for synthesis, optional playback and joined cleanup.
 
-[SpeechPlayerCommands.swift](SpeechPlayerCommands.swift) validates arguments, maps parsing errors to missingAudio and checks cancellation before and after playback. Both routes to speak claim the exclusive speech.playback resource. A direct Tool fails busy when another call owns it. A scheduled reply retains its Speech channel position until the current use releases it. setVolume can run while speak holds the resource. The endpoint retains the target gain and synchronizes it when the voice service binds.
+[SpeechPlayerCommands.swift](Playback/SpeechPlayerCommands.swift) validates arguments, maps parsing errors to missingAudio and checks cancellation before and after playback. Both routes to speak claim the exclusive speech.playback resource. A direct Tool fails busy when another call owns it. A scheduled reply retains its Speech channel position until the current use releases it. setVolume can run while speak holds the resource. The endpoint retains the target gain and synchronizes it when the voice service binds.
 
 [SpeechPlayback.swift](SpeechPlayback.swift) borrows the reserved handle while Assistant continues to produce PCM. Cancellation joins producer cleanup and native playback. Each scheduled execution registers its own SpeechPlaybackControl. Pause and resume wait for the native transition. PlatformKit applies the gain and fades in place. Assistant uses gain 1 for normal volume and 0.35 for attenuation.
 

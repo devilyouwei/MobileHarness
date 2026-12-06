@@ -165,7 +165,7 @@ UI.B
 3. **完善 Actions Shell 算法**：主轨道按输入事件顺序分发，Channel 内保持 FIFO、跨 Channel 并行；作用域开始/结束通过嵌套组形成完成屏障；定时等待在主轨道执行且不获取业务资源。
 4. **迁移提示词所有权**：更新 Basic Interaction 的 `Skill.json` 注册及 Instructions.md / Instructions.zh-Hans.md 教学，按本需求的场景分别给出例子，避免同义重复。删除共享 ActionCatalog 中的 wait 教程，审计 Actions 目录内任何 Action/Skill 提示词暴露、编写或注入实现；若有 Actions 自有模型提示词/教程则移除，并迁至 Basic Interaction 或其他真实所有者。Actions 只保留 Action 管理和调度职责。
 5. **守住生命周期与容量**：沿用有界输入、Channel、Action 和 wait 深度策略；为定时等待定义明确的时长边界与失败结果。finish 对未闭合作用域显式失败；取消须加入实际运行与清理；队列溢出不得静默丢弃或伪装成功。
-6. **更新技术契约与验证**：实现后更新 Agents、Resources/Skills 与 Actions/Apps/Shell README；补充解析器和调度器回归，覆盖自闭/成对语法、秒/小数参数校验、并行/串行、嵌套、屏障、取消及无效输入。
+6. **更新技术契约与验证**：实现后更新 Agents、Resources/Skills 与 Actions/Tree/Shell README；补充解析器和调度器回归，覆盖自闭/成对语法、秒/小数参数校验、并行/串行、嵌套、屏障、取消及无效输入。
 
 以上为需求契约；实施结果与验证见下方“实施状态”。
 

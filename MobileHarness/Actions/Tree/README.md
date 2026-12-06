@@ -1,12 +1,50 @@
-# Source-built Action apps
+# Actions capability tree
 
 [Development guide](../AGENTS.md)
 
 Each App has one AppActionApp.swift entry and one public root Node. Direct members use `App.member` addresses. A child Node adds its name to the member address. Loading an App exposes its direct bound members; declared child Nodes remain unexpanded until loaded; ordinary business files do not create an intermediate Module or require another load. System retains its bare root commands.
 
+System owns the permanent root of the capability directory. [Child apps](#app-capability-tree) own their business operations and state. Its localized Node summary is stored in System.xcstrings. Its child headings list installed app paths with their own localized summaries. Loading a shipped App reveals its direct Actions, States and Instructions. The common tree retains support for deeper Nodes when explicitly declared. Declare the root with `@Node(path: "", doc: "System")`. It publishes root commands with bare canonical names and a dynamic global-variable dictionary. System names the heading and resource catalog only; root Node prose uses summary and optional doc catalog keys. The model invokes their bare names, for example `<wait></wait>`, `<load path="Album"/>` or `<send agent_id="..." text="..."/>`.
+
+## Root capability tree
+
+The root path is the empty string. The labels below show the names callers use. The business Apps attach directly to this same root. Their complete branches are shown in the [App capability tree](#app-capability-tree).
+
+```text
+System ("")
+├── load         [caller-local action]
+├── unload       [caller-local action]
+├── set          [caller-local action]
+├── unset        [caller-local action]
+├── wait         [scheduled action]
+├── send         [scheduled action, requires a peer messaging port]
+├── GlobalState  [session state]
+└── Album, Artifacts, Avatar, Camera, Device, Diagnostics, Expression,
+    History, NexArm, Settings, Speech, Task, UI, Web  [direct App nodes when bound]
+```
+
+| Command | Observable effect |
+| --- | --- |
+| `load` / `unload` | Change the app, module or Action paths visible to this role and session on its next request. Loading includes ancestors and required children. A module opens its direct actions, and an exact Action path selects that leaf. Unloading releases the named dynamic selection. Pass `recursive="true"` to also release descendant selections. By default other loads continue to expose their members and ancestor headings. |
+| `set` / `unset` | Set or remove a string in the root’s `GlobalState` map. Loaded apps share the same role/session scope. A fresh session starts empty. |
+| `wait` | Delay or join scheduled work on the current source. The [execution scheduler](../Support/Shell/README.md) owns ordering, cancellation and settlement. |
+| `send` | Deliver text to a peer Agent through the injected messaging port. This Action is present only when the host binds that port; Gateway remains the peer transport. |
+
+[SystemActions](SystemActions.swift) implements the root commands. The wait declaration directly names startWait and endWait. Its macro builds the internal phase adapter. startWait delegates directly to wait, which owns duration parsing and sleeping. The initializer injects the clock once; generated run and start callbacks capture the same Node instance. Both a single call and an opening accept an optional duration. An absent duration completes immediately; a supplied value is validated inside wait. The matching closing joins that frame's descendants without delaying a second time. The root schedules wait. The mount view marks `load`, `unload`, `set` and `unset` for caller-local dispatch. They use SystemSession, an injected port; SystemActionApp binds that port to a mutex-protected candidate mount and commits it only after success. A Node without a bound session can wait but rejects mount/cache mutations. `send` delegates to a host-injected peer messaging port and preserves the original FunctionInput for reply correlation. [System.xcstrings](Resources/System.xcstrings) supplies their English and Chinese documentation.
+
+The mount reflects its directory through toMarkdown after load or unload. The Markdown hierarchy represents expanded and available branches directly, without a duplicate tree State. A deep load retains ancestors as context.
+
+The root exposes `GlobalState` as one dictionary State. The directory lists its canonical name and map schema. Sampling adds the current session’s dictionary value, including an empty object for a new session. SystemActionApp binds its generated reader to an immutable cache snapshot from the selected mount; later mutations cannot change an issued view. GlobalState is the role/session’s free-form string cache. Set and unset are its writers. Cache keys can have the same names as tree nodes or States. GlobalState holds up to 32 keys. Keys allow 1–64 UTF-8 bytes, values allow up to 1,024 bytes, and the encoded map allows 4,096 bytes. Rejected writes leave previous values intact. Agent-owned state and app-owned read-only projections have their own declarations.
+
+[Root instructions](Resources/Instructions.en.md)
+
+## Instance authoring pattern
+
+Use this Node as the root example: constructor-injected services, computed State properties, instance Action methods and private lifecycle/helpers. @Node collects the annotated members into nodeFunctions, nodeStates and the static declaration inventory. Do not write per-Action Function properties or manual State encoders. Source callbacks use Self.method; generated code captures the owning instance. Session lifetime and scheduling selection belong to the app entry. The empty path and caller-local mount bridge are specific to System; child apps use their own stable paths and injected business services.
+
 ## App capability tree
 
-Read each address from its App down to its leaf, for example `Artifacts.Files.read`. The diagram follows the compiled App entries and their explicit child definitions. The permanent root also has its own [System members](../System/README.md#root-capability-tree).
+Read each address from its App down to its leaf, for example `Artifacts.Files.read`. The diagram follows the compiled App entries and their explicit child definitions. The permanent root also has its own [System members](#root-capability-tree).
 
 - `[action]` is a model-discoverable command when its handler is bound and the caller has access.
 - `[state]` is a read-only projection when its reader is bound.
@@ -15,7 +53,14 @@ Read each address from its App down to its leaf, for example `Artifacts.Files.re
 The diagram shows the source inventory. Host bindings determine the installed inventory, and a caller’s mount determines which members appear expanded in its prompt. Paired handlers, execution controls and fields inside a State share their parent member’s address.
 
 ```text
-(root)
+System ("")
+├── load         [action]
+├── unload       [action]
+├── set          [action]
+├── unset        [action]
+├── wait         [action]
+├── send         [action, requires a peer messaging port]
+├── GlobalState  [state]
 ├── Album
 │   ├── back  [action]
 │   ├── catalog  [state]
@@ -209,7 +254,7 @@ The diagram shows the source inventory. Host bindings determine the installed in
 
 ## Ownership and source layout
 
-Prefer App Swift files at the App directory root. Artifacts retains a Files child for file operations; Settings groups Bluetooth, Models and Provider into three independently loadable children. Album remains flat. The entry class co-locates annotated Action and State methods, their local names and injected implementation dependencies. Commands.swift files implement grouped operations. Readings.swift files read native/business observations and define reflected value structures. Other files own business lifetimes, media, resource arbitration and native adapters. Source filenames carry no runtime identity.
+The Tree root owns SystemActions.swift, SystemActionApp.swift and Resources/. Each shipped child Node has a directory matching its declared path, including [Speech.Playback](Speech/Playback/) and [Speech.Detection](Speech/Detection/). Shared App services live at the App directory root. Artifacts retains a Files child for file operations; Settings groups Bluetooth, Models and Provider into three independently loadable children. Album remains flat. The entry class co-locates annotated Action and State methods, their local names and injected implementation dependencies. Commands.swift files implement grouped operations. Readings.swift files read native/business observations and define reflected value structures. Other files own business lifetimes, media, resource arbitration and native adapters. Source filenames carry no runtime identity.
 
 The App root delegates to the same implementation service instances used by native callers. Ordinary services have no @Node, @Action or member @State declarations and no duplicate function catalogs. Reflected fact structures may use @State(fields:) in their owning files. Splitting implementation never requires another model-visible path component.
 
@@ -219,7 +264,7 @@ The App root delegates to the same implementation service instances used by nati
 
 The source index discovers AppActionApp.swift entries. Every App entry declares `@Node(path: "App", doc: "App")`. Instance @Action methods and @State readers bind to their owning Node. ArtifactsActionApp, SettingsActionApp and SpeechActionApp explicitly supply their child Node definitions and combine both owners' bound interfaces. Loading a Node exposes each bound annotated member at its canonical path. The root's definitions and appStates omit unavailable optional host dependencies. Unannotated attachment adapters appear only in the execution catalog. Camera/History/Speech append their native attachment handlers at this same entry boundary, preserving completion policy and speech pause/resume/cancel controls.
 
-The generated nodeFunctions/nodeStates contain metadata and bound methods; they are not a second service registry. Composition collects the host-bound definitions and builds the common tree. Generic tree support still permits deeper branches for other uses, with Artifacts.Files and Settings.Bluetooth providing shipped hierarchical examples; other Apps remain flat. One Action counts once regardless of lifecycle callbacks, and one State counts once regardless of fields or media. Unexpanded App hints show the available recursive totals after host binding.
+The generated nodeFunctions/nodeStates contain metadata and bound methods; they are not a second service registry. Composition collects the host-bound definitions and builds the common tree. Generic tree support still permits deeper branches for other uses, with Artifacts, Settings and Speech providing the shipped hierarchical examples. One Action counts once regardless of lifecycle callbacks, and one State counts once regardless of fields or media. Unexpanded App hints show the available recursive totals after host binding.
 
 App entries declare no new startup/resident policy. Existing caller startup references use the App path, such as UI. An unload changes visibility rather than stopping shared business objects or clearing media; the owning service lifecycle performs cleanup.
 
@@ -253,7 +298,7 @@ Task/
 
 Use App.summary and optional App.doc for root discovery; child discovery uses the complete path, such as Artifacts.Files.summary. Existing member keys remain App-relative even in a child catalog: Files.read.doc, Files.read.parameters.path.doc and optional Files.read.returns.doc. State fields use the same addressing rule, such as Bluetooth.connection.fields.phase.doc. Root members use local keys, such as openPhoto.doc and selection.fields.mediaID.doc. Types, requiredness and execution limits remain in Swift. Media bytes remain in app-owned State rather than documentation.
 
-The resource packager recursively finds catalogs and emits language-specific Foundation tables. Duplicate table filenames or missing required translations fail packaging. @Node selects the owning table without changing canonical Action or State paths. [System](../System/Resources/) follows the same layout with its empty runtime path and System catalog name.
+The resource packager recursively finds catalogs and emits language-specific Foundation tables. Duplicate table filenames or missing required translations fail packaging. @Node selects the owning table without changing canonical Action or State paths. [System](Resources/) follows the same layout with its empty runtime path and System catalog name.
 
 ## Optional localized workflow instructions
 

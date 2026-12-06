@@ -4,7 +4,7 @@
 
 ## Responsibilities and boundaries
 
-The App target packages the icon catalog and privacy manifest from this directory. [Agents](../Agents/README.md#role-configuration) packages each role’s configuration and prompts in that role’s bundle. [Actions](../Actions/Apps/README.md#static-resources) packages function translations. ModelKit manages downloadable artifacts.
+The App target packages the icon catalog and privacy manifest from this directory. [Agents](../Agents/README.md#role-configuration) packages each role’s configuration and prompts in that role’s bundle. [Actions](../Actions/Tree/README.md#static-resources) packages function translations. ModelKit manages downloadable artifacts.
 
 ## Upstream and downstream
 

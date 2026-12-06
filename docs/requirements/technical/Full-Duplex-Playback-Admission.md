@@ -20,7 +20,7 @@ Assistant 保留原生播放器回执和同会话播放历史，在既有 `agent
 
 播放事实使用原生首块 schedule 后回调的单调时间；回调产生至多一个被播放生命周期加入的发布任务，结束等待开始通知完成后发布配对终态。Assistant 保留最多 32 个播放区间，400 ms 内同会话片段共用 burst 起点；历史淘汰后带 coverage 边界，早于可证明历史的音频拒绝并计数，不将未知旧 PCM 当作静音期。SpeechPerception 通过只读快照查询，保留捕获时间映射，不添加音频事件队列。
 
-修改文件除上表外包含 Agents/AgentHostBindings、Agents/SpeechPerception/VoiceAgentSession 以及 Actions/Apps/Speech/Listening/VoiceSessionConnections 的播放回调时间参数；类型与策略放在现有 SpeechBoundaryPolicy.swift，避免新增目录。同步 DeepFilterNet3 文档的“每句不重置缓存”描述：显式 ASR 冷却现在必须清理缓存。DSP 输出切片使用 capture-scoped 严格递增序号，不复用大包序号；回归替身保留真实 Silero 的序号校验。回归覆盖空结果冷却、缓存晚到、起播保护、分片合并、维持门槛及取消隔离；既有合成测试须使用与 capturedAt 一致的时序，不将极速注入音频误当真实时间。
+修改文件除上表外包含 Agents/AgentHostBindings、Agents/SpeechPerception/VoiceAgentSession 以及 Actions/Tree/Speech/Listening/VoiceSessionConnections 的播放回调时间参数；类型与策略放在现有 SpeechBoundaryPolicy.swift，避免新增目录。同步 DeepFilterNet3 文档的“每句不重置缓存”描述：显式 ASR 冷却现在必须清理缓存。DSP 输出切片使用 capture-scoped 严格递增序号，不复用大包序号；回归替身保留真实 Silero 的序号校验。回归覆盖空结果冷却、缓存晚到、起播保护、分片合并、维持门槛及取消隔离；既有合成测试须使用与 capturedAt 一致的时序，不将极速注入音频误当真实时间。
 
 ## 目标与范围
 
@@ -81,7 +81,7 @@ SpeechPerception 自有的播放感知接纳状态放在现有目录内。播放
 | 所有者与预期文件 | 变更职责 |
 | --- | --- |
 | PlatformKit/Audio：AppleAudioIO.swift、现有 Audio 契约 | 提供通用、带身份与单调时间的播放开始/结束事实；说明 schedule/输出延迟边界，不判断用户或起播屏蔽策略 |
-| Actions/Apps/Speech/Listening：VoiceNativeEffects.swift、VoiceSessionCoordinator.swift、VoiceSessionConnections.swift；必要时 Actions/Support/Contracts | 把当前执行的播放身份和原生事实通过窄端口传出；取消/失败/停止都有配对终态，禁止旧结束覆盖新播放 |
+| Actions/Tree/Speech/Listening：VoiceNativeEffects.swift、VoiceSessionCoordinator.swift、VoiceSessionConnections.swift；必要时 Actions/Support/Contracts | 把当前执行的播放身份和原生事实通过窄端口传出；取消/失败/停止都有配对终态，禁止旧结束覆盖新播放 |
 | Agents/Assistant：AssistantSpeechOutput.swift、现有 runtime binding | 保持播放占用查询；区分准备、原生已开始与结束事实，不用 replyActive 代替播放状态 |
 | Agents/SpeechPerception：SpeechPerceptionAgent.swift、SpeechBoundaryPolicy.swift、VoiceActivitySegmenter.swift、SpeechPCMPreparation.swift；必要时同目录新增策略文件 | 拥有接纳状态机、起声/维持分离、候选缓冲、捕获时间映射与取消隔离 |
 | Agents/AgentRuntime.swift、App/Composition 现有装配 | 注入上述窄端口；不引入 Agents 对 Actions 实现细节或基础模块之间的新依赖 |
@@ -176,7 +176,7 @@ Assistant 接纳有效打断时，锁定当前请求中已经发出的 Action �
 
 ### 预期归属与验证
 
-播放进度事实由 PlatformKit/Audio 提供通用能力，Actions/Apps/Speech 负责播放执行及身份，Assistant 负责轮次、打断决策与模型上下文，Storage 负责持久化契约；SpeechPerception 负责 VAD/ASR 事实，AgentRuntime 只做窄接口装配。具体接口、文件和是否需要模型，须在实施前根据现有代码和实验结果确定；不引入基础模块对上层业务的依赖。
+播放进度事实由 PlatformKit/Audio 提供通用能力，Actions/Tree/Speech 负责播放执行及身份，Assistant 负责轮次、打断决策与模型上下文，Storage 负责持久化契约；SpeechPerception 负责 VAD/ASR 事实，AgentRuntime 只做窄接口装配。具体接口、文件和是否需要模型，须在实施前根据现有代码和实验结果确定；不引入基础模块对上层业务的依赖。
 
 先记录可复现基线，再分项比较，不将多个未验证策略同时上线。自动化覆盖播放部分完成和未起播、身份隔离、错误及取消、短指令与附和、ASR 空结果/迟到、误打断恢复、语义端点超时和既有 40 窗屏障回归。真机分别覆盖外放与耳机、不同音量和噪声、用户轻声/短指令/思考停顿，记录误打断率、有效打断召回、起声至停止播放的 P50/P95、用户说完到回复延迟和上下文错认已播放内容的次数。指标门槛及样本量在实验设计时确定；模拟器、替身测试和编译不能替代物理设备及真实模型验收。
 

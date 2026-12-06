@@ -9,7 +9,7 @@
 - 移除 Storage.Files.models；下载源、语音等业务偏好转入 settings。偏好搬迁必须避免静默重置旧设置。
 - 后台事件交接收敛到 ModelKit；App 仅转交 OS 事件。保持容量上限与完成语义。
 - URL 支持校验后的单文件 urlFile 与 ZIP（urlArchive），制品声明可通过 ModelKit 的目录接口添加或更新；更新必须先移除已安装版本，不能覆盖在用模型。URL ZIP 与 Hugging Face 采用系统后台传输；URL 下载补齐与确切 URL 绑定的持久化 resume data，失败/取消清理可观察，恢复校验与原安装发布围栏一致。
-- 更新 ModelKit、Management、Actions/System/ModelResources、Storage/Files、App/Composition、App/Lifecycle、Resources 及总体技术设计。更新边界检查验证无外部模型存储耦合。
+- 更新 ModelKit、Management、Actions/Tree/ModelResources、Storage/Files、App/Composition、App/Lifecycle、Resources 及总体技术设计。更新边界检查验证无外部模型存储耦合。
 
 验证：文件存储的持久化、越界/符号链接、错误收据、安装发布/移除；下载恢复契约；运行 scripts/check.sh 和可用时 scripts/build-ios.sh。原生后台唤醒与真机网络续传需单列验收，不以替身测试代替。
 

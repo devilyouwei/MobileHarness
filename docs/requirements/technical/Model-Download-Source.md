@@ -6,7 +6,7 @@ Agent Brains 与 speech 资源页面共用即时选择的下载源，移除独�
 
 ModelResourcePreferencesService 在无持久偏好时读取系统首选语言：zh（含简繁体）使用 https://hf-mirror.com，英文及其他语言使用 https://huggingface.co。已保存的用户选择优先，不因语言变化覆盖。系统语言作为可注入闭包用于测试，不依赖 UI 的 App Language 设置。
 
-涉及 UI/Settings/ModelResourcesView.swift、UI/Shared/Localizable.xcstrings、Actions/System/ModelResources/ModelResourcePreferencesService.swift；同步 Settings 与 ModelResources README。模块边界与跨模块流程不变。补充默认语言、保留已有偏好及在途下载源隔离测试，执行 scripts/check.sh 和 scripts/build-ios.sh；原生 UI 与实际网络下载另行验收。
+涉及 UI/Settings/ModelResourcesView.swift、UI/Shared/Localizable.xcstrings、Actions/Tree/ModelResources/ModelResourcePreferencesService.swift；同步 Settings 与 ModelResources README。模块边界与跨模块流程不变。补充默认语言、保留已有偏好及在途下载源隔离测试，执行 scripts/check.sh 和 scripts/build-ios.sh；原生 UI 与实际网络下载另行验收。
 
 ## 实施结果
 

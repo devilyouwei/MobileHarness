@@ -18,7 +18,7 @@ For Web page scrolling, the completion point is WebKit's measured change in vert
 
 1. Use iOS Simulator for UI verification. The isolated `Tests/UI/Window/PresentationCaptureProbe.swift` fixture confirmed the UIKit, WebKit, Metal and independent overlay markers in two frames. Physical capture and model parity remain separate acceptance items.
 2. Composite the onscreen App host and its own overlay windows with UIKit in `UI/Shared`. Resolve the capture bounds through the mounted pane in `UI/Components/Window/WindowHost.swift`. Reuse window restore/focus and confirm Home visibility, and wait for target presentation before capturing. Report stale or incomplete capture as a failure.
-3. Register the independent Actions through `Actions/Apps/UI` and `ActionsBusinessAssembly`. Pin each image to its result and reuse the `Agents/Support/Chat` model attachment path. Use the same encoded image for user preview. Route `tap` and `swipe` through the live registered controls and scroll containers, rejecting invalid or stale targets.
+3. Register the independent Actions through `Actions/Tree/UI` and `ActionsBusinessAssembly`. Pin each image to its result and reuse the `Agents/Support/Chat` model attachment path. Use the same encoded image for user preview. Route `tap` and `swipe` through the live registered controls and scroll containers, rejecting invalid or stale targets.
 4. Cover restore, focus, navigation, capture identity, stale input and scroll boundaries in engineering tests. Verify actual Web and camera window captures and the model attachment on device. Update the owning UI, Actions, Agents and architecture READMEs with implemented contracts.
 
 [Approved plan](https://chatgpt.com/space/page_4275a053439c8191a284e4e0a6a7f13a)

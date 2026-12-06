@@ -16,15 +16,15 @@ The three visible lanes generally exist, but the implementation does not uniform
 
 ### 1. Bluetooth page visibility performs business work outside the request path
 
-[ActionsUIFacades](../../MobileHarness/Actions/Composition/ActionsUIFacades.swift) injects direct pageVisibility callbacks into BluetoothInteractionWorkflow. UI page appearance calls openPage, which reaches [NexArmControlService.openPage](../../MobileHarness/Actions/Apps/NexArm/NexArmControlService.swift): it starts scanning when disconnected. Page disappearance stops scanning through the same direct service path. Explicit scan/stop buttons instead submit DeviceInput through Agent/Gateway execution.
+[ActionsUIFacades](../../MobileHarness/Actions/Composition/ActionsUIFacades.swift) injects direct pageVisibility callbacks into BluetoothInteractionWorkflow. UI page appearance calls openPage, which reaches [NexArmControlService.openPage](../../MobileHarness/Actions/Tree/NexArm/NexArmControlService.swift): it starts scanning when disconnected. Page disappearance stops scanning through the same direct service path. Explicit scan/stop buttons instead submit DeviceInput through Agent/Gateway execution.
 
 This makes equivalent discovery operations follow different admission, correlation and result paths. Separate presentation visibility from discovery intent and route discovery business requests through the owning Agent. Keep the existing immediate motor stop/fence mechanism explicit: it is a physical-control safety/cancellation path, not ordinary presentation, and must not be delayed merely to standardize request routing.
 
 ### 2. Diagnostic UI has a separate execution path
 
-MossValidationView invokes [SpeechDiagnosticWorkflow](../../MobileHarness/Actions/System/Diagnostics/SpeechDiagnosticWorkflow.swift) directly. It loads a model, synthesizes audio and plays through the native audio capability without Agent/Gateway execution. The DEBUG chat validation similarly invokes ChatDiagnosticWorkflow through a validation closure. Neither operation is presentation-only. Audio detection, by contrast, already uses typed requests consumed by ApplicationControl and the Speech.Detection.run endpoint.
+MossValidationView invokes [SpeechDiagnosticWorkflow](../../MobileHarness/Actions/Tree/Speech/SpeechDiagnosticWorkflow.swift) directly. It loads a model, synthesizes audio and plays through the native audio capability without Agent/Gateway execution. The DEBUG chat validation similarly invokes ChatDiagnosticWorkflow through a validation closure. Neither operation is presentation-only. Audio detection, by contrast, already uses typed requests consumed by ApplicationControl and the Speech.Detection.run endpoint.
 
-The diagnostic bypass is explicitly documented in the existing [diagnostics design](../../MobileHarness/Actions/System/README.md#diagnostics); it is not a newly discovered regression. It conflicts with applying the established routing rule universally. Either migrate diagnostic business requests to the standard path or explicitly scope and document a diagnostic execution exception; do not classify them as direct UI response.
+The diagnostic bypass is explicitly documented in the existing [diagnostics design](../../MobileHarness/Actions/Tree/README.md#diagnostics); it is not a newly discovered regression. It conflicts with applying the established routing rule universally. Either migrate diagnostic business requests to the standard path or explicitly scope and document a diagnostic execution exception; do not classify them as direct UI response.
 
 ### 3. Touch transaction completion is not consistent across roles
 

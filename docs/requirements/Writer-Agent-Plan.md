@@ -18,7 +18,7 @@
 
 Writer 独立于 Assistant 的模型选择、上下文、工作流和协议；原生工具控制与原始内容生成请求分离，不使用 XML/Channel。首期 HTML/CSS/JS、Markdown、TXT；DOCX 后续扩展。Assistant 短委托，原始请求由授权运行时绑定，源码不进入 Assistant 历史。远程浏览保留。
 
-Agents/Writer 拥有控制循环、内容流、任务和上下文；Actions/Apps/Artifacts 拥有确定性工作区、版本、编辑事务、草稿；Actions/Apps/Web 保留浏览/呈现；Gateway 直接调用身份/取消/结果；UI 多页面与增量预览；Storage/ModelKit 保持基础模块独立。App 通过中立契约组合，不新增第一层模块或编译目标。
+Agents/Writer 拥有控制循环、内容流、任务和上下文；Actions/Tree/Artifacts 拥有确定性工作区、版本、编辑事务、草稿；Actions/Tree/Web 保留浏览/呈现；Gateway 直接调用身份/取消/结果；UI 多页面与增量预览；Storage/ModelKit 保持基础模块独立。App 通过中立契约组合，不新增第一层模块或编译目标。
 
 ## 实施顺序与接口
 
@@ -47,12 +47,12 @@ Agents/Writer 拥有控制循环、内容流、任务和上下文；Actions/Apps
 
 ## 编辑工具、原生文件操作与实时呈现细化
 
-用户补充约束：参考 DeepSeek Harness 的编辑工具源码、工具提示词和工作流，以及 Claude Code 官方公开工具与预览文档；不复制桌面 Shell 执行环境，不改框架级设计。创作策略、工具说明、格式 Instruction、相关文件上下文、生成与修正循环统一由 Agents/Writer 拥有。Actions/Apps/Artifacts 可扩充确定性业务执行，Storage/UI/ModelKit 只提供既有职责范围内的基础能力。不改变 Agent 委托、Gateway 协议、ChannelScheduler 或基础模块依赖方向，不引入新的通用 Agent 框架。
+用户补充约束：参考 DeepSeek Harness 的编辑工具源码、工具提示词和工作流，以及 Claude Code 官方公开工具与预览文档；不复制桌面 Shell 执行环境，不改框架级设计。创作策略、工具说明、格式 Instruction、相关文件上下文、生成与修正循环统一由 Agents/Writer 拥有。Actions/Tree/Artifacts 可扩充确定性业务执行，Storage/UI/ModelKit 只提供既有职责范围内的基础能力。不改变 Agent 委托、Gateway 协议、ChannelScheduler 或基础模块依赖方向，不引入新的通用 Agent 框架。
 
 ### 工具与上下文
 
 - 在现有 Writer 工作流内细化工具 schema、使用提示和错误修复指引：文件发现 → 读取关联内容 → 定位修改 → 流式生成 → 查看差异与预览诊断 → 修正 → 发布。无需固定执行全部步骤，已知目标可直接读取；Writer 决定何时 render；普通编辑不触发预览，edit(preview=stream) 显式开启该次编辑的流式预览。
-- 文件工具覆盖项目内目录/文件的增删改查，以及移动、重命名；使用项目相对路径，支持嵌套目录。由 Actions/Apps/Artifacts 管理作品目录语义、入口引用和版本；原生调用 StorageFiles 受控 workspaces 命名空间，不执行 Shell、命令行搜索或进程。不得把临时预览目录或宿主绝对路径变成模型可写根。通用文件接口确有缺项时只补基础文件操作，不把作品规则下沉 Storage。
+- 文件工具覆盖项目内目录/文件的增删改查，以及移动、重命名；使用项目相对路径，支持嵌套目录。由 Actions/Tree/Artifacts 管理作品目录语义、入口引用和版本；原生调用 StorageFiles 受控 workspaces 命名空间，不执行 Shell、命令行搜索或进程。不得把临时预览目录或宿主绝对路径变成模型可写根。通用文件接口确有缺项时只补基础文件操作，不把作品规则下沉 Storage。
 - 读取返回行号、范围、文件版本和内容引用；查询支持路径过滤、匹配上下文、有界分页和明确截断信息。精确定位失败、目标不唯一、文件版本冲突必须返回可供 Writer 重新读取/定位的错误。文件版本隔离，修改一个文件不使其他未变化文件的引用失效。
 - 工具参数携带短编辑意图、目标和关联内容引用；宿主为内容请求装配实际相关文件片段，保留路径/版本并控制上下文预算。不可只传文件名，也不可要求控制模型把读过的源码再复制到参数。源码/替换片段仍采用原始内容流，不退回 XML 或大段 JSON 源码参数。
 - 增加修改差异、成组修改、移动/重命名和版本恢复。成组修改先在草稿验证，发布沿用既有不可变版本/CAS；不宣称底层多文件操作天然原子。失败、取消及部分草稿保留的语义须明确。
@@ -68,7 +68,7 @@ Agents/Writer 拥有控制循环、内容流、任务和上下文；Actions/Apps
 
 ### 文件范围与验收
 
-主要涉及 Agents/Writer/Workflow/WriterWorkflow.swift 与域内工具定义/Instruction、Actions/Apps/Artifacts/ArtifactEditing.swift、ArtifactService.swift、ArtifactWorkspace.swift、ArtifactPresentation.swift、ArtifactContentParser.swift；UI/Components/Web 只在基础页面更新/诊断接口确有需要时扩展。Storage/Files 只在现有原生接口无法覆盖操作时补通用能力。实施后同步各拥有目录 README；不把本节待实现行为写成技术 README 的现有契约。
+主要涉及 Agents/Writer/Workflow/WriterWorkflow.swift 与域内工具定义/Instruction、Actions/Tree/Artifacts/ArtifactEditing.swift、ArtifactService.swift、ArtifactWorkspace.swift、ArtifactPresentation.swift、ArtifactContentParser.swift；UI/Components/Web 只在基础页面更新/诊断接口确有需要时扩展。Storage/Files 只在现有原生接口无法覆盖操作时补通用能力。实施后同步各拥有目录 README；不把本节待实现行为写成技术 README 的现有契约。
 
 验收重点：跨文件选择器/脚本引用一致，搜索超限可继续，Unicode 行范围与精确定位，单文件版本冲突隔离，目录操作沙盒与入口一致性；流末尾强制刷新、随机分片、不完整 HTML/CSS/JS、CSS/JS 单独变化、删除/重命名刷新、多文件一致快照；双窗口并行、关闭/恢复、取消与迟到帧隔离。自动化/模拟器渲染结果与真实模型、真机体验分别记录。
 
@@ -88,7 +88,7 @@ Agents/Writer 拥有控制循环、内容流、任务和上下文；Actions/Apps
 
 职责与文件：Agents/Writer 增加域内请求记录器，复用 StorageChat.ConversationHistoryStore/ConversationRecordStore，并以 agent=writer 绑定 App 已注入的同一 SQLite Chat/Task repositories；不把写作内容混入 Assistant，也不新建 SQLite 旁路。每个真实模型请求保留独立历史输入与请求证据，标注任务、项目和控制/内容阶段，失败/取消收尾入库。原始工具结果保留在后续请求上下文；截图经 CapturedPhotoStore 保存并记录受身份约束的 imageReferences，避免将多MB二进制重复塞进文本列。正常文本与工具事件在内存有界累积，完成边界 SQLite 提交，进程中断沿用现有 interrupted 恢复语义。
 
-UI/Settings 增加 Writer 记录与作品展示接口/页面，复用 ConversationHistoryView 及其 JSON 分享。App/Composition 仅组合 Writer 历史 store、Actions 历史查询适配与 UI 状态；Actions/Apps/Artifacts 增加作品列举、单文件读取、原文件导出和 PDF 导出服务。记录浏览与作品导出独立于创作任务生命周期，单次页面操作可取消，不影响 Writer。原文件导出使用系统分享，项目批量导出使用保持相对目录的归档。导出基于固定作品/草稿快照，明确区分草稿和已发布版本。
+UI/Settings 增加 Writer 记录与作品展示接口/页面，复用 ConversationHistoryView 及其 JSON 分享。App/Composition 仅组合 Writer 历史 store、Actions 历史查询适配与 UI 状态；Actions/Tree/Artifacts 增加作品列举、单文件读取、原文件导出和 PDF 导出服务。记录浏览与作品导出独立于创作任务生命周期，单次页面操作可取消，不影响 Writer。原文件导出使用系统分享，项目批量导出使用保持相对目录的归档。导出基于固定作品/草稿快照，明确区分草稿和已发布版本。
 
 UI/Components/Web 仅补通用本地文档 PDF 能力：受控读取根、禁用外部资源、独立页面，不占用正在创作的窗口；Markdown/TXT 使用现有转换器，HTML 使用 WebKit。PDF 按 A4 页面生成，验证非空/容量/页数；有界准入、超时和取消，临时文件通过 StorageFiles 导出命名空间管理并清理。复杂布局、动画导出为静态页面，不宣称完全支持所有浏览器打印样式。
 
@@ -108,7 +108,7 @@ UI/Components/Web 仅补通用本地文档 PDF 能力：受控读取根、禁用
 
 沿用 AgentTaskSignal 与 AgentTaskContent，在现有 Agents/Support/Communication 目录扩充可选版本化 Writer 事件元数据，包含 eventID、序号、类型及作品/窗口身份。started/progress 更新状态；userInput/completed/failed/cancelled 进入 Assistant 同一有界 FIFO，触发模型面向用户回复，不再固定文本播报。移除 writerNotices 旁路。保持可信来源和原会话关联、事件去重、显式容量失败，Writer 有界重送通知不重跑创作。语音只打断当前播报，最终识别与 Agent 消息按接纳顺序处理。
 
-Writer 先经 Gateway direct 建立工作区和窗口再请求模型；Actions/Apps/Artifacts 负责准备占位和既有作品展示，原 render/流式预览机制保留。Actions/Apps/UI/Runtime 依据任务日志投影独立 Writer 紫色灵动岛详情，与语音状态并存，保留终态，阶段变化展开，普通进度尊重手动收起。UI 仅增加通用紫色 tone。所有长任务保持根拥有，现有 SQLite 保存输入/状态/历史，不新增目录或框架调度机制。
+Writer 先经 Gateway direct 建立工作区和窗口再请求模型；Actions/Tree/Artifacts 负责准备占位和既有作品展示，原 render/流式预览机制保留。Actions/Tree/UI/Runtime 依据任务日志投影独立 Writer 紫色灵动岛详情，与语音状态并存，保留终态，阶段变化展开，普通进度尊重手动收起。UI 仅增加通用紫色 tone。所有长任务保持根拥有，现有 SQLite 保存输入/状态/历史，不新增目录或框架调度机制。
 
 涉及 Task Actions/绑定、Assistant 默认 Skill/提示词、ChatWorker 接纳及上下文、Writer 状态/消息、Artifacts 准备、Island 投影及通用颜色。实现后同步各拥有目录 README 和整体流程文档。回归覆盖默认直接委托、单任务竞争、追问/定向回应、FIFO/去重/满队列/终态、窗口早于模型、岛并存与历史；执行 check.sh、build-ios.sh，独立标注原生模拟器/真机/真实模型可验收范围。
 
@@ -149,7 +149,7 @@ ModelKit 提供角色无关的思考策略（最低/允许推理）和独立本�
 
 ## 按委托任务组织历史与作品（2026-11-03）
 
-实施已确认计划：共享 SQLite 中增加长期委托任务与执行关联，稳定 taskID 对应 Writer 对话和独立 StorageFiles 项目，每次执行使用新 runID。现有 tasks 行表示执行，新增关联记录保留原目标与项目；来源 Assistant 对话采用可置空关联。续作重新激活原 Writer 对话；强制替代先取消并加入清理后再接纳。模型上下文从本任务历史恢复，工具调用仍保存原生结构。Writer 设置入口改为分页任务列表，详情展示请求与原生工具，菜单分享记录/显示文件，文件支持预览及现有导出。所有代码在现有目录内完成，更新 Storage、Agents/Writer、UI/Settings、Actions/Apps/Artifacts 和整体文档；执行完整检查、iOS 构建并区分自动化和设备验收。
+实施已确认计划：共享 SQLite 中增加长期委托任务与执行关联，稳定 taskID 对应 Writer 对话和独立 StorageFiles 项目，每次执行使用新 runID。现有 tasks 行表示执行，新增关联记录保留原目标与项目；来源 Assistant 对话采用可置空关联。续作重新激活原 Writer 对话；强制替代先取消并加入清理后再接纳。模型上下文从本任务历史恢复，工具调用仍保存原生结构。Writer 设置入口改为分页任务列表，详情展示请求与原生工具，菜单分享记录/显示文件，文件支持预览及现有导出。所有代码在现有目录内完成，更新 Storage、Agents/Writer、UI/Settings、Actions/Tree/Artifacts 和整体文档；执行完整检查、iOS 构建并区分自动化和设备验收。
 
 工作区初始化失败补充：项目身份在调用 start 前先通过 Storage 绑定，记录 workspaceReady；尚未就绪的同一预留 ID 可幂等建立目录，窗口成功后再确认 ready。窗口呈现失败保留相同任务/项目身份和已有草稿；已就绪目录丢失必须报错，不自动创建替代项目。Artifacts start 的内部 createProject 参数只用于受信运行时，模型工具循环不接受 start/resume。补测窗口首次失败后续作仍使用同一目录。
 
@@ -259,15 +259,15 @@ Assistant 验证认证 Writer 来源及 SQLite 中的 taskID/runID/终态通知�
 
 ### Writer 自有灵动岛呈现与 UI 状态编排（2026-11-04）
 
-WriterAgent 根据自身接纳、工作区就绪、实际步骤、等待输入、暂停恢复、取消清理和终态发布灵动岛内容，不再通过 Assistant 通知、Task 日志或 IslandDomainPresentation 推断。删除 Actions/Apps/UI/Runtime 中 writerContent 的日志投影，普通前台任务继续排除 Writer。Writer 域新增展示适配文件（既有 Writer 目录内），内容、紫色身份、简短目标与阶段摘要由 Writer 拥有；同一角色根的稳定活动身份跨委托复用，每次新 run/等待/终态改变 expansionID，普通进度尊重手动收起。长目标/步骤仅按 UI 展示契约投影，不截断模型或持久历史。
+WriterAgent 根据自身接纳、工作区就绪、实际步骤、等待输入、暂停恢复、取消清理和终态发布灵动岛内容，不再通过 Assistant 通知、Task 日志或 IslandDomainPresentation 推断。删除 Actions/Tree/UI/Runtime 中 writerContent 的日志投影，普通前台任务继续排除 Writer。Writer 域新增展示适配文件（既有 Writer 目录内），内容、紫色身份、简短目标与阶段摘要由 Writer 拥有；同一角色根的稳定活动身份跨委托复用，每次新 run/等待/终态改变 expansionID，普通进度尊重手动收起。长目标/步骤仅按 UI 展示契约投影，不截断模型或持久历史。
 
 展示通过现有内部 UI.Island.present Tool 经 Gateway direct 执行，不进入 ChannelScheduler，也不暴露给 Writer 模型。使用独立于委托会话和已退休任务权限的呈现上下文；Writer 域独立有界 latest-value worker（一个在途、一个最新待投递内容），串行 revision 和 run 围栏阻止旧状态覆盖新任务。拒绝或暂不可用保留明确失败并重投最新事实，不影响模型、文件、终态持久化或新委托；根停止取消并加入展示 worker。通知重投不触发 UI 重放，Assistant 完全不负责 Writer 展示。
 
 UI Island 继续拥有多来源状态中心的双区域仲裁、布局、可中断动画、收起偏好和系统投影。IslandContent 的任意数字 rank 改为 UI 自有通用语义 priority（background/low/normal/high/attention/critical），优先级顺序由组件定义，同等级按最新实际内容排序；详情与实时状态独立选择，语音顶部可与 Writer 详情并存。更新现有领域生产者及测试到当前字段，不保留旧 rank 解码。动画数值与几何不下放给业务。此为组件内容接口调整，不修改 Gateway、ChannelScheduler 或基础框架。
 
-涉及 Agents/Writer、Actions/Apps/UI/Runtime、UI/Components/Island、现有角色能力声明/Xcode导航及相关测试；实现后同步这些 README、Agents/UI/Actions 模块和总体设计。验证：Assistant 拒收全部通知仍实时显示开始/步骤/完成；展示暂不可用不阻塞创作，恢复只显示最新状态；新任务/续作不受旧回调影响；等待/失败/取消/暂停状态；语音并存、手动收起、新阶段展开、语义排序、真实动画回执围栏和根清理。运行 check.sh 与 build-ios.sh，真实模型/原生UI/真机验收单独记录，不以替身代替。
+涉及 Agents/Writer、Actions/Tree/UI/Runtime、UI/Components/Island、现有角色能力声明/Xcode导航及相关测试；实现后同步这些 README、Agents/UI/Actions 模块和总体设计。验证：Assistant 拒收全部通知仍实时显示开始/步骤/完成；展示暂不可用不阻塞创作，恢复只显示最新状态；新任务/续作不受旧回调影响；等待/失败/取消/暂停状态；语音并存、手动收起、新阶段展开、语义排序、真实动画回执围栏和根清理。运行 check.sh 与 build-ios.sh，真实模型/原生UI/真机验收单独记录，不以替身代替。
 
-本节已实现并同步技术文档：Writer 自有任务岛通过内部 Gateway direct Tool 发布，日志反向投影删除，UI 语义优先级及既有动画/布局归组件统一拥有。脚本模型下真实 Gateway/Island Actions/Apps/UI 状态验证通过，完整 check.sh 与四目标 build-ios.sh 通过。真机安装、真实模型与原生动画交互未作为本次通过证据；详见 docs/validation/Writer-Agent.md 对应章节。
+本节已实现并同步技术文档：Writer 自有任务岛通过内部 Gateway direct Tool 发布，日志反向投影删除，UI 语义优先级及既有动画/布局归组件统一拥有。脚本模型下真实 Gateway/Island Actions/Tree/UI 状态验证通过，完整 check.sh 与四目标 build-ios.sh 通过。真机安装、真实模型与原生动画交互未作为本次通过证据；详见 docs/validation/Writer-Agent.md 对应章节。
 
 ### 真机 task_5 调查与 Writer 有限恢复循环（2026-11-04）
 
@@ -366,7 +366,7 @@ BasicSkill/Assistant指令与各Skill description讲清用途、何时加载及�
 按用户要求移除重复的delegateTask模型入口及绑定，不保留别名。BasicSkill仍集中暴露调度的XML Task Actions。startTask(goal,execution?,executor?,skills?,taskID?,replaceCurrent?,title?,entry?,businessContract?,payload?)：execution默认foreground，由当前Agent处理，只有goal/skills/execution合法；background必须给executor，表示不能直接与用户对话的后台执行者。当前创作执行者writer使用可信writer.author契约，运行时附原始输入；taskID续作、replaceCurrent取消加入、title/entry仅属于Writer，不允许模型为Writer指定业务协议/目录/Skills。其他已注册后台契约保留既有businessContract/payload和Skills验证机制，用于受信宿主/未来Agent或进程适配端点；不增加进程执行器、不扩大现有授权。
 startTask后台分支不创建或结束Assistant前台Task，不更改其Skill目录；只等待接纳，保持Writer独立loop/窗口/上下文。前台startTask仍独占一次XML响应以等待目录提交；后台也使用单Action响应等待接纳，但无需先开前台Task或加载writing。Writer事件不能自动发起新任务；同一用户输入最多尝试一次Writer后台启动，busy/替代/续作围栏保持。
 cancelTask(reason,taskID?)省略ID只取消当前前台Task；带实际后台ID则请求执行者清理，接纳不等于已取消，终态仍由执行者确认。finishTask只关闭当前前台Task，不能宣告后台成功。sendMessage(taskID,text,interactionID?)仅补充后台输入，取消统一走cancelTask，不再使用type参数。后台通信继续由Gateway既有TaskSignal/所有权校验传输，不修改框架级调度。当前交互输入仍限制为Writer契约。
-涉及Actions/System/Task定义及目录绑定、Agents/Support/Chat分流/取消、Basic/Writing/Assistant提示及示例、模型回归场景和测试；实现后同步这些拥有者README、Agents整体和跨模块说明，保留旧验证报告原样。验证前台/后台共存、默认入口无delegateTask、Writer新建/续作/替代和异常拒绝、后台取消/原生模型隔离、过期交互、通知不递归启动及旧参数拒绝。执行check和iOS构建，不清空真机数据库，不自动覆盖设备正在运行的任务。
+涉及Actions/Tree/Task定义及目录绑定、Agents/Support/Chat分流/取消、Basic/Writing/Assistant提示及示例、模型回归场景和测试；实现后同步这些拥有者README、Agents整体和跨模块说明，保留旧验证报告原样。验证前台/后台共存、默认入口无delegateTask、Writer新建/续作/替代和异常拒绝、后台取消/原生模型隔离、过期交互、通知不递归启动及旧参数拒绝。执行check和iOS构建，不清空真机数据库，不自动覆盖设备正在运行的任务。
 
 Task Action统一入口已实现：生产注册/提示/当前README不再包含delegateTask；startTask前后台分流、executor、cancelTask后台ID和输入专用sendMessage落地。完整check及iOS四目标构建exit0；38个委托/FIFO用例、取消证据和提示预算通过。历史验证资料保留；本轮未安装真机或运行真实Provider，详见docs/validation/Task-Action-Unification.md。
 
@@ -380,7 +380,7 @@ Writing Skill 的命名、作品管理归属和重复教学调整留到[统一�
 
 Agents/Support 的共享发布机制维护稳定 owner/session、递增 revision、一个在途加一个最新待发内容，支持 present/end、可观察失败及停止加入。Writer 仅维护业务阶段；AssistantExecutionSession 根据现有 AgentRuntime 的 Skill 状态订阅发布自己前台任务的活动，通过已注册 Gateway 内部展示工具执行，不增加模型工具、不改变 Assistant XML 调度协议。删除 Actions 从任务日志推导 Task 岛的重复生产者。相机、蓝牙和实际语音播放仍由 Actions 的能力拥有者投影，不移入不拥有这些状态的 Agent。UI 继续统一布局、动画和优先级。
 
-涉及 WriterIslandPresentation/WriterAgent、Support/IndependentOutputWorkflow、Assistant/AssistantExecutionSession/AssistantProcessing、AgentRuntime、Actions/Apps/UI/Runtime/IslandDomainPresentation 和相关 README。复用现有目录与注册，不增加框架调度器。测试各类终态撤下、迟到更新、替换 run、失败重投、停止清理、其他活动保持及 Assistant 前台生命周期；运行 check.sh、build-ios.sh，自动化与真机验收分开记录。
+涉及 WriterIslandPresentation/WriterAgent、Support/IndependentOutputWorkflow、Assistant/AssistantExecutionSession/AssistantProcessing、AgentRuntime、Actions/Tree/UI/Runtime/IslandDomainPresentation 和相关 README。复用现有目录与注册，不增加框架调度器。测试各类终态撤下、迟到更新、替换 run、失败重投、停止清理、其他活动保持及 Assistant 前台生命周期；运行 check.sh、build-ios.sh，自动化与真机验收分开记录。
 
 实现细化：合并队列可能在首次 present 前只留下 end，系统提交失败也可能发生在本地已撤下之后。UI.Island.end 因而需要同 owner/revision 的幂等结束，并在未显示过的活动上保留现有有界 ledger 中的结束围栏，防止迟到旧 present 复活；不改变 remove 的严格编辑契约。权限、根 generation、正 revision、ledger 容量与跨 owner 拒绝不放宽。相关 UI 契约和回归同步维护。
 
@@ -394,7 +394,7 @@ Agents/Support 的共享发布机制维护稳定 owner/session、递增 revision
 
 视口在实际DOM提交前采样；保留视口内可复用元素的相对位置，元素缺失时保留可用滚动坐标并依法钳制。用户正在拖动／缩放／惯性滚动时不强行scrollTo，不接管触控。复用WebView自然保留缩放。完整本地重新渲染保留同一原生视图、相对缩放与滚动位置；iOS以旧画面快照作为短过渡遮罩，直到新页布局与视口恢复，遮罩不接管触摸。真正更换远程／本地安全域仍走原有隔离，关闭／不可用释放过渡与待处理工作。
 
-修改范围：Actions/Apps/Artifacts/ArtifactPresentation及README、UI/Components/Web的原生实现与README、既有WebKit/Artifacts测试和模拟器验收入口、模块及整体设计。使用既有目录，不新增依赖／框架调度器，不改变Writer模型循环或源码输出限制。一个原生变更在途、零排队；沿用查询／截图取消优先级、10秒原生操作和25秒导航期限。样式准备、取消及旧版本有界清理，不保留无界快照或observer。
+修改范围：Actions/Tree/Artifacts/ArtifactPresentation及README、UI/Components/Web的原生实现与README、既有WebKit/Artifacts测试和模拟器验收入口、模块及整体设计。使用既有目录，不新增依赖／框架调度器，不改变Writer模型循环或源码输出限制。一个原生变更在途、零排队；沿用查询／截图取消优先级、10秒原生操作和25秒导航期限。样式准备、取消及旧版本有界清理，不保留无界快照或observer。
 
 验证真实WebKit文档／原生view身份持续不变、按内容局部更新、样式与相对资源刷新、脚本禁用及显式运行、滚动／锚点／缩放、交互期间不抢位置、完整render视口恢复、取消／根关闭／观察并发；运行check.sh与build-ios.sh及现有模拟器WebKit验收，真机交互结果独立记录。前一字幕任务的未提交修改保留。
 
@@ -508,7 +508,7 @@ native解析器的CapabilityRegistry共享参数校验仍有每值4096字节，�
 
 模型可见window_N由Window组件分配，内部UUID继续维护动画/异步回执，通过统一映射供Action/State使用，不暴露内部UUID。taskID、windowID携带标题/目标/阶段等owner投影，其他内部delegate/event/interaction/request/session/dialog/revision及因果链ID不作为模型填写参数。原生Provider tool_call_id按原协议保留；人可见请求轮次仅序号，不充当身份。持久dialog身份使用UUID，SQLite内部整数主键允许保留作连接键。
 
-涉及Storage/Support、Files、Database/Tasks/Chat/SQLite，Agents/Writer与Support/Communication/Chat/Core及配置，Actions/Apps/Artifacts/System/Task/窗口，UI/Settings/Window，App装配与脚本/测试。保持编译依赖和现有模块目录，不引入新目录/调度器。先更新本计划，实施后协调各owner README和总体设计。验证Agent内编号隔离/不复用、委托幂等、目标Agent准入、续作同目录/新委托、来源会话删除、迟到事件/取消围栏、模型可见身份无UUID泄漏、SQLite重开、文件路径/导出/预览与窗口映射，运行check.sh与build-ios.sh。设备数据库仅在后续明确安装/操作时按schema规则重建。
+涉及Storage/Support、Files、Database/Tasks/Chat/SQLite，Agents/Writer与Support/Communication/Chat/Core及配置，Actions/Tree/Artifacts/System/Task/窗口，UI/Settings/Window，App装配与脚本/测试。保持编译依赖和现有模块目录，不引入新目录/调度器。先更新本计划，实施后协调各owner README和总体设计。验证Agent内编号隔离/不复用、委托幂等、目标Agent准入、续作同目录/新委托、来源会话删除、迟到事件/取消围栏、模型可见身份无UUID泄漏、SQLite重开、文件路径/导出/预览与窗口映射，运行check.sh与build-ios.sh。设备数据库仅在后续明确安装/操作时按schema规则重建。
 
 历史查询本身也需要模型可操作的可读引用，因此对话保留dialog_N作为历史查询reference，另外在SQLite对话行记录独立UUID traceID用于内部溯源；整数连接键不作为UUID使用。二者是当前契约的两层身份，而非旧协议回退。其他内部请求／委托／事件／交互均使用原生或UUID身份，展示只使用轮次／委托序号。
 
@@ -525,7 +525,7 @@ native解析器的CapabilityRegistry共享参数校验仍有每值4096字节，�
 - `MobileHarness/README.md`：移除 Part III 之后悬空的 Web/Writer 增补；通用 Assistant 委托时序、认证、接纳与完成边界归入角色通信章节，网页/作品数据流、设置、历史、模型、字幕、Island 和场景生命周期分别归入既有主题。总体设计保留跨模块契约并链接细节拥有者。
 - `MobileHarness/Agents/Assistant/README.md`：从 Web 观察章节拆出对其他 Agent 的委托契约，描述调用、运行时身份解析、结果消费与取消边界；明确通用传输机制与当前已接入 Writer 的产品能力不同。
 - `MobileHarness/Agents/Writer/README.md`：集中 Writer 的创作流程图、主动事件/持久通知、Assistant 接收侧政策链接、模型/文件恢复、历史与呈现细节；合并重复段落并将尾部内容归入对应小节。
-- `MobileHarness/Agents/README.md` 与 `MobileHarness/Actions/System/Task/README.md`：同步委托导航、所有权与当前公开参数，避免将运行时 UUID 或 Writer 专属行为写成所有执行者的通用能力。
+- `MobileHarness/Agents/README.md` 与 `MobileHarness/Actions/Tree/Task/README.md`：同步委托导航、所有权与当前公开参数，避免将运行时 UUID 或 Writer 专属行为写成所有执行者的通用能力。
 - `docs/history/Documentation-History.md`：记录本次归位及验证范围；当前技术 README 不保存整理经过。
 
 验证按当前源码核对委托/接收/取消与场景行为，检查变更文档相对路径、章节锚点、Mermaid 结构和差异格式。文档修改不运行代码构建，不据此声称模型、原生 UI 或真机验收。

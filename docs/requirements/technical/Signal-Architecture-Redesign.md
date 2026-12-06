@@ -872,7 +872,7 @@ Gateway 拥有 `SignalRequestProtocol<Request, Reply>` 类型化描述符及端�
 
 启动能力目录在 AgentContracts 中以代码注册角色实际 receiveRequest 方法和完整操作集；资源启用集合逐项校验 unknownProtocol、missingHandler、missingRequiredOperation、schemaMismatch 等，空 requests 合法。feedback 实现包含直接 Tool 的返回适配，不要求把返回值再投进 inbox；executeDirect 选择唯一直接接收链；executeReturning 为 UI 固定多步流程保留唯一配对 ToolResult 认知入口，直接值仅用于 UI 响应。
 
-相机执行入口 start/switchCamera 返回的预览流也统一为 MediaSignalListener；Actions/Apps/Camera 的 CameraRuntimePorts/CameraCoordinator、App/Composition/AgentResourceBindings 与测试替身同步改类型。receiver.begin 保留同一个原生 latest 缓冲，句柄取消只解除该代预览输出，不隐式停止硬件或关闭其他获准观察者；设备停止仍由 CameraCapturing.stopAndWait 完成。
+相机执行入口 start/switchCamera 返回的预览流也统一为 MediaSignalListener；Actions/Tree/Camera 的 CameraRuntimePorts/CameraCoordinator、App/Composition/AgentResourceBindings 与测试替身同步改类型。receiver.begin 保留同一个原生 latest 缓冲，句柄取消只解除该代预览输出，不隐式停止硬件或关闭其他获准观察者；设备停止仍由 CameraCapturing.stopAndWait 完成。
 
 持久恢复沿现有 AgentMessageRepository 增加 taskEvents/consumeTaskEvents：基于不可变消息的 SQLite rowid 提供每个 taskRef + receiver 的有界页面和持久消费游标，提交游标与 consumed_at 在单一事务更新。新增表放既有 AgentMessages schema 文件，不新增目录。新 schema 版本在现有数据库上非破坏性加表；历史协议名和 payload 不重写。Writer 的终态/拒绝 outbox 改为写 agent.task.events.v1，查询明确读取新旧版本并在 Agent 解码边界识别历史版本。sourceSession 以新消息的显式持久字段保存，未知历史字段保留为空，不用当前会话补造旧身份。
 
@@ -1025,7 +1025,7 @@ Skill.json：新增列表 `useControls`，元素为 `{path, alias}`，与 `useAc
 - 旧的 `Agent.Communication.send/publish` 本地拦截（`AgentCommunicationAdapter`、`AgentConfigurations.declaration` 中的特例、`modelCommunication`）没有任何生产 Skill 登记，仅由测试使用，与本次迁移无关，保持原状，另行清理；它与 `task.send` 是并存的两条路径，应在清理时择一保留。
 - 控制调用不再出现在 Actions 执行日志，只记录在 Assistant 的整轮记录与 Task 状态中。
 
-删除：Actions/System/Task（TaskActions、TaskControlModule、TaskControlEndpoint）、Contracts/TaskControlCapability、`BehaviorProtocolBindings` 的 Agent.Task 分支及 Control Channel、`ActionEndpoints.tasks`、`CapabilityModules`/`BehaviorAssembly` 的 taskControl 参数、`AgentHostBindings.tasks`、AgentRuntime 的 `business.tasks.handler`（改为 Agents 内部的 `AssistantControlLink`）、RuntimeLog 的 Control 颜色映射；BasicSkill 与 OutputProtocol 中“Control Channel Action”“Sole-call”类说法。
+删除：Actions/Tree/Task（TaskActions、TaskControlModule、TaskControlEndpoint）、Contracts/TaskControlCapability、`BehaviorProtocolBindings` 的 Agent.Task 分支及 Control Channel、`ActionEndpoints.tasks`、`CapabilityModules`/`BehaviorAssembly` 的 taskControl 参数、`AgentHostBindings.tasks`、AgentRuntime 的 `business.tasks.handler`（改为 Agents 内部的 `AssistantControlLink`）、RuntimeLog 的 Control 颜色映射；BasicSkill 与 OutputProtocol 中“Control Channel Action”“Sole-call”类说法。
 
 受影响：Agents（AgentCore Capability/Generation、AgentConfigurations、AgentContracts、AssistantChatWorker、AgentRuntime、CapabilityCoverage）、Actions（上述删除项）、App（装配）、Resources（BasicSkill Skill.json、Instructions、OutputProtocol、ActionCatalog 模板）、UI（RuntimeLog）、文档与测试。无新目录、模块或第三方依赖。
 

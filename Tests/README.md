@@ -56,7 +56,7 @@ Tests 只放 Swift 源码和小型工程夹具，不做模型效果评估或 ben
 | Writer 委派与发布 | Agents/Writer/WriterAgentTests、WriterWorkflowTests | 实际文件/SQLite、委派终态、报告单次发布及清理；模型/部分呈现为替身。 |
 | 语音交互 | Agents/SpeechPerception/VoiceTests、Actions/Speech/SpeechPlaybackTests | 最终识别到回复输出、音频所有权、捕获代际与停止；识别/合成/播放端点为受控替身。 |
 | 摄影与媒体保存 | Agents/Photographer、Storage/Database/AlbumTests | 图像身份、保存/回读、部分失败保留与不重复捕获；原生相机/Photos 端点独立验收。 |
-| 设置与模型资源 | Actions/System、Agents/Assistant、App/Settings、App/Resources | 校验、保存、应用、回执与错误恢复；凭据和原生服务按测试边界替换。 |
+| 设置与模型资源 | Actions/Tree、Agents/Assistant、App/Settings、App/Resources | 校验、保存、应用、回执与错误恢复；凭据和原生服务按测试边界替换。 |
 
 已有历史、窗口/Web、跟踪及诊断集成继续归其所有者。单元层覆盖参数矩阵，集成层保留独立接线与完成/失败不变量；重分类不自动复制场景。
 

@@ -1465,7 +1465,7 @@ Scope: current working-tree Assistant model collection and App generation transp
 - ❌ Required scripts/build-ios.sh failed in the Simulator target: external coreai-models/CoreAIShared cannot resolve CoreAI for arm64/x86_64 Simulator. The successful device-target build is separate evidence.
 - ❌ Full scripts/check.sh did not pass. First full run:616 IntegrationTests, one issue in bluetoothLatestSliderSupersedesPresetWhileOldAimCleanupIsJoining (`disconnected`);59 AppWorkflowTests passed. After adding the open-parser regression, second full run:617 IntegrationTests, three issues across bluetoothSettingsOverridesAgentMotionAndAimWithSharedRecipe (`disconnected`) and bluetoothForegroundAfterExhaustionAlwaysStartsANewEligibleEpisode (recovery predicate plus timeout);59 AppWorkflowTests passed. All new protocol tests passed in both applicable runs. The two disconnected fixtures passed in the final focused run; bluetoothForegroundAfterExhaustionAlwaysStartsANewEligibleEpisode also passed in isolation (15.229s). These full-run failures are not a passing full suite and have not been attributed to a physical Bluetooth fault.
 
-Implementation and queue/failure contracts: [ADR0183](../adr/0183-generation-round-observations.md), [Assistant](../../MobileHarness/Agents/Support/Chat/README.md#直接关系与数据流), [App transport](../../MobileHarness/Actions/Apps/UI/README.md#ui-shared-ports). No new directory/module/dependency or generic Agent request/reply transport was added. Existing downstream ReAct continuation consumes the full merged round after both protocols settle.
+Implementation and queue/failure contracts: [ADR0183](../adr/0183-generation-round-observations.md), [Assistant](../../MobileHarness/Agents/Support/Chat/README.md#直接关系与数据流), [App transport](../../MobileHarness/Actions/Tree/UI/README.md#ui-shared-ports). No new directory/module/dependency or generic Agent request/reply transport was added. Existing downstream ReAct continuation consumes the full merged round after both protocols settle.
 
 ## 2026-10-08 — Camera lens-switch lifetime
 
@@ -1934,12 +1934,12 @@ Every row passed the shared structure, graph, link, navigation and current-desig
 | 5 | [MobileHarness/App/Lifecycle/README.md](../../MobileHarness/App/Lifecycle/README.md) | 0 / 0 | 2 | ✅ Current technical design reconciled |
 | 6 | [MobileHarness/App/Workflows/README.md](../../MobileHarness/App/README.md) | 0 / 0 | 2 | ✅ Current technical design reconciled |
 | 7 | [MobileHarness/App/Composition/Behaviors/README.md](../../MobileHarness/Actions/Support/README.md) | 0 / 0 | 1 | ✅ Current technical design reconciled |
-| 8 | [MobileHarness/App/Workflows/Bluetooth/README.md](../../MobileHarness/Actions/Apps/NexArm/Support/README.md) | 0 / 0 | 1 | ✅ Current technical design reconciled |
+| 8 | [MobileHarness/App/Workflows/Bluetooth/README.md](../../MobileHarness/Actions/Tree/NexArm/README.md) | 0 / 0 | 1 | ✅ Current technical design reconciled |
 | 9 | [MobileHarness/App/Workflows/Diagnostics/README.md](../../MobileHarness/UI/Diagnostics/README.md) | 0 / 0 | 1 | ✅ Current technical design reconciled |
 | 10 | [MobileHarness/App/Workflows/History/README.md](../../MobileHarness/Agents/Memory/README.md) | 0 / 0 | 1 | ✅ Current technical design reconciled |
-| 11 | [MobileHarness/App/Workflows/Presentation/README.md](../../MobileHarness/Actions/Apps/UI/README.md#ui-shared-ports) | 0 / 0 | 1 | ✅ Current technical design reconciled |
+| 11 | [MobileHarness/App/Workflows/Presentation/README.md](../../MobileHarness/Actions/Tree/UI/README.md#ui-shared-ports) | 0 / 0 | 1 | ✅ Current technical design reconciled |
 | 12 | [MobileHarness/App/Workflows/Settings/README.md](../../MobileHarness/Agents/ApplicationControl/README.md) | 0 / 0 | 1 | ✅ Current technical design reconciled |
-| 13 | [MobileHarness/App/Workflows/Speech/README.md](../../MobileHarness/Actions/Apps/Speech/README.md#speech-shared-contracts) | 0 / 0 | 1 | ✅ Current technical design reconciled |
+| 13 | [MobileHarness/App/Workflows/Speech/README.md](../../MobileHarness/Actions/Tree/Speech/README.md#speech-shared-contracts) | 0 / 0 | 1 | ✅ Current technical design reconciled |
 | 14 | [MobileHarness/Agents/README.md](../../MobileHarness/Agents/README.md) | 0 / 0 | 2 | ✅ Current technical design reconciled |
 | 15 | [MobileHarness/Agents/ApplicationControl/README.md](../../MobileHarness/Agents/ApplicationControl/README.md) | 0 / 0 | 1 | ✅ Current technical design reconciled |
 | 16 | [MobileHarness/Agents/Assistant/README.md](../../MobileHarness/Agents/Assistant/README.md) | 0 / 0 | 1 | ✅ Current technical design reconciled |
@@ -1972,19 +1972,19 @@ Every row passed the shared structure, graph, link, navigation and current-desig
 | 43 | [MobileHarness/Gateway/Output/Scheduling/README.md](../../MobileHarness/Gateway/Output/Scheduling/README.md) | 0 / 0 | 1 | ✅ Current technical design reconciled |
 | 44 | `MobileHarness/Gateway/Output/Validation/README.md` (retired; [current owner](../../MobileHarness/Agents/Support/README.md)) | 0 / 0 | 1 | ✅ Current technical design reconciled |
 | 45 | [MobileHarness/Actions/README.md](../../MobileHarness/Actions/README.md) | 0 / 0 | 2 | ✅ Current technical design reconciled |
-| 46 | [MobileHarness/Actions/Camera/README.md](../../MobileHarness/Actions/Apps/Camera/README.md) | 0 / 0 | 1 | ✅ Current technical design reconciled |
+| 46 | [MobileHarness/Actions/Camera/README.md](../../MobileHarness/Actions/Tree/Camera/README.md) | 0 / 0 | 1 | ✅ Current technical design reconciled |
 | 47 | [MobileHarness/Actions/Contracts/README.md](../../MobileHarness/Actions/Support/Contracts/README.md) | 0 / 0 | 1 | ✅ Current technical design reconciled |
-| 48 | [MobileHarness/Actions/History/README.md](../../MobileHarness/Actions/Apps/History/README.md) | 0 / 0 | 1 | ✅ Current technical design reconciled |
-| 49 | [MobileHarness/Actions/NexArm/README.md](../../MobileHarness/Actions/Apps/NexArm/README.md) | 0 / 0 | 1 | ✅ Current technical design reconciled |
-| 50 | [MobileHarness/Actions/Speech/README.md](../../MobileHarness/Actions/Apps/Speech/README.md) | 0 / 0 | 1 | ✅ Current technical design reconciled |
-| 51 | [MobileHarness/Actions/System/README.md](../../MobileHarness/Actions/System/README.md) | 0 / 0 | 1 | ✅ Current technical design reconciled |
-| 52 | [MobileHarness/Actions/UI/README.md](../../MobileHarness/Actions/Apps/UI/README.md) | 0 / 0 | 1 | ✅ Current technical design reconciled |
-| 53 | [MobileHarness/Actions/Camera/Support/README.md](../../MobileHarness/Actions/Apps/Camera/README.md) | 0 / 0 | 1 | ✅ Current technical design reconciled |
-| 54 | [MobileHarness/Actions/History/Support/README.md](../../MobileHarness/Actions/Apps/History/README.md) | 0 / 0 | 1 | ✅ Current technical design reconciled |
-| 55 | [MobileHarness/Actions/NexArm/Support/README.md](../../MobileHarness/Actions/Apps/NexArm/Support/README.md) | 0 / 0 | 1 | ✅ Current technical design reconciled |
-| 56 | [MobileHarness/Actions/Speech/Support/README.md](../../MobileHarness/Actions/Apps/Speech/README.md#speech-shared-contracts) | 0 / 0 | 1 | ✅ Current technical design reconciled |
-| 57 | [MobileHarness/Actions/System/Support/README.md](../../MobileHarness/Actions/System/README.md) | 0 / 0 | 1 | ✅ Current technical design reconciled |
-| 58 | [MobileHarness/Actions/UI/Support/README.md](../../MobileHarness/Actions/Apps/UI/README.md#ui-shared-ports) | 0 / 0 | 1 | ✅ Current technical design reconciled |
+| 48 | [MobileHarness/Actions/History/README.md](../../MobileHarness/Actions/Tree/History/README.md) | 0 / 0 | 1 | ✅ Current technical design reconciled |
+| 49 | [MobileHarness/Actions/NexArm/README.md](../../MobileHarness/Actions/Tree/NexArm/README.md) | 0 / 0 | 1 | ✅ Current technical design reconciled |
+| 50 | [MobileHarness/Actions/Speech/README.md](../../MobileHarness/Actions/Tree/Speech/README.md) | 0 / 0 | 1 | ✅ Current technical design reconciled |
+| 51 | [MobileHarness/Actions/System/README.md](../../MobileHarness/Actions/Tree/README.md) | 0 / 0 | 1 | ✅ Current technical design reconciled |
+| 52 | [MobileHarness/Actions/UI/README.md](../../MobileHarness/Actions/Tree/UI/README.md) | 0 / 0 | 1 | ✅ Current technical design reconciled |
+| 53 | [MobileHarness/Actions/Camera/Support/README.md](../../MobileHarness/Actions/Tree/Camera/README.md) | 0 / 0 | 1 | ✅ Current technical design reconciled |
+| 54 | [MobileHarness/Actions/History/Support/README.md](../../MobileHarness/Actions/Tree/History/README.md) | 0 / 0 | 1 | ✅ Current technical design reconciled |
+| 55 | [MobileHarness/Actions/NexArm/Support/README.md](../../MobileHarness/Actions/Tree/NexArm/README.md) | 0 / 0 | 1 | ✅ Current technical design reconciled |
+| 56 | [MobileHarness/Actions/Speech/Support/README.md](../../MobileHarness/Actions/Tree/Speech/README.md#speech-shared-contracts) | 0 / 0 | 1 | ✅ Current technical design reconciled |
+| 57 | [MobileHarness/Actions/System/Support/README.md](../../MobileHarness/Actions/Tree/README.md) | 0 / 0 | 1 | ✅ Current technical design reconciled |
+| 58 | [MobileHarness/Actions/UI/Support/README.md](../../MobileHarness/Actions/Tree/UI/README.md#ui-shared-ports) | 0 / 0 | 1 | ✅ Current technical design reconciled |
 | 59 | [MobileHarness/ModelKit/README.md](../../MobileHarness/ModelKit/README.md) | 0 / 0 | 2 | ✅ Current technical design reconciled |
 | 60 | [MobileHarness/ModelKit/Backends/README.md](../../MobileHarness/ModelKit/Support/Backends/README.md) | 0 / 0 | 2 | ✅ Current technical design reconciled |
 | 61 | [MobileHarness/ModelKit/Core/README.md](../../MobileHarness/ModelKit/Support/Core/README.md) | 0 / 0 | 1 | ✅ Current technical design reconciled |

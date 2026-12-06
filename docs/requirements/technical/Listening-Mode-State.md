@@ -2,7 +2,7 @@
 
 ## Current contract
 
-The Speech App exposes `Speech.speaking` and applies changes through `Speech.setSpeaking`. The read-only State contains the Boolean `enabled` and an optional `wakeCondition`. The Assistant uses the same typed policy for conversation effects, with speech enabled by default. Its role descriptor carries the startup paths for Speech, while the App owns the State schema and Action documentation. See the [Speech App](../../../MobileHarness/Actions/Apps/Speech/README.md) and [Actions tree migration](Agents-Action-Tree-Migration.md).
+The Speech App exposes `Speech.speaking` and applies changes through `Speech.setSpeaking`. The read-only State contains the Boolean `enabled` and an optional `wakeCondition`. The Assistant uses the same typed policy for conversation effects, with speech enabled by default. Its role descriptor carries the startup paths for Speech, while the App owns the State schema and Action documentation. See the [Speech App](../../../MobileHarness/Actions/Tree/Speech/README.md) and [Actions tree migration](Agents-Action-Tree-Migration.md).
 
 Disabling speech admits recognition for wake evaluation. Quiet listening suppresses spoken replies, captions and peer announcements. The model can specify a wake condition. A literal condition retains the requested phrase, and a semantic condition uses the selected Decision service. Waking clears the condition and admits the same utterance once. PlatformKit and SpeechPerception supply the actual duplex capability.
 

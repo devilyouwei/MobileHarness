@@ -2,7 +2,7 @@
 
 日期：2026-11-07。状态：已完成并归档。新十表、按表目录、业务调用方、日志及历史 UI 已完成，旧表和兼容代码已删除；按用户授权清洁安装真机并验证启动与十表初始化。自动验证、历史失败和独立原生 UI/真实模型验收边界见验证记录。
 
-本文保留当时的任务入口设计。现行前台控制和后台委派接口见 [Task Actions](../../MobileHarness/Actions/System/Task/README.md)。
+本文保留当时的任务入口设计。现行前台控制和后台委派接口见 [Task Actions](../../MobileHarness/Actions/Tree/Task/README.md)。
 
 ## 1. 当前确定的边界
 
@@ -19,7 +19,7 @@
 
 ## 2. 已核对的现状与不能误删的机制
 
-源码依据：[schema 组合](../../MobileHarness/Storage/Database/SQLiteSchema.swift)、[Task 声明](../../MobileHarness/Actions/System/Task/TaskActions.swift)、[Writer 接纳](../../MobileHarness/Agents/Writer/WriterAgent.swift)、[workspace 写入](../../MobileHarness/Storage/Database/WriterTasks/SQLiteWorkspaceRepository.swift)、[结果重投](../../MobileHarness/Agents/Writer/WriterNotifications.swift)。现状指当前工作区，不代表设备安装版本。
+源码依据：[schema 组合](../../MobileHarness/Storage/Database/SQLiteSchema.swift)、[Task 声明](../../MobileHarness/Actions/Tree/Task/TaskActionApp.swift)、[Writer 接纳](../../MobileHarness/Agents/Writer/WriterAgent.swift)、[workspace 写入](../../MobileHarness/Storage/Database/WriterTasks/SQLiteWorkspaceRepository.swift)、[结果重投](../../MobileHarness/Agents/Writer/WriterNotifications.swift)。现状指当前工作区，不代表设备安装版本。
 
 - 旧 agent_delegations 混合请求、目标 task、执行状态、交互、结果投递与权限退休，不能只改名为 agent_messages。必须拆成通信事实和接收方私有业务事实。
 - 现有 Writer 列表/phase/删除检查会 JOIN agent_delegations；删表后若不调整这些路径，会造成列表缺失、无法取消或误删运行中的 workspace。

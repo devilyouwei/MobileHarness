@@ -32,7 +32,7 @@ Assistant独立接纳开始事件并经Gateway调用新增内部Display Action U
 
 Actions的ConversationPresentation不再因识别轮次变化清空双方字幕；仅校验会话、轮次和序号。转写更新只更新自己的槽并解除该槽定稿标记，Assistant显式clearReply只清自己的槽并退休旧回复身份。UI HomeEffects删除回复结束时清除转写和350ms回复淡出清理，不按业务阶段决定清理。根失效／会话关闭保留通用整体清理。失败识别仍封口并恢复许可，不再主动抹掉本轮已有转写。
 
-涉及SpeechPerception、Assistant共享Chat执行、Actions/Apps/UI/Conversation与相关端口／装配／注册、UI/Conversation及测试README；均使用现有目录，不改通信协议、Gateway调度设计、ModelKit或数据库结构。实现后同步各拥有者及整体技术文档。覆盖新声起点先于ASR、同轮重复／旧代乱序、各槽独立、终态后保留、旧回复无法复活、旧输入新回复仍可呈现、无开始事件LLM请求、取消／根失效，并执行check.sh和build-ios.sh；真实模型／真机验收单独记录。
+涉及SpeechPerception、Assistant共享Chat执行、Actions/Tree/UI/Conversation与相关端口／装配／注册、UI/Conversation及测试README；均使用现有目录，不改通信协议、Gateway调度设计、ModelKit或数据库结构。实现后同步各拥有者及整体技术文档。覆盖新声起点先于ASR、同轮重复／旧代乱序、各槽独立、终态后保留、旧回复无法复活、旧输入新回复仍可呈现、无开始事件LLM请求、取消／根失效，并执行check.sh和build-ios.sh；真实模型／真机验收单独记录。
 
 并发细化：clearReply可附带Assistant代码保存的replyInputID，冻结“开口时要退休的回复请求”，不由模型指定。这样即使旧请求在清理前后续轮，仍不能重新打开字幕；而之后真正开始的新请求不会被迟到的清理误删。UI按来源保留当前退休请求和清理序号（来源最多32个，沿用既有生产者账本），不按识别turn大小禁止旧委托输入发起的新回复。
 

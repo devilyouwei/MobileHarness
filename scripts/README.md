@@ -21,7 +21,7 @@ Add repository Python regressions under checks using the test_*.py naming conven
 | File | Responsibility |
 | --- | --- |
 | [package-action-docs.py](resources/package-action-docs.py) | Validate app-owned string catalogs and emit localized Foundation strings tables. |
-| [index-action-apps.py](resources/index-action-apps.py) | Generate the typed child app catalog and scoped instructions. Find typed entries recursively in Actions/Apps. Index optional Node-owned Resources/Instructions.<language>.md by explicit path headers; reject unsuffixed, empty or duplicate guides. [Source-index tests](checks/test_action_app_index.py) cover relocation, malformed or duplicate registrations, bilingual discovery summaries for shipped Nodes, unique declared member paths, the workspace and settings examples, per-Node resource ownership, bilingual guides and their XML examples. |
+| [index-action-apps.py](resources/index-action-apps.py) | Generate the typed child app catalog and scoped instructions. Find typed entries recursively in Actions/Tree. Index optional Node-owned Resources/Instructions.<language>.md by explicit path headers; reject unsuffixed, empty or duplicate guides. [Source-index tests](checks/test_action_app_index.py) cover relocation, malformed or duplicate registrations, bilingual discovery summaries for shipped Nodes, unique declared member paths, the workspace and settings examples, per-Node resource ownership, bilingual guides and their XML examples. |
 | [clean-app-models.sh](resources/clean-app-models.sh) | Clean generated App models and obsolete build bundles before a scheme builds. Reject source directories. |
 | [stage-voice-models.sh](resources/stage-voice-models.sh) | Package the model catalog and licenses in the existing Xcode build phase. Model weights are external. |
 | [update-model-filelists.py](resources/update-model-filelists.py) | Regenerate the sandbox input and output lists in Config. |
@@ -29,7 +29,7 @@ Add repository Python regressions under checks using the test_*.py naming conven
 | [verify-app-island-resources.py](resources/verify-app-island-resources.py) | Verify Live Activity extension packaging, version and return URL. |
 | [verify-app-localizations.py](resources/verify-app-localizations.py) | Verify compiled App, UI and extension localizations. |
 
-The three verification scripts each accept an App path from build-ios.sh. Staging and cleanup run in the Xcode build environment. See [Agent resources](../MobileHarness/Agents/README.md#role-configuration) and [Action app resources](../MobileHarness/Actions/Apps/README.md#static-resources).
+The three verification scripts each accept an App path from build-ios.sh. Staging and cleanup run in the Xcode build environment. See [Agent resources](../MobileHarness/Agents/README.md#role-configuration) and [Action app resources](../MobileHarness/Actions/Tree/README.md#static-resources).
 
 ## Model artifacts and native adapters
 

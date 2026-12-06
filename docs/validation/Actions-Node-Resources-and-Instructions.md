@@ -33,7 +33,7 @@ Full repository checks, Swift unit execution, iOS builds, cross-module integrati
 
 ## References
 
-- [Resource layout](../../MobileHarness/Actions/Apps/README.md#node-owned-resources)
+- [Resource layout](../../MobileHarness/Actions/Tree/README.md#node-owned-resources)
 - [Writing workflow instructions](../../MobileHarness/Actions/AGENTS.md#writing-workflow-instructions)
 - [Independent reflection regressions](../../Tests/Actions/Contracts/Functions/ActionCapabilityTreeTests.swift)
 - [Real metadata and guide regressions](../../Tests/Actions/Contracts/ActionDeclarationTests.swift)

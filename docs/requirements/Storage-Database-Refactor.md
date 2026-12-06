@@ -103,7 +103,7 @@ Add a reordered multi-input regression and the photography SQLite flow with repl
 History thumbnails in UI/Settings need a stable asynchronous-load owner independent of conditional
 placeholder/image children, an explicit fixed preview footprint, and visible missing/read/decode
 failure with retry. Cancellation must not commit an empty successful row. Keep source/input checks
-in Actions/Apps/History and StorageMedia; do not substitute arbitrary album images. Test durable history
+in Actions/Tree/History and StorageMedia; do not substitute arbitrary album images. Test durable history
 projection plus image reads and missing/failure outcomes. Update owning technical READMEs after fixes.
 
 ## Reply listening remains paused on device (2026-11-06)
@@ -111,7 +111,7 @@ projection plus image reads and missing/failure outcomes. Update owning technica
 Build 2026110602 still reproduces no next ASR/spectrum after the photo question; explicit off/on restores
 input. The prior acknowledgment regression fix is valid but did not establish this device's root cause.
 Existing device AppLifecycle debug logs redact entire state text. Add low-frequency, content-free OSLog
-checkpoints owned by SpeechPerception and Actions/Apps/Speech/Listening, covering reply-policy counts,
+checkpoints owned by SpeechPerception and Actions/Tree/Speech/Listening, covering reply-policy counts,
 pending-final/capture/admission gates, resume start/join/reset/end, Action revision/playback barriers and
 failure/cancellation. No raw speech, photo, key, model payload or per-PCM logs; no new table or directory.
 Use the live device trace to identify the actual gate before another behavioral workaround. Check the

@@ -20,7 +20,7 @@ The UI and Actions READMEs own the public interfaces. Window, Shared, Album, Set
 | Toast | inspect, show, dismiss | visible |
 | Presentation | Captures use the Window actions | screenshots |
 
-The [UI app entry](../../../MobileHarness/Actions/Apps/UI/UIActionApp.swift) publishes the catalog and its read-only bindings. The [workflow instructions](../../../MobileHarness/Actions/Apps/UI/Instructions.md) distinguish window size, content zoom and input dispatch. Source-built apps can contribute a window renderer or a named touch-only page to the existing scene. Voice exposure of new paths, inference-time mounting of the full State tree and model audio adaptation belong to the subsequent Agent migration.
+The [UI app entry](../../../MobileHarness/Actions/Tree/UI/UIActionApp.swift) publishes the catalog and its read-only bindings. The [workflow instructions](../../../MobileHarness/Actions/Tree/UI/Resources/Instructions.en.md) distinguish window size, content zoom and input dispatch. Source-built apps can contribute a window renderer or a named touch-only page to the existing scene. Voice exposure of new paths, inference-time mounting of the full State tree and model audio adaptation belong to the subsequent Agent migration.
 
 ## Acceptance
 

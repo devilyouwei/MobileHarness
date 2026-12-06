@@ -8,7 +8,7 @@ Built-in camera, device, voice and settings notices carry English source copy th
 
 ActionsContainer is the single App-scoped execution root. Business construction and app State input binding live in Composition/ActionsBusinessAssembly.swift. The root retains the business owner and compiled capability tree without maintaining another State registry or checking concrete business types. It owns compiled function registration, immutable catalog metadata, effect-free input preparation, budgets/resources, actual execution, output validation and joined business/native cleanup. It also owns the [execution Shell](Support/Shell/README.md): Action main and business FIFO scheduling, independent concurrent Tool calls, resource arbitration and the result ledger. App constructs and manages it; callers submit Action, Tool and Control requests directly to the container.
 
-Domains, modules and individual actions remain extensible declarations and function composition. Stateful execution services are retained by the module root and composed through narrow interfaces. Actions registers the implementation and assembles tree-based capability context, including the root [wait Action](System/SystemActions.swift). Agents owns its model request assembly. The macros reflect structural contracts and reference [Node-owned string catalogs](Apps/README.md#static-resources). App passes validated Action translations and localized State readers to Agents. Actions imports neither AgentCore, Agents, Gateway nor App.
+Domains, modules and individual actions remain extensible declarations and function composition. Stateful execution services are retained by the module root and composed through narrow interfaces. Actions registers the implementation and assembles tree-based capability context, including the root [wait Action](Tree/SystemActions.swift). Agents owns its model request assembly. The macros reflect structural contracts and reference [Node-owned string catalogs](Tree/README.md#static-resources). App passes validated Action translations and localized State readers to Agents. Actions imports neither AgentCore, Agents, Gateway nor App.
 
 The [capability tree](Support/Contracts/CapabilityTree/ActionCapabilityTree.swift) joins Node paths and localized summaries to bound Actions, States and scoped Instructions. Each prompt mount starts at System and includes configured startup nodes such as `UI`. The [directory prompt](Support/Contracts/CapabilityTree/ActionCapabilityPrompt.swift) groups each expanded node into Actions, States and Instructions with recursive child headings, omitting empty groups. Unexpanded load hints include the available recursive Action/State counts from the installed tree, without sampling live State. From System, loading `Web` exposes all its direct operations, parameters, results, page observations and screenshot State. A direct deep load includes its ancestors as navigation context. If a mounted State reader throws, its Value contains the error description as a JSON string and sampling continues with the next State. Request cancellation stops the read. Request-time sampled(view:) inserts live facts under each mounted State and returns typed media keyed by State path. The mount selects bundled Action translations by request language and returns the complete text by default. Callers can supply an explicit UTF-8 byte budget. The recommended mount.context() entry returns ActionsContext: complete tree text through ActionTextContext.toMarkdown() and flat described raw media through ActionMultimodalContext.media. It samples the shared State once, with no caller binding or per-State permission filter. Agent needs no tree, declaration or State reader logic to assemble its prompt. Granular views, readers, samples and multimodalStates remain available for inspection. Agent owns model-request assembly and any required media encoding. The [authoring template](AGENTS.md#node-template) shows how a host binds a node instance and its services. Registered start/end callbacks share the opening's execution frame; the prompt includes the supported tag forms. The Markdown hierarchy reflects the mounted directory after load and unload without a duplicate tree State. System exposes its session dictionary as one named State, including when empty. Its schema and sampled value use the common State renderer. Its reader binds to the selected caller cache snapshot. Root instance methods use an injected SystemSession port for control, while SystemActionApp commits caller mount changes after success and selects the generated `wait` and host-bound `send` functions for scheduling.
 
@@ -30,7 +30,7 @@ flowchart LR
 | --- | --- |
 | [Business assembly](Composition/ActionsBusinessAssembly.swift) | App calls `makeBusiness` to obtain the root and native host capabilities. After foundation startup, `configureBusiness` returns [business bindings](Composition/ActionsBusinessBindings.swift) for the host, including settings, voice, artifacts and presentation. |
 | [Installed execution catalog](ActionsContainer.swift) | `catalog()` describes the functions registered in this host, including native-only handlers. Callers receive descriptors. |
-| [Capability directory](Composition/CapabilityModules.swift) | `capabilityTree()` exposes the installed, discoverable Actions, State readers and System controls. See the [App capability tree](Apps/README.md#app-capability-tree) and [System root](System/README.md#root-capability-tree) for canonical addresses. |
+| [Capability directory](Composition/CapabilityModules.swift) | `capabilityTree()` exposes the installed, discoverable Actions, State readers and System controls. See the [App capability tree](Tree/README.md#app-capability-tree) and [System root](Tree/README.md#root-capability-tree) for canonical addresses. |
 | [Mount and observation](ActionsContainer.swift) | `capabilitySessions` owns caller-local directory commands and immutable context snapshots. `makeMount` remains a low-level value projection. The container also exposes `perform`, `context`, `getState` and `observeState`. Actions owns prompt visibility and replacement. |
 | [Execution engine](Support/Contracts/ActionExecutionEngine.swift) | Agents binds feedback and uses the engine for scheduled calls, direct calls, controls, batch settlement, cancellation and resource leases. |
 | [Preparation port](Support/Contracts/ActionsExecutionPort.swift) | The Shell calls `prepare`, consumes the single-use credential with `execute`, or releases it with `discard`. |
@@ -41,33 +41,33 @@ Scheduled calls return an execution ID at admission. Bind execution feedback bef
 
 ## Directory layout
 
-The module root owns the [Node, Action and State macros](ActionMacros.swift), ActionsContainer, ActionsFailure and the container limits in [Config.swift](Config.swift). [System](System/README.md) declares the permanent root Node and its resources. [Composition](Composition/) assembles the compiled app catalog and host services. [Apps](Apps/README.md) groups Action declarations and State readers by their owning App or explicit child Node. Directory names carry no runtime identity. [Support](Support/README.md) owns shared mechanisms and contracts. Each app owns its static resources.
+The module root owns the [Node, Action and State macros](ActionMacros.swift), ActionsContainer, ActionsFailure and the container limits in [Config.swift](Config.swift). [System](Tree/README.md#root-capability-tree) declares the permanent root Node and its resources. [Composition](Composition/) assembles the compiled app catalog and host services. [Tree](Tree/README.md) groups Action declarations and State readers by their owning App or explicit child Node. Directory names carry no runtime identity. [Support](Support/README.md) owns shared mechanisms and contracts. Each app owns its static resources.
 
 ## Source and target ownership
 
-[Apps](Apps/README.md) owns the business packages. Each root entry publishes an app identity and summary, its declarations and its runtime module factories. CapabilityModules reads the generated index for discovery, exact-scope workflow lookup and host binding.
+[Tree](Tree/README.md) owns the business packages. Each root entry publishes an app identity and summary, its declarations and its runtime module factories. CapabilityModules reads the generated index for discovery, exact-scope workflow lookup and host binding.
 
 | Owner | Responsibility |
 | --- | --- |
 | ActionsContainer / ActionsFailure | Unique root, admission state, preparation credentials, execution workers, execution Shell and structured lifecycle errors. |
 | Composition: ActionsBusinessAssembly / ActionsBusinessBindings / ActionsUIFacades | Actions-owned service construction, makeBusiness factory and App State input binding; narrow public binding ports; helper objects retained by the root, not peer containers. |
 | Composition: CapabilityModules / Composition: BehaviorProtocolBindings / BehaviorAssembly | Generated app index, app-owned declarations, canonical function assembly, dual call projections and Tool feedback policy. |
-| [ActionLocalization](Support/Localization/ActionLocalization.swift) | Loads and validates per-language translations of declared function prose from the app-owned [string catalogs](Apps/README.md#static-resources). The build plugin packages native strings tables in the Actions target. State schemas and presentation text select the caller’s language from the same package. |
+| [ActionLocalization](Support/Localization/ActionLocalization.swift) | Loads and validates per-language translations of declared function prose from the app-owned [string catalogs](Tree/README.md#static-resources). The build plugin packages native strings tables in the Actions target. State schemas and presentation text select the caller’s language from the same package. |
 | Composition: ActionEndpoints | Instance-level composition of presentation, speech, camera and Task ports; no capability lookup/downcast. |
-| [Album](Apps/Album/README.md) | Collected media lookup, photo presentation and video playback in a Home window. |
-| [Camera](Apps/Camera/README.md) | Capture, camera control and the attachment-based settings album operation. |
-| [History](Apps/History/README.md) | Record queries, full reads, mutations, title jobs and archive change notifications. |
-| [NexArm](Apps/NexArm/README.md) | Connection recovery, finite motion, manual control, person following from published pose observations, motor arbitration and actual feedback. |
-| [System root app](System/README.md) | Hosts the app directory and role/session GlobalState. set and unset update that state. Wait runs on the selected channel. Load and unload operate on the caller’s installed directory. `send` delivers peer messages through an injected port. The [execution Shell](Support/Shell/README.md) owns ordering, cancellation and settlement for all Actions. |
-| [Speech](Apps/Speech/README.md) | Speaking policy, playback, listening, detection and native voice sessions. |
-| [Task](Apps/Task/README.md) | Foreground task State, lifecycle, recovery and task progress presentation. |
-| [UI](Apps/UI/README.md) | Callable presentation and interaction facades using UI-owned protocols. Generic GUI observations remain app-owned; feature observations live with their feature Apps. |
-| [Web](Apps/Web/README.md) | Remote navigation, observation and screenshot execution. |
-| [Artifacts](Apps/Artifacts/README.md) | Workspace files, streaming edits, render evidence and project windows. |
-| [Device](Apps/Device/README.md) | Read-only typed native host facts. |
-| [Diagnostics](Apps/Diagnostics/README.md) | Read-only model, storage, transport, application and role runtime observations. |
-| [Expression](Apps/Expression/README.md) / [Avatar](Apps/Avatar/README.md) | Independent expression effects and conversational presentation, with app-owned States. |
-| [Settings](Apps/Settings/README.md) | Configuration Actions and read-only draft and diagnostic observations. |
+| [Album](Tree/Album/README.md) | Collected media lookup, photo presentation and video playback in a Home window. |
+| [Camera](Tree/Camera/README.md) | Capture, camera control and the attachment-based settings album operation. |
+| [History](Tree/History/README.md) | Record queries, full reads, mutations, title jobs and archive change notifications. |
+| [NexArm](Tree/NexArm/README.md) | Connection recovery, finite motion, manual control, person following from published pose observations, motor arbitration and actual feedback. |
+| [System root app](Tree/README.md) | Hosts the app directory and role/session GlobalState. set and unset update that state. Wait runs on the selected channel. Load and unload operate on the caller’s installed directory. `send` delivers peer messages through an injected port. The [execution Shell](Support/Shell/README.md) owns ordering, cancellation and settlement for all Actions. |
+| [Speech](Tree/Speech/README.md) | Speaking policy, playback, listening, detection and native voice sessions. |
+| [Task](Tree/Task/README.md) | Foreground task State, lifecycle, recovery and task progress presentation. |
+| [UI](Tree/UI/README.md) | Callable presentation and interaction facades using UI-owned protocols. Generic GUI observations remain app-owned; feature observations live with their feature Apps. |
+| [Web](Tree/Web/README.md) | Remote navigation, observation and screenshot execution. |
+| [Artifacts](Tree/Artifacts/README.md) | Workspace files, streaming edits, render evidence and project windows. |
+| [Device](Tree/Device/README.md) | Read-only typed native host facts. |
+| [Diagnostics](Tree/Diagnostics/README.md) | Read-only model, storage, transport, application and role runtime observations. |
+| [Expression](Tree/Expression/README.md) / [Avatar](Tree/Avatar/README.md) | Independent expression effects and conversational presentation, with app-owned States. |
+| [Settings](Tree/Settings/README.md) | Configuration Actions and read-only draft and diagnostic observations. |
 | [Support](Support/README.md) | FunctionContracts plus explicitly compiled ExecutionRuntime and CallRuntime mechanisms. |
 
 FunctionContracts has no project dependencies. ExecutionRuntime and CallRuntime retain existing target identities with explicit source lists under Support. Actions imports them and selected foundation SDKs; directory placement alone grants no dependency.
@@ -93,7 +93,7 @@ flowchart TB
 
 ## Registration and validation
 
-The [UI app entry](Apps/UI/UIActionApp.swift) publishes its identity, bundled instructions, Actions and read-only State declarations. The business assembly binds those readers to its live scene. Window capture exposes shared original media through the presentation State.
+The [UI app entry](Tree/UI/UIActionApp.swift) publishes its identity, bundled instructions, Actions and read-only State declarations. The business assembly binds those readers to its live scene. Window capture exposes shared original media through the presentation State.
 
 Macros emit canonical declarations and factories. CapabilityModules explicitly binds compiled business functions; there is no hot discovery/update. BehaviorAssembly validates definitions and canonical address uniqueness and projects every installed function into both Action and Tool registries. Both routes use the same implementation and catalog capacity of 256 functions. Missing required bindings, duplicate definitions, invalid metadata and capacity excess prevent configuration. Optional app capabilities are absent from the catalog when unbound. Catalog readers receive descriptors only, without handlers or mutation access. Every installed function is callable through the container. Actions owns scheduling, resources and business validation. The [overall lifecycle matrix](../README.md#action-lifecycle-responsibilities) describes their complete interaction.
 
@@ -128,7 +128,7 @@ Effect-only handlers return Void and the execution layer emits a typed `.complet
 
 ## Limits and defaults
 
-[Root configuration](Config.swift) owns the per-container lifecycle limits above. [FunctionContracts configuration](Support/Contracts/Config.swift) owns the shared name, argument, snapshot, catalog and execution budget limits. [Execution Shell configuration](Support/Shell/Config.swift) owns scheduling capacity, resource budgets, result retention and observation defaults. Domain argument ranges and deadlines are defined by their capability declarations and validators, including the [Camera argument ranges](Apps/Camera/README.md#capture-settings-and-recording).
+[Root configuration](Config.swift) owns the per-container lifecycle limits above. [FunctionContracts configuration](Support/Contracts/Config.swift) owns the shared name, argument, snapshot, catalog and execution budget limits. [Execution Shell configuration](Support/Shell/Config.swift) owns scheduling capacity, resource budgets, result retention and observation defaults. Domain argument ranges and deadlines are defined by their capability declarations and validators, including the [Camera argument ranges](Tree/Camera/README.md#capture-settings-and-recording).
 
 ## State summaries and detail queries
 
@@ -140,7 +140,7 @@ PlatformKit owns NexArm device parameters, tolerances, position observations, tr
 
 ## Reflexive state reads
 
-ActionsContainer.statistics exposes native execution accounting for host diagnostics. Public State declarations live exclusively in Apps and System. `Diagnostics.application` projects execution counts; feature Nodes own their observations. No module-wide State registry or second snapshot tree is maintained.
+ActionsContainer.statistics exposes native execution accounting for host diagnostics. Public State declarations live exclusively in Tree. `Diagnostics.application` projects execution counts; feature Nodes own their observations. No module-wide State registry or second snapshot tree is maintained.
 
 State follows the existing execution-service lifetime. Camera running facts are initially unknown and seeded by its owned observation worker, then maintained at native events and operation completion. Robot facts remain in the service’s latest link observation and motion owner’s memory; reading State does not initialize devices, issue feedback commands or start workers.
 
@@ -150,7 +150,7 @@ ActionsContainer owns camera/device scene invalidation and joined native suspens
 
 ActionsContainer.makeBusiness receives ActionsDependencies, creates the private ActionsBusinessAssembly, Bluetooth workflow and photo store, and returns the root plus ActionsHostCapabilities. Public camera/device protocols and UI facades expose only host operations. The root owns cleanup immediately, including stop before catalog configuration. configureBusiness(request:) consumes the internally owned assembly after foundations are ready; App cannot construct or access it.
 
-The caller invokes listening Actions through the container. Actions obtains the authoritative policy revision from the perception port, applies it and joins native cleanup. A listening stop Action can finish within its own reply. Gesture and lifecycle stops use reply cancellation. [Listening design](Apps/Speech/README.md)
+The caller invokes listening Actions through the container. Actions obtains the authoritative policy revision from the perception port, applies it and joins native cleanup. A listening stop Action can finish within its own reply. Gesture and lifecycle stops use reply cancellation. [Listening design](Tree/Speech/README.md)
 
 The UI Node binds generic window controls in the standard catalog with scheduled Actions and direct/returning Tools. WindowExecutionService delegates business lifecycle through WindowContentLifecycle; CameraCoordinator supplies the first implementation. The same UI state and finite receipts are used for model and button requests.
 
@@ -158,7 +158,7 @@ Camera coordinates independent photo and background visual demand over one Platf
 
 ## Photo/video and listening coordination
 
-ActionsBusinessAssembly connects CameraCoordinator's recording audio hold to the active VoiceSessionCoordinator and injects joined image/video export through PlatformKit.Vision. CameraRecordingSession owns recording completion and pending media independently of window mounting; speech owns listening generation/restoration. Camera, UI, PlatformKit and Storage keep separate facts and completion contracts. The fixed Capture/Video/Perception entry points remain domain-owned @Actions; scheduled Action and direct Tool projections are shared by the Camera operations. See [Camera](Apps/Camera/README.md) and [Listening](Apps/Speech/README.md).
+ActionsBusinessAssembly connects CameraCoordinator's recording audio hold to the active VoiceSessionCoordinator and injects joined image/video export through PlatformKit.Vision. CameraRecordingSession owns recording completion and pending media independently of window mounting; speech owns listening generation/restoration. Camera, UI, PlatformKit and Storage keep separate facts and completion contracts. The fixed Capture/Video/Perception entry points remain domain-owned @Actions; scheduled Action and direct Tool projections are shared by the Camera operations. See [Camera](Tree/Camera/README.md) and [Listening](Tree/Speech/README.md).
 
 IslandActivities provides direct Tools for publishing, updating and ending activities and requesting compact or expanded presentation. UI owns identities, layout, animation and system submission. ActionsBusinessAssembly builds a single service. Roles call with their own identity and clean up their own activities and tasks. Playback spectrum follows the actual player through a dedicated UI port.
 
@@ -166,7 +166,7 @@ setSceneActive joins native scene service invalidation. The Actions root and unr
 
 ## Business workflows and execution bindings
 
-[Web](Apps/Web/README.md) owns remote browsing, inspection, navigation and screenshot execution. [Artifacts](Apps/Artifacts/README.md) owns current workspace files, streaming edit transactions, render evidence and multi-window presentation. ActionsBusinessAssembly injects foundation ports and returns a task-bound streaming continuation; short literal patches validate fresh read ownership and unique matches before atomic replacement; no development model runs inside Actions. Writer reaches keyword workspace search and existing-work presentation through native tools. Assistant delegates the goal. Explicit creation or entry prepares the editing session before file operations. Writer selects explicit rendering or per-edit streaming previews. Artifacts performs bounded native file operations and reports render evidence. Actions owns and joins scene preview restoration separately from scene admission, and a failed restoration is reported at its window.
+[Web](Tree/Web/README.md) owns remote browsing, inspection, navigation and screenshot execution. [Artifacts](Tree/Artifacts/README.md) owns current workspace files, streaming edit transactions, render evidence and multi-window presentation. ActionsBusinessAssembly injects foundation ports and returns a task-bound streaming continuation; short literal patches validate fresh read ownership and unique matches before atomic replacement; no development model runs inside Actions. Writer reaches keyword workspace search and existing-work presentation through native tools. Assistant delegates the goal. Explicit creation or entry prepares the editing session before file operations. Writer selects explicit rendering or per-edit streaming previews. Artifacts performs bounded native file operations and reports render evidence. Actions owns and joins scene preview restoration separately from scene admission, and a failed restoration is reported at its window.
 
 Camera and Web provide their icons when creating UI windows. The foundation UI Window component owns icon admission, minimized size and native rendering.
 
@@ -174,17 +174,17 @@ Production BehaviorAssembly projects Action calls to the scheduler and Tools to 
 
 The UI activity Tools execute producer-supplied content. Assistant and Writer manage their own tasks. Assistant manages inference waiting and speech synthesis and playback. SpeechPerception manages listening and recognition. VisionPerception and ApplicationControl manage photography and connection presentation.
 
-Writer workspace commands, including preview/describe, enter through direct tools. The admitted edit returns a stream identity and structured file facts for Writer's content request. Source append/complete/abort use the host-bound ArtifactStreaming continuation with editor/stream validation and caller backpressure. Revoke closes ordinary continuation admission. Release joins actual work before retiring the editor, and Actions root shutdown provides final cleanup. Tool completion, file completion and Writer task completion are separate boundaries. Source intake checkpoints the draft independently of safe previews. Explicit render joins pending previews and executes complete scripts. Finish requires current render evidence and publishes once. See [Artifacts](Apps/Artifacts/README.md#editing-lifecycle).
+Writer workspace commands, including preview/describe, enter through direct tools. The admitted edit returns a stream identity and structured file facts for Writer's content request. Source append/complete/abort use the host-bound ArtifactStreaming continuation with editor/stream validation and caller backpressure. Revoke closes ordinary continuation admission. Release joins actual work before retiring the editor, and Actions root shutdown provides final cleanup. Tool completion, file completion and Writer task completion are separate boundaries. Source intake checkpoints the draft independently of safe previews. Explicit render joins pending previews and executes complete scripts. Finish requires current render evidence and publishes once. See [Artifacts](Tree/Artifacts/README.md#editing-lifecycle).
 
 Web can select an existing Writer session by windowID for reads, screenshots and navigation through business and native validation. Writer retains edit authorization. Composition supplies UI's root session lookup.
 
 Writer model selection reads writerThinking, defaulting to minimum. An explicit enable selects enabled. Running executions retain their configuration snapshot. Assistant owns its separate policy.
 
-Island business execution has one typed entry, IslandActivities.execute. Each role calls registered internal tools with its execution owner. The shared execution service validates commands and returns actual receipts; it owns no business-phase observer. Playback spectra and UI gestures/layout/lifecycle retain their specialized interfaces. See [Runtime](Apps/UI/README.md).
+Island business execution has one typed entry, IslandActivities.execute. Each role calls registered internal tools with its execution owner. The shared execution service validates commands and returns actual receipts; it owns no business-phase observer. Playback spectra and UI gestures/layout/lifecycle retain their specialized interfaces. See [Runtime](Tree/UI/README.md).
 
-Caption execution gives recognition and replies independent slots. SpeechPerception opens and closes the recognition slot with setTranscript/finishTranscript. A reply owner replaces the reply slot at beginReplyTurn. Presentation guards reject stale updates, and UI retains text through playback and listening transitions. See [Conversation execution](Apps/Avatar/README.md).
+Caption execution gives recognition and replies independent slots. SpeechPerception opens and closes the recognition slot with setTranscript/finishTranscript. A reply owner replaces the reply slot at beginReplyTurn. Presentation guards reject stale updates, and UI retains text through playback and listening transitions. See [Conversation execution](Tree/Avatar/README.md).
 
-Artifacts owns titles, action subtitles, the latest snapshot per project and scene restoration. Writer submits names and steps through the container. Actions updates UI locally. Scene hiding preserves files and business execution and defers rendering. Restoration respects closed or minimized windows. [Artifacts](Apps/Artifacts/README.md)
+Artifacts owns titles, action subtitles, the latest snapshot per project and scene restoration. Writer submits names and steps through the container. Actions updates UI locally. Scene hiding preserves files and business execution and defers rendering. Restoration respects closed or minimized windows. [Artifacts](Tree/Artifacts/README.md)
 
 Artifacts receives a neutral WorkspaceRepository through ActionsDependencies. StorageDatabase.WorkspaceStore coordinates current file publication and its SQL index. Actions owns editing, format validation and rendering.
 
@@ -206,11 +206,11 @@ ActionsBusinessBindings supplies committed configuration for each Decision class
 
 Assistant publishes transient Decision feedback through the UI activity Tools. Actions executes activity publication and completion.
 
-WebExecutionService retains the current viewport screenshot. WebActionApp exposes the retained image through its Web.screenshot State reader. ActionsContext carries the description and original bytes separately from Markdown. Native inspection retains metadata only; the image stays outside MediaStore. [Web](Apps/Web/README.md)
+WebExecutionService retains the current viewport screenshot. WebActionApp exposes the retained image through its Web.screenshot State reader. ActionsContext carries the description and original bytes separately from Markdown. Native inspection retains metadata only; the image stays outside MediaStore. [Web](Tree/Web/README.md)
 
-Provider settings validate new local selections by artifact identity and store Writer's local mode separately from Decision's exclusive selection. Composition exposes the selected Decision factory. A local failure is returned to the caller. [Provider](Apps/Settings/README.md)
+Provider settings validate new local selections by artifact identity and store Writer's local mode separately from Decision's exclusive selection. Composition exposes the selected Decision factory. A local failure is returned to the caller. [Provider](Tree/Settings/README.md)
 
-Speech detection preferences are persisted by the native settings resource service and exposed through an injected read-only composition port; Actions does not implement VAD segmentation. See [ModelResources](Apps/Settings/README.md).
+Speech detection preferences are persisted by the native settings resource service and exposed through an injected read-only composition port; Actions does not implement VAD segmentation. See [ModelResources](Tree/Settings/README.md).
 
 Model resource preferences include independent speech denoising enablement. Actions owns installed-resource validation, persistence and settings transactions, and exposes a read-only preference to Agents through App. PCM remains inside SpeechPerception and ModelKit.
 
@@ -228,7 +228,7 @@ Binding indexing and execution descriptor projection belong to Support/Call/Acti
 
 Every shipped App has a public AppActionApp root Node. Loading a Node exposes every bound annotated Action and State. A native caller can execute the same installed function without loading it. Artifacts.Files and Settings.Bluetooth are the two-level authoring and regression examples. Artifacts keeps workspace operations at the root and file operations in Files; Settings groups peripheral control in Bluetooth, model inventory and native resource operations in Models, and confirmed cloud configuration and native transactions in Provider. Speech.Playback owns audio playback and gain, and Speech.Detection owns diagnostic observations. The remaining Apps use direct App.member addresses, and their annotated methods delegate to ordinary internal command/observation services. These services keep business lifetime and effects without publishing extra Nodes or declaration catalogs. Swift files normally live at the App root; file editing and Bluetooth implementation live in their respective child directories; resources and workflow guides are Node-owned. Native attachment handlers remain excluded from model inventory. State readers have no Agent-specific aliases or conversation-reset callbacks, and actual cleanup remains with business/native owners.
 
-Each Node's Resources contains its bilingual string catalog and optional Instructions.en.md/Instructions.zh-Hans.md. Child Nodes select separate tables through @Node.doc. Workflow guides teach XML sequencing and State/receipt-dependent decisions; simple observation Nodes may omit them. Reflection selects the requested language with English fallback and omits missing/blank Instructions. See [resource layout](Apps/README.md#node-owned-resources) and [authoring rules](AGENTS.md#writing-workflow-instructions).
+Each Node's Resources contains its bilingual string catalog and optional Instructions.en.md/Instructions.zh-Hans.md. Child Nodes select separate tables through @Node.doc. Workflow guides teach XML sequencing and State/receipt-dependent decisions; simple observation Nodes may omit them. Reflection selects the requested language with English fallback and omits missing/blank Instructions. See [resource layout](Tree/README.md#node-owned-resources) and [authoring rules](AGENTS.md#writing-workflow-instructions).
 
 ## Shared app-owned media State
 

@@ -32,7 +32,7 @@ PlatformKit owns the reusable NexArm device capabilities below, independent of a
 
 [ConnectivityContainer](../README.md) owns the link instances. Callers submit native packets and receive admission results, telemetry and typed errors. The implementation uses system frameworks and has no dependency on another project module.
 
-[Actions NexArm](../../../Actions/Apps/NexArm/README.md) owns targets, home/gesture geometry, tracking algorithms, resource ownership and execution reports. Its [connection owner](../../../Actions/Apps/NexArm/README.md) coordinates remembered-device selection, explicit user disconnect and recovery lifetime using SDK policy. Localization belongs to upper layers. Native write acceptance does not establish physical arrival or action success.
+[Actions NexArm](../../../Actions/Tree/NexArm/README.md) owns targets, home/gesture geometry, tracking algorithms, resource ownership and execution reports. Its [connection owner](../../../Actions/Tree/NexArm/README.md) coordinates remembered-device selection, explicit user disconnect and recovery lifetime using SDK policy. Localization belongs to upper layers. Native write acceptance does not establish physical arrival or action success.
 
 | Source | Implementation |
 | --- | --- |

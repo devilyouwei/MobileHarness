@@ -1304,8 +1304,7 @@
 		A228E71A9C7F40DA4E47A32F /* MobileHarness/UI/Album/AlbumBrowser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/UI/Album/AlbumBrowser.swift; sourceTree = SOURCE_ROOT; };
 		D35D599241F6C0E80637041B /* MobileHarness/UI/Album/AlbumWindowView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/UI/Album/AlbumWindowView.swift; sourceTree = SOURCE_ROOT; };
 		DD9373974EE18FCC8726F26B /* MobileHarness/UI/Album/README.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = MobileHarness/UI/Album/README.md; sourceTree = SOURCE_ROOT; };
-		89D82A7E96F2DBF43A6E77C1 /* System */ = {isa = PBXFileReference; lastKnownFileType = folder; name = System; path = MobileHarness/Actions/System; sourceTree = SOURCE_ROOT; };
-		79D8125E9602DBF43A6E7BE9 /* Apps */ = {isa = PBXFileReference; lastKnownFileType = folder; name = Apps; path = MobileHarness/Actions/Apps; sourceTree = SOURCE_ROOT; };
+		79D8125E9602DBF43A6E7BE9 /* Tree */ = {isa = PBXFileReference; lastKnownFileType = folder; name = Tree; path = MobileHarness/Actions/Tree; sourceTree = SOURCE_ROOT; };
 		5A7E1C0D3B9F4A6281D0C1E2 /* MobileHarness/Agents/AgentActivity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/Agents/AgentActivity.swift; sourceTree = SOURCE_ROOT; };
 		4B0F47646AAE2198A3DBBF1C /* MobileHarness/Agents/SpeechPerception/Resources/SpeechPerception.bundle/cmudict.dict */ = {isa = PBXFileReference; lastKnownFileType = text; path = MobileHarness/Agents/SpeechPerception/Resources/SpeechPerception.bundle/cmudict.dict; sourceTree = SOURCE_ROOT; };
 		06710162A97EF8EDA509F35C /* MobileHarness/Agents/SpeechPerception/Resources/SpeechPerception.bundle/CMUdict-LICENSE.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = MobileHarness/Agents/SpeechPerception/Resources/SpeechPerception.bundle/CMUdict-LICENSE.txt; sourceTree = SOURCE_ROOT; };
@@ -2498,8 +2497,7 @@
 				E8AC9FD627D344F985B26A41 /* MobileHarness/Actions/TODO.md */,
 				D251E887194A5FF79D559864 /* MobileHarness/Actions/AGENTS.md */,
 				3865B61E503B84790AE11C90 /* Composition */,
-				89D82A7E96F2DBF43A6E77C1 /* System */,
-				79D8125E9602DBF43A6E7BE9 /* Apps */,
+				79D8125E9602DBF43A6E7BE9 /* Tree */,
 			);
 			name = Actions;
 			sourceTree = "<group>";

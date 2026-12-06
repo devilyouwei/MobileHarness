@@ -8,7 +8,7 @@ This fixture exercises native SwiftUI and UIKit dispatch. It uses a synthetic Ho
 
 ## Capability inventory
 
-The [Apps tree](../../MobileHarness/Actions/Apps/README.md#app-capability-tree) lists the annotated source members. The [catalog regression](../../Tests/Actions/Contracts/ActionDeclarationTests.swift) checks that the retired native-page operations are absent and that the Home Bluetooth indicator and history list remain available. The role and page tests exercise typed replies independently of model inference.
+The [Apps tree](../../MobileHarness/Actions/Tree/README.md#app-capability-tree) lists the annotated source members. The [catalog regression](../../Tests/Actions/Contracts/ActionDeclarationTests.swift) checks that the retired native-page operations are absent and that the Home Bluetooth indicator and history list remain available. The role and page tests exercise typed replies independently of model inference.
 
 ### Compiled host and Provider call paths
 

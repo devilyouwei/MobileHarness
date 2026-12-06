@@ -37,4 +37,4 @@ MobileHarness 在 Apple 原生应用中连接感知、Agent 决策与执行，�
 
 ## 网页与交互图形
 
-Assistant 可加载网页浏览 Skill 访问HTTP/HTTPS页面、提取文字、逐屏查看截图，并控制窗口。绘图 Skill 接受自然语言任务，由独立模型上下文开发本地HTML/CSS/JS，支持已有项目的局部修改、渲染、重开与删除。源码保存在受控工作区，生成代码不经过主助手输出协议；图像分析受当前模型能力约束。容量、脚本/网络边界及真实验收范围见[Web设计](../MobileHarness/Actions/Apps/Web/README.md)与[验证记录](validation/WebKit-Actions.md)。
+Assistant 可加载网页浏览 Skill 访问HTTP/HTTPS页面、提取文字、逐屏查看截图，并控制窗口。绘图 Skill 接受自然语言任务，由独立模型上下文开发本地HTML/CSS/JS，支持已有项目的局部修改、渲染、重开与删除。源码保存在受控工作区，生成代码不经过主助手输出协议；图像分析受当前模型能力约束。容量、脚本/网络边界及真实验收范围见[Web设计](../MobileHarness/Actions/Tree/Web/README.md)与[验证记录](validation/WebKit-Actions.md)。

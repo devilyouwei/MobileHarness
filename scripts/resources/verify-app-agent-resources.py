@@ -100,11 +100,11 @@ for name in ('ControlContext.json', 'ContentContext.json', 'ContentInstructions.
     if (writer / name).exists():
         raise SystemExit(f'Retired Writer prompt remains packaged: {name}')
 # Action translations are owned and packaged by the Actions target.
-action_source = root / 'MobileHarness/Actions/Apps'
+action_source = root / 'MobileHarness/Actions/Tree'
 action_bundle = app / 'HarnessKit_Actions.bundle'
 import plistlib
 import runpy
-catalogs = [*action_source.rglob('Resources/*.xcstrings'), *(action_source.parent / 'System/Resources').glob('*.xcstrings')]
+catalogs = sorted(action_source.rglob('Resources/*.xcstrings'))
 expected_tables = runpy.run_path(str(root / 'scripts/resources/package-action-docs.py'))['tables'](catalogs)
 documentation = action_bundle / 'ActionDocumentation.bundle'
 actual_tables = {file.relative_to(documentation): plistlib.loads(file.read_bytes())

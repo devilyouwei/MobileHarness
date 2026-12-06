@@ -436,12 +436,10 @@ func organizedTestTarget(name: String, dependencies: [Target.Dependency]) -> Tar
 }
 
 // App guides and resource folders are inputs to the build plugin.
-let actionRoot = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent(
-    "MobileHarness/Actions")
-let appNonSources = try ["System", "Apps"].flatMap { directory in
-    try FileManager.default.subpathsOfDirectory(atPath: actionRoot.appendingPathComponent(directory).path)
-        .filter { $0.hasSuffix(".md") || $0.hasSuffix(".xcstrings") }.sorted().map { directory + "/" + $0 }
-}
+let actionTree = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent(
+    "MobileHarness/Actions/Tree")
+let treeNonSources = try FileManager.default.subpathsOfDirectory(atPath: actionTree.path)
+    .filter { $0.hasSuffix(".md") || $0.hasSuffix(".xcstrings") }.sorted().map { "Tree/" + $0 }
 
 let package = Package(
     name: "HarnessKit",
@@ -584,7 +582,7 @@ let package = Package(
                 "StorageChat", "StorageCore", "StorageDevices", "StorageFiles", "StorageDatabase", "StorageMedia", "UI",
             ],
             path: "MobileHarness/Actions",
-            exclude: appNonSources + [
+            exclude: treeNonSources + [
                 "AGENTS.md", "README.md", "TODO.md", "Support/README.md",
                 "Support/Contracts",
                 "Support/Function",

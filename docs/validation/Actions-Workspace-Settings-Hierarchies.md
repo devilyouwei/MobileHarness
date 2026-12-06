@@ -35,8 +35,8 @@ Swift tests were authored and syntax-parsed, not executed. Full repository check
 
 ## References
 
-- [Artifacts implementation](../../MobileHarness/Actions/Apps/Artifacts/README.md)
-- [Settings implementation](../../MobileHarness/Actions/Apps/Settings/README.md)
+- [Artifacts implementation](../../MobileHarness/Actions/Tree/Artifacts/README.md)
+- [Settings implementation](../../MobileHarness/Actions/Tree/Settings/README.md)
 - [Actions authoring rules](../../MobileHarness/Actions/AGENTS.md)
 - [Independent tree tests](../../Tests/Actions/Contracts/Functions/ActionCapabilityTreeTests.swift)
 - [Actual metadata tests](../../Tests/Actions/Contracts/ActionDeclarationTests.swift)

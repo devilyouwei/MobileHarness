@@ -27,7 +27,7 @@ These Swift regression sources were parsed, not executed. Engineering Swift test
 
 ## Implementation references
 
-- [Album interface and ownership](../../MobileHarness/Actions/Apps/Album/README.md)
+- [Album interface and ownership](../../MobileHarness/Actions/Tree/Album/README.md)
 - [Root global-variable projection](../../MobileHarness/Actions/Support/Contracts/README.md#root-global-variable-projection)
 - [Independent tree regressions](../../Tests/Actions/Contracts/Functions/ActionCapabilityTreeTests.swift)
 - [Real Album metadata regressions](../../Tests/Actions/Contracts/ActionDeclarationTests.swift)

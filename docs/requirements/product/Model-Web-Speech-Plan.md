@@ -69,7 +69,7 @@ Settings 首页保留原有分区顺序及模型入口顺序，界面标题/分�
 
 意图：Settings 入口及总页标题由 Agent Brains 改为 Agent Models（智能体模型），入口使用 SF Symbols `atom`；总页 Agents 分区改为 Models（模型），依次保留 Assistant（助手）、Writer（创作助手）、Decision（决策）三项。
 
-涉及 `UI/Settings/SettingsView.swift`、`UI/Shared/Localizable.xcstrings` 和 `Actions/System/Provider/SettingsProviderAdapter.swift`：同步下载说明与安装校验提示中的页面名称，中英文均指向对应语言的页面标题。只调整呈现，不改变角色身份、导航标识、保存事务、模型选择或下载流程。同步 Settings、Shared、Root、UI、Provider、ModelResources 及总体技术 README 中的当前页面名称；跨模块接口与所有权不变。
+涉及 `UI/Settings/SettingsView.swift`、`UI/Shared/Localizable.xcstrings` 和 `Actions/Tree/Provider/SettingsProviderAdapter.swift`：同步下载说明与安装校验提示中的页面名称，中英文均指向对应语言的页面标题。只调整呈现，不改变角色身份、导航标识、保存事务、模型选择或下载流程。同步 Settings、Shared、Root、UI、Provider、ModelResources 及总体技术 README 中的当前页面名称；跨模块接口与所有权不变。
 
 验证：核对中英文目录键、三个模型顺序、原子符号与旧文案引用，运行 `scripts/check.sh`、完整 Xcode 可用时运行 `scripts/build-ios.sh`；自动化与原生界面验收分别记录。
 

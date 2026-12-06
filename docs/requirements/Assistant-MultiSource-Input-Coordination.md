@@ -47,7 +47,7 @@
 
 核对现行实现，`UIActions.express` / `setExpression` 已是 `async throws -> Void`，没有需要删除的成功返回值。内部 `.completed` 是调度完成标记，`AgentActionCompletion.hasBusinessOutput` 对它返回 false；`ToolResult.requiresReasoning` 对成功 `.completed` 为 false，对真正失败为 true。`AgentChatWorker` 不为纯成功 Void 发起下一次推理。内部调度仍需知道演出已结束，以推进 FIFO、恢复表情及释放资源，但不把完成通知当成用户/模型输入。
 
-前文关于“表情完成导致循环”的说法混淆了内部执行完成与业务返回值，撤回对当前表情实现的这一推断。统一 Q 改造只需沿用上述返回契约；不能把所有完成事件包装成文本放入 Q。证据见 [表情函数](../../MobileHarness/Actions/Apps/UI/Expression/ExpressionActions.swift)、[完成契约](../../MobileHarness/Agents/Support/Core/Output/ActionResult.swift)、[推理判定](../../MobileHarness/Agents/Support/Core/Output/ToolResult.swift)。
+前文关于“表情完成导致循环”的说法混淆了内部执行完成与业务返回值，撤回对当前表情实现的这一推断。统一 Q 改造只需沿用上述返回契约；不能把所有完成事件包装成文本放入 Q。证据见 [表情函数](../../MobileHarness/Actions/Tree/Expression/ExpressionActionApp.swift)、[完成契约](../../MobileHarness/Agents/Support/Core/Output/ActionResult.swift)、[推理判定](../../MobileHarness/Agents/Support/Core/Output/ToolResult.swift)。
 
 ### 2026-11-10 方案流程图（历史）
 
@@ -154,7 +154,7 @@ Writer ｜ 13:06:37
 
 - Assistant 前台任务由 `task.end(summary)` 结束。单轮失败、打断或关闭会话只结算相关输入与执行，保留未结束目标和任务 Skill。结束调用失败时保留任务供后续明确结束。前台已有任务时，`task.start` 拒绝重复启动；明确替换先结束旧任务，再开启新目标。用户从历史页启动新对话时，沿用现有显式结束入口提交旧目标摘要，再切换会话。进程重启仍按中断恢复契约记录遗留执行。
 - 移除 BasicSkill 的 `task.cancel` Action、注册和替换清理。Assistant 使用 `task.send(agent_id="writer", text, intent="cancel")` 发送 `task.input`，由 Writer 验证委派并决定接受，清理工作器、保留草稿和提交自身终态。取消请求可在 Writer 等待答复时提交。原消息文本随 Writer 接纳记录保存，旧数据仍可读取。保留非 Writer 固定任务的内部生命周期信号。
-- 更新 Actions/System/Task、Assistant、Chat、Context、Writer、Storage/WriterMessages、Skill 及总体 README。验证拒绝重复启动、失败及关闭后的前台任务连续性、显式结束与摘要、Writer 收到消息后的清理和记录。
+- 更新 Actions/Tree/Task、Assistant、Chat、Context、Writer、Storage/WriterMessages、Skill 及总体 README。验证拒绝重复启动、失败及关闭后的前台任务连续性、显式结束与摘要、Writer 收到消息后的清理和记录。
 
 ### 结束入口与日志清理
 
@@ -169,7 +169,7 @@ Writer ｜ 13:06:37
 
 ### 前台任务输入与后台定向发送
 
-- `Actions/System/Task/TaskActions.swift` 将 `task.send` 的 `agent_id` 和 `text` 声明为必填。`Agents/Support/Chat/AgentChatWorker.swift` 在解析后台委派前拒绝缺参，移除无目标时返回前台输入证据的分支。后台消息继续按会话和目标匹配活跃委派，关联待答身份，由目标 Agent 处理正文并提交终态。
+- `Actions/Tree/Task/TaskActions.swift` 将 `task.send` 的 `agent_id` 和 `text` 声明为必填。`Agents/Support/Chat/AgentChatWorker.swift` 在解析后台委派前拒绝缺参，移除无目标时返回前台输入证据的分支。后台消息继续按会话和目标匹配活跃委派，关联待答身份，由目标 Agent 处理正文并提交终态。
 - 前台任务继续接收 Assistant 的常规用户输入，完成或停止时通过 `task.end` 提交摘要后退出。更新 BasicSkill 教学并移除 `Assistant/TaskFeedback.json` 的 `foregroundInput`。同步 Actions、Assistant、Chat、Communication、资源与总体 README 的调用契约。
 - Chat Worker 入口共享调用方、会话、轮次及取消校验。按操作分派到后台委派或本地状态控制后，只有本地任务和 Skill 路径核对原轮的前台任务身份，并使用本地控制锁。后台 `task.delegate` 和 `task.send` 由授权、接纳、活跃委派和待答身份约束。后台消息写入与终态协调使用 Agent 消息仓库，移除对 Assistant 前台任务仓库的准入检查。
 - 集成测试验证目录拒绝缺参，前台任务活跃时运行时也拒绝无目标或发给 Assistant 的调用，且当前任务保持活跃直到明确结束。验证前台结束与后台委派、补充的独立性，复跑 Writer 定向补充与停止的回归，以及 `scripts/check.sh` 和 `scripts/build-ios.sh`。
@@ -252,7 +252,7 @@ Writer ｜ 13:06:37
 
 ### 实施所有者与文档
 
-Agents/Assistant、Support/Chat/Core 拥有输入批次、原调用续接和会话取消；Gateway/Output/Scheduling 增加跨轮顺序域。ModelKit/Language/JEV 保存Decision契约与隔离编译的D3实现，ModelKitDefaults注册/装配，现有Resources/Models目录登记固定制品。Actions/System/ModelResources、Provider与ApplicationControl负责偏好和操作，UI/Settings/Root只展示/导航。PlatformKit/Audio、Actions/Speech、SpeechPerception负责共享音频图、原生取消和连续识别。Storage/Database现有AssistantMessages与ModelRequestLog目录承载增量输入记录和证据，不新增目录。
+Agents/Assistant、Support/Chat/Core 拥有输入批次、原调用续接和会话取消；Gateway/Output/Scheduling 增加跨轮顺序域。ModelKit/Language/JEV 保存Decision契约与隔离编译的D3实现，ModelKitDefaults注册/装配，现有Resources/Models目录登记固定制品。Actions/Tree/ModelResources、Provider与ApplicationControl负责偏好和操作，UI/Settings/Root只展示/导航。PlatformKit/Audio、Actions/Speech、SpeechPerception负责共享音频图、原生取消和连续识别。Storage/Database现有AssistantMessages与ModelRequestLog目录承载增量输入记录和证据，不新增目录。
 
 实施后同步以上所有者README和MobileHarness/README.md跨模块流；不把尚未实施部分写成当前技术契约。清除被替代Judge命名和半双工门控；保留文档中的历史证据。
 
@@ -268,11 +268,11 @@ Agents/Assistant、Support/Chat/Core 拥有输入批次、原调用续接和会�
 
 每次请求详情的 User Request 显示本次完整业务输入（包括合并 Q 的来源/时间/正文以及本次续轮观察），Assistant Response 显示完整模型正文；列表继续使用有界预览。AssistantMessages 在 user_input_json 增加 requestText，和原始 text/coordination 分开，首次请求及 ReACT 均在接纳时保存，并在后续 checkpoint 保留。无需重建表或清空数据；清理 model_request_log 不删除该业务文本。读取 message/window/input/read 不能再用主输入原文覆盖已保存的请求文本。
 
-Support/Chat 在合并续轮时把批次文本与本次观察一起留证。旧的多成员批次仅在完整日志存在且 inputs 成员身份全部吻合时恢复实际批次文本，不能凭当前队列重建旧请求；日志缺失时无法保证补回既往完整文本。涉及 Storage/Database/AssistantMessages、Agents/Support/Chat、Actions/Apps/History 和 UI/Settings 的契约与回归同步维护，验证真实 SQLite 重开、后续 checkpoint、清日志及完整详情投影。
+Support/Chat 在合并续轮时把批次文本与本次观察一起留证。旧的多成员批次仅在完整日志存在且 inputs 成员身份全部吻合时恢复实际批次文本，不能凭当前队列重建旧请求；日志缺失时无法保证补回既往完整文本。涉及 Storage/Database/AssistantMessages、Agents/Support/Chat、Actions/Tree/History 和 UI/Settings 的契约与回归同步维护，验证真实 SQLite 重开、后续 checkpoint、清日志及完整详情投影。
 
 ### 历史尝试：输入记录与模型请求详情区分（2026-11-10，已被下节替代）
 
-修复历史预览与详情将未产生模型调用的原始输入包装为虚构 AssistantModelRequest，导致空 Assistant Response、无上下文和伪 Request ID 的问题。保留所有输入及 enqueue/discard/interrupt 证据，不删除或过滤原始记录。AssistantMessages 的 page/message 返回真实输入或真实模型请求；预览透传有界 coordination，详情保留完整来源、时间、分类路径、批次身份和实际输入状态。UI/Settings 接收独立的协调证据值，列表与详情区分输入记录和模型请求：输入记录显示等待分类/已排队/丢弃/合并批次/失败取消等已记录事实，不展示不存在的回复和模型上下文；真实请求没有正文时明确区分生成中、失败、取消、仅工具调用及已结束但无输出，保留错误证据。原始输入仍可导出，批次身份可核对，不复制批次回复。Actions/Apps/History 保持事实转换，不推测模型是否执行。
+修复历史预览与详情将未产生模型调用的原始输入包装为虚构 AssistantModelRequest，导致空 Assistant Response、无上下文和伪 Request ID 的问题。保留所有输入及 enqueue/discard/interrupt 证据，不删除或过滤原始记录。AssistantMessages 的 page/message 返回真实输入或真实模型请求；预览透传有界 coordination，详情保留完整来源、时间、分类路径、批次身份和实际输入状态。UI/Settings 接收独立的协调证据值，列表与详情区分输入记录和模型请求：输入记录显示等待分类/已排队/丢弃/合并批次/失败取消等已记录事实，不展示不存在的回复和模型上下文；真实请求没有正文时明确区分生成中、失败、取消、仅工具调用及已结束但无输出，保留错误证据。原始输入仍可导出，批次身份可核对，不复制批次回复。Actions/Tree/History 保持事实转换，不推测模型是否执行。
 
 修改既有 AssistantMessages、UI/Settings 和测试文件，无新增目录或数据库表；同步 Storage、Actions/History、UI/Settings 及总体数据流文档。回归覆盖真实 SQLite 的输入-only 预览/详情、三类决策、批次成员、清日志、真实空回复及失败/中断，保证不虚构调用、无空白回复框、不隐藏真实请求。真机数据库只读核对截图输入的实际状态，副本不进入仓库。
 
@@ -629,7 +629,7 @@ ModelKit 返回候选分布和推理失败信息，Assistant 决定是否采用�
 
 实施范围与契约：
 - `UI/Settings` 的 Decision 页面保留下载与立即保存的本地/云端模式选择，增加独立 Provider/模型草稿和保存按钮；本地模式仍可配置云端备用。复用根拥有的 SettingsFormController 模型发现、取消、错误呈现及私有保存通道。Provider 管理仍在 Agent Brains，删除 Provider 清除 Decision 引用并显示未配置。
-- `Actions/Support/Contracts`、`Actions/System/Provider` 的私有设置增加 decisionProviderID/decisionModel，通过 `Agents/ApplicationControl` 暂存与呈现；凭据继续只存钥匙串，共用 Provider 稳定 ID，不复制业务凭据到公开 Signal。
+- `Actions/Support/Contracts`、`Actions/Tree/Provider` 的私有设置增加 decisionProviderID/decisionModel，通过 `Agents/ApplicationControl` 暂存与呈现；凭据继续只存钥匙串，共用 Provider 稳定 ID，不复制业务凭据到公开 Signal。
 - 持久文档新增可选字段，旧文档缺字段读作未配置，保存后明确写入模型字段。未配置不隐式继承 Assistant；可在 Decision 页显式选择同一 Provider 或不同 Provider。Assistant 与 Writer 配置保持各自选择。
 - `ActionsBusinessAssembly` 从独立 decisionConfiguration 创建固定云端 ChatModel，保持最低思考与短上下文工具分类。`Agents/Assistant` 的本地失败回退只使用该云端配置，未配置、失效或推理失败沿用可见错误与保守入队。切换配置用于下一次分类，不改写已取得的模型句柄。输入 Q 与请求前才持久化 message 的规则不变。
 - 实现后同步总体设计、Actions/Agents/UI 模块及 Provider、Contracts、ApplicationControl、Assistant、Settings、Root、ModelResources 拥有目录 README；当前技术说明移除借用 Assistant 的旧描述。
@@ -645,9 +645,9 @@ ModelKit 返回候选分布和推理失败信息，Assistant 决定是否采用�
 实施计划：
 - PlatformKit/Audio 的 AppleAudioIO 保留同一采播图，优先尝试 iOS 18.2+ 受支持设备的 playAndRecord/default 回声消除输入，以激活后的 isEchoCancelledInputEnabled 确认；不支持或设置失败时显式回退 voiceChat + AVAudioEngine voice processing，关闭 bypass，检查输入/输出双节点，不同时叠加两种 AEC。原生错误保留报告，不再吞掉启用失败。
 - AudioCaptureContext 增加实际回声处理路径事实；仅确认 AEC 可用才标记 fullDuplex。引擎启动后、每次输出提交前重新校验，不把偏好或单节点配置当成实际能力。两路径不可用保持已有受限聆听策略；路由变化继续关闭旧代重建，不靠全文相似度误删用户插话。
-- Actions/Apps/Speech/Listening 展示真实 AEC 路径与受限状态；不改 Decision、Q、消息持久化边界。设备实际回声抑制效果必须由扬声器单讲及双方同时说话检验，开关状态不能证明抑制效果。
+- Actions/Tree/Speech/Listening 展示真实 AEC 路径与受限状态；不改 Decision、Q、消息持久化边界。设备实际回声抑制效果必须由扬声器单讲及双方同时说话检验，开关状态不能证明抑制效果。
 - UI/Conversation 的 ConversationCaptionLayout 改为固定用户上方、助手下方的两个不相交区域，位置与 ASR 是否定稿及任务活动无关。移除 transcriptFinalized 引起的上飘动画；保留文字淡入，不移动角色位置。队列/提示保持下方区域内有界布局。
-- 更新 PlatformKit/Audio、PlatformKit、Actions/Apps/Speech/Listening、UI/Conversation、UI 与总体设计；调整布局和音频选择/失败回归，运行 check.sh、build-ios.sh，完成后覆盖安装真机，不清数据。
+- 更新 PlatformKit/Audio、PlatformKit、Actions/Tree/Speech/Listening、UI/Conversation、UI 与总体设计；调整布局和音频选择/失败回归，运行 check.sh、build-ios.sh，完成后覆盖安装真机，不清数据。
 
 依据：[Apple 回声消除输入](https://developer.apple.com/documentation/avfaudio/avaudiosession/setprefersechocancelledinput%28_%3A%29) 与 [AVAudioEngine 语音处理](https://developer.apple.com/videos/play/wwdc2019/510/)。回声输入仅适用于支持硬件及指定 session 配置，Voice Processor 已自带 AEC，两者不叠加。
 
@@ -1026,7 +1026,7 @@ Vela3.1复用实验固定源制品，支持外置safetensors权重绑定及六�
 
 制品核对补充：Laya发布仓库明确禁止Mac加载iOS图。下载配置选择ios/wfp16-s512并用既有stripPrefix安装为LayaMultilingual根；Mac原生评测直接传入既有macos/wfp16-s512目录。使用公开Swift GPU specialization（公开接口无Python debug开关），单独做读出parity，不能把Python debug路径视为Swift已验证。Vela3.1发布者只声明CPU验证，iOS执行仍需本项目实测，报告不得冒充已有真机通过。
 
-接入检查发现上层还有显式ID白名单：Actions/System/Provider保存校验、ModelResources资源分组、Agents删除前quiesce及日志名称需同步补齐两个ID，否则UI可选但不能保存/卸载。仅扩展已有模型路由与生命周期名单，不变更业务判断或模块依赖；同步对应README与现有InputDecision/Settings测试。
+接入检查发现上层还有显式ID白名单：Actions/Tree/Provider保存校验、ModelResources资源分组、Agents删除前quiesce及日志名称需同步补齐两个ID，否则UI可选但不能保存/卸载。仅扩展已有模型路由与生命周期名单，不变更业务判断或模块依赖；同步对应README与现有InputDecision/Settings测试。
 
 Laya原生对照首轮发现概率不一致。源码检查显示发布tokenizer声明Metaspace prepend_scheme=always，但当前swift-transformers实现还要求旧字段add_prefix_space=true（缺省false）。在JEV内部增加Laya专属tokenizer加载兼容层，把该制品的既有prepend语义映射到库所需字段，不改权重/原文件/业务提示词，不给其他模型套用。以Python逐段token序列及30条原生输出共同验证后再认定适配通过；初次失败证据保留。
 

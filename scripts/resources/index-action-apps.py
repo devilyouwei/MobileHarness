@@ -29,21 +29,19 @@ def register_guide(guides, guide, *, system):
     variants[language] = body
 
 
-def generate(apps, sources=None):
+def generate(tree, sources=None):
     entries = set()
     guides = {}
-    system = apps.parent / 'System'
     if sources is None:
-        sources = (source for root in [system, apps] for source in root.rglob('*'))
+        sources = tree.rglob('*')
     for source in sorted(sources):
-        root = system if system in source.parents else apps
-        if any(part.startswith('.') or part.endswith('.bundle') for part in source.relative_to(root).parts):
+        if any(part.startswith('.') or part.endswith('.bundle') for part in source.relative_to(tree).parts):
             continue
         if not source.is_file():
             continue
         if source.match('Instructions*.md'):
-            register_guide(guides, source, system=root == system)
-        elif root == apps and source.match('*ActionApp.swift'):
+            register_guide(guides, source, system=source.parent == tree / 'Resources')
+        elif source.match('*ActionApp.swift') and source != tree / 'SystemActionApp.swift':
             entry = source.stem
             if (not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*', entry)
                     or entry == 'SystemActionApp' or entry in entries):
@@ -54,7 +52,7 @@ def generate(apps, sources=None):
         values = ', '.join(f'{literal(k)}: {literal(v)}' for k, v in sorted(variants.items()))
         rows.append(f'        {literal(scope)}: [{values}]')
     table = '[\n' + ',\n'.join(rows) + '\n    ]' if rows else '[:]'
-    return ('// Generated from Actions/System and Actions/Apps.\n'
+    return ('// Generated from Actions/Tree.\n'
             'enum CompiledAppIndex {\n'
             f'    static let apps: [any CompiledActionApp.Type] = [{", ".join(entry + ".self" for entry in sorted(entries))}]\n'
             f'    static let instructions: [String: [String: String]] = {table}\n'

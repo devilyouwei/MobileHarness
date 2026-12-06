@@ -50,7 +50,7 @@ flowchart TB
 
 PlatformContainer implements NativeDeviceCapabilities: readClock, readBattery, readThermalPressure, readLocale, readNetworkPath, readPermissions, readAudioRoute and readAccessibility return typed native values. Clock returns one Date/TimeZone pair. Native permission reads never request authorization. Battery monitoring, passive audio notifications and the network monitor follow root lifetime. Reads check admission; native unknown values remain optional or explicit unknown classifications.
 
-These operations expose no model State schemas, context paths, JSON envelopes, registries or prompt metadata. Actions owns all public State Nodes and interpretation. See [Core](Core/README.md) and the [Device app](../Actions/Apps/Device/README.md).
+These operations expose no model State schemas, context paths, JSON envelopes, registries or prompt metadata. Actions owns all public State Nodes and interpretation. See [Core](Core/README.md) and the [Device app](../Actions/Tree/Device/README.md).
 
 ## Root lifetime, observation and cleanup
 

@@ -29,4 +29,4 @@ scripts/check.sh, iOS builds, cross-module integration, research-tool regression
 
 Agent call paths, grants, prompt consumers and fixtures need their later migration. Existing Agent documentation also contains old owner links; it was left outside this source-only Actions task. No compatibility aliases were retained for old UI business addresses or port names. This report does not establish an application build or native behavior pass.
 
-[Design](../requirements/technical/Action-App-Packages.md#app-ownership-split-and-platform-state-exposure) · [Device interface](../../MobileHarness/Actions/Apps/Device/README.md) · [Expression interface](../../MobileHarness/Actions/Apps/Expression/README.md)
+[Design](../requirements/technical/Action-App-Packages.md#app-ownership-split-and-platform-state-exposure) · [Device interface](../../MobileHarness/Actions/Tree/Device/README.md) · [Expression interface](../../MobileHarness/Actions/Tree/Expression/README.md)

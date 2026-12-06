@@ -51,7 +51,7 @@ for module in ('Actions', 'Agents', 'App', 'Gateway', 'ModelKit', 'PlatformKit',
                 for folder in (path, *path.parents)):
             continue
         if module == 'Actions' and any(
-                (folder.parent == module_root / 'System' or module_root / 'Apps' in folder.parents)
+                (module_root / 'Tree' in folder.parents)
                 and folder.name == 'Resources' for folder in (path, *path.parents)):
             continue
         parent_readme = path.parent / 'README.md'
@@ -429,7 +429,7 @@ for source in (ROOT / 'MobileHarness').rglob('*.swift'):
     if re.search(r'\bimport\s+FactoryKit\b', source.read_text()) and source not in target_sources(targets['AppStorage']):
         errors.append(f'IoC import outside AppStorage: {source}')
 # Speech signal observation is runtime admission/logging, never a UI-command side channel.
-coordinator = (ROOT / 'MobileHarness/Actions/Apps/Speech/VoiceSessionCoordinator.swift').read_text()
+coordinator = (ROOT / 'MobileHarness/Actions/Tree/Speech/VoiceSessionCoordinator.swift').read_text()
 observer = coordinator.split('func observeTranscript(', 1)[1].split('private func resumeListening(', 1)[0]
 for field in ('voicePhase', 'presentationPhase', 'voiceStatus', 'audioLevel', 'expression', 'expressionID', 'assistantReply', 'liveTranscript'):
     if re.search(r'\b' + field + r'\s*=', observer):
@@ -500,7 +500,7 @@ for source in (ROOT / 'MobileHarness').rglob('*.swift'):
         if re.search(r'func stateReaders\s*\(', content):
             errors.append(f'Independent State registry outside Actions: {source.relative_to(ROOT)}')
 # Historical polling controllers must not re-enter production Action sources.
-controller = (ROOT / 'MobileHarness/Actions/Apps/NexArm/NexArmActionController.swift').read_text()
+controller = (ROOT / 'MobileHarness/Actions/Tree/NexArm/NexArmActionController.swift').read_text()
 if re.search(r'public func (?:nudgeWrist|shakeBase)\(', controller):
     errors.append('Retired NexArm polling diagnostics belong in root Tests')
 for source in (ROOT / 'MobileHarness/Actions').rglob('*.swift'):
@@ -508,17 +508,16 @@ for source in (ROOT / 'MobileHarness/Actions').rglob('*.swift'):
         errors.append(f'Production Action imports a historical test algorithm: {source.relative_to(ROOT)}')
 # Canonical business domains own both protocols; source names do not classify by Tool versus Action.
 actions_root = ROOT / 'MobileHarness/Actions'
-apps_root = actions_root / 'Apps'
+tree_root = actions_root / 'Tree'
 for source in (ROOT / 'MobileHarness').rglob('*.swift'):
     content = source.read_text()
     if any(re.search(r'\b' + retired + r'\b', content) for retired in ('ToolInvocation', 'ToolExecutionContext', 'ToolHandler', 'ToolCompletionHandler')):
         errors.append(f'Retired protocol-specific implementation contract: {source.relative_to(ROOT)}')
-for domain in [actions_root / 'System', apps_root]:
-    for source in domain.rglob('*.swift'):
-        if source.resolve() in integration_sources:
-            continue
-        if re.search(r'\b(?:Tool\w*|ActionInvocation|ActionRequest|ActionBinding|CallProtocol|executionPolicy|directResultPolicy|protocols)\b', source.read_text()):
-            errors.append(f'Business implementation consumes native wire request: {source.relative_to(ROOT)}')
+for source in tree_root.rglob('*.swift'):
+    if source.resolve() in integration_sources:
+        continue
+    if re.search(r'\b(?:Tool\w*|ActionInvocation|ActionRequest|ActionBinding|CallProtocol|executionPolicy|directResultPolicy|protocols)\b', source.read_text()):
+        errors.append(f'Business implementation consumes native wire request: {source.relative_to(ROOT)}')
 macro_source = (actions_root / 'ActionMacros.swift').read_text()
 if re.search(r'\b(?:protocols|executionPolicy|directResultPolicy|ActionBinding|Tool\w*)\b', macro_source):
     errors.append('@Action must describe callable functions without registration policies')
@@ -533,7 +532,7 @@ if 'ToolHandler' in macro_implementation or 'ToolCompletionHandler' in macro_imp
 if (actions_root / 'ToolMacro.swift').exists():
     errors.append('Retired @Tool macro must not be recreated')
 # The empty System root and each compiled App have distinct declared identities.
-entries = [actions_root / 'System/SystemActions.swift', *apps_root.rglob('*ActionApp.swift')]
+entries = [tree_root / 'SystemActions.swift', *(p for p in tree_root.rglob('*ActionApp.swift') if p != tree_root / 'SystemActionApp.swift')]
 app_paths = set()
 for entry in entries:
     match = re.search(r'@Node\(\s*path:\s*"([^"]*)"', entry.read_text())
@@ -545,13 +544,12 @@ for entry in entries:
         errors.append(f'Duplicate root Node identity: {match[1]}')
     else:
         app_paths.add(match[1])
-for owner in [actions_root / 'System', apps_root]:
-    for source in owner.rglob('*.swift'):
-        content = source.read_text()
-        if re.search(r'@(?:Action|State)\(\s*(?:domain|module|path):', content):
-            errors.append(f'Declare a local member name under its Node: {source.relative_to(ROOT)}')
-        if '@Tool(' in content:
-            errors.append(f'Capability entries must use unified @Action: {source.relative_to(ROOT)}')
+for source in tree_root.rglob('*.swift'):
+    content = source.read_text()
+    if re.search(r'@(?:Action|State)\(\s*(?:domain|module|path):', content):
+        errors.append(f'Declare a local member name under its Node: {source.relative_to(ROOT)}')
+    if '@Tool(' in content:
+        errors.append(f'Capability entries must use unified @Action: {source.relative_to(ROOT)}')
 # Swift resolves generated factory references and rejects duplicate declarations in their namespace.
 for retired in ('ActionModules.swift', 'ToolModules.swift'):
     if (actions_root / retired).exists():
@@ -565,12 +563,12 @@ for source in (actions_root / 'Support').rglob('*.swift'):
         continue
     if source.name != 'ActionLocalization.swift' and source.resolve() not in target_sources(targets['ExecutionRuntime']) | target_sources(targets['CallRuntime']):
         errors.append(f'Business implementation in shared Action Support: {source.relative_to(ROOT)}')
-for relative in ('Composition/CapabilityModules.swift', 'Apps/Speech/SpeechActionApp.swift', 'Apps/UI/UIActionApp.swift'):
+for relative in ('Composition/CapabilityModules.swift', 'Tree/Speech/SpeechActionApp.swift', 'Tree/UI/UIActionApp.swift'):
     if re.search(r'as\? any \w+Capability', (actions_root / relative).read_text()):
         errors.append(f'Catalog must inject capabilities explicitly: {relative}')
 for relative, forbidden in {
     'Composition/RuntimePresentation.swift': ('CameraControlCapability', 'SpeechPlaybackCapability', 'AudioDetectionCapability'),
-    'Apps/Camera/CameraExecutionEndpoint.swift': ('JSONEncoder', 'JSONDecoder'),
+    'Tree/Camera/CameraExecutionEndpoint.swift': ('JSONEncoder', 'JSONDecoder'),
 }.items():
     if any(marker in (actions_root / relative).read_text() for marker in forbidden):
         errors.append(f'Cross-domain endpoint responsibility: {relative}')
@@ -641,13 +639,13 @@ for source in (ROOT / 'MobileHarness/App').rglob('*.swift'):
         errors.append(f'App contains business adaptation: {source.relative_to(ROOT)}')
 # Execution integration submits UI-owned values through explicit public rendering methods.
 for relative in (
-    'Actions/Apps/Camera/CameraCoordinator.swift',
-    'Actions/Apps/Avatar/ConversationPresentationController.swift',
-    'Actions/Apps/Speech/VoiceNativeEffects.swift',
-    'Actions/Apps/Speech/SpeechDiagnosticWorkflow.swift',
-    'Actions/Apps/Settings/Provider/SettingsProviderAdapter.swift',
-    'Actions/Apps/Settings/Models/SettingsModelResourcesAdapter.swift',
-    'Actions/Apps/History/HistoryPresentationAdapter.swift',
+    'Actions/Tree/Camera/CameraCoordinator.swift',
+    'Actions/Tree/Avatar/ConversationPresentationController.swift',
+    'Actions/Tree/Speech/VoiceNativeEffects.swift',
+    'Actions/Tree/Speech/SpeechDiagnosticWorkflow.swift',
+    'Actions/Tree/Settings/Provider/SettingsProviderAdapter.swift',
+    'Actions/Tree/Settings/Models/SettingsModelResourcesAdapter.swift',
+    'Actions/Tree/History/HistoryPresentationAdapter.swift',
 ):
     source = ROOT / 'MobileHarness' / relative
     if re.search(r'\bstate\.\w+\s*(?:=(?!=)|\+=)', source.read_text()):
@@ -759,11 +757,11 @@ discovery_view = bluetooth_view.split('private struct BluetoothArmDetailView', 1
 if re.search(r'\bstate\.(?:error|notice|incidents|motionStatus|executing|controlReady|controlValidated)\b', discovery_view):
     errors.append('Bluetooth discovery/connection UI consumes Action diagnostics or execution state')
 # Device recovery must not acquire voice/session or scheduler cleanup.
-bluetooth_sources = [ROOT / 'MobileHarness/Actions/Apps/NexArm/NexArmControlService.swift', ROOT / 'MobileHarness/Actions/Apps/NexArm/BluetoothRecovery.swift']
+bluetooth_sources = [ROOT / 'MobileHarness/Actions/Tree/NexArm/NexArmControlService.swift', ROOT / 'MobileHarness/Actions/Tree/NexArm/BluetoothRecovery.swift']
 for source in bluetooth_sources:
     if re.search(r'\b(?:quiesce|stopVoice|beginSettingsChange|synchronizeAgentControl|ChannelScheduler)\b', source.read_text()):
         errors.append(f'Bluetooth recovery depends on session/scheduler policy: {source.relative_to(ROOT)}')
-bluetooth_workflow = (ROOT / 'MobileHarness/Actions/Apps/NexArm/NexArmControlService.swift').read_text()
+bluetooth_workflow = (ROOT / 'MobileHarness/Actions/Tree/NexArm/NexArmControlService.swift').read_text()
 disconnect_body = bluetooth_workflow.split('private func disconnect(', 1)[1].split('public func forget(', 1)[0]
 if 'motion?.cancel()' in disconnect_body or 'movement.value' in disconnect_body:
     errors.append('Native disconnect must not cancel or join finite Agent Actions')
@@ -782,10 +780,10 @@ if 'ResourceExecutionPermit' not in resource_coordinator or 'validateUse' not in
     errors.append('Resource execution must bind revocable per-use validation')
 if 'validateAgentWriter' not in bluetooth_workflow or 'ResourceExecutionContext.permit' not in bluetooth_workflow:
     errors.append('Agent motor effects must validate inherited resource execution authority')
-camera_ownership = (ROOT / 'MobileHarness/Actions/Apps/Camera/CameraCoordinator.swift').read_text()
+camera_ownership = (ROOT / 'MobileHarness/Actions/Tree/Camera/CameraCoordinator.swift').read_text()
 if '.faulted' in camera_ownership or 'resources.recover' in camera_ownership or 'recoverRequested' in camera_ownership:
     errors.append('Camera retry must acquire actual ownership without resource-fault recovery')
-nexarm_registration = (ROOT / 'MobileHarness/Actions/Apps/NexArm/NexArmRegistration.swift').read_text()
+nexarm_registration = (ROOT / 'MobileHarness/Actions/Tree/NexArm/NexArmRegistration.swift').read_text()
 if 'motorPolicies' not in nexarm_registration or 'preempts:' not in nexarm_registration or 'nexarm.motor.' in runtime:
     errors.append('NexArm must own motor resource definitions and takeover policy')
 if 'bindTracking' in runtime or 'hasFreshPose()' in runtime:
@@ -850,8 +848,8 @@ for source in (ROOT / 'MobileHarness/App/Lifecycle').glob('*.swift'):
 for source in (ROOT / 'MobileHarness/PlatformKit').rglob('*.swift'):
     if re.search(r'\bNexArmJointCommand\b|\bfunc\s+aim\s*\(', source.read_text()):
         errors.append(f'Tracking aim business policy in PlatformKit: {source.relative_to(ROOT)}')
-if not (ROOT / 'MobileHarness/Actions/Apps/NexArm/NexArmJointCommand.swift').is_file():
-    errors.append('Tracking aim mapping must remain in Actions/Apps/NexArm/Support')
+if not (ROOT / 'MobileHarness/Actions/Tree/NexArm/NexArmJointCommand.swift').is_file():
+    errors.append('Tracking aim mapping must remain in Actions/Tree/NexArm/Support')
 # Check the full declared project graph, not only selected architectural edges.
 visiting, visited = set(), set()
 def visit(name):
@@ -873,7 +871,7 @@ for name in targets:
 tool_dependencies = {next(iter(d.values()))[0] for d in targets['Actions'].get('dependencies', [])}
 if 'StorageChat' not in tool_dependencies:
     errors.append('History Tools require the explicit StorageChat dependency')
-for source in (ROOT / 'MobileHarness/Actions/Apps/History').rglob('*.swift'):
+for source in (ROOT / 'MobileHarness/Actions/Tree/History').rglob('*.swift'):
     if source.resolve() in integration_sources:
         continue
     imports = set(re.findall(r'\bimport\s+(\w+)', source.read_text()))
@@ -916,7 +914,7 @@ else:
             errors.append(f"App must build and embed the Live Activity: {item.get('name')}")
 
 execution_roots = {f'MobileHarness/{module}' for module in ('Agents', 'Gateway', 'Actions')}
-app_folders = ['MobileHarness/Actions/Apps', 'MobileHarness/Actions/System']
+app_folders = ['MobileHarness/Actions/Tree']
 for folder in app_folders:
     refs = [key for key, obj in project_objects.items() if obj.get('path') == folder
             and obj.get('isa') == 'PBXFileReference' and obj.get('lastKnownFileType') == 'folder'
@@ -1132,7 +1130,7 @@ input_contract = (actions_root / 'Support/Contracts/FunctionInput.swift').read_t
 request_contract = (actions_root / 'Support/Contracts/FunctionRequest.swift').read_text()
 if 'public protocol FunctionInput: Sendable' not in input_contract or re.search(r'\b(?:channel|protocols|ActionRequest|ToolRequest)\b', request_contract):
     errors.append('Function contracts must expose standard input without call protocol or Channel')
-for source in apps_root.glob('*/Support/*Module.swift'):
+for source in tree_root.glob('*/Support/*Module.swift'):
     if ': CapabilityModule' in source.read_text() and 'public var definitions:' not in source.read_text():
         errors.append(f'Domain lacks canonical executable catalog: {source.relative_to(ROOT)}')
 
@@ -1185,7 +1183,7 @@ print('ModelKit boundaries: source imports, target dependencies, test location a
 # Runtime model catalog is the only model payload staged into either App variant.
 # Model acquisition is self-contained; hosts cannot reintroduce the old file adapters.
 for retired in ('ArtifactServices.swift', 'ModelArtifactStorageAdapter.swift', 'ModelDownloadBackgroundService.swift'):
-    if (ROOT / 'MobileHarness/Actions/Apps/UI/Resources' / retired).exists():
+    if (ROOT / 'MobileHarness/Actions/Tree/UI/Resources' / retired).exists():
         errors.append(f'Model acquisition implementation outside ModelKit: {retired}')
 app_container = (ROOT / 'MobileHarness/App/Composition/ApplicationContainer.swift').read_text()
 if 'prepareArtifacts:' in app_container or 'Models/installed' in app_container:
@@ -1282,11 +1280,11 @@ for source in target_sources(targets['ExecutionRuntime']) | target_sources(targe
 print('Execution Runtime uses generic resources and producer-owned failure classification.')
 
 # Manual submission is asynchronous App ownership, not an alternate timer-based Action executor.
-manual_workflow = (ROOT / 'MobileHarness/Actions/Apps/NexArm/NexArmControlService.swift').read_text()
+manual_workflow = (ROOT / 'MobileHarness/Actions/Tree/NexArm/NexArmControlService.swift').read_text()
 manual_section = manual_workflow.split('public func tryAction', 1)[1].split('private func joinCancelledControl', 1)[0]
 if 'controller.performPlan' not in manual_section or 'plan.submit' in manual_section or 'link.sendLive' in manual_section:
     raise SystemExit('Settings presets must reuse Actions segment-feedback execution.')
-plan_source = (ROOT / 'MobileHarness/Actions/Apps/NexArm/NexArmMotionPlan.swift').read_text()
+plan_source = (ROOT / 'MobileHarness/Actions/Tree/NexArm/NexArmMotionPlan.swift').read_text()
 if 'Task.sleep' in plan_source:
     raise SystemExit('Motion recipes must not implement nominal-frame playback sleeps.')
 print('Settings presets reuse Actions segment feedback under cancellable module ownership.')
@@ -1300,12 +1298,12 @@ print('NexArm connection uses native subscription and passive feedback.')
 execution_section = manual_workflow.split('public func tryAction', 1)[1]
 if any(marker in execution_section for marker in ('recordIncident(', 'appendIncident(', 'recordConnectionEvent(', 'recordLifecycleEvent(', 'recordRecoveryEvent(', 'requestRecovery(', 'state.error =', 'state.transportIssue =', 'state.notice =', 'handleControlFailure', 'stalledSince')):
     raise SystemExit('Execution/manual control must not write Bluetooth diagnostics or initiate recovery.')
-recovery_source = (ROOT / 'MobileHarness/Actions/Apps/NexArm/BluetoothRecovery.swift').read_text()
+recovery_source = (ROOT / 'MobileHarness/Actions/Tree/NexArm/BluetoothRecovery.swift').read_text()
 if re.search(r'\b(?:import Actions|NexArmActionError|NexArmExecutionError|case resources)\b', recovery_source):
     raise SystemExit('Bluetooth recovery must not depend on Action failures/resources.')
 if 'BluetoothSettingsState' in (ROOT / 'MobileHarness/UI/Conversation/ConversationView.swift').read_text():
     raise SystemExit('Home conversation must not observe Bluetooth state.')
-for filename in ('Actions/Composition/RuntimePresentation.swift', 'Actions/Apps/Camera/CameraCoordinator.swift', 'UI/Camera/CameraState.swift'):
+for filename in ('Actions/Composition/RuntimePresentation.swift', 'Actions/Tree/Camera/CameraCoordinator.swift', 'UI/Camera/CameraState.swift'):
     source = (ROOT / 'MobileHarness' / filename).read_text()
     if 'trackingMessage' in source or 'trackingStatus' in source:
         raise SystemExit('Tracking execution failures belong only in home scheduling issues.')
@@ -1317,13 +1315,13 @@ if re.search(r'\b(?:ActionReport|ActionFailure|NexArmExecutionError|ToolResponse
 print('Bluetooth current status and execution results remain independent.')
 
 # Keep invocation outcomes and recovery context scoped to their actual owner.
-adapter_source = (ROOT / 'MobileHarness/Actions/Apps/NexArm/NexArmBehaviorAdapter.swift').read_text()
+adapter_source = (ROOT / 'MobileHarness/Actions/Tree/NexArm/NexArmBehaviorAdapter.swift').read_text()
 if 'lastActionReport' in manual_workflow or 'lastActionReport' in adapter_source:
     raise SystemExit('Motor reports must return to invocation-scoped sinks, not a shared last-result field.')
 settings_source = (ROOT / 'MobileHarness/UI/Settings/BluetoothSettingsState.swift').read_text()
 if re.search(r'public var (?:motionStatus|executing|testing|resetting|refreshing|controlValidated)\b', settings_source):
     raise SystemExit('Retired Bluetooth execution/verification presentation state must not return.')
-controller_source = (ROOT / 'MobileHarness/Actions/Apps/NexArm/NexArmActionController.swift').read_text()
+controller_source = (ROOT / 'MobileHarness/Actions/Tree/NexArm/NexArmActionController.swift').read_text()
 if 'indicateConnection' in controller_source or 'connectionIndicationUsed' in controller_source:
     raise SystemExit('Retired connection-indication motion must not return.')
 protocol_source = (ROOT / 'MobileHarness/PlatformKit/Connectivity/NexArm/NexArmProtocol.swift').read_text()
@@ -1622,7 +1620,7 @@ for path in (ROOT / 'MobileHarness/Agents').glob('*/Resources/*.bundle/Agent.jso
             raise SystemExit(f'External Signal subscription remains: {path}')
 # Native input is consumed by the perception role, never by a host forwarding PCM.
 for filename in ('VoiceSessionCoordinator.swift', 'AudioDetectionExecution.swift'):
-    path = ROOT / 'MobileHarness/Actions/Apps/Speech' / filename
+    path = ROOT / 'MobileHarness/Actions/Tree/Speech' / filename
     source = path.read_text()
     if re.search(r'for\s+try\s+await\s+frame\b|MicrophoneFrame|\.listenCapture\(', source):
         errors.append(f'Native PCM forwarding returned in {filename}')
@@ -1653,7 +1651,7 @@ if re.search(r'homeInputs|submitControl|startRoles|stopRoles|runtime\.startInter
 diagnostic_ui = audio_workflow.read_text()
 if re.search(r'endpoint\.run|class AudioDetectionWorkflow|captureStart|completed =', diagnostic_ui):
     errors.append('Diagnostic UI must submit requests, not own a capture workflow')
-detection_execution = (apps_root / 'Speech/AudioDetectionExecution.swift').read_text()
+detection_execution = (tree_root / 'Speech/AudioDetectionExecution.swift').read_text()
 if 'makePerception' in detection_execution:
     errors.append('Actions must not create diagnostic Agent graphs')
 if 'detectionRequests' not in ui_control or 'listenFacts()' not in (ROOT / 'MobileHarness/Agents/VisionPerception/Input/VisionPerceptionUI.swift').read_text():
