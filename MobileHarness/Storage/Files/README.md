@@ -45,3 +45,5 @@ Workspace contracts and file/index coordination belong to [Database/WriterWorksp
 not Files. Source files live at writer/workspace_N/relative-path; Files has no project, version or rendering policy.
 
 The audioResources namespace stores device-generated mono Float32 WAV files under Resources/Audio. PersistentAudioFile reads and writes bounded UUID-named files.
+
+Directory snapshots distinguish editable UTF-8 files from binary content. Binary entries carry their size and fingerprint so workspace text updates can retain them without decoding or rewriting them.

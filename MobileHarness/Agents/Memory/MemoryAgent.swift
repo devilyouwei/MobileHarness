@@ -134,7 +134,6 @@ public actor MemoryAgent: Agent {
 
     public func receive(_ input: AgentInput) async throws {
 
-        if case .toolResult = input.payload { throw CommunicationError.invalidPayload }
         try await advanceTransaction(input)
     }
 

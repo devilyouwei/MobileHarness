@@ -13,18 +13,15 @@ public struct CameraRequestContext: AgentTaskContextState {
     public var taskViews: [String: AgentTaskView]?
 
     public var photoOwners: [String: String]?
-    public var cameraState: CameraStateObservation?
     public var cameraRequestID: String?
     public init() {}
     public func validateContextState() throws {
         try validateTaskState()
-        try cameraState?.validate()
         guard (photoOwners?.count ?? 0) <= 32 else { throw CommunicationError.capacityExceeded }
     }
 
     public mutating func recoverInterruptedWork() {
         recoverTaskState()
-        cameraState = nil
         cameraRequestID = nil
     }
 }

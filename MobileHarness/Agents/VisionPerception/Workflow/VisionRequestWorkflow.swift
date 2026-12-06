@@ -6,22 +6,26 @@ import StorageCore
 import UI
 
 extension VisionPerceptionAgent {
-    private func recordTransactionStep(_ input: AgentInput, cameraRequestID: String?) async throws {
-        if case .toolResult = input.payload {
-            try await contextRepository.recordExecution(input, retainingLast: 4096) { context in
-                context.state.cameraRequestID = cameraRequestID
-            }
-            return
+    func settleToolReceipt(_ receipt: ExecutionReceipt) async throws {
+        try await admission.acquire()
+        defer { admission.release() }
+        try Task.checkCancellation()
+        guard lifecycle == .running, case .toolResult(let value) = receipt.payload else {
+            throw HarnessError.notRunning
         }
-        try await recordRequestSignal(input, cameraRequestID: cameraRequestID)
+        var next = camera
+        let (output, original) = try next.receiveResult(value, receipt: receipt)
+        let requestID = next.requestID
+        try await contextRepository.recordExecution(receipt, retainingLast: 4096) {
+            $0.state.cameraRequestID = requestID
+        }
+        guard lifecycle == .running else { throw HarnessError.notRunning }
+        camera = next
+        try emit(output, input: original, sequence: receipt.causality.sequence)
+        processed += 1
     }
 
     func advanceTransaction(_ input: AgentInput) async throws {
-        if case .observation(let message) = input.payload, message.contract == CameraStateObservation.contract {
-            try await receiveCameraState(input, message: message)
-            return
-        }
-
         var input = input
         if case .observation(let message) = input.payload, let signal = message.content(as: AgentTaskSignal.self) {
             if signal.kind == .cancel,
@@ -55,12 +59,7 @@ extension VisionPerceptionAgent {
         defer { admission.release() }
         try Task.checkCancellation()
         guard lifecycle == .running || lifecycle == .paused else { throw HarnessError.notRunning }
-        if input.payload.kind == .toolResult
-            || {
-                if case .observation(let message) = input.payload { return message.cameraCaptureIntent != nil }
-                return false
-            }()
-        {
+        if case .observation(let message) = input.payload, message.cameraCaptureIntent != nil {
             let cleanup: Bool
             if case .observation(let message) = input.payload, message.cameraCaptureIntent?.operation == .cancel {
                 cleanup = input.metadata.origin == .local && input.metadata.source == "runtime"
@@ -71,7 +70,7 @@ extension VisionPerceptionAgent {
             guard !input.metadata.expired else { throw CommunicationError.expired }
             var next = camera
             let (result, original) = try next.receive(input, rootSessionID: sessionID)
-            try await recordTransactionStep(input, cameraRequestID: next.requestID)
+            try await recordRequestSignal(input, cameraRequestID: next.requestID)
             guard lifecycle == .running else { throw HarnessError.notRunning }
             camera = next
             do { try emit(result, input: original, sequence: input.metadata.sequence) } catch {
@@ -84,24 +83,4 @@ extension VisionPerceptionAgent {
         throw HarnessError.unsupportedInput
     }
 
-    private func receiveCameraState(_ input: AgentInput, message: AgentMessage) async throws {
-        guard input.metadata.origin == .local, input.metadata.source == CameraStateObservation.source,
-            input.sessionID == sessionID, input.metadata.contract == CameraStateObservation.contract,
-            input.metadata.version == 1
-        else { throw CommunicationError.unauthorized }
-        try await admission.acquire()
-        defer { admission.release() }
-        try Task.checkCancellation()
-        guard lifecycle == .running || lifecycle == .paused else { throw HarnessError.notRunning }
-        guard !input.metadata.expired else { throw CommunicationError.expired }
-        guard let value = message.content(as: CameraStateObservation.self),
-            value.sequence == input.metadata.sequence
-        else { throw CommunicationError.invalidPayload }
-        try input.validate(message)
-        try await contextRepository.update {
-            guard value.sequence > ($0.state.cameraState?.sequence ?? 0) else { throw CommunicationError.outOfOrder }
-            $0.state.cameraState = value
-        }
-        processed += 1
-    }
 }

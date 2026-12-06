@@ -8,7 +8,7 @@ public enum ArtifactWorkspaceError: String, Error, Sendable, CustomStringConvert
     case invalidPath, missingFile, existingFile, ambiguousMatch, readRequired, missingProject, conflict, busy
     case invalidReadRange, invalidInstruction, invalidTitle, invalidQuery
     case renderRequired, closed
-    case archiveFormatLimit
+    case archiveFormatLimit, recoveryCapacity
     public var description: String {
         let detail: String
         switch self {
@@ -20,6 +20,7 @@ public enum ArtifactWorkspaceError: String, Error, Sendable, CustomStringConvert
         case .invalidInstruction: detail = "Supply a nonempty edit instruction."
         case .invalidTitle: detail = "Use a nonempty title."
         case .invalidQuery: detail = "Use a nonempty literal query."
+        case .recoveryCapacity: detail = "The recovery journal exceeds its 8 MiB capacity."
         case .archiveFormatLimit:
             detail = "This export requires ZIP64, which is unsupported; share source files separately."
         default: return rawValue
@@ -115,6 +116,12 @@ public actor ArtifactWorkspace {
         self.catalog = catalog
         store = WorkspaceStore(disk: disk, index: catalog)
     }
+    func indexedFiles(_ id: WorkspaceID) async throws -> [WorkspaceFile] {
+        try await catalog.workspace(id)?.files ?? []
+    }
+    func allocateWorkspace(title: String) async throws -> WorkspaceID {
+        try await catalog.allocateWorkspace(title: title)
+    }
     public func list() async throws -> [ArtifactProject] {
         var result: [ArtifactProject] = []
         for item in try await catalog.directory() where !item.deleting {
@@ -159,6 +166,13 @@ public actor ArtifactWorkspace {
         guard let content = draft.files[entry], !content.isEmpty else {
             throw ArtifactWorkspaceError.missingFile
         }
+        return try await saveSource(id: id, expecting: token, title: title, draft: draft, entry: entry)
+    }
+    func saveSource(id: WorkspaceID, expecting token: UUID?, title: String, draft: ArtifactDraft, entry: String)
+        async throws -> ArtifactProject
+    {
+        try draft.validate()
+        guard draft.files[entry] != nil else { throw ArtifactWorkspaceError.missingFile }
         guard !title.isEmpty else { throw ArtifactWorkspaceError.invalidTitle }
         do {
             let info = try await store.write(

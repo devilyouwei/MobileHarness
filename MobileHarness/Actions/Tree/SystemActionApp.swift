@@ -16,10 +16,14 @@ public enum SystemActionApp {
         }
     }
     static let mountControls = [
-        control(SystemActions.setDeclaration) { try $0.set($1) },
-        control(SystemActions.unsetDeclaration) { try $0.unset($1) },
-        control(SystemActions.loadDeclaration) { try $0.load($1) },
-        control(SystemActions.unloadDeclaration) { try $0.unload($1) },
+        control(SystemActions.setDeclaration, receiptArgument: "key") { try $0.setFromArguments(ActionArguments($1)) },
+        control(SystemActions.unsetDeclaration, receiptArgument: "key") {
+            try $0.unsetFromArguments(ActionArguments($1))
+        },
+        control(SystemActions.loadDeclaration, receiptArgument: "path") {
+            try $0.loadFromArguments(ActionArguments($1))
+        },
+        control(SystemActions.unloadDeclaration) { try $0.unloadFromArguments(ActionArguments($1)) },
     ]
     static let commands = SystemActions.nodeDefinition.declarations()
 
@@ -28,10 +32,10 @@ public enum SystemActionApp {
     }
 
     private static func control(
-        _ declaration: ActionDeclaration,
+        _ declaration: ActionDeclaration, receiptArgument: String? = nil,
         run: @escaping @Sendable (SystemActions, [String: String]) throws -> Void
     ) -> ActionMountControl {
-        .init(declaration: declaration) { mount, arguments in
+        .init(declaration: declaration, receiptArgument: receiptArgument) { mount, arguments in
             let session = MountedSession(mount)
             let node = SystemActions(session: session)
             try run(node, arguments)

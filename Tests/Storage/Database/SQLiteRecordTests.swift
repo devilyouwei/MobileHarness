@@ -622,6 +622,33 @@ private actor UserIdentityPublicationFixture {
     #expect(try await db.assistantTasks.compressionData(dialog: dialog.id).isEmpty)
 }
 
+@Test func assistantTimelinePreviewsTheRecordedActionResults() async throws {
+    let db = try SQLiteRepositories.temporary()
+    let records = try AssistantRecordStore(
+        repository: db.assistantMessages, tasks: db.assistantTasks, conversations: db.assistantConversations,
+        logs: db.logs)
+    let store = AssistantHistoryStore(records: records)
+    let read = try await store.readCurrent()
+    let input = UUID().uuidString
+    _ = try await store.begin(id: input, user: "open", request: [], expecting: read.token, model: "fixture")
+    try await store.beginModelRequest(.init(id: "first", input: "open", requestJSON: "[]"), for: input)
+    try await store.finishModelRequest(input, reason: "stop")
+    let result = String(repeating: "观察结果", count: 100)
+    var followUp = AssistantModelRequest(id: "follow-up", input: "", requestJSON: "[]")
+    followUp.producerMetadata = ["actionObservations": "## 执行观察\n" + result]
+    try await store.beginModelRequest(followUp, for: input)
+    try await store.finishModelRequest(input, reason: "stop")
+    let page = try await HistoryPresentationAdapter.conversation(records.page(read.current.id))
+    let rows = ConversationHistoryPresentation.turns(page)
+    #expect(rows.first?.displayInput == "open")
+    let row = try #require(rows.last)
+    #expect(row.displayInput.hasSuffix("…") && result.hasPrefix(row.displayInput.dropLast()))
+    #expect(row.displayInput.count > 1)
+    let id = try #require(row.messageID)
+    let detail = try await HistoryPresentationAdapter.conversation(records.message(id))
+    #expect(ConversationHistoryPresentation.turns(detail).first?.actionObservationResults == result)
+}
+
 @Test func sqliteORMCompletionPreservesIdentityOrderAndDate() async throws {
     let db = try SQLiteRepositories.temporary()
     let dialog = try await db.assistantConversations.current()

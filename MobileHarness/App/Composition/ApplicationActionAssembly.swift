@@ -155,7 +155,7 @@ final class ApplicationActionAssembly {
         let agent = AgentBusinessBindings(
             catalog: ports.catalog, capabilities: ports.capabilities,
             presentForegroundTask: ports.presentForegroundTask,
-            artifactStreaming: ports.artifactStreaming,
+            editorRequests: ports.editorRequests, artifactStreaming: ports.artifactStreaming,
             writerModel: ports.writerModel, decisionConfiguration: ports.decisionConfiguration,
             decisionStatus: ports.decisionStatus,
             inputQueueStatus: ports.inputQueueStatus, settings: ports.settings,

@@ -277,7 +277,17 @@ public actor DiskFileStore: FileStore {
         }
     }
     /// A coherent directory read within this actor turn. No symlinks or outside-root paths.
+    public struct DirectoryContents: Sendable {
+        public var text: [String: String] = [:]
+        public var binary: [String: (bytes: Int, fingerprint: String)] = [:]
+    }
     public func textFiles(in relative: String) throws -> [String: String] {
+        let contents = try directoryContents(in: relative)
+        guard contents.binary.isEmpty else { throw FileStorageError.invalidFile }
+        return contents.text
+    }
+
+    public func directoryContents(in relative: String) throws -> DirectoryContents {
         try access.check()
         let directory = try location(relative)
         guard FileManager.default.fileExists(atPath: directory.path) else { throw FileStorageError.invalidFile }
@@ -290,17 +300,21 @@ public actor DiskFileStore: FileStore {
                     return false
                 })
         else { throw FileStorageError.invalidFile }
-        var result: [String: String] = [:]
+        var result = DirectoryContents()
         while let url = enumerator.nextObject() as? URL {
             let values = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
             guard values.isSymbolicLink != true else { throw FileStorageError.invalidPath }
             guard values.isRegularFile == true else { continue }
             let path = try Self.relativePath(of: url, within: directory)
             _ = try location(relative + "/" + path)
-            guard let text = String(data: try Data(contentsOf: url), encoding: .utf8) else {
-                throw FileStorageError.invalidFile
+            let data = try Data(contentsOf: url, options: .mappedIfSafe)
+            if !data.contains(0), let text = String(data: data, encoding: .utf8) {
+                result.text[path] = text
+            } else {
+                result.binary[path] = (
+                    data.count, ContentFingerprint.digest(data).map { String(format: "%02x", $0) }.joined()
+                )
             }
-            result[path] = text
         }
         if let error = fault.error.withLock({ $0 }) { throw error }
         return result

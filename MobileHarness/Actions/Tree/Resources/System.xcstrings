@@ -41,13 +41,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "An exact directory path such as Artifacts.Files. An empty path selects System."
+            "value": "An exact directory path such as Editor.Files. An empty path selects System."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "能力目录中的完整节点路径，如 Artifacts.Files。"
+            "value": "能力目录中的完整节点路径，如 Editor.Files。"
           }
         }
       }
@@ -126,13 +126,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "An exact directory path such as Artifacts.Files."
+            "value": "An exact directory path such as Editor.Files."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "能力目录中的完整节点路径，如 Artifacts.Files。"
+            "value": "能力目录中的完整节点路径，如 Editor.Files。"
           }
         }
       }
@@ -194,13 +194,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The requested interval has elapsed."
+            "value": "The wait has finished."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "指定的等待时间已结束。"
+            "value": "等待已完成。"
           }
         }
       }
@@ -211,13 +211,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Delay this source or join a group of actions. An opening delay begins after earlier work settles."
+            "value": "An ordinary wait starts its timer at its turn on this Agent’s root Channel. A paired wait first joins phases this root previously forwarded, then applies the optional delay. Its close waits for the entire body."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "自闭标签从主轨放行时开始计时。成对标签先等待本来源此前的动作完成，再按可选时长延迟；闭标签等待组内动作完成。"
+            "value": "普通 wait 在本 Agent 的根 Channel 轮到时开始计时。成对 wait 先等本根此前已放行的阶段完成，再按可选时长延迟。结束阶段等待整个组完成。"
           }
         }
       }
@@ -228,13 +228,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Optional decimal seconds from 0.001 to 60. Omit to complete immediately."
+            "value": "Optional delay in seconds, 0.001 to 60. Omitting it skips the timer. Paired calls still wait for prior and enclosed work."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "可选等待秒数，可用小数，范围为 0.001 至 60。省略时立即完成。"
+            "value": "可选延迟秒数，范围为 0.001 至 60，可用小数。省略时跳过计时，成对调用仍会等待前序阶段和组内工作。"
           }
         }
       }

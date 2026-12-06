@@ -179,7 +179,9 @@ private func writerFixtureToolArgs(_ input: [String: String]) -> [String: String
 }
 
 private func artifactFixturePath(_ operation: String) -> ActionIdentifier {
-    .init(domain: "Artifacts", module: "Workspace", function: operation == "finish" ? "publish" : operation)
+    .init(
+        domain: "Editor", module: "Workspace",
+        function: WriterControlDomain.functions[operation == "finish" ? "publish" : operation] ?? operation)
 }
 
 private struct WriterNetworkFixtureFailure: Error, ChatFailureProviding {
@@ -360,7 +362,7 @@ func writerBackgroundRoleUsesDirectGatewayAndPublishesActualArtifact(mode: Int)
     let input = AgentPeerTransport(
         manager: manager, policy: policy, signals: transport.signals, admission: transport.admission)
     let assembly = try BehaviorAssembly(capabilityModules: [
-        ArtifactsActionApp(workspace: artifacts), UIActionApp(activities: IslandActivities(island: islandService)),
+        EditorActionApp(workspace: artifacts), UIActionApp(activities: IslandActivities(island: islandService)),
     ])
     let actions = await ActionsContainer()
     try await actions.configure(assembly)
@@ -806,6 +808,7 @@ private func writerLifetimeInvocation(_ parameters: [String: String], session: S
     struct ReadOutput: Decodable {
         let reference: String
         let content: String
+        let nextOffset: Int
     }
     func read(_ parameters: [String: String]) async throws -> ReadOutput {
         let result = try await call(parameters.merging(["command": "read", "path": path]) { current, _ in current })
@@ -813,8 +816,17 @@ private func writerLifetimeInvocation(_ parameters: [String: String], session: S
     }
     let byLine = try await read(["line": "1", "limit": "700"])
     let byCharacter = try await read(["offset": "0", "limit": "30000"])
-    #expect(byLine.content == source)
-    #expect(byCharacter.content == source)
+    #expect(byLine.content == source.split(separator: "\n").prefix(200).joined(separator: "\n") + "\n")
+    #expect(byCharacter.content == String(source.prefix(12000)))
+    var restored = byCharacter.content
+    var cursor = byCharacter.nextOffset
+    while cursor < source.count {
+        let page = try await read(["offset": String(cursor), "limit": "30000"])
+        try #require(page.nextOffset > cursor)
+        restored += page.content
+        cursor = page.nextOffset
+    }
+    #expect(restored == source)
     var references = [byLine.reference]
     for _ in 0..<129 {
         let read = try await read(["offset": "0", "limit": "1"])
@@ -826,7 +838,7 @@ private func writerLifetimeInvocation(_ parameters: [String: String], session: S
     ])
     let relatedEdit = try JSONDecoder().decode(ArtifactEditPreparation.self, from: Data(related.utf8))
     #expect(relatedEdit.relatedFiles.count == 9)
-    #expect(relatedEdit.relatedFiles.first?.text == source)
+    #expect(relatedEdit.relatedFiles.first?.text == byLine.content)
     #expect(relatedEdit.selection == nil && relatedEdit.projectFiles == [path])
     try await service.abort(streamID: relatedEdit.streamID, editorID: "delegate")
 
@@ -924,7 +936,7 @@ private func writerLifetimeInvocation(_ parameters: [String: String], session: S
         })
     let actions = ActionsContainer()
     try actions.configure(
-        BehaviorAssembly(capabilityModules: [ArtifactsActionApp(workspace: service)]),
+        BehaviorAssembly(capabilityModules: [EditorActionApp(workspace: service)]),
         cleanup: [{ try await service.shutdown() }])
     try actions.start()
     _ = try await service.perform(invocation: writerLifetimeInvocation(["command": "start"]))
@@ -1064,6 +1076,7 @@ private actor WriterCheckpointProbe: WorkspaceRepository {
     private(set) var wasCancelled = false
     init(base: any WorkspaceRepository) { self.base = base }
     func arm() { armed = true }
+    func allocateWorkspace(title: String) async throws -> WorkspaceID { try await base.allocateWorkspace(title: title) }
     func directory() async throws -> [WorkspaceSummary] { try await base.directory() }
     func search(_ query: String, before: String?) async throws -> (matches: [WorkspaceSummary], nextBefore: String?) {
         try await base.search(query, before: before)
@@ -1193,7 +1206,7 @@ private actor WriterRenderProbe {
             as? [String: Any])
     let reference = try #require(read["reference"] as? String)
     await #expect(throws: ArtifactWorkspaceError.invalidPath) {
-        try await call(["command": "move", "path": "index.html", "destination": "entry.css"])
+        try await call(["command": "move", "path": "index.html", "destination": "../entry.css"])
     }
 
     let edit = try await call([
@@ -1503,8 +1516,8 @@ private actor WriterStartupProbe {
     func sawPartial() { partial = true }
     var shown = false
     func mark() { shown = true }
-    var placeholderPresentations = 0
-    func markPlaceholder() { placeholderPresentations += 1 }
+    var emptyDraftPresentations = 0
+    func markEmptyDraft() { emptyDraftPresentations += 1 }
 }
 
 @Test func delegatedWriterTasksKeepIdentityDirectoryAndNativeHistoryAcrossRuns() async throws {
@@ -1683,7 +1696,7 @@ func writerCompletesTwentyTasksWhileProgressReportsAreDropped() async throws {
     try await manager.register(writer)
     let input = AgentPeerTransport(manager: manager, policy: policy)
     let assembly = try BehaviorAssembly(capabilityModules: [
-        ArtifactsActionApp(workspace: artifacts), UIActionApp(activities: IslandActivities(island: islandService)),
+        EditorActionApp(workspace: artifacts), UIActionApp(activities: IslandActivities(island: islandService)),
     ])
     let output = await AgentOutputRouter(
         manager: manager, requests: input, tools: assembly.tools, policy: policy, sink: { _ in })
@@ -2302,7 +2315,7 @@ private actor WriterPreviewProbe {
     #expect(HistoryRecordedImages.data("http_image_1", json: nil) == nil)
 }
 
-@Test(.actionCatalog) func writerLibraryOpensSavedWorksWithoutEditingAndRejectsAssistant() async throws {
+@Test(.actionCatalog) func libraryOpensSavedWorksForWriterAndAssistant() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
     let workspace = ArtifactWorkspace(
@@ -2327,11 +2340,8 @@ private actor WriterPreviewProbe {
             ).executionContext,
             executionID: UUID().uuidString, results: ActionReportStore())
     }
-    for command in ["searchWorkspaces", "open", "delete"] {
-        await #expect(throws: ActionExecutionError.invalidInvocation) {
-            try await service.perform(invocation: call(command, source: "assistant"))
-        }
-    }
+    #expect(try await service.perform(invocation: call("searchWorkspaces", source: "assistant")).contains("流程图"))
+    #expect(try await service.perform(invocation: call("open", source: "assistant")).contains("window_1"))
     #expect(try await service.perform(invocation: call("searchWorkspaces")).contains("流程图"))
     #expect(try await service.perform(invocation: call("open")).contains("window_1"))
     #expect(try await workspace.project(id) == original)
@@ -2374,8 +2384,8 @@ private actor WriterCohesionModel: ChatCapability {
             round += 1
             if round == 1 {
                 let prompt = try #require(request.messages.first?.content)
-                #expect(prompt.contains(try #require(CapabilityModules.instructions(for: "Artifacts"))))
-                #expect(!prompt.contains(try #require(CapabilityModules.instructions(for: "Artifacts.Files"))))
+                #expect(prompt.contains(try #require(CapabilityModules.instructions(for: "Editor"))))
+                #expect(!prompt.contains(try #require(CapabilityModules.instructions(for: "Editor.Files"))))
                 #expect(request.tools.contains { $0.name == "workspace.search" })
                 #expect(!request.tools.contains { $0.name == "edit" })
                 #expect(
@@ -2427,15 +2437,15 @@ private actor WriterCohesionModel: ChatCapability {
                 let prompt = try #require(request.messages.first?.content)
                 #expect(prompt.contains("Workspace editing domain"))
                 #expect(request.messages.count == 2 && !prompt.contains("Workspace library domain"))
-                #expect(prompt.contains(try #require(CapabilityModules.instructions(for: "Artifacts"))))
-                #expect(prompt.contains(try #require(CapabilityModules.instructions(for: "Artifacts.Files"))))
+                #expect(prompt.contains(try #require(CapabilityModules.instructions(for: "Editor"))))
+                #expect(prompt.contains(try #require(CapabilityModules.instructions(for: "Editor.Files"))))
                 #expect(request.tools.contains { $0.name == "workspace.search" })
                 #expect(request.tools.contains { $0.name == "edit" })
             }
             if mode == "clarify-workspace", commands.last == "ask" {
                 let prompt = try #require(request.messages.first?.content)
                 #expect(prompt.contains("Workspace editing domain"))
-                #expect(prompt.contains(try #require(CapabilityModules.instructions(for: "Artifacts.Files"))))
+                #expect(prompt.contains(try #require(CapabilityModules.instructions(for: "Editor.Files"))))
                 let tools = request.messages.flatMap(\.toolCalls)
                 #expect(!tools.contains { $0.name == "workspace.search" })
                 #expect(tools.contains { $0.name == "ask" })
@@ -2636,8 +2646,8 @@ func writerOwnsTargetSelectionAndCompletion(mode: String) async throws {
         workspace: workspace,
         present: { id, _, entry, files, preview in
             await startup.mark()
-            if preview, files[entry]?.contains("Preparing the draft") == true {
-                await startup.markPlaceholder()
+            if preview, files[entry]?.isEmpty == true {
+                await startup.markEmptyDraft()
             }
             if mode == "open-multiple-partial", id.rawValue != "workspace_1" { throw WindowError.capacity }
             if mode == "switch-failure", id == workspaceID { throw WindowError.capacity }
@@ -2655,7 +2665,7 @@ func writerOwnsTargetSelectionAndCompletion(mode: String) async throws {
     let island = await IslandState()
     await island.setAvailable(true)
     let assembly = try BehaviorAssembly(capabilityModules: [
-        ArtifactsActionApp(workspace: artifacts),
+        EditorActionApp(workspace: artifacts),
         UIActionApp(activities: IslandActivities(island: await IslandPresentationService(state: island))),
     ])
     let policy = try CommunicationPolicy(
@@ -2790,7 +2800,7 @@ func writerOwnsTargetSelectionAndCompletion(mode: String) async throws {
         #expect(try await workspace.project(created).files["document.md"] == "# Draft\nKEEP")
     }
     if mode == "duplicate-create" {
-        #expect(await startup.placeholderPresentations == 1)
+        #expect(await startup.emptyDraftPresentations == 1)
         #expect(try await records.writerExecutions.workspaces(agent: "writer", before: nil, limit: 50).count == 2)
         #expect(try await workspace.inventory().count == 2)
     }
@@ -3055,4 +3065,64 @@ func sendWriterMessage(
     try await port.sendResult(
         message.message, parent: .init(id: UUID().uuidString, sessionID: session, payload: .text(message.text)),
         to: .writer)
+}
+
+@Test(.actionCatalog) func editorSourceWorkspaceCanBeSavedWithoutRenderingAndReadDuringWriterLease() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let cache = try DiskFileStore(root: root)
+    let workspace = ArtifactWorkspace(disk: cache, catalog: try await workspaceFixtureRepositories().workspaces)
+    let service = ArtifactService(workspace: workspace, recoveryDisk: cache) { _, _, _, _, _ in "{}" }
+    func call(
+        _ path: String, _ args: [String: String] = [:], source: String = "assistant",
+        attachment: EditorSaveRequest? = nil
+    ) async throws -> String {
+        let address = try #require(ActionIdentifier(path: path))
+        return try await service.perform(
+            invocation: FunctionInvocation(
+                call: .init(actionPath: address, parameters: args),
+                context: .init(
+                    source: source, sessionID: "test", inputID: UUID().uuidString, workspaceEditorID: source),
+                executionID: UUID().uuidString, results: ActionReportStore(), attachment: attachment))
+    }
+    let reply = try await call("Editor.createWorkspace", ["entry": "main.swift", "title": "Source"])
+    let response = try JSONDecoder().decode([String: String].self, from: Data(reply.utf8))
+    let rawID = try #require(response["workspaceID"])
+    let id = try #require(WorkspaceID(rawValue: rawID))
+    _ = try await call("Editor.Files.openFile", ["path": "main.swift"])
+    _ = try await call("Editor.Files.createFile", ["path": "Sources/lib.swift", "content": "let value = 1"])
+    _ = try await call("Editor.saveWorkspace")
+    _ = try await call("Editor.closeWorkspace")
+    #expect(try await workspace.project(id).files["Sources/lib.swift"] == "let value = 1")
+    _ = try await call("Editor.resumeWorkspace", ["workspaceID": rawID], source: "writer")
+    _ = try await call("Editor.openWorkspace", ["workspaceID": rawID])
+    #expect(try await call("Editor.Files.viewLines", ["path": "Sources/lib.swift"]).contains("let value = 1"))
+    await #expect(throws: ArtifactWorkspaceError.busy) {
+        try await call("Editor.Files.createFile", ["path": "locked.swift"])
+    }
+    _ = try await call("Editor.closeWorkspace", source: "writer")
+    _ = try await call("Editor.Files.createFile", ["path": "new.swift"])
+    _ = try await call("Editor.saveWorkspace")
+    #expect(try await workspace.project(id).files["new.swift"] == "")
+    let binary = Data([0, 255, 3])
+    try await cache.replace(binary, key: id.storagePath + "/asset.bin")
+    _ = try await call("Editor.closeWorkspace")
+    _ = try await call("Editor.openWorkspace", ["workspaceID": rawID])
+    #expect(try await call("Editor.Files.listFiles").contains("binary"))
+    let edit = EditorSaveRequest.Change(path: "new.swift", original: "", text: "let answer = 42")
+    let stale = EditorSaveRequest.Change(path: "main.swift", original: "stale", text: "incorrect")
+    func windowSave(_ changes: [EditorSaveRequest.Change], recovery: Bool = false) async throws {
+        _ = try await call(
+            "Editor.saveWorkspace", source: "applicationControl",
+            attachment: .init(workspaceID: rawID, changes: changes, recoveryOnly: recovery))
+    }
+    try await windowSave([edit], recovery: true)
+    #expect(try await EditorRecovery.load(id: id, disk: cache).first?.text == edit.text)
+    await #expect(throws: ArtifactWorkspaceError.conflict) { try await windowSave([edit, stale]) }
+    #expect(try await workspace.project(id).files["new.swift"] == "")
+    try await windowSave([edit])
+    #expect(try await workspace.project(id).files["new.swift"] == edit.text)
+    #expect(try await EditorRecovery.load(id: id, disk: cache).isEmpty)
+    #expect(try await cache.read(id.storagePath + "/asset.bin", maximumBytes: 16) == binary)
+    try await service.shutdown()
 }

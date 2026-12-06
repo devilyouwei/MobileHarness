@@ -9,12 +9,9 @@ import StorageTasks
 import UI
 
 extension AssistantChatWorker {
-    public func receiveExecution(_ input: AgentInput) async throws {
+    public func receiveExecution(_ input: ExecutionReceipt) async throws {
         guard lifecycle == .running || lifecycle == .paused else { throw HarnessError.notRunning }
-        guard input.metadata.origin == .runtime, input.metadata.source == "runtime" else {
-            throw CommunicationError.unauthorized
-        }
-        guard !input.metadata.expired else { throw CommunicationError.expired }
+        guard input.deadline.map({ $0 > .now }) ?? true else { throw CommunicationError.expired }
         if case .executionFeedback(.actionFinished(let result)) = input.payload {
             try await acceptActionTerminal(result, input: input)
             return
@@ -32,7 +29,7 @@ extension AssistantChatWorker {
         throw CommunicationError.unauthorized
     }
 
-    public func ownsFeedback(_ input: AgentInput) -> Bool {
+    public func ownsFeedback(_ input: ExecutionReceipt) -> Bool {
         switch input.payload {
         case .executionFeedback(.roundFinished(let value)), .executionFeedback(.roundBranchFinished(_, let value)):
             return executionRoundSources[value.id] != nil
@@ -68,33 +65,23 @@ extension AssistantChatWorker {
     }
 
     /// Actual Action outcomes survive context reconstruction.
-    func roundActionResultMessages() throws -> [ChatMessage] {
-        let actions = try roundCalls.enumerated().filter {
-            !$0.element.tool && !isInternalRuntimeCall($0.element) && $0.element.result?.requiresReasoning == true
-        }.map { index, call -> [String: Any] in
+    func roundActionObservations() throws -> String? {
+        let actions = try roundCalls.filter {
+            !$0.tool && !isInternalRuntimeCall($0) && $0.result?.requiresReasoning == true
+        }.map { call -> [String: Any] in
             guard let result = call.result else { throw CommunicationError.invalidPayload }
             return AgentChatContextBuilder.actionObservation(
-                index: index + 1, name: observationName(call), result: result,
+                name: call.rejection?.alias ?? call.path, result: result,
                 action: call.actionResult, rejection: call.rejection)
         }
-        guard !actions.isEmpty else { return [] }
+        guard !actions.isEmpty else { return nil }
         let data = try JSONSerialization.data(withJSONObject: actions, options: [.sortedKeys])
-        return [
-            .init(
-                role: .user,
-                content: try AgentPrompts.load(named: State.configurationName).render(
-                    "executionObservations", variables: ["data": String(decoding: data, as: UTF8.self)]))
-        ]
+        return try AgentPrompts.load(named: State.configurationName).render(
+            "actionObservations", variables: ["data": String(decoding: data, as: UTF8.self)])
     }
     func isInternalRuntimeCall(_ call: RoundCall) -> Bool {
         !call.modelGenerated
     }
-    func observationName(_ call: RoundCall) -> String {
-        call.rejection?.alias
-            ?? requestCatalog?.actions.first(where: { $0.path.description == call.path })?.alias
-            ?? call.path
-    }
-
     struct HistoryImageReference: Encodable {
         let id: String
         let mimeType: String
@@ -120,28 +107,31 @@ extension AssistantChatWorker {
         return String(decoding: try JSONEncoder().encode(records), as: UTF8.self)
     }
 
-    func persistFeedback(_ input: AgentInput) async throws {
+    func persistFeedback(_ input: ExecutionReceipt) async throws {
         do { try await contextRepository.recordExecution(input, retainingLast: 4096) } catch {
             feedbackFailure = "Execution feedback persistence failed: \(error)"
             throw error
         }
     }
 
-    func validateFeedback(_ input: AgentInput) throws {
-        guard let activeInput, roundID != nil, input.metadata.origin == .runtime,
-            input.metadata.source == "runtime", input.sessionID == activeInput.sessionID,
-            input.metadata.parentID == activeInput.id, input.metadata.rootID == activeInput.metadata.rootID,
-            input.turn == activeInput.turn
+    func validateFeedback(_ input: ExecutionReceipt) throws {
+        guard let activeInput, roundID != nil, input.sessionID == activeInput.sessionID,
+            input.causality.inputID == activeInput.id, input.causality.rootID == activeInput.metadata.rootID,
+            input.causality.turn == activeInput.turn, input.causality.taskScope == activeInput.taskScope
         else { throw CommunicationError.unauthorized }
     }
 
-    func acceptToolFeedback(_ result: ToolResult, input: AgentInput) async throws {
+    func acceptToolFeedback(_ result: ToolResult, input: ExecutionReceipt) async throws {
         if try await acceptPendingFeedback(input) { return }
         if let activeInput, let receiptRound = roundID,
             let index = roundCalls.firstIndex(where: { $0.id == result.callID && $0.tool })
         {
             try validateFeedback(input)
             guard result.roundID == nil || result.roundID == receiptRound else { throw CommunicationError.unauthorized }
+            if let previous = roundCalls[index].result {
+                guard previous == result else { throw CommunicationError.unauthorized }
+                return
+            }
             try await persistFeedback(input)
             if try await acceptPendingFeedback(input, persisted: true) { return }
             do {
@@ -172,10 +162,9 @@ extension AssistantChatWorker {
             completion: result.completion ?? .completed, roundID: roundID)
     }
 
-    func acceptActionTerminal(_ result: ActionResult, input: AgentInput) async throws {
-        guard input.metadata.origin == .runtime, input.metadata.source == "runtime",
-            input.metadata.contract == ExecutionFeedback.actionResultContract,
-            result.owner.agent == descriptor.id, result.owner.sessionID == input.sessionID
+    func acceptActionTerminal(_ result: ActionResult, input: ExecutionReceipt) async throws {
+        guard result.causality == input.causality, result.owner.agent == descriptor.id,
+            result.owner.sessionID == input.sessionID
         else { throw CommunicationError.unauthorized }
 
         guard let callID = result.callID else {
@@ -212,7 +201,7 @@ extension AssistantChatWorker {
         }
     }
 
-    func acceptPendingFeedback(_ input: AgentInput, persisted: Bool = false, toolOutcomeRecorded: Bool = false)
+    func acceptPendingFeedback(_ input: ExecutionReceipt, persisted: Bool = false, toolOutcomeRecorded: Bool = false)
         async throws -> Bool
     {
         let key: String?
@@ -225,14 +214,15 @@ extension AssistantChatWorker {
         default: return false
         }
         guard let key, let pending = pendingRounds[key] else { return false }
-        guard input.metadata.origin == .runtime, input.metadata.source == "runtime",
-            input.sessionID == pending.input.sessionID, input.metadata.parentID == pending.input.id,
-            input.metadata.rootID == pending.input.metadata.rootID, input.turn == pending.input.turn
+        guard input.sessionID == pending.input.sessionID, input.causality.inputID == pending.input.id,
+            input.causality.rootID == pending.input.metadata.rootID, input.causality.turn == pending.input.turn,
+            input.causality.taskScope == pending.input.taskScope
         else {
             throw CommunicationError.unauthorized
         }
         if case .executionFeedback(.actionFinished(let result)) = input.payload {
-            guard result.owner.agent == descriptor.id, result.owner.sessionID == input.sessionID,
+            guard result.causality == input.causality, result.owner.agent == descriptor.id,
+                result.owner.sessionID == input.sessionID,
                 let call = pending.calls.first(where: { !$0.tool && $0.id == result.callID }),
                 call.path == result.path.description
             else { throw CommunicationError.unauthorized }
@@ -242,15 +232,31 @@ extension AssistantChatWorker {
             }
             recordReplyActionCompletion(result)
         }
+        if case .toolResult(let value) = input.payload {
+            guard let call = pending.calls.first(where: { $0.tool && $0.id == value.callID }) else {
+                throw CommunicationError.unauthorized
+            }
+            if let previous = call.result {
+                guard previous == value else { throw CommunicationError.unauthorized }
+                return true
+            }
+        }
+        if case .executionFeedback(.roundFinished(let value)) = input.payload, let previous = pending.receipt {
+            guard previous == value else { throw CommunicationError.unauthorized }
+            return true
+        }
         if !persisted { try await persistFeedback(input) }
         guard var current = pendingRounds[key] else { return true }
         switch input.payload {
         case .executionFeedback(.roundFinished(let value)):
-            guard current.receipt == nil else { return true }
+            if let previous = current.receipt {
+                guard previous == value else { throw CommunicationError.unauthorized }
+                return true
+            }
             current.receipt = value
             retireExecutionFeedback(key)
         case .toolResult(let value):
-            guard let index = current.calls.firstIndex(where: { $0.tool && $0.id == value.callID && $0.result == nil })
+            guard let index = current.calls.firstIndex(where: { $0.tool && $0.id == value.callID })
             else { throw CommunicationError.unauthorized }
             if !toolOutcomeRecorded {
                 try await conversations.recordToolOutcome(
@@ -260,7 +266,10 @@ extension AssistantChatWorker {
             }
             guard let latest = pendingRounds[key] else { return true }
             current = latest
-            guard current.calls[index].result == nil else { throw CommunicationError.unauthorized }
+            if let previous = current.calls[index].result {
+                guard previous == value else { throw CommunicationError.unauthorized }
+                return true
+            }
             try current.coordinator?.accept(value, roundID: key)
             current.calls[index].result = value
         case .executionFeedback(.actionFinished(let value)):
@@ -287,17 +296,13 @@ extension AssistantChatWorker {
         return true
     }
 
-    func ownsExecutionRound(_ id: String, input: AgentInput) -> Bool {
+    func ownsExecutionRound(_ id: String, input: ExecutionReceipt) -> Bool {
         guard let source = executionRoundSources[id] else { return false }
-        return input.metadata.origin == .runtime && input.metadata.source == "runtime"
-            && input.sessionID == source.sessionID && input.metadata.parentID == source.requestID
-            && input.metadata.rootID == source.rootID && input.turn == source.turn
+        return input.sessionID == source.sessionID && input.causality.inputID == source.requestID
+            && input.causality.rootID == source.rootID && input.causality.turn == source.turn
     }
 
-    func acceptExecutionLifecycle(_ feedback: ExecutionFeedback, input: AgentInput) async throws -> Bool {
-        guard input.metadata.origin == .runtime, input.metadata.source == "runtime",
-            input.metadata.contract == feedback.protocolID
-        else { throw CommunicationError.unauthorized }
+    func acceptExecutionLifecycle(_ feedback: ExecutionFeedback, input: ExecutionReceipt) async throws -> Bool {
         switch feedback {
         case .roundStarted(let id):
             guard ownsExecutionRound(id, input: input) else { return hasClosedExecutionRound(id) }
@@ -309,7 +314,7 @@ extension AssistantChatWorker {
                 guard executionStartedCalls[roundID, default: []].count < 128 else {
                     throw CommunicationError.capacityExceeded
                 }
-            } else if decisionTurn?.inputID != input.metadata.parentID || decisionTurn?.sessionID != input.sessionID {
+            } else if decisionTurn?.inputID != input.causality.inputID || decisionTurn?.sessionID != input.sessionID {
                 return true
             }
             if let executionID, path == Self.playback.path,
@@ -371,8 +376,12 @@ extension AssistantChatWorker {
     }
 
     func acceptResult(_ result: ToolResult, at index: Int) throws {
-        guard roundCalls.indices.contains(index), roundCalls[index].id == result.callID, roundCalls[index].result == nil
+        guard roundCalls.indices.contains(index), roundCalls[index].id == result.callID
         else { throw CommunicationError.unauthorized }
+        if let previous = roundCalls[index].result {
+            guard previous == result else { throw CommunicationError.unauthorized }
+            return
+        }
         let bytes = try Self.observationText(result).utf8.count
         guard resultBytes + bytes <= 65_536 else {
             feedbackFailure = "Generation feedback exceeds 64 KiB"

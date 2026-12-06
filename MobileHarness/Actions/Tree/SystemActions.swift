@@ -47,32 +47,27 @@ public final class SystemActions: Sendable {
         return .milliseconds(Int((seconds * 1000).rounded()))
     }
 
-    @Action(name: "load", parameters: [.init("path", type: .string)])
-    public func load(_ arguments: [String: String]) throws {
-        let path = try ActionArguments(arguments).requiredString("path", maximumUTF8Bytes: 256, allowBlank: true)
+    @Action(name: "load")
+    public func load(path: String) throws {
+        guard path.utf8.count <= 256 else { throw ActionArguments.ValidationError.invalidValue("path") }
         try requireSession().load(path)
     }
 
-    @Action(
-        name: "unload", parameters: [.init("path", type: .string), .init("recursive", type: .boolean, required: false)])
-    public func unload(_ arguments: [String: String]) throws {
-        let args = ActionArguments(arguments)
-        let path = try args.requiredString("path", maximumUTF8Bytes: 256)
-        let recursive = try args.optionalArgument("recursive", as: Bool.self) ?? false
-        try requireSession().unload(path, recursive: recursive)
+    @Action(name: "unload")
+    public func unload(path: String, recursive: Bool?) throws {
+        guard path.utf8.count <= 256, !path.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw ActionArguments.ValidationError.invalidValue("path")
+        }
+        try requireSession().unload(path, recursive: recursive ?? false)
     }
 
-    @Action(name: "set", parameters: [.init("key"), .init("value")])
-    public func set(_ arguments: [String: String]) throws {
-        guard let key = arguments["key"], let value = arguments["value"] else {
-            throw CapabilityTreeError.invalidArguments
-        }
+    @Action(name: "set")
+    public func set(key: String, value: String) throws {
         try requireSession().set(value, for: key)
     }
 
-    @Action(name: "unset", parameters: [.init("key")])
-    public func unset(_ arguments: [String: String]) throws {
-        guard let key = arguments["key"] else { throw CapabilityTreeError.invalidArguments }
+    @Action(name: "unset")
+    public func unset(key: String) throws {
         try requireSession().unset(key)
     }
 

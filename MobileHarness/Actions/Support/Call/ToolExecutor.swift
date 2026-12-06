@@ -18,6 +18,11 @@ public struct ToolExecutor: Sendable {
                 isError: true, failureCode: .unknownTool)
         }
         do {
+            if let parameters = definition.function.declaration?.parameters,
+                let missing = parameters.first(where: { $0.required && call.scalarArguments[$0.name] == nil })
+            {
+                throw ActionArguments.ValidationError.missing(missing.name)
+            }
             let completion = try await FunctionExecutor.perform(
                 FunctionInvocation(tool: call, context: context, attachment: attachment),
                 definition: definition.function)

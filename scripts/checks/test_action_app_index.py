@@ -153,7 +153,7 @@ class AppInterfaceTests(unittest.TestCase):
     def test_workspace_settings_and_album_keep_business_entry_points(self):
         root = Path(__file__).resolve().parents[2] / 'MobileHarness/Actions/Tree'
         index = generate(root)
-        for scope in ('Artifacts.Files', 'Settings.Bluetooth'):
+        for scope in ('Editor.Files', 'Settings.Bluetooth'):
             self.assertIn('"' + scope + '":', index)
         self.assertNotIn('"Album.Window":', index)
         self.assertNotIn('BluetoothActionApp.self', index)
@@ -217,8 +217,8 @@ class NodeResourceAndGuideTests(unittest.TestCase):
             used_catalogs.add(catalog)
             keys = json.loads(catalog.read_text())['strings']
             # A parent's table must not retain another Node's atomic member documentation.
-            if path in ('Artifacts', 'Settings'):
-                prefix = 'Files.' if path == 'Artifacts' else 'Bluetooth.'
+            if path in ('Editor', 'Settings'):
+                prefix = 'Files.' if path == 'Editor' else 'Bluetooth.'
                 self.assertFalse(any(key.startswith(prefix) for key in keys), catalog)
             guides = [guide for guide in resources.glob('Instructions*.md')
                       if guide.read_text().splitlines()[0] == '<!-- path: ' + path + ' -->']
@@ -245,9 +245,18 @@ class NodeResourceAndGuideTests(unittest.TestCase):
                         entry = swift_arguments(args.split('parameters:', 1)[1], parameter.start() + 5)
                         parameters[parameter[1]] = {
                             'required': not re.search(r'required:\s*false', entry),
-                            'type': re.search(r'type:\s*\.(\w+)', entry),
+                            'type': kind[1] if (kind := re.search(r'type:\s*\.(\w+)', entry)) else None,
                             'values': re.search(r'values:\s*\[([^]]*)\]', entry),
                         }
+                else:
+                    signature = text.index('(', text.index('func ', match.end() + len(args)))
+                    types = {'String': 'string', 'Int': 'integer', 'Double': 'number', 'Bool': 'boolean'}
+                    for field in swift_arguments(text, signature).split(','):
+                        scalar = re.fullmatch(r'\s*(\w+)(?:\s+(\w+))?\s*:\s*(String|Int|Double|Bool)(\??)\s*', field)
+                        if scalar:
+                            label, local, kind, optional = scalar.groups()
+                            key = local if label == '_' else label
+                            parameters[key] = {'required': not optional, 'type': types[kind], 'values': None}
                 declarations[canonical] = (parameters, 'start:' in args and 'end:' in args)
         guide_shapes = {}
         for guide in self.actions.rglob('Instructions*.md'):
@@ -269,11 +278,11 @@ class NodeResourceAndGuideTests(unittest.TestCase):
                             if allowed and not re.fullmatch(r'\{\w+\}', value):
                                 self.assertIn(value, re.findall(r'"([^"]+)"', allowed[1]))
                             if kind and not re.fullmatch(r'\{\w+\}', value):
-                                if kind[1] == 'integer':
+                                if kind == 'integer':
                                     int(value)
-                                elif kind[1] == 'number':
+                                elif kind == 'number':
                                     float(value)
-                                elif kind[1] == 'boolean':
+                                elif kind == 'boolean':
                                     self.assertIn(value, ('true', 'false'))
                         calls.append((call.tag, tuple(sorted(call.attrib))))
                         if call.tag in ('load', 'unload'):

@@ -325,21 +325,8 @@ func memoryDeleteRejectsUncorrelatedOrForeignFeedbackAndOverlappingIntent() asyn
         try await agent.receive(MemoryHistoryIntent.refresh.input(sessionID: session))
     }
     await #expect(throws: CommunicationError.invalidPayload) {
-        try await agent.receive(
-            AgentInput(
-                id: UUID().uuidString, sessionID: session,
-                payload: .toolResult(.init(callID: UUID().uuidString, value: "ok"))))
-    }
-    let payload = InputPayload.toolResult(.init(callID: call.id, value: "ok"))
-    await #expect(throws: CommunicationError.invalidPayload) {
-        try await agent.receive(
-            AgentInput(
-                id: UUID().uuidString, sessionID: session, payload: payload,
-                metadata: InputMetadata(payload: payload, source: "user", rootID: UUID().uuidString)))
-    }
-    // Even a matching call ID cannot advance the workflow through the public inbox.
-    await #expect(throws: CommunicationError.invalidPayload) {
-        try await agent.receive(AgentInput(id: UUID().uuidString, sessionID: session, payload: payload))
+        try await agent.settleToolReceipt(
+            .init(sessionID: session, causality: .root(), payload: .toolResult(.init(callID: call.id, value: "ok"))))
     }
     #expect(try await agent.contextSnapshot().state.pendingRequestIDs == [call.id])
     await agent.stop()

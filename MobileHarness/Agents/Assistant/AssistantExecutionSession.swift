@@ -25,6 +25,7 @@ public actor AssistantExecutionSession {
             return failures.isEmpty ? nil : failures.joined(separator: "; ")
         }
     }
+    private let releaseEditor: @Sendable () async throws -> Void
     private var registeredForCleanup = false
     private let manager: AgentManager
     private let output: AgentOutputRouter
@@ -39,6 +40,7 @@ public actor AssistantExecutionSession {
         agent: AssistantAgent, manager: AgentManager, output: AgentOutputRouter,
         report: @escaping @Sendable (String) async -> Void = { _ in }
     ) {
+        self.releaseEditor = {}
         self.speech = nil
         self.agent = agent
         self.manager = manager
@@ -48,11 +50,13 @@ public actor AssistantExecutionSession {
 
     init(
         agent: AssistantAgent, manager: AgentManager, output: AgentOutputRouter, speech: AssistantSpeechOutput,
+        releaseEditor: @escaping @Sendable () async throws -> Void = {},
         report: @escaping @Sendable (String) async -> Void
     ) {
         self.agent = agent
         self.manager = manager
         self.output = output
+        self.releaseEditor = releaseEditor
         self.speech = speech
         self.report = report
     }
@@ -238,6 +242,7 @@ public actor AssistantExecutionSession {
         guard registeredForCleanup else { return }
         do {
             try await manager.remove(.assistant)
+            try await releaseEditor()
             registeredForCleanup = false
         } catch {
             cleanupFailure = AgentFailure(

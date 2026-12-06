@@ -14,12 +14,6 @@ public actor VisionPerceptionAgent: Agent {
 
     // MARK: - State and dependencies
 
-    let island = AgentIslandPublication()
-    public func finishPresentation() async { await island.stop() }
-    public var presentationFailure: String? { get async { await island.lastFailure } }
-    var cameraFacts: Task<Void, Never>?
-    var cameraFactSequence: UInt64 = 0
-    let cameraObservationFailure: @Sendable (any Error) -> Void
     let uiAlbum: UIAlbumContainer?
     let uiCamera: UICameraContainer?
     var uiInputs = AgentUIInputs()
@@ -45,18 +39,16 @@ public actor VisionPerceptionAgent: Agent {
         try CameraCaptureWorkflow.runtimeCapabilities(PoseInferenceWorkflow.runtimeCapabilities()).adding(
             internalTools: [
                 InternalTool(path: "Camera.performAlbum")
-            ] + AgentIslandPublication.permissions)
+            ])
     }
 
     public init(
         sessionID: String, configuration: AgentConfiguration? = nil, uiCamera: UICameraContainer? = nil,
         uiAlbum: UIAlbumContainer? = nil,
-        cameraObservationFailure: @escaping @Sendable (any Error) -> Void = { _ in },
         outputCapacity: Int = CameraTransactionSignalPreprocessor.outputCapacity,
         context: AgentContextRepository<CameraRequestContext>
     ) throws {
         guard (1...8192).contains(outputCapacity) else { throw CommunicationError.invalidPayload }
-        self.cameraObservationFailure = cameraObservationFailure
         self.uiAlbum = uiAlbum
         self.uiCamera = uiCamera
         self.contextRepository = context
@@ -130,7 +122,6 @@ public actor VisionPerceptionAgent: Agent {
 
     public func stop() async {
         await stopUIInputs()
-        await island.stop()
         uiExecution.consumer = nil
         admission.close()
         lifecycle = .stopped
@@ -144,7 +135,6 @@ public actor VisionPerceptionAgent: Agent {
     // MARK: - Input processing
 
     public func receive(_ input: AgentInput) async throws {
-        if case .toolResult = input.payload { throw CommunicationError.invalidPayload }
         try await advanceTransaction(input)
     }
 

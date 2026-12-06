@@ -101,8 +101,8 @@ extension LiveRuntimeTests {
             }
             #expect(call.toolPath == "History.list")
             #expect(try await context.snapshot().state.pendingRequestIDs == [call.id])
-            try await agent.advanceTransaction(
-                output.toolFeedbackInput(.init(callID: call.id, value: "fixture", isError: failed)))
+            try await agent.settleToolReceipt(
+                output.toolReceipt(.init(callID: call.id, value: "fixture", isError: failed)))
             let terminal = try #require(await outputs.next())
             guard case .control(let value) = terminal.output else {
                 Issue.record("Expected correlated history completion")
@@ -266,7 +266,6 @@ private actor TaskFixtureAgent: Agent {
         try await receive(request.input)
         return .init(requestID: request.input.id, reference: request.input.taskScope?.id ?? request.input.id)
     }
-    func receiveExecution(_ input: AgentInput) async throws { try await receive(input) }
     func receive(_ input: AgentInput) async throws {
         guard lifecycle == .running else { throw HarnessError.notRunning }
         switch input.payload {
@@ -292,9 +291,15 @@ private actor TaskFixtureAgent: Agent {
                 if input.metadata.origin != .runtime { try await send(result, parent: active ?? input) }
 
             }
-        case .actionResult(let result):
-            guard input.metadata.origin == .runtime, result.owner.agent == descriptor.id,
-                input.metadata.parentID == active?.id, let callID = result.callID, let roundID = result.roundID
+        default: throw HarnessError.unsupportedInput
+        }
+    }
+    func receiveExecution(_ input: ExecutionReceipt) async throws {
+        guard lifecycle == .running else { throw HarnessError.notRunning }
+        switch input.payload {
+        case .executionFeedback(.actionFinished(let result)):
+            guard result.owner.agent == descriptor.id,
+                input.causality.inputID == active?.id, let callID = result.callID, let roundID = result.roundID
             else { throw CommunicationError.unauthorized }
             let value: String
             if case .value(let text) = result.completion { value = text } else { value = result.status.rawValue }
@@ -303,14 +308,15 @@ private actor TaskFixtureAgent: Agent {
                     callID: callID, value: value, isError: result.status != .succeeded,
                     completion: result.completion, roundID: roundID), roundID: roundID)
             try await context.update { $0.state.effects.append(value) }
+        case .executionFeedback(.actionStarted): break
         case .executionFeedback(.roundStarted(let id)):
-            guard input.metadata.origin == .runtime, id == round?.id else { throw CommunicationError.unauthorized }
+            guard id == round?.id else { throw CommunicationError.unauthorized }
         case .executionFeedback(.roundBranchFinished(_, let result)):
-            guard input.metadata.origin == .runtime, result.id == round?.id, result.reason == .completed else {
+            guard result.id == round?.id, result.reason == .completed else {
                 throw CommunicationError.unauthorized
             }
         case .executionFeedback(.roundFinished(let result)):
-            guard input.metadata.origin == .runtime, result.id == round?.id, result.reason == .completed,
+            guard result.id == round?.id, result.reason == .completed,
                 round?.complete == true, let active
             else { throw CommunicationError.unauthorized }
             worker = Task { await drive(active) }

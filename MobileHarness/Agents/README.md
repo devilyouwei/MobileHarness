@@ -4,7 +4,7 @@
 
 ## Responsibilities and boundaries
 
-AgentContainer is the App-scoped cognitive root. It owns AgentManager, role lifecycle, private context, App mounts, delegation and decision snapshots. App injects ActionsContainer, Gateway peer communication capabilities and foundation ports. Role workflows consume the injected execution and context interfaces. Agents translates private Task, round and input identities into opaque execution groups. It retains the original round in feedback correlation and binds Writer edits to an independent editor credential.
+AgentContainer is the App-scoped cognitive root. It owns AgentManager, role lifecycle, private context, delegation and decision snapshots. App injects ActionsContainer, Gateway peer communication capabilities and foundation ports. Role workflows consume the injected execution and context interfaces. Agents translates private Task, round and input identities into opaque execution groups. It retains the original round in feedback correlation and binds Writer edits to an independent editor credential.
 
 UI requests and native observations reach their responsible roles directly. Roles subscribe and process typed input; foundations never call a role or construct business Signals. Each role receives only required capabilities, without requiring every foundation root. Models support cognition; deterministic input processing does not create inference unnecessarily. Business effects use the registered execution chain rather than direct native calls.
 
@@ -57,7 +57,7 @@ Support owns reusable adapters and mechanisms, including Gateway assembly and ob
 
 | Owner | Inputs and collaboration |
 | --- | --- |
-| [Assistant](Assistant/README.md) | Home text, Chat and private decision context; receives speech finals, owns asynchronous synthesis and delegates peer work by addressed messages; mounts Actions Nodes. |
+| [Assistant](Assistant/README.md) | Home text, Chat and private decision context; receives speech finals, owns asynchronous synthesis and delegates peer work by addressed messages; consumes Actions context and invokes published commands. |
 | [ApplicationControl](ApplicationControl/README.md) | Settings/resources/devices/diagnostics requests and device/artifact/failure observations; owns administrative and diagnostic policy. |
 | [Memory](Memory/README.md) | History transactions and single-request title inference. Uses independent Tool calls and reports delegated task results. |
 | [Writer](Writer/README.md) | Background authoring tasks, workspace-scoped native tool schemas, raw file streams, fixed model selections and recoverable artifacts. |
@@ -65,9 +65,9 @@ Support owns reusable adapters and mechanisms, including Gateway assembly and ob
 | [SpeechPerception](SpeechPerception/README.md) | Listening requests, native PCM, VAD/ASR and sound-source computation; owns consent/half-duplex policy and transcript messages. |
 | [Support](Support/README.md) | Cognitive Gateway adapters, policy, routing, coverage, Chat, Context and common lifecycle mechanisms. |
 
-Assistant alone interprets model-generated XML Action calls. Writer projects Artifacts and Artifacts.Files declarations to native tools for its control requests and streams raw content in a separate stage. Each role owns its model selection, inference stages and output contract. The authoring template covers role integration and asset ownership.
+Assistant alone interprets model-generated XML Action calls. Writer selects Actions-reflected Editor and Editor.Files tools and adapts them to provider definitions for its control requests and streams raw content in a separate stage. Each role owns its model selection, inference stages and output contract. The authoring template covers role integration and asset ownership.
 
-Actions owns the public State tree and complete text/media context. AgentActionsContext consumes caller-local mounts; it has no native producer resolver or independent State registry. Agents keeps private workflow data for execution and persistence. The model sees State only through Actions. See [Actions context consumption](Support/Context/README.md).
+AgentActionsContext provides complete text/media context and observations from Actions. Agents keeps private workflow data for execution and persistence. See [Actions context consumption](Support/Context/README.md).
 
 AgentRuntime assembles cognitive services and role hosts. Its preparation stage returns a neutral business request to App. App calls ActionsContainer configuration, passes the resulting host ports into the single-use Agent validation stage, configures the Actions engine and the Gateway transport separately, then passes both capabilities to AgentContainer for its own startup. AgentRuntime does not invoke Actions/Gateway configuration callbacks. Preparation and binding handles consume their continuation before execution; failures require scope rollback rather than retrying a partially prepared scope. Role-specific resource takeover policy is authored here and injected as opaque endpoint values. Native stop callbacks belong to the execution owner.
 
@@ -103,7 +103,7 @@ Perception does not require a second cognitive role for every reaction, and cogn
 
 ## Execution and peer communication
 
-AgentActionsContext keeps an independent Actions mount per role and session. Startup paths stay resident for that session. Assistant freezes model-visible declarations for each request and consumes the complete Markdown and raw media from the mounted tree. All model-authored XML uses ActionCall. The Actions declaration chooses caller-local mount dispatch or scheduled dispatch. Host readers can request a named installed State through ActionsContainer at any mount state.
+Assistant freezes the returned callable declarations for each request and consumes the accompanying text and media. Model-authored XML becomes ActionCall and follows the declaration’s dispatch route. Host workflows request individual observations through the injected Actions interface.
 
 AgentExecutionPort submits direct Actions execution through the shared output router, which retains the trusted producer, original call, session and round. Actions owns scheduler admission, resources and results. Tools return their completion to the calling workflow. Scheduled work returns an execution ID and later delivers start, control and terminal feedback through in-process callbacks. Explicit cancellation joins the affected execution scope.
 
@@ -113,9 +113,9 @@ AgentPeerOutputPort sends role messages and AgentPeerTransport binds peer endpoi
 
 Assistant calls the root Action `<send agent_id="…" text="…"/>` to deliver a persisted, authenticated peer message. The receiver decides whether to start, update or stop work and owns execution, cleanup and outcomes. Delivery only acknowledges the message. See [the cross-module sequence](../README.md#assistant-agent-delegation).
 
-Writer is the current public creative executor. It owns its control/content model workflow, local task/workspace selection, input checkpoints, Island feedback and one-shot completion reports. Ordinary progress stays in Writer presentation; Direct calls to Actions.Artifacts perform deterministic file work. WriterContainer exposes records to UI and joins role-owned workers. Recovery, progress/reply policy, persistent terminal notifications and task-specific limits belong to [Writer](Writer/README.md), with conversational feedback consumption in [Assistant](Assistant/README.md#delegation-and-peer-facts). They are not implicit capabilities of every Agent or Gateway transport.
+Writer is the current public creative executor. It owns its control/content model workflow, local task/workspace selection, input checkpoints, Island feedback and one-shot completion reports. Ordinary progress stays in Writer presentation; Direct calls to Actions.Editor perform deterministic file work. WriterContainer exposes records to UI and joins role-owned workers. Recovery, progress/reply policy, persistent terminal notifications and task-specific limits belong to [Writer](Writer/README.md), with conversational feedback consumption in [Assistant](Assistant/README.md#delegation-and-peer-facts). They are not implicit capabilities of every Agent or Gateway transport.
 
-Writer's admitted edits continue through an injected ArtifactStreaming port for streamed source chunks. Cancel/pause/stop revoke that continuation and join model, preview and Actions release before finishing or resuming the run. A tool result acknowledges its finite operation; it does not end the creative task. The detailed contract belongs to [Writer](Writer/README.md) and its direct execution counterpart [Artifacts](../Actions/Tree/Artifacts/README.md#editing-lifecycle).
+Writer's admitted edits continue through an injected ArtifactStreaming port for streamed source chunks. Cancel/pause/stop revoke that continuation and join model, preview and Actions release before finishing or resuming the run. A tool result acknowledges its finite operation; it does not end the creative task. The detailed contract belongs to [Writer](Writer/README.md) and its direct execution counterpart [Editor](../Actions/Tree/Editor/README.md#editing-lifecycle).
 
 Writer declares its [workspace read compatibility](Writer/Workflow/README.md) through the neutral Chat tool definition. The Responses adapter handles wire conversion before tool dispatch.
 
@@ -129,7 +129,7 @@ App creates one AgentContainer and starts it after Gateway. Stable role subconta
 
 Each direct input source has a long-lived owning consumer rather than per-frame forwarding tasks. ProcessingContext carries request/session/generation/turn and causality, without granting authority. UI request/reply generations and native stream generations remain distinct. Roles own their decision, subscriptions and model producers; Actions owns actual voice/camera/device execution and interaction facades. Passive activity projection interprets Agent/Task evidence here and never executes callable effects.
 
-Stop closes cognitive admission, cancels and joins role work, and retains original terminal/cleanup ports while Gateway and Actions drain. App releases bindings afterward. Borrowed scheduler and transport roots retain their own lifecycles. A failed cleanup prevents replacing native owners, and both primary and cleanup failures remain explicit. Conversation interruption can retain its foreground Task. Session closure retires the caller mount. SpeechPerception owns recognition lifecycle and consent. Actions restores restricted-route recognition after actual playback cleanup, subject to consent and capture identity.
+Stop closes cognitive admission, cancels and joins role work, and retains original terminal/cleanup ports while Gateway and Actions drain. App releases bindings afterward. Borrowed scheduler and transport roots retain their own lifecycles. A failed cleanup prevents replacing native owners, and both primary and cleanup failures remain explicit. Conversation interruption can retain its foreground Task. Session closure is forwarded to the bound context service. SpeechPerception owns recognition lifecycle and consent. Actions restores restricted-route recognition after actual playback cleanup, subject to consent and capture identity.
 
 Perception Agents publish observations to Cognition Agents through Gateway. Perception Agents subscribe to facts from their own upstream sources. Each Agent owns its input and execution state. SpeechPerception publishes VAD, ASR and keyword facts on three channels. SpeechPerception separately publishes speech.listening.policy.v1. ApplicationControl publishes user.input.text.v1 and sends conversation.new.v1 for acknowledged new-conversation coordination. Assistant owns the conversation gate and the Decision for wake and interruption. See [speech input](Assistant/Input/README.md#speech-activity-and-listening-signals).
 
@@ -141,9 +141,9 @@ Ordinary `setSceneActive(false)` reports the scene fact, joins VisionPerception 
 
 ## Actions context consumption
 
-Actions is the sole public State producer. AgentActionsContext stores the bound Actions tree and caller-local mounts; it cannot register independent State sources or native producer resolvers. Loading/unloading controls context visibility. Mounted app States are shared observations, with no media ownership, State grants, dialog reset or resource-scope filtering. Sources retain media until their own lifecycle clears them.
+AgentActionsContext forwards context and observation requests to Actions. AgentChatContextBuilder.actionsPromptContext adapts the returned complete Markdown and described media into provider-facing messages. Each request uses the corresponding callable declarations.
 
-AgentChatContextBuilder.actionsPromptContext reads the complete Markdown and described raw media published by the Actions mount. It does not rebuild Node documentation or classify fields. Provider-facing message formatting remains a consumer concern. Optional granular reads remain available for inspection. Session generations fence late reads after close. Agent-private variables, goals and working context remain owned by the role and are not global diagnostics. Diagnostics.Agents receives lifecycle/queue activity only.
+Agent-private variables, goals and working context remain with the role. Diagnostics.Agents receives lifecycle and queue activity only.
 
 ## Photo/video UI flow
 
@@ -155,9 +155,9 @@ Agent task presentation belongs to the executing role: Writer publishes its crea
 
 SpeechPerception owns recognition-caption onset, VAD progress and ASR settlement. The reply caption stays until the new reply begins. Assistant combines VAD and ASR facts with its generation shutdown and Action execution feedback to decide when queued input may run.
 
-Internal Island Tools use the bound local execution interface. SpeechPerception presents listening and recognition, Assistant presents its tasks, inference waits, synthesis and actual playback, VisionPerception handles camera input, and ApplicationControl handles connection input. Each owner consumes its internal Tool outcomes and errors. Only explicit model calls can contribute execution feedback to ReACT. [Assistant continuation](Assistant/README.md#results-history-and-continuation)
+Internal Island Tools use the bound local execution interface. SpeechPerception presents listening and recognition, Assistant presents its tasks, inference waits, synthesis and actual playback, and ApplicationControl handles connection input. Camera owns its Island slot in Actions and updates it as capture state changes. VisionPerception handles user camera requests. Each owner consumes its internal Tool outcomes and errors. Only explicit model calls can contribute execution feedback to ReACT. [Assistant continuation](Assistant/README.md#results-history-and-continuation)
 
-Mounted Actions State can carry immutable images. The owning App manages the media lifetime. Agents uses the sampled media for request assembly and metadata-only audit. The runtime log reads mounted Actions State through its own read-only adapter.
+Returned Actions State can carry immutable images. The owning App manages the media lifetime. Agents uses the sampled media for request assembly and metadata-only audit. The runtime log reads Actions State through its own read-only adapter.
 
 Shared Chat combines typed State images with the original current user input and emits their identity/order/size metadata in system State. Roles do not generate a second image-only user message.
 
@@ -183,7 +183,7 @@ Assistant and Writer commit the model request when inference starts. Queueing an
 
 Decision reads its own committed configuration for each classification, including the local route and optional cloud factory. The snapshot stays fixed for that classification. Actions creates a pinned model handle from the binding. Missing configuration or classification failure queues the input. [Assistant](Assistant/README.md)
 
-Web.Page.screenshot is shared app-owned image State. The mounted Actions context supplies its raw described bytes; Agents constructs the provider request without a second screenshot registry.
+Web.Page.screenshot is shared app-owned image State. The Actions context supplies its raw described bytes; Agents constructs the provider request without a second screenshot registry.
 
 Runtime log projection resolves app-owned status and issue copy through UI.AppLanguage using the App-supplied language reader. The shared adapters preserve canonical function identity, raw result values and producer diagnostics. File ownership and bounded presentation delivery are documented in [Support](Support/README.md).
 
@@ -209,7 +209,7 @@ Perception workflows receive business Tool results at the issuing endpoint. Role
 
 ## Role configuration
 
-Version 17 of `Agent.json` declares identity, category, peer channels, and initial Actions visibility. The loader checks the exact fields, the role identity, and required peer handlers. `actions.startup` lists canonical App, Node, or member paths that stay mounted for the role's session. The model can load and unload other branches. Direct host State reads use ActionsContainer.
+Version 17 of `Agent.json` declares identity, category, peer channels and an Actions configuration value. The loader checks role identity and required peer handlers, then forwards the decoded Actions configuration. See the [Actions configuration contract](../Actions/Support/Contracts/README.md) for its fields and behavior.
 
 ```json
 {

@@ -74,7 +74,7 @@ public actor ToolRegistry {
     public func resources(for call: ToolRequest) throws -> Set<ActionResource> {
         guard let definition = handler(for: call.toolPath) else { return [] }
         let resolved = try definition.requiredResources(
-            for: FunctionRequest(actionPath: definition.path, parameters: call.arguments))
+            for: FunctionRequest(actionPath: definition.path, scalarArguments: call.scalarArguments))
         guard resolved.allSatisfy({ ActionIdentifier.validName($0.rawValue) }) else {
             throw ToolRegistrationError.invalidDefinition(call.toolPath)
         }
@@ -83,7 +83,7 @@ public actor ToolRegistry {
     public func timeout(for call: ToolRequest) throws -> Duration? {
         guard let definition = handler(for: call.toolPath) else { return nil }
         return try definition.function.executionBudget(
-            for: FunctionRequest(actionPath: definition.path, parameters: call.arguments)
+            for: FunctionRequest(actionPath: definition.path, scalarArguments: call.scalarArguments)
         ).timeout
     }
     public func handler(for path: String) -> ActionBinding? {

@@ -472,3 +472,21 @@ private func webWindowInput(_ command: String, windowID: String? = nil, extra: [
     await service.stop()
     await windows.stop()
 }
+
+@Test func sourceEditsValidateEveryFileBeforeApplyingUnicodeRanges() async throws {
+    let draft = try ArtifactDraft(files: ["main.swift": "let 🌎 = 1", "lib/a.swift": "old"])
+    let editor = ArtifactEditing(draft: draft)
+    let first = try await editor.read(path: "main.swift")
+    let second = try await editor.read(path: "lib/a.swift")
+    let edits = [
+        ArtifactEditing.TextEdit(reference: first.reference, start: 4, end: 5, text: "world"),
+        ArtifactEditing.TextEdit(reference: second.reference, start: 0, end: 3, text: "new"),
+    ]
+    let updated = try await editor.applyingEdits(edits)
+    #expect(updated.files == ["main.swift": "let world = 1", "lib/a.swift": "new"])
+    #expect(await editor.snapshot().files == draft.files)
+    await #expect(throws: ArtifactWorkspaceError.conflict) { try await editor.applyingEdits(edits + [edits[0]]) }
+    try await editor.restore(updated)
+    await #expect(throws: ArtifactWorkspaceError.readRequired) { try await editor.applyingEdits(edits) }
+    #expect(await editor.snapshot().files == updated.files)
+}

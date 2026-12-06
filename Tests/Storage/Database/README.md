@@ -12,7 +12,7 @@ The Photography completion fixture uses the localized wording “App相册”. I
 - [DatabaseTableRecordTests.swift](DatabaseTableRecordTests.swift)
 - [SQLiteDialogLifecycleTests.swift](SQLiteDialogLifecycleTests.swift)
 - [SQLiteRecordSupport.swift](SQLiteRecordSupport.swift)
-- [SQLiteRecordTests.swift](SQLiteRecordTests.swift)
+- [SQLiteRecordTests.swift](SQLiteRecordTests.swift) covers record persistence and the Assistant timeline projection of action results through paged and detail reads.
 - [StorageRepositoryContractTests.swift](StorageRepositoryContractTests.swift)
 - [StorageSchemaTests.swift](StorageSchemaTests.swift) owns the direct-store history workflow fixture used to verify that a conversation detail can retrieve its logged image.
 - [WorkspaceRepositoryTests.swift](WorkspaceRepositoryTests.swift)

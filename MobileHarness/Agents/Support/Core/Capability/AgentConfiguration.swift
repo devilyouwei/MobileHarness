@@ -11,7 +11,7 @@ public struct AgentConfiguration: Sendable {
     public let version: Int
     public let executionFeedback: Set<String>
     public var inputKinds: Set<InputKind> {
-        ExecutionFeedback.inputKinds(for: executionFeedback).union([.observation])
+        [.observation]
     }
     public let communication: CommunicationDeclaration
     public let agentID: AgentID

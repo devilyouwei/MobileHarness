@@ -45,7 +45,7 @@
         private var poseTask: Task<Void, Never>?
         private var poseWorkID: UUID?
         private var previewSession: String?
-        private var demand: Bool { state.isEnabled || state.perceptionEnabled }
+        private var demand: Bool { activityState.enabled || activityState.perceptionEnabled }
         private var hotSwitchRevision: Int?
         private var visionSession: String?
         private let log = Logger(subsystem: "dev.mobileharness", category: "CameraPipeline")
@@ -70,12 +70,13 @@
             try validatePreview(invocation)
             try previews.unload(id)
         }
+        let activityState: CameraActivityState
         private let windows: WindowState?
         var acquireRecordingAudio: @MainActor () async throws -> Void = {}
         var releaseRecordingAudio: @MainActor (Bool) async throws -> Void = { _ in }
         private(set) var recordingAudioHeld = false
         private lazy var recordingSession = CameraRecordingSession(
-            camera: camera, photos: photos, presentation: presentation,
+            camera: camera, photos: photos, presentation: presentation, activityState: activityState,
             foreground: { [weak self] in self?.foreground ?? false },
             acquireAudio: { [weak self] in
                 guard let self else { throw CameraControlError.unavailable }
@@ -96,7 +97,7 @@
         public func startRecording(durationSeconds: Int?, invocation: any FunctionInput) async throws
             -> CameraVideoReceipt
         {
-            guard foreground, state.isEnabled, state.isVisible else {
+            guard foreground, activityState.enabled, state.isVisible else {
                 throw CameraControlError.disabled
             }
             guard state.lensOwner == .capture else { throw CameraControlError.lensNotOwned }
@@ -105,7 +106,7 @@
             changingDemand = true
             defer { changingDemand = false }
             return try await recordingSession.start(
-                duration: durationSeconds ?? state.settings.durationSeconds, invocation: invocation)
+                duration: durationSeconds ?? activityState.settings.durationSeconds, invocation: invocation)
         }
         public func stopRecording(_ id: String, invocation: any FunctionInput) async throws -> CameraVideoReceipt {
             try await recordingSession.stop(id)
@@ -121,19 +122,20 @@
         private let photoCues: any CuePlaying
         private lazy var photoSession = CameraPhotoSession(
             camera: camera, presentation: presentation, previews: previews, photoCues: photoCues,
+            activityState: activityState,
             isForeground: { [weak self] in self?.foreground ?? false },
             captureRevision: { [weak self] in self?.revision ?? -1 },
             ensureCaptureAvailable: { [weak self] in
                 guard let self else { throw CancellationError() }
                 guard self.worker == nil else { throw CameraControlError.busy }
-                guard self.state.isEnabled else { throw CameraControlError.disabled }
+                guard self.activityState.enabled else { throw CameraControlError.disabled }
                 guard self.state.isVisible, self.captureLease != nil else { throw CameraControlError.unavailable }
                 guard self.state.lensOwner == .capture else { throw CameraControlError.lensNotOwned }
             })
 
         public init(
             camera: any CameraCapturing, presentation: any CameraPresenting, photos: MediaStore,
-            photoCues: any CuePlaying, windows: WindowState? = nil,
+            photoCues: any CuePlaying, windows: WindowState? = nil, island: IslandState? = nil,
 
             makeRuntime: @escaping () throws -> CameraRuntimeDependencies,
             connectPerception:
@@ -141,6 +143,7 @@
                     String, Bool, any CameraOutputHandling
                 ) async throws -> Void
         ) {
+            self.activityState = CameraActivityState(presentation: presentation, island: island)
             self.windows = windows
             self.photoCues = photoCues
             self.captureOwner = ExecutionOwner(
@@ -160,9 +163,11 @@
                             mime: info.mime, width: info.width, height: info.height, capturedAt: info.capturedAt,
                             origin: "camera"))
                 })
+            activityState.setForeground(false)
             previews.onChange = { [weak self] in self?.publishGallery() }
         }
         private func publishGallery() {
+            activityState.pendingPhoto = previews.catalog.contains { $0.status == "pending" }
             presentation.present(
                 .gallery(
                     previews.generationID,
@@ -172,8 +177,9 @@
         }
         func executionObservation() -> CameraExecutionFacts {
             .init(
-                foreground: foreground, workerActive: worker != nil, visionConnected: visionSession != nil,
-                problem: failed ? "cameraUnavailable" : state.needsSettings ? "cameraPermissionRequired" : nil)
+                foreground: foreground, workerActive: worker != nil, recordingBlocksPhoto: recordingSession.busy,
+                visionConnected: visionSession != nil,
+                problem: failed ? "cameraUnavailable" : activityState.needsSettings ? "cameraPermissionRequired" : nil)
         }
         public func previewSnapshot() throws -> MultimodalContextSnapshot {
             return try previews.snapshot()
@@ -196,32 +202,32 @@
                 throw ActionArguments.ValidationError.invalidValue("delaySeconds")
             }
             guard foreground else { throw CameraControlError.notForeground }
-            guard state.isEnabled, state.isVisible else { throw CameraControlError.disabled }
+            guard activityState.enabled, state.isVisible else { throw CameraControlError.disabled }
             guard state.lensOwner == .capture else { throw CameraControlError.lensNotOwned }
             guard !changingDemand, !windowTransition, worker == nil else { throw CameraControlError.busy }
             try recordingSession.requirePhotoAccess()
             changingDemand = true
             defer { changingDemand = false }
-            if state.settings.mode != "photo" {
-                try await CameraCaptureConfiguration.preparePhoto(camera: camera, presentation: presentation)
+            if activityState.settings.mode != "photo" {
+                try await CameraCaptureConfiguration.preparePhoto(camera: camera, activityState: activityState)
             }
             try Task.checkCancellation()
             return try await photoSession.takePhoto(
-                delaySeconds: delaySeconds ?? state.settings.delaySeconds, invocation: invocation)
+                delaySeconds: delaySeconds ?? activityState.settings.delaySeconds, invocation: invocation)
         }
 
         public func configureCapture(_ update: CameraCaptureSettings.Update, invocation: any FunctionInput) async throws
         {
             try Task.checkCancellation()
             guard update != .init() else { return }
-            guard foreground, state.isEnabled, state.isVisible else { throw CameraControlError.disabled }
+            guard foreground, activityState.enabled, state.isVisible else { throw CameraControlError.disabled }
             guard !photoSession.isBusy, !recordingSession.busy, !recordingSession.hasClip, worker == nil,
                 !changingDemand, !windowTransition
             else { throw CameraControlError.busy }
             guard state.lensOwner == .capture else { throw CameraControlError.lensNotOwned }
             changingDemand = true
             defer { changingDemand = false }
-            try await CameraCaptureConfiguration.applyUpdate(update, camera: camera, presentation: presentation)
+            try await CameraCaptureConfiguration.applyUpdate(update, camera: camera, activityState: activityState)
         }
 
         public func pauseVisionForModelMaintenance() async {
@@ -289,7 +295,7 @@
             await worker?.value
             try Task.checkCancellation()
             if let id = recordingSession.id {
-                if state.recording.active { _ = try await recordingSession.stop(id) }
+                if activityState.recording.active { _ = try await recordingSession.stop(id) }
                 if recordingSession.hasClip {
                     guard allowsVideoPrompt else { throw CameraControlError.pendingVideo }
                     guard let windows,
@@ -313,8 +319,8 @@
             }
             await previews.clear()
             presentation.present(.capturedPhoto(nil))
-            presentation.present(.savedPreviewID(nil))
-            presentation.present(.savedMediaID(nil))
+            activityState.savedPreviewID = nil
+            activityState.savedMediaID = nil
             presentation.present(.photoMessage(nil))
             try await setCaptureEnabled(false, invocation: invocation)
         }
@@ -329,12 +335,12 @@
             guard foreground else { throw CameraControlError.notForeground }
             guard worker == nil, !photoSession.isBusy, !changingDemand else { throw CameraControlError.busy }
             changingDemand = true
-            presentation.present(.isBusy(true))
+            activityState.workerBusy = true
             defer {
                 changingDemand = false
-                presentation.present(.isBusy(worker != nil))
+                activityState.workerBusy = worker != nil
             }
-            presentation.present(perception ? .perceptionEnabled(enabled) : .isEnabled(enabled))
+            if perception { activityState.perceptionEnabled = enabled } else { activityState.enabled = enabled }
             // Removing one consumer must not recover or restart a failed sibling implicitly.
             if !enabled, demand {
                 if perception { await stopPose() }
@@ -351,7 +357,7 @@
             }
             failed = false
             presentation.present(.message(nil))
-            presentation.present(.needsSettings(false))
+            activityState.needsSettings = false
             reconcile()
             try await finishCameraControl(enabled: demand)
         }
@@ -369,20 +375,20 @@
             guard foreground else { throw CameraControlError.notForeground }
             guard worker == nil, !photoSession.isBusy, !changingDemand else { throw CameraControlError.busy }
             guard !recordingSession.busy else { throw CameraControlError.busy }
-            guard source == .capture ? state.isEnabled : state.perceptionEnabled else {
+            guard source == .capture ? activityState.enabled : activityState.perceptionEnabled else {
                 throw CameraControlError.disabled
             }
             guard state.lensOwner == source else { throw CameraControlError.lensNotOwned }
             guard state.isVisible, captureLease != nil, !failed else { throw CameraControlError.unavailable }
             let target: CameraDirection = facing == .front ? .front : .back
-            if state.facing == target, state.isVisible {
+            if activityState.facing == target, state.isVisible {
                 try await finishCameraControl(enabled: true)
                 return
             }
             requestedFacing = target
             failed = false
             presentation.present(.message(nil))
-            presentation.present(.needsSettings(false))
+            activityState.needsSettings = false
             reconcile(hotSwitch: state.isVisible && captureLease != nil)
             try await finishCameraControl(enabled: true)
         }
@@ -396,15 +402,15 @@
             let running = await refreshRunning()
             try Task.checkCancellation()
             guard revision == expectedRevision else { throw CancellationError() }
-            if state.needsSettings { throw CameraControlError.permissionDenied }
+            if activityState.needsSettings { throw CameraControlError.permissionDenied }
             if enabled && running {
                 let native = try await camera.photoConfiguration()
-                var settings = state.settings
+                var settings = activityState.settings
                 settings.flash = native.flash.rawValue
                 settings.zoom = native.zoom
                 settings.maximumZoom = native.maximumZoom
                 settings.supportedFlash = native.supportedFlash.map(\.rawValue)
-                presentation.present(.settings(settings))
+                activityState.settings = settings
             }
             guard enabled ? state.isVisible && running : captureLease == nil && !failed && !running else {
                 throw CameraControlError.unavailable
@@ -413,18 +419,19 @@
 
         public func retry(invocation: any FunctionInput) async throws {
             try Task.checkCancellation()
-            if state.needsSettings { throw CameraControlError.permissionDenied }
+            if activityState.needsSettings { throw CameraControlError.permissionDenied }
             try await setEnabled(true, invocation: invocation)
         }
 
         public func setForeground(_ value: Bool) {
             guard foreground != value else { return }
             foreground = value
+            activityState.setForeground(value)
             if !value {
                 recordingSession.invalidateForeground()
                 photoCues.stop()
-                presentation.present(.isEnabled(false))
-                presentation.present(.perceptionEnabled(false))
+                activityState.enabled = false
+                activityState.perceptionEnabled = false
             }
             if value { failed = false }
             reconcile()
@@ -484,7 +491,7 @@
             previewSession = nil
             previewRestart.invalidate()
             guard worker == nil else { return }
-            presentation.present(.isBusy(true))
+            activityState.workerBusy = true
             worker = Task { await applyLatestIntent() }
         }
 
@@ -514,12 +521,12 @@
             }
         }
         private func startPose() {
-            guard state.perceptionEnabled, foreground, state.isVisible, poseTask == nil else { return }
+            guard activityState.perceptionEnabled, foreground, state.isVisible, poseTask == nil else { return }
             let id = UUID().uuidString
             visionSession = id
             visionDisplayToken = presentation.token
             presentation.present(.visionMessage("Preparing pose recognition"))
-            let mirrored = state.facing == .front
+            let mirrored = activityState.facing == .front
             poseWorkID = UUID()
             poseTask = Task { [weak self] in await self?.runPose(sessionID: id, mirrored: mirrored) }
         }
@@ -585,13 +592,14 @@
             }
         }
         public func visionStatus(_ message: String?, sessionID: String) {
-            guard visionSession == sessionID, foreground, state.perceptionEnabled else { return }
+            guard visionSession == sessionID, foreground, activityState.perceptionEnabled else { return }
             presentation.present(.visionMessage(message))
             if message != nil { presentation.clearPose() }
         }
         public func present(_ target: UIActions.Gaze, invocation: any FunctionInput) throws {
             try Task.checkCancellation()
-            guard visionSession == invocation.context.sessionID, foreground, state.perceptionEnabled, state.isVisible
+            guard visionSession == invocation.context.sessionID, foreground, activityState.perceptionEnabled,
+                state.isVisible
             else {
                 throw CancellationError()
             }
@@ -602,7 +610,7 @@
 
         public func present(_ overlay: Actions.PoseOverlay, frame: CameraFrame?, sessionID: String) throws {
             try Task.checkCancellation()
-            guard visionSession == sessionID, foreground, state.perceptionEnabled, state.isVisible else {
+            guard visionSession == sessionID, foreground, activityState.perceptionEnabled, state.isVisible else {
                 throw CancellationError()
             }
             guard state.skeleton.map({ overlay.sequence > $0.sequence }) ?? true else {
@@ -718,7 +726,7 @@
         private func applyLatestIntent() async {
             defer {
                 worker = nil
-                presentation.present(.isBusy(changingDemand))
+                activityState.workerBusy = changingDemand
             }
             while true {
                 let current = revision
@@ -741,10 +749,10 @@
                         let elapsed = switchingStarted.duration(to: .now).components
                         let milliseconds = Double(elapsed.seconds) * 1_000 + Double(elapsed.attoseconds) / 1e15
                         log.debug("Native lens switch acknowledged in \(milliseconds, privacy: .public) ms")
-                        presentation.present(.facing(facing == .front ? .front : .back))
+                        activityState.facing = facing == .front ? .front : .back
                         presentation.present(.isVisible(true))
                         presentation.present(.message(nil))
-                        presentation.present(.needsSettings(false))
+                        activityState.needsSettings = false
                         previewRestart.replace(
                             with: PreviewIntent(frames: frames, revision: current))
                         return
@@ -772,10 +780,10 @@
                             let frames = try await startCapture(facing: requestedFacing == .front ? .front : .back)
                             let running = await refreshRunning()
                             if current == revision {
-                                if running { presentation.present(.facing(requestedFacing)) }
+                                if running { activityState.facing = requestedFacing }
                                 presentation.present(.isVisible(running))
                                 presentation.present(.message(running ? nil : "Camera unavailable. Try again."))
-                                presentation.present(.needsSettings(false))
+                                activityState.needsSettings = false
                                 if running {
                                     previewRestart.replace(
                                         with: PreviewIntent(
@@ -797,7 +805,7 @@
                         _ = await stopCapture()
                         if current == revision {
                             presentation.present(.message("Allow camera access in Settings."))
-                            presentation.present(.needsSettings(true))
+                            activityState.needsSettings = true
                         }
                     }
                 }

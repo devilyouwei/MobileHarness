@@ -23,12 +23,19 @@ public struct CallRejection: Error, Equatable, Sendable {
     public let kind: Kind
     public let alias: String
     public let callID: String?
+    public let invalidParameter: String?
+    public let missingParameter: String?
     public let reason: GenerationError
 
-    public init(kind: Kind, alias: String, callID: String? = nil, reason: GenerationError) {
+    public init(
+        kind: Kind, alias: String, callID: String? = nil, reason: GenerationError, missingParameter: String? = nil,
+        invalidParameter: String? = nil
+    ) {
         self.kind = kind
         self.alias = String(alias.prefix(64))
         self.callID = callID
+        self.invalidParameter = invalidParameter
+        self.missingParameter = missingParameter
         self.reason = reason
     }
 }

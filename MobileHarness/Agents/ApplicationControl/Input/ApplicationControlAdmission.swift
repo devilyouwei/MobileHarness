@@ -9,10 +9,6 @@ import UI
 
 extension ApplicationControlAgent {
     public func receive(_ input: AgentInput) async throws {
-        switch input.payload {
-        case .toolResult, .actionResult: throw HarnessError.unsupportedInput
-        default: break
-        }
         do {
             try await advanceTransaction(input)
             if case .observation(let message) = input.payload, let fact = message.appEnvironment,

@@ -8,7 +8,7 @@ AgentArchitectureTests exercises independent peer lifetimes while a device Actio
 
 RuntimeTests covers a role binding its execution port, issuing a Tool call from a local processing context and receiving its correlated completion exactly once.
 
-GenerationRoundTests uses scripted model output and actual presentation adapters to verify Action/native Tool feedback, continuation, caption replacement and stale/cancelled round rejection. It does not establish real-model adherence or native pixel rendering.
+GenerationRoundTests checks the trailing standalone Actions result and the adjacency of a retained reply and its system event under history trimming. It uses scripted model output and actual presentation adapters to verify Action/native Tool feedback, continuation, caption replacement and stale/cancelled round rejection. It does not establish real-model adherence or native pixel rendering.
 
 Other core suites cover typed requests/receipts, bounded single-consumer sources, pause/resume, cancellation/join, authenticated generations, private parameter staging, native media sequence/layout/freshness, latest observation replacement, terminal drain, queue failures and original error evidence. Model and device gates must be reported separately. HAPTIC_DEVICE_ACCEPTANCE=1 explicitly opts into native haptics; API admission does not prove physical sensation.
 

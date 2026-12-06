@@ -235,7 +235,7 @@ extension LiveRuntimeTests {
             let requests = await model.requests
             #expect(requests.count == 2)
             func exposesDance(_ request: ChatRequest?) -> Bool {
-                request?.messages.contains { $0.role == .system && $0.content.contains("- `NexArm.dance`") } == true
+                request?.messages.contains { $0.role == .system && $0.content.contains("- `<NexArm.dance") } == true
             }
             #expect(!exposesDance(requests.first))
             #expect(exposesDance(requests.last))
@@ -330,71 +330,6 @@ extension LiveRuntimeTests {
     await gateway.shutdown()
 }
 
-@Test(.actionCatalog) func photographerCameraFactsArePassiveRevisionedAndScoped() async throws {
-    let session = UUID().uuidString
-    let agent = try VisionPerceptionAgent(
-        sessionID: session,
-        context: try AgentContextRepository(
-            agent: AgentID(rawValue: "visionPerception"), scope: UUID().uuidString,
-            state: CameraRequestContext())
-    )
-    try await agent.start()
-    let first = CameraStateObservation(
-        sequence: 1, enabled: true, visible: true, busy: false,
-        needsSettings: false, facing: .front)
-    try await agent.receive(first.input(sessionID: session))
-    #expect(try await agent.contextSnapshot().state.cameraState == first)
-    try await agent.pause()
-    let second = CameraStateObservation(
-        sequence: 3, enabled: false, visible: false, busy: false,
-        needsSettings: true, facing: .back, failure: "permission denied")
-    try await agent.receive(second.input(sessionID: session))
-    await #expect(throws: CommunicationError.outOfOrder) { try await agent.receive(first.input(sessionID: session)) }
-    await #expect(throws: CommunicationError.unauthorized) {
-        try await agent.receive(second.input(sessionID: UUID().uuidString))
-    }
-    let payload = InputPayload.observation(second.message)
-    let forged = AgentInput(
-        id: UUID().uuidString,
-        sessionID: session, payload: payload,
-        metadata: InputMetadata(payload: payload, source: "user", sequence: 3, rootID: UUID().uuidString))
-    await #expect(throws: CommunicationError.unauthorized) { try await agent.receive(forged) }
-    let mismatched = AgentInput(
-        id: UUID().uuidString,
-        sessionID: session, payload: payload,
-        metadata: InputMetadata(
-            payload: payload, source: CameraStateObservation.source, sequence: 4, rootID: UUID().uuidString))
-    await #expect(throws: CommunicationError.invalidPayload) { try await agent.receive(mismatched) }
-    let expired = AgentInput(
-        id: UUID().uuidString,
-        sessionID: session, payload: payload,
-        metadata: InputMetadata(
-            payload: payload, source: CameraStateObservation.source, sequence: 3, rootID: UUID().uuidString,
-            deadline: .now.advanced(by: .seconds(-1))))
-    await #expect(throws: CommunicationError.expired) { try await agent.receive(expired) }
-    let snapshot = try await agent.contextSnapshot()
-    #expect(snapshot.state.cameraState == second)
-    #expect(snapshot.work.isEmpty && snapshot.records.isEmpty)
-    #expect(await agent.status().processedInputs == 2)
-    var recovered = try JSONDecoder().decode(
-        CameraRequestContext.self, from: JSONEncoder().encode(snapshot.state))
-    recovered.recoverInterruptedWork()
-    #expect(recovered.cameraState == nil)
-    #expect(throws: CommunicationError.invalidPayload) {
-        try CameraStateObservation(
-            sequence: 0, enabled: true, visible: true, busy: false,
-            needsSettings: false, facing: .front
-        ).message.validatedSize()
-    }
-    #expect(throws: CommunicationError.invalidPayload) {
-        try CameraStateObservation(
-            sequence: 1, enabled: true, visible: true, busy: false,
-            needsSettings: false, facing: .front, failure: String(repeating: "x", count: 513)
-        ).message.validatedSize()
-    }
-    await agent.stop()
-}
-
 @Test(.actionCatalog) func photographerPhaseProjectsExistingTaskAndArtifactState() throws {
     let task = AgentTaskScope(
         id: UUID().uuidString, requester: .assistant, executor: .visionPerception,
@@ -424,7 +359,6 @@ extension LiveRuntimeTests {
     let failed = try AgentTaskContent(text: "failure").signal(.result, scope: task, status: .failed)
     try context.tasks.report(failed, agent: .visionPerception)
     #expect(CameraRequestContext.phase(context, input: input) == .failed)
-    #expect(context.state.cameraState == nil)
     #expect(context.state.taskViews?[task.id]?.scope.id == task.id)
 }
 

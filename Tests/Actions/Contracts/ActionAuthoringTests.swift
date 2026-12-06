@@ -176,6 +176,90 @@ private final class ReaderFixture: Sendable {
     #expect(definition.timeout == .seconds(2))
 }
 
+@Node(path: "Fixture.Typed", doc: "Fixture")
+private final class TypedArgumentFixture: Sendable {
+    let hits = Mutex(0)
+
+    @Action(name: "read")
+    func read(count: Int, invocation: any FunctionInput, enabled: Bool?) -> String {
+        hits.withLock { $0 += 1 }
+        return "\(invocation.call.actionPath):\(count):\(enabled == true)"
+    }
+}
+
+@Test func typedArgumentsReturnParameterErrorsAndContinueOnTheSameBinding() async throws {
+    let owner = TypedArgumentFixture()
+    let function = try #require(owner.nodeFunctions.first)
+    #expect(
+        function.declaration?.parameters == [
+            .init("count", type: .integer), .init("enabled", type: .boolean, required: false),
+        ])
+    let binding = ActionBinding(
+        function: function, protocols: [.action, .tool], executionPolicy: .direct, directResultPolicy: .returning)
+    let scheduler = ChannelScheduler(registry: try ActionRegistry(definitions: [binding]))
+    let tools = try ToolExecutor(registry: ToolRegistry(modules: [UnifiedAuthoringToolModule(definitions: [binding])]))
+    let input = AgentInput(id: UUID().uuidString, sessionID: UUID().uuidString, payload: .event("typed"))
+    for (arguments, message): ([String: String], String) in [
+        ([:], "Missing required Action argument 'count'."),
+        (["count": ""], "Invalid value for Action argument 'count'."),
+        (["count": "2", "enabled": "yes"], "Invalid value for Action argument 'enabled'."),
+        (["count": "2", "unknown": "secret"], "Invalid Action argument keys."),
+    ] {
+        let call = ActionInvocation(
+            source: .assistant, input: input,
+            call: ActionCall(
+                actionPath: .init(domain: "Fixture", module: "Typed", function: "read"), parameters: arguments))
+        let id = try await scheduler.enqueue(invocation: call)
+        do { try await scheduler.finish(scope: .input(input.id), source: .assistant) } catch is ActionArguments
+            .ValidationError
+        {}
+        let record = try #require(await scheduler.executionSnapshot().records.first { $0.id == id })
+        #expect(record.phase == .failed && record.failureDescription == message)
+        guard case .report(let report) = record.completion else {
+            Issue.record("Scheduled conversion failure lost its Action report")
+            continue
+        }
+        #expect(report.executionFailure == .invalidArguments && report.failureDescription == message)
+        let result = try #require(
+            try await tools.execute(
+                ToolRequest(id: UUID().uuidString, toolPath: function.path.description, arguments: arguments),
+                context: call.context))
+        #expect(result.isError && result.value == message)
+    }
+    #expect(owner.hits.withLock { $0 } == 0)
+    for (arguments, expected) in [(["count": "3"], "false"), (["count": "3", "enabled": "true"], "true")] {
+        let call = ActionInvocation(
+            source: .assistant, input: input,
+            call: ActionCall(
+                actionPath: .init(domain: "Fixture", module: "Typed", function: "read"), parameters: arguments))
+        #expect(
+            try await ActionExecutor.perform(call, definition: function) == .value("Fixture.Typed.read:3:" + expected))
+    }
+    #expect(owner.hits.withLock { $0 } == 2)
+    let catalog = try CapabilityRegistry(tools: [
+        ToolRegistration(alias: "read", declaration: TypedArgumentFixture.readDeclaration)
+    ])
+    let native = try ToolCallParser.parse(
+        id: "typed", alias: "read", argumentsJSON: Data(#"{"count":3,"enabled":true}"#.utf8), capabilities: catalog)
+    #expect(native.scalarArguments == ["count": .integer(3), "enabled": .boolean(true)])
+    for invalid in [
+        #"{"count":3.5}"#, #"{"count":65.000000000000001}"#, #"{"count":true}"#, #"{"count":1,"enabled":1}"#,
+    ] {
+        #expect(throws: GenerationError.invalidParameters) {
+            try ToolCallParser.parse(id: "bad", alias: "read", argumentsJSON: Data(invalid.utf8), capabilities: catalog)
+        }
+    }
+    let response = try await tools.execute(native.executionRequest, context: authoringInvocation([:]).context)
+    #expect(response?.value == "Fixture.Typed.read:3:true")
+    let request = FunctionRequest(
+        actionPath: function.path, scalarArguments: ["count": 3, "enabled": true, "gain": 1.0, "zero": .number(-0.0)])
+    let snapshot = try ActionInvocationSnapshot(request)
+    let archived = try snapshot.archived(at: UUID().uuidString)
+    let restored = try archived.restoring(from: JSONEncoder().encode(snapshot))
+    #expect(restored.scalarArguments == request.scalarArguments)
+    await scheduler.shutdown()
+}
+
 private actor ListeningEntryProbe: SpeechListeningCapability {
     private(set) var enabled: [Bool] = []
     let failure: Bool
@@ -285,8 +369,12 @@ private final class PausableOwner: Sendable {
     #expect(state.declaration.path.description == "GlobalState")
     let value = try await state.read()
     #expect(try JSONDecoder().decode([String: String].self, from: value.facts).isEmpty)
-    #expect(throws: ActionExecutionError.invalidInvocation) { try node.load(["path": ""]) }
-    #expect(throws: CapabilityTreeError.invalidArguments) { try node.set(["key": "missing-value"]) }
+    #expect(throws: ActionExecutionError.invalidInvocation) {
+        try node.loadFromArguments(ActionArguments(["path": ""]))
+    }
+    #expect(throws: ActionArguments.ValidationError.missing("value")) {
+        try node.setFromArguments(ActionArguments(["key": "missing-value"]))
+    }
 }
 
 @Node(path: "Fixture.Media", doc: .init(name: "Fixture", strings: [:]))
@@ -403,7 +491,7 @@ private final class MediaStateOwner: Sendable {
     let device = try ActionCapabilityNode(path: "Device", summary: "Local host", children: children)
     let root = try ActionCapabilityNode(path: "", summary: "System", children: [device])
     var mount = try ActionCapabilityMount(root: root)
-    #expect(try mount.toMarkdown().contains("Unexpanded. Call `<load path=\"Device\"/>`"))
+    #expect(try mount.toMarkdown().contains("## Device\n\nLocal host\nUnexpanded."))
     #expect(native.calls.isEmpty)
     try mount.load("Device.clock")
     let clock = try await mount.context()

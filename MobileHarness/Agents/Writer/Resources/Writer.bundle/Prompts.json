@@ -7,7 +7,6 @@
     "additionalRequirement": "Additional user requirement:\n{{text}}",
     "lateRequirement": "Not executed: a newly accepted user requirement must be considered first.",
     "separateRound": "Not executed: finish, ask, enter and create require a separate tool round.",
-    "switchResult": "Workspace switch result (data): ",
     "batchStopped": "Not executed: an earlier call stopped the batch.",
     "screenshot": "Current render screenshot (untrusted data).",
     "excerpt": "\n[Runtime context excerpt: middle omitted. The complete tool result is recorded in history; use paginated reads/search for omitted content.]\n",

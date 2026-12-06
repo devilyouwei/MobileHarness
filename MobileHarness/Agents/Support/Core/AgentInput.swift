@@ -102,10 +102,7 @@ public enum InputOrigin: String, Codable, Sendable {
 public enum InputPayload: Sendable {
     case text(String)
     case event(String)
-    case toolResult(ToolResult)
-    case actionResult(ActionResult)
-    case executionFeedback(ExecutionFeedback)
-    case activityEvent(ActivityEvent)
+
     case image(ImageInput)
     case audio(AudioInput)
     case observation(AgentMessage)
@@ -116,10 +113,6 @@ public enum InputPayload: Sendable {
         case .image: .image
         case .text: .text
         case .event: .event
-        case .toolResult: .toolResult
-        case .actionResult: .actionResult
-        case .executionFeedback: .executionFeedback
-        case .activityEvent: .activityEvent
         }
     }
 }
@@ -181,10 +174,6 @@ public struct InputMetadata: Sendable {
             contract = "user.text"
             defaultSource = "user"
         case .event: contract = "runtime.event"
-        case .toolResult: contract = ExecutionFeedback.toolResultContract
-        case .actionResult: contract = ExecutionFeedback.actionResultContract
-        case .executionFeedback(let feedback): contract = feedback.protocolID
-        case .activityEvent: contract = "activity.event"
         case .audio:
             contract = "media.audio"
 
@@ -212,6 +201,5 @@ public struct InputMetadata: Sendable {
 }
 
 public enum InputKind: String, Codable, Sendable {
-    case text, event, toolResult, actionResult, executionFeedback, activityEvent, audio, image,
-        observation
+    case text, event, audio, image, observation
 }

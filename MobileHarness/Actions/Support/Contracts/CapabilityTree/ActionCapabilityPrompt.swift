@@ -7,7 +7,6 @@ public struct ActionCapabilityPrompt: Sendable {
         public var descriptions = true
         public var invocations = true
         public var parameters = true
-        public var parameterTypes = true
         public var parameterConstraints = true
         public var returns = true
         public var controls = true
@@ -28,8 +27,8 @@ public struct ActionCapabilityPrompt: Sendable {
     /// Request-time samples retain shared app-owned image/audio attachments alongside their State address.
     public private(set) var samples: [ActionIdentifier: MultimodalContextSnapshot] = [:]
 
-    /// UTF-8 bytes appended by sampled values and their textual attachment references.
-    let sampledValueBytes: [ActionIdentifier: Int]
+    /// UTF-8 bytes for sample-dependent field hints, values and attachment references.
+    let sampledStateBytes: [ActionIdentifier: Int]
     fileprivate let utf8Bytes: Int
 
     /// The complete context in the established tree Markdown format.
@@ -83,7 +82,9 @@ public struct ActionCapabilityPrompt: Sendable {
         view: ActionCapabilityMount.View,
         maximumBytes: Int = .max, options: Options = .init()
     ) async throws -> Self {
-        let directory = try Self(view: view, maximumBytes: maximumBytes, options: options)
+        var inventory = options
+        inventory.stateFields = false
+        let directory = try Self(view: view, maximumBytes: maximumBytes, options: inventory)
         var samples: [ActionIdentifier: MultimodalContextSnapshot] = [:]
         for state in directory.states {
             try Task.checkCancellation()
@@ -112,7 +113,7 @@ public struct ActionCapabilityPrompt: Sendable {
         countingWith stateBytes: [ActionIdentifier: Int]? = nil
     ) throws {
         self.samples = samples
-        var sampledValueBytes: [ActionIdentifier: Int] = [:]
+        var sampledStateBytes: [ActionIdentifier: Int] = [:]
         var lines: [String] = []
         var bytes = 0
         var hasLines = false
@@ -138,22 +139,32 @@ public struct ActionCapabilityPrompt: Sendable {
                 try append("- " + label + ": " + prose(value), depth: 1)
             }
         }
-        func fields(_ schema: ActionStateSchema, prefix: String = "", heading: inout Bool) throws {
+        func fields(_ schema: ActionStateSchema, value: Any?, prefix: String = "", heading: inout Bool) throws {
             switch schema {
             case .object(let members):
                 for member in members {
-                    if !heading {
-                        try append("- Fields:", depth: 1)
-                        heading = true
-                    }
                     let key = prefix + member.name
-                    let explanation =
-                        options.stateFieldDescriptions && !member.doc.isEmpty ? " — " + prose(member.doc) : ""
-                    try append("- `" + key + "`" + explanation, depth: 2)
-                    try fields(member.type, prefix: key + ".", heading: &heading)
+                    let sample = (value as? [String: Any])?[member.name]
+                    let documented = options.stateFieldDescriptions && !member.doc.isEmpty
+                    if documented || sample == nil || sample is NSNull {
+                        if !heading {
+                            try append("- Fields:", depth: 1)
+                            heading = true
+                        }
+                        let explanation =
+                            documented ? " — " + prose(member.doc) : ""
+                        try append("- `" + key + "`" + explanation, depth: 2)
+                    }
+                    try fields(member.type, value: sample, prefix: key + ".", heading: &heading)
                 }
-            case .array(let item), .optional(let item), .map(let item), .constrained(let item, _):
-                try fields(item, prefix: prefix, heading: &heading)
+            case .array(let item):
+                try fields(item, value: (value as? [Any])?.first, prefix: prefix, heading: &heading)
+            case .map(let item):
+                let entries = value as? [String: Any]
+                let first = entries?.keys.min().flatMap { entries?[$0] }
+                try fields(item, value: first, prefix: prefix, heading: &heading)
+            case .optional(let item), .constrained(let item, _):
+                try fields(item, value: value, prefix: prefix, heading: &heading)
             default: break
             }
         }
@@ -165,9 +176,12 @@ public struct ActionCapabilityPrompt: Sendable {
                 try append(prose(node.summary), depth: 0)
                 if let description = node.description { try append(prose(description), depth: 0) }
             }
+            if node.path.isEmpty, node.actions.contains(where: { $0.path.description == "load" }) {
+                try append("Use load with the node path to expand an unexpanded node.", depth: 0)
+            }
             if !node.expanded {
                 let counts = options.subtreeCounts ? " Actions: \(node.actionCount), States: \(node.stateCount)." : ""
-                try append("Unexpanded. Call `<load path=\"" + node.path + "\"/>` to load." + counts, depth: 0)
+                try append("Unexpanded." + counts, depth: 0)
             }
             guard node.loaded else {
                 try append("", depth: 0)
@@ -179,42 +193,39 @@ public struct ActionCapabilityPrompt: Sendable {
             if !localActions.isEmpty { try append("\n**Actions**\n", depth: 0) }
             for action in localActions.sorted(by: { $0.path.description < $1.path.description }) {
                 actions.insert(action.path)
-                try append("- `" + action.path.description + "`", depth: 0)
-                if options.descriptions { try field("Description", action.doc) }
+                let name = action.path.description
+                var signature = "`" + name + "`"
                 if options.invocations {
-                    let name = action.path.description
-                    let attributes = action.parameters.map { " " + $0.name + "=\"{" + $0.name + "}\"" }.joined()
-                    let form = action.tagForm ?? .single
-                    var calls: [String] = []
-                    calls.append("`<" + name + attributes + "/>`")
-                    if form.acceptsPair { calls.append("`<" + name + attributes + ">…</" + name + ">`") }
-                    try field("Invocation", calls.joined(separator: " or "))
-                }
-                if options.parameters && !action.parameters.isEmpty {
-                    try append("- Parameters:", depth: 1)
-                    for parameter in action.parameters {
-                        var parts = ["`" + parameter.name + "`"]
-                        if options.parameterTypes { parts.append("Type: " + parameter.valueType.rawValue) }
-                        parts.append("Required: " + (parameter.required ? "Yes" : "No"))
-                        if options.parameterConstraints {
-                            if !parameter.constraints.isEmpty {
-                                parts.append("Constraints: " + prose(parameter.constraints))
-                            }
-                            if !parameter.values.isEmpty {
-                                parts.append("Values: " + parameter.values.joined(separator: ", "))
-                            }
-                        }
-                        if options.descriptions && !parameter.description.isEmpty {
-                            parts.append("Description: " + prose(parameter.description))
-                        }
-                        try append("- " + parts.joined(separator: " | "), depth: 2)
+                    let attributes = action.parameters.map { " " + $0.name + "=\"…\"" }.joined()
+                    signature = "`<" + name + attributes + "/>`"
+                    if action.tagForm?.acceptsPair == true {
+                        signature += " or `<" + name + attributes + ">…</" + name + ">`"
                     }
                 }
-                if options.returns {
-                    let result = [action.resultType, action.resultDoc].compactMap { $0 }.filter {
-                        !$0.isEmpty && $0 != "Void" && $0 != "()"
+                try append(
+                    "- " + signature + (options.descriptions && !action.doc.isEmpty ? " — " + prose(action.doc) : ""),
+                    depth: 0)
+                for parameter in action.parameters
+                where options.parameters || (options.invocations && !parameter.required) {
+                    var details: [String] = []
+                    if !parameter.required { details.append("optional") }
+                    if options.parameters && options.parameterConstraints {
+                        if !parameter.values.isEmpty {
+                            details.append(parameter.values.joined(separator: " | "))
+                        } else if parameter.valueType == .boolean {
+                            details.append("true | false")
+                        }
+                        if !parameter.constraints.isEmpty { details.append(prose(parameter.constraints)) }
                     }
-                    try field("Return value", result.joined(separator: " — "))
+                    if options.parameters && options.descriptions && !parameter.description.isEmpty {
+                        details.append(prose(parameter.description))
+                    }
+                    if !details.isEmpty || !options.invocations {
+                        try append("- `" + parameter.name + "`" + details.map { " — " + $0 }.joined(), depth: 1)
+                    }
+                }
+                if options.returns, let result = action.resultDoc, !result.isEmpty {
+                    try field("Return value", result)
                 }
                 if options.controls { try field("Controls", (action.controls ?? []).joined(separator: ", ")) }
             }
@@ -223,22 +234,31 @@ public struct ActionCapabilityPrompt: Sendable {
             }
             for state in localStates.sorted(by: { $0.declaration.path.description < $1.declaration.path.description }) {
                 states.append(state)
-                try append("- `" + state.declaration.path.description + "`", depth: 0)
-                if options.descriptions { try field("Description", state.declaration.doc) }
+                let doc =
+                    options.descriptions && !state.declaration.doc.isEmpty ? " — " + prose(state.declaration.doc) : ""
+                try append("- `" + state.declaration.path.description + "`" + doc, depth: 0)
                 if options.stateSchema {
                     try field("Schema", String(decoding: try encoder.encode(state.declaration.schema), as: UTF8.self))
                 }
                 if options.stateAccess { try field("Access", "Read-only") }
+                let path = state.declaration.path
+                if let cached = stateBytes?[path] {
+                    bytes += cached
+                    guard bytes <= maximumBytes else { throw CapabilityTreeError.promptCapacity }
+                    continue
+                }
+                let beforeValue = bytes
+                let sample = options.stateValues ? samples[path] : nil
+                if let sample, sample.facts.count > maximumBytes { throw CapabilityTreeError.promptCapacity }
                 if options.stateFields {
                     var heading = false
-                    try fields(state.declaration.schema, heading: &heading)
+                    var value: Any?
+                    if let sample {
+                        value = try? JSONSerialization.jsonObject(with: sample.facts, options: .fragmentsAllowed)
+                    }
+                    try fields(state.declaration.schema, value: value, heading: &heading)
                 }
-                if options.stateValues, let stateBytes {
-                    bytes += stateBytes[state.declaration.path, default: 0]
-                    guard bytes <= maximumBytes else { throw CapabilityTreeError.promptCapacity }
-                } else if options.stateValues, let sample = samples[state.declaration.path] {
-                    let beforeValue = bytes
-                    guard sample.facts.count <= maximumBytes else { throw CapabilityTreeError.promptCapacity }
+                if let sample {
                     guard let facts = String(data: sample.facts, encoding: .utf8) else {
                         throw CapabilityTreeError.invalidNode(state.declaration.path.description)
                     }
@@ -255,7 +275,7 @@ public struct ActionCapabilityPrompt: Sendable {
                             Self.mediaReference(state.declaration.path.description, "audio", index) + " (" + audio.id
                                 + ")")
                     }
-                    if options.measureStateBytes { sampledValueBytes[state.declaration.path] = bytes - beforeValue }
+                    if options.measureStateBytes { sampledStateBytes[state.declaration.path] = bytes - beforeValue }
                 }
             }
             let guides = ([node] + members).compactMap(\.instructions).filter {
@@ -281,7 +301,7 @@ public struct ActionCapabilityPrompt: Sendable {
         text = lines.joined(separator: "\n")
         self.actions = actions
         self.states = states
-        self.sampledValueBytes = sampledValueBytes
+        self.sampledStateBytes = sampledStateBytes
     }
 }
 
@@ -328,7 +348,8 @@ extension ActionCapabilityMount {
         fileprivate let translations: [String: ActionTranslation]
         fileprivate let options: ActionCapabilityPrompt.Options
         fileprivate let maximumBytes: Int
-        let full: ActionCapabilityPrompt
+        public let view: View
+        public let full: ActionCapabilityPrompt
 
         public func prompt() -> String { full.text }
 
@@ -345,7 +366,7 @@ extension ActionCapabilityMount {
             if case .all = selection { return PromptSize(utf8Bytes: full.utf8Bytes) }
             return try mount.measure(
                 selection, language: language, translations: translations, options: options,
-                maximumBytes: maximumBytes, stateBytes: full.sampledValueBytes)
+                maximumBytes: maximumBytes, stateBytes: full.sampledStateBytes)
         }
     }
 
@@ -369,7 +390,7 @@ extension ActionCapabilityMount {
             maximumBytes: maximumBytes, options: options)
         return PromptSnapshot(
             mount: self, language: language, translations: translations, options: options,
-            maximumBytes: maximumBytes, full: full)
+            maximumBytes: maximumBytes, view: view, full: full)
     }
 
     private func promptRoots(_ selection: PromptSelection, language: String, translations: [String: ActionTranslation])

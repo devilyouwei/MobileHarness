@@ -14,6 +14,41 @@ extension ApplicationControlAgent {
     }
     func startUIInputs() async throws {
         do {
+            if let editorRequests {
+                uiInputs.append(
+                    try await consumeUI(editorRequests, sessionID: sessionID) { agent, request, context in
+                        guard let port = agent.uiExecution.consumer else { throw UIRequestError.unavailable }
+                        let call: ToolCall
+                        let attachment: EditorSaveRequest?
+                        switch request {
+                        case .save(let changes):
+                            call = .init(id: context.requestID, toolPath: "Editor.saveWorkspace")
+                            attachment = changes
+                        case .create(let title, let entry):
+                            call = .init(
+                                id: context.requestID, toolPath: "Editor.createWorkspace",
+                                arguments: ["title": title, "entry": entry])
+                            attachment = nil
+                        case .open(let id):
+                            call = .init(
+                                id: context.requestID, toolPath: "Editor.openWorkspace", arguments: ["workspaceID": id])
+                            attachment = nil
+                        case .search(let query):
+                            call = .init(
+                                id: context.requestID, toolPath: "Editor.searchWorkspaces", arguments: ["query": query])
+                            attachment = nil
+                        }
+                        let envelope = OutputEnvelope(
+                            source: agent.descriptor.id, context: context,
+                            output: .toolCall(call), executionAttachment: attachment)
+                        let result = try await port.callTool(envelope)
+                        guard !result.isError, let tool = result.tool else {
+                            throw ApplicationControlIntentFailure.execution(
+                                result.failure ?? result.tool?.value ?? "Missing editor receipt")
+                        }
+                        return tool.value
+                    })
+            }
             if let uiHome {
                 let source = await uiHome.requests
                 uiInputs.append(

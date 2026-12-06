@@ -1,0 +1,5 @@
+# Camera state ownership
+
+Actions.Camera owns capture activity, command occupancy, the countdown, recording transitions and pending media activity. A single main-actor owner feeds Camera.presentation, window updates and the camera Island slot. Camera.hardware continues to project PlatformKit telemetry. The UI supplies window visibility, selection and renderer facts. Camera validates resource access when each operation begins.
+
+Wire the state through CameraCoordinator, CameraPhotoSession, CameraRecordingSession, CameraInteractionWorkflow, CameraView and Actions composition. Camera retires its Island on teardown and republishes the current activity on foreground return. VisionPerception retains the camera and album request listeners and its own request context. Remove its synthesized camera.state input, snapshot and Island publication. Update the Camera, VisionPerception and application READMEs. Verify reflected state and Island agreement, concurrent resource rejection, cleanup, independent Agent lifetime and shutter admission.

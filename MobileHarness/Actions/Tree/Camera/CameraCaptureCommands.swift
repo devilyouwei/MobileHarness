@@ -40,14 +40,10 @@ public final class CameraCapture: Sendable {
         return id.rawValue
     }
 
-    public func takePhoto(invocation: any FunctionInput) async throws
-        -> String
-    {
-        let arguments = ActionArguments(invocation.call.parameters)
-        try arguments.validateAllowedKeys(["delaySeconds"])
-        let delaySeconds =
-            invocation.call.parameters["delaySeconds"] == nil
-            ? nil : try arguments.requiredInt("delaySeconds", range: CameraCaptureLimits.photoDelaySeconds)
+    public func takePhoto(delaySeconds: Int?, invocation: any FunctionInput) async throws -> String {
+        if let delaySeconds, !CameraCaptureLimits.photoDelaySeconds.contains(delaySeconds) {
+            throw ActionArguments.ValidationError.invalidValue("delaySeconds")
+        }
         try Task.checkCancellation()
         let receipt = try await camera.takePhoto(delaySeconds: delaySeconds, invocation: invocation)
         return String(decoding: try JSONEncoder().encode(receipt), as: UTF8.self)

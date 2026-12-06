@@ -11,11 +11,6 @@ import UI
 /// Test-only local input. Production UI and native capabilities supply their own typed receipts.
 extension AgentManager {
     func receiveLocally(_ input: AgentInput, to target: AgentID) async throws -> DeliveryReport {
-        switch input.payload {
-        case .actionResult, .toolResult, .executionFeedback, .activityEvent:
-            throw CommunicationError.unauthorized
-        default: break
-        }
         let receiver = try agent(target)
         do {
             try await receiver.receive(input)

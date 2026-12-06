@@ -210,7 +210,7 @@ func assistantMountReflectsLocalizedActionsAndWorkflows(language: String) throws
     var mount = try ActionCapabilityMount(
         root: root, startup: AgentConfigurations.appAccess(named: "Assistant").startup)
     let original = try ActionCapabilityPrompt(view: mount.view(language: language)).toMarkdown()
-    #expect(original.contains("<load path=" + "\"Camera\"/>"))
+    #expect(original.contains("## Camera\n"))
     #expect(!original.contains("<Camera.takePhoto"))
     #expect(original.contains("<wait>") && original.contains("</wait>"))
     try mount.load("Camera")
@@ -220,7 +220,7 @@ func assistantMountReflectsLocalizedActionsAndWorkflows(language: String) throws
         #expect(expanded.contains(line))
     }
     #expect(expanded.contains("delaySeconds"))
-    #expect(expanded.contains("- `Camera.takePhoto`"))
+    #expect(expanded.contains("- `<Camera.takePhoto"))
     try mount.unload("Camera")
     #expect(try ActionCapabilityPrompt(view: mount.view(language: language)).toMarkdown() == original)
 }
@@ -246,11 +246,11 @@ func cameraGuideUsesExecutableActionsAndKeepsCaptureSaveAndVideoDistinct(languag
 
 @Test(.actionCatalog) func writerFileWorkflowAppearsOnlyAfterExpandingTheModule() throws {
     let root = try CapabilityModules.tree(for: fixtureActionAssembly())
-    var mount = try ActionCapabilityMount(root: root, startup: ["Artifacts"])
+    var mount = try ActionCapabilityMount(root: root, startup: ["Editor"])
     let library = try ActionCapabilityPrompt(view: mount.view()).toMarkdown()
-    #expect(library.contains("<load path=" + "\"Artifacts.Files\"/>"))
-    #expect(!library.contains("<Artifacts.Files.read"))
-    try mount.load("Artifacts.Files")
+    #expect(library.contains("### Editor.Files\n"))
+    #expect(!library.contains("<Editor.Files.viewLines"))
+    try mount.load("Editor.Files")
     let workspace = try ActionCapabilityPrompt(view: mount.view()).toMarkdown()
-    #expect(workspace.contains("Artifacts.Files.read"))
+    #expect(workspace.contains("Editor.Files.viewLines"))
 }

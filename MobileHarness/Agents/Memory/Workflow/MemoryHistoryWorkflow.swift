@@ -28,7 +28,6 @@ struct MemoryHistoryWorkflow {
 
     mutating func receive(_ input: AgentInput) throws -> [StepOutput] {
         switch input.payload {
-        case .toolResult(let result): return try receiveResult(result, input: input)
         case .observation(let message): return try receiveIntent(message, input: input)
         default: throw CommunicationError.invalidPayload
         }
@@ -36,9 +35,11 @@ struct MemoryHistoryWorkflow {
 
     // MARK: - Correlated history completion
 
-    private mutating func receiveResult(_ result: ToolResult, input: AgentInput) throws -> [StepOutput] {
+    mutating func receiveResult(_ result: ToolResult, receipt: ExecutionReceipt) throws -> [StepOutput] {
         var outputs: [StepOutput] = []
-        guard input.metadata.source == "runtime", let active = pending, active.callID == result.callID else {
+        guard let active = pending, active.callID == result.callID, active.input.sessionID == receipt.sessionID,
+            active.input.id == receipt.causality.inputID
+        else {
             throw CommunicationError.invalidPayload
         }
         pending = nil

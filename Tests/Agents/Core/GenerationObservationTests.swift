@@ -11,8 +11,8 @@ import Testing
 func compactActionObservationPreservesBusinessContainersScalarsAndEmptyValues(business: String) throws {
     let internalID = UUID().uuidString
     let result = ToolResult(callID: internalID, value: business, completion: .value(business))
-    let value = AgentChatContextBuilder.actionObservation(index: 3, name: "takePhoto", result: result)
-    #expect(value["call"] as? Int == 3 && value["action"] as? String == "takePhoto")
+    let value = AgentChatContextBuilder.actionObservation(name: "takePhoto", result: result)
+    #expect(value["call"] == nil && value["action"] as? String == "takePhoto")
     #expect(value["status"] as? String == "succeeded")
     #expect(value["callID"] == nil && value["result"] == nil && value["error"] == nil)
     if business.hasPrefix("{") {
@@ -28,6 +28,15 @@ func compactActionObservationPreservesBusinessContainersScalarsAndEmptyValues(bu
     #expect(try AgentChatContextBuilder.nativeObservation(result) == business)
 }
 
+@Test func explicitDocumentQueryPreservesBoundedContentForBothCallers() throws {
+    let body = #"{"reference":"read_1","content":"external file text","offset":0,"total":18}"#
+    let result = ToolResult(callID: "private", value: body, completion: .value(body))
+    let facts = AgentChatContextBuilder.actionObservation(name: "Editor.Files.viewLines", result: result)
+    let metadata = try #require(facts["value"] as? [String: Any])
+    #expect(metadata["reference"] as? String == "read_1" && metadata["content"] as? String == "external file text")
+    #expect(try AgentChatContextBuilder.nativeObservation(result) == body)
+}
+
 @Test(arguments: [GenerationError.unknownCapability, .invalidParameters])
 func compactRejectionPreservesReasonAndUnexecutedEvidence(reason: GenerationError) throws {
     let id = UUID().uuidString
@@ -35,7 +44,7 @@ func compactRejectionPreservesReasonAndUnexecutedEvidence(reason: GenerationErro
     let result = ToolResult(
         callID: id, value: "Rejected before execution", isError: true, failureCode: "invalidInvocation")
     let value = AgentChatContextBuilder.actionObservation(
-        index: 1, name: "closeCamera", result: result, rejection: rejection)
+        name: "closeCamera", result: result, rejection: rejection)
     #expect(value["status"] as? String == "rejected" && value["executed"] as? Bool == false)
     let failure = try #require(value["error"] as? [String: Any])
     #expect(failure["code"] as? String == String(describing: reason))
@@ -59,7 +68,7 @@ func compactPartialFailureRetainsActualEffectAndAllLeafOutcomes(effect: ActionRe
         causality: .root(), status: .partialFailure, effect: effect, completion: .report(report),
         failure: .handlerFailed)
     let result = ToolResult(callID: UUID().uuidString, value: "", isError: true, completion: .report(report))
-    let value = AgentChatContextBuilder.actionObservation(index: 2, name: "takePhoto", result: result, action: action)
+    let value = AgentChatContextBuilder.actionObservation(name: "takePhoto", result: result, action: action)
     #expect(value["status"] as? String == "partialFailure" && value["effect"] as? String == effect.rawValue)
     let details = try #require(value["report"] as? [String: Any])
     let leaves = try #require(details["entries"] as? [[String: Any]])
@@ -79,7 +88,7 @@ func compactPartialFailureRetainsActualEffectAndAllLeafOutcomes(effect: ActionRe
     if mixed { entries.append(.init(path: "failed", status: .failed, code: .handlerFailed)) }
     let report = try AgentActionReport(entries: entries)
     let result = ToolResult(callID: UUID().uuidString, value: "", isError: true, completion: .report(report))
-    let value = AgentChatContextBuilder.actionObservation(index: 1, name: "operation", result: result)
+    let value = AgentChatContextBuilder.actionObservation(name: "operation", result: result)
     #expect(value["status"] as? String == (mixed ? "failed" : "cancelled"))
     #expect(result.requiresReasoning == mixed)
     let body = try JSONSerialization.data(withJSONObject: value)

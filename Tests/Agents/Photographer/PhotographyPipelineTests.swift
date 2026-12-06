@@ -693,15 +693,13 @@ extension LiveRuntimeTests {
             executionID: UUID().uuidString, owner: owner,
             path: ActionPath(domain: "Avatar", module: "", function: "moveEyes"), causality: .root(),
             status: .succeeded, effect: .contractCompleted, completion: .completed)
-        #expect(!agent.descriptor.inputs.contains(.actionResult))
-        #expect(!agent.descriptor.inputs.contains(.toolResult))
+        #expect(!agent.descriptor.executionContracts.contains(ExecutionFeedback.actionResultContract))
+        #expect(!agent.descriptor.executionContracts.contains(ExecutionFeedback.toolResultContract))
         await #expect(throws: HarnessError.unsupportedInput) {
-            try await agent.receive(
-                AgentInput(
-                    id: UUID().uuidString,
-                    sessionID: session, payload: .actionResult(result),
-                    metadata: InputMetadata(
-                        payload: .actionResult(result), source: "untrusted", rootID: UUID().uuidString)))
+            try await agent.receiveExecution(
+                .init(
+                    sessionID: session, causality: result.causality,
+                    payload: .executionFeedback(.actionFinished(result))))
         }
         var outputs = fixtureOutputs(agent).makeAsyncIterator()
         try await processCameraFixture(

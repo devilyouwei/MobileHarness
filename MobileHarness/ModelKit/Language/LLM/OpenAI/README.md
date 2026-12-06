@@ -39,7 +39,7 @@ Emit text on response.output_text.delta. Validate argument deltas against comple
 
 ## Bounds and timing
 
-Native arguments are string-valued objects. For fields explicitly listed in the current tool definition's `integerStringParameters`, the decoder also accepts JSON integers representable as Swift `Int` and emits them as decimal strings. Strings pass through as supplied. Booleans, floating-point values, out-of-range integers and non-string values in other fields still fail argument validation. The raw arguments must match across deltas, the completed item and terminal output. HTTP capture retains the raw provider response.
+Native Tool arguments are JSON objects with string, numeric or boolean values. The decoder forwards the original arguments JSON and verifies consistency across deltas, the completed item and terminal output. Agents and Actions validate the declared parameters.
 
 Request assembly accepts at most64 messages/64KiB text and native identifiers (opaque argument payloads do not count toward that text budget) and128 declarations/64KiB declarations. SSE parsing retains the current frame without a cumulative response or line/frame generation-size ceiling; completed frames clear their contents and reuse frame-local capacity rather than retaining the stream. Large public text deltas become valid Unicode-scalar32KiB events before entering the unchanged bounded/backpressured queue. Terminal events repeating full output do not impose an artificial generation limit. Native output indices ≤128; item/call IDs ≤512 bytes, safe names ≤64 and string-object arguments have no fixed byte ceiling. Images separately retain four/16 MiB transcript and four MiB each. CR/LF/CRLF, bytewise UTF-8, comments and multiline SSE fields are supported.
 

@@ -375,15 +375,19 @@ extension AssistantChatWorker {
             guard !executionCancellationBarrier, !hostCancellationInProgress,
                 let executionID = activePlaybackExecutionID, let turn = decisionTurn, turn.sessionID == input.sessionID
             else { return }
-            interruptionState.pendingPlaybackVolume = nil
-            interruptionState.playbackNeedsResume = true
-            let reply = AgentInput(id: turn.inputID, sessionID: turn.sessionID, payload: .event("assistant.playback"))
-            try emitPlaybackControl(.pause, executionID: executionID, input: reply)
+            try pausePlaybackForSpeech(executionID: executionID, turn: turn)
         case .low, .medium:
             let call = try Self.playbackVolume.call(["volume": energy == .low ? "1" : "0.35"])
             guard emit(.toolCall(call), for: input, independentOfRound: true) else { throw HarnessError.queueFull }
             interruptionState.pendingPlaybackVolume = interruptionState.playbackNeedsResume ? call.id : nil
         }
+    }
+
+    private func pausePlaybackForSpeech(executionID: String, turn: DecisionTurn) throws {
+        interruptionState.pendingPlaybackVolume = nil
+        interruptionState.playbackNeedsResume = true
+        let reply = AgentInput(id: turn.inputID, sessionID: turn.sessionID, payload: .event("assistant.playback"))
+        try emitPlaybackControl(.pause, executionID: executionID, input: reply)
     }
 
     private func emitPlaybackControl(
@@ -408,9 +412,9 @@ extension AssistantChatWorker {
         interruptionState.playbackNeedsResume = false
     }
 
-    func bindPlaybackExecution(_ executionID: String, input: AgentInput) throws {
+    func bindPlaybackExecution(_ executionID: String, input: ExecutionReceipt) throws {
         guard !executionCancellationBarrier, !hostCancellationInProgress,
-            let turn = decisionTurn, turn.sessionID == input.sessionID, turn.inputID == input.metadata.parentID,
+            let turn = decisionTurn, turn.sessionID == input.sessionID, turn.inputID == input.causality.inputID,
             activePlaybackExecutionID != executionID
         else { return }
         activePlaybackExecutionID = executionID
@@ -418,7 +422,7 @@ extension AssistantChatWorker {
         interruptionState.playbackNeedsResume = false
         playbackStateVersion = 0
         if input.sessionID == speechSessionID, interruptionState.speechEnergy?.energy == .high {
-            try applySpeechEnergy(.high, input: input)
+            try pausePlaybackForSpeech(executionID: executionID, turn: turn)
         }
     }
 

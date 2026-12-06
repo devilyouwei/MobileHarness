@@ -14,6 +14,10 @@ Run the commands from the repository root. The root scripts orchestrate the owni
 | [check-modelkit-boundaries.py](checks/check-modelkit-boundaries.py) | Verify compiled targets, acyclic dependencies, source ownership and resource boundaries. Reject model artifacts, .build, .local, __pycache__ or nested packages in Tests. |
 | [test_model_download.py](checks/test_model_download.py) | Exercise ZIP paths, hashes, symlinks and replacement safeguards offline. |
 
+The [workspace SourceKit-LSP configuration](../.sourcekit-lsp/config.json) selects Swift Build for editor indexing. Its output map places generated Actions catalog and resource accessor intermediates in the ignored build tree. Restart an existing Swift language server to load changed workspace settings.
+
+The [pre-commit check](checks/pre-commit) rejects tracked root files matched by the repository .gitignore, including Swift compiler intermediates. It runs in check.sh and CI. For a checkout using the default Git hooks with no existing pre-commit hook, run `ln -s "$(git rev-parse --show-toplevel)/scripts/checks/pre-commit" "$(git rev-parse --git-path hooks/pre-commit)"` to run it at commit time as well.
+
 Add repository Python regressions under checks using the test_*.py naming convention for discovery by check.sh.
 
 ## App build resources

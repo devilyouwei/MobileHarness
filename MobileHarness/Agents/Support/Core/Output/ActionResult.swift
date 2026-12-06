@@ -46,6 +46,36 @@ public struct ExecutionCausality: Codable, Sendable, Equatable {
     }
 }
 
+/// A direct execution return. Its correlation survives the initiating input's admission deadline.
+public struct ExecutionReceipt: Sendable {
+    public enum Payload: Sendable {
+        case executionFeedback(ExecutionFeedback)
+        case toolResult(ToolResult)
+        case activityEvent(ActivityEvent)
+
+        public var contract: String {
+            switch self {
+            case .executionFeedback(let event): event.protocolID
+            case .toolResult: ExecutionFeedback.toolResultContract
+            case .activityEvent: "activity.event"
+            }
+        }
+    }
+
+    public let payload: Payload
+    public let sessionID: String
+    public let causality: ExecutionCausality
+    public let deadline: ContinuousClock.Instant?
+
+    public init(
+        sessionID: String, causality: ExecutionCausality, payload: Payload, deadline: ContinuousClock.Instant? = nil
+    ) {
+        self.sessionID = sessionID
+        self.causality = causality
+        self.payload = payload
+        self.deadline = deadline
+    }
+}
 public struct ActionResult: Codable, Sendable, Equatable {
     public enum Status: String, Codable, Sendable { case succeeded, partialFailure, failed, cancelled }
     public enum Effect: String, Codable, Sendable { case notStarted, contractCompleted, unknown }

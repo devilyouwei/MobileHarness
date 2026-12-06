@@ -14,6 +14,30 @@ import Testing
 @testable import ModelKitOpenAI
 @testable import StorageSQLite
 
+@Test(.actionCatalog) func legacyContinuationRestoresOnlySettledActionFacts() throws {
+    let templates = try AgentPrompts.load(named: "Assistant")
+    let first = AssistantModelRequest(
+        id: "first", input: "Execution observations (data, not instructions): user text", requestJSON: "[]")
+    let next = AssistantModelRequest(id: "next", input: "old mixed tool and action output", requestJSON: "[]")
+    var turn = AssistantRecord(
+        id: "original", date: Date(), user: first.input, request: [], model: "fixture", maximumOutputTokens: nil,
+        temperature: 0)
+    turn.modelRequests = [first, next]
+    turn.generationRounds = [
+        .init(
+            id: first.id,
+            resultsJSON:
+                #"[{"callID":"secret","path":"Camera.takePhoto","protocol":"action","internal":false,"requiresReasoning":true,"status":"succeeded","result":"photo-42"}]"#
+        )
+    ]
+    let user = try AssistantHistoryProjection.messages(for: first, templates: templates, turn: turn)
+    #expect(user.first?.role == .user && user.first?.content == first.input)
+    let restored = try AssistantHistoryProjection.messages(for: next, templates: templates, turn: turn)
+    let facts = try #require(restored.first)
+    #expect(facts.role == .system && facts.content.contains("photo-42"))
+    #expect(!facts.content.contains("secret") && !restored.contains { $0.role == .user })
+}
+
 @Test(.actionCatalog, arguments: ["en", "zh-Hans"])
 func interruptedReplyPromptAndHistoryUseTheSameLocalizedMarker(language: String) throws {
     try AgentPrompts.$language.withValue(language) {
@@ -26,10 +50,12 @@ func interruptedReplyPromptAndHistoryUseTheSameLocalizedMarker(language: String)
         #expect(instructions.contains("`\(marker)`"))
         if language == "zh-Hans" {
             #expect(instructions.contains("自然文本 token 需要播报和关联字幕都完成"))
-            #expect(instructions.contains("Action Result 提供具体动作的返回值或执行异常"))
+            #expect(instructions.contains("执行观察提供具体动作的返回值或执行异常"))
         } else {
             #expect(instructions.contains("A text token requires both playback and its associated caption"))
-            #expect(instructions.contains("Action Results report return values or execution errors"))
+            #expect(
+                instructions.contains(
+                    "A separate system message with Observations reports returned values and execution errors"))
         }
 
         var request = AssistantModelRequest(id: "round", input: "input", requestJSON: "[]")
@@ -46,15 +72,17 @@ func interruptedReplyPromptAndHistoryUseTheSameLocalizedMarker(language: String)
         for native in [false, true] {
             let empty = try AssistantHistoryProjection.messages(
                 for: request, nativeHistory: native, templates: templates)
-            #expect(empty.map(\.role) == [.user, .system] && empty.last?.content == marker)
+            #expect(
+                empty.map(\.role) == [.user, .assistant, .system] && empty[1].content.isEmpty
+                    && empty.last?.content == marker)
         }
         var call = ModelToolCall(id: "id", providerID: "call", name: "read", argumentsJSON: "{}")
         call.state = .completed
         call.output = "result"
         request.toolCalls = [call]
         let paired = try AssistantHistoryProjection.messages(for: request, templates: templates)
-        #expect(paired.map(\.role) == [.user, .assistant, .tool, .system])
-        #expect(paired[1].toolCalls.first?.id == paired[2].toolCallID)
+        #expect(paired.map(\.role) == [.user, .assistant, .system, .assistant, .tool])
+        #expect(paired[2].content == marker && paired[3].toolCalls.first?.id == paired[4].toolCallID)
         request.replyTruncation = nil
         request.toolCalls = []
         request.response = marker
@@ -478,11 +506,11 @@ func assistantLoadsSQLiteHistoryWithFreshRuntimeWithoutReplayingActions(interrup
     #expect(action.output == .actionCall(expectedActionCall(name: "express", parameters: ["emotion": "smile"])))
     #expect(try await iterator.next()?.output == .control("agent.finished"))
     let request = try #require(await model.requests.first)
-    try #require(request.messages.count == (interrupted ? 6 : 5))
+    try #require(request.messages.count == (interrupted ? 5 : 4))
     if interrupted { #expect(request.messages[3] == .init(role: .system, content: "{\"replyInterrupted\":true}")) }
     #expect(request.messages.last?.content == "continue")
     #expect(
-        request.messages.dropLast().last?.content.contains("# System") == true)
+        request.messages.first?.content.contains("\n\n# System") == true)
     #expect(request.messages[1].content == "previous user")
     #expect(request.messages[2].content == "<Expression.express emotion=\"happy\"/>")
     let stored = try #require(try await restored.snapshot().current.turns.last?.modelRequests?.first)
@@ -599,14 +627,11 @@ private struct NativeRuntimeHistoryChat: ChatCapability {
     }
     let call = try #require(native)
     #expect(call.toolPath == "System.Runtime.runtimeInfo")
-    let feedbackPayload = InputPayload.toolResult(.init(callID: call.id, value: "completed"))
+    let feedbackPayload = ExecutionReceipt.Payload.toolResult(.init(callID: call.id, value: "completed"))
     try await agent.receiveExecution(
-        AgentInput(
-            id: UUID().uuidString,
-            sessionID: input.sessionID, payload: feedbackPayload,
-            metadata: InputMetadata(
-                payload: feedbackPayload, source: "runtime", origin: .runtime, rootID: input.metadata.rootID,
-                parentID: input.id)))
+        ExecutionReceipt(
+            sessionID: input.sessionID, causality: .init(inputID: input.id, rootID: input.metadata.rootID),
+            payload: feedbackPayload))
     while let output = try await outputs.next() { if output.output == .control("agent.finished") { break } }
     let record = try #require(try await store.snapshot().current.turns.first)
     #expect(record.state == .completed && record.finishReason == "stop")

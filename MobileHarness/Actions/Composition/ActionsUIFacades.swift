@@ -42,7 +42,7 @@
             let settingsUI = ui.settings
             let devicesUI = ui.devices
             let camera = CameraInteractionWorkflow(
-                presentation: cameraUI,
+                presentation: cameraUI, activityState: self.camera.activityState,
                 readPreview: { [previews = self.camera.previews] id in
                     return try previews.original(id)
                 },

@@ -1,0 +1,7 @@
+# Workspace source editor
+
+The Actions Editor app owns the source editor, its interactive window content, workspace lifecycle, text buffers and deterministic mutations. UI owns window chrome and generic presentation. Writer projects the same Actions as native tools and owns text generation. Assistant discovers Editor through its mount. Private source text enters a model request only through an explicit bounded query.
+
+Migrate the Artifacts tree, localized capability descriptions, direct Tool bindings and Writer registry together. Preserve stored workspace identities, source bytes, published previews and historical calls. Separate workspace opening, activating a file, viewing a range, saving a source project and publishing a rendered project. Keep a session-local selection and revision-bound range references. Single-writer leases protect a workspace; read-only views can coexist. Validate every range of a batch against its original version before committing the batch.
+
+The Editor window provides file navigation, tabs, syntax highlighting, Unicode input, keyboard editing, undo/redo, search and reviewed replacement. Persist source projects independently of rendering, retain recoverable drafts on failure, and keep existing preview verification for publication. Update Actions and Editor READMEs, Agent tool contracts, architecture and affected tests. Validate direct Assistant execution, paired Writer Tool results, manual edits and recovery, lock conflicts, atomic edits and native window interaction separately.

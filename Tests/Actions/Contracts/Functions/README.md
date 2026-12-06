@@ -20,4 +20,4 @@ Optional-guide fixtures cover exact-language selection, English fallback indepen
 
 The weight replay compares `recency` and `promptBytes` with identical requests and fixed State values. It measures mean published UTF-8 bytes and reloads within eight publications, including a trace that revisits the larger node. Separate cases cover incoming-child overlap and preservation of higher-frequency selections.
 
-The snapshot query fixture compares UTF-8 measurements with rendered Markdown across full, subtree and release queries, verifies a single set of State reads, and covers localized navigation, overlaps and managed role isolation.
+The snapshot query fixture compares UTF-8 measurements with rendered Markdown across full, subtree and release queries, verifies a single set of State reads, and covers localized navigation, overlaps and managed role isolation. It checks Tool dictionary keys and queries by subtree, exact Action, State, partial name and invisible path. It compares structured Tool inputs and scoped instructions with the frozen XML directory and sampled State media.

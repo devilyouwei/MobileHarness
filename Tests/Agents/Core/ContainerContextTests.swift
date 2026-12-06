@@ -52,16 +52,16 @@ private final class MountedStateFixture: Sendable {
     let reads = fixture.reads.withLock { $0 }
     _ = try context.mountedApps(
         session: "one", role: "assistant", access: access,
-        operation: .init(path: "unload"), arguments: ["path": "Example"])
+        operation: .init(path: "unload"), arguments: ["path": "Example.View"])
     _ = try await context.context(session: "one", role: "assistant")
     #expect(fixture.reads.withLock { $0 } == reads)
     let direct = try await context.getState(path: "Example.View.current")
     #expect(try JSONDecoder().decode(String.self, from: direct.facts) == "second")
-    await #expect(throws: ContainerContextError.missing) {
+    await #expect(throws: ActionCapabilitySessionError.missing) {
         _ = try await context.context(session: "one", role: "missing")
     }
     context.close(session: "one")
-    await #expect(throws: ContainerContextError.closed) {
+    await #expect(throws: ActionCapabilitySessionError.closed) {
         _ = try await context.context(session: "one", role: "assistant")
     }
 }

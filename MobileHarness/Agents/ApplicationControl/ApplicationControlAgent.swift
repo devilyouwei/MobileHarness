@@ -33,6 +33,7 @@ public actor ApplicationControlAgent: Agent {
     let decodeResources: @Sendable (String) throws -> ModelResourceViewSnapshot
     let uiSettings: UISettingsContainer?
     let uiResources: UIModelResourcesContainer?
+    let editorRequests: UIRequests<EditorWindowRequest, String>?
     let uiWindows: WindowState?
     let uiDevices: UIDeviceSettingsContainer?
     let uiProviderSettings: (any ProviderSettingsStaging)?
@@ -80,7 +81,8 @@ public actor ApplicationControlAgent: Agent {
         keywordSettings: (@Sendable (InterruptionKeywordInput) async throws -> [String])? = nil,
         uiSettings: UISettingsContainer? = nil, uiResources: UIModelResourcesContainer? = nil,
         uiDevices: UIDeviceSettingsContainer? = nil, uiDiagnostics: UIDiagnosticsContainer? = nil,
-        uiWindows: WindowState? = nil, uiHome: UIHomeContainer? = nil, uiHistory: UIHistoryContainer? = nil,
+        editorRequests: UIRequests<EditorWindowRequest, String>? = nil, uiWindows: WindowState? = nil,
+        uiHome: UIHomeContainer? = nil, uiHistory: UIHistoryContainer? = nil,
         connectionFacts: (@MainActor @Sendable () throws -> PlatformKit.StateSignalListener<NexArmConnectionFacts>)? =
             nil,
         resourceChanges: (@MainActor @Sendable () async throws -> ModelKit.StateSignalListener<UInt64>)? = nil,
@@ -108,6 +110,7 @@ public actor ApplicationControlAgent: Agent {
         self.uiDevices = uiDevices
         self.uiHome = uiHome
         self.uiHistory = uiHistory
+        self.editorRequests = editorRequests
         self.uiWindows = uiWindows
         self.uiProviderSettings = uiProviderSettings
         self.uiProviderDiscovery = uiProviderDiscovery
@@ -132,7 +135,10 @@ public actor ApplicationControlAgent: Agent {
                     ApplicationControlFunctions.providerDiscovery, ApplicationControlFunctions.providerRestoration,
                     ApplicationControlFunctions.providerSaving,
                     ApplicationControlFunctions.deviceControl, ApplicationControlFunctions.armControl,
-                    InternalTool(path: "History.readFull"),
+                    InternalTool(path: "History.readFull"), InternalTool(path: "Editor.saveWorkspace"),
+                    InternalTool(path: "Editor.createWorkspace", required: ["title", "entry"]),
+                    InternalTool(path: "Editor.searchWorkspaces", required: ["query"]),
+                    InternalTool(path: "Editor.openWorkspace", required: ["workspaceID"]),
                 ] + ApplicationControlFunctions.windows + AgentIslandPublication.permissions))
         taskCoordinator = AgentFixedTaskCoordinator(context: self.contextRepository)
         self.sessionID = sessionID

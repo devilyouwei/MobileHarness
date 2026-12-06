@@ -1344,7 +1344,7 @@ private func expectResponseFailure<Result>(_ reason: ChatFailureDiagnostic.Reaso
     #expect(malicious.toolName == "<invalid-identifier>")
 }
 
-@Test(arguments: ["{broken", "{\"limit\":5}", "[]", "null"])
+@Test(arguments: ["{broken", "{\"limit\":null}", "[]", "null"])
 func nativeArgumentShapeAndIncrementMismatchHaveDifferentDiagnostics(arguments: String) throws {
     let added: [String: Any] = ["type": "function_call", "id": "item-1", "call_id": "call-1", "name": "Read_0"]
     var item = added
@@ -1363,7 +1363,7 @@ func nativeArgumentShapeAndIncrementMismatchHaveDifferentDiagnostics(arguments: 
     expectResponseFailure(.toolArgumentsMismatch) { try parse(prefix + end) }
 }
 
-@Test func workspaceReadAllowsOptedInIntegerArguments() throws {
+@Test func nativeArgumentsPreserveScalarTypesAndOriginalJSON() throws {
     let line = #"{"path":"fox.html","line":"145","limit":65}"#
     let offset = #"{"path":"fox.html","offset":7600,"limit":4500}"#
     let strings = #"{"path":"fox.html","line":"145","limit":"65"}"#
@@ -1382,24 +1382,20 @@ func nativeArgumentShapeAndIncrementMismatchHaveDifferentDiagnostics(arguments: 
             + eventWire(["type": "response.output_item.done", "output_index": 0, "item": item])
             + eventWire(["type": "response.completed", "response": ["status": "completed", "output": [terminal]]])
         var decoder = ChatEventDecoder(
-            toolNames: ["read_8": "read"], integerStringParameters: ["read": ["line", "offset", "limit"]])
+            toolNames: ["read_8": "read"])
         var events: [ChatEvent] = []
         for byte in wire.utf8 { events += try decoder.consume(byte) }
         return events
     }
 
-    for (arguments, expected) in [
-        (line, ["path": "fox.html", "line": "145", "limit": "65"]),
-        (offset, ["path": "fox.html", "offset": "7600", "limit": "4500"]),
-        (#"{"path":"fox.html","line":150}"#, ["path": "fox.html", "line": "150"]),
-    ] {
+    for arguments in [line, offset, #"{"path":"fox.html","line":150}"#, #"{"gain":0.5,"enabled":true}"#] {
         let events = try parse(arguments)
         guard case .toolCall(let call) = events.first else {
             Issue.record("Expected a completed read call")
             continue
         }
         #expect(call.id == "call-1" && call.name == "read")
-        #expect(try JSONDecoder().decode([String: String].self, from: Data(call.argumentsJSON.utf8)) == expected)
+        #expect(call.argumentsJSON == arguments)
         #expect(events.dropFirst().elementsEqual([.finished(.toolCalls)]))
     }
     #expect(
@@ -1410,8 +1406,7 @@ func nativeArgumentShapeAndIncrementMismatchHaveDifferentDiagnostics(arguments: 
         try parse(line, terminalArguments: #"{"limit":"65","line":"145","path":"fox.html"}"#)
     }
     for arguments in [
-        #"{"path":12}"#, #"{"limit":true}"#, #"{"limit":65.5}"#, #"{"limit":65.000000000000001}"#,
-        #"{"limit":9223372036854775808}"#, #"{"limit":null}"#, #"{"limit":[65]}"#,
+        #"{"limit":null}"#, #"{"limit":[65]}"#,
     ] {
         expectResponseFailure(.invalidToolArguments) { try parse(arguments) }
     }

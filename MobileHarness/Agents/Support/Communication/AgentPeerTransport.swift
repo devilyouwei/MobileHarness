@@ -34,7 +34,7 @@ public actor AgentPeerTransport {
         requestImplementations: [AgentID: [AgentRequestImplementation]] = [:],
         eventImplementations: [AgentID: [AgentEventImplementation]] = [:],
         signalAggregation: @escaping @Sendable (AgentInput) -> Bool = {
-            [.audio, .image, .activityEvent].contains($0.payload.kind)
+            [.audio, .image].contains($0.payload.kind)
         },
         signalSummary: @escaping @Sendable (AgentInput) -> String = { _ in "" },
         publicationFailure: @escaping @Sendable (AgentInput, AgentID?, String) async -> Void = { _, _, _ in },
@@ -369,8 +369,6 @@ public actor AgentPeerTransport {
             throw CommunicationError.unauthorized
         }
         switch input.payload {
-        case .actionResult, .executionFeedback, .activityEvent, .toolResult:
-            throw CommunicationError.unsupportedContract
         case .observation(let value): return try (policy?.contracts ?? .standard).validatedSize(value)
         case .text(let value):
             guard value.utf8.count <= 4096 else { throw CommunicationError.invalidPayload }

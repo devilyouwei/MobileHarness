@@ -47,7 +47,8 @@ public actor WriterHistory {
                 let body = ([record.response] + evidence).filter { !$0.isEmpty }.joined(separator: "\n")
                 if !body.isEmpty {
                     messages.append(
-                        .init(role: .user, content: try AgentPrompts.text("Writer/Recovery", "earlierTools") + body))
+                        .init(
+                            role: .assistant, content: try AgentPrompts.text("Writer/Recovery", "earlierTools") + body))
                 }
                 continue
             }
@@ -72,7 +73,7 @@ public actor WriterHistory {
         if last.state == .failed, let failure = last.failureDiagnostic {
             messages.append(
                 .init(
-                    role: .user,
+                    role: .assistant,
                     content: try AgentPrompts.text("Writer/Recovery", "previousFailure")
                         + String(decoding: try JSONEncoder().encode(failure), as: UTF8.self)
                         + (try AgentPrompts.text("Writer/Recovery", "restoreGuidance"))

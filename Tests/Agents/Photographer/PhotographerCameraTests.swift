@@ -284,31 +284,16 @@ func photographerCameraUsesSharedFunctionsAndRetainsFailuresBeforeRecovering()
     try await agent.receive(request.input(sessionID: root))
     var reader = agent.outputs.makeAsyncIterator()
     let envelope = try #require(await reader.next())
-    let result = InputPayload.toolResult(ToolResult(callID: request.requestID, value: "completed"))
+    let result = ToolResult(callID: request.requestID, value: "completed")
     await #expect(throws: CommunicationError.invalidPayload) {
-        try await agent.receive(
-            AgentInput(
-                id: UUID().uuidString,
-                sessionID: root, payload: result,
-                metadata: InputMetadata(
-                    payload: result, source: "user", origin: .local, rootID: UUID().uuidString)))
-    }
-    await #expect(throws: CommunicationError.invalidPayload) {
-        try await agent.receive(
-            AgentInput(id: UUID().uuidString, sessionID: UUID().uuidString, payload: result))
+        try await agent.settleToolReceipt(.init(sessionID: root, causality: .root(), payload: .toolResult(result)))
     }
     await #expect(throws: CommunicationError.capacityExceeded) {
         try await agent.receive(
             CameraCaptureIntent(.close, requestID: UUID().uuidString).input(sessionID: root))
     }
     #expect(envelope.roundID == nil)
-    #expect(!agent.descriptor.inputs.contains(.toolResult))
-    await #expect(throws: CommunicationError.invalidPayload) {
-        try await agent.receive(
-            AgentInput(
-                id: UUID().uuidString, sessionID: root, payload: result,
-                metadata: InputMetadata(payload: result, source: "runtime", origin: .runtime, rootID: root)))
-    }
+    #expect(!agent.descriptor.executionContracts.contains(ExecutionFeedback.toolResultContract))
     #expect(await agent.status().lifecycle == .running)
     await agent.stop()
 }

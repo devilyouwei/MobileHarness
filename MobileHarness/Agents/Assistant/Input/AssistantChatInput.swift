@@ -47,7 +47,6 @@ extension AssistantChatWorker {
             {
                 try await interruptReplyAtListeningRevocation(sessionID: input.sessionID)
             }
-        case .toolResult, .actionResult, .executionFeedback, .activityEvent: throw CommunicationError.unauthorized
         default: try await receive(input, awakened: false)
         }
     }
@@ -897,7 +896,7 @@ extension AssistantChatWorker {
                 default: break
                 }
             // Unsupported input is rejected by the descriptor; receipts are handled before this switch.
-            case .image, .audio, .toolResult, .actionResult, .executionFeedback, .activityEvent, .event: break
+            case .image, .audio, .event: break
             }
         }
         if lifecycle == .running,

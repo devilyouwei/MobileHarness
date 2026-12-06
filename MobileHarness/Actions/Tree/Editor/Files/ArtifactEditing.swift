@@ -36,6 +36,45 @@ public actor ArtifactEditing {
         public let startLine: Int
         public let version: UInt64
     }
+    struct TextEdit: Codable, Sendable {
+        let reference: String
+        let start: Int
+        let end: Int
+        let text: String
+    }
+
+    /// Coordinates are character offsets in the referenced version. Apply to a copy
+    /// from original slices so changes never shift subsequent coordinates.
+    func applyingEdits(_ edits: [TextEdit]) throws -> ArtifactDraft {
+        guard !closed, stream == nil, (1...256).contains(edits.count) else { throw ArtifactWorkspaceError.conflict }
+        var byFile: [String: [TextEdit]] = [:]
+        for edit in edits {
+            guard let selection = references[edit.reference],
+                selection.generation == versions[selection.path, default: 0],
+                edit.start >= selection.start, edit.end <= selection.end, edit.start <= edit.end
+            else { throw ArtifactWorkspaceError.readRequired }
+            byFile[selection.path, default: []].append(edit)
+        }
+        var files = draft.files
+        for (path, edits) in byFile {
+            guard let original = files[path] else { throw ArtifactWorkspaceError.missingFile }
+            var next = ""
+            var cursor = original.startIndex
+            var offset = 0
+            var previousStart: Int?
+            for edit in edits.sorted(by: { $0.start < $1.start }) {
+                guard edit.start >= offset, edit.start != previousStart else { throw ArtifactWorkspaceError.conflict }
+                let start = original.index(cursor, offsetBy: edit.start - offset)
+                next += original[cursor..<start] + edit.text
+                cursor = original.index(start, offsetBy: edit.end - edit.start)
+                offset = edit.end
+                previousStart = edit.start
+            }
+            files[path] = next + original[cursor...]
+        }
+        return try ArtifactDraft(files: files)
+    }
+
     private struct Selection {
         let path: String
         let start: Int
@@ -79,7 +118,7 @@ public actor ArtifactEditing {
             throw ArtifactWorkspaceError.invalidReadRange
         }
         let offset = lines.prefix(line - 1).reduce(0) { $0 + $1.count + 1 }
-        let length = lines.dropFirst(line - 1).prefix(count).reduce(0) { $0 + $1.count + 1 }
+        let length = min(12000, lines.dropFirst(line - 1).prefix(count).reduce(0) { $0 + $1.count + 1 })
         return try read(path: path, offset: offset, limit: length)
     }
     public func relatedFiles(_ ids: [String]) throws -> [ArtifactEditPreparation.RelatedFile] {

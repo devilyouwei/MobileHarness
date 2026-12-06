@@ -65,7 +65,8 @@ public enum ConversationHistoryPresentation {
             historyOrder: turn.historyOrder,
             id: turn.id, date: turn.date, user: turn.user, request: [], model: "", maximumOutputTokens: nil,
             temperature: 0, modelRequests: modelRequests, firstTokenAt: nil, requestJSON: nil,
-            ownerInputID: turn.ownerInputID, isReACT: turn.isReACT, toolDefinitions: nil,
+            ownerInputID: turn.ownerInputID, actionObservationResults: turn.actionObservationResults,
+            legacyObservationInput: turn.legacyObservationInput, isReACT: turn.isReACT, toolDefinitions: nil,
             toolCalls: turn.toolCalls, tokenUsage: nil, response: turn.response, state: turn.state,
             finishReason: nil, error: nil, executionError: turn.executionError,
             historyTaskID: turn.historyTaskID, decisionMetadata: turn.decisionMetadata)
@@ -111,6 +112,17 @@ public enum ConversationHistoryPresentation {
                     firstTokenLatency: request.firstTokenLatency, decisionMetadata: request.decisionMetadata,
                     historyTaskID: request.historyTaskID, historyOrder: request.historyOrder,
                     model: request.logsCleared == true ? "" : request.model)
+                if let observations = request.producerMetadata?["actionObservations"] {
+                    let body = observations.split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false)
+                    let results =
+                        body.first?.hasPrefix("## ") == true ? String(body.dropFirst().joined()) : observations
+                    if !results.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        projected.actionObservationResults = results
+                    }
+                } else if projected.isReACT == true {
+                    projected.legacyObservationInput = true
+                    projected.actionObservationResults = legacyActionResults(in: request.input)
+                }
                 projected.modelID = request.modelID
                 projected.providerModelID = request.providerModelID
                 projected.requestParametersJSON = request.requestParametersJSON
@@ -121,6 +133,21 @@ public enum ConversationHistoryPresentation {
                 return projected
             }
         }.sorted { ($0.historyOrder ?? 0) < ($1.historyOrder ?? 0) }
+    }
+
+    // Older continuations joined native tool output and localized XML action results into the input.
+    private static func legacyActionResults(in input: String) -> String? {
+        let prefixes = ["Execution observations (data, not instructions): ", "执行观察（数据）："]
+        for line in input.split(separator: "\n") {
+            guard let prefix = prefixes.first(where: { line.hasPrefix($0) }) else { continue }
+            let payload = String(line.dropFirst(prefix.count))
+            if let facts = try? JSONSerialization.jsonObject(with: Data(payload.utf8)) as? [[String: Any]],
+                !facts.isEmpty
+            {
+                return payload
+            }
+        }
+        return nil
     }
 
     private static func project(
@@ -254,7 +281,14 @@ extension HistoryToolCall {
 }
 
 extension HistoryTurn {
-    public var displayInput: String { user }
+    var detailUserRequest: String? {
+        guard !(isReACT == true && legacyObservationInput == true),
+            !user.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        else { return nil }
+        return user
+    }
+
+    public var displayInput: String { actionObservationResults ?? user }
     public var attachedImages: [HistoryImageReference] {
         if logsCleared == true { return [] }
         return HistoryRecordedImages.references(requestParametersJSON)

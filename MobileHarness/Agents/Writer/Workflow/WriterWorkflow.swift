@@ -251,10 +251,8 @@ public struct WriterWorkflow: Sendable {
                             goal: currentGoal, workspace: selected, domain: controlDomain,
                             instructions: tools.instructions[controlDomain.rawValue] ?? "")
                         if switching {
-                            messages.append(
-                                .init(
-                                    role: .user,
-                                    content: try AgentPrompts.text("Writer/Prompts", "switchResult") + evidence))
+                            messages.append(.init(role: .assistant, content: "", toolCalls: [call]))
+                            messages.append(.init(role: .tool, content: evidence, toolCallID: call.id))
                         }
                         failedCalls.removeAll()
                         recoveryFailures = 0
@@ -366,7 +364,7 @@ public struct WriterWorkflow: Sendable {
     private static var copy: AppLanguage { AppLanguage(preferredLanguage: AgentPrompts.language) }
 
     private static func step(_ call: ChatToolCall, observation: String) -> String {
-        let args = (try? JSONDecoder().decode([String: String].self, from: Data(call.argumentsJSON.utf8))) ?? [:]
+        let args = (try? ToolCallParser.decodeArguments(Data(call.argumentsJSON.utf8)).mapValues(\.text)) ?? [:]
         let label: String
         switch call.name {
         case "edit", "replace": label = "File updated"
@@ -421,7 +419,7 @@ public struct WriterWorkflow: Sendable {
                     throw WriterRecoveryFailure(phase: "Control request", attempts: attempt, underlying: error)
                 }
                 observations.append(
-                    .init(role: .user, content: try WriterRecovery.requestFeedback(error, attempt: attempt)))
+                    .init(role: .assistant, content: try WriterRecovery.requestFeedback(error, attempt: attempt)))
                 await milestone(.recovering)
                 await progress(
                     AppLanguage(preferredLanguage: AgentPrompts.language).format(

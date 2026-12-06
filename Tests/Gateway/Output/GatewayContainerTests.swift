@@ -39,19 +39,20 @@ actor ActionFeedbackReceiver: Agent {
     init(id: AgentID = .assistant) {
         descriptor = .init(
             category: .cognition, id: id, name: "Action feedback fixture",
-            inputs: [.executionFeedback], outputs: [.control])
+            inputs: [], executionContracts: [ExecutionFeedback.contract, ExecutionFeedback.actionResultContract],
+            outputs: [.control])
     }
     private(set) var finishedRounds: [String] = []
     nonisolated let outputs = AsyncStream<OutputEnvelope> { $0.finish() }
     private(set) var attempts = 0
-    private(set) var inputs: [AgentInput] = []
+    private(set) var inputs: [ExecutionReceipt] = []
     func start() {}
     func pause() {}
     func resume() {}
     func stop() {}
     func status() -> AgentStatus { .init(lifecycle: .running, queuedInputs: 0, processedInputs: inputs.count) }
-    func receiveExecution(_ input: AgentInput) throws { try receive(input) }
-    func receive(_ input: AgentInput) throws {
+    func receive(_ input: AgentInput) throws { throw HarnessError.unsupportedInput }
+    func receiveExecution(_ input: ExecutionReceipt) throws {
         if case .executionFeedback(.roundFinished(let end)) = input.payload { finishedRounds.append(end.id) }
         guard case .executionFeedback(.actionFinished) = input.payload else { return }
         attempts += 1

@@ -3,14 +3,22 @@ import Foundation
 /// A caller-local root command. The caller supplies the current prompt mount.
 public struct ActionMountControl: Sendable {
     public let declaration: ActionDeclaration
-    public let apply: @Sendable (inout ActionCapabilityMount, [String: String]) throws -> Void
+    public let apply: @Sendable (inout ActionCapabilityMount, [String: String]) throws -> ActionCompletion
 
     public init(
-        declaration: ActionDeclaration,
+        declaration: ActionDeclaration, receiptArgument: String? = nil,
         apply: @escaping @Sendable (inout ActionCapabilityMount, [String: String]) throws -> Void
     ) {
         self.declaration = declaration
-        self.apply = apply
+        self.apply = { mount, arguments in
+            try apply(&mount, arguments)
+            guard let receiptArgument else { return .completed }
+            var receipt = ["operation": declaration.path.description]
+            receipt[receiptArgument] = arguments[receiptArgument]
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.sortedKeys]
+            return .value(String(decoding: try encoder.encode(receipt), as: UTF8.self))
+        }
     }
 }
 
@@ -191,6 +199,27 @@ public struct ActionCapabilityMount: Sendable {
         public let actionCount: Int
         public let stateCount: Int
 
+        /// Query visible Tool definitions by canonical Action or subtree path. The empty path denotes System.
+        public func toolContexts(under path: String? = nil) -> [String: ActionToolContext] {
+            let scope = path ?? ""
+            let prefix = scope + "."
+            return loadedDeclarations.reduce(into: [:]) { contexts, declaration in
+                let key = declaration.path.description
+                if scope.isEmpty || key == scope || key.hasPrefix(prefix) {
+                    contexts[key] = declaration.toolContext
+                }
+            }
+        }
+
+        /// Localized visible guides beneath the exact node, in directory order.
+        public func instructions(under path: String) -> [String] {
+            if self.path == path {
+                return [instructions].compactMap { $0 } + children.flatMap { $0.instructions(under: $0.path) }
+            }
+            guard self.path.isEmpty || path.hasPrefix(self.path + ".") else { return [] }
+            return children.flatMap { $0.instructions(under: path) }
+        }
+
         public var loadedDeclarations: [ActionDeclaration] {
             guard loaded else { return [] }
             return actions + children.flatMap(\.loadedDeclarations)
@@ -211,8 +240,12 @@ public struct ActionCapabilityMount: Sendable {
     }
 
     private let pressureTieBreak: PressureTieBreak
-    var weightLanguage: String
-    var sampledValueBytes: [ActionIdentifier: Int] = [:]
+    var weightLanguage: String {
+        didSet {
+            if weightLanguage != oldValue { sampledStateBytes.removeAll() }
+        }
+    }
+    var sampledStateBytes: [ActionIdentifier: Int] = [:]
 
     private struct DynamicSelection: Sendable {
         let identity = UUID()
@@ -325,13 +358,15 @@ public struct ActionCapabilityMount: Sendable {
         return try await state.read()
     }
 
-    public mutating func perform(_ control: ActionIdentifier, arguments: [String: String]) throws {
+    @discardableResult
+    public mutating func perform(_ control: ActionIdentifier, arguments: [String: String]) throws -> ActionCompletion {
         guard let command = root.mountControls.first(where: { $0.declaration.path == control }) else {
             throw CapabilityTreeError.unknownNode(control.description)
         }
         var candidate = self
-        try command.apply(&candidate, arguments)
+        let completion = try command.apply(&candidate, arguments)
         self = candidate
+        return completion
     }
 
     public mutating func setGlobalValue(_ value: String?, for key: String) throws {
@@ -387,7 +422,7 @@ public struct ActionCapabilityMount: Sendable {
                 for path in tied.keys {
                     sizes[path] = try measure(
                         .removingLoads([path]), language: weightLanguage,
-                        stateBytes: sampledValueBytes
+                        stateBytes: sampledStateBytes
                     ).utf8Bytes
                 }
             }

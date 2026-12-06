@@ -547,16 +547,13 @@ func keywordAndModelShareOneInterruptionAndLogTheWinningSignal(order: String) as
     for _ in 0..<500 where await main.requests.isEmpty { try await Task.sleep(for: .milliseconds(2)) }
     try #require(await agent.currentReplyID(sessionID: "s") != nil)
     let playbackExecutionID = UUID().uuidString
-    let playbackStarted = InputPayload.executionFeedback(
+    let playbackStarted = ExecutionReceipt.Payload.executionFeedback(
         .actionStarted(
             roundID: nil, callID: nil, executionID: playbackExecutionID,
             controlCapabilities: [ActionControl.Command.pause.rawValue, ActionControl.Command.resume.rawValue],
             path: .init(domain: "Speech", module: "Playback", function: "speak")))
     try await agent.receiveExecution(
-        .init(
-            id: "playback-start", sessionID: "s", payload: playbackStarted,
-            metadata: .init(
-                payload: playbackStarted, source: "runtime", origin: .runtime, rootID: "reply", parentID: "reply")))
+        .init(sessionID: "s", causality: .root(id: "reply"), payload: playbackStarted))
     try await agent.receive(
         speechSignal(SpeechActivity(.onsetConfirmed, generation: "capture", utterance: "command")))
     let final = InputPayload.observation(
@@ -1712,14 +1709,9 @@ func interruptedReplyPersistsCompletedFunctionTokensAcrossTracks(keepCompleted: 
     try #require(actions.count == 7)
     #expect(actions.last?.callID == nil)
 
-    @Sendable func feedback(_ payload: InputPayload, from envelope: OutputEnvelope) async throws {
+    @Sendable func feedback(_ payload: ExecutionReceipt.Payload, from envelope: OutputEnvelope) async throws {
         try await agent.receiveExecution(
-            .init(
-                id: UUID().uuidString, sessionID: envelope.sessionID, payload: payload,
-                metadata: .init(
-                    payload: payload, source: "runtime", origin: .runtime,
-                    rootID: envelope.inputMetadata.rootID, parentID: envelope.inputID),
-                turn: envelope.turn))
+            .init(sessionID: envelope.sessionID, causality: .init(envelope: envelope), payload: payload))
     }
 
     @Sendable func complete(_ envelope: OutputEnvelope, status: ActionResult.Status, beforeInterrupt: Bool = true)
@@ -1791,7 +1783,7 @@ func interruptedReplyPersistsCompletedFunctionTokensAcrossTracks(keepCompleted: 
 
     let templates = try AgentPrompts.load(named: "Assistant")
     let messages = try AssistantHistoryProjection.messages(for: request, templates: templates)
-    #expect(messages.first { $0.role == .assistant }?.content == (expected.isEmpty ? nil : expected))
+    #expect(messages.first { $0.role == .assistant }?.content == expected)
     #expect(messages.last?.role == .system && messages.last?.content == "{\"replyInterrupted\":true}")
     await agent.stop()
     await decision.stop()
@@ -2389,10 +2381,8 @@ func independentPlaybackTerminalRetiresOnlyItsOwnVolumeTarget() async throws {
     let reply = AgentInput(id: "reply", sessionID: "s", payload: .text("Reply"))
     await agent.beginDecisionTurn(reply)
     let id = UUID().uuidString
-    func feedback(_ payload: InputPayload) -> AgentInput {
-        .init(
-            id: UUID().uuidString, sessionID: "s", payload: payload,
-            metadata: .init(payload: payload, source: "runtime", origin: .runtime, rootID: "reply", parentID: "reply"))
+    func feedback(_ payload: ExecutionReceipt.Payload) -> ExecutionReceipt {
+        .init(sessionID: "s", causality: .root(id: "reply"), payload: payload)
     }
     let path = FixtureNativeAgent.playback.path
     let started = feedback(

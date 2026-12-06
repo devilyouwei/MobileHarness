@@ -338,6 +338,12 @@ extension AssistantRecordStore {
             request.response = preview.response
             request.replyTruncation = preview.replyTruncation
             request.state = try Self.state(preview.state)
+            if let observations = preview.metadata["actionObservations"] {
+                let prefix = observations.prefix(240)
+                request.producerMetadata = [
+                    "actionObservations": prefix.endIndex == observations.endIndex ? String(prefix) : prefix + "…"
+                ]
+            }
             request.isObservation = preview.isObservation
             turn.modelRequests = [request]
             turn.state = request.state

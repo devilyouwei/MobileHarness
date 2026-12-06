@@ -13,7 +13,7 @@ public struct BehaviorProtocolBindings {
 
     private static func toolResultPolicy(for path: ActionIdentifier) -> ActionBinding.DirectResultPolicy {
         switch (path.domain, path.function) {
-        case ("Album", "list"), ("Artifacts", _), ("Web", _), ("UI", _), ("Settings", _),
+        case ("Album", "list"), ("Editor", _), ("Web", _), ("UI", _), ("Settings", _),
             ("NexArm", "control"), ("Expression", "setLoading"):
             return .returning
         case ("History", let name)

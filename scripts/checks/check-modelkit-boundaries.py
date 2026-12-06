@@ -1162,9 +1162,13 @@ for source in agent_root.glob('*/Resources/*.bundle/Agent.json'):
     if not (agent_root / name / f'{name}Agent.swift').is_file():
         errors.append(f'Missing canonical Agent: {name}')
     actions = configuration.get('actions')
-    if (not isinstance(actions, dict) or set(actions) != {'startup'}
+    if (not isinstance(actions, dict) or not set(actions) <= {'startup', 'maximumDynamicLoads'}
             or not isinstance(actions.get('startup'), list)):
         errors.append(f'Agent.json must declare startup paths: {source}')
+    elif 'maximumDynamicLoads' in actions:
+        limit = actions['maximumDynamicLoads']
+        if type(limit) is not int or not 1 <= limit <= 128:
+            errors.append(f'Invalid maximumDynamicLoads: {source}')
     if any(key in configuration for key in ('skills', 'baseSkills', 'permissions', 'functions', 'tools', 'states')):
         errors.append(f'Retired role configuration fields: {source}')
 if (not expected_resources or declared_resources != expected_resources
@@ -1654,8 +1658,11 @@ if re.search(r'endpoint\.run|class AudioDetectionWorkflow|captureStart|completed
 detection_execution = (tree_root / 'Speech/AudioDetectionExecution.swift').read_text()
 if 'makePerception' in detection_execution:
     errors.append('Actions must not create diagnostic Agent graphs')
-if 'detectionRequests' not in ui_control or 'listenFacts()' not in (ROOT / 'MobileHarness/Agents/VisionPerception/Input/VisionPerceptionUI.swift').read_text():
-    errors.append('Diagnostic and camera fact inputs must be owned by their actual Agent')
+if 'detectionRequests' not in ui_control:
+    errors.append('Diagnostic requests must be consumed by their owning Agent')
+vision_ui = (ROOT / 'MobileHarness/Agents/VisionPerception/Input/VisionPerceptionUI.swift').read_text()
+if 'uiCamera.requests' not in vision_ui or 'listenFacts()' in vision_ui:
+    errors.append('VisionPerception consumes camera user requests; Actions owns camera activity')
 assembly = (ROOT / 'MobileHarness/Agents/AgentRuntime.swift').read_text()
 features = (ROOT / 'MobileHarness/Agents/AgentContainer.swift').read_text()
 if re.search(r'connectionObservation|resourceObservation =|startCameraFacts|historyStore\.(?:page|message|archivePage)\(', assembly + features):

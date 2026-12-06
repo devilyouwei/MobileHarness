@@ -68,12 +68,19 @@ public struct ArtifactEditPreparation: Codable, Sendable {
 /// Shared lexical rules for Writer entry validation and the artifact filesystem boundary.
 public enum ArtifactFilePath {
     public static func isFile(_ path: String) -> Bool {
-        !path.isEmpty
+        let name = (path as NSString).lastPathComponent
+        let supportedName = ["Makefile", "Dockerfile", "Gemfile", "Rakefile", "LICENSE", "README"].contains(name)
+        return !path.isEmpty
             && path.split(separator: "/", omittingEmptySubsequences: false).allSatisfy { part in
                 !part.isEmpty && !part.hasPrefix(".")
                     && part.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || "._-".contains($0)) }
             }
-            && ["html", "css", "js", "svg", "json", "txt", "md"].contains(pathExtension(path))
+            && (supportedName
+                || [
+                    "html", "css", "js", "svg", "json", "txt", "md", "swift", "ts", "py", "yaml", "yml", "sh", "c", "h",
+                    "cpp", "rs", "go", "hpp", "m", "mm", "tsx", "jsx", "java", "kt", "rb", "toml", "ini", "xml",
+                    "sql", "csv", "plist", "cxx", "lua", "zsh", "fish", "bash", "jsonl", "gradle", "properties",
+                ].contains(pathExtension(path)))
     }
 
     public static func isEntry(_ path: String) -> Bool {
@@ -83,4 +90,34 @@ public enum ArtifactFilePath {
     private static func pathExtension(_ path: String) -> String {
         (path as NSString).pathExtension.lowercased()
     }
+}
+
+/// One user-reviewed source transaction. A missing base denotes a new file.
+public struct EditorSaveRequest: Sendable {
+    public struct Change: Codable, Equatable, Sendable {
+        public let path: String
+        public let original: String?
+        public let text: String
+        public init(path: String, original: String?, text: String) {
+            self.path = path
+            self.original = original
+            self.text = text
+        }
+    }
+    public let workspaceID: String
+    public let changes: [Change]
+    public let recoveryOnly: Bool
+    public init(workspaceID: String, changes: [Change], recoveryOnly: Bool = false) {
+        self.workspaceID = workspaceID
+        self.changes = changes
+        self.recoveryOnly = recoveryOnly
+    }
+}
+
+/// Physical editor commands submitted by a registered native window.
+public enum EditorWindowRequest: Sendable {
+    case save(EditorSaveRequest)
+    case create(title: String, entry: String)
+    case search(String)
+    case open(String)
 }

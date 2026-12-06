@@ -43,3 +43,11 @@ Config/Local.xcconfig
 /*.dia
 /*.swiftdeps
 /*.swiftmodule
+/*.swiftdeps~
+/*.o
+/*.bc
+/*.swiftdoc
+/*.swiftsourceinfo
+/*.swiftinterface
+/*.swiftconstvalues
+/*.abi.json

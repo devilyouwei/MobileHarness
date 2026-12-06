@@ -375,6 +375,23 @@
         }
       }
     },
+    "execution.fields.recordingBlocksPhoto.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The recording session currently blocks a new photo capture. Stop an active recording before taking a photo."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "录像会话当前是否占用拍照资源。录像中需先结束录像才能拍照。"
+          }
+        }
+      }
+    },
     "execution.fields.workerActive.doc": {
       "extractionState": "manual",
       "localizations": {

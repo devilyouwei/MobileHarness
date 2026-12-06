@@ -411,7 +411,7 @@ private enum ActionTestFailure: Error, Equatable { case playback }
     let release = ActionTestGate()
     let executor = ChannelScheduler(
         registry: try testActionRegistry(handlers: [sayPath: { _ in await release.wait() }, printPath: { _ in }]),
-        maximumChannels: 1)
+        maximumChannels: 2)  // Speech and Speech.Playback occupy two prefix nodes.
     let input = AgentInput(
         id: UUID().uuidString, sessionID: UUID().uuidString, payload: .text("test"))
     try await executor.enqueue(invocation: actionInvocation("one", input: input))
@@ -1231,10 +1231,11 @@ func waitValidatesTimeBeforeSleeping(_ time: String) async {
     }
     let other = AgentInput(id: "other", sessionID: "session", payload: .text("independent"))
     _ = try await scheduler.enqueue(invocation: actionInvocation("other", input: other))
-    try await scheduler.finish(scope: .input(other.id), source: .assistant)
-    #expect(await effects.values == ["other"])
+    #expect(await effects.values.isEmpty)
     await wake.open()
     await interrupt.value
+    try await scheduler.finish(scope: .input(other.id), source: .assistant)
+    #expect(await effects.values == ["other"])
     _ = try await scheduler.enqueue(invocation: actionInvocation("replacement", input: input))
     try await scheduler.finish(scope: .input(input.id), source: .assistant)
     #expect(await effects.values == ["other", "replacement"])
@@ -1252,7 +1253,10 @@ private struct ScopedFixture {
     ) {
         let functions =
             supplied.map { [$0] }
-            ?? ["Expression", "Speech", "Caption", ""].map { node in
+            ?? [
+                "Expression", "Expression.Overlay", "Speech", "Speech.Playback", "Speech.Playback.Stream", "Caption",
+                "",
+            ].map { node in
                 let path = Self.path(for: node)
                 return ActionFunction(
                     path: path, declaration: .init(path: path, doc: "Scoped fixture.", tagForm: .both),
@@ -1263,7 +1267,7 @@ private struct ScopedFixture {
             executor: fixtureExecutionPort(actions: functions.map { .init(function: $0) }), deliverResult: deliver)
     }
     static func path(for node: String) -> ActionIdentifier {
-        node == "Scene" ? path : ActionIdentifier(domain: node, module: "", function: "effect")
+        node == "Scene" ? path : ActionIdentifier(path: node.isEmpty ? "effect" : node + ".effect")!
     }
     var owner: ExecutionOwner { .init(endpoint: "assistant", incarnation: "test", sessionID: input.sessionID) }
     func request(_ label: String, _ channel: String, _ phase: CallScope? = nil) throws -> ScheduledAction {
@@ -1361,14 +1365,14 @@ private final class NestedScopeOwner: Sendable {
     let close = try fixture.request("", "Expression", .end)
     try await fixture.scheduler.enqueue(invocation: close)
     try await fixture.scheduler.enqueue(invocation: close)
-    try await fixture.send("same", "Expression")
+    try await fixture.send("same", "Expression.Overlay")
     try await fixture.send("outside", "Caption")
     await outside.wait()
     let peer = OutputEnvelope(
         source: .writer, context: fixture.input.context,
         output: .actionCall(
             .init(
-                actionPath: .init(domain: "Caption", module: "", function: "effect"),
+                actionPath: .init(domain: "Expression", module: "", function: "effect"),
                 parameters: ["label": "peer"])), sequence: 1)
     try await fixture.scheduler.enqueue(invocation: ScheduledAction(envelope: peer))
     try await fixture.scheduler.finish(scope: .input(fixture.input.id), source: .writer)
@@ -1438,4 +1442,94 @@ private final class NestedScopeOwner: Sendable {
     try await fixture.send("", "Expression", .end)
     try await fixture.finish()
     #expect(await log.values == ["outer.start", "main.start", "body.single", "main.end", "outer.end"])
+}
+
+@Test(.actionCatalog, .timeLimit(.minutes(1)))
+func sharedParentStartJoinsForwardedPeerPhaseWhileOrdinaryParentCanOverlap() async throws {
+    let running = ActionTestGate()
+    let release = ActionTestGate()
+    let ordinary = ActionTestGate()
+    let independent = ActionTestGate()
+    let log = ActionTestLog()
+    let fixture = ScopedFixture { input in
+        let label = input.call.parameters["label"] ?? ""
+        await log.append(label + "." + (ActionTagRuntime.current.boundary?.rawValue ?? "single"))
+        switch label {
+        case "peer":
+            await running.open()
+            await release.wait()
+        case "ordinary": await ordinary.open()
+        case "independent": await independent.open()
+        default: break
+        }
+    }
+    let writer = OutputEnvelope(
+        source: .writer, context: fixture.input.context,
+        output: .actionCall(
+            .init(
+                actionPath: .init(domain: "Speech", module: "Playback.Stream", function: "effect"),
+                parameters: ["label": "peer"])),
+        sequence: 1)
+    try await fixture.scheduler.enqueue(invocation: ScheduledAction(envelope: writer))
+    await running.wait()
+    try await fixture.send("ordinary", "Speech")
+    await ordinary.wait()
+    try await fixture.send("group", "Speech", .start)
+    try await fixture.send("body", "Expression")
+    try await fixture.send("", "Speech", .end)
+    try await fixture.send("after", "Speech.Playback")
+    try await fixture.send("independent", "Caption")
+    await independent.wait()
+    #expect(await log.values == ["peer.single", "ordinary.single", "independent.single"])
+    await release.open()
+    try await fixture.finish()
+    try await fixture.scheduler.finish(scope: .input(fixture.input.id), source: .writer)
+    #expect(await log.values.suffix(4) == ["group.start", "body.single", "group.end", "after.single"])
+}
+
+@Test(.actionCatalog, .timeLimit(.minutes(1)))
+func cancellingTransitAtParentReturnsPrefixCapacityAndNeverRunsTheLeaf() async throws {
+    let parent = ActionPath(domain: "Speech", module: "", function: "hold")
+    let running = ActionTestGate()
+    let release = ActionTestGate()
+    let log = ActionTestLog()
+    let scheduler = ChannelScheduler(
+        registry: try testActionRegistry(handlers: [
+            parent: { _ in
+                await running.open()
+                await release.wait()
+            },
+            sayPath: { input in await log.append(input.call.parameters["text"]!) },
+        ]), capacityPerChannel: 2)
+    let holder = AgentInput(id: "holder", sessionID: "tree", payload: .text("parent"))
+    let queued = AgentInput(id: "queued", sessionID: "tree", payload: .text("leaf"))
+    let next = AgentInput(id: "next", sessionID: "tree", payload: .text("retry"))
+    try await scheduler.enqueue(invocation: actionInvocation("hold", input: holder, path: parent))
+    await running.wait()
+    try await scheduler.enqueue(invocation: actionInvocation("cancelled", input: queued, source: .writer))
+    await #expect(throws: ActionSchedulingError.channelCapacityExceeded("Speech")) {
+        try await scheduler.enqueue(invocation: actionInvocation("overflow", input: next))
+    }
+    await scheduler.cancel(scope: .input(queued.id), source: AgentID.writer)
+    try await scheduler.enqueue(invocation: actionInvocation("replacement", input: next))
+    await release.open()
+    try await scheduler.finish(scope: .input(holder.id), source: AgentID.assistant)
+    try await scheduler.finish(scope: .input(next.id), source: AgentID.assistant)
+    #expect(await log.values == ["replacement"])
+    #expect(try await scheduler.stateSnapshot().runtime["channels"] == .count(0))
+}
+
+@Test(.actionCatalog, .timeLimit(.minutes(1)))
+func parentStartCanRunInsideAnOpenDescendantGroup() async throws {
+    let log = ActionTestLog()
+    let fixture = ScopedFixture { input in
+        await log.append(
+            (input.call.parameters["label"] ?? "") + "." + (ActionTagRuntime.current.boundary?.rawValue ?? "single"))
+    }
+    try await fixture.send("child", "Speech.Playback", .start)
+    try await fixture.send("parent", "Speech", .start)
+    try await fixture.send("", "Speech", .end)
+    try await fixture.send("", "Speech.Playback", .end)
+    try await fixture.finish()
+    #expect(await log.values == ["child.start", "parent.start", "parent.end", "child.end"])
 }

@@ -6,7 +6,7 @@ On UI listening revocation the Assistant removes undispatched speech finals, ret
 
 Assistant owns input admission, batch text, quiet wake and interruption policy. Prompt resources are under [Resources/Assistant.bundle/Input](../Resources/Assistant.bundle/Input/).
 
-The localized input protocol shows the reply interruption marker from Assistant's prompt resources. It describes retained reply text as function tokens whose mapped Actions all completed and Action Results as the source of returned values and execution errors.
+The localized input protocol shows the reply interruption marker from Assistant's prompt resources. It describes retained reply text as function tokens whose mapped Actions all completed and identifies the separate system message carrying execution observations.
 
 | File | Responsibility |
 | --- | --- |

@@ -33,7 +33,7 @@ flowchart LR
 | [FunctionTokenParser.swift](FunctionTokenParser.swift) | Incremental UTF-8/XML lexing, entities, limits and raw byte ranges |
 | [SentenceFunctionBuffer.swift](SentenceFunctionBuffer.swift) | Sentence and safe-word boundaries with separate first and later soft length limits |
 | [AgentGenerator.swift](AgentGenerator.swift) | Text mapping, catalog resolution and ordered events with original UTF-8 ranges and Action counts for token correlation |
-| [ToolCallParser.swift](ToolCallParser.swift) | Validates complete native calls with JSON string arguments |
+| [ToolCallParser.swift](ToolCallParser.swift) | Validates complete native calls with JSON scalar arguments |
 | [GenerationTrace.swift](GenerationTrace.swift) | Bounded raw fragments, error locations and parsed event evidence |
 | [PromptTemplates.swift](PromptTemplates.swift) | Template parsing, compilation and single-pass substitution |
 
@@ -65,6 +65,8 @@ flowchart LR
 
 ## Syntax and ordering
 
+A rejected single Action call identifies the first missing catalog parameter in lexical order. Rejections carry the parameter name without retaining the supplied values.
+
 The function-token protocol combines text and restricted XML. The parser receives the registered paired aliases, preserves opening attributes and matches names on a bounded stack. The generator resolves the alias, arguments and requested form against the frozen catalog. Invalid structural input ends interpretation before the body runs. A self-closing call with invalid arguments produces a local call rejection. Lexical admission never waits for an effect.
 
 ```xml
@@ -86,7 +88,7 @@ Each boundary flushes preceding text. The generator resolves Actions against the
 | Attributes / incomplete entity | 32 per tag / 16 characters |
 | Lexical depth / paired groups | 8 / 32 |
 | Pending sentence text | 2000 UTF-8 bytes, independent of soft character limits |
-| Native argument JSON | No fixed byte ceiling; string values only |
+| Native argument JSON | No fixed byte ceiling; string, numeric and boolean values |
 
 UTF-8 decoding handles arbitrary byte boundaries. Text segmentation uses sentence/safe-word boundaries and explicit soft limits of 1–2000 Characters; no timer flush exists. Text mapping returns at most eight ordered events per chunk; generation permits 120 calls. A generation admits up to 32 paired groups nested at most eight deep. Native Tool parsing is separate and creates no XML aliases or Channel/wait membership.
 

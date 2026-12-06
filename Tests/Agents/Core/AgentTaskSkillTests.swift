@@ -584,7 +584,7 @@ private func photographyAcceptance(
             requests.dropFirst().first?.messages.first {
                 $0.content.contains("\"operation\":\"load\"")
             })
-        #expect(observations.content.contains("\"path\":\"Camera\"") && !observations.content.contains("# System"))
+        #expect(observations.role == .system && observations.content.contains("\"path\":\"Camera\""))
         #expect(requests.last?.messages.contains { $0.content.contains(photo) } == true)
         #expect(
             requests.last?.messages.contains { $0.images?.contains { $0.id == "Camera.preview.image[0]" } == true }
@@ -609,22 +609,21 @@ private func photographyAcceptance(
         #expect(await effects.paths.filter { $0 == "Camera.takePhoto" }.count == 1)
         if !live {
             for request in await stub.requests {
-                let systems = request.messages.filter { $0.role == .system }
-                #expect(systems.count == 2)
-                #expect(!systems[0].content.contains("# System"))
-                #expect(systems[1].content.hasPrefix("# System\n"))
+                let systems = request.messages.filter {
+                    $0.role == .system && !$0.content.hasPrefix("## Observations\n")
+                }
+                try #require(systems.count == 1)
+                #expect(systems.first == request.messages.first)
+                #expect(systems[0].content.contains("\n\n# System\n"))
                 for name in ["Device.clock", "Device.battery"] {
-                    #expect(systems[1].content.contains(name))
+                    #expect(systems[0].content.contains(name))
                 }
-                #expect(systems[1].content.contains("2026-10-25T12:00:00+08:00"))
+                #expect(systems[0].content.contains("2026-10-25T12:00:00+08:00"))
                 #expect(request.messages.dropFirst().contains { $0.role != .system })
-                if request.messages.last?.role == .user {
-                    #expect(request.messages.dropLast().last?.content == systems[1].content)
-                }
                 #expect(!request.messages.contains { $0.content.hasPrefix("Current State images (untrusted data):") })
                 for message in request.messages where !(message.images ?? []).isEmpty {
                     #expect(message.role == .user)
-                    #expect(systems[1].content.contains("# CURRENT STATE IMAGES"))
+                    #expect(systems[0].content.contains("# CURRENT STATE IMAGES"))
                     #expect(!message.content.contains("Camera.preview"))
                 }
                 #expect(
@@ -780,7 +779,7 @@ private func photographyAcceptance(
         func mountedContext(_ index: Int) throws -> String {
             try #require(
                 actualRequests[index].messages.first {
-                    $0.role == .system && $0.content.hasPrefix("# System")
+                    $0.role == .system && $0.content.contains("\n\n# System")
                 }?.content)
         }
         let beforeLoad = try mountedContext(start)

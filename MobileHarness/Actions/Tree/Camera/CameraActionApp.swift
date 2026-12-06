@@ -11,7 +11,7 @@ public final class CameraActionApp: CapabilityModule, CompiledActionApp {
         [
             CameraActionApp(
                 hardware: host.vision.map { CameraHardware(vision: $0) },
-                view: host.ui.map { CameraView(ui: $0) },
+                view: host.ui.flatMap { ui in host.cameraActivity.map { CameraView(ui: ui, activity: $0) } },
                 execution: host.cameraExecution.map { CameraExecution(read: $0) },
                 capture: CameraCapture(camera: host.camera),
                 perception: CameraPerception(camera: host.camera),
@@ -113,12 +113,10 @@ public final class CameraActionApp: CapabilityModule, CompiledActionApp {
         return try await source.saveAllPhotos(invocation: invocation)
     }
 
-    @Action(
-        name: "takePhoto",
-        parameters: [.init("delaySeconds", type: .integer, required: false)], timeout: .seconds(50))
-    public func takePhoto(invocation: any FunctionInput) async throws -> String {
+    @Action(name: "takePhoto", timeout: .seconds(50))
+    public func takePhoto(delaySeconds: Int?, invocation: any FunctionInput) async throws -> String {
         guard let source = captureSource else { throw ActionExecutionError.invalidInvocation }
-        return try await source.takePhoto(invocation: invocation)
+        return try await source.takePhoto(delaySeconds: delaySeconds, invocation: invocation)
     }
 
     @Action(name: "retry", parameters: [])

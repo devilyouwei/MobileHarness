@@ -619,12 +619,13 @@ private struct ToolTimeoutModule: ToolModule {
 private actor ToolResultRecorder: Agent {
     nonisolated let descriptor: AgentDescriptor
     nonisolated let outputs = AsyncStream<OutputEnvelope> { $0.finish() }
-    private(set) var inputs: [AgentInput] = []
+    private(set) var inputs: [ExecutionReceipt] = []
     private var lifecycle: AgentLifecycle = .registered
     init() throws {
         descriptor = AgentDescriptor(
             category: .cognition,
-            id: .assistant, name: "Tool result fixture", inputs: [.text, .toolResult], outputs: [.toolCall],
+            id: .assistant, name: "Tool result fixture", inputs: [.text],
+            executionContracts: [ExecutionFeedback.toolResultContract], outputs: [.toolCall],
             capabilities: try CapabilityRegistry(internalTools: [InternalTool(path: "System.Runtime.runtimeInfo")]))
     }
     func start() { lifecycle = .running }
@@ -634,15 +635,15 @@ private actor ToolResultRecorder: Agent {
     func status() -> AgentStatus {
         AgentStatus(lifecycle: lifecycle, queuedInputs: 0, processedInputs: inputs.count)
     }
-    func receiveExecution(_ input: AgentInput) throws { try receive(input) }
-    func receive(_ input: AgentInput) throws {
+    func receive(_ input: AgentInput) throws { throw HarnessError.unsupportedInput }
+    func receiveExecution(_ input: ExecutionReceipt) throws {
         guard lifecycle == .running else { throw HarnessError.notRunning }
         guard inputs.count < 8 else { throw CommunicationError.capacityExceeded }
         inputs.append(input)
     }
 }
 
-@Test(.actionCatalog, arguments: [false, true]) func returningToolPreservesCausalityAndRuntimeOrigin(_ fails: Bool)
+@Test(.actionCatalog, arguments: [false, true]) func returningToolPreservesExecutionCausality(_ fails: Bool)
     async throws
 {
     let manager = AgentManager()
@@ -681,15 +682,12 @@ private actor ToolResultRecorder: Agent {
     #expect(result.tool?.isError == fails)
     #expect(result.tool?.deliveryFailure == nil)
     let feedback = try #require(await agent.inputs.first)
-    #expect(feedback.metadata.contract == "tool.result.v1")
-    #expect(feedback.metadata.origin == .runtime)
-    #expect(feedback.metadata.source == "runtime")
-    #expect(feedback.metadata.incarnation == nil)
-    #expect(feedback.metadata.rootID == root)
-    #expect(feedback.metadata.parentID == parent.id)
-    #expect(feedback.metadata.sequence == 7)
-    #expect(!feedback.metadata.expired)
-    #expect(feedback.turn == parent.turn)
+    #expect(feedback.payload.contract == "tool.result.v1")
+    #expect(feedback.causality.rootID == root)
+    #expect(feedback.causality.inputID == parent.id)
+    #expect(feedback.causality.sequence == 7)
+    #expect(feedback.deadline == nil)
+    #expect(feedback.causality.turn == parent.turn)
     #expect(feedback.sessionID == session)
     if case .toolResult(let value) = feedback.payload {
         #expect(value.callID == call.id)
@@ -813,7 +811,7 @@ private actor HeldSignalTool {
     #expect(result.tool?.deliveryFailure == nil)
     let inputs = await agent.inputs
     try #require(inputs.count == 1)
-    #expect(inputs[0].metadata.parentID == context.requestID)
+    #expect(inputs[0].causality.inputID == context.requestID)
     guard case .toolResult(let feedback) = inputs[0].payload else {
         Issue.record("Expected the Tool receipt")
         return
@@ -831,7 +829,7 @@ private actor RuntimeToolFixture: Agent {
     init(id: AgentID = .assistant, extraTools: [InternalTool] = []) throws {
         descriptor = AgentDescriptor(
             category: .cognition,
-            id: id, name: "Native fixture", inputs: [.text, .toolResult],
+            id: id, name: "Native fixture", inputs: [.text], executionContracts: [ExecutionFeedback.toolResultContract],
             outputs: [.actionCall, .toolCall, .control],
             capabilities: try CapabilityRegistry(
                 internalTools: [
@@ -846,8 +844,9 @@ private actor RuntimeToolFixture: Agent {
     func resume() { lifecycle = .running }
     func stop() { lifecycle = .stopped }
     func status() -> AgentStatus { .init(lifecycle: lifecycle, queuedInputs: queued, processedInputs: 0) }
-    func receiveExecution(_ input: AgentInput) throws { try receive(input) }
-    func receive(_ input: AgentInput) throws {
+    func receive(_ input: AgentInput) throws { try reserve() }
+    func receiveExecution(_ receipt: ExecutionReceipt) throws { try reserve() }
+    private func reserve() throws {
         guard queued < 1 else { throw HarnessError.queueFull }
         queued += 1
     }

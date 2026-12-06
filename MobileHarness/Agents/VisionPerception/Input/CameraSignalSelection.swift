@@ -10,10 +10,7 @@ public struct CameraTransactionSignalPreprocessor: SignalPreprocessor {
     public func classify(_ input: AgentInput, state: CameraRequestContext) throws -> SignalDisposition {
         guard !input.metadata.expired else { throw CommunicationError.expired }
         switch input.payload {
-        case .text: return .enqueue(priority: 0)
-        case .observation(let message):
-            if message.contract == CameraStateObservation.contract { return .replaceLatest(key: "camera") }
-            return .enqueue(priority: 0)
+        case .text, .observation: return .enqueue(priority: 0)
         default: throw HarnessError.unsupportedInput
         }
     }

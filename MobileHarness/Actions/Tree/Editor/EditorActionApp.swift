@@ -1,11 +1,11 @@
 import Foundation
 import FunctionContracts
 
-@Node(path: "Artifacts", doc: "Artifacts")
-public final class ArtifactsActionApp: CapabilityModule, CompiledActionApp {
+@Node(path: "Editor", doc: "Editor")
+public final class EditorActionApp: CapabilityModule, CompiledActionApp {
     static func modules(using host: ActionAppHost) -> [any CapabilityModule] {
         [
-            ArtifactsActionApp(workspace: host.artifacts)
+            EditorActionApp(workspace: host.artifacts)
         ]
     }
 
@@ -33,89 +33,101 @@ public final class ArtifactsActionApp: CapabilityModule, CompiledActionApp {
         return try await source.perform(invocation: invocation)
     }
 
-    @Action(name: "open", parameters: [.init("workspaceID")], timeout: .seconds(60))
-    public func open(invocation: any FunctionInput) async throws -> String {
+    @Action(name: "openWorkspace", parameters: [.init("workspaceID")], timeout: .seconds(60))
+    public func openWorkspace(invocation: any FunctionInput) async throws -> String {
         guard let source = workspaceSource else { throw ActionExecutionError.invalidInvocation }
         return try await source.perform(invocation: invocation)
     }
 
-    @Action(name: "delete", parameters: [.init("workspaceID")], timeout: .seconds(60))
-    public func delete(invocation: any FunctionInput) async throws -> String {
+    @Action(name: "deleteWorkspace", parameters: [.init("workspaceID")], timeout: .seconds(60))
+    public func deleteWorkspace(invocation: any FunctionInput) async throws -> String {
         guard let source = workspaceSource else { throw ActionExecutionError.invalidInvocation }
         return try await source.perform(invocation: invocation)
     }
 
     @Action(
-        name: "diff",
+        name: "compareWithSavepoint",
         parameters: [.init("savepoint"), .init("path", required: false), .init("offset", required: false)],
         timeout: .seconds(60))
-    public func diff(invocation: any FunctionInput) async throws -> String {
+    public func compareWithSavepoint(invocation: any FunctionInput) async throws -> String {
         guard let source = workspaceSource else { throw ActionExecutionError.invalidInvocation }
         return try await source.perform(invocation: invocation)
     }
 
-    @Action(name: "savepoint", parameters: [], timeout: .seconds(60))
-    public func savepoint(invocation: any FunctionInput) async throws -> String {
+    @Action(name: "createSavepoint", parameters: [], timeout: .seconds(60))
+    public func createSavepoint(invocation: any FunctionInput) async throws -> String {
         guard let source = workspaceSource else { throw ActionExecutionError.invalidInvocation }
         return try await source.perform(invocation: invocation)
     }
 
-    @Action(name: "restore", parameters: [.init("savepoint")], timeout: .seconds(60))
-    public func restore(invocation: any FunctionInput) async throws -> String {
+    @Action(name: "restoreSavepoint", parameters: [.init("savepoint")], timeout: .seconds(60))
+    public func restoreSavepoint(invocation: any FunctionInput) async throws -> String {
         guard let source = workspaceSource else { throw ActionExecutionError.invalidInvocation }
         return try await source.perform(invocation: invocation)
     }
 
-    @Action(name: "rename", parameters: [.init("title")], timeout: .seconds(60))
-    public func rename(invocation: any FunctionInput) async throws -> String {
+    @Action(name: "renameWorkspace", parameters: [.init("title")], timeout: .seconds(60))
+    public func renameWorkspace(invocation: any FunctionInput) async throws -> String {
         guard let source = workspaceSource else { throw ActionExecutionError.invalidInvocation }
         return try await source.perform(invocation: invocation)
     }
 
-    @Action(name: "render", parameters: [], timeout: .seconds(60))
-    public func render(invocation: any FunctionInput) async throws -> String {
-        guard let source = workspaceSource else { throw ActionExecutionError.invalidInvocation }
-        return try await source.perform(invocation: invocation)
-    }
-
-    @Action(
-        name: "start",
-        parameters: [
-            .init("workspaceID"), .init("createWorkspace", required: false), .init("title", required: false),
-            .init("entry", required: false), .init("subtitle", required: false),
-        ], timeout: .seconds(60))
-    public func start(invocation: any FunctionInput) async throws -> String {
+    @Action(name: "renderWorkspace", parameters: [], timeout: .seconds(60))
+    public func renderWorkspace(invocation: any FunctionInput) async throws -> String {
         guard let source = workspaceSource else { throw ActionExecutionError.invalidInvocation }
         return try await source.perform(invocation: invocation)
     }
 
     @Action(
-        name: "resume",
+        name: "createWorkspace",
+        parameters: [
+            .init("workspaceID", required: false), .init("createWorkspace", required: false),
+            .init("title", required: false),
+            .init("entry", required: false), .init("subtitle", required: false),
+        ], timeout: .seconds(60))
+    public func createWorkspace(invocation: any FunctionInput) async throws -> String {
+        guard let source = workspaceSource else { throw ActionExecutionError.invalidInvocation }
+        return try await source.perform(invocation: invocation)
+    }
+
+    @Action(
+        name: "resumeWorkspace",
         parameters: [
             .init("workspaceID"), .init("createWorkspace", required: false), .init("title", required: false),
             .init("entry", required: false), .init("subtitle", required: false),
         ], timeout: .seconds(60))
-    public func resume(invocation: any FunctionInput) async throws -> String {
+    public func resumeWorkspace(invocation: any FunctionInput) async throws -> String {
         guard let source = workspaceSource else { throw ActionExecutionError.invalidInvocation }
         return try await source.perform(invocation: invocation)
     }
 
-    @Action(name: "describe", parameters: [.init("subtitle", required: false)], timeout: .seconds(60))
-    public func describe(invocation: any FunctionInput) async throws -> String {
+    @Action(name: "describeWorkspace", parameters: [.init("subtitle", required: false)], timeout: .seconds(60))
+    public func describeWorkspace(invocation: any FunctionInput) async throws -> String {
         guard let source = workspaceSource else { throw ActionExecutionError.invalidInvocation }
         return try await source.perform(invocation: invocation)
     }
 
-    @Action(name: "preview", parameters: [], timeout: .seconds(60))
-    public func preview(invocation: any FunctionInput) async throws -> String {
+    @Action(name: "previewWorkspace", parameters: [], timeout: .seconds(60))
+    public func previewWorkspace(invocation: any FunctionInput) async throws -> String {
         guard let source = workspaceSource else { throw ActionExecutionError.invalidInvocation }
         return try await source.perform(invocation: invocation)
     }
 
-    @Action(name: "publish", parameters: [.init("summary")], timeout: .seconds(60))
-    public func publish(invocation: any FunctionInput) async throws -> String {
+    @Action(name: "publishWorkspace", parameters: [.init("summary")], timeout: .seconds(60))
+    public func publishWorkspace(invocation: any FunctionInput) async throws -> String {
         guard let source = workspaceSource else { throw ActionExecutionError.invalidInvocation }
         return try await source.perform(invocation: invocation)
     }
 
+    @Action(name: "saveWorkspace", parameters: [], timeout: .seconds(60))
+    public func saveWorkspace(invocation: any FunctionInput) async throws {
+        guard let source = workspaceSource else { throw ActionExecutionError.invalidInvocation }
+        _ = try await source.perform(invocation: invocation)
+    }
+
+    @Action(name: "closeWorkspace", parameters: [], timeout: .seconds(60))
+    public func closeWorkspace(invocation: any FunctionInput) async throws {
+        guard let source = workspaceSource else { throw ActionExecutionError.invalidInvocation }
+        _ = try await source.perform(invocation: invocation)
+    }
 }

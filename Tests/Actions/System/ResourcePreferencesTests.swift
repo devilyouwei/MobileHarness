@@ -201,19 +201,14 @@ func saturatedControlMemoryRestoresPreferencesAcrossRootGatewayAndRetainsBounded
         Issue.record("Expected preference read")
         return
     }
-    let payload = InputPayload.toolResult(
+    let payload = ExecutionReceipt.Payload.toolResult(
         ToolResult(
             callID: call.id,
             value:
                 #"{"endpoint":"https://example.invalid","allowsCellular":true,"useCustomRecognition":"yes","useCustomSynthesis":false}"#
         ))
-    await #expect(throws: (any Error).self) {
-        try await agent.receive(
-            AgentInput(
-                id: UUID().uuidString,
-                sessionID: session, payload: payload,
-                metadata: InputMetadata(
-                    payload: payload, source: "runtime", origin: .runtime, rootID: UUID().uuidString)))
+    await #expect(throws: CommunicationError.invalidPayload) {
+        try await agent.settleToolReceipt(.init(sessionID: session, causality: .root(), payload: payload))
     }
     await #expect(throws: CommunicationError.capacityExceeded) {
         try await agent.receive(ModelResourceIntent.restoreSource.input(sessionID: session))

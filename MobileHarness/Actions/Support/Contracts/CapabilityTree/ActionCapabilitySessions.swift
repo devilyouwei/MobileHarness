@@ -111,21 +111,22 @@ public final class ActionCapabilitySessions: Sendable {
     ) throws -> ActionCapabilityMount.View? {
         try updateMount(
             session: session, role: role, access: access, operation: operation,
-            arguments: arguments, language: language, publish: false, validate: validate)?.view
+            arguments: arguments, language: language, publish: false, validate: validate)?.snapshot.view
     }
 
     public func prepareMount(session: String, role: String, access: Configuration, language: String = "en") throws
         -> MountedSnapshot?
     {
-        try updateMount(session: session, role: role, access: access, language: language, publish: true) { _ in }
+        try updateMount(session: session, role: role, access: access, language: language, publish: true) { _ in }?
+            .snapshot
     }
 
     private func updateMount(
         session: String, role: String, access: Configuration,
         operation: ActionIdentifier? = nil, arguments: [String: String] = [:], language: String, publish: Bool,
         validate: (ActionCapabilityMount.View) throws -> Void
-    ) throws -> MountedSnapshot? {
-        try registry.withLock { value -> MountedSnapshot? in
+    ) throws -> (snapshot: MountedSnapshot, completion: ActionCompletion)? {
+        try registry.withLock { value in
             guard !value.closed, let generation = value.sessions[session] else {
                 throw ActionCapabilitySessionError.closed
             }
@@ -155,14 +156,15 @@ public final class ActionCapabilitySessions: Sendable {
                 }
                 entry.mount.weightLanguage = language
             }
-            if let operation { try entry.mount.perform(operation, arguments: arguments) }
+            let completion = try operation.map { try entry.mount.perform($0, arguments: arguments) } ?? .completed
             let view = entry.mount.view(language: language)
             try validate(view)
             value.mounts[session, default: [:]][role] = entry
-            return MountedSnapshot(
+            let snapshot = MountedSnapshot(
                 mount: entry.mount, language: language, view: view, session: session, role: role,
                 measurement: entry.measurement,
                 generation: generation)
+            return (snapshot, completion)
         }
     }
     public func perform(
@@ -171,16 +173,11 @@ public final class ActionCapabilitySessions: Sendable {
         validate: (ActionCapabilityMount.View) throws -> Void = { _ in }
     ) throws -> ActionCompletion {
         guard
-            try mountedApps(
+            let update = try updateMount(
                 session: session, role: role, access: access, operation: command,
-                arguments: arguments, language: language, validate: validate) != nil
+                arguments: arguments, language: language, publish: false, validate: validate)
         else { throw ActionCapabilitySessionError.missing }
-        var receipt = ["operation": command.description]
-        receipt["path"] = arguments["path"]
-        receipt["key"] = arguments["key"]
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.sortedKeys]
-        return .value(String(decoding: try encoder.encode(receipt), as: UTF8.self))
+        return update.completion
     }
 
     /// Deferred bookkeeping for one accepted scheduled call, never a business invocation.
@@ -239,7 +236,7 @@ public final class ActionCapabilitySessions: Sendable {
                 throw ActionCapabilitySessionError.closed
             }
             if let measurement = publication.measurement, value.mounts[session]?[role]?.measurement == measurement {
-                value.mounts[session]?[role]?.mount.sampledValueBytes = frozen.full.sampledValueBytes
+                value.mounts[session]?[role]?.mount.sampledStateBytes = frozen.full.sampledStateBytes
             }
         }
         return frozen

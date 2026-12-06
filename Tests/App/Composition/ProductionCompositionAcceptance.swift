@@ -80,11 +80,11 @@
 
         private func verifyProvider(_ services: ServiceFactories.Services) async throws {
             let path = "Settings.Provider.saveSettings"
-            var mount = try services.actions.makeMount()
+            var mount = try ActionCapabilityMount(root: services.actions.capabilityTree(), maximumDynamicLoads: 1)
             try mount.load("Settings.Provider")
             let context = try await mount.context()
             let text = context.toMarkdown()
-            try require(text.contains("- `" + path + "`"), "Expanded Provider omitted saveSettings")
+            try require(text.contains("- `<" + path + " "), "Expanded Provider omitted saveSettings")
             try require(text.contains("- `Settings.Provider.confirmed`"), "Expanded Provider omitted confirmed")
             let catalog = try CapabilityRegistry(
                 actions: mount.view().loadedDeclarations.map { .init(alias: $0.path.description, declaration: $0) })
@@ -103,8 +103,12 @@
             try mount.unload("Settings.Provider")
             try require(
                 !mount.view().loadedDeclarations.contains { $0.path.description == path }, "Provider stayed loaded")
+            try mount.load("Settings.Provider")
+            try mount.load("Settings.Models")
+            let evicted = try await mount.context()
+            try require(!evicted.toMarkdown().contains("- `<" + path + " "), "Displaced Provider still in prompt")
             let beforeSave = try await services.actions.context()
-            try require(!beforeSave.toMarkdown().contains("- `" + path + "`"), "Provider loaded before native save")
+            try require(!beforeSave.toMarkdown().contains("- `<" + path + " "), "Provider loaded before native save")
             let requests = services.uiContainer.settings.requests
             guard case .draft(var draft) = try await requests.submit(.restore) else {
                 throw CompositionAcceptanceFailure.assertion("Provider restore returned no draft")
@@ -115,7 +119,7 @@
                 saved.writerThinking == draft.writerThinking
             else { throw CompositionAcceptanceFailure.assertion("Internal Provider save did not persist the change") }
             let actual = try await services.actions.context()
-            try require(!actual.toMarkdown().contains("- `" + path + "`"), "Native save expanded the host prompt")
+            try require(!actual.toMarkdown().contains("- `<" + path + " "), "Native save expanded the host prompt")
         }
 
         private func verify() async throws -> [String: [String]] {

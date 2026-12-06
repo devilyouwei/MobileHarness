@@ -93,21 +93,19 @@ public actor AgentContextRepository<State: AgentContextState> {
     }
 
     public func recordExecution(
-        _ input: AgentInput, retainingLast: Int,
+        _ input: ExecutionReceipt, retainingLast: Int,
         mutation: @Sendable (inout AgentContext<State>) throws -> Void = { _ in }
     ) async throws {
         let data: Data
         let encoder = JSONEncoder()
         switch input.payload {
-        case .actionResult(let result): data = try encoder.encode(result)
         case .toolResult(let result): data = try encoder.encode(result)
         case .executionFeedback(let feedback): data = try encoder.encode(feedback)
         case .activityEvent(let event): data = try encoder.encode(event)
-        default: throw CommunicationError.invalidPayload
         }
         let record = try AgentContext<State>.Record(
-            taskID: input.taskScope?.id ?? input.metadata.parentID ?? input.id,
-            kind: input.metadata.contract, data: data)
+            taskID: input.causality.taskScope?.id ?? input.causality.inputID,
+            kind: input.payload.contract, data: data)
         try await update { context in
             try context.append(record, retainingLast: retainingLast)
             try mutation(&context)
@@ -184,7 +182,6 @@ public struct SignalEvidence: Codable, Sendable {
         switch input.payload {
         case .text(let text): content = Data(text.utf8)
         case .observation(let message): content = try message.encodedContent()
-        case .toolResult, .actionResult, .executionFeedback, .activityEvent: throw CommunicationError.invalidPayload
         default: content = nil
         }
     }

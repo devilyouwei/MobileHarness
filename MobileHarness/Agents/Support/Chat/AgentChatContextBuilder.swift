@@ -20,7 +20,17 @@ public enum AgentChatContextBuilder {
         messages: [ChatMessage], user: String, mediaTemplates: PromptTemplates,
         supportsImages: Bool, supportsAudioInput: Bool = false
     ) async throws -> ActionsPromptContext {
-        let (paths, complete) = try await context.sampledContext(session: session, role: role)
+        try await actionsPromptContext(
+            from: context, session: session, role: role, messages: messages, user: user, mediaTemplates: mediaTemplates,
+            supportsImages: supportsImages, supportsAudioInput: supportsAudioInput, snapshot: nil)
+    }
+
+    static func actionsPromptContext(
+        from context: AgentActionsContext, session: String, role: String,
+        messages: [ChatMessage], user: String, mediaTemplates: PromptTemplates,
+        supportsImages: Bool, supportsAudioInput: Bool, snapshot: AgentActionsContext.MountedSnapshot?
+    ) async throws -> ActionsPromptContext {
+        let (paths, complete) = try await context.sampledContext(session: session, role: role, snapshot: snapshot)
         let images = complete.media.compactMap { media -> ContextImage? in
             if case .image(let image) = media.content {
                 return ContextImage(
@@ -158,11 +168,10 @@ public enum AgentChatContextBuilder {
 
     /// Model-only projection. Causal IDs and full execution journals remain owned by the worker.
     static func actionObservation(
-        index: Int, name: String, result: ToolResult, action: ActionResult? = nil,
+        name: String, result: ToolResult, action: ActionResult? = nil,
         rejection: CallRejection? = nil
     ) -> [String: Any] {
         var value = compactResult(result, action: action, rejection: rejection)
-        value["call"] = index
         value["action"] = name
         return value
     }
@@ -255,6 +264,12 @@ public enum AgentChatContextBuilder {
                     index += 1
                 }
                 guard pending.isEmpty else { throw CapabilityError.invalidRequest("Incomplete tool transcript") }
+            }
+            // Keep a system event attached to the assistant reply it immediately follows.
+            if message.role == .assistant, message.toolCalls.isEmpty, index < messages.count,
+                messages[index].role == .system
+            {
+                index += 1
             }
             groups.append(Array(start..<index))
         }

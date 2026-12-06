@@ -1,7 +1,7 @@
 import Foundation
 import FunctionContracts
 
-/// Source-ordered Action phases, shared business FIFOs and independent resource arbitration.
+/// Per-source roots route eligible phases through shared Node-path Channels.
 public actor ChannelScheduler {
     private struct SchedulingKey: Hashable {
         let source: ExecutionSource
@@ -54,7 +54,8 @@ public actor ChannelScheduler {
     private struct Job: Sendable {
         var id: String { invocation.executionID }
         let nodeID: UUID
-        let lane: String
+        let route: [String]
+        var lane: String { invocation.channel.isEmpty ? route[0] : invocation.channel }
         let boundary: CallScope?
         let ancestors: [String]
         let markerCost: Int
@@ -72,14 +73,16 @@ public actor ChannelScheduler {
     private struct Channel {
         var queued: [Job] = []
         var running: Running?
-        var count: Int { queued.count + (running == nil ? 0 : 1) }
+        var forwarded: Set<UUID> = []
+        var isIdle: Bool { queued.isEmpty && running == nil && forwarded.isEmpty }
     }
-    private struct MainKey: Hashable {
+    private struct SourceKey: Hashable {
         let source: String
         let incarnation: String?
     }
-    private final class MainChannel {
-        let lane = "#" + UUID().uuidString
+    /// Eligibility and lexical dependencies before a phase enters its source root.
+    private final class SourceOrder {
+        let rootChannel = "#" + UUID().uuidString
         var queue: [Job] = []
         var unfinished: [UUID: Job] = [:]
         var dependencies: [UUID: Set<UUID>] = [:]
@@ -95,7 +98,7 @@ public actor ChannelScheduler {
         let sessionID: String
         let completion: Task<Outcome, Never>
         let signal: AsyncStream<Outcome>.Continuation
-        let mainKey: MainKey
+        let sourceKey: SourceKey
         var stack: [Job] = []
         var groups: [String: Group] = [:]
         var failedGroups: Set<String> = []
@@ -112,8 +115,8 @@ public actor ChannelScheduler {
         // Failed scopes remain fenced until their producer finishes or explicit cancellation joins them.
         var settled = false
 
-        init(sessionID: String, mainKey: MainKey) {
-            self.mainKey = mainKey
+        init(sessionID: String, sourceKey: SourceKey) {
+            self.sourceKey = sourceKey
             self.sessionID = sessionID
             let pair = AsyncStream<Outcome>.makeStream(bufferingPolicy: .bufferingOldest(1))
             signal = pair.continuation
@@ -137,8 +140,11 @@ public actor ChannelScheduler {
     private var closingScopes: [CancellationScope: Int] = [:]
     private var channelCounts: [String: Int] = [:]
     private(set) var isShutdown = false
-    private var mains: [MainKey: MainChannel] = [:]
+    private var sources: [SourceKey: SourceOrder] = [:]
     private var lanes: [String: Channel] = [:]
+    private var activeBusinessChannels: Set<String> {
+        Set(channelCounts.keys.flatMap(Self.businessRoute)).union(lanes.keys.filter { !$0.hasPrefix("#") })
+    }
     private var discards: [String: Task<Void, Never>] = [:]
     private var executionLedger = ActionExecutionLedger()
     private let onExecutionSnapshot: (@Sendable (ActionExecutionSnapshot) -> Void)?
@@ -199,7 +205,7 @@ public actor ChannelScheduler {
         return ExecutionRuntimeFacts(
             path: "actions.scheduler",
             runtime: [
-                "inputs": .count(scopes.count), "channels": .count(channelCounts.count),
+                "inputs": .count(scopes.count), "channels": .count(activeBusinessChannels.count),
                 "preparing": .count(preparationCount), "trackedResults": .count(resultLedger.snapshot().count),
                 "pendingMainAndGroupPhases": .count(scopes.values.reduce(0) { $0 + $1.pendingMainAndGroupPhases }),
                 "expiredResults": .count(Int(clamping: resultLedger.expiredResults)),
@@ -254,7 +260,8 @@ public actor ChannelScheduler {
         }
         guard scopes.count < maximumTrackedScopes else { throw ActionSchedulingError.inputCapacityExceeded }
         return ScopeState(
-            sessionID: envelope.sessionID, mainKey: MainKey(source: envelope.source, incarnation: owner?.incarnation))
+            sessionID: envelope.sessionID,
+            sourceKey: SourceKey(source: envelope.source, incarnation: owner?.incarnation))
     }
     /// Returns after admission, never after execution. All dormant jobs count toward capacity.
     @discardableResult
@@ -319,27 +326,24 @@ public actor ChannelScheduler {
             try close(submitted, key: key)
             return submitted.executionID
         }
-        let channel = submitted.channel
-        guard
-            channel.isEmpty
-                || channelCounts[channel, default: 0] + preparingChannels[channel, default: 0] < capacityPerChannel
-        else {
-            throw ActionSchedulingError.channelCapacityExceeded(channel)
-        }
-        guard
-            channel.isEmpty || Set(channelCounts.keys).union(preparingChannels.keys).contains(channel)
-                || Set(channelCounts.keys).union(preparingChannels.keys).subtracting([""]).count < maximumChannels
-        else {
+        let prefixes = Self.businessRoute(submitted.channel)
+        let liveNames = activeBusinessChannels.union(preparingChannels.keys)
+        guard liveNames.union(prefixes).count <= maximumChannels else {
             throw ActionSchedulingError.channelCountExceeded
         }
+        // Prefer the destination diagnostic when more than one prefix is saturated.
+        for name in prefixes.reversed() {
+            guard channelCounts[name, default: 0] + preparingChannels[name, default: 0] < capacityPerChannel else {
+                throw ActionSchedulingError.channelCapacityExceeded(name)
+            }
+        }
         preparationCount += 1
-        preparingChannels[channel, default: 0] += 1
+        for name in prefixes { preparingChannels[name, default: 0] += 1 }
         defer {
             preparationCount -= 1
-            if preparingChannels[channel] == 1 {
-                preparingChannels[channel] = nil
-            } else {
-                preparingChannels[channel, default: 0] -= 1
+            for name in prefixes {
+                preparingChannels[name, default: 0] -= 1
+                if preparingChannels[name] == 0 { preparingChannels[name] = nil }
             }
         }
         let ticket = try await ActionTagRuntime.$current.withValue(.init(boundary: submitted.scope)) {
@@ -381,12 +385,6 @@ public actor ChannelScheduler {
                 return invocation.executionID
             }
             let snapshot = try resultLedger.checkCapacity(invocation)
-            guard channel.isEmpty || channelCounts[channel] != nil || channelCounts.count < maximumChannels else {
-                throw ActionSchedulingError.channelCountExceeded
-            }
-            guard channel.isEmpty || channelCounts[channel, default: 0] < capacityPerChannel else {
-                throw ActionSchedulingError.channelCapacityExceeded(channel)
-            }
             let state = try state(for: invocation.envelope, owner: invocation.owner)
             let isOpening = invocation.scope == .start
             let cost = isOpening || channel.isEmpty ? 1 : 0
@@ -397,16 +395,16 @@ public actor ChannelScheduler {
             try invocation.admissionTicket.admit(in: state.lifetime)
             resultLedger.reserve(invocation, snapshot: snapshot)
             scopes[key] = state
-            let main = mains[state.mainKey] ?? MainChannel()
-            mains[state.mainKey] = main
-            let lane = channel.isEmpty ? main.lane : channel
+            let order = sources[state.sourceKey] ?? SourceOrder()
+            sources[state.sourceKey] = order
+            let route = [order.rootChannel] + prefixes
             let job = Job(
-                nodeID: UUID(), lane: lane, boundary: invocation.scope,
+                nodeID: UUID(), route: route, boundary: invocation.scope,
                 ancestors: state.stack.map(\.id),
                 markerCost: cost, kind: definition.kind, resources: required, invocation: invocation)
             if let closingTicket {
                 let close = Job(
-                    nodeID: UUID(), lane: lane, boundary: .end, ancestors: state.stack.map(\.id),
+                    nodeID: UUID(), route: route, boundary: .end, ancestors: state.stack.map(\.id),
                     markerCost: 1, kind: definition.kind, resources: required,
                     invocation: try submitted.preparing(closingTicket, lease: lease))
                 state.groups[job.id] = Group(close: close)
@@ -417,18 +415,26 @@ public actor ChannelScheduler {
             state.pendingMainAndGroupPhases += cost
             state.acceptedActions += 1
             state.pending += 1
-            if !channel.isEmpty { channelCounts[channel, default: 0] += 1 }
-            append(job, to: main)
+            for name in prefixes { channelCounts[name, default: 0] += 1 }
+            append(job, to: order)
             executionLedger.admit(invocation, kind: definition.kind)
             publishExecutions()
             diagnostics.record(invocation, kind: definition.kind, phase: .admitted, effect: .notStarted)
-            advance(state.mainKey)
+            advance(state.sourceKey)
             return invocation.executionID
         } catch {
             await executor.discard(ticket)
             if let closingTicket { await executor.discard(closingTicket) }
             throw error
         }
+    }
+
+    private static func businessRoute(_ path: String) -> [String] {
+        var prefixes: [String] = []
+        for part in path.split(separator: ".") {
+            prefixes.append(prefixes.last.map { $0 + "." + part } ?? String(part))
+        }
+        return prefixes
     }
 
     private func validateCapacity(_ state: ScopeState, opening: Bool, cost: Int) throws {
@@ -457,56 +463,55 @@ public actor ChannelScheduler {
         state.admissionTickets[request.executionID] = request.admissionTicket
         state.stack.removeLast()
         if !state.failedGroups.contains(opening.id), let group = state.groups[opening.id],
-            let main = mains[state.mainKey]
+            let order = sources[state.sourceKey]
         {
             state.pendingMainAndGroupPhases += 1
-            append(group.close, to: main)
-            advance(state.mainKey)
+            append(group.close, to: order)
+            advance(state.sourceKey)
         }
     }
 
     /// Snapshot only preceding unfinished phases. An open group has no pending end until its close arrives.
-    private func append(_ job: Job, to main: MainChannel) {
-        let dependencies = main.unfinished.values.filter { earlier in
+    private func append(_ job: Job, to order: SourceOrder) {
+        let dependencies = order.unfinished.values.filter { earlier in
             if earlier.scopeKey != job.scopeKey && scopes[earlier.scopeKey]?.failure != nil { return false }
-            if earlier.invocation.channel.isEmpty { return true }
-            if job.invocation.channel.isEmpty && job.boundary == .start { return true }
             if earlier.boundary == .start && job.ancestors.contains(earlier.id) { return true }
             return job.boundary == .end && (earlier.id == job.id || earlier.ancestors.contains(job.id))
         }
-        main.dependencies[job.nodeID] = Set(dependencies.map(\.nodeID))
-        main.unfinished[job.nodeID] = job
-        main.queue.append(job)
+        order.dependencies[job.nodeID] = Set(dependencies.map(\.nodeID))
+        order.unfinished[job.nodeID] = job
+        order.queue.append(job)
     }
 
-    /// Scan in admission order. A blocked business lane holds only that lane and its lexical descendants.
-    private func advance(_ mainKey: MainKey) {
-        guard let main = mains[mainKey] else { return }
+    /// Keep later routes through a blocked node in source order while releasing independent branches.
+    private func advance(_ sourceKey: SourceKey) {
+        guard let order = sources[sourceKey] else { return }
         var held: Set<String> = []
         var retained: [Job] = []
-        for job in main.queue {
+        for job in order.queue {
             guard let state = scopes[job.scopeKey] else { continue }
             if job.ancestors.contains(where: state.failedGroups.contains) {
                 discard(job)
-            } else if held.contains(job.lane)
-                || !(main.dependencies[job.nodeID] ?? []).isDisjoint(with: main.unfinished.keys)
+            } else if !held.isDisjoint(with: job.route)
+                || !(order.dependencies[job.nodeID] ?? []).isDisjoint(with: order.unfinished.keys)
             {
                 held.insert(job.lane)
                 retained.append(job)
             } else {
-                lanes[job.lane, default: Channel()].queued.append(job)
-                startChannel(job.lane)
+                route(job)
             }
         }
-        main.queue = retained
-        if main.unfinished.isEmpty && !scopes.values.contains(where: { $0.mainKey == mainKey && !$0.groups.isEmpty }) {
-            mains[mainKey] = nil
+        order.queue = retained
+        if order.unfinished.isEmpty
+            && !scopes.values.contains(where: { $0.sourceKey == sourceKey && !$0.groups.isEmpty })
+        {
+            sources[sourceKey] = nil
         }
     }
 
     private func retirePhase(_ job: Job, state: ScopeState) {
-        mains[state.mainKey]?.unfinished[job.nodeID] = nil
-        mains[state.mainKey]?.dependencies[job.nodeID] = nil
+        sources[state.sourceKey]?.unfinished[job.nodeID] = nil
+        sources[state.sourceKey]?.dependencies[job.nodeID] = nil
         state.pendingMainAndGroupPhases -= job.markerCost
     }
     /// Seals the root group and joins all accepted work. Only one finish waiter is admitted.
@@ -522,7 +527,7 @@ public actor ChannelScheduler {
             state.failure = state.failure ?? ActionSchedulingError.invalidSchedule
             cancelJobs(key: key)
         }
-        advance(state.mainKey)
+        advance(state.sourceKey)
         finalizeIfReady(key)
         let outcome = await withTaskCancellationHandler {
             await state.completion.value
@@ -582,7 +587,7 @@ public actor ChannelScheduler {
         let selected = scopes.filter {
             selection.matches(
                 $0.key, session: $0.value.sessionID,
-                incarnation: $0.value.mainKey.incarnation)
+                incarnation: $0.value.sourceKey.incarnation)
         }
         let preparations = admissionWork.values.filter { request, _ in
             let key = SchedulingKey(request.envelope, owner: request.owner)
@@ -602,7 +607,7 @@ public actor ChannelScheduler {
             task.cancel()
         }
         for key in selected.keys { beginCancellation(key, retainBoundary: retainBoundary) }
-        for mainKey in Set(selected.values.map(\.mainKey)) { advance(mainKey) }
+        for sourceKey in Set(selected.values.map(\.sourceKey)) { advance(sourceKey) }
         for (_, task) in preparations { _ = await task.result }
         for state in selected.values { _ = await state.completion.value }
         return selected.values.allSatisfy { $0.cleanupErrors.isEmpty }
@@ -610,8 +615,8 @@ public actor ChannelScheduler {
 
     public func cancel(resources revoked: Set<ResourceID>) async {
         var keys: Set<SchedulingKey> = []
-        for main in mains.values {
-            for job in main.unfinished.values where !job.resources.isDisjoint(with: revoked) {
+        for order in sources.values {
+            for job in order.unfinished.values where !job.resources.isDisjoint(with: revoked) {
                 keys.insert(job.scopeKey)
             }
         }
@@ -621,7 +626,7 @@ public actor ChannelScheduler {
         }
         let selected = scopes.filter { keys.contains($0.key) }
         for key in selected.keys { beginCancellation(key) }
-        for mainKey in Set(selected.values.map(\.mainKey)) { advance(mainKey) }
+        for sourceKey in Set(selected.values.map(\.sourceKey)) { advance(sourceKey) }
         for state in selected.values { _ = await state.completion.value }
     }
 
@@ -655,7 +660,33 @@ public actor ChannelScheduler {
         running.task.cancel()
     }
 
+    private func route(_ job: Job) {
+        let root = job.route[0]
+        lanes[root, default: Channel()].queued.append(job)
+        startChannel(root)
+    }
+
     private func startChannel(_ channel: String) {
+        while lanes[channel]?.running == nil, let job = lanes[channel]?.queued.first {
+            if job.lane == channel {
+                if job.boundary == .start, lanes[channel]?.forwarded.isEmpty == false { return }
+                executeHead(on: channel)
+                return
+            }
+            guard let position = job.route.firstIndex(of: channel) else {
+                preconditionFailure("Queued phase outside its route")
+            }
+            let child = job.route[position + 1]
+            lanes[channel]?.queued.removeFirst()
+            lanes[channel]?.forwarded.insert(job.nodeID)
+            if position > 0 && job.boundary != .end { releaseCapacity(on: channel) }
+            lanes[child, default: Channel()].queued.append(job)
+            startChannel(child)
+        }
+        if lanes[channel]?.isIdle == true { lanes[channel] = nil }
+    }
+
+    private func executeHead(on channel: String) {
         guard lanes[channel]?.running == nil,
             let job = lanes[channel]?.queued.first, admission?.isOpen != false || job.boundary == .end
         else { return }
@@ -762,9 +793,11 @@ public actor ChannelScheduler {
             if outcome.failed {
                 state.failedGroups.insert(job.id)
                 group.openingFailure = outcome
-                if state.failure == nil, let main = mains[state.mainKey], main.unfinished[group.close.nodeID] == nil {
+                if state.failure == nil, let order = sources[state.sourceKey],
+                    order.unfinished[group.close.nodeID] == nil
+                {
                     state.pendingMainAndGroupPhases += 1
-                    append(group.close, to: main)
+                    append(group.close, to: order)
                 }
             }
             state.groups[job.id] = group
@@ -844,13 +877,17 @@ public actor ChannelScheduler {
     }
 
     private func pump(after job: Job, state: ScopeState) {
-        if lanes[job.lane]?.count == 0 { lanes[job.lane] = nil }
-        startChannel(job.lane)
+        finishRoute(job)
         if state.failure != nil { unwind(job.scopeKey) }
-        advance(state.mainKey)
+        advance(state.sourceKey)
         finalizeIfReady(job.scopeKey)
         startResultDelivery()
     }
+    private func finishRoute(_ job: Job) {
+        for name in job.route.dropLast() { lanes[name]?.forwarded.remove(job.nodeID) }
+        for name in job.route.reversed() { startChannel(name) }
+    }
+
     private func beginCancellation(_ key: SchedulingKey, retainBoundary: Bool = false) {
         guard let state = scopes[key] else { return }
         state.retainCancelledBoundary = retainBoundary
@@ -867,14 +904,14 @@ public actor ChannelScheduler {
     private func cancelJobs(key: SchedulingKey) {
         guard let state = scopes[key] else { return }
         state.stack.removeAll()
-        if let main = mains[state.mainKey] {
-            let cancelled = Set(main.unfinished.values.filter { $0.scopeKey == key }.map(\.nodeID))
-            for survivor in main.queue where survivor.scopeKey != key {
-                main.dependencies[survivor.nodeID]?.subtract(cancelled)
+        if let order = sources[state.sourceKey] {
+            let cancelled = Set(order.unfinished.values.filter { $0.scopeKey == key }.map(\.nodeID))
+            for survivor in order.queue where survivor.scopeKey != key {
+                order.dependencies[survivor.nodeID]?.subtract(cancelled)
             }
         }
         var retired: [Job] = []
-        mains[state.mainKey]?.queue.removeAll { job in
+        sources[state.sourceKey]?.queue.removeAll { job in
             if job.scopeKey == key {
                 retired.append(job)
                 return true
@@ -896,10 +933,14 @@ public actor ChannelScheduler {
                 }
                 running.task.cancel()
             }
-            if lanes[name]?.count == 0 { lanes[name] = nil } else { startChannel(name) }
         }
         for job in retired {
-            if job.boundary == .end { retirePhase(job, state: state) } else { discard(job) }
+            if job.boundary == .end {
+                retirePhase(job, state: state)
+                finishRoute(job)
+            } else {
+                discard(job)
+            }
         }
         unwind(key)
         startResultDelivery()
@@ -907,21 +948,20 @@ public actor ChannelScheduler {
 
     /// Cleanup receives the reserved end credential, including when the model never emitted a close.
     private func unwind(_ key: SchedulingKey) {
-        guard let state = scopes[key], let main = mains[state.mainKey],
-            !main.unfinished.values.contains(where: { $0.scopeKey == key }),
+        guard let state = scopes[key], let order = sources[state.sourceKey],
+            !order.unfinished.values.contains(where: { $0.scopeKey == key }),
             let group = state.groups.values.filter(\.opened).max(by: {
                 $0.close.ancestors.count < $1.close.ancestors.count
             })
         else { return }
         state.pendingMainAndGroupPhases += 1
-        main.unfinished[group.close.nodeID] = group.close
-        lanes[group.close.lane, default: Channel()].queued.append(group.close)
-        startChannel(group.close.lane)
+        order.unfinished[group.close.nodeID] = group.close
+        route(group.close)
     }
 
     private func discardClosingTicket(_ close: Job, state: ScopeState) {
-        if mains[state.mainKey]?.unfinished[close.nodeID] != nil {
-            mains[state.mainKey]?.queue.removeAll { $0.nodeID == close.nodeID }
+        if sources[state.sourceKey]?.unfinished[close.nodeID] != nil {
+            sources[state.sourceKey]?.queue.removeAll { $0.nodeID == close.nodeID }
             retirePhase(close, state: state)
         }
         state.groups[close.id] = nil
@@ -936,7 +976,9 @@ public actor ChannelScheduler {
 
     private func discard(_ job: Job) {
         guard job.boundary != .end, discards[job.id] == nil else { return }
-        releaseCapacity(on: job.invocation.channel)
+        for name in job.route.dropFirst() where lanes[name]?.forwarded.contains(job.nodeID) != true {
+            releaseCapacity(on: name)
+        }
         discards[job.id] = Task {
             if let ticket = job.invocation.prepared { await executor.discard(ticket) }
             guard let state = scopes[job.scopeKey] else { return }
@@ -950,8 +992,9 @@ public actor ChannelScheduler {
             executionTransition(job.id, to: .cancelled)
             resultLedger.complete(job.invocation, status: .cancelled, effect: .notStarted, failure: .cancelled)
             diagnostics.record(job.invocation, kind: job.kind, phase: .cancelled, effect: .notStarted)
+            finishRoute(job)
             if state.failure != nil { unwind(job.scopeKey) }
-            advance(state.mainKey)
+            advance(state.sourceKey)
             finalizeIfReady(job.scopeKey)
             startResultDelivery()
         }

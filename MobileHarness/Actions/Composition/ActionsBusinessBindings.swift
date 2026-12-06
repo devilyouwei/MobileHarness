@@ -113,6 +113,7 @@
     }
     @MainActor public struct ActionsBusinessBindings {
         public let presentForegroundTask: @MainActor @Sendable (ForegroundTaskJournal) -> Void
+        public let editorRequests: UIRequests<EditorWindowRequest, String>?
         public let artifactStreaming: (any ArtifactStreaming)?
         public let writerArtifacts: (any WriterArtifactsControlling)?
         public let writerModel: (@Sendable () async throws -> ChatModel)?
@@ -141,6 +142,7 @@
         public init(
             catalog: ActionCatalogSnapshot, capabilities: ActionCapabilityNode,
             presentForegroundTask: @escaping @MainActor @Sendable (ForegroundTaskJournal) -> Void = { _ in },
+            editorRequests: UIRequests<EditorWindowRequest, String>? = nil,
             artifactStreaming: (any ArtifactStreaming)? = nil,
             writerArtifacts: (any WriterArtifactsControlling)? = nil,
             writerModel: (@Sendable () async throws -> ChatModel)? = nil,
@@ -170,6 +172,7 @@
             makeVoice: @escaping @MainActor (ActionsVoiceHost) throws -> ActionsVoiceExecution
         ) {
             self.presentForegroundTask = presentForegroundTask
+            self.editorRequests = editorRequests
             self.artifactStreaming = artifactStreaming
             self.writerArtifacts = writerArtifacts
             self.writerModel = writerModel

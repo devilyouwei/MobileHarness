@@ -4,7 +4,7 @@
 
 `ActionRegistration` projects an Actions declaration into the XML parser's alias, tag form and argument keys. Projection from an installed declaration preserves its scheduling route. The role binding specifies the function path and alias. Ordinary calls always exist. An Action with paired phases also accepts an opening and a closing on the matching lexical frame. The declaration marks caller-mounted Actions. These use normal XML resolution and stay outside scheduled Action admission.
 
-`ToolRegistration` projects documentation, required and optional parameters, constraints and enumerated values into a native function schema. Native arguments travel as strings. Internal Action and tool grants authorize code-owned output and have no model alias.
+`ToolRegistration` binds an alias and wraps the Actions-owned `ActionToolContext` in a native function definition. FunctionContracts supplies the argument schema and scalar checks. Native arguments retain JSON scalar types. Numeric and boolean declarations accept their native type and string representations. Internal Action and tool grants authorize code-owned output and have no model alias.
 
 [Role resources](../../../README.md#role-configuration) declare startup paths and peer channels. The Actions module renders the mounted Markdown and samples media. CapabilityRegistry handles resolution and authority. Communication restrictions derive a subset of a validated role configuration.
 

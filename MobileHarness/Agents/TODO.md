@@ -2,13 +2,7 @@
 
 Review one numbered item at a time with the user. Each item is a proposal awaiting a decision. Keep its number stable while other items are removed. Remove an item once its agreed change has been implemented and verified, or once the user explicitly discards it. Delete this file when the last item is removed. Deletion of the file marks completion of the review.
 
-## Execution and communication
-
-- **05. Ordinary inputs and execution receipts share a payload type.** `AgentInput` carries Tool results, Action results and execution lifecycle events. Action completion has both `.actionResult` and `.executionFeedback(.actionFinished)` forms. Review a typed execution-receipt entry point and one terminal representation. Verify owner validation, correlation, duplicate delivery and round settlement, including any custom Agent consumers. [Input payload](Support/Core/AgentInput.swift) · [Delivery adapter](Support/Execution/AgentExecutionFeedbackDelivery.swift) · [Assistant receiver](Assistant/Workflow/AssistantChatRoundFeedback.swift)
-
 ## Local state and control
-
-- **06. VisionPerception wraps camera presentation state as an input message.** The UI listener packages busy state, preview identity and saved media identity into `CameraStateObservation`. The receiver branches directly to a state update before ordinary classification. Review direct snapshot updates and the corresponding camera classification branch. Verify sequence checks, listener shutdown and continued admission of user shutter requests. [UI listener](VisionPerception/Input/VisionPerceptionUI.swift) · [Classification](VisionPerception/Input/CameraSignalSelection.swift) · [State update](VisionPerception/Workflow/VisionRequestWorkflow.swift)
 
 - **07. Host interruption enters Assistant as an observation.** The execution session wraps host interrupt and cancel commands in an `assistant.control` message and calls the ordinary receive method. Review a typed lifecycle entry point. Verify that host interruption still joins cleanup and that peer-originated interruptions still use their authenticated Gateway route. [Host caller](Assistant/AssistantExecutionSession.swift) · [Control payload](Assistant/Workflow/AssistantSessionControl.swift) · [Receiver](Assistant/Input/AssistantChatInput.swift)
 

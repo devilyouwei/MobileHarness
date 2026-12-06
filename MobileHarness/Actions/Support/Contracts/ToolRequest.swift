@@ -3,11 +3,15 @@ import Foundation
 public struct ToolRequest: Equatable, Sendable {
     public let id: String
     public let toolPath: String
-    public let arguments: [String: String]
+    public let scalarArguments: [String: ActionArgumentValue]
+    public var arguments: [String: String] { scalarArguments.mapValues(\.text) }
     public init(id: String, toolPath: String, arguments: [String: String] = [:]) {
+        self.init(id: id, toolPath: toolPath, scalarArguments: arguments.mapValues(ActionArgumentValue.string))
+    }
+    public init(id: String, toolPath: String, scalarArguments: [String: ActionArgumentValue]) {
         self.id = id
         self.toolPath = toolPath
-        self.arguments = arguments
+        self.scalarArguments = scalarArguments
     }
 }
 
@@ -19,7 +23,7 @@ extension FunctionInvocation {
     ) {
         let address = ActionIdentifier(path: tool.toolPath) ?? .init(domain: "", module: "", function: tool.toolPath)
         self.init(
-            call: .init(actionPath: address, parameters: tool.arguments),
+            call: .init(actionPath: address, scalarArguments: tool.scalarArguments),
             context: context,
             executionID: tool.id, results: ActionReportStore(), attachment: attachment, batchID: batchID)
     }
@@ -29,7 +33,7 @@ extension ActionInvocation {
     public init(tool: ToolRequest, context: ActionExecutionContext) {
         let input = FunctionInvocation(tool: tool, context: context)
         self.init(
-            call: .init(actionPath: input.call.actionPath, parameters: input.call.parameters),
+            functionRequest: input.call,
             context: context, executionID: tool.id)
     }
 }

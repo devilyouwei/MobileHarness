@@ -105,9 +105,9 @@ private func behaviorInvocation(_ function: String, parameters: [String: String]
         }
     }
     #expect(await assembly.tools.handler(for: "Agent.Task.startTask") == nil)
-    #expect(await assembly.tools.handler(for: "Artifacts.open") != nil)
-    #expect(await assembly.tools.handler(for: "Artifacts.Files.read") != nil)
-    #expect(await assembly.tools.handler(for: "Artifacts.Workspace.perform") == nil)
+    #expect(await assembly.tools.handler(for: "Editor.openWorkspace") != nil)
+    #expect(await assembly.tools.handler(for: "Editor.Files.viewLines") != nil)
+    #expect(await assembly.tools.handler(for: "Editor.Workspace.perform") == nil)
     try CapabilityCoverage.validate(
         actions: assembly.actions, toolPaths: assembly.toolPaths,
         capabilities: [
@@ -238,10 +238,10 @@ private func behaviorInvocation(_ function: String, parameters: [String: String]
     let invalid = try #require(
         try await executor.execute(
             ToolCall(
-                id: UUID().uuidString, toolPath: "Camera.flip", arguments: ["unexpected": "yes"]),
+                id: UUID().uuidString, toolPath: "Camera.flip", arguments: ["facing": "front", "unexpected": "yes"]),
             envelope: envelope))
     #expect(invalid.isError)
-    #expect(invalid.value.contains("invalidKeys"))
+    #expect(invalid.value == ActionArguments.ValidationError.invalidKeys.errorDescription)
     for arguments in [[:], ["facing": "rear"], ["facing": ""], ["facing": "Front"]] {
         let rejected = try #require(
             try await executor.execute(

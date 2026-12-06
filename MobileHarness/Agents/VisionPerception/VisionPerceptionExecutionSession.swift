@@ -105,7 +105,6 @@ public actor VisionPerceptionExecutionSession {
     private func removeRegistration() async {
         guard registeredForCleanup else { return }
         do {
-            await agent.finishPresentation()
             try await manager.remove(.visionPerception)
             registeredForCleanup = false
         } catch {

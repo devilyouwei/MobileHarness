@@ -18,6 +18,7 @@ public struct BehaviorAssembly: Sendable {
         foregroundTasks: (any ForegroundTaskAccess)? = nil, speaking: (any SpeakingPolicyAccess)? = nil,
         messenger: (any PeerMessageSending)? = nil, ui: UIContainer? = nil, diagnostics: DiagnosticsSources? = nil,
         vision: VisionContainer? = nil, arm: NexArmControlService? = nil,
+        cameraActivity: CameraActivityState? = nil,
         cameraExecution: (@MainActor @Sendable () -> CameraExecutionFacts)? = nil,
         nativeDevice: (any NativeDeviceCapabilities)? = nil,
         applicationLanguage: @escaping @Sendable () -> String? = { nil },
@@ -50,7 +51,7 @@ public struct BehaviorAssembly: Sendable {
     ) throws {
         let modules = CapabilityModules.builtIn(
             foregroundTasks: foregroundTasks, speaking: speaking, ui: ui, diagnostics: diagnostics, vision: vision,
-            arm: arm, cameraExecution: cameraExecution,
+            arm: arm, cameraActivity: cameraActivity, cameraExecution: cameraExecution,
             nativeDevice: nativeDevice,
             applicationLanguage: applicationLanguage,
             presentation: presentation, playback: playback, pose: pose,

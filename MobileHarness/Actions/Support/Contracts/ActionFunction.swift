@@ -136,8 +136,15 @@ public struct ActionFunction: Sendable {
     /// Canonical wire-level checks. Domain decoders enforce their tighter constraints before effects.
     public func validateInput(_ call: FunctionRequest) throws {
         guard call.actionPath == path else { throw ActionExecutionError.invalidInvocation }
-        guard call.parameters.count <= FunctionContractLimits.parameters,
-            call.parameters.allSatisfy({ $0.key.utf8.count <= FunctionContractLimits.parameterKeyBytes })
+        for (key, value) in call.scalarArguments {
+            if case .string = value { continue }
+            guard let declaration else { continue }
+            guard let parameter = declaration.parameters.first(where: { $0.name == key }),
+                value.accepts(parameter.valueType)
+            else { throw ActionArguments.ValidationError.invalidValue(key) }
+        }
+        guard call.scalarArguments.count <= FunctionContractLimits.parameters,
+            call.scalarArguments.allSatisfy({ $0.key.utf8.count <= FunctionContractLimits.parameterKeyBytes })
         else { throw ActionArguments.ValidationError.invalidKeys }
     }
 

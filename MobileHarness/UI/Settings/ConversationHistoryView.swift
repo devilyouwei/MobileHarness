@@ -440,7 +440,7 @@ import Foundation
                             .foregroundStyle(turn.isReACT == true ? Color.orange : Color.secondary).frame(width: 24)
                     }
                     VStack(alignment: .leading, spacing: 6) {
-                        Text(verbatim: turn.displayInput).lineLimit(2)
+                        Text(verbatim: turn.displayInput).lineLimit(2).truncationMode(.tail)
                             .foregroundStyle(turn.isReACT == true ? Color.orange : Color.primary)
                         Text(verbatim: turn.outputSummary(appCopy)).font(.subheadline).lineLimit(2)
                             .foregroundStyle(.secondary)
@@ -654,11 +654,11 @@ import Foundation
 
         var body: some View {
             Form {
-                Section(appCopy.text("User Request")) {
-                    if turn.isReACT == true {
-                        Text(appCopy.text("ReACT · Execution observations")).font(.caption).foregroundStyle(.orange)
-                    }
-                    selectable(turn.displayInput)
+                if let observations = turn.actionObservationResults {
+                    Section(appCopy.text("ReACT · Execution observations")) { selectable(observations) }
+                }
+                if let request = turn.detailUserRequest {
+                    Section(appCopy.text("User Request")) { selectable(request) }
                 }
                 Section(appCopy.text("Assistant Response")) {
                     if !turn.response.isEmpty {

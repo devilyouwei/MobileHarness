@@ -940,15 +940,15 @@ public actor AgentOutputRouter {
                 }
                 try Task.checkCancellation()
                 guard !isCancelled(OutputScope(envelope)) else { throw CancellationError() }
-                if let round = envelope.roundID, descriptor.inputs.contains(.executionFeedback),
+                if let round = envelope.roundID, descriptor.executionContracts.contains(ExecutionFeedback.contract),
                     openRounds[RoundKey(owner: owner, id: round)] == nil
                 {
                     throw CancellationError()
                 }
                 let feedback: ActionFeedback
-                if descriptor.inputs.contains(.executionFeedback) {
+                if descriptor.executionContracts.contains(ExecutionFeedback.contract) {
                     feedback = .terminal
-                } else if descriptor.inputs.contains(.actionResult) {
+                } else if descriptor.executionContracts.contains(ExecutionFeedback.actionResultContract) {
                     feedback = envelope.roundID == nil ? actionFeedback : .terminal
                 } else {
                     feedback = .none
@@ -975,7 +975,7 @@ public actor AgentOutputRouter {
             }
         case .tool(let call):
             let owner = try await executionOwner(envelope)
-            if let round = envelope.roundID, descriptor.inputs.contains(.executionFeedback),
+            if let round = envelope.roundID, descriptor.executionContracts.contains(ExecutionFeedback.contract),
                 openRounds[RoundKey(owner: owner, id: round)] == nil
             {
                 throw CancellationError()
@@ -1015,7 +1015,7 @@ public actor AgentOutputRouter {
             }
         case .roundStarted:
             guard let id = envelope.roundID, case .roundStarted(let startedID) = envelope.output,
-                id == startedID, descriptor.inputs.contains(.executionFeedback)
+                id == startedID, descriptor.executionContracts.contains(ExecutionFeedback.contract)
             else { throw CommunicationError.invalidPayload }
             let owner = try await executionOwner(envelope)
             let key = RoundKey(owner: owner, id: id)

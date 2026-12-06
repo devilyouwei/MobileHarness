@@ -6,7 +6,7 @@ AssistantHistoryStore serializes history mutations. AssistantRecordStore uses se
 
 Business input, generated text, tool calls and action outcomes survive clearing the request log. Diagnostic prompt images come from that log. Recovery preserves interrupted request evidence and leaves execution decisions to Assistant.
 
-The model identity is saved at dispatch for the first round and each ReACT round. Individual request detail attaches ordered prompt attempts from ModelRequestLog. Clearing request logs removes transport evidence and leaves the business text available.
+The model identity is saved at dispatch for the first round and each ReACT round. Timeline pages carry up to 240 characters of the recorded action observations with an ellipsis when shortened. Individual request detail reads the full observations and attaches ordered prompt attempts from ModelRequestLog. Clearing request logs removes transport evidence and leaves the business text available.
 
 Interruption settlement updates the dispatched request by ID. Storage validates and concatenates unique UTF-8 ranges in submission order. The response stores structured `replyTruncation` evidence alongside the retained text and original generation. The SQLite writer removes the reserved interruption marker from Assistant text and drops legacy `markerText` metadata. Full model traffic remains in [ModelRequestLog](../ModelRequestLog/README.md). The same settlement can be retried. Conflicting results are rejected. Tool pairing and the Action journal are preserved. Confirmed keyword decisions are also associated with the matching admitted ASR input when available.
 

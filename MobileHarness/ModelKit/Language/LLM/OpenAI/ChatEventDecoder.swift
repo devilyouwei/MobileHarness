@@ -5,14 +5,12 @@ import ModelKit
 /// Incremental SSE framing. Only the current frame is retained; completed frames release their bytes.
 struct ChatEventDecoder {
     let toolNames: [String: String]
-    private let integerStringParameters: [String: Set<String>]
     private let timing: ChatTiming?
     init(
-        toolNames: [String: String] = [:], integerStringParameters: [String: Set<String>] = [:],
+        toolNames: [String: String] = [:],
         timing: ChatTiming? = nil
     ) {
         self.toolNames = toolNames
-        self.integerStringParameters = integerStringParameters
         self.timing = timing
     }
     private struct Pending {
@@ -315,35 +313,12 @@ struct ChatEventDecoder {
             throw failure(.undeclaredTool, stage: .completion, field: "name", index: index, name: wireName)
         }
         guard let raw = item["arguments"] as? String,
-            let arguments = stringArguments(raw, acceptingIntegers: integerStringParameters[name] ?? [])
+            let fields = try? JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [String: Any],
+            fields.values.allSatisfy({ $0 is String || $0 is NSNumber })
         else {
             throw failure(.invalidToolArguments, stage: .toolEnd, field: "arguments", index: index, name: wireName)
         }
-        return ChatToolCall(id: id, name: name, argumentsJSON: arguments)
-    }
-
-    private func stringArguments(_ raw: String, acceptingIntegers allowed: Set<String>) -> String? {
-        let data = Data(raw.utf8)
-        if (try? JSONDecoder().decode([String: String].self, from: data)) != nil { return raw }
-        guard !allowed.isEmpty, let fields = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            return nil
-        }
-        var strings: [String: String] = [:]
-        for (key, value) in fields {
-            if let string = value as? String {
-                strings[key] = string
-                continue
-            }
-            guard allowed.contains(key), let number = value as? NSNumber,
-                CFGetTypeID(number) != CFBooleanGetTypeID(),
-                !["f", "d"].contains(String(cString: number.objCType)),
-                let integer = Int(number.stringValue)
-            else { return nil }
-            strings[key] = String(integer)
-        }
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = .sortedKeys
-        return (try? encoder.encode(strings)).map { String(decoding: $0, as: UTF8.self) }
+        return ChatToolCall(id: id, name: name, argumentsJSON: raw)
     }
 
     private func validateNonCallItem(_ item: [String: Any]) throws {

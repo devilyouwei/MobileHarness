@@ -19,18 +19,18 @@ System ("")
 ├── wait         [scheduled action]
 ├── send         [scheduled action, requires a peer messaging port]
 ├── GlobalState  [session state]
-└── Album, Artifacts, Avatar, Camera, Device, Diagnostics, Expression,
+└── Album, Editor, Avatar, Camera, Device, Diagnostics, Expression,
     History, NexArm, Settings, Speech, Task, UI, Web  [direct App nodes when bound]
 ```
 
 | Command | Observable effect |
 | --- | --- |
-| `load` / `unload` | Change the app, module or Action paths visible to this role and session on its next request. Loading includes ancestors and required children. A module opens its direct actions, and an exact Action path selects that leaf. Unloading releases the named dynamic selection. Pass `recursive="true"` to also release descendant selections. By default other loads continue to expose their members and ancestor headings. |
+| `load` / `unload` | Change the app, module or Action paths visible to this role and session on its next request. Loading includes ancestors and required children. A module opens its direct actions, and an exact Action path selects that leaf. Load returns an operation/path receipt. Unload releases the named dynamic selection and completes without a value. Pass `recursive="true"` to also release descendant selections. By default other loads continue to expose their members and ancestor headings. |
 | `set` / `unset` | Set or remove a string in the root’s `GlobalState` map. Loaded apps share the same role/session scope. A fresh session starts empty. |
 | `wait` | Delay or join scheduled work on the current source. The [execution scheduler](../Support/Shell/README.md) owns ordering, cancellation and settlement. |
 | `send` | Deliver text to a peer Agent through the injected messaging port. This Action is present only when the host binds that port; Gateway remains the peer transport. |
 
-[SystemActions](SystemActions.swift) implements the root commands. The wait declaration directly names startWait and endWait. Its macro builds the internal phase adapter. startWait delegates directly to wait, which owns duration parsing and sleeping. The initializer injects the clock once; generated run and start callbacks capture the same Node instance. Both a single call and an opening accept an optional duration. An absent duration completes immediately; a supplied value is validated inside wait. The matching closing joins that frame's descendants without delaying a second time. The root schedules wait. The mount view marks `load`, `unload`, `set` and `unset` for caller-local dispatch. They use SystemSession, an injected port; SystemActionApp binds that port to a mutex-protected candidate mount and commits it only after success. A Node without a bound session can wait but rejects mount/cache mutations. `send` delegates to a host-injected peer messaging port and preserves the original FunctionInput for reply correlation. [System.xcstrings](Resources/System.xcstrings) supplies their English and Chinese documentation.
+[SystemActions](SystemActions.swift) implements the root commands. The wait declaration directly names startWait and endWait. Its macro builds the internal phase adapter. startWait delegates directly to wait, which owns duration parsing and sleeping. The initializer injects the clock once; generated run and start callbacks capture the same Node instance. Both a single call and an opening accept an optional duration. An absent duration completes immediately; a supplied value is validated inside wait. The matching closing joins that frame's descendants without delaying a second time. The root schedules wait. The mount view marks `load`, `unload`, `set` and `unset` for caller-local dispatch. Their mounted and ordinary entry points share the generated typed argument adapters. They use SystemSession, an injected port; SystemActionApp binds that port to a mutex-protected candidate mount and commits it only after success. A Node without a bound session can wait but rejects mount/cache mutations. `send` delegates to a host-injected peer messaging port and preserves the original FunctionInput for reply correlation. [System.xcstrings](Resources/System.xcstrings) supplies their English and Chinese documentation.
 
 The mount reflects its directory through toMarkdown after load or unload. The Markdown hierarchy represents expanded and available branches directly, without a duplicate tree State. A deep load retains ancestors as context.
 
@@ -44,7 +44,7 @@ Use this Node as the root example: constructor-injected services, computed State
 
 ## App capability tree
 
-Read each address from its App down to its leaf, for example `Artifacts.Files.read`. The diagram follows the compiled App entries and their explicit child definitions. The permanent root also has its own [System members](#root-capability-tree).
+Read each address from its App down to its leaf, for example `Editor.Files.viewLines`. The diagram follows the compiled App entries and their explicit child definitions. The permanent root also has its own [System members](#root-capability-tree).
 
 - `[action]` is a model-discoverable command when its handler is bound and the caller has access.
 - `[state]` is a read-only projection when its reader is bound.
@@ -72,29 +72,35 @@ System ("")
 │   ├── resume  [action]
 │   ├── selection  [state]
 │   └── zoomPhoto  [action]
-├── Artifacts
+├── Editor
 │   ├── Files
-│   │   ├── edit  [action]
-│   │   ├── list  [action]
-│   │   ├── move  [action]
-│   │   ├── read  [action]
-│   │   ├── remove  [action]
-│   │   ├── removeTree  [action]
-│   │   ├── replace  [action]
-│   │   └── search  [action]
-│   ├── delete  [action]
-│   ├── describe  [action]
-│   ├── diff  [action]
-│   ├── open  [action]
-│   ├── preview  [action]
-│   ├── publish  [action]
-│   ├── rename  [action]
-│   ├── render  [action]
-│   ├── restore  [action]
-│   ├── resume  [action]
-│   ├── savepoint  [action]
-│   ├── searchWorkspaces  [action]
-│   └── start  [action]
+│   │   ├── applyEdits  [action]
+│   │   ├── closeFile  [action]
+│   │   ├── createFile  [action]
+│   │   ├── deleteFile  [action]
+│   │   ├── deleteTree  [action]
+│   │   ├── findText  [action]
+│   │   ├── listFiles  [action]
+│   │   ├── moveFile  [action]
+│   │   ├── openFile  [action]
+│   │   ├── prepareEdit  [action]
+│   │   ├── replaceText  [action]
+│   │   └── viewLines  [action]
+│   ├── closeWorkspace  [action]
+│   ├── compareWithSavepoint  [action]
+│   ├── createSavepoint  [action]
+│   ├── createWorkspace  [action]
+│   ├── deleteWorkspace  [action]
+│   ├── describeWorkspace  [action]
+│   ├── openWorkspace  [action]
+│   ├── previewWorkspace  [action]
+│   ├── publishWorkspace  [action]
+│   ├── renameWorkspace  [action]
+│   ├── renderWorkspace  [action]
+│   ├── restoreSavepoint  [action]
+│   ├── resumeWorkspace  [action]
+│   ├── saveWorkspace  [action]
+│   └── searchWorkspaces  [action]
 ├── Avatar
 │   ├── beginReplyTurn  [action]
 │   ├── conversation  [state]
@@ -254,17 +260,17 @@ System ("")
 
 ## Ownership and source layout
 
-The Tree root owns SystemActions.swift, SystemActionApp.swift and Resources/. Each shipped child Node has a directory matching its declared path, including [Speech.Playback](Speech/Playback/) and [Speech.Detection](Speech/Detection/). Shared App services live at the App directory root. Artifacts retains a Files child for file operations; Settings groups Bluetooth, Models and Provider into three independently loadable children. Album remains flat. The entry class co-locates annotated Action and State methods, their local names and injected implementation dependencies. Commands.swift files implement grouped operations. Readings.swift files read native/business observations and define reflected value structures. Other files own business lifetimes, media, resource arbitration and native adapters. Source filenames carry no runtime identity.
+The Tree root owns SystemActions.swift, SystemActionApp.swift and Resources/. Each shipped child Node has a directory matching its declared path, including [Speech.Playback](Speech/Playback/) and [Speech.Detection](Speech/Detection/). Shared App services live at the App directory root. Editor retains a Files child for file operations; Settings groups Bluetooth, Models and Provider into three independently loadable children. Album remains flat. The entry class co-locates annotated Action and State methods, their local names and injected implementation dependencies. Commands.swift files implement grouped operations. Readings.swift files read native/business observations and define reflected value structures. Other files own business lifetimes, media, resource arbitration and native adapters. Source filenames carry no runtime identity.
 
 The App root delegates to the same implementation service instances used by native callers. Ordinary services have no @Node, @Action or member @State declarations and no duplicate function catalogs. Reflected fact structures may use @State(fields:) in their owning files. Splitting implementation never requires another model-visible path component.
 
-[Album](Album/README.md), [Camera](Camera/README.md), [Web](Web/README.md), [Artifacts](Artifacts/README.md), [History](History/README.md), [Speech](Speech/README.md), [Task](Task/README.md) and [NexArm](NexArm/README.md) own their business operations. [Expression](Expression/README.md) owns independent expression effects. [Avatar](Avatar/README.md) owns captions, gaze, voice indicators and feedback. [UI](UI/README.md) owns generic GUI operations. [Device](Device/README.md) owns native host State, [Diagnostics](Diagnostics/README.md) owns operational State, and [Settings](Settings/README.md) owns native configuration, safe observation and its [Bluetooth child](Settings/Bluetooth/README.md).
+[Album](Album/README.md), [Camera](Camera/README.md), [Web](Web/README.md), [Editor](Editor/README.md), [History](History/README.md), [Speech](Speech/README.md), [Task](Task/README.md) and [NexArm](NexArm/README.md) own their business operations. [Expression](Expression/README.md) owns independent expression effects. [Avatar](Avatar/README.md) owns captions, gaze, voice indicators and feedback. [UI](UI/README.md) owns generic GUI operations. [Device](Device/README.md) owns native host State, [Diagnostics](Diagnostics/README.md) owns operational State, and [Settings](Settings/README.md) owns native configuration, safe observation and its [Bluetooth child](Settings/Bluetooth/README.md).
 
 ## Declaration and binding
 
-The source index discovers AppActionApp.swift entries. Every App entry declares `@Node(path: "App", doc: "App")`. Instance @Action methods and @State readers bind to their owning Node. ArtifactsActionApp, SettingsActionApp and SpeechActionApp explicitly supply their child Node definitions and combine both owners' bound interfaces. Loading a Node exposes each bound annotated member at its canonical path. The root's definitions and appStates omit unavailable optional host dependencies. Unannotated attachment adapters appear only in the execution catalog. Camera/History/Speech append their native attachment handlers at this same entry boundary, preserving completion policy and speech pause/resume/cancel controls.
+The source index discovers AppActionApp.swift entries. Every App entry declares `@Node(path: "App", doc: "App")`. Instance @Action methods and @State readers bind to their owning Node. EditorActionApp, SettingsActionApp and SpeechActionApp explicitly supply their child Node definitions and combine both owners' bound interfaces. Loading a Node exposes each bound annotated member at its canonical path. The root's definitions and appStates omit unavailable optional host dependencies. Unannotated attachment adapters appear only in the execution catalog. Camera/History/Speech append their native attachment handlers at this same entry boundary, preserving completion policy and speech pause/resume/cancel controls.
 
-The generated nodeFunctions/nodeStates contain metadata and bound methods; they are not a second service registry. Composition collects the host-bound definitions and builds the common tree. Generic tree support still permits deeper branches for other uses, with Artifacts, Settings and Speech providing the shipped hierarchical examples. One Action counts once regardless of lifecycle callbacks, and one State counts once regardless of fields or media. Unexpanded App hints show the available recursive totals after host binding.
+The generated nodeFunctions/nodeStates contain metadata and bound methods; they are not a second service registry. Composition collects the host-bound definitions and builds the common tree. Generic tree support still permits deeper branches for other uses, with Editor, Settings and Speech providing the shipped hierarchical examples. One Action counts once regardless of lifecycle callbacks, and one State counts once regardless of fields or media. Unexpanded App hints show the available recursive totals after host binding.
 
 App entries declare no new startup/resident policy. Existing caller startup references use the App path, such as UI. An unload changes visibility rather than stopping shared business objects or clearing media; the owning service lifecycle performs cleanup.
 
@@ -272,19 +278,19 @@ App entries declare no new startup/resident policy. Existing caller startup refe
 
 ## Node-owned resources
 
-Each Node owns a Resources directory beside its implementation by convention. @Node.doc explicitly selects a globally unique catalog name; the filesystem does not define its path. Root catalogs are App.xcstrings; child catalogs use the complete Node name, such as Artifacts.Files.xcstrings or Settings.Bluetooth.xcstrings. Each catalog holds English and Simplified Chinese together. Parent catalogs contain no child member documentation.
+Each Node owns a Resources directory beside its implementation by convention. @Node.doc explicitly selects a globally unique catalog name; the filesystem does not define its path. Root catalogs are App.xcstrings; child catalogs use the complete Node name, such as Editor.Files.xcstrings or Settings.Bluetooth.xcstrings. Each catalog holds English and Simplified Chinese together. Parent catalogs contain no child member documentation.
 
 ```text
-Artifacts/
-  ArtifactsActionApp.swift
+Editor/
+  EditorActionApp.swift
   Resources/
-    Artifacts.xcstrings
+    Editor.xcstrings
     Instructions.en.md
     Instructions.zh-Hans.md
   Files/
     ArtifactFiles.swift
     Resources/
-      Artifacts.Files.xcstrings
+      Editor.Files.xcstrings
       Instructions.en.md
       Instructions.zh-Hans.md
 Task/
@@ -296,14 +302,14 @@ Task/
     Instructions.zh-Hans.md
 ```
 
-Use App.summary and optional App.doc for root discovery; child discovery uses the complete path, such as Artifacts.Files.summary. Existing member keys remain App-relative even in a child catalog: Files.read.doc, Files.read.parameters.path.doc and optional Files.read.returns.doc. State fields use the same addressing rule, such as Bluetooth.connection.fields.phase.doc. Root members use local keys, such as openPhoto.doc and selection.fields.mediaID.doc. Types, requiredness and execution limits remain in Swift. Media bytes remain in app-owned State rather than documentation.
+Use App.summary and optional App.doc for root discovery; child discovery uses the complete path, such as Editor.Files.summary. Existing member keys remain App-relative even in a child catalog: Files.viewLines.doc, Files.viewLines.parameters.path.doc and optional Files.viewLines.returns.doc. State fields use the same addressing rule, such as Bluetooth.connection.fields.phase.doc. Root members use local keys, such as openPhoto.doc and selection.fields.mediaID.doc. Types, requiredness and execution limits remain in Swift. Media bytes remain in app-owned State rather than documentation.
 
 The resource packager recursively finds catalogs and emits language-specific Foundation tables. Duplicate table filenames or missing required translations fail packaging. @Node selects the owning table without changing canonical Action or State paths. [System](Resources/) follows the same layout with its empty runtime path and System catalog name.
 
 ## Optional localized workflow instructions
 
-A Node may provide Resources/Instructions.en.md and Resources/Instructions.zh-Hans.md when sequencing, State interpretation across operations or lifecycle guidance adds value beyond atomic descriptions. Both files start with the same explicit path header, for example `<!-- path: Artifacts.Files -->`; System uses an empty path. Filenames require an explicit language. The indexer validates nonempty bodies and unique path/language pairs, removes the header and generates localized workflow text. It scans recursively rather than inferring ownership from folders.
+A Node may provide Resources/Instructions.en.md and Resources/Instructions.zh-Hans.md when sequencing, State interpretation across operations or lifecycle guidance adds value beyond atomic descriptions. Both files start with the same explicit path header, for example `<!-- path: Editor.Files -->`; System uses an empty path. Filenames require an explicit language. The indexer validates nonempty bodies and unique path/language pairs, removes the header and generates localized workflow text. It scans recursively rather than inferring ownership from folders.
 
-Loading a Node selects only the requested language's guide, falling back to English. Child guides appear only when that child is loaded. A Node without a guide emits no Instructions section; whitespace-only supplied text is also omitted by reflection. No empty placeholder guide is needed. Device, Diagnostics and Settings root rely on localized Node/State explanations and have no workflow guide. [Artifacts.Files](Artifacts/Files/Resources/), [Settings.Bluetooth](Settings/Bluetooth/Resources/) and [Task](Task/Resources/) own their guides separately from parent Nodes.
+Loading a Node selects only the requested language's guide, falling back to English. Child guides appear only when that child is loaded. A Node without a guide emits no Instructions section; whitespace-only supplied text is also omitted by reflection. No empty placeholder guide is needed. Device, Diagnostics and Settings root rely on localized Node/State explanations and have no workflow guide. [Editor.Files](Editor/Files/Resources/), [Settings.Bluetooth](Settings/Bluetooth/Resources/) and [Task](Task/Resources/) own their guides separately from parent Nodes.
 
 Guides teach tasks rather than repeat parameter catalogs. Follow the [authoring rules](../AGENTS.md#writing-workflow-instructions): explain prerequisites, ordered XML calls, receipt-dependent transitions, relevant States, completion evidence and useful failure recovery. Keep bilingual workflows equivalent and identifiers unchanged. Provider request assembly and model-specific media encoding remain outside these resources.

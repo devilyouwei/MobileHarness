@@ -265,7 +265,7 @@ import Testing
     #expect(ActionIdentifier(path: ".wait") == nil)
     #expect(ActionIdentifier(path: "") == nil)
     let markdown = try mount.toMarkdown()
-    #expect(markdown.contains("- `load`"))
+    #expect(markdown.contains("- `<load path="))
     #expect(markdown.contains("- `GlobalState`"))
     #expect(!markdown.contains("`System.") && !markdown.contains("<System."))
     #expect(ActionIdentifier(path: "System..wait") == nil)
@@ -273,7 +273,9 @@ import Testing
     let delete = SystemActions.unsetDeclaration.path
     try mount.perform(set, arguments: ["key": "topic", "value": "album"])
     try mount.perform(set, arguments: ["key": "topic", "value": "相册"])
-    #expect(throws: CapabilityTreeError.invalidArguments) { try mount.perform(delete, arguments: ["path": "topic"]) }
+    #expect(throws: ActionArguments.ValidationError.missing("key")) {
+        try mount.perform(delete, arguments: ["path": "topic"])
+    }
     #expect(throws: CapabilityTreeError.stateCapacity) {
         try mount.perform(set, arguments: ["key": "topic", "value": String(repeating: "a", count: 1025)])
     }
@@ -381,6 +383,19 @@ import Testing
         path: "", summary: "System", actions: system.actions, children: [parent, sibling],
         mountControls: system.mountControls)
     let unload = SystemActions.unloadDeclaration.path
+    let sessions = ActionCapabilitySessions()
+    try sessions.registerAppStates(in: root)
+    try sessions.open(session: "caller")
+    func perform(_ command: ActionIdentifier, _ arguments: [String: String]) throws -> ActionCompletion {
+        try sessions.perform(command, arguments: arguments, session: "caller", role: "test", access: .init(startup: []))
+    }
+    for recursive in [false, true] {
+        #expect(
+            try perform(SystemActions.loadDeclaration.path, ["path": child.path])
+                == .value(#"{"operation":"load","path":"Notes.Files"}"#))
+        #expect(try perform(unload, ["path": child.path, "recursive": String(recursive)]) == .completed)
+    }
+    #expect(throws: CapabilityTreeError.unknownNode("Missing")) { try perform(unload, ["path": "Missing"]) }
     var mount = try ActionCapabilityMount(root: root)
     try mount.load(sibling.path)
     let baseline = try mount.toMarkdown()
@@ -417,7 +432,7 @@ import Testing
 }
 
 @Test(.actionCatalog) func nodeOwnedDocumentationAndOptionalGuidesAreLocalized() throws {
-    #expect(ArtifactFiles.readDeclaration.docTable == "Artifacts.Files")
+    #expect(ArtifactFiles.viewLinesDeclaration.docTable == "Editor.Files")
     #expect(SettingsBluetooth.controlDeclaration.docTable == "Settings.Bluetooth")
     for path in ["Device", "Diagnostics", "Settings"] {
         #expect(CapabilityModules.instructions(for: path) == nil)
@@ -427,18 +442,18 @@ import Testing
     #expect(chinese.contains("发现外设") && chinese.contains("<Settings.Bluetooth.readStatus/>"))
     let english = try #require(CapabilityModules.instructions(for: "Settings.Bluetooth", language: "en"))
     #expect(CapabilityModules.instructions(for: "Settings.Bluetooth", language: "fr") == english)
-    let translations = try ActionLocalization.translations(for: [ArtifactFiles.readDeclaration])
-    #expect(translations["zh-Hans"]?[ArtifactFiles.readDeclaration.path.description]?.description.isEmpty == false)
+    let translations = try ActionLocalization.translations(for: [ArtifactFiles.viewLinesDeclaration])
+    #expect(translations["zh-Hans"]?[ArtifactFiles.viewLinesDeclaration.path.description]?.description.isEmpty == false)
 }
 
 @Test(.actionCatalog) func artifactHierarchyKeepsWorkspaceAndFileOperationsSeparate() throws {
-    #expect(ArtifactsActionApp.nodeDefinition.declarations().count == 13)
-    #expect(ArtifactFiles.nodeDefinition.declarations().count == 8)
-    #expect(ArtifactsActionApp.childDefinitions.map(\.path) == ["Artifacts.Files"])
-    #expect(ArtifactsActionApp().definitions.isEmpty)
+    #expect(EditorActionApp.nodeDefinition.declarations().count == 15)
+    #expect(ArtifactFiles.nodeDefinition.declarations().count == 12)
+    #expect(EditorActionApp.childDefinitions.map(\.path) == ["Editor.Files"])
+    #expect(EditorActionApp().definitions.isEmpty)
     try assertAppHierarchy(
-        parent: ArtifactsActionApp.nodeDefinition, child: ArtifactFiles.nodeDefinition,
-        actions: ArtifactsActionApp.actions, states: [], exact: ArtifactFiles.readDeclaration.path)
+        parent: EditorActionApp.nodeDefinition, child: ArtifactFiles.nodeDefinition,
+        actions: EditorActionApp.actions, states: [], exact: ArtifactFiles.viewLinesDeclaration.path)
 }
 
 @Test(.actionCatalog) func settingsHierarchyKeepsRootStatesAndBluetoothControlsSeparate() throws {
@@ -492,8 +507,7 @@ private func assertAppHierarchy(
     #expect(parentPrompt.text.contains("### " + child.path + "\n"))
     #expect(
         parentPrompt.text.contains(
-            "<load path=\"" + child.path
-                + "\"/>` to load. Actions: \(childActions.count), States: \(childStates.count)."))
+            "Unexpanded. Actions: \(childActions.count), States: \(childStates.count)."))
     #expect(!parentPrompt.text.contains("Child workflow."))
 
     try mount.load(child.path)

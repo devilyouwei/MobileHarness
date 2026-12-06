@@ -25,6 +25,17 @@ public final class SQLiteWorkspaceRepository: WorkspaceRepository {
             hasDraft: record.hasDraft != 0, deleting: record.workspaceState == "deleting", files: files,
             needsIndexRecovery: record.indexNeedsRecovery != 0)
     }
+    public func allocateWorkspace(title: String) async throws -> WorkspaceID {
+        try database.write { db in
+            let now = Date().timeIntervalSince1970
+            var row = WriterWorkspaceRow(description: title, title: title, createdAt: now, updatedAt: now)
+            try row.insert(db)
+            guard let key = row.id, let id = WorkspaceID(rawValue: "workspace_\(key)") else {
+                throw RecordStorageError.invalidRecord
+            }
+            return id
+        }
+    }
     public func directory() async throws -> [WorkspaceSummary] {
         try database.read { db in
             try Row.fetchAll(

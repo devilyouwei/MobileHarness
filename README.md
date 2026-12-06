@@ -6,25 +6,25 @@
 
 <p align="center">Apple-native · Bio-inspired · Full-duplex · Embodied Agent · Multimodal · Multi-Agent · Mobile Agent</p>
 
-**MobileHarness** is a bio-inspired agentic app that makes your smartphone an embodied agent capable of serving as a robot’s brain and controlling its movements. Built around a **Perception → Cognition → Action** agent loop, it coordinates the phone's hardware and sensors, such as its camera, microphone and speaker, so Agents can perceive the world, understand users, reason, converse and act in **full duplex** with the real world.
+**MobileHarness** is a bio-inspired agentic app that makes your smartphone an embodied agent. It acts as an operating system for that agent, letting it control built-in visual apps and serve as a robot’s brain to direct its movements. Built around a **Perception → Cognition → Action** agent loop, it coordinates the phone's hardware and sensors, such as its camera, microphone and speaker, so Agents can perceive the world, understand users, reason, converse and act in **full duplex** with the real world.
 
 _You can now use **MobileHarness** to connect your iPhone to a **NexArm** robotic arm and control it to carry out grounded tasks._
 
-Human interaction is full-duplex. People can listen and observe while speaking or moving. MobileHarness applies this idea by letting Agents receive Signals and issue Actions across independent channels.
+For humans, interaction is full-duplex: receiving multi-channel Signal input while producing multi-channel Action output. In MobileHarness, *every input is a Signal; every output is an Action*. The diagram below shows how this bio-inspired design works in practice.
 
 <p align="center">
-  <img src="imgs/full-duplex-signal-action-timing.svg" alt="Multichannel timeline showing text Signal T2 arriving while speech Action B1 is playing. A red arrow carries the Interrupt Signal to the Agent, and a dashed loop returns Action results as Signals.">
+  <img src="imgs/full-duplex-signal-action-timing.svg" alt="Multichannel timeline showing text Signal T2 arriving while speech Action B1 is playing. Inside Agents, Perception receives external Signals and Cognition issues Actions. A dashed arrow returns Action Results directly to the initiating Agent.">
 </p>
 
-New Signals can arrive while several Actions are still running. Results return to the initiating Agent and inform its next decision in the [**Perception → Cognition → Action** loop](imgs/perception-cognition-action.svg).
+Signals arrive as independent streams, and Actions run across multiple channels. Each channel advances at its own pace, so new Signals can arrive while several Actions are still running. Action results return directly to the initiating Agent and inform its next decision in the [**Perception → Cognition → Action** loop](imgs/perception-cognition-action.svg).
 
 <p align="center">
-  <img src="imgs/agent-actions-capability-tree.svg" alt="An Agent makes Action or Tool calls directly through ActionsContainer and receives results. The capability tree starts at System. The Artifacts App Node illustrates Instruction, Action, State and Resource.">
+  <img src="imgs/agent-actions-capability-tree.svg" alt="An Agent makes an Action Call or Tool Call and receives the result. The Capability Tree starts at System and shows Camera, Editor and NexArm. Files belongs to Editor, and NexArm offers the moveMotor Action. The App card shows Instructions, Actions, States and Resources.">
 </p>
 
-Agents call **Actions** directly through `ActionsContainer` using Action Calls or native Tool Calls. Capabilities form a tree rooted at **System**. Each App is a **Node** that groups its **Actions** with the **States**, **Instructions** and **Resources** it owns. Actions expose operations, States expose live data, Instructions explain workflows, and Resources supply localized documentation and assets. An App can group related capabilities in child Nodes such as `Artifacts.Files` or `Settings.Bluetooth`.
+**Actions** gives each Agent a **Capability Tree** rooted at **System**, so the model can discover what it can do. Related capabilities are grouped into **Apps**. Each App can provide callable **Actions**, live **States**, workflow **Instructions**, and supporting **Resources**. Agents use `load` and `unload` to bring the Apps or branches they need into context and release them when the task moves on.
 
-Agents can use `load` and `unload` to expand or collapse branches in the model's capability context. Actions supplies the resulting Markdown and any State media, and the Agent includes them in its model request. Agents can also read an individual State by path. App-owned States give Agents a form of **proprioception**, such as awareness of camera activity or a robotic arm's target and measured position.
+A **Skill** gives the model instructions for carrying out a task. **Actions** lets the model complete a task by operating Apps directly. Each App is a stateful instance with live **States** the model can observe as it acts. For example, the model can ask **NexArm** to move a joint and then read its measured position.
 
 <p align="center">
   <img src="imgs/multi-agent-communication.svg" alt="Assistant delegates a goal and sends follow-up input to Writer through Gateway. Writer returns progress, questions and completion or failure while each Agent retains its own context and responsibilities.">

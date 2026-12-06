@@ -232,23 +232,14 @@ private actor InteractionDevice: DeviceControlCapability {
         path: .init(domain: "Settings", module: "Bluetooth", function: "control"),
         causality: .root(id: root), status: .failed, effect: .unknown,
         completion: .report(report.agentValue), failure: .handlerFailed)
-    let payload = InputPayload.actionResult(result)
-    let feedback = AgentInput(
-        id: UUID().uuidString,
-        sessionID: session, payload: payload,
-        metadata: InputMetadata(
-            payload: payload, source: "runtime", origin: .runtime,
-            rootID: root, parentID: root))
-    await #expect(throws: HarnessError.self) { try await agent.receive(feedback) }
+    await #expect(throws: HarnessError.unsupportedInput) {
+        try await agent.receiveExecution(
+            .init(sessionID: session, causality: result.causality, payload: .executionFeedback(.actionFinished(result)))
+        )
+    }
     #expect(await agent.status().queuedInputs == 0)
     let publicState = String(decoding: try JSONEncoder().encode(await agent.environmentSnapshot()), as: UTF8.self)
     #expect(!publicState.contains(try #require(result.executionID)) && !publicState.contains("lastDeviceResult"))
-    let forged = AgentInput(
-        id: UUID().uuidString,
-        sessionID: session, payload: payload,
-        metadata: InputMetadata(
-            payload: payload, source: "user", origin: .local, rootID: UUID().uuidString))
-    await #expect(throws: HarnessError.self) { try await agent.receive(forged) }
     try await agent.receive(
         AppEnvironmentFact(category: .scene, sequence: 1, value: "active").input(sessionID: session))
     #expect(try await agent.environmentSnapshot().value?.scene == "active")

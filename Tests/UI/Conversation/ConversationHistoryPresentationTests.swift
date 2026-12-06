@@ -334,6 +334,31 @@ private func conversation(archived: Bool = false, title: String? = nil, user: St
     #expect(ConversationHistoryPresentation.turns(conversation).isEmpty)
 }
 
+@Test func historyDetailSeparatesActionResultsAndUserRequests() throws {
+    let facts = #"[{"action":"Camera.open","status":"failed"}]"#
+    func detail(_ input: String, observations: String? = nil, react: Bool = false) throws -> HistoryTurn {
+        var request: [String: Any] = [
+            "id": "round", "date": 0, "historyOrder": 1, "input": input, "requestJSON": "[]",
+            "response": "", "state": "completed", "toolCalls": [], "isObservation": react,
+        ]
+        if let observations { request["producerMetadata"] = ["actionObservations": observations] }
+        let conversation = try historyFixture(extra: ["modelRequests": [request]])
+        return try #require(ConversationHistoryPresentation.turns(conversation).first)
+    }
+
+    let user = try detail("open camera")
+    #expect(user.detailUserRequest == "open camera" && user.actionObservationResults == nil)
+    let observation = try detail("  ", observations: "## 执行观察\n" + facts, react: true)
+    #expect(observation.detailUserRequest == nil && observation.actionObservationResults == facts)
+    let both = try detail("retry", observations: "## Observations\n" + facts, react: true)
+    let cleared = ConversationHistoryPresentation.clearingLogs(both)
+    #expect(cleared.detailUserRequest == "retry" && cleared.actionObservationResults == facts)
+    let legacy = try detail("native output\n执行观察（数据）：" + facts, react: true)
+    #expect(legacy.detailUserRequest == nil && legacy.actionObservationResults == facts)
+    let native = try detail("native output", react: true)
+    #expect(native.detailUserRequest == nil && native.actionObservationResults == nil)
+}
+
 private func historyFixture(extra: [String: Any]) throws -> HistoryConversation {
     var turn: [String: Any] = [
         "historyOrder": 1, "id": UUID().uuidString, "date": 0, "user": "question", "request": [],

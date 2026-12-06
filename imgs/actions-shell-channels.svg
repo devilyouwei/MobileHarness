@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="750" height="222" viewBox="0 0 750 222"
      role="img" aria-labelledby="title" font-family="system-ui, sans-serif" font-size="16">
-  <title id="title">Source main channels release Actions to shared business channels</title>
+  <title id="title">Per-Agent roots route through shared Speech to its child Channels</title>
   <defs>
     <marker id="tip" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
       <polygon points="0,0 10,5 0,10" fill="#49798a"/>
@@ -12,27 +12,21 @@
     <rect x="14" y="130" width="212" height="52" rx="9"/>
   </g>
   <g fill="#e3f6ee" stroke="#66a491">
-    <rect x="545" y="8" width="188" height="40" rx="9"/>
     <rect x="545" y="62" width="188" height="40" rx="9"/>
     <rect x="545" y="116" width="188" height="40" rx="9"/>
-    <rect x="545" y="170" width="188" height="40" rx="9"/>
   </g>
   <rect x="296" y="83" width="163" height="54" rx="10" fill="#fff3d8" stroke="#bea062"/>
   <g fill="none" stroke="#49798a" stroke-width="2.5" marker-end="url(#tip)">
     <path d="M226 61 C265 61 255 94 295 99"/>
     <path d="M226 156 C265 156 255 126 295 121"/>
-    <path d="M459 94 C503 94 496 28 544 28"/>
     <path d="M459 105 C500 105 500 82 544 82"/>
     <path d="M459 115 C500 115 500 136 544 136"/>
-    <path d="M459 126 C503 126 496 190 544 190"/>
   </g>
   <g fill="#132b3b" text-anchor="middle" dominant-baseline="middle" xml:lang="en">
-    <text x="120" y="61">Assistant main</text>
-    <text x="120" y="156">Writer main</text>
-    <text x="377" y="110">Release to channel</text>
-    <text x="639" y="28">Speech FIFO</text>
-    <text x="639" y="82">Avatar FIFO</text>
-    <text x="639" y="136">Expression FIFO</text>
-    <text x="639" y="190">Camera FIFO</text>
+    <text x="120" y="61">Assistant root</text>
+    <text x="120" y="156">Writer root</text>
+    <text x="377" y="110">Speech</text>
+    <text x="639" y="82">Speech.Playback</text>
+    <text x="639" y="136">Speech.Detection</text>
   </g>
 </svg>

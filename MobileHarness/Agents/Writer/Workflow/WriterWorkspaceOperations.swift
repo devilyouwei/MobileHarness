@@ -18,18 +18,20 @@ extension WriterAgent {
         return WriterTools(
             definitions: editingTools,
             execute: { call in
-                let args = try JSONDecoder().decode([String: String].self, from: Data(call.argumentsJSON.utf8))
                 let inLibrary = await self.workspaceContexts[delegateID] == nil
                 let resolved: ToolCall
                 do {
-                    resolved = try (inLibrary ? library.registry : editing.registry).resolveTool(
-                        call.name, arguments: args)
+                    resolved = try ToolCallParser.parse(
+                        id: call.id, alias: call.name, argumentsJSON: Data(call.argumentsJSON.utf8),
+                        capabilities: inLibrary ? library.registry : editing.registry)
                 } catch {
                     throw WriterToolFailure(
                         try AgentPrompts.text("Writer/WorkspaceFeedback", "invalidParameters"),
                         context: ["command": call.name, "validationCode": "invalidParameters", "executed": "false"])
                 }
-                let operation = String(resolved.toolPath.split(separator: ".").last ?? "")
+                let args = resolved.arguments
+                let function = String(resolved.toolPath.split(separator: ".").last ?? "")
+                let operation = WriterControlDomain.functions.first { $0.value == function }?.key ?? function
                 if operation == "ask" {
                     guard let question = args["question"], !question.isEmpty, question.utf8.count <= 2048 else {
                         throw WriterFailure.invalidOutput
@@ -56,7 +58,7 @@ extension WriterAgent {
                     ? try await self.finalize(
                         args["summary"] ?? "",
                         input: input, outcome: args["outcome"] ?? "artifact")
-                    : try await self.execute(operation, args: args, input: input)
+                    : try await self.execute(operation, call: resolved, input: input)
                 if WriterToolGroup.fileMutations.contains(operation) {
                     await preview.changed()
                 }
@@ -152,7 +154,7 @@ extension WriterAgent {
             throw WriterToolFailure(try AgentPrompts.text("Writer/WorkspaceFeedback", "emptyTitle"))
         }
         guard let entry = args["entry"]?.trimmingCharacters(in: .whitespacesAndNewlines),
-            ArtifactFilePath.isEntry(entry)
+            ArtifactFilePath.isFile(entry)
         else {
             throw WriterToolFailure(
                 try AgentPrompts.text("Writer/WorkspaceFeedback", "invalidEntry"),
@@ -232,6 +234,14 @@ extension WriterAgent {
         }
         finalizing.insert(id)
         defer { finalizing.remove(id) }
+        if let workspace = workspaceContexts[id], !ArtifactFilePath.isEntry(workspace.entry) {
+            _ = try await execute("saveWorkspace", input: input)
+            return String(
+                decoding: try JSONEncoder().encode([
+                    "summary": summary, "status": "saved",
+                    "workspaceID": workspace.workspaceID,
+                ]), as: UTF8.self)
+        }
         do { return try await execute("publish", args: ["summary": summary], input: input) } catch let error
             as WriterToolFailure
         {

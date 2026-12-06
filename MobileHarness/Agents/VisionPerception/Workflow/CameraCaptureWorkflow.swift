@@ -35,18 +35,20 @@ struct CameraCaptureWorkflow {
     mutating func retire(_ id: String) {
         if pending?.requestID == id { pending = nil }
     }
+    mutating func receiveResult(_ result: ToolResult, receipt: ExecutionReceipt) throws -> (AgentOutput, AgentInput) {
+        guard
+            let active = pending, active.requestID == result.callID, active.input.sessionID == receipt.sessionID,
+            active.input.id == receipt.causality.inputID
+        else { throw CommunicationError.invalidPayload }
+        pending = nil
+        lastResult = result
+        return (
+            .control(result.isError ? "visionPerception.camera.failed" : "visionPerception.camera.finished"),
+            active.input
+        )
+    }
     mutating func receive(_ input: AgentInput, rootSessionID: String) throws -> (AgentOutput, AgentInput) {
         switch input.payload {
-        case .toolResult(let result):
-            guard input.metadata.origin == .runtime, input.metadata.source == "runtime",
-                let active = pending, active.requestID == result.callID, active.input.sessionID == input.sessionID
-            else { throw CommunicationError.invalidPayload }
-            pending = nil
-            lastResult = result
-            return (
-                .control(result.isError ? "visionPerception.camera.failed" : "visionPerception.camera.finished"),
-                active.input
-            )
         case .observation(let message):
             guard message.contract == CameraCaptureIntent.contract, let intent = message.cameraCaptureIntent,
                 input.metadata.contract == CameraCaptureIntent.contract, input.metadata.version == 1
@@ -86,7 +88,8 @@ struct CameraCaptureWorkflow {
             if let id = intent.recordingID { arguments["recordingID"] = id }
             if let id = intent.previewID { arguments["previewID"] = id }
             let permitted = try permission.call(arguments)
-            let call = ToolCall(id: intent.requestID, toolPath: permitted.toolPath, arguments: permitted.arguments)
+            let call = ToolCall(
+                id: intent.requestID, toolPath: permitted.toolPath, scalarArguments: permitted.scalarArguments)
             pending = Pending(requestID: intent.requestID, input: input)
             return (.toolCall(call), input)
         default: throw CommunicationError.invalidPayload

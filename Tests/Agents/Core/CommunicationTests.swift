@@ -43,14 +43,14 @@ import Testing
         path: .init(domain: "Fixture", module: "Work", function: "run"), causality: .root(),
         status: .failed, effect: .notStarted, callID: "call", roundID: "round")
     let control = ActionControl(executionID: UUID().uuidString, controlSequence: 1, command: .pause)
-    let payloads: [InputPayload] = [
+    let payloads: [ExecutionReceipt.Payload] = [
         .executionFeedback(.actionFinished(action)),
         .toolResult(.init(callID: "tool", value: "value", isError: false, roundID: "round")),
         .executionFeedback(.actionControlReceipt(.init(control, status: .applied))),
         .executionFeedback(.roundFinished(.init(id: "round"))),
     ]
     #expect(
-        payloads.map { InputMetadata(payload: $0, rootID: "fixture").contract } == [
+        payloads.map(\.contract) == [
             "action.result.v1", "tool.result.v1", "action.control.result.v1", "action.execution.event.v1",
         ])
 }

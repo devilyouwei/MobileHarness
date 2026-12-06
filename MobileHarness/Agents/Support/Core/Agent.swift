@@ -16,13 +16,13 @@ public protocol Agent: Actor {
     /// The Agent owns bounded buffering, ordering and any explicitly replaceable state.
     /// Explicit lifecycle/control inputs may join cancellation cleanup.
     func receive(_ input: AgentInput) async throws
-    func receiveExecution(_ input: AgentInput) async throws
+    func receiveExecution(_ receipt: ExecutionReceipt) async throws
     func effectiveCapabilities(for roundID: String) async throws -> CapabilityRegistry?
     func status() async -> AgentStatus
 }
 
 extension Agent {
-    public func receiveExecution(_ input: AgentInput) async throws { throw HarnessError.unsupportedInput }
+    public func receiveExecution(_ receipt: ExecutionReceipt) async throws { throw HarnessError.unsupportedInput }
     public func receiveRequest(_ request: AgentProtocolRequest) async throws -> AgentRequestReply {
         throw CommunicationError.unsupportedContract
     }

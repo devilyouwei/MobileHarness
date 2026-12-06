@@ -1,3 +1,4 @@
+import AgentCore
 import Foundation
 import StorageChat
 import UI
@@ -22,7 +23,7 @@ enum WriterRequestNaming {
         if phase == "File content request" { return language.text("Write ") + file(path) }
         var titles: [String] = []
         for call in calls {
-            let args = (try? JSONDecoder().decode([String: String].self, from: Data(call.argumentsJSON.utf8))) ?? [:]
+            let args = (try? ToolCallParser.decodeArguments(Data(call.argumentsJSON.utf8)).mapValues(\.text)) ?? [:]
             let title: String
             switch call.name {
             case "workspace.search": title = language.text("Search the project library")

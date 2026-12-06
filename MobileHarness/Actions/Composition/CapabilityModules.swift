@@ -15,6 +15,7 @@ protocol CompiledActionApp: Sendable {
 /// The execution root supplies the same service instances to each app's module factories.
 struct ActionAppHost {
     let presentation: any ExpressionPresentationCapability & AvatarPresentationCapability
+    let cameraActivity: CameraActivityState?
     let cameraExecution: (@MainActor @Sendable () -> CameraExecutionFacts)?
     let vision: VisionContainer?
     let arm: NexArmControlService?
@@ -77,6 +78,7 @@ public enum CapabilityModules {
         foregroundTasks: (any ForegroundTaskAccess)? = nil, speaking: (any SpeakingPolicyAccess)? = nil,
         ui: UIContainer? = nil, diagnostics: DiagnosticsSources? = nil,
         vision: VisionContainer? = nil, arm: NexArmControlService? = nil,
+        cameraActivity: CameraActivityState? = nil,
         cameraExecution: (@MainActor @Sendable () -> CameraExecutionFacts)? = nil,
         nativeDevice: (any NativeDeviceCapabilities)? = nil,
         applicationLanguage: @escaping @Sendable () -> String? = { nil },
@@ -109,7 +111,8 @@ public enum CapabilityModules {
     ) -> [any CapabilityModule] {
         let host = ActionAppHost(
             presentation: presentation,
-            cameraExecution: cameraExecution, vision: vision, arm: arm, ui: ui, diagnostics: diagnostics,
+            cameraActivity: cameraActivity, cameraExecution: cameraExecution, vision: vision, arm: arm, ui: ui,
+            diagnostics: diagnostics,
             nativeDevice: nativeDevice, applicationLanguage: applicationLanguage,
             modelResources: modelResources, resourcePreferences: resourcePreferences,
             resourceInventory: resourceInventory,

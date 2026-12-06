@@ -23,7 +23,7 @@ private actor HostResourceFixture: ModelResourceCapability {
         native, nonReturningPaths: ["Settings.Models.download"])
     try await runtime.perform(.download(id: "model", endpoint: "https://example.com", allowsCellular: false))
     #expect(await native.calls == ["download"])
-    #expect(!runtime.agent.descriptor.inputs.contains(.toolResult))
+    #expect(!runtime.agent.descriptor.executionContracts.contains(ExecutionFeedback.toolResultContract))
     await runtime.shutdown()
 }
 @Test(.actionCatalog) func resourceHostDispatchFailsWithoutReplayingNativeEffect() async throws {

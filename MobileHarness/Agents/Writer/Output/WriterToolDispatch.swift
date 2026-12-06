@@ -9,10 +9,10 @@ import UI
 
 extension WriterAgent {
     func execute(_ operation: String, args: [String: String] = [:], input: AgentInput) async throws -> String {
-        guard let executionPort else { throw WriterFailure.unavailable }
+        let function = WriterControlDomain.functions[operation] ?? operation
         let path =
-            descriptor.capabilities.tools.first { $0.path.split(separator: ".").last == Substring(operation) }?.path
-            ?? Self.workspacePath + operation
+            descriptor.capabilities.tools.first { $0.path.split(separator: ".").last == Substring(function) }?.path
+            ?? Self.workspacePath + function
         let capabilities = descriptor.capabilities
         let call: ToolCall
         if let internalTool = capabilities.internalTools.first(where: { $0.path == path }) {
@@ -23,6 +23,13 @@ extension WriterAgent {
             }
             call = try capabilities.resolveTool(alias, arguments: args)
         }
+        return try await execute(operation, call: call, input: input)
+    }
+
+    func execute(_ operation: String, call: ToolCall, input: AgentInput) async throws -> String {
+        guard let executionPort else { throw WriterFailure.unavailable }
+        let path = call.toolPath
+        let args = call.arguments
         sequence += 1
         let output = OutputEnvelope(
             source: .writer, context: input.context, output: .toolCall(call), sequence: sequence,

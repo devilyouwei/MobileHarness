@@ -280,8 +280,9 @@ private actor RecordingCameraFixture: CameraCapturing {
     let native = RecordingCameraFixture(file: source)
     var audio: [String] = []
     var activities: [String?] = []
+    let activityState = CameraActivityState(presentation: ui.camera, island: ui.island)
     let session = CameraRecordingSession(
-        camera: native, photos: store, presentation: ui.camera,
+        camera: native, photos: store, presentation: ui.camera, activityState: activityState,
         foreground: { true },
         acquireAudio: {
             audio.append("pause")
@@ -298,10 +299,12 @@ private actor RecordingCameraFixture: CameraCapturing {
     settings.flash = "auto"
     settings.zoom = 2
     settings.delaySeconds = 3
-    ui.camera.present(.settings(settings))
+    activityState.settings = settings
     let start = try await session.start(duration: 10, invocation: captureInput())
     #expect(await native.trace == ["video:true", "settings:off:2.0", "start"])
     #expect(await native.duration == 10)
+    #expect(ui.island.headerActivity?.content.title == "Recording")
+    #expect(activityState.recording.id == start.recordingID)
     #expect(ui.camera.snapshot.settings.mode == "video" && ui.camera.snapshot.settings.flash == "off")
     #expect(ui.camera.snapshot.settings.zoom == 2 && ui.camera.snapshot.settings.delaySeconds == 3)
     #expect(ui.camera.snapshot.settings.durationSeconds == 10)
@@ -323,8 +326,10 @@ private actor RecordingCameraFixture: CameraCapturing {
     #expect(activities.contains("Recording") && activities.contains("Finalizing"))
     #expect(try await store.albumPage().items.isEmpty)
     #expect(ui.camera.snapshot.recordedVideo != nil)
+    #expect(ui.island.headerActivity?.content.title == "Recording ready")
     let saved = try await session.save(start.recordingID)
     #expect(saved.state == "saved")
+    #expect(ui.island.activities.isEmpty)
     #expect(try await session.save(start.recordingID) == saved)
     #expect(try await store.albumPage().items.map(\.id) == [saved.mediaID!])
     #expect(!FileManager.default.fileExists(atPath: source.path))
@@ -348,8 +353,9 @@ private actor RecordingCameraFixture: CameraCapturing {
     let native = RecordingCameraFixture(file: source)
     var foreground = true
     var resumed: [Bool] = []
+    let activityState = CameraActivityState(presentation: ui.camera)
     let session = CameraRecordingSession(
-        camera: native, photos: store, presentation: ui.camera,
+        camera: native, photos: store, presentation: ui.camera, activityState: activityState,
         foreground: { foreground },
         acquireAudio: {
             try ui.camera.presentVideo(
@@ -363,7 +369,7 @@ private actor RecordingCameraFixture: CameraCapturing {
     var configured = CameraSettings()
     configured.mode = "video"
     configured.durationSeconds = 1
-    ui.camera.present(.settings(configured))
+    activityState.settings = configured
     let start = try await session.start(duration: 1, invocation: captureInput())
     #expect(await native.trace == ["start"])
     foreground = false
@@ -422,9 +428,11 @@ private actor RecordingCameraFixture: CameraCapturing {
         file: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mov"))
     let entered = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingOldest(1))
     var releaseCount = 0
+    let activityState = CameraActivityState(presentation: ui.camera)
     let session = CameraRecordingSession(
         camera: native,
         photos: MediaStore(repository: records.media, files: try MemoryFileStore()), presentation: ui.camera,
+        activityState: activityState,
         foreground: { true },
         acquireAudio: {
             entered.continuation.yield(())
@@ -516,8 +524,10 @@ func recordingStopJoinsSingleFileAndPublishesBeforeAudioResume(_ ending: String)
     let frame = try syntheticCameraFrame(width: 8, height: 8, sequence: 1, timestamp: 0)
     let native = RecordingCameraFixture(file: file)
     var releases: [CameraRecordingPresentation.Phase] = []
+    let activityState = CameraActivityState(presentation: ui.camera)
     let session = CameraRecordingSession(
-        camera: native, photos: store, presentation: ui.camera, foreground: { true },
+        camera: native, photos: store, presentation: ui.camera, activityState: activityState,
+        foreground: { true },
         acquireAudio: {
             try ui.camera.presentVideo(
                 frame.withPixelBuffer {
@@ -583,14 +593,16 @@ func recordingConfigurationFailureOrCancellationRollsBackWithoutAudioOrCapture(_
     var settings = CameraSettings()
     settings.flash = "auto"
     settings.zoom = 2
-    ui.camera.present(.settings(settings))
+    let activityState = CameraActivityState(presentation: ui.camera)
+    activityState.settings = settings
     let camera = RecordingCameraFixture(
         file: FileManager.default.temporaryDirectory.appendingPathComponent("unused.mov"))
     await camera.configureFailure(held: cancel)
     var audioAcquired = 0
     let session = CameraRecordingSession(
         camera: camera, photos: MediaStore(repository: records.media, files: try MemoryFileStore()),
-        presentation: ui.camera, foreground: { true }, acquireAudio: { audioAcquired += 1 },
+        presentation: ui.camera, activityState: activityState, foreground: { true },
+        acquireAudio: { audioAcquired += 1 },
         releaseAudio: { _ in Issue.record("No audio was acquired") }, activity: { _ in })
     let starting = Task { try await session.start(duration: 10, invocation: captureInput()) }
     if cancel {
@@ -669,10 +681,12 @@ func openingCameraReturnsOnlyCompletionAndPreservesPermissionFailure(_ deny: Boo
     settings.delaySeconds = 5
     settings.zoom = 2
     settings.durationSeconds = 30
-    ui.camera.present(.settings(settings))
+    let activityState = CameraActivityState(presentation: ui.camera)
+    activityState.settings = settings
     let camera = RecordingCameraFixture(file: URL.temporaryDirectory.appendingPathComponent("unused.mov"))
-    try await CameraCaptureConfiguration.applyUpdate(.init(delaySeconds: 0), camera: camera, presentation: ui.camera)
-    try await CameraCaptureConfiguration.applyUpdate(.init(zoom: 3), camera: camera, presentation: ui.camera)
+    try await CameraCaptureConfiguration.applyUpdate(
+        .init(delaySeconds: 0), camera: camera, activityState: activityState)
+    try await CameraCaptureConfiguration.applyUpdate(.init(zoom: 3), camera: camera, activityState: activityState)
     let after = ui.camera.snapshot.settings
     #expect(after.mode == "video" && after.flash == "off")
     #expect(after.delaySeconds == 0 && after.zoom == 3 && after.durationSeconds == 30)
@@ -730,10 +744,11 @@ func automaticPhotoModePreservesSettingsAndAvoidsRedundantConfiguration(_ mode: 
     settings.zoom = 2
     settings.delaySeconds = 3
     settings.durationSeconds = 10
-    ui.camera.present(.settings(settings))
+    let activityState = CameraActivityState(presentation: ui.camera)
+    activityState.settings = settings
     let camera = RecordingCameraFixture(
         file: FileManager.default.temporaryDirectory.appendingPathComponent("unused.mov"))
-    try await CameraCaptureConfiguration.preparePhoto(camera: camera, presentation: ui.camera)
+    try await CameraCaptureConfiguration.preparePhoto(camera: camera, activityState: activityState)
     let after = ui.camera.snapshot.settings
     #expect(after.mode == "photo" && after.zoom == 2 && after.flash == "off")
     #expect(after.delaySeconds == 3 && after.durationSeconds == 10)

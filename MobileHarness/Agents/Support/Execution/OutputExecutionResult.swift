@@ -25,7 +25,7 @@ public struct OutputExecutionResult: Sendable {
         self.failureCode = failureCode
     }
     /// Validate the returned call identity and attach its session and parent to the transaction result.
-    func correlatedToolResult(for envelope: OutputEnvelope) throws -> AgentInput {
+    func correlatedToolResult(for envelope: OutputEnvelope) throws -> ExecutionReceipt {
         guard source == envelope.source, inputID == envelope.inputID, sequence == envelope.sequence,
             case .toolCall(let call) = envelope.output
         else { throw CommunicationError.invalidPayload }
@@ -37,7 +37,7 @@ public struct OutputExecutionResult: Sendable {
         } else {
             throw CommunicationError.invalidPayload
         }
-        return envelope.toolFeedbackInput(reply)
+        return envelope.toolReceipt(reply)
     }
 
     public var isError: Bool { !isCancellationOnly && (failure != nil || tool?.isError == true) }

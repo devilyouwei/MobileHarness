@@ -5,6 +5,7 @@ if [[ -z "${DEVELOPER_DIR:-}" && "$(xcode-select -p)" == */CommandLineTools && -
     export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 fi
 cd "$(dirname "$0")/.."
+scripts/checks/pre-commit
 swift --version
 python3 scripts/checks/check-modelkit-boundaries.py
 python3 -m unittest discover -s scripts/checks -p 'test_*.py'

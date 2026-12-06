@@ -70,12 +70,18 @@ public struct CapabilityRegistry: Sendable {
     }
 
     public func resolveTool(_ alias: String, arguments: [String: String], id: String? = nil) throws -> ToolCall {
+        try resolveTool(alias, scalarArguments: arguments.mapValues(ActionArgumentValue.string), id: id)
+    }
+
+    public func resolveTool(
+        _ alias: String, scalarArguments arguments: [String: ActionArgumentValue], id: String? = nil
+    ) throws -> ToolCall {
         guard let tool = tools.first(where: { $0.alias == alias }) else { throw GenerationError.unknownCapability }
         try Self.validate(arguments, required: tool.requiredParameters, optional: tool.optionalParameters)
-        guard Self.permitsValues(arguments, definition: tool.definition) else {
+        guard tool.invalidParameter(in: arguments) == nil else {
             throw GenerationError.invalidParameters
         }
-        return ToolCall(id: id ?? UUID().uuidString, toolPath: tool.path, arguments: arguments)
+        return ToolCall(id: id ?? UUID().uuidString, toolPath: tool.path, scalarArguments: arguments)
     }
 
     public func adding(
@@ -105,23 +111,16 @@ public struct CapabilityRegistry: Sendable {
         tools.contains {
             $0.path == call.toolPath
                 && (try? Self.validate(
-                    call.arguments,
+                    call.scalarArguments,
                     required: $0.requiredParameters, optional: $0.optionalParameters)) != nil
-                && Self.permitsValues(call.arguments, definition: $0.definition)
+                && $0.invalidParameter(in: call.scalarArguments) == nil
         }
             || internalTools.contains {
                 $0.path == call.toolPath
                     && (try? Self.validate(
-                        call.arguments,
+                        call.scalarArguments,
                         required: $0.requiredParameters, optional: $0.optionalParameters)) != nil
             }
-    }
-
-    private static func permitsValues(_ arguments: [String: String], definition: NativeToolDefinition?) -> Bool {
-        arguments.allSatisfy { name, value in
-            guard let allowed = definition?.function.parameters.properties[name]?.enum else { return true }
-            return allowed.contains(value)
-        }
     }
 
     static func validPath(_ path: String) -> Bool {
@@ -141,8 +140,8 @@ public struct CapabilityRegistry: Sendable {
         else { throw GenerationError.invalidParameters }
     }
 
-    static func validate(
-        _ values: [String: String], required: Set<String>, optional: Set<String>, ignoringUnknownKeys: Bool = false
+    static func validate<Value>(
+        _ values: [String: Value], required: Set<String>, optional: Set<String>, ignoringUnknownKeys: Bool = false
     ) throws {
         let keys = Set(values.keys)
         guard required.isSubset(of: keys), ignoringUnknownKeys || keys.isSubset(of: required.union(optional)),

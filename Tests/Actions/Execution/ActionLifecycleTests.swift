@@ -45,14 +45,15 @@ private actor ReceiptAgent: Agent {
     private var lifecycle: AgentLifecycle = .registered
     private var inbox = ActionResultInbox()
     private(set) var activities: [ActivityEvent] = []
-    private(set) var lastInput: AgentInput?
+    private(set) var lastInput: ExecutionReceipt?
     private var rejectOnce: Bool
 
     init(id: AgentID = .assistant, rejectOnce: Bool = false, capabilities: CapabilityRegistry? = nil) throws {
         self.rejectOnce = rejectOnce
         descriptor = AgentDescriptor(
             category: .cognition,
-            id: id, name: "Receipt fixture", inputs: [.actionResult, .activityEvent],
+            id: id, name: "Receipt fixture", inputs: [],
+            executionContracts: [ExecutionFeedback.actionResultContract, "activity.event"],
             outputs: [.actionCall, .toolCall],
             capabilities: try capabilities ?? CapabilityRegistry())
     }
@@ -63,15 +64,15 @@ private actor ReceiptAgent: Agent {
     func status() -> AgentStatus {
         AgentStatus(lifecycle: lifecycle, queuedInputs: 0, processedInputs: inbox.results.count)
     }
-    func receiveExecution(_ input: AgentInput) throws { try receive(input) }
-    func receive(_ input: AgentInput) throws {
+    func receive(_ input: AgentInput) throws { throw HarnessError.unsupportedInput }
+    func receiveExecution(_ input: ExecutionReceipt) throws {
         guard lifecycle == .running else { throw HarnessError.notRunning }
         if rejectOnce {
             rejectOnce = false
             throw HarnessError.queueFull
         }
         switch input.payload {
-        case .actionResult(let result): inbox.accept(result)
+        case .executionFeedback(.actionFinished(let result)): inbox.accept(result)
         case .activityEvent(let event):
             guard activities.count < 8 else { throw HarnessError.queueFull }
             activities.append(event)
@@ -525,11 +526,7 @@ func cancelledLeaseCleanupPreservesAcknowledgedUnlock(operation: String) async t
     if let result = results.first {
         #expect(await resultDelivery.deliverActionResult(result) == .accepted)
         #expect(await agent.results().count == 1)
-        await #expect(throws: CommunicationError.unauthorized) {
-            try await manager.receiveLocally(
-                AgentInput(id: UUID().uuidString, sessionID: session, payload: .actionResult(result)),
-                to: .assistant)
-        }
+
     }
 }
 
@@ -989,10 +986,10 @@ private struct DynamicResourceToolFixture: ToolModule { let definitions: [Action
     try await scheduler.finish(scope: .input(input.id), source: .endpoint(owner))
     await scheduler.finishResultDelivery()
     let received = try #require(await agent.lastInput)
-    #expect(received.metadata.rootID == root && received.metadata.parentID == input.id)
-    #expect(received.metadata.sequence == 17)
-    #expect(received.turn == turn && received.metadata.origin == .runtime)
-    #expect(!received.metadata.expired && received.id != input.id)
+    #expect(received.causality.rootID == root && received.causality.inputID == input.id)
+    #expect(received.causality.sequence == 17)
+    #expect(received.causality.turn == turn)
+    #expect(received.deadline == nil)
     #expect(
         await agent.results().first?.causality
             == ExecutionCausality(

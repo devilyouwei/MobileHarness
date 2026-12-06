@@ -9,7 +9,7 @@ extension VisionPerceptionAgent {
         -> OutputExecutionResult
     {
         let result = try await consumer.callTool(envelope)
-        try await advanceTransaction(result.correlatedToolResult(for: envelope))
+        try await settleToolReceipt(result.correlatedToolResult(for: envelope))
         return result
     }
 

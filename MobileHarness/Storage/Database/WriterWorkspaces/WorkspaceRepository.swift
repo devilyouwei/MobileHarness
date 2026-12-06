@@ -37,6 +37,7 @@ public struct WorkspaceSummary: Sendable {
     }
 }
 public protocol WorkspaceRepository: Sendable {
+    func allocateWorkspace(title: String) async throws -> WorkspaceID
     func directory() async throws -> [WorkspaceSummary]
     func search(_ query: String, before: String?) async throws -> (matches: [WorkspaceSummary], nextBefore: String?)
     func workspace(_ id: WorkspaceID) async throws -> WorkspaceSummary?

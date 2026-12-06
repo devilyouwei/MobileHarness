@@ -7,8 +7,6 @@ import UI
 extension VisionPerceptionAgent {
     public func bindUIExecution(_ consumer: AgentExecutionPort) async {
         uiExecution.consumer = consumer
-        await island.bind(consumer: consumer, source: descriptor.id)
-        await island.start()
     }
 
     func handleAlbum(_ value: AlbumInput, context: ProcessingContext) async throws -> AlbumReply {

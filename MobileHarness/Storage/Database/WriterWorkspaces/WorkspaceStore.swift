@@ -14,11 +14,14 @@ public actor WorkspaceStore {
     public func read(_ id: WorkspaceID) async throws -> (WorkspaceSummary, [String: String])? {
         try await gate.withAccess { [self] in
             guard var info = try await index.workspace(id), !info.deleting else { return nil }
-            let files = try await readFiles(id)
-            if !info.needsIndexRecovery && info.files.contains(where: { files[$0.path] == nil }) {
+            let directory = try await readFiles(id)
+            let files = directory.text
+            if !info.needsIndexRecovery
+                && info.files.contains(where: { files[$0.path] == nil && directory.binary[$0.path] == nil })
+            {
                 throw FileStorageError.invalidFile
             }
-            let actual = Self.fileIndex(files)
+            let actual = Self.fileIndex(files, binary: directory.binary)
             guard let checked = try await index.workspace(id), !checked.deleting else {
                 throw RecordStorageError.conflict
             }
@@ -52,7 +55,15 @@ public actor WorkspaceStore {
             try await index.claim(id, expecting: expecting, lease: lease)
             do {
                 if !wasPresent { try await disk.remove(id.storagePath) }
-                let previous = try await readFiles(id, creating: true)
+                let directory = try await readFiles(id, creating: true)
+                let previous = directory.text
+                guard
+                    files.keys.allSatisfy({ path in
+                        directory.binary.keys.allSatisfy {
+                            $0 != path && !$0.hasPrefix(path + "/") && !path.hasPrefix($0 + "/")
+                        }
+                    })
+                else { throw FileStorageError.invalidPath }
                 // Each replacement is atomic. A partially committed collection is a draft after failure.
                 for (path, text) in files.sorted(by: { $0.key < $1.key }) where previous[path] != text {
                     try Task.checkCancellation()
@@ -63,7 +74,7 @@ public actor WorkspaceStore {
                 }
                 let value = WorkspaceSummary(
                     id: id, title: title, entry: entry, revision: published ? UUID() : expecting, hasDraft: !published,
-                    deleting: false, files: Self.fileIndex(files))
+                    deleting: false, files: Self.fileIndex(files, binary: directory.binary))
                 try await index.commit(value, lease: lease)
                 return value
             } catch {
@@ -75,16 +86,22 @@ public actor WorkspaceStore {
             }
         }
     }
-    private func readFiles(_ id: WorkspaceID, creating: Bool = false) async throws -> [String: String] {
+    private func readFiles(_ id: WorkspaceID, creating: Bool = false) async throws -> DiskFileStore.DirectoryContents {
         if creating { _ = try await disk.directory(id.storagePath) }
-        return try await disk.textFiles(in: id.storagePath)
+        return try await disk.directoryContents(in: id.storagePath)
     }
-    private static func fileIndex(_ files: [String: String]) -> [WorkspaceFile] {
-        files.sorted { $0.key < $1.key }.map {
+    private static func fileIndex(_ files: [String: String], binary: [String: (bytes: Int, fingerprint: String)])
+        -> [WorkspaceFile]
+    {
+        let texts: [WorkspaceFile] = files.map {
             let data = Data($0.value.utf8)
             return .init(
                 path: $0.key, bytes: data.count,
                 fingerprint: ContentFingerprint.digest(data).map { String(format: "%02x", $0) }.joined())
         }
+        let others = binary.map {
+            WorkspaceFile(path: $0.key, bytes: $0.value.bytes, fingerprint: $0.value.fingerprint)
+        }
+        return (texts + others).sorted { $0.path < $1.path }
     }
 }

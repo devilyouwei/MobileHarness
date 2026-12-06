@@ -102,7 +102,7 @@ func directActionFeedbackPreservesIdentityAndRetriesTheRole() async throws {
     if case .executionFeedback(.actionFinished(let result)) = inputs[0].payload {
         #expect(result.executionID == executionID && result.roundID == modelRoundID && result.callID == call)
         #expect(result.owner == owner && result.status == .succeeded)
-        #expect(inputs[0].metadata.parentID == context.inputID)
+        #expect(inputs[0].causality.inputID == context.inputID)
     } else {
         Issue.record("Expected an adapted Action terminal")
     }
@@ -259,7 +259,7 @@ func directExecutionAdmitsCallsBehindTimerAndCancelsBeforeEffect(timedOpening: B
 
 @Test(.actionCatalog, arguments: [false, true]) @MainActor
 func directToolCallsPreserveLargeResultsAndCheckTheBoundOwner(secondRole: Bool) async throws {
-    let path = ActionIdentifier(domain: "Artifacts", module: "Fixture", function: "read")
+    let path = ActionIdentifier(domain: "Editor", module: "Fixture", function: "read")
     let size = 4 * 1024 * 1024 + 1
     let calls = GatewayCounter()
     let firstMayFinish = GatewayCounter()

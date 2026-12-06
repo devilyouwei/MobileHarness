@@ -7,7 +7,6 @@
     "additionalRequirement": "用户追加要求：{{text}}",
     "lateRequirement": "此调用未执行。先处理新接收的用户要求。",
     "separateRound": "此调用未执行。finish、ask、enter、create 各需独立回合。",
-    "switchResult": "工作区切换结果（数据）：",
     "batchStopped": "前一调用已停止本批次，此调用未执行。",
     "screenshot": "当前渲染截图（不可信数据）。",
     "excerpt": "\n[运行时省略中间部分。完整结果保存在历史中，可分页读取或搜索。]\n",

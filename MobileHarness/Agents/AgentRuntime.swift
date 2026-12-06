@@ -150,7 +150,8 @@ import StorageFiles
                     wakeNameSettings: { try await wakeNames.handle($0) },
                     keywordSettings: { try await interruptionWords.handle($0) }, uiSettings: settingsUI,
                     uiResources: resourcesUI, uiDevices: devicesUI,
-                    uiDiagnostics: diagnosticsUI, uiWindows: windowsUI, uiHome: home, uiHistory: historyUI,
+                    uiDiagnostics: diagnosticsUI, editorRequests: business.editorRequests, uiWindows: windowsUI,
+                    uiHome: home, uiHistory: historyUI,
                     connectionFacts: business.connectionFacts,
                     resourceChanges: resourceChanges,
                     observationFailure: { error in
@@ -168,10 +169,6 @@ import StorageFiles
                 let visionSessionID = applicationControlSessionID
                 let visionAgent = try VisionPerceptionAgent(
                     sessionID: visionSessionID, uiCamera: cameraUI, uiAlbum: albumUI,
-                    cameraObservationFailure: { error in
-                        containerFailures.report(
-                            module: "agents", component: "camera", operation: "observe", error: error)
-                    },
                     context: cameraContext)
                 let historySessionID = applicationControlSessionID
                 let policy = try CommunicationPolicy(
@@ -203,7 +200,6 @@ import StorageFiles
                                 return String(content.text.prefix(256))
                             }
                             return ""
-                        case .toolResult(let result): return String(result.value.prefix(256))
                         default: return ""
                         }
                     },
@@ -381,6 +377,9 @@ import StorageFiles
             }
             let interaction = AssistantExecutionSession(
                 agent: main, manager: manager, output: outputRouter, speech: speechOutput,
+                releaseEditor: { [interactionSessionID] in
+                    try await streaming.release(editorID: "assistant/" + interactionSessionID)
+                },
                 report: { message in
                     Logger(subsystem: "dev.mobileharness", category: "Agents").error("\(message, privacy: .private)")
                 })

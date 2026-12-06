@@ -10,8 +10,8 @@ AgentConfigurationTests check packaged role metadata, unknown fields and identit
 
 ## Files
 
-- [AssistantChatTests.swift](AssistantChatTests.swift)
-- [ConversationHistoryTests.swift](ConversationHistoryTests.swift)
+- [AssistantChatTests.swift](AssistantChatTests.swift) checks the leading system message with Assistant instructions and the current Actions reflection.
+- [ConversationHistoryTests.swift](ConversationHistoryTests.swift) verifies restored message order, retained replies, interruption markers and native tool pairing.
 - [FunctionTokenParserTests.swift](FunctionTokenParserTests.swift)
 - [HistoryIntentTests.swift](HistoryIntentTests.swift)
 - [InputDecisionTests.swift](InputDecisionTests.swift)

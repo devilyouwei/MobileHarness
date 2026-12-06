@@ -5,9 +5,31 @@ import StorageCore
 import StorageFiles
 import UI
 
+#if os(iOS)
+    import SwiftUI
+#endif
+
 #if canImport(WebKit)
     /// Per-project windows and bounded disposable render directories; no model or task lifetime ownership.
     @MainActor public final class ArtifactPresentation: WindowContentLifecycle {
+        #if os(iOS)
+            static let windowContent = WindowContent(rawValue: "editor")
+            let requests = UIRequests<EditorWindowRequest, String>(producer: "editor.window")
+            private var documents: [WorkspaceID: EditorDocument] = [:]
+            func registerEditor() throws {
+                try windows.register(Self.windowContent) { [weak self] item in
+                    guard let self, let id = bindings.first(where: { $0.value == item.id })?.key,
+                        let document = documents[id]
+                    else { return AnyView(ProgressView()) }
+                    return AnyView(
+                        EditorWindow(document: document, requests: requests, preview: pages.sessions[item.id]))
+                }
+                requests.setAvailable(true)
+            }
+        #else
+            static let windowContent = WindowContent.artifact
+        #endif
+        private let indexedPaths: @Sendable (WorkspaceID) async throws -> [String]
         private let pages: WebPageContainer
         private let windows: WindowState
         private let disk: DiskFileStore
@@ -30,6 +52,12 @@ import UI
         private let log = Logger(subsystem: "dev.mobileharness", category: "ArtifactPresentation")
         private var serials: [WorkspaceID: Int] = [:]
         private var serial = 0
+        func sourceSaved(id: WorkspaceID, title: String, entry: String, files: [String: String]) async {
+            guard latest[id] != nil, !dismissed.contains(id) else { return }
+            do { _ = try await present(id: id, title: title, entry: entry, files: files, preview: true) } catch {
+                if let window = bindings[id] { windows.report(window, message: String(describing: error)) }
+            }
+        }
         public func describe(id: WorkspaceID, title: String?, subtitle: String?) {
             guard latest[id] != nil else { return }
             if let title { latest[id]?.title = title }
@@ -121,8 +149,10 @@ import UI
         }
         public init(
             pages: WebPageContainer, windows: WindowState, disk: DiskFileStore,
+            indexedPaths: @escaping @Sendable (WorkspaceID) async throws -> [String] = { _ in [] },
             language: @escaping @Sendable () -> AppLanguage = { .english }
         ) {
+            self.indexedPaths = indexedPaths
             self.pages = pages
             self.windows = windows
             self.disk = disk
@@ -153,6 +183,16 @@ import UI
             if canRender, !hasWindow, windows.windows.count >= WindowState.maximumWindows { throw WindowError.capacity }
             let subtitle = latest[id]?.subtitle
             latest[id] = Latest(title: title, subtitle: subtitle, entry: entry, files: files, preview: preview)
+            #if os(iOS)
+                if let document = documents[id] {
+                    document.synchronize(files)
+                } else {
+                    let document = EditorDocument(workspace: id, entry: entry, files: files)
+                    document.recover(try await EditorRecovery.load(id: id, disk: disk))
+                    documents[id] = document
+                }
+                documents[id]?.binaryPaths = try await indexedPaths(id).filter { files[$0] == nil }.sorted()
+            #endif
             guard canRender else {
                 return try report(
                     status: "deferred", detail: "Scene hidden; files continue. Rendering deferred until foreground.")
@@ -168,7 +208,7 @@ import UI
                 serials[id] = serial
                 do {
                     window = try await windows.present(
-                        content: .artifact, title: title, icon: .emoji("📝"), windowID: reserved)
+                        content: Self.windowContent, title: title, icon: .emoji("📝"), windowID: reserved)
                 } catch {
                     let retained = windows.windows.contains { $0.id == reserved }
                     if !retained {
@@ -196,6 +236,13 @@ import UI
                 }
             }
             refreshLabels()
+            #if os(iOS)
+                guard ArtifactFilePath.isEntry(entry) else {
+                    return try report(
+                        status: "source", detail: "Opened source workspace.",
+                        window: windows.reference(for: window) ?? "")
+                }
+            #endif
             let page = try pages.createSession(windowID: window, reference: windows.reference(for: window))
             guard try windows.find(window).mode != .minimized else {
                 return try report(
@@ -209,9 +256,14 @@ import UI
             let observation: WebPageObservation
             do {
                 var rendered = files
+                if preview, rendered[entry]?.isEmpty == true {
+                    let placeholder = ArtifactText.preparing.localized(in: language())
+                    rendered[entry] =
+                        ext == "html" ? "<!doctype html><meta charset=utf-8><p>" + placeholder + "</p>" : placeholder
+                }
                 if ext != "html" {
                     let document = try await ArtifactTextRendering.document(
-                        files[entry] ?? "", markdown: ext == "md", language: language(), path: entry, files: files)
+                        rendered[entry] ?? "", markdown: ext == "md", language: language(), path: entry, files: files)
                     rendered[target] = document.html
                     markupDiagnostics = document.diagnostics
                 } else if rendered[entry] == nil {
@@ -292,6 +344,11 @@ import UI
             dismissed.remove(id)
             pendingOpen.remove(id)
             if deleting {
+                #if os(iOS)
+                    if documents[id]?.dirty == true { throw ArtifactWorkspaceError.conflict }
+                    documents.removeValue(forKey: id)
+                #endif
+                try await EditorRecovery.store([], id: id, disk: disk)
                 latest.removeValue(forKey: id)
                 restoreFailures.remove(id)
                 try await disk.remove("previews/" + id.storagePath)
@@ -345,6 +402,12 @@ import UI
             guard let text = invocation.call.parameters["windowID"], let window = try? windows.resolve(reference: text)
             else { return }
             let projects = bindings.filter { $0.value == window }.map(\.key)
+            #if os(iOS)
+                guard !projects.contains(where: { documents[$0]?.dirty == true }) else {
+                    throw ArtifactWorkspaceError.conflict
+                }
+                for project in projects { documents.removeValue(forKey: project) }
+            #endif
             for project in projects {
                 dismissed.insert(project)
                 pendingOpen.remove(project)

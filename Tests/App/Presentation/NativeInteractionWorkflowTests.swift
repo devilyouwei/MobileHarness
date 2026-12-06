@@ -1,4 +1,3 @@
-import Actions
 import Agents
 import Foundation
 import Gateway
@@ -6,6 +5,7 @@ import PlatformKit
 import StorageCore
 import Testing
 
+@testable import Actions
 @testable import UI
 
 @MainActor private final class HeldInteraction {
@@ -105,8 +105,9 @@ import Testing
     try ui.start()
     let state = ui.camera.state
     #expect(!state.isEnabled)
+    let activity = CameraActivityState(presentation: ui.camera)
     let controls = CameraInteractionWorkflow(
-        presentation: ui.camera,
+        presentation: ui.camera, activityState: activity,
         perform: { input in
             let (operation, facing, mediaID) = (input.operation, input.facing, input.previewID)
             try await host.performCamera(operation, facing: facing, mediaID: mediaID)
@@ -126,10 +127,10 @@ import Testing
     controls.retry()
     await controls.waitUntilIdle()
     #expect(host.cameraCalls == [.open, .retry])
-    state.isEnabled = true
+    activity.enabled = true
     controls.switchCamera()
     await controls.waitUntilIdle()
-    state.facing = .back
+    activity.facing = .back
     controls.switchCamera()
     await controls.waitUntilIdle()
     #expect(host.cameraFacings == [nil, nil, .back, .front])
@@ -141,7 +142,7 @@ import Testing
     try ui.start()
     let state = ui.camera.state
     let controls = CameraInteractionWorkflow(
-        presentation: ui.camera,
+        presentation: ui.camera, activityState: .init(presentation: ui.camera),
         perform: { input in
             try await host.performCamera(input.operation, facing: input.facing, mediaID: input.previewID)
         })
@@ -168,14 +169,15 @@ import Testing
     try ui.start()
     let state = ui.camera.state
     let id = "preview_1"
+    let activity = CameraActivityState(presentation: ui.camera)
     var calls = 0
     let controls = CameraInteractionWorkflow(
-        presentation: ui.camera,
+        presentation: ui.camera, activityState: activity,
         perform: { input in
             let selected = input.previewID
             calls += 1
-            state.savedMediaID = selected
-            state.savedPreviewID = selected
+            activity.savedMediaID = selected
+            activity.savedPreviewID = selected
             throw CancellationError()
         })
     controls.savePhoto(id)
@@ -191,7 +193,7 @@ import Testing
     try ui.start()
     var attempts = 0
     let controls = CameraInteractionWorkflow(
-        presentation: ui.camera,
+        presentation: ui.camera, activityState: .init(presentation: ui.camera),
         perform: { _ in
             attempts += 1
             if attempts == 1 { throw failure }
@@ -215,7 +217,7 @@ import Testing
     let state = ui.camera.state
     let host = HeldInteraction()
     let controls = CameraInteractionWorkflow(
-        presentation: ui.camera,
+        presentation: ui.camera, activityState: .init(presentation: ui.camera),
         perform: { input in
             try await host.performCamera(input.operation, facing: input.facing, mediaID: input.previewID)
         })

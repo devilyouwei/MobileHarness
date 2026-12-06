@@ -19,9 +19,9 @@ public actor AgentExecutionFeedbackDelivery {
             throw CommunicationError.unauthorized
         }
         let agent = try await manager.agent(owner.agent)
-        guard agent.descriptor.inputs.contains(.toolResult) else { return }
-        let input = envelope.toolFeedbackInput(result)
-        try await receiveExecutionInput(input, owner: owner, agent: agent, retryHandlerFailure: false)
+        guard agent.descriptor.executionContracts.contains(ExecutionFeedback.toolResultContract) else { return }
+        let input = envelope.toolReceipt(result)
+        try await receiveReceipt(input, owner: owner, agent: agent, retryHandlerFailure: false)
     }
 
     func deliverExecutionFeedback(_ feedback: ExecutionFeedback, owner: ExecutionOwner, causality: ExecutionCausality)
@@ -39,19 +39,6 @@ public actor AgentExecutionFeedbackDelivery {
         throw CommunicationError.capacityExceeded
     }
 
-    private func usesUnifiedActionFeedback(_ agent: any Agent) -> Bool {
-        agent.descriptor.inputs.contains(.executionFeedback) && !agent.descriptor.inputs.contains(.actionResult)
-    }
-
-    private func usesUnifiedActionFeedback(_ owner: ExecutionOwner) async -> Bool {
-        guard let agent = try? await manager.agent(owner.agent) else { return false }
-        return usesUnifiedActionFeedback(agent)
-    }
-
-    private func actionResultPayload(_ result: ActionResult, unified: Bool) -> InputPayload {
-        unified ? .executionFeedback(.actionFinished(result)) : .actionResult(result)
-    }
-
     func receiveActionResult(_ result: ExecutionResult, deadline: ContinuousClock.Instant?) async throws {
         let owner = result.owner
         let causality = result.causality
@@ -60,26 +47,21 @@ public actor AgentExecutionFeedbackDelivery {
         else { throw CommunicationError.unauthorized }
 
         let agent = try await manager.agent(owner.agent)
-        let input = causality.feedbackInput(
-            actionResultPayload(result.agentValue, unified: usesUnifiedActionFeedback(agent)),
-            sessionID: owner.sessionID, deadline: deadline)
-        try await receiveExecutionInput(input, owner: owner, agent: agent)
+        let input = ExecutionReceipt(
+            sessionID: owner.sessionID, causality: causality,
+            payload: .executionFeedback(.actionFinished(result.agentValue)), deadline: deadline)
+        try await receiveReceipt(input, owner: owner, agent: agent)
     }
 
     /// Deliver in-process feedback to the original role incarnation.
-    private func receiveExecutionInput(
-        _ input: AgentInput, owner: ExecutionOwner, agent: any Agent, retryHandlerFailure: Bool = true
+    private func receiveReceipt(
+        _ input: ExecutionReceipt, owner: ExecutionOwner, agent: any Agent, retryHandlerFailure: Bool = true
     ) async throws {
         guard !closed else { throw CommunicationError.scopeClosed }
-        guard !input.metadata.expired else { throw CommunicationError.expired }
-        guard input.metadata.source == "runtime", input.metadata.origin == .runtime,
-            input.metadata.incarnation == nil, input.sessionID == owner.sessionID,
-            input.metadata.contract == InputMetadata(payload: input.payload, rootID: input.metadata.rootID).contract,
-            input.metadata.version == 1,
-            input.metadata.capturedAt.isFinite, input.metadata.capturedAt >= 0
-        else { throw CommunicationError.invalidPayload }
+        guard input.deadline.map({ $0 > .now }) ?? true else { throw CommunicationError.expired }
+        guard input.sessionID == owner.sessionID else { throw CommunicationError.unauthorized }
         switch input.payload {
-        case .actionResult(let result), .executionFeedback(.actionFinished(let result)):
+        case .executionFeedback(.actionFinished(let result)):
             guard result.owner == owner, result.owner.agent.rawValue.utf8.count <= 64,
                 result.path.domain.utf8.count <= 64, result.path.module.utf8.count <= 64,
                 result.path.function.utf8.count <= 64,
@@ -95,7 +77,6 @@ public actor AgentExecutionFeedbackDelivery {
                 event.sequence > 0
             else { throw CommunicationError.invalidPayload }
         case .toolResult, .executionFeedback: break
-        default: throw CommunicationError.unsupportedContract
         }
         try await manager.validate(owner.agent, incarnation: owner.incarnation, sessionID: owner.sessionID)
         try validateFeedbackReceiver(input, agent: agent)
@@ -113,12 +94,14 @@ public actor AgentExecutionFeedbackDelivery {
     }
 
     public func deliverActionResult(_ result: ActionResult) async -> ActionResultDelivery {
-        let payload = actionResultPayload(result, unified: await usesUnifiedActionFeedback(result.owner))
-        return await deliverFeedback(payload, owner: result.owner, causality: result.causality)
+        await deliverFeedback(
+            .executionFeedback(.actionFinished(result)), owner: result.owner, causality: result.causality)
     }
 
     func deliverActionStart(_ started: ExecutionStart) async -> ActionResultDelivery {
-        guard await usesUnifiedActionFeedback(started.owner) else { return .accepted }
+        guard let agent = try? await manager.agent(started.owner.agent),
+            agent.descriptor.executionContracts.contains(ExecutionFeedback.contract)
+        else { return .accepted }
         let causality = started.envelope.causality
         return await deliverFeedback(
             .executionFeedback(
@@ -142,26 +125,24 @@ public actor AgentExecutionFeedbackDelivery {
 
     public func deliverActivityEvent(_ event: ActivityEvent) async -> ActionResultDelivery {
         return await deliverFeedback(
-            .activityEvent(event), owner: event.owner, causality: event.causality, sequence: event.sequence)
+            .activityEvent(event), owner: event.owner, causality: event.causality)
     }
 
     private func deliverFeedback(
-        _ payload: InputPayload, owner: ExecutionOwner, causality: ExecutionCausality, sequence: UInt64? = nil
+        _ payload: ExecutionReceipt.Payload, owner: ExecutionOwner, causality: ExecutionCausality
     ) async -> ActionResultDelivery {
         do {
             let agent = try await manager.agent(owner.agent)
-            try await receiveExecutionInput(
-                causality.feedbackInput(payload, sessionID: owner.sessionID, sequence: sequence),
+            try await receiveReceipt(
+                .init(sessionID: owner.sessionID, causality: causality, payload: payload),
                 owner: owner, agent: agent)
             return .accepted
         } catch CommunicationError.capacityExceeded { return .retry } catch { return .closed }
     }
 
-    private func validateFeedbackReceiver(_ input: AgentInput, agent: any Agent) throws {
-        guard agent.descriptor.inputs.contains(input.payload.kind) else { throw CommunicationError.unsupportedContract }
-        guard
-            input.payload.kind == .activityEvent
-                || agent.descriptor.executionContracts.contains(input.metadata.contract)
-        else { throw CommunicationError.unsupportedContract }
+    private func validateFeedbackReceiver(_ input: ExecutionReceipt, agent: any Agent) throws {
+        guard agent.descriptor.executionContracts.contains(input.payload.contract) else {
+            throw CommunicationError.unsupportedContract
+        }
     }
 }

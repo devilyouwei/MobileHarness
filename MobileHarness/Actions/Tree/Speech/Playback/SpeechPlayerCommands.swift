@@ -19,10 +19,12 @@ public final class SpeechPlayer: Sendable {
         _ = try await SpeechPlaybackExecution(playback: playback).execute(input)
     }
 
-    public func setVolume(_ input: any FunctionInput) async throws {
-        try await SpeechPlaybackOperation.setVolume(invocation: input) { [playback] in
-            await playback.setVolume($0)
+    public func setVolume(_ volume: Double) async throws {
+        try Task.checkCancellation()
+        guard volume.isFinite, (0...1).contains(volume) else {
+            throw ActionArguments.ValidationError.invalidValue("volume")
         }
+        await playback.setVolume(volume)
     }
 }
 
@@ -49,16 +51,6 @@ enum SpeechPlaybackOperation {
         try Task.checkCancellation()
     }
 
-    static func setVolume(
-        invocation: any FunctionInput,
-        using apply: @escaping @Sendable (Double) async -> Void
-    ) async throws {
-        try Task.checkCancellation()
-        let arguments = ActionArguments(invocation.call.parameters)
-        try arguments.validateAllowedKeys(["volume"])
-        let volume = try arguments.requiredFiniteDouble("volume", range: 0...1)
-        await apply(volume)
-    }
 }
 
 struct SpeechPlaybackExecution: ActionExecutable {
@@ -119,13 +111,10 @@ public final class SpeechPlaybackNode: CapabilityModule {
         try await source.speak(invocation)
     }
 
-    @Action(
-        name: "setVolume", parameters: [.init("volume", type: .number)],
-        kind: .finite,
-        timeout: .seconds(3))
-    public func setVolume(invocation: any FunctionInput) async throws {
+    @Action(name: "setVolume", kind: .finite, timeout: .seconds(3))
+    public func setVolume(volume: Double) async throws {
         guard let source else { throw ActionExecutionError.invalidInvocation }
-        try await source.setVolume(invocation)
+        try await source.setVolume(volume)
     }
 
 }

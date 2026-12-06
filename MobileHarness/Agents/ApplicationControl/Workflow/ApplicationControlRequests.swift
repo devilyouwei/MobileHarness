@@ -5,13 +5,6 @@ extension ApplicationControlAgent {
     private func recordTransactionStep(_ input: AgentInput) async throws {
         let callIDs = Array(pending.keys)
         let categories = environment.keys.map(\.rawValue).sorted()
-        if case .toolResult = input.payload {
-            try await contextRepository.recordExecution(input, retainingLast: 4096) { context in
-                context.state.pendingCallIDs = callIDs
-                context.state.environmentContracts = categories
-            }
-            return
-        }
         try await recordRequestSignal(input, callIDs: callIDs, categories: categories)
     }
 
@@ -67,19 +60,47 @@ extension ApplicationControlAgent {
         try await admission.acquire()
         defer { admission.release() }
         try Task.checkCancellation()
+        try await settleDecision(
+            passive: acceptsPassive(input), decide: { try receiveDecision(input) },
+            record: {
+                try await recordTransactionStep(input)
+            })
+    }
+
+    func settleToolReceipt(_ receipt: ExecutionReceipt) async throws {
+        try await admission.acquire()
+        defer { admission.release() }
+        try Task.checkCancellation()
+        guard lifecycle == .running || lifecycle == .paused, case .toolResult(let result) = receipt.payload else {
+            throw HarnessError.notRunning
+        }
+        try await settleDecision(
+            passive: true, decide: { try settleSettingsOrDeviceCall(result, receipt: receipt) },
+            record: {
+                let callIDs = Array(pending.keys)
+                let categories = environment.keys.map(\.rawValue).sorted()
+                try await contextRepository.recordExecution(receipt, retainingLast: 4096) {
+                    $0.state.pendingCallIDs = callIDs
+                    $0.state.environmentContracts = categories
+                }
+            })
+    }
+
+    private func settleDecision(passive: Bool, decide: () throws -> Void, record: () async throws -> Void) async throws
+    {
         stagedOutputs = []
-        do { try receiveDecision(input) } catch {
+        do { try decide() } catch {
             stagedOutputs = nil
             throw error
         }
         let outputs = stagedOutputs ?? []
         stagedOutputs = nil
-        do { try await recordTransactionStep(input) } catch {
+        do { try await record() } catch {
             await stop()
             lifecycle = .failed
             throw error
         }
-        guard lifecycle == .running || (lifecycle == .paused && acceptsPassive(input)) else {
+        guard lifecycle == .running || (lifecycle == .paused && passive) else {
             throw HarnessError.notRunning
         }
         for envelope in outputs {
@@ -93,7 +114,6 @@ extension ApplicationControlAgent {
     }
     private func acceptsPassive(_ input: AgentInput) -> Bool {
         switch input.payload {
-        case .toolResult: return true
         case .observation(let message):
             if case .retire? = message.resourceIntent {
                 return input.metadata.origin == .local && input.metadata.source == "runtime"
@@ -119,8 +139,6 @@ extension ApplicationControlAgent {
             } else {
                 try receiveSettingsSignal(message, input: input)
             }
-        case .toolResult(let result):
-            try settleSettingsOrDeviceCall(result, input: input)
         default:
             throw CommunicationError.invalidPayload
         }

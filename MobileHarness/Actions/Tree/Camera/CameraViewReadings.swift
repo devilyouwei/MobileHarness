@@ -4,7 +4,11 @@ import UI
 
 final class CameraView: Sendable {
     private let ui: UIContainer
-    init(ui: UIContainer) { self.ui = ui }
+    private let activity: CameraActivityState
+    init(ui: UIContainer, activity: CameraActivityState) {
+        self.ui = ui
+        self.activity = activity
+    }
 
     func current() async throws -> MultimodalContextSnapshot {
         try await MainActor.run {
@@ -13,25 +17,25 @@ final class CameraView: Sendable {
             let s = source.snapshot
             return try ActionStateProjection.snapshot(
                 CameraViewFacts(
-                    mode: s.settings.mode,
-                    delaySeconds: s.settings.delaySeconds,
-                    flash: s.settings.flash,
-                    zoom: s.settings.zoom,
-                    maximumZoom: s.settings.maximumZoom,
-                    supportedFlash: s.settings.supportedFlash,
-                    durationSeconds: s.settings.durationSeconds,
+                    mode: activity.settings.mode,
+                    delaySeconds: activity.settings.delaySeconds,
+                    flash: activity.settings.flash,
+                    zoom: activity.settings.zoom,
+                    maximumZoom: activity.settings.maximumZoom,
+                    supportedFlash: activity.settings.supportedFlash,
+                    durationSeconds: activity.settings.durationSeconds,
                     displayedPreviewID: s.previews.last?.id,
-                    savedMediaID: s.savedMediaID,
-                    countdown: s.countdown,
-                    recordingPhase: s.recording.phase.rawValue,
-                    recordingID: s.recording.id,
-                    perceptionEnabled: s.perceptionEnabled,
+                    savedMediaID: activity.savedMediaID,
+                    countdown: activity.countdown,
+                    recordingPhase: activity.recording.phase.rawValue,
+                    recordingID: activity.recording.id,
+                    perceptionEnabled: activity.perceptionEnabled,
                     lensOwner: s.lensOwner?.rawValue,
-                    enabled: s.isEnabled,
+                    enabled: activity.enabled,
                     visible: s.isVisible,
-                    busy: s.isBusy || s.controlBusy || s.photoBusy,
-                    facing: s.facing == .front ? "front" : "back",
-                    needsSettings: s.needsSettings,
+                    busy: activity.busy,
+                    facing: activity.facing == .front ? "front" : "back",
+                    needsSettings: activity.needsSettings,
                     available: source.isAvailable))
         }
     }

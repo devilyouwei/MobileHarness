@@ -3,7 +3,7 @@ import FunctionContracts
 /// One metadata declaration and one invocation contract, independent of model call protocol.
 /// Lifecycle arguments are method references; expansion enforces ActionHandler signatures.
 /// Instance references use Self.method and bind through the owning Node.
-@attached(peer, names: suffixed(Definition), suffixed(Declaration))
+@attached(peer, names: suffixed(Definition), suffixed(Declaration), suffixed(FromArguments))
 public macro Action(
     name: String, doc: ActionDocTable? = nil, parameters: [ActionParameter] = [],
     start: Any? = nil, end: Any? = nil,

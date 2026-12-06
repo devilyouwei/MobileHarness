@@ -51,7 +51,7 @@ Invalid construction throws invalidRequest. The request retains the caller's mes
 
 `ChatImage.maximumBytes` and the `ChatRequest` media limits let request adapters budget attachments before construction.
 
-integerStringParameters allows an adapter to normalize JSON integers for declared string parameters. Other arguments retain the declared representation. [Responses](OpenAI/README.md)
+ChatToolCall retains scalar types in argumentsJSON. The provider transports the original values for validation by the consumer. [Responses](OpenAI/README.md)
 
 Optional cached-input and cache-write counts must be nonnegative and within the input token count.
 

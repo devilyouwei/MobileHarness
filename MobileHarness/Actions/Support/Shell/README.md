@@ -24,23 +24,23 @@ flowchart LR
 
 The scheduling rules apply to every registered Action. A source, scheduling scope, lane, tag phase and unfinished dependencies determine when a job can run. The scheduler compares Action identifiers when matching an end to its opening. It delegates argument validation and effects through the injected [ActionsExecutionPort](../Contracts/ActionsExecutionPort.swift). Adding a handler that uses the existing tag forms and lane rules requires changes only to its capability and registration. For example, the [Wait handler](../../Tree/SystemActions.swift) implements its own delay.
 
-[ChannelScheduler](Scheduling/ChannelScheduler.swift) owns the source main queues and the business sub-channels within the App-scoped Shell. Each registered Agent incarnation has a main FIFO. Agent Signals supply the incarnation from the first token. Scopes opened through the ownerless host interface use a source-only main FIFO. The ordered sender receives a short admission receipt for each token and can append more tokens while that FIFO is blocked. Actions reserves capacity at admission. It transfers the job to its owning node FIFO when the main queue releases it. This transfer on the Shell actor determines order between sources.
+[ChannelScheduler](Scheduling/ChannelScheduler.swift) owns the Channel Tree. Each source incarnation has its own root FIFO. Ownerless calls use a root keyed by source. All roots feed the same business nodes. For example, Speech.Playback.speak visits its source root, Speech and Speech.Playback. The scheduler actor orders arrivals at each node across sources. Each node forwards descendant phases in order and runs one local phase at a time. Forwarding releases the transit slot immediately.
 
-![Assistant and Writer each handle waits on their own main FIFO. The Shell routes released Actions to the shared Speech, Avatar, Expression or Camera FIFO.](../../../../imgs/actions-shell-channels.svg)
+![Assistant and Writer route through shared Speech to its Playback and Detection children.](../../../../imgs/actions-shell-channels.svg)
 
-| Token at the main queue head | Condition for advancing |
+| Phase at its destination | Ordering |
 | --- | --- |
-| Self-closing Action | Release it to its named business FIFO, or run it on this source main for root functions. A main action holds later releases through completion. |
-| Opening tag | A source-main opening joins earlier phases on this main, including released business work. A business opening takes its turn on its own global FIFO. Start holds the body until it succeeds, then releases its execution slot. |
-| Closing tag | Join the matching instance’s children, then queue end on the opening lane. On the source main, end gates all later tokens. On a business lane it gates later siblings on that lane. Other business lanes may proceed. |
+| Ordinary call | Execute when the FIFO reaches it. Previously forwarded work may continue on child Channels. |
+| Start | Wait for this node's previously forwarded unfinished phases. A shared node includes every source. A root includes only its source. An already completed start contributes no dependency on its future end. Release the slot after start succeeds and enable its lexical body. |
+| End | Join lexical descendants before entering the route. The source holds later calls through the closing path. Other sources can still enter it while the close awaits its body. Execute end at the opening's destination. |
 
 For `<express emotion="smile">Hello.</express>`, one expression spans the two independent text effects.
 
 ```mermaid
 sequenceDiagram
-    participant M as Source main
+    participant M as Source root
     participant E as Expression FIFO
-    participant S as Speech FIFO
+    participant S as Speech.Playback via Speech
     participant C as Avatar FIFO
     M->>E: Release express.start
     E-->>M: Smile presented, lane free
@@ -66,8 +66,8 @@ Both phases use the opening invocation and result slot. The close request has it
 | Boundary | Limit / policy |
 | --- | --- |
 | Tracked scheduling scopes | `maximumTrackedScopes` defaults to 64 until finish/cancel. The `actions.scheduler` snapshot reports this count under `inputs`. |
-| Live Channel names | 16 per Shell |
-| Unfinished Actions per Channel name | 32 across preparing, main-queued, business-queued and running calls |
+| Live Channel names | 16 distinct active business prefixes per Shell |
+| Unfinished Actions per Channel name | 32 reservations per business prefix. Transit reservations release at forwarding. The destination reservation is retained through settlement, including the end of a pair. Accepted closing phases use their reserved credentials and group budget. |
 | Cumulative Actions / paired groups | 120 logical Action calls and 32 paired groups per scheduling scope. The parser admits at most 120 generated calls. |
 | Buffered main jobs and paired boundaries | 256 across scopes, including a reserved close per open group. Admission rejects overflow. |
 | Paired Action nesting depth | Eight frames plus the root. The parser also bounds lexical depth. |

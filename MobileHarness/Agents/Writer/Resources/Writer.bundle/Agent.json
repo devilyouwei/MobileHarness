@@ -20,7 +20,7 @@
   },
   "actions": {
     "startup": [
-      "Artifacts"
+      "Editor"
     ]
   }
 }

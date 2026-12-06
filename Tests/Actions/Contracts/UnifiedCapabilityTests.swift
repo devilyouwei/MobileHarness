@@ -127,7 +127,8 @@ private actor UnifiedReceiptAgent: Agent {
     private(set) var receipts: [ToolResult] = []
     init(capabilities: CapabilityRegistry) {
         descriptor = .init(
-            category: .cognition, id: .init(rawValue: "fixture"), name: "Unified fixture", inputs: [.toolResult],
+            category: .cognition, id: .init(rawValue: "fixture"), name: "Unified fixture", inputs: [],
+            executionContracts: [ExecutionFeedback.toolResultContract],
             outputs: [.actionCall, .toolCall], capabilities: capabilities)
     }
     func start() { lifecycle = .running }
@@ -135,8 +136,8 @@ private actor UnifiedReceiptAgent: Agent {
     func resume() { lifecycle = .running }
     func stop() { lifecycle = .stopped }
     func status() -> AgentStatus { .init(lifecycle: lifecycle, queuedInputs: 0, processedInputs: receipts.count) }
-    func receiveExecution(_ input: AgentInput) throws { try receive(input) }
-    func receive(_ input: AgentInput) throws {
+    func receive(_ input: AgentInput) throws { throw HarnessError.unsupportedInput }
+    func receiveExecution(_ input: ExecutionReceipt) throws {
         guard lifecycle == .running, case .toolResult(let result) = input.payload else {
             throw HarnessError.unsupportedInput
         }

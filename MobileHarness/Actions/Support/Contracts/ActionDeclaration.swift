@@ -1,6 +1,6 @@
 import Foundation
 
-/// Canonical argument documentation. Both transports encode values as strings.
+/// Canonical argument documentation. XML attributes are strings. Native Tool calls also accept matching scalar values.
 public struct ActionParameter: Codable, Sendable, Equatable {
     public enum ValueType: String, Codable, Sendable { case string, integer, number, boolean }
     public let name: String
@@ -141,5 +141,103 @@ extension ActionDeclaration {
                     constraints: text?.constraints ?? parameter.constraints, values: parameter.values)
             }, tagForm: tagForm, docTable: docTable, resultType: resultType,
             resultDoc: translation.resultDoc ?? resultDoc, controls: controls, route: route)
+    }
+}
+
+/// Provider-independent function input reflected from a localized Action declaration.
+public struct ActionToolContext: Sendable {
+    public let path: ActionIdentifier
+    public let description: String
+    public let parameters: Parameters
+    public struct Parameters: Codable, Sendable {
+        public let type: String
+        public let properties: [String: Property]
+        public let required: [String]
+        public let additionalProperties: Bool
+    }
+    public struct Property: Codable, Sendable {
+        public let type: String
+        public let description: String?
+        public let `enum`: [String]?
+
+        init(type: String, description: String?, enum values: [String]?) {
+            self.type = type
+            self.description = description
+            self.enum = values
+        }
+        private func nativeLiteral(_ text: String) -> ActionArgumentValue? {
+            switch type {
+            case "integer": Int(text).map(ActionArgumentValue.integer)
+            case "number": Double(text).flatMap { $0.isFinite ? .number($0) : nil }
+            case "boolean": Bool(text).map(ActionArgumentValue.boolean)
+            default: nil
+            }
+        }
+
+        public func accepts(_ value: ActionArgumentValue) -> Bool {
+            guard let kind = ActionParameter.ValueType(rawValue: type), value.accepts(kind) else { return false }
+            guard let literals = self.enum else { return true }
+            if case .string(let text) = value { return literals.contains(text) }
+            let comparable: ActionArgumentValue
+            if kind == .number, case .integer(let number) = value {
+                comparable = .number(Double(number))
+            } else {
+                comparable = value
+            }
+            return literals.contains { nativeLiteral($0) == comparable }
+        }
+        private enum CodingKeys: String, CodingKey { case type, description, `enum` }
+        public init(from decoder: any Decoder) throws {
+            let fields = try decoder.container(keyedBy: CodingKeys.self)
+            if let single = try? fields.decode(String.self, forKey: .type) {
+                type = single
+            } else {
+                let types = try fields.decode([String].self, forKey: .type)
+                guard types.count == 2, types.contains("string"), let scalar = types.first(where: { $0 != "string" }),
+                    ["number", "integer", "boolean"].contains(scalar)
+                else {
+                    throw DecodingError.dataCorruptedError(
+                        forKey: .type, in: fields, debugDescription: "Invalid scalar types")
+                }
+                type = scalar
+            }
+            description = try fields.decodeIfPresent(String.self, forKey: .description)
+            let literals = try fields.decodeIfPresent([ActionArgumentValue].self, forKey: .enum)
+            self.enum = literals?.compactMap { if case .string(let text) = $0 { text } else { nil } }
+            if let literals, self.enum?.isEmpty == true, !literals.isEmpty {
+                throw DecodingError.dataCorruptedError(
+                    forKey: .enum, in: fields, debugDescription: "Expected string enum literals")
+            }
+        }
+        public func encode(to encoder: any Encoder) throws {
+            var fields = encoder.container(keyedBy: CodingKeys.self)
+            if type == "string" {
+                try fields.encode(type, forKey: .type)
+            } else {
+                try fields.encode([type, "string"], forKey: .type)
+            }
+            try fields.encodeIfPresent(description, forKey: .description)
+            if let literals = self.enum {
+                try fields.encode(
+                    literals.map(ActionArgumentValue.string) + literals.compactMap(nativeLiteral), forKey: .enum)
+            }
+        }
+    }
+}
+
+extension ActionDeclaration {
+    public var toolContext: ActionToolContext {
+        var properties: [String: ActionToolContext.Property] = [:]
+        for parameter in parameters {
+            let text = [parameter.description, parameter.constraints].filter { !$0.isEmpty }.joined(separator: " ")
+            properties[parameter.name] = .init(
+                type: parameter.valueType.rawValue, description: text.isEmpty ? nil : text,
+                enum: parameter.values.isEmpty ? nil : parameter.values)
+        }
+        return .init(
+            path: path, description: doc,
+            parameters: .init(
+                type: "object", properties: properties, required: parameters.filter(\.required).map(\.name),
+                additionalProperties: false))
     }
 }

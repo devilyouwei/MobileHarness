@@ -376,7 +376,7 @@ private actor WriterIslandPublicationProbe {
 }
 
 @Test(.actionCatalog, .timeLimit(.minutes(1))) @MainActor
-func photographerAndApplicationControlPublishOwnActivitiesWithoutAssistant() async throws {
+func cameraAndApplicationControlOwnIndependentIslandSlots() async throws {
     let ui = UIContainer()
     try ui.start()
     let manager = AgentManager()
@@ -384,7 +384,12 @@ func photographerAndApplicationControlPublishOwnActivitiesWithoutAssistant() asy
         contracts: AgentContracts.communication, configurations: AgentConfigurations.all())
     let input = AgentPeerTransport(manager: manager, policy: policy)
     let service = IslandPresentationService(state: ui.island)
-    let assembly = try BehaviorAssembly(capabilityModules: [UIActionApp(activities: IslandActivities(island: service))])
+    let camera = CameraActivityState(presentation: ui.camera, island: ui.island)
+    let assembly = try BehaviorAssembly(capabilityModules: [
+        UIActionApp(activities: IslandActivities(island: service)),
+        CameraActionApp(view: CameraView(ui: ui, activity: camera)),
+    ])
+    let mount = try ActionCapabilityMount(root: CapabilityModules.tree(for: assembly))
     let output = await AgentOutputRouter(
         manager: manager, requests: input, tools: assembly.tools, policy: policy, sink: { _ in })
     let visionPerception = try VisionPerceptionAgent(
@@ -404,24 +409,37 @@ func photographerAndApplicationControlPublishOwnActivitiesWithoutAssistant() asy
         while !condition(), ContinuousClock.now < deadline { await Task.yield() }
         try #require(condition())
     }
-    ui.camera.present(.countdown(3))
-    try await wait { ui.island.headerActivity?.owner.hasPrefix("visionPerception:") == true }
+    camera.countdown = 3
+    #expect(ui.camera.snapshot.countdown == 3)
+    camera.controlBusy = true
+    let reflected = try #require(
+        try JSONSerialization.jsonObject(with: try await mount.getState(path: "Camera.presentation").facts)
+            as? [String: Any])
+    #expect(reflected["busy"] as? Bool == true)
+    #expect(reflected["countdown"] as? Int == 3)
+    camera.controlBusy = false
+    try await wait { ui.island.headerActivity?.owner == "Camera" }
     #expect(ui.island.headerActivity?.content.title == "Photo countdown")
     try await application.observeConnection(.init(availability: .available, phase: .connected, recovery: .idle))
     try await wait { ui.island.activities.contains { $0.owner.hasPrefix("applicationControl:") } }
-    ui.camera.present(.countdown(nil))
-    try await wait { !ui.island.activities.contains { $0.owner.hasPrefix("visionPerception:") } }
+    camera.countdown = nil
+    try await wait { !ui.island.activities.contains { $0.owner == "Camera" } }
     try await application.observeConnection(.init(availability: .poweredOff, phase: .idle, recovery: .idle))
     try await wait {
         ui.island.activities.contains { $0.owner.hasPrefix("applicationControl:") && $0.content.tone == .warning }
     }
     try await wait { ui.island.activities.isEmpty }
-    ui.camera.present(.photoBusy(true))
-    try await wait { ui.island.activities.contains { $0.owner.hasPrefix("visionPerception:") } }
+    camera.photoBusy = true
+    try await wait { ui.island.activities.contains { $0.owner == "Camera" } }
     await cameraSession.shutdown()
+    #expect(ui.island.headerActivity?.owner == "Camera")
+    camera.setForeground(false)
+    #expect(ui.island.activities.isEmpty)
+    camera.setForeground(true)
+    #expect(ui.island.headerActivity?.content.title == "Processing photo")
+    camera.photoBusy = false
     await applicationSession.shutdown()
     #expect(ui.island.activities.isEmpty)
-    #expect(await visionPerception.presentationFailure == nil)
     #expect(await application.presentationFailure == nil)
     await output.shutdown()
     await ui.stop()

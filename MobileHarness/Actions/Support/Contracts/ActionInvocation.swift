@@ -8,8 +8,11 @@ public struct ActionInvocation: FunctionInput {
     public let call: FunctionRequest
     public let channel: String
     public init(call: ActionRequest, context: ActionExecutionContext, executionID: String) {
-        self.call = call.functionRequest
-        self.channel = call.channel
+        self.init(functionRequest: call.functionRequest, context: context, executionID: executionID)
+    }
+    init(functionRequest: FunctionRequest, context: ActionExecutionContext, executionID: String) {
+        self.call = functionRequest
+        self.channel = functionRequest.actionPath.nodePath
         self.context = context
         self.executionID = executionID
         self.results = ActionReportStore()

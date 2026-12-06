@@ -1,0 +1,9 @@
+#!/bin/sh
+set -eu
+cd "$(git rev-parse --show-toplevel)"
+# Read the index so a forced addition is caught and a staged removal is allowed.
+artifacts=$(git ls-files --cached --ignored --exclude-from=.gitignore -- ':(top,glob)*')
+if [ -n "$artifacts" ]; then
+    printf 'Ignored files in the repository root are tracked:\n%s\n' "$artifacts" >&2
+    exit 1
+fi

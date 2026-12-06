@@ -68,7 +68,7 @@ extension WriterWorkflow {
                             "goal": goal, "path": edit.path, "instruction": edit.instruction,
                             "context": Self.contentContext(edit),
                         ])),
-            ] + (previousFailure.map { [.init(role: .user, content: $0)] } ?? []), context: .init(scopeID: scope),
+            ] + (previousFailure.map { [.init(role: .assistant, content: $0)] } ?? []), context: .init(scopeID: scope),
             temperature: 0.3)
         try await recorded(request, phase: "File content request", attempt: attempt, path: edit.path) {
             record, request, evidence in

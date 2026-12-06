@@ -1,562 +1,699 @@
 {
   "sourceLanguage": "en",
   "strings": {
-    "Files.edit.doc": {
+    "Editor.summary": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Write a new file or an empty entry, or rewrite the range of a fresh read. Pass an instruction; source streams separately."
+            "value": "Read, edit and publish project files."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "生成新文件或用实际读取引用编辑现有文件的指定范围。"
+            "value": "读取、编辑和发布项目文件。"
           }
         }
       }
     },
-    "Files.edit.parameters.contextReferences.doc": {
+    "deleteWorkspace.doc": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Comma-separated fresh read references for related files. Omit when no extra file context is needed."
+            "value": "Delete one saved work on explicit user request."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "相关文件的新鲜读取引用，以逗号分隔。"
+            "value": "仅按明确授权删除作品，使用本次搜索返回的准确 ID。"
           }
         }
       }
     },
-    "Files.edit.parameters.end.doc": {
+    "deleteWorkspace.parameters.workspaceID.doc": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Exclusive absolute Unicode character offset as a decimal string within the read range. Defaults to the end of that range."
+            "value": "Exact workspace_N from this delegation's workspace.search results."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "读区中的绝对结束字符偏移，不含此位置。"
+            "value": "真实工作区 ID。"
           }
         }
       }
     },
-    "Files.edit.parameters.instruction.doc": {
+    "describeWorkspace.doc": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nonempty instruction describing what to write or change. The content writer generates the source."
+            "value": "Update the current work's window subtitle."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "简短、具体的编辑要求。"
+            "value": "更新当前作品窗口的副标题。"
           }
         }
       }
     },
-    "Files.edit.parameters.path.doc": {
+    "describeWorkspace.parameters.subtitle.doc": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Workspace-relative file path, such as docs/flowchart.md."
+            "value": "Current goal or actual operation."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "工作区相对文件路径。"
+            "value": "当前目标或实际操作。"
           }
         }
       }
     },
-    "Files.edit.parameters.reference.doc": {
+    "compareWithSavepoint.doc": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Fresh read reference. Omit for a new file or empty entry."
+            "value": "Compare the current draft with a savepoint. Returns excerpts for up to two changed files per page."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "新鲜的 read_N 引用。新文件或空入口可省略。"
+            "value": "检查当前工作区的变更。"
           }
         }
       }
     },
-    "Files.edit.parameters.start.doc": {
+    "compareWithSavepoint.parameters.offset.doc": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Absolute Unicode character offset as a decimal string within the read range. Defaults to the start of that range."
+            "value": "Zero-based decimal offset in changed files. Use nextOffset to continue or omit to start at zero."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "读区中的绝对起始字符偏移。"
+            "value": "从零起算的变更文件偏移。"
           }
         }
       }
     },
-    "Files.edit.parameters.title.doc": {
+    "compareWithSavepoint.parameters.path.doc": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "New display title for the work. Omit to keep the current title."
+            "value": "Exact relative file path. Omit for all changed files."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "新显示标题。省略保留原标题。"
+            "value": "可选的确切相对路径。"
           }
         }
       }
     },
-    "Files.list.doc": {
+    "compareWithSavepoint.parameters.savepoint.doc": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "List files in the active workspace."
+            "value": "Checkpoint ID returned by savepoint."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "列出当前工作区的文件。"
+            "value": "由 savepoint 返回的实际 ID。"
           }
         }
       }
     },
-    "Files.list.parameters.path.doc": {
+    "openWorkspace.doc": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Relative file or directory prefix. Omit to include all paths."
+            "value": "Open one saved work without entering its editing workspace. Several open calls can share a round."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "相对目录或文件前缀。省略时列出所有路径。"
+            "value": "打开已保存作品仅供查看，不能编辑也不切换编辑目标；需要修改作品请用 workspace.enter。"
           }
         }
       }
     },
-    "Files.move.doc": {
+    "openWorkspace.parameters.workspaceID.doc": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Move a file or directory after reading every affected file."
+            "value": "Exact workspace_N known from the user, current context, or workspace.search."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "移动当前工作区的文件。"
+            "value": "真实工作区 ID。"
           }
         }
       }
     },
-    "Files.move.parameters.destination.doc": {
+    "previewWorkspace.doc": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Unused workspace-relative destination file or directory path."
+            "value": "Refresh the current work's preview."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "未使用的工作区相对目标路径。"
+            "value": "刷新当前作品预览。"
           }
         }
       }
     },
-    "Files.move.parameters.path.doc": {
+    "publishWorkspace.doc": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Exact workspace-relative file or directory path."
+            "value": "Publish the latest validated Writer draft."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "确切的工作区相对文件或目录路径。"
+            "value": "发布最近一次验证通过的 Writer 草稿。"
           }
         }
       }
     },
-    "Files.read.doc": {
+    "publishWorkspace.parameters.summary.doc": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Read a file range and return a fresh edit reference."
+            "value": "Final brief summary."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "读取当前工作区文件或指定范围，生成可用于编辑的真实引用。"
+            "value": "最终简短摘要。"
           }
         }
       }
     },
-    "Files.read.parameters.limit.doc": {
+    "renameWorkspace.doc": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Positive decimal count of characters, or lines when line is supplied. Defaults to 2500 characters or 60 lines."
+            "value": "Rename the current work."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "正整数，限制字符数或行数。默认 2500 字符或 60 行。"
+            "value": "更新当前工作区的显示标题。"
           }
         }
       }
     },
-    "Files.read.parameters.line.doc": {
+    "renameWorkspace.parameters.title.doc": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "One-based decimal starting line. Omit to read by character offset."
+            "value": "Nonempty artifact title."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "从一开始的读取行号。省略时按字符读取。"
+            "value": "使用用户语言的非空显示标题。"
           }
         }
       }
     },
-    "Files.read.parameters.offset.doc": {
+    "renderWorkspace.doc": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Zero-based character offset. Omit to start at zero. Ignored when line is supplied."
+            "value": "Render the latest draft and return diagnostics and visible-page evidence."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "从零起算的字符偏移。给出 line 时忽略。"
+            "value": "渲染当前草稿并返回实际呈现或诊断结果。"
           }
         }
       }
     },
-    "Files.read.parameters.path.doc": {
+    "restoreSavepoint.doc": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Workspace-relative file path, such as docs/flowchart.md."
+            "value": "Restore a checkpoint in the current editing session."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "工作区相对文件路径。"
+            "value": "用实际保存点恢复草稿。"
           }
         }
       }
     },
-    "Files.remove.doc": {
+    "restoreSavepoint.parameters.savepoint.doc": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Delete a file after reading it. The entry file is protected."
+            "value": "Checkpoint ID returned by savepoint."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "移除当前工作区指定文件。"
+            "value": "由 savepoint 返回的实际 ID。"
           }
         }
       }
     },
-    "Files.remove.parameters.path.doc": {
+    "resumeWorkspace.doc": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Workspace-relative file path, such as docs/flowchart.md."
+            "value": "Resume a Writer editing session."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "工作区相对文件路径。"
+            "value": "恢复 Writer 编辑会话。"
           }
         }
       }
     },
-    "Files.remove.parameters.reference.doc": {
+    "resumeWorkspace.parameters.createWorkspace.doc": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Fresh read_N reference for this file."
+            "value": "Initialize an allocated workspace."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "本文件新鲜的 read_N 引用。"
+            "value": "初始化已分配的工作区。"
           }
         }
       }
     },
-    "Files.removeTree.doc": {
+    "resumeWorkspace.parameters.entry.doc": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Delete a directory after reading every affected file. The entry file is protected."
+            "value": "Project entry file."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "移除当前工作区指定子目录及其内容。"
+            "value": "项目入口文件。"
           }
         }
       }
     },
-    "Files.removeTree.parameters.path.doc": {
+    "resumeWorkspace.parameters.subtitle.doc": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Exact workspace-relative file or directory path."
+            "value": "Current goal or actual operation."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "工作区下确切的目录路径。"
+            "value": "当前目标或实际操作。"
           }
         }
       }
     },
-    "Files.replace.doc": {
+    "resumeWorkspace.parameters.title.doc": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Apply an exact patch within a fresh read range. The old text must match once."
+            "value": "Artifact title."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "使用实际读引用执行明确的精确替换。"
+            "value": "作品标题。"
           }
         }
       }
     },
-    "Files.replace.parameters.newText.doc": {
+    "resumeWorkspace.parameters.workspaceID.doc": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Exact replacement. Empty deletes the match."
+            "value": "Host-bound registered workspace identity."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "准确替换文本。空字符串删除匹配内容。"
+            "value": "由宿主绑定的已注册工作区标识。"
           }
         }
       }
     },
-    "Files.replace.parameters.oldText.doc": {
+    "createSavepoint.doc": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Exact nonempty old text."
+            "value": "Capture an in-memory editing checkpoint."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "必须准确匹配一次的非空文本。"
+            "value": "为当前工作区建立保存点。"
           }
         }
       }
     },
-    "Files.replace.parameters.path.doc": {
+    "searchWorkspaces.doc": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Workspace-relative file path, such as docs/flowchart.md."
+            "value": "Find saved works. Use an empty query to browse the catalog."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "工作区相对文件路径。"
+            "value": "按标题或关键词分页搜索已保存作品。空查询用于浏览。"
           }
         }
       }
     },
-    "Files.replace.parameters.reference.doc": {
+    "searchWorkspaces.parameters.before.doc": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Fresh read_N reference for this file."
+            "value": "nextBefore from the previous page of the same query. Omit for the first page."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "本文件新鲜的 read_N 引用。"
+            "value": "上页返回的 nextBefore。首页省略。"
           }
         }
       }
     },
-    "Files.search.doc": {
+    "searchWorkspaces.parameters.query.doc": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Find literal text in active workspace files. Returns up to 16 matching lines per page and nextOffset when more remain."
+            "value": "Title or description keyword, or exact workspace_N. Use an empty string to browse."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "搜索当前工作区的文件内容。"
+            "value": "标题、说明关键词或确切 workspace_N。空查询用于浏览。"
           }
         }
       }
     },
-    "Files.search.parameters.offset.doc": {
+    "createWorkspace.doc": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Zero-based decimal offset in matches. Use nextOffset to continue or omit to start at zero."
+            "value": "Prepare a Writer editing session."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "从零起算，用先前的 nextOffset 继续。"
+            "value": "准备 Writer 编辑会话。"
           }
         }
       }
     },
-    "Files.search.parameters.path.doc": {
+    "createWorkspace.parameters.createWorkspace.doc": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Relative file or directory prefix. Omit to include all paths."
+            "value": "Initialize an allocated workspace."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "工作区相对路径前缀。"
+            "value": "初始化已分配的工作区。"
           }
         }
       }
     },
-    "Files.search.parameters.query.doc": {
+    "createWorkspace.parameters.entry.doc": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nonempty case-sensitive literal text."
+            "value": "Project entry file."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "非空且区分大小写的字面搜索。"
+            "value": "项目入口文件。"
           }
         }
       }
     },
-    "Artifacts.Files.summary": {
+    "createWorkspace.parameters.subtitle.doc": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Read, search and edit files in the active workspace."
+            "value": "Current goal or actual operation."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "读取、搜索并编辑当前工作区的文件。"
+            "value": "当前目标或实际操作。"
+          }
+        }
+      }
+    },
+    "createWorkspace.parameters.title.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Artifact title."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "作品标题。"
+          }
+        }
+      }
+    },
+    "createWorkspace.parameters.workspaceID.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Host-bound registered workspace identity."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "由宿主绑定的已注册工作区标识。"
+          }
+        }
+      }
+    },
+    "Project": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Project"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "作品"
+          }
+        }
+      }
+    },
+    "Preparing the draft…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preparing the draft…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在准备创作…"
+          }
+        }
+      }
+    },
+    "Project saved": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Project saved"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "作品已保存"
+          }
+        }
+      }
+    },
+    "Could not restore the project preview (%@)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not restore the project preview (%@)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "作品预览恢复失败（%@）"
+          }
+        }
+      }
+    },
+    "saveWorkspace.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save source files independently of rendering."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保存工作区源码。"
+          }
+        }
+      }
+    },
+    "closeWorkspace.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Release the current editing session."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "释放当前编辑会话。"
           }
         }
       }

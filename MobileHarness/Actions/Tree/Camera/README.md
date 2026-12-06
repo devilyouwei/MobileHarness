@@ -89,7 +89,7 @@ The following capture and preview commands belong to `Camera`. `Camera.savePhoto
 | loadPreviewImage | previewID or previewIDs JSON array | Appends one image or atomically replaces the selection with 1–5 images. Returns current metadata, 30 seconds |
 | unloadPreviewImage | previewID | Removes the caller’s explicit selection. Void/completed, 30 seconds |
 
-All entries reject unknown parameters. Single-photo disposition requires an exact previewID, at most 64 bytes. Native work owns cancellation/cleanup; committed saves are not undone by presentation failure.
+The generated takePhoto adapter decodes the optional integer delay and injects the original invocation. Capture validates the supported delay range before accessing the camera. All entries reject unknown parameters. Single-photo disposition requires an exact previewID, at most 64 bytes. Native work owns cancellation/cleanup; committed saves are not undone by presentation failure.
 
 ### Data flow and failures
 
@@ -185,7 +185,7 @@ PhotoAlbumService routes video thumbnails through NativeAlbumMovie and returns v
 
 Photo capture freezes presentation.snapshot.photoCaptureRotation after countdown/readiness checks, immediately before the native shutter. Recording freezes the same window-derived angle after audio handoff and before beginRecording. Missing live geometry rejects unavailable; gravity-only rotation and Face orientation do not override the photo window. Native JPEG metadata and movie transforms remain authoritative for thumbnail, playback and storage; Actions does not rotate or crop encoded media after capture.
 
-VisionPerception uses camera facts to present countdown, capture, recording and pending disposition on the Live Activity through Gateway. Camera owns native transactions, window changes and cues. Tapping the Live Activity opens the current app page. Recording stop and save route from UICameraContainer through VisionPerception to Camera Tools. Stop binds the recordingID.
+CameraActivityState owns countdown, occupancy and recording transitions on the main actor. Camera commands update that owner, which projects changes into the window and the dedicated Camera Island slot. Camera.presentation reads the same owner alongside UI visibility and selected preview. Camera.hardware reads PlatformKit telemetry. Camera.execution.recordingBlocksPhoto uses the recording session’s actual photo admission guard, including audio release and completion. Camera.presentation.busy describes command activity; recordingPhase distinguishes recording from idle. Camera hides its slot in the background and restores current activity on foreground return. Camera owns native transactions, window changes and cues. Tapping the Live Activity opens the current app page. Recording stop and save route from UICameraContainer through VisionPerception to Camera Tools. Stop binds the recordingID.
 
 Opening and native session running are not interchangeable with capture geometry readiness. The explicit open Action (also used internally by startRecording) awaits fresh preview geometry before completing. PhotoSession rechecks after the countdown; RecordingSession rechecks after mode configuration and microphone handoff. Both revalidate foreground/cancellation after the wait before calling Foundation. Missing initial frames wait for admission rather than immediately returning unavailable; a bounded timeout or root invalidation fails the current Action and never fabricates a capture result. The UI owns frame waiting only; Actions retains device/lifecycle authority.
 

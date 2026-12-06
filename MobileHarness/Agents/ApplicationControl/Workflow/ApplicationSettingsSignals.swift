@@ -121,10 +121,11 @@ extension ApplicationControlAgent {
         try emit(.toolCall(call), for: input)
         processed += 1
     }
-    func settleSettingsOrDeviceCall(_ result: ToolResult, input: AgentInput) throws {
-        guard input.metadata.origin == .runtime, input.metadata.source == "runtime",
-            let original = pending.removeValue(forKey: result.callID)
+    func settleSettingsOrDeviceCall(_ result: ToolResult, receipt: ExecutionReceipt) throws {
+        guard let original = pending[result.callID], original.id == receipt.causality.inputID,
+            original.sessionID == receipt.sessionID
         else { throw CommunicationError.invalidPayload }
+        pending[result.callID] = nil
         let preferenceFunction = preferenceCalls.remove(result.callID) != nil
         if preferenceFunction, !result.isError {
             let value = try ApplicationControlResourcePolicy.preferenceValue(result.value)

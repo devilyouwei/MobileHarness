@@ -64,16 +64,6 @@ public enum ExecutionFeedback: Codable, Equatable, Sendable {
         contract, actionResultContract, toolResultContract, controlResultContract,
     ]
 
-    public static func inputKinds(for contracts: Set<String>) -> Set<InputKind> {
-        var kinds: Set<InputKind> = []
-        if contracts.contains(actionResultContract) { kinds.insert(.actionResult) }
-        if contracts.contains(toolResultContract) { kinds.insert(.toolResult) }
-        if contracts.contains(contract) || contracts.contains(controlResultContract) {
-            kinds.insert(.executionFeedback)
-        }
-        return kinds
-    }
-
     public var protocolID: String {
         switch self {
         case .actionFinished: Self.actionResultContract
@@ -117,10 +107,14 @@ public struct ActionCall: Equatable, Sendable {
 public struct ToolCall: Equatable, Sendable {
     public let id: String
     public let toolPath: String
-    public let arguments: [String: String]
+    public let scalarArguments: [String: ActionArgumentValue]
+    public var arguments: [String: String] { scalarArguments.mapValues(\.text) }
     public init(id: String, toolPath: String, arguments: [String: String] = [:]) {
+        self.init(id: id, toolPath: toolPath, scalarArguments: arguments.mapValues(ActionArgumentValue.string))
+    }
+    public init(id: String, toolPath: String, scalarArguments: [String: ActionArgumentValue]) {
         self.id = id
         self.toolPath = toolPath
-        self.arguments = arguments
+        self.scalarArguments = scalarArguments
     }
 }

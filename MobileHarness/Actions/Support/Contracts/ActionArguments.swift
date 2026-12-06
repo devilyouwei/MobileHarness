@@ -2,20 +2,40 @@ import Foundation
 
 /// Shared parameter validation; domain meaning, permissions and defaults belong to each Action.
 public struct ActionArguments: Sendable {
-    public enum ValidationError: Error, Equatable, Sendable, ActionExecutionFailureProviding {
+    public enum ValidationError: LocalizedError, Equatable, Sendable, ActionExecutionFailureProviding {
         case invalidKeys
         case missing(String)
         case invalidValue(String)
+        public var errorDescription: String? {
+            switch self {
+            case .invalidKeys: "Invalid Action argument keys."
+            case .missing(let key): "Missing required Action argument '\(key)'."
+            case .invalidValue(let key): "Invalid value for Action argument '\(key)'."
+            }
+        }
         public var executionFailureCode: ActionExecutionFailureCode { .invalidArguments }
     }
 
-    private let values: [String: String]
+    private let values: [String: ActionArgumentValue]
 
-    public init(_ values: [String: String]) { self.values = values }
+    public init(_ values: [String: String]) { self.values = values.mapValues(ActionArgumentValue.string) }
+    public init(_ call: FunctionRequest) { values = call.scalarArguments }
 
     public func argument<T: LosslessStringConvertible>(_ key: String, as type: T.Type) throws -> T {
         guard let raw = values[key] else { throw ValidationError.missing(key) }
-        guard let value = T(raw) else { throw ValidationError.invalidValue(key) }
+        let decoded: T?
+        switch raw {
+        case .string(let text):
+            decoded =
+                type == String.self || text.utf8.count <= FunctionContractLimits.scalarArgumentBytes ? T(text) : nil
+        case .integer(let value):
+            decoded = type == Double.self ? Double(exactly: value) as? T : value as? T
+        case .number(let value): decoded = value.isFinite ? value as? T : nil
+        case .boolean(let value): decoded = value as? T
+        }
+        guard let value = decoded, (value as? Double)?.isFinite != false else {
+            throw ValidationError.invalidValue(key)
+        }
         return value
     }
 
@@ -24,12 +44,13 @@ public struct ActionArguments: Sendable {
         return try argument(key, as: type)
     }
 
-    public func validateAllowedKeys(_ allowed: Set<String>) throws {
+    public func validateAllowedKeys(_ allowed: Set<String>, required: Set<String> = []) throws {
+        if let missing = required.subtracting(values.keys).min() { throw ValidationError.missing(missing) }
         guard Set(values.keys).isSubset(of: allowed) else { throw ValidationError.invalidKeys }
     }
 
     public func requiredString(_ key: String, maximumUTF8Bytes: Int, allowBlank: Bool = false) throws -> String {
-        guard let value = values[key] else { throw ValidationError.missing(key) }
+        let value = try argument(key, as: String.self)
         guard value.utf8.count <= maximumUTF8Bytes,
             allowBlank || !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         else { throw ValidationError.invalidValue(key) }
@@ -37,14 +58,14 @@ public struct ActionArguments: Sendable {
     }
 
     public func requiredInt(_ key: String, range: ClosedRange<Int>) throws -> Int {
-        let raw = try requiredString(key, maximumUTF8Bytes: FunctionContractLimits.scalarArgumentBytes)
-        guard let value = Int(raw), range.contains(value) else { throw ValidationError.invalidValue(key) }
+        let value = try argument(key, as: Int.self)
+        guard range.contains(value) else { throw ValidationError.invalidValue(key) }
         return value
     }
 
     public func requiredFiniteDouble(_ key: String, range: ClosedRange<Double>) throws -> Double {
-        let raw = try requiredString(key, maximumUTF8Bytes: FunctionContractLimits.scalarArgumentBytes)
-        guard let value = Double(raw), value.isFinite, range.contains(value) else {
+        let value = try argument(key, as: Double.self)
+        guard range.contains(value) else {
             throw ValidationError.invalidValue(key)
         }
         return value

@@ -7,12 +7,6 @@ import UI
 
 extension MemoryAgent {
     private func recordTransactionStep(_ input: AgentInput, pending: [String]) async throws {
-        if case .toolResult = input.payload {
-            try await contextRepository.recordExecution(input, retainingLast: 4096) { context in
-                context.state.pendingRequestIDs = pending
-            }
-            return
-        }
         if input.metadata.origin == .local, input.metadata.source == "runtime",
             case .observation(let message) = input.payload, case .cancel? = message.historyIntent
         {
@@ -20,6 +14,25 @@ extension MemoryAgent {
             return
         }
         try await recordRequestSignal(input, pending: pending)
+    }
+
+    func settleToolReceipt(_ receipt: ExecutionReceipt) async throws {
+        try await admission.acquire()
+        defer { admission.release() }
+        try Task.checkCancellation()
+        guard lifecycle == .running, case .toolResult(let result) = receipt.payload else {
+            throw HarnessError.invalidTransition
+        }
+        var next = history
+        let steps = try next.receiveResult(result, receipt: receipt)
+        let pending = next.pendingRequestIDs
+        try await contextRepository.recordExecution(receipt, retainingLast: 4096) {
+            $0.state.pendingRequestIDs = pending
+        }
+        guard lifecycle == .running else { throw HarnessError.notRunning }
+        history = next
+        for step in steps { try emit(step.output, for: step.input) }
+        processed += 1
     }
 
     func advanceTransaction(_ input: AgentInput) async throws {

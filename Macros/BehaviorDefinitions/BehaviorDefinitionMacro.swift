@@ -26,11 +26,16 @@ private struct InstanceArguments {
     let declaration: String
     let invocation: String
     let takesInput: Bool
+    var keys: [String] = []
+    var requiredKeys: [String] = []
+    var usesContext = false
 
     init(_ method: FunctionDeclSyntax) throws {
         let params = method.signature.parameterClause.parameters
         takesInput = !params.isEmpty
-        if params.count == 1, let first = params.first, first.type.trimmedDescription.contains("FunctionInput") {
+        if params.count == 1, let first = params.first,
+            ["any FunctionInput", "FunctionInput"].contains(first.type.trimmedDescription)
+        {
             declaration = "[]"
             invocation = (first.firstName.text == "_" ? "" : first.firstName.text + ": ") + "input"
             return
@@ -49,17 +54,26 @@ private struct InstanceArguments {
             let label = param.firstName.text
             let key = label == "_" ? param.secondName?.text ?? "" : label
             let type = param.type.trimmedDescription
+            let prefix = label == "_" ? "" : label + ": "
+            if ["any FunctionInput", "FunctionInput"].contains(type) {
+                guard !usesContext else { throw StateMacroError("Only one FunctionInput can be injected.") }
+                usesContext = true
+                args.append(prefix + "input")
+                continue
+            }
             let optional = type.hasSuffix("?")
             let base = optional ? String(type.dropLast()) : type
             guard let kind = kinds[base], !key.isEmpty, param.defaultValue == nil else {
                 throw StateMacroError("Use String, Int, Double, Bool or their optionals, or decode a FunctionInput.")
             }
             let literal = String(reflecting: key)
+            keys.append(literal)
+            if !optional { requiredKeys.append(literal) }
             schema.append(".init(\(literal), type: .\(kind), required: \(!optional))")
             let decoder = optional ? "optionalArgument" : "argument"
             args.append(
                 (label == "_" ? "" : label + ": ")
-                    + "try ActionArguments(input.call.parameters).\(decoder)(\(literal), as: \(base).self)")
+                    + "try arguments.\(decoder)(\(literal), as: \(base).self)")
         }
         declaration = "[" + schema.joined(separator: ", ") + "]"
         invocation = args.joined(separator: ", ")
@@ -85,7 +99,8 @@ public struct BehaviorDefinitionMacro: PeerMacro {
         let name = function.name.text
         let path = try AppMemberPath(arguments)
         let doc = values["doc"] ?? "Self.nodeDefinition.doc"
-        let inferred = try InstanceArguments(function).declaration
+        let args = try InstanceArguments(function)
+        let inferred = args.declaration
         let callbacks = ["start", "end", "pause", "resume"].filter { values[$0] != nil }
         for (first, second) in [("start", "end"), ("pause", "resume")] {
             guard (values[first] == nil) == (values[second] == nil) else {
@@ -109,7 +124,30 @@ public struct BehaviorDefinitionMacro: PeerMacro {
             resources: \(values["resources"] ?? "[]"), timeout: \(values["timeout"] ?? "nil"),
             resolvingResources: \(values["resolvingResources"] ?? "nil"), dynamicTimeout: \(values["dynamicTimeout"] ?? "nil")\(phaseArgument.isEmpty ? "" : ", " + String(phaseArgument.dropLast(2)))
             """
-        return [
+        var adapters: [DeclSyntax] = []
+        if !args.keys.isEmpty {
+            guard values["parameters"] == nil else {
+                throw StateMacroError("Typed Action parameters are declared by the Swift signature.")
+            }
+            let input = args.usesContext ? "_ input: any FunctionInput" : "_ arguments: ActionArguments"
+            let setup = args.usesContext ? "let arguments = ActionArguments(input.call)" : ""
+            let isAsync = function.signature.effectSpecifiers?.asyncSpecifier != nil
+            let effects = (isAsync ? "async " : "") + "throws"
+            let call =
+                (function.signature.effectSpecifiers?.throwsClause == nil ? "" : "try ")
+                + (isAsync ? "await " : "")
+            let result = function.signature.returnClause?.trimmedDescription ?? ""
+            adapters.append(
+                DeclSyntax(
+                    stringLiteral: """
+                        func \(name)FromArguments(\(input)) \(effects) \(result) {
+                            \(setup)
+                            try arguments.validateAllowedKeys([\(args.keys.joined(separator: ", "))], required: [\(args.requiredKeys.joined(separator: ", "))])
+                            return \(call)self.\(name)(\(args.invocation))
+                        }
+                        """))
+        }
+        return adapters + [
             DeclSyntax(
                 stringLiteral: """
                     public static var \(name)Declaration: ActionDeclaration {
@@ -314,7 +352,13 @@ public struct NodeMacro: MemberMacro {
                 let args = try InstanceArguments(method)
                 let name = method.name.text
                 declarations.append(owner.name.text + "." + name + "Declaration")
-                let call = "try await self.\(name)(\(args.invocation))"
+                let call: String
+                if args.keys.isEmpty {
+                    call = "try await self.\(name)(\(args.invocation))"
+                } else {
+                    let source = args.usesContext ? "input" : "ActionArguments(input.call)"
+                    call = "try await self.\(name)FromArguments(\(source))"
+                }
                 let returnsVoid = ["Void", "()"].contains(
                     method.signature.returnClause?.type.trimmedDescription ?? "Void")
                 let body = returnsVoid ? call + "; return .completed" : ".value(try ActionLocalization.result(\(call)))"

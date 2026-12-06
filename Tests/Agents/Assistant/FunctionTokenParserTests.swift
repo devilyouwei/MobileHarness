@@ -46,7 +46,9 @@ private func generator() throws -> AgentGenerator {
     var missing = AgentGenerator(capabilities: capabilities)
     #expect(
         try missing.append("<perform operaton='disconnect' extra='ignored'/>") == [
-            .rejected(CallRejection(kind: .action, alias: "perform", reason: .invalidParameters))
+            .rejected(
+                CallRejection(
+                    kind: .action, alias: "perform", reason: .invalidParameters, missingParameter: "operation"))
         ])
     #expect(
         try capabilities.resolveAction(
@@ -174,7 +176,7 @@ func functionTokenParserRejectsTruncatedCompletion(_ source: String) throws {
     #expect(tool.id == id && tool.toolPath == "Memory.Query.lookup" && tool.arguments == ["query": "x"])
     #expect(throws: GenerationError.invalidParameters) {
         try ToolCallParser.parse(
-            id: id, alias: "lookup", argumentsJSON: Data(#"{"query":4}"#.utf8), capabilities: camera)
+            id: id, alias: "lookup", argumentsJSON: Data(#"{"query":[]}"#.utf8), capabilities: camera)
     }
     #expect(throws: GenerationError.duplicateAlias) {
         try CapabilityRegistry(
@@ -198,7 +200,9 @@ func functionTokenParserRejectsTruncatedCompletion(_ source: String) throws {
     #expect(
         try missing.append("<Expression.express/>") == [
             .rejected(
-                CallRejection(kind: .action, alias: "Expression.express", reason: .invalidParameters))
+                CallRejection(
+                    kind: .action, alias: "Expression.express", reason: .invalidParameters, missingParameter: "emotion")
+            )
         ])
 }
 
@@ -249,8 +253,8 @@ private actor MarkupChat: ChatCapability {
     #expect(calls[2].actionPath.function == "express")
     let result = ToolResult(callID: UUID().uuidString, value: "<Expression.express emotion='smile'/>")
     await #expect(throws: CommunicationError.unauthorized) {
-        try await agent.receive(
-            AgentInput(id: UUID().uuidString, sessionID: UUID().uuidString, payload: .toolResult(result)))
+        try await agent.receiveExecution(
+            .init(sessionID: UUID().uuidString, causality: .root(), payload: .toolResult(result)))
     }
     #expect(await agent.status().queuedInputs == 0)
     await agent.stop()
@@ -516,12 +520,16 @@ func waitArgumentsReachTheActionUnmodified(_ value: String) throws {
     #expect(events.compactMap(\.actionCall).filter { !$0.isWait }.count == 2)
     #expect(events[2] == .rejected(CallRejection(kind: .action, alias: "unknown", reason: .unknownCapability)))
     #expect(
-        events[3] == .rejected(CallRejection(kind: .action, alias: "Expression.express", reason: .invalidParameters)))
+        events[3]
+            == .rejected(
+                CallRejection(
+                    kind: .action, alias: "Expression.express", reason: .invalidParameters, missingParameter: "emotion")
+            ))
 }
 
 @Test func nativeToolResolutionPreservesLargeArgumentsAndPermissionChecks() throws {
     let registry = try CapabilityRegistry(tools: [
-        ToolRegistration(alias: "edit", path: "Artifacts.Workspace.perform", requiredParameters: ["newText"])
+        ToolRegistration(alias: "edit", path: "Editor.Workspace.perform", requiredParameters: ["newText"])
     ])
     let text = String(repeating: "source", count: 20000)
     let json = try JSONEncoder().encode(["newText": text])

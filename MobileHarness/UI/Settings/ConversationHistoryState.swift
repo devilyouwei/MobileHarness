@@ -424,6 +424,8 @@ public struct HistoryTurn: Codable, Sendable, Identifiable {
     public let firstTokenAt: Date?
     public let requestJSON: String?
     public let ownerInputID: String?
+    public var actionObservationResults: String? = nil
+    var legacyObservationInput: Bool? = nil
     public let isReACT: Bool?
     public let toolDefinitions: [String]?
     public let toolCalls: [HistoryToolCall]?

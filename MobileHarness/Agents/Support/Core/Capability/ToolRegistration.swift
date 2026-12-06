@@ -1,26 +1,15 @@
 import Foundation
 import FunctionContracts
 
-/// OpenAI Chat Completions function declaration. The current transport supports string arguments only.
+/// OpenAI Chat Completions function declaration. Scalar properties accept their declared JSON type and its string representation.
 public struct NativeToolDefinition: Codable, Sendable {
     public let type: String
     public let function: Function
     public struct Function: Codable, Sendable {
         public let name: String
         public let description: String
-        public let parameters: Parameters
+        public let parameters: ActionToolContext.Parameters
         public let strict: Bool?
-    }
-    public struct Parameters: Codable, Sendable {
-        public let type: String
-        public let properties: [String: Property]
-        public let required: [String]
-        public let additionalProperties: Bool
-    }
-    public struct Property: Codable, Sendable {
-        public let type: String
-        public let description: String?
-        public let `enum`: [String]?
     }
 }
 
@@ -31,26 +20,28 @@ public struct ToolRegistration: Sendable {
     public let optionalParameters: Set<String>
     public let definition: NativeToolDefinition?
 
-    /// Project a mounted Action onto the native string-argument transport.
-    public init(alias: String, declaration: ActionDeclaration) {
-        let parameters = declaration.parameters
-        let required = parameters.filter(\.required).map(\.name)
-        var properties: [String: NativeToolDefinition.Property] = [:]
-        for parameter in parameters {
-            let text = [parameter.description, parameter.constraints].filter { !$0.isEmpty }.joined(separator: " ")
-            properties[parameter.name] = .init(
-                type: "string", description: text.isEmpty ? nil : text,
-                enum: parameter.values.isEmpty ? nil : parameter.values)
+    public func invalidParameter(in arguments: [String: ActionArgumentValue]) -> String? {
+        arguments.keys.sorted().first { key in
+            guard let value = arguments[key], let property = definition?.function.parameters.properties[key] else {
+                return false
+            }
+            return !property.accepts(value)
         }
-        let schema = NativeToolDefinition.Parameters(
-            type: "object", properties: properties, required: required, additionalProperties: false)
+    }
+
+    public init(alias: String, declaration: ActionDeclaration) {
+        self.init(alias: alias, context: declaration.toolContext)
+    }
+
+    public init(alias: String, context: ActionToolContext) {
+        let required = Set(context.parameters.required)
         self.init(
-            alias: alias, path: declaration.path.description, requiredParameters: Set(required),
-            optionalParameters: Set(properties.keys).subtracting(required),
+            alias: alias, path: context.path.description, requiredParameters: required,
+            optionalParameters: Set(context.parameters.properties.keys).subtracting(required),
             definition: .init(
                 type: "function",
                 function: .init(
-                    name: alias, description: declaration.doc, parameters: schema, strict: nil)))
+                    name: alias, description: context.description, parameters: context.parameters, strict: nil)))
     }
 
     public init(
@@ -78,7 +69,11 @@ public struct InternalTool: Sendable {
     }
 
     public func call(_ arguments: [String: String]) throws -> ToolCall {
-        try CapabilityRegistry.validate(arguments, required: requiredParameters, optional: optionalParameters)
-        return ToolCall(id: UUID().uuidString, toolPath: path, arguments: arguments)
+        try call(scalarArguments: arguments.mapValues(ActionArgumentValue.string))
+    }
+
+    public func call(scalarArguments: [String: ActionArgumentValue]) throws -> ToolCall {
+        try CapabilityRegistry.validate(scalarArguments, required: requiredParameters, optional: optionalParameters)
+        return ToolCall(id: UUID().uuidString, toolPath: path, scalarArguments: scalarArguments)
     }
 }

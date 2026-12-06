@@ -21,7 +21,7 @@ extension ApplicationControlAgent {
     }
 
     func acceptToolReply(_ result: OutputExecutionResult, for envelope: OutputEnvelope) async throws {
-        try await advanceTransaction(result.correlatedToolResult(for: envelope))
+        try await settleToolReceipt(result.correlatedToolResult(for: envelope))
         await updateConnectionIsland()
     }
 

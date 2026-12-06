@@ -96,7 +96,7 @@ extension AgentPeerTransport {
     init(
         manager: AgentManager, policy: CommunicationPolicy? = nil,
         signalAggregation: @escaping @Sendable (AgentInput) -> Bool = {
-            [.audio, .image, .activityEvent].contains($0.payload.kind)
+            [.audio, .image].contains($0.payload.kind)
         },
         signalSummary: @escaping @Sendable (AgentInput) -> String = { _ in "" },
         publicationFailure: @escaping @Sendable (AgentInput, AgentID?, String) async -> Void = { _, _, _ in },

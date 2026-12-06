@@ -413,7 +413,6 @@
 		8A212441CC245FD6B8C4BB52 /* Tests/ModelKit/Core/CoreBoundaryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Tests/ModelKit/Core/CoreBoundaryTests.swift; sourceTree = SOURCE_ROOT; };
 		8AA84BE0F91EB4C7D12A8BB2 /* Tests/Actions/NexArm/NexArmTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Tests/Actions/NexArm/NexArmTests.swift; sourceTree = SOURCE_ROOT; };
 		8AACBFED6BD59A4A04894E62 /* MobileHarness/Agents/VisionPerception/Output/PoseOverlayPayload.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/Agents/VisionPerception/Output/PoseOverlayPayload.swift; sourceTree = SOURCE_ROOT; };
-		45CD5FFF1357CFC0881F39BA /* MobileHarness/Agents/VisionPerception/Output/CameraIslandPresentation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/Agents/VisionPerception/Output/CameraIslandPresentation.swift; sourceTree = SOURCE_ROOT; };
 		8AC2540BD2E4CF7600006C21 /* MobileHarness/Agents/SpeechPerception/Input/SpeechListeningInputs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/Agents/SpeechPerception/Input/SpeechListeningInputs.swift; sourceTree = SOURCE_ROOT; };
 		8BDCE2372B2D61E7ADF081BD /* Tests/Agents/Support/FixedTextChat.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Tests/Agents/Support/FixedTextChat.swift; sourceTree = SOURCE_ROOT; };
 		8C6F240BE39B5D4B7D973352 /* MobileHarness/UI/Components/VoiceBars.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/UI/Components/VoiceBars.swift; sourceTree = SOURCE_ROOT; };
@@ -4080,7 +4079,6 @@
 				18C6505735F459F88FC5F714 /* MobileHarness/Agents/VisionPerception/Output/VisionToolDispatch.swift */,
 				2766353BA6D85505BA8CAC16 /* MobileHarness/Agents/VisionPerception/Output/CameraAlbumDispatch.swift */,
 				8AACBFED6BD59A4A04894E62 /* MobileHarness/Agents/VisionPerception/Output/PoseOverlayPayload.swift */,
-				45CD5FFF1357CFC0881F39BA /* MobileHarness/Agents/VisionPerception/Output/CameraIslandPresentation.swift */,
 			);
 			name = Output;
 			sourceTree = "<group>";

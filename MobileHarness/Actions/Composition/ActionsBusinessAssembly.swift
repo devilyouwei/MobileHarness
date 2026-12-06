@@ -60,7 +60,7 @@
         lazy var camera: CameraCoordinator = {
             let owner = CameraCoordinator(
                 camera: platform.vision.camera, presentation: ui.camera, photos: photos,
-                photoCues: platform.audio.cue(.camera), windows: ui.windows,
+                photoCues: platform.audio.cue(.camera), windows: ui.windows, island: ui.island,
                 makeRuntime: { [weak self] in
                     guard let self, let engine = self.actions.executionEngine else {
                         throw ActionsContainerError.unavailable
@@ -154,13 +154,18 @@
                 workspace: workspace, disk: try files.file(files.workspaces), language: presentationLanguage)
             let artifactPresentation = ArtifactPresentation(
                 pages: ui.web, windows: ui.windows, disk: try files.file(files.workspaces),
+                indexedPaths: { id in try await workspace.indexedFiles(id).map(\.path) },
                 language: presentationLanguage)
+            try artifactPresentation.registerEditor()
             let artifacts = ArtifactService(
-                workspace: workspace, language: presentationLanguage,
+                workspace: workspace, recoveryDisk: try files.file(files.workspaces), language: presentationLanguage,
                 prepare: { id, deleting in try await artifactPresentation.prepare(id: id, deleting: deleting) },
                 capture: { id in try await artifactPresentation.snapshot(id: id) },
                 describe: { id, title, subtitle in
                     await artifactPresentation.describe(id: id, title: title, subtitle: subtitle)
+                },
+                sourceSaved: { id, title, entry, files in
+                    await artifactPresentation.sourceSaved(id: id, title: title, entry: entry, files: files)
                 },
                 present: { id, title, entry, files, preview in
                     try await artifactPresentation.present(
@@ -180,7 +185,7 @@
                 lifecycles: [
                     WindowContent.album.rawValue: albumWindow,
                     WindowContent.camera.rawValue: camera, WindowContent.web.rawValue: web,
-                    WindowContent.artifact.rawValue: artifactPresentation,
+                    ArtifactPresentation.windowContent.rawValue: artifactPresentation,
                 ])
             let presentationInteraction = PresentationInteraction(
                 windows: ui.windows, navigation: ui.navigation.state, windowExecution: windowExecution,
@@ -188,7 +193,7 @@
             let assembly = try BehaviorAssembly(
                 foregroundTasks: request.foregroundTasks, speaking: request.speaking, messenger: request.messenger,
                 ui: ui, diagnostics: diagnostics, vision: platform.vision, arm: bluetooth.service,
-                cameraExecution: { [camera] in camera.executionObservation() },
+                cameraActivity: camera.activityState, cameraExecution: { [camera] in camera.executionObservation() },
                 nativeDevice: platform,
                 applicationLanguage: { [presentationLanguage] in presentationLanguage().rawValue },
                 presentation: presentation, playback: endpoints.speech, pose: presentation,
@@ -255,7 +260,7 @@
                 catalog: try actions.catalog(),
                 capabilities: try actions.capabilityTree(),
                 presentForegroundTask: { taskPresentation.submit($0) },
-                artifactStreaming: artifacts, writerArtifacts: exports,
+                editorRequests: artifactPresentation.requests, artifactStreaming: artifacts, writerArtifacts: exports,
                 writerModel: { [model] in
                     let selected = try await providerService.writerConfiguration()
                     if !selected.enabled {

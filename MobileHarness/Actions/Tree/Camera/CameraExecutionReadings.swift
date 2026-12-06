@@ -15,11 +15,15 @@ final class CameraExecution: Sendable {
 public struct CameraExecutionFacts: ActionStateReflecting {
     public let foreground: Bool
     public let workerActive: Bool
+    public let recordingBlocksPhoto: Bool
     public let visionConnected: Bool
     public let problem: String?
-    public init(foreground: Bool, workerActive: Bool, visionConnected: Bool, problem: String?) {
+    public init(
+        foreground: Bool, workerActive: Bool, recordingBlocksPhoto: Bool, visionConnected: Bool, problem: String?
+    ) {
         self.foreground = foreground
         self.workerActive = workerActive
+        self.recordingBlocksPhoto = recordingBlocksPhoto
         self.visionConnected = visionConnected
         self.problem = problem
     }

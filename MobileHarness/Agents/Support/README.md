@@ -21,7 +21,7 @@ Module-wide [host bindings](../AgentHostBindings.swift) and [Gateway ports](../A
 | [AgentTriggerRuntime.swift](AgentTriggerRuntime.swift) | Foreground rule lifetimes, State sampling, timed windows and single-candidate retries. |
 | [AgentUIRequests.swift](AgentUIRequests.swift) | Long-lived ordinary/control consumers, cancellation/deadlines and original reply completion. |
 | [IndependentOutputWorkflow.swift](IndependentOutputWorkflow.swift) | Bounded independent communication/round consumers and shared Island publication transport. |
-| [AgentRuntimeLogWorkflow.swift](AgentRuntimeLogWorkflow.swift) | Lifecycle and failure evidence, plus mounted Actions State for the runtime log. |
+| [AgentRuntimeLogWorkflow.swift](AgentRuntimeLogWorkflow.swift) | Lifecycle and failure evidence, plus Actions observations for the runtime log. |
 | [ContainerFailureChannel.swift](ContainerFailureChannel.swift) | Bounded failure journal, classification/suppression and delivery without recursive reporting. |
 | [AgentInputMetrics.swift](AgentInputMetrics.swift) | Opt-in content-free timing and rejection diagnostics. |
 
@@ -106,7 +106,7 @@ Shared permissions/bind helpers own internal-tool declarations, trusted identity
 
 ## State, configuration and localization
 
-Actions owns the public State tree and complete text/media context. AgentActionsContext consumes caller-local mounts; it has no native producer resolver or independent State registry. Private workflow data stays with the role. See [Actions context consumption](../README.md).
+AgentActionsContext forwards context and observation requests to Actions. Private workflow data stays with the role. See [Actions context consumption](../README.md).
 
 AgentConfigurations validates role-owned v17 resources (category, identity, peer channels and Actions startup paths), then projects an AgentCore configuration. Public descriptions are loaded from role-owned localized Markdown and limited to 2,048 UTF-8 bytes each; the delegation overview is limited to 8,192 bytes and uses the actual communication adapter and caller permissions. It never loads peer private instructions. Runtime availability comes from State. Category is preserved by effective-capability projection; temporary registry-only configuration explicitly uses perception without registering a role or inventing category policy.
 

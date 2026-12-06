@@ -313,14 +313,14 @@ public actor AssistantChatWorker<State: AssistantChatState>: Agent {
     var cancelledAdmissions: Set<String> = []
     struct ContinuationRound: Sendable {
         let request: ChatRequest
-        let inputText: String
         let ordinal: Int
         let budget: AgentTaskBudget
         let protectedSuffixCount: Int
         let readyAt: Date
         let capability: any ChatCapability
         let requestTaskID: String?
-        let boundaryMessages: [ChatMessage]
+        let nativeResults: [ChatMessage]
+        let actionObservations: String?
         let language: String
     }
     var continuationRounds: [String: ContinuationRound] = [:]
@@ -394,7 +394,6 @@ public actor AssistantChatWorker<State: AssistantChatState>: Agent {
     var roundCalls: [RoundCall] = []
     var roundReceipt: ExecutionEnd?
     var generationCalls = 0
-    var roundContinuationInputText = ""
     var roundSuffixCount = 1
     var budget: AgentTaskBudget?
     var resultBytes = 0
@@ -537,7 +536,7 @@ public actor AssistantChatWorker<State: AssistantChatState>: Agent {
         descriptor = AgentDescriptor(
             category: configuration.category, publicationChannels: configuration.communication.publicationChannels,
             id: configuration.agentID, name: State.configurationName,
-            inputs: configuration.inputKinds.subtracting([.actionResult]),
+            inputs: configuration.inputKinds,
             executionContracts: configuration.executionFeedback,
             outputs: [.communication, .actionCall, .toolCall, .control],
             capabilities: runtimeCapabilities)
@@ -567,7 +566,7 @@ public actor AssistantChatWorker<State: AssistantChatState>: Agent {
         self.modelCapabilities = runtimeCapabilities
         let templates = try AgentPrompts.load(named: State.configurationName)
         let requiredTemplates: Set<String> = [
-            "executionObservations", "historicalExecution", "replyInterruptedMarker", "toolFailure",
+            "actionObservations", "historicalExecution", "replyInterruptedMarker", "toolFailure",
         ]
         guard requiredTemplates.isSubset(of: templates.names) else { throw PromptTemplateError.invalidDocument }
         self.language = language

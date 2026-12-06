@@ -77,6 +77,7 @@ public typealias AgentBusinessRequest = ActionAssemblyRequest<
 @MainActor public struct AgentBusinessBindings {
     public let capabilities: ActionCapabilityNode
     public let presentForegroundTask: @MainActor @Sendable (ForegroundTaskJournal) -> Void
+    public let editorRequests: UIRequests<EditorWindowRequest, String>?
     public let artifactStreaming: (any ArtifactStreaming)?
     public let writerModel: (@Sendable () async throws -> ChatModel)?
     public let inputQueueStatus: @MainActor @Sendable (Int, Int) -> Void
@@ -100,6 +101,7 @@ public typealias AgentBusinessRequest = ActionAssemblyRequest<
         catalog: ActionCatalogSnapshot,
         capabilities: ActionCapabilityNode,
         presentForegroundTask: @escaping @MainActor @Sendable (ForegroundTaskJournal) -> Void = { _ in },
+        editorRequests: UIRequests<EditorWindowRequest, String>? = nil,
         artifactStreaming: (any ArtifactStreaming)? = nil,
         writerModel: (@Sendable () async throws -> ChatModel)? = nil,
         decisionConfiguration: (@Sendable () async throws -> (String?, (@Sendable () async throws -> ChatModel)?))? =
@@ -121,6 +123,7 @@ public typealias AgentBusinessRequest = ActionAssemblyRequest<
     ) {
         self.capabilities = capabilities
         self.presentForegroundTask = presentForegroundTask
+        self.editorRequests = editorRequests
         self.artifactStreaming = artifactStreaming
         self.writerModel = writerModel
         self.decisionConfiguration = decisionConfiguration

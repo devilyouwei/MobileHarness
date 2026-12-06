@@ -10,6 +10,7 @@ import UI
     private let camera: any CameraCapturing
     private let inspect: @Sendable (URL) async throws -> NativeMovieInfo
     private let photos: MediaStore
+    private let activityState: CameraActivityState
     private let presentation: any CameraPresenting
     private let foreground: @MainActor () -> Bool
     private let acquireAudio: @MainActor () async throws -> Void
@@ -31,9 +32,9 @@ import UI
     }
     private var clip: Clip?
     private var saved: CameraVideoReceipt?
-    var busy: Bool { startTask != nil || audioHeld || mutating || presentation.snapshot.recording.active }
+    var busy: Bool { startTask != nil || audioHeld || mutating || activityState.recording.active }
     var changing: Bool {
-        startTask != nil || mutating || presentation.snapshot.recording.phase == .finishing
+        startTask != nil || mutating || activityState.recording.phase == .finishing
     }
     func requirePhotoAccess() throws {
         guard !busy else {
@@ -44,12 +45,14 @@ import UI
     var id: String? { clip?.id ?? nativeID }
     init(
         camera: any CameraCapturing, photos: MediaStore, presentation: any CameraPresenting,
+        activityState: CameraActivityState,
         foreground: @escaping @MainActor () -> Bool,
         acquireAudio: @escaping @MainActor () async throws -> Void,
         releaseAudio: @escaping @MainActor (Bool) async throws -> Void,
         activity: @escaping @MainActor (String?) -> Void,
         inspect: @escaping @Sendable (URL) async throws -> NativeMovieInfo = NativeAlbumMovie.inspect
     ) {
+        self.activityState = activityState
         self.inspect = inspect
         self.camera = camera
         self.photos = photos
@@ -60,12 +63,12 @@ import UI
         self.activity = activity
     }
     private func phase(_ phase: CameraRecordingPresentation.Phase, id: String? = nil) {
-        var value = presentation.snapshot.recording
+        var value = activityState.recording
         value.phase = phase
         if let id { value.id = id }
         if phase == .recording { value.startedAt = Date() }
         if phase == .idle { value = .init() }
-        presentation.present(.recording(value))
+        activityState.recording = value
         activity(phase == .recording ? "Recording" : phase == .finishing ? "Finalizing" : nil)
     }
     func start(duration: Int, invocation: any FunctionInput) async throws -> CameraVideoReceipt {
@@ -79,20 +82,20 @@ import UI
         phase(.starting)
         presentation.present(.message(nil))
         presentation.present(.photoMessage(nil))
-        var display = presentation.snapshot.recording
+        var display = activityState.recording
         display.durationLimit = duration
-        presentation.present(.recording(display))
+        activityState.recording = display
         let owner = StorageOwner(
             namespace: "photos", source: invocation.context.source,
             session: invocation.context.sessionID, input: invocation.context.inputID)
         let task = Task<CameraVideoReceipt, any Error> {
             do {
-                let current = presentation.snapshot.settings
+                let current = activityState.settings
                 if current.mode != "video" || current.flash != "off" || current.durationSeconds != duration {
                     try await CameraCaptureConfiguration.apply(
                         .init(
                             mode: "video", delaySeconds: current.delaySeconds, flash: "off", zoom: current.zoom,
-                            durationSeconds: duration), camera: camera, presentation: presentation)
+                            durationSeconds: duration), camera: camera, activityState: activityState)
                 }
                 try Task.checkCancellation()
                 guard foreground() else { throw CameraControlError.notForeground }
@@ -184,7 +187,7 @@ import UI
             durationSeconds: info.duration, stopReason: selected.movie.stopReason, fileName: file.lastPathComponent)
     }
     func stop(_ id: String) async throws -> CameraVideoReceipt {
-        guard self.id == id || presentation.snapshot.recording.id == id, let completion else {
+        guard self.id == id || activityState.recording.id == id, let completion else {
             throw CameraControlError.unavailable
         }
         if let nativeID {
@@ -256,32 +259,32 @@ private struct CameraRecordingCleanupFailure: Error, LocalizedError {
 
 /// Shared native configuration transaction for explicit settings and recording preparation.
 @MainActor enum CameraCaptureConfiguration {
-    static func preparePhoto(camera: any CameraCapturing, presentation: any CameraPresenting) async throws {
-        let current = presentation.snapshot.settings
+    static func preparePhoto(camera: any CameraCapturing, activityState: CameraActivityState) async throws {
+        let current = activityState.settings
         guard current.mode != "photo" else { return }
         try await apply(
             .init(
                 mode: "photo", delaySeconds: current.delaySeconds, flash: current.flash,
                 zoom: current.zoom, durationSeconds: current.durationSeconds),
-            camera: camera, presentation: presentation)
+            camera: camera, activityState: activityState)
     }
     static func applyUpdate(
-        _ update: CameraCaptureSettings.Update, camera: any CameraCapturing, presentation: any CameraPresenting
+        _ update: CameraCaptureSettings.Update, camera: any CameraCapturing, activityState: CameraActivityState
     ) async throws {
-        let current = presentation.snapshot.settings
+        let current = activityState.settings
         try await apply(
             .init(
                 mode: update.mode ?? current.mode, delaySeconds: update.delaySeconds ?? current.delaySeconds,
                 flash: update.flash ?? current.flash, zoom: update.zoom ?? current.zoom,
                 durationSeconds: update.durationSeconds ?? current.durationSeconds),
-            camera: camera, presentation: presentation)
+            camera: camera, activityState: activityState)
     }
     static func apply(
-        _ settings: CameraCaptureSettings, camera: any CameraCapturing, presentation: any CameraPresenting
+        _ settings: CameraCaptureSettings, camera: any CameraCapturing, activityState: CameraActivityState
     ) async throws {
         try settings.validate()
         try Task.checkCancellation()
-        let previous = presentation.snapshot.settings
+        let previous = activityState.settings
         let configured: CameraPhotoConfiguration
         do {
             try await camera.setVideoMode(settings.mode == "video")
@@ -298,7 +301,7 @@ private struct CameraRecordingCleanupFailure: Error, LocalizedError {
                     flash: CameraFlash(rawValue: previous.flash) ?? .off, zoom: previous.zoom)
             }
             do { try await cleanup.value } catch {
-                presentation.present(.message("Could not restore capture settings."))
+                activityState.reportConfigurationFailure()
                 throw NativeCleanupFailure(errors: [original, error])
             }
             throw original
@@ -311,6 +314,6 @@ private struct CameraRecordingCleanupFailure: Error, LocalizedError {
         display.durationSeconds = settings.durationSeconds
         display.maximumZoom = configured.maximumZoom
         display.supportedFlash = configured.supportedFlash.map(\.rawValue)
-        presentation.present(.settings(display))
+        activityState.settings = display
     }
 }

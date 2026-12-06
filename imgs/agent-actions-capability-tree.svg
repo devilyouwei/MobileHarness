@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="840" height="405" viewBox="0 0 840 405" role="img" aria-labelledby="title description">
-  <title id="title">Direct Agent calls and the Actions capability tree</title>
-  <desc id="description">The Agent makes an Action or Tool call directly through ActionsContainer and receives results. The Actions tree begins at System and shows Camera, Artifacts with its Files child, and Settings with its Bluetooth child. The Artifacts App Node illustrates Instruction, Action, State and Resource.</desc>
+  <title id="title">Agent calls and the Capability Tree</title>
+  <desc id="description">An Agent makes an Action Call or Tool Call and receives the result. The Capability Tree starts at System and shows Camera, Editor and NexArm. Files belongs to Editor, and NexArm offers the moveMotor Action. The App card shows Instructions, Actions, States and Resources.</desc>
   <rect width="840" height="405" rx="16" fill="#ffffff"/>
   <g stroke-width="1.5">
     <rect x="24" y="111" width="152" height="181" rx="18" fill="#f5f1ff" stroke="#a397c6"/>
@@ -8,7 +8,6 @@
     <path d="M 369 79 H 795" stroke="#c9ded2"/>
 
     <rect x="369" y="104" width="235" height="252" rx="15" fill="#ffffff" stroke="#bfd7c9"/>
-    <rect x="507" y="118" width="83" height="25" rx="12.5" fill="#e8f6ee" stroke="#80af94"/>
     <rect x="383" y="159" width="98" height="78" rx="10" fill="#f0eaff" stroke="#ccbce8"/>
     <rect x="492" y="159" width="98" height="78" rx="10" fill="#fff0df" stroke="#e5c9a8"/>
     <rect x="383" y="248" width="98" height="78" rx="10" fill="#eaf5fc" stroke="#b5d6e8"/>
@@ -43,17 +42,16 @@
         <text x="100" y="229">Chooses actions</text>
       </g>
       <g fill="#514579" font-size="14" font-weight="600">
-        <text x="262" y="152">Action / Tool Call</text>
+        <text x="262" y="152">Action Call / Tool Call</text>
       </g>
       <g fill="#285841" font-size="14" font-weight="600">
-        <text x="262" y="255">Results</text>
+        <text x="262" y="255">Action Result</text>
       </g>
-      <text x="548.5" y="135" fill="#285841" font-size="13" font-weight="600">Artifacts</text>
       <g font-size="15" font-weight="700">
-        <text x="432" y="191">Instruction</text>
-        <text x="541" y="191">Action</text>
-        <text x="432" y="280">State</text>
-        <text x="541" y="280">Resource</text>
+        <text x="432" y="191">Instructions</text>
+        <text x="541" y="191">Actions</text>
+        <text x="432" y="280">States</text>
+        <text x="541" y="280">Resources</text>
       </g>
       <g fill="#475569" font-size="12.5">
         <text x="432" y="215">Workflow guide</text>
@@ -64,16 +62,16 @@
     </g>
 
     <text x="370" y="60" font-size="25" font-weight="700">Actions</text>
-    <text x="794" y="57" fill="#285841" font-family="ui-monospace, Menlo, Consolas, monospace" font-size="14" text-anchor="end">ActionsContainer</text>
-    <text x="383" y="136" font-size="18" font-weight="700">App Node</text>
-    <text x="631" y="111" fill="#285841" font-size="15" font-weight="700">Capability tree</text>
+    <text x="794" y="57" fill="#285841" font-family="ui-monospace, Menlo, Consolas, monospace" font-size="14" text-anchor="end"></text>
+    <text x="383" y="136" font-size="18" font-weight="700">App</text>
+    <text x="631" y="111" fill="#285841" font-size="15" font-weight="700">Capability Tree</text>
     <g font-size="14">
       <text x="644" y="143" font-weight="700">System</text>
       <text x="675" y="183">Camera</text>
-      <text x="675" y="225" fill="#285841" font-weight="700">Artifacts</text>
+      <text x="675" y="225" fill="#285841" font-weight="700">Editor</text>
       <text x="700" y="267">Files</text>
-      <text x="675" y="309">Settings</text>
-      <text x="700" y="351">Bluetooth</text>
+      <text x="675" y="309">NexArm</text>
+      <text x="700" y="351">moveMotor</text>
     </g>
   </g>
 </svg>

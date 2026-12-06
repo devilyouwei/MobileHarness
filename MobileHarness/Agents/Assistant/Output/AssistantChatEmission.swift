@@ -1,5 +1,6 @@
 import AgentCore
 import Foundation
+import FunctionContracts
 import ModelKit
 import OSLog
 import StorageChat
@@ -215,10 +216,11 @@ extension AssistantChatWorker {
                         argumentsJSON: native.argumentsJSON), for: input.id)
             }
             let call: ToolCall
+            var arguments: [String: ActionArgumentValue]?
             do {
-                call = try ToolCallParser.parse(
-                    id: callID, alias: native.name, argumentsJSON: Data(native.argumentsJSON.utf8),
-                    capabilities: catalog)
+                let decoded = try ToolCallParser.decodeArguments(Data(native.argumentsJSON.utf8))
+                arguments = decoded
+                call = try catalog.resolveTool(native.name, scalarArguments: decoded, id: callID)
                 guard !roundCalls.contains(where: { $0.native?.id == native.id })
                 else {
                     throw GenerationError.limitExceeded
@@ -248,23 +250,20 @@ extension AssistantChatWorker {
                     throw GenerationError.limitExceeded
                 }
                 try budget?.reserveNativeCall()
-                let path =
-                    catalog.tools.first(where: { $0.alias == native.name })?.path ?? native.name
-
+                let registration = catalog.tools.first { $0.alias == native.name }
+                let path = registration?.path ?? native.name
+                let missing = arguments.flatMap { registration?.requiredParameters.subtracting($0.keys).min() }
+                let rejection = CallRejection(
+                    kind: .tool, alias: native.name, callID: callID, reason: reason, missingParameter: missing,
+                    invalidParameter: arguments.flatMap { registration?.invalidParameter(in: $0) })
                 try roundCoordinator?.register(id: callID)
-                roundCalls.append(
-                    .init(
-                        id: callID, path: path, tool: true, native: native,
-                        rejection: CallRejection(kind: .tool, alias: native.name, callID: callID, reason: reason)))
+                roundCalls.append(.init(id: callID, path: path, tool: true, native: native, rejection: rejection))
                 try acceptResult(
                     .init(
-                        callID: callID,
-                        value: invocationRejectionValue(
-                            CallRejection(kind: .tool, alias: native.name, callID: callID, reason: reason)),
-                        isError: true, failureCode: "invalidInvocation"), at: roundCalls.count - 1)
-                try await emitFunctions(
-                    [.rejected(CallRejection(kind: .tool, alias: native.name, callID: callID, reason: reason))],
-                    for: input, count: &emittedCalls)
+                        callID: callID, value: invocationRejectionValue(rejection), isError: true,
+                        failureCode: reason == .invalidParameters ? "invalidArguments" : "invalidInvocation"),
+                    at: roundCalls.count - 1)
+                try await emitFunctions([.rejected(rejection)], for: input, count: &emittedCalls)
             }
         }
         try Task.checkCancellation()
@@ -329,6 +328,12 @@ extension AssistantChatWorker {
             : try AgentPrompts.text(
                 "Assistant/ExecutionFeedback",
                 rejection.reason == .mountedActionInsideGroup ? "mountedActionInsideGroup" : "invalidArguments")
+        let detail =
+            try rejection.missingParameter.map { key in
+                try AgentPrompts.text("Assistant/ExecutionFeedback", "missingRequiredArgument", ["key": key])
+            } ?? rejection.invalidParameter.map { key in
+                try AgentPrompts.text("Assistant/ExecutionFeedback", "invalidArgumentValue", ["key": key])
+            } ?? ""
         let loading =
             usesActionTree
             ? try AgentPrompts.text("Assistant/ExecutionFeedback", "loadNode")
@@ -339,7 +344,7 @@ extension AssistantChatWorker {
                 "reason": String(describing: rejection.reason), "kind": String(describing: rejection.kind),
                 "alias": rejection.alias,
             ])
-            + (try AgentPrompts.text("Assistant/ExecutionFeedback", "notExecuted")) + correction + loading
+            + (try AgentPrompts.text("Assistant/ExecutionFeedback", "notExecuted")) + detail + correction + loading
     }
 
     func emitFunctions(_ calls: [GenerationEvent], for input: AgentInput, count: inout Int) async throws {
@@ -369,7 +374,8 @@ extension AssistantChatWorker {
                     try acceptResult(
                         .init(
                             callID: id, value: try invocationRejectionValue(rejection), isError: true,
-                            failureCode: "invalidInvocation"), at: roundCalls.count - 1)
+                            failureCode: rejection.reason == .invalidParameters
+                                ? "invalidArguments" : "invalidInvocation"), at: roundCalls.count - 1)
                 }
                 guard emit(.rejectedCall(rejection), for: input) else { throw HarnessError.queueFull }
                 continue

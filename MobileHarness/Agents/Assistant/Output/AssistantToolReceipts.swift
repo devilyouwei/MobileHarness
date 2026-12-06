@@ -44,6 +44,6 @@ extension AssistantChatWorker {
         } else {
             throw CommunicationError.invalidPayload
         }
-        try await acceptToolFeedback(result, input: envelope.toolFeedbackInput(result))
+        try await acceptToolFeedback(result, input: envelope.toolReceipt(result))
     }
 }

@@ -1,19 +1,19 @@
-# Artifact workspaces
+# Editor workspaces
 
 [Development guide](../../AGENTS.md)
 
 ## Public interface and ownership
 
-ArtifactsActionApp owns workspace operations. Its [Files child](Files/README.md) owns file operations at Artifacts.Files. Both bind the same ArtifactCapability service, retaining one editor identity, draft, mutation gate and cleanup lifetime. The App explicitly registers ArtifactFiles.nodeDefinition and combines both owners' generated bound functions. Optional host binding omits the entire App when the workspace service is unavailable.
+EditorActionApp owns workspace operations. Its [Files child](Files/README.md) owns file operations at Editor.Files. Both bind the same ArtifactCapability service, retaining one editor identity, draft, mutation gate and cleanup lifetime. The App explicitly registers ArtifactFiles.nodeDefinition and combines both owners' generated bound functions. Optional host binding omits the entire App when the workspace service is unavailable.
 
 | Node | Actions | States |
 | --- | --- | --- |
-| Artifacts | searchWorkspaces, open, delete, diff, savepoint, restore, rename, render, start, resume, describe, preview, publish | None |
-| Artifacts.Files | list, read, search, edit, replace, remove, move, removeTree | None |
+| Editor | closeWorkspace, compareWithSavepoint, createSavepoint, createWorkspace, deleteWorkspace, describeWorkspace, openWorkspace, previewWorkspace, publishWorkspace, renameWorkspace, renderWorkspace, restoreSavepoint, resumeWorkspace, saveWorkspace, searchWorkspaces | None |
+| Editor.Files | applyEdits, closeFile, createFile, deleteFile, deleteTree, findText, listFiles, moveFile, openFile, prepareEdit, replaceText, viewLines | None |
 
 ```mermaid
 flowchart LR
-    Host[Composition] --> App[ArtifactsActionApp]
+    Host[Composition] --> App[EditorActionApp]
     Caller[Mounted caller] --> App
     App --> Files[ArtifactFiles]
     App --> Ports[Storage and UI ports]
@@ -33,11 +33,19 @@ flowchart TD
     Bind --> Tree[Shared tree and Markdown reflection]
 ```
 
-Loading Artifacts exposes 13 workspace Actions and the unexpanded Files summary/load hint. Loading Artifacts.Files adds eight file Actions and its workflow guide. Unloading Files preserves workspace operations; unloading Artifacts preserves an independently loaded Files child. Artifacts exposes no public State. Startup policy belongs to the caller; unloading does not abandon a draft or close a window.
+Loading Editor exposes the workspace Actions and the unexpanded Files summary/load hint. Loading Editor.Files adds the file Actions and its workflow guide. Unloading Files preserves workspace operations; unloading Editor preserves an independently loaded Files child. Editor exposes no public State. Startup policy belongs to the caller; unloading does not abandon a draft or close a window.
+
+## Source window and editing
+
+[EditorWindow](EditorWindow.swift) owns the native editor, file selection, bounded syntax highlighting, search, local editing and undo. The generic UI window host registers its renderer, handles geometry and dispatches window operations. Add Editor-specific controls here. Shared window primitives and their Actions belong with UI. A user save passes through ApplicationControl and the same Actions workspaces used by Writer and Assistant. Text is private to the editor. Saving a source project persists its files independently of rendering and publication.
+
+The file menu groups relative paths by directory and displays binary entries as metadata. Opening a workspace reports its identifier, entry and presentation status. Explicit content queries return source selections.
+
+The window retains an original for each modified file. Saving checks all touched originals under the workspace lock before changing any file. Busy writers and stale files produce explicit failures. The private recovery journal retains unsaved text separately from accepted project files. Assistant opens a read session and acquires the workspace write lease on its first mutation. Closing the workspace releases that lease. The production Assistant also releases its conversation editor on shutdown. Writer owns its generation and uses revision-bound edit streams.
 
 ## Source layout and resources
 
-Root files own workspace persistence, dispatch, export and presentation. [ArtifactWorkspace.swift](ArtifactWorkspace.swift) owns workspace storage and [ArtifactService.swift](ArtifactService.swift) implements the injected capability. [Files](Files/README.md) owns its annotated Node, editing transaction and content parser. Root [Resources](Resources/) owns Artifacts.xcstrings; the child owns [Artifacts.Files.xcstrings](Files/Resources/Artifacts.Files.xcstrings) with Files-prefixed member keys. Both Resources directories own matching English and Chinese guides. Artifacts.summary and Artifacts.Files.summary describe discovery. [Root Instructions](Resources/Instructions.en.md) describe workspace lifecycle and publication; [file Instructions](Files/Resources/Instructions.en.md) describe read-before-edit and reference handling.
+Root files own workspace persistence, dispatch, export and presentation. [ArtifactWorkspace.swift](ArtifactWorkspace.swift) owns workspace storage and [ArtifactService.swift](ArtifactService.swift) implements the injected capability. [Files](Files/README.md) owns its annotated Node, editing transaction and content parser. Root [Resources](Resources/) owns Editor.xcstrings; the child owns [Editor.Files.xcstrings](Files/Resources/Editor.Files.xcstrings) with Files-prefixed member keys. Both Resources directories own matching English and Chinese guides. Editor.summary and Editor.Files.summary describe discovery. [Root Instructions](Resources/Instructions.en.md) describe workspace lifecycle and publication; [file Instructions](Files/Resources/Instructions.en.md) describe read-before-edit and reference handling.
 
 ## Business contracts
 
@@ -71,9 +79,9 @@ The Actions assembly supplies the application language to artifact defaults, Mar
 
 A session accepts its title at start. The first edit can supply a title that persists with the next file checkpoint. Renaming persists independently and subsequent sessions reuse the title. Writer uses `describe` to update the operation subtitle. Source files and model context retain their original content. ArtifactPresentation sends the display values to WindowState, which adds a creation-order suffix when active windows share a title.
 
-Artifacts reads the default project title, draft status, save summary and preview restoration error from its [domain presentation table](Resources/Artifacts.xcstrings). Lookup uses the app language at presentation time. A supplied project title or diagnostic reason passes through verbatim.
+Editor reads the default project title, draft status, save summary and preview restoration error from its [domain presentation table](Resources/Editor.xcstrings). Lookup uses the app language at presentation time. A supplied project title or diagnostic reason passes through verbatim.
 
-Each of up to twelve projects retains its latest snapshot. While the scene is hidden, rendering returns a deferred result and keeps the latest files. Window creation, preview writes and WebKit calls resume in the foreground. An explicit render can record deferred verification evidence for the final save. Actions owns the restoration task and reads the latest snapshot under each project lock. Closed or deleted projects and minimized windows remain retired from restoration. Scene hiding and Actions shutdown cancel and join this task. A restore failure is recorded on the affected window and in the log. Its snapshot remains available and restoration continues for other windows. A successful render clears the window diagnostic. Writer sends preview and describe commands through the direct Gateway path.
+Each of up to twelve projects retains its latest snapshot. While the scene is hidden, rendering returns a deferred result and keeps the latest files. Window creation, preview writes and WebKit calls resume in the foreground. An explicit render can record deferred verification evidence for the final save. Actions owns the restoration task and reads the latest snapshot under each project lock. Closed or deleted projects and minimized windows remain retired from restoration. Scene hiding and Actions shutdown cancel and join this task. A restore failure is recorded on the affected window and in the log. Its snapshot remains available and restoration continues for other windows. A successful render clears the window diagnostic. Writer issues preview and description calls directly through Actions.
 
 Window identity is reserved before the first presentation so backgrounding during acknowledgment preserves the binding. Hiding during rendering produces a deferred result. Screenshot requests return nil when the window is invisible. Explicit file and render requests preserve their original failures. Window lifetime is independent of Writer execution. The OS controls background execution.
 

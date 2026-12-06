@@ -82,7 +82,7 @@ struct FixtureGenerationOutputs: AsyncSequence {
                 await observer(envelope)
                 if case .communication = envelope.output { continue }
                 if let roundID = envelope.roundID {
-                    let payload: InputPayload?
+                    let payload: ExecutionReceipt.Payload?
                     switch envelope.output {
                     case .actionCall(let call):
                         let (completion, failure) = actionCompletion(call)
@@ -107,13 +107,9 @@ struct FixtureGenerationOutputs: AsyncSequence {
                     if let payload {
                         do {
                             try await agent.receiveExecution(
-                                AgentInput(
-                                    id: UUID().uuidString,
-                                    sessionID: envelope.sessionID, payload: payload,
-                                    metadata: InputMetadata(
-                                        payload: payload, source: "runtime", origin: .runtime,
-                                        rootID: envelope.inputMetadata.rootID, parentID: envelope.inputID),
-                                    turn: envelope.turn))
+                                .init(
+                                    sessionID: envelope.sessionID, causality: .init(envelope: envelope),
+                                    payload: payload))
                         } catch CommunicationError.unauthorized {
                             // A failed producer can leave an already-emitted prefix for inspection.
                             guard case .actionCall = envelope.output else { throw CommunicationError.unauthorized }
@@ -138,11 +134,8 @@ extension AssistantChatWorker {
     func bindFixtureInputInterruption(_ work: @escaping @Sendable (String) async throws -> Void) {
         bindInputInterruption { [weak self] session, id in
             guard let self else { throw CommunicationError.unavailableTarget }
-            func receipt(_ feedback: ExecutionFeedback) -> AgentInput {
-                let payload = InputPayload.executionFeedback(feedback)
-                return AgentInput(
-                    id: UUID().uuidString, sessionID: session, payload: payload,
-                    metadata: InputMetadata(payload: payload, source: "runtime", origin: .runtime, rootID: id))
+            func receipt(_ feedback: ExecutionFeedback) -> ExecutionReceipt {
+                .init(sessionID: session, causality: .root(id: id), payload: .executionFeedback(feedback))
             }
             try await self.receiveExecution(receipt(.interruptionStarted(id)))
             try await work(session)

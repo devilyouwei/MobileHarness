@@ -47,21 +47,22 @@ private func writerDefinitions() throws -> [ChatToolDefinition] {
     }
 }
 
-@Test(.actionCatalog) func writerOptsInOnlyWorkspaceReadRangeParameters() throws {
+@Test(.actionCatalog) func writerReadSchemaExposesIntegerAndStringRangeParameters() throws {
     let editing = WriterControlDomain.editing
     let app = try ActionCapabilityNode(
-        path: "Artifacts", summary: "Workspaces",
+        path: "Editor", summary: "Workspaces",
         children: ActionCapabilityNode.modules(
-            for: "Artifacts",
-            actions: CapabilityModules.declarations.filter { $0.path.domain == "Artifacts" },
+            for: "Editor",
+            actions: CapabilityModules.declarations.filter { $0.path.domain == "Editor" },
             states: []))
     let root = try ActionCapabilityNode(path: "", summary: "System", children: [app])
     let definitions = try editing.definitions(editing.projection(tree: root).registry)
-    let compatible = definitions.filter { !$0.integerStringParameters.isEmpty }
-    let read = try #require(compatible.first)
-    #expect(compatible.count == 1)
-    #expect(read.name == "read")
-    #expect(read.integerStringParameters == ["line", "offset", "limit"])
+    let read = try #require(definitions.first { $0.name == "read" })
+    let definition = try JSONDecoder().decode(NativeToolDefinition.self, from: read.declaration)
+    for key in ["line", "offset", "limit"] {
+        #expect(definition.function.parameters.properties[key]?.type == "integer")
+    }
+    #expect(definition.function.parameters.properties["path"]?.type == "string")
 }
 
 @Test(.actionCatalog, arguments: [false, true]) func writerSeparatesNativeControlAndUnescapedContentStream(large: Bool)
@@ -577,7 +578,7 @@ private actor WriterRetryEditor {
     let requests = await model.requests
     #expect(
         requests[2].messages.contains {
-            $0.role == .user && $0.content.contains("writer.incomplete")
+            $0.role == .assistant && $0.content.contains("writer.incomplete")
                 && $0.content.contains("Failed source stream aborted")
         })
     let streams = await probe.streams
@@ -843,7 +844,7 @@ private actor WriterRoundBoundaryProbe {
     for index in [1, 2] {
         #expect(
             requests[index].messages.contains {
-                $0.role == .user && $0.content.contains("tool.invalidArguments")
+                $0.role == .assistant && $0.content.contains("tool.invalidArguments")
                     && $0.content.contains("No workspace tool") && $0.content.contains("arguments")
             })
     }

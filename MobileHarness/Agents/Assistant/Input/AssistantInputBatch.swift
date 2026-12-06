@@ -87,9 +87,7 @@ struct AssistantInputBatch {
     /// A source line is generated from runtime attribution. An identical line inside content stays indented.
     private static func bodyLines(_ value: String) throws -> String {
         try value.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: .newlines).map { line in
-            if try isSourceLine(line)
-                || line == (try AgentPrompts.inputMarker("toolsHeading"))
-            {
+            if try isSourceLine(line) {
                 return "    " + line
             }
             return line
@@ -97,7 +95,7 @@ struct AssistantInputBatch {
     }
 
     private static func isSourceLine(_ line: String) throws -> Bool {
-        let labels = try ["user", "asr", "agent", "action"].map {
+        let labels = try ["user", "asr", "agent"].map {
             NSRegularExpression.escapedPattern(for: try AgentPrompts.inputMarker($0))
         }
         let named = NSRegularExpression.escapedPattern(

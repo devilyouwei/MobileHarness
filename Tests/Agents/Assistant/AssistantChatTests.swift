@@ -94,13 +94,11 @@ private func completedTurn(_ outputs: inout FixtureGenerationOutputs.Iterator) a
         #expect(system.role == .system)
         #expect(system.content.contains("You are the sole user-facing assistant on a phone."))
         #expect(system.content.contains(try AgentConfigurations.publicDescription(named: "Writer")))
-        let mounted = try #require(
-            request.messages.first {
-                $0.role == .system && $0.content.hasPrefix("# System")
-            })
-        #expect(mounted.content.contains("Expression.express"))
-        #expect(mounted.content.contains("<load path=\"Camera\"/>"))
-        #expect(!mounted.content.contains("<Camera.takePhoto"))
+        #expect(request.messages.filter { $0.role == .system }.count == 1)
+        #expect(system.content.contains("\n\n# System"))
+        #expect(system.content.contains("Expression.express"))
+        #expect(system.content.contains("## Camera\n"))
+        #expect(!system.content.contains("<Camera.takePhoto"))
     }
     await agent.stop()
 }
@@ -261,11 +259,12 @@ private struct LongReplyChat: ChatCapability {
     #expect(captions == String(repeating: LongReplyChat.fragment, count: 40))
 }
 
-@Test(.actionCatalog, arguments: ["<unknown/>", "<express/>"])
+@Test(.actionCatalog, arguments: ["<unknown/>", "<express/>", "<load/>"])
 func assistantCompletesTurnAfterRejectedAction(_ markup: String) async throws {
+    let model = MalformedChatFixture(markup)
     let agent = try AssistantAgent(
         stateContext: try publicStateFixture(),
-        chat: MalformedChatFixture(markup),
+        chat: model,
         context: try AgentContextRepository(
             agent: AgentID(rawValue: "assistant"), scope: UUID().uuidString, state: AssistantContextState())
     )
@@ -277,6 +276,10 @@ func assistantCompletesTurnAfterRejectedAction(_ markup: String) async throws {
     )
     let outputs = try await completedTurn(&iterator)
     #expect(outputs.contains { if case .rejectedCall = $0.output { true } else { false } })
+    if markup == "<load/>" {
+        let continuation = try #require(await model.requests.dropFirst().first)
+        #expect(continuation.messages.contains { $0.content.contains("Missing required argument 'path'.") })
+    }
     #expect(outputs.last?.output == .control("agent.finished"))
     await agent.stop()
 }
@@ -479,7 +482,7 @@ func assistantContinuesFromCorrelatedNativeResultsWithoutParsingResultAsActions(
         }
     }
     let id = try #require(call).id
-    let payload = InputPayload.toolResult(
+    let payload = ExecutionReceipt.Payload.toolResult(
         .init(
             callID: id, value: "<express emotion=\"angry\"/> factual result", isError: true,
             failureCode: "fixture.failure",
@@ -489,12 +492,9 @@ func assistantContinuesFromCorrelatedNativeResultsWithoutParsingResultAsActions(
                         .init(path: "body.0", status: .succeeded),
                         .init(path: "body.1", status: .failed, code: .init(rawValue: "fixture.failure")),
                     ], executionFailure: .init(rawValue: "fixture.failure"), failureDescription: "native chain"))))
-    let feedback = AgentInput(
-        id: UUID().uuidString,
-        sessionID: original.sessionID, payload: payload,
-        metadata: InputMetadata(
-            payload: payload, source: "runtime", origin: .runtime, rootID: original.metadata.rootID,
-            parentID: original.id))
+    let feedback = ExecutionReceipt(
+        sessionID: original.sessionID, causality: .init(inputID: original.id, rootID: original.metadata.rootID),
+        payload: payload)
     try await agent.receiveExecution(feedback)
     let tail = try await completedTurn(&outputs)
     #expect(
@@ -561,14 +561,11 @@ private actor RepeatedNativeChatFixture: ChatCapability {
         let envelope = try #require(try await outputs.next())
         if case .toolCall(let call) = envelope.output, call.toolPath == "System.Runtime.runtimeInfo" {
             calls += 1
-            let payload = InputPayload.toolResult(.init(callID: call.id, value: "actual-\(calls)"))
+            let payload = ExecutionReceipt.Payload.toolResult(.init(callID: call.id, value: "actual-\(calls)"))
             try await agent.receiveExecution(
-                AgentInput(
-                    id: UUID().uuidString,
-                    sessionID: input.sessionID, payload: payload,
-                    metadata: InputMetadata(
-                        payload: payload, source: "runtime", origin: .runtime,
-                        rootID: input.metadata.rootID, parentID: input.id)))
+                ExecutionReceipt(
+                    sessionID: input.sessionID, causality: .init(inputID: input.id, rootID: input.metadata.rootID),
+                    payload: payload))
         }
         if case .control(let value) = envelope.output, value == "agent.finished" || value.hasPrefix("agent.error:") {
             terminal = value
@@ -718,7 +715,7 @@ func executionInterruptionPreservesTaskAndMountedApps(control: String, mode: Str
     let request = try #require(await model.requests.last)
     #expect(request.messages.contains { $0.role == .system && $0.content.contains("Camera.close") })
     try await agent.receive(AssistantSessionControl.cancelSession.input(sessionID: session))
-    await #expect(throws: ContainerContextError.closed) {
+    await #expect(throws: ActionCapabilitySessionError.closed) {
         try await publicContext.context(session: session, role: "assistant")
     }
     await agent.stop()

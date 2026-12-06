@@ -4,6 +4,7 @@ import UI
 
 /// Root-owned single camera-command slot; native capture lifetime remains independent of UI pages.
 @MainActor public final class CameraInteractionWorkflow: CameraControlling {
+    private let activityState: CameraActivityState
     private let presentation: any CameraPresenting
     private var state: CameraPresentationSnapshot { presentation.snapshot }
     private let readPreview: (String) async throws -> Data
@@ -11,12 +12,13 @@ import UI
     private var worker: Task<Void, Never>?
     private var stopped = false
     public init(
-        presentation: any CameraPresenting,
+        presentation: any CameraPresenting, activityState: CameraActivityState,
         readPreview: @escaping (String) async throws -> Data = { _ in throw UIRequestError.unavailable },
         perform:
             @escaping (CameraInput) async throws ->
             Void
     ) {
+        self.activityState = activityState
         self.readPreview = readPreview
         self.presentation = presentation
         self.perform = perform
@@ -25,19 +27,21 @@ import UI
     public func configure(_ settings: CameraSettings) { submit(.configure, settings: settings) }
     public func startRecording() { submit(.startRecording) }
     public func stopRecording() {
-        guard let id = state.recording.id else { return }
+        guard let id = activityState.recording.id else { return }
         submit(.stopRecording, recordingID: id)
     }
     public func saveVideo(_ id: String) { submit(.saveVideo, recordingID: id) }
     public func ignoreVideo(_ id: String) { submit(.ignoreVideo, recordingID: id) }
     public func takePhoto() { submit(.takePhoto) }
     public func open() { submit(.open) }
-    public func toggle() { submit(state.isEnabled ? .close : .open) }
-    public func switchCamera() { submit(.flip, facing: state.facing == .front ? .back : .front) }
+    public func toggle() { submit(activityState.enabled ? .close : .open) }
+    public func switchCamera() { submit(.flip, facing: activityState.facing == .front ? .back : .front) }
     public func retry() { submit(.retry) }
-    public func togglePerception() { submit(state.perceptionEnabled ? .perceptionClose : .perceptionOpen) }
+    public func togglePerception() { submit(activityState.perceptionEnabled ? .perceptionClose : .perceptionOpen) }
     public func retryPerception() { submit(.perceptionRetry) }
-    public func switchPerceptionCamera() { submit(.perceptionFlip, facing: state.facing == .front ? .back : .front) }
+    public func switchPerceptionCamera() {
+        submit(.perceptionFlip, facing: activityState.facing == .front ? .back : .front)
+    }
     public func savePhoto(_ id: String) { submitPhoto(.savePhoto, id: id) }
     private func submitPhoto(_ operation: CameraInput.Operation, id: String) {
         guard let previewID = PreviewImageID(rawValue: id) else {
@@ -66,12 +70,12 @@ import UI
             return
         }
         presentation.present(.controlMessage(nil))
-        presentation.present(.controlBusy(true))
+        activityState.controlBusy = true
         let previewSession = state.gallerySession
         worker = Task {
             defer {
                 worker = nil
-                presentation.present(.controlBusy(false))
+                activityState.controlBusy = false
                 presentation.present(.controlMessage(nil))
             }
             do {
@@ -81,7 +85,7 @@ import UI
                         previewSession: previewSession))
             } catch {
                 let message = Self.message(for: error)
-                if operation == .savePhoto, let previewID, state.savedPreviewID == previewID {
+                if operation == .savePhoto, let previewID, activityState.savedPreviewID == previewID {
                     presentation.present(.photoMessage("Saved in the app album. A follow-up step failed."))
                 } else if previewID != nil {
                     presentation.present(.photoMessage("Photo operation failed. Try again."))

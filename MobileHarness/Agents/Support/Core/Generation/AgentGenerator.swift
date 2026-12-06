@@ -103,7 +103,10 @@ public struct AgentGenerator: Sendable {
                     where error == .unknownCapability || error == .invalidParameters
                     || error == .mountedActionInsideGroup
                 {
-                    result.append(.init(.rejected(.init(kind: .action, alias: alias, reason: error))))
+                    let missing = capabilities.actions.first { $0.alias == alias }?.requiredParameters
+                        .subtracting(parameters.keys).min()
+                    result.append(
+                        .init(.rejected(.init(kind: .action, alias: alias, reason: error, missingParameter: missing))))
                 }
             }
         }

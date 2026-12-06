@@ -123,10 +123,7 @@ struct FixtureNativeChatState: AssistantChatState {
         return try AssistantAgent.runtimeCapabilities(native)
     }
     static func preprocess(_ input: AgentInput, state: Self) throws -> SignalDisposition {
-        switch input.payload {
-        case .actionResult, .toolResult, .executionFeedback, .activityEvent: throw CommunicationError.invalidPayload
-        default: return .enqueue(priority: 0)
-        }
+        .enqueue(priority: 0)
     }
     static func systemPrompt(_ capabilities: CapabilityRegistry) throws -> String {
         try AssistantAgent.systemPrompt(capabilities: capabilities)

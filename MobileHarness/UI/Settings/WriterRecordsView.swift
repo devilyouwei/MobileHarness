@@ -1065,7 +1065,8 @@ public enum WriterRecordPresentation {
 
         var body: some View {
             let arguments =
-                (try? JSONDecoder().decode([String: String].self, from: Data(call.argumentsJSON.utf8))) ?? [:]
+                (try? JSONSerialization.jsonObject(with: Data(call.argumentsJSON.utf8)) as? [String: Any])?
+                .compactMapValues { $0 as? String } ?? [:]
             VStack(alignment: .leading, spacing: 10) {
                 LabeledContent {
                     Text(WriterRecordPresentation.toolStateTitle(call.state))

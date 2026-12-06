@@ -68,51 +68,6 @@ extension AgentMessage {
     public var cameraCaptureIntent: CameraCaptureIntent? { content(as: CameraCaptureIntent.self) }
 }
 
-/// Actual host camera facts, independent of commands and task execution receipts.
-public struct CameraStateObservation: Codable, Sendable, Equatable {
-    public static let contract = "camera.state"
-    public static let source = "phone.camera"
-    public let sequence: UInt64
-    public let observedAt: Date
-    public let enabled: Bool
-    public let visible: Bool
-    public let busy: Bool
-    public let needsSettings: Bool
-    public let facing: CameraCaptureIntent.Facing
-    public let displayedPreviewID: String?
-    public let savedMediaID: String?
-    public let failure: String?
-    public init(
-        sequence: UInt64, observedAt: Date = Date(), enabled: Bool, visible: Bool, busy: Bool,
-        needsSettings: Bool, facing: CameraCaptureIntent.Facing, displayedPreviewID: String? = nil,
-        savedMediaID: String? = nil, failure: String? = nil
-    ) {
-        self.sequence = sequence
-        self.observedAt = observedAt
-        self.enabled = enabled
-        self.visible = visible
-        self.busy = busy
-        self.needsSettings = needsSettings
-        self.facing = facing
-        self.displayedPreviewID = displayedPreviewID
-        self.savedMediaID = savedMediaID
-        self.failure = failure
-    }
-    public func validate() throws {
-        guard sequence > 0, observedAt.timeIntervalSince1970.isFinite,
-            [displayedPreviewID, savedMediaID].allSatisfy({ $0.map { !$0.isEmpty && $0.utf8.count <= 128 } ?? true }),
-            (failure?.utf8.count ?? 0) <= 512
-        else { throw CommunicationError.invalidPayload }
-    }
-    public var message: AgentMessage {
-        AgentMessage(contract: Self.contract, content: self, maximumBytes: 2048, validate: { try $0.validate() })
-    }
-    public func input(sessionID: String) throws -> AgentInput {
-        let payload = InputPayload.observation(message)
-        return ProcessingContext(sessionID: sessionID, source: Self.source, sequence: self.sequence).input(payload)
-    }
-}
-
 extension CameraCaptureIntent {
     static func taskMessage(_ signal: AgentTaskSignal) throws -> AgentMessage {
         guard signal.businessContract == Self.contract else { throw CommunicationError.unsupportedContract }

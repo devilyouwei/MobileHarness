@@ -3,7 +3,9 @@ import ModelKit
 
 /// Tool-name groups shared by the control loop, presentation and diagnostics.
 enum WriterToolGroup {
-    static let fileMutations: Set<String> = ["replace", "move", "remove", "removeTree", "restore"]
+    static let fileMutations: Set<String> = [
+        "replace", "move", "remove", "removeTree", "restore", "applyEdits", "createFile",
+    ]
     /// Calls after which late user revisions must be applied before acting.
     static let boundaries: Set<String> = ["finish", "workspace.enter", "workspace.create"]
     /// Calls that must be the only call in their model round.

@@ -228,7 +228,11 @@ private actor ReplyCompletionGate {
     }
 }
 
-private actor PlaybackControlFixture: ActionPauseControl {
+private actor PlaybackControlFixture: ActionPauseControl, SpeechPlaybackCapability {
+    private(set) var requestedVolumes: [Double] = []
+    func setVolume(_ volume: Double) { requestedVolumes.append(volume) }
+    func play(source: SpeechPlaybackSource, invocation: any FunctionInput) { Issue.record("Unexpected play request") }
+
     private(set) var commands: [ActionControl.Command] = []
     private let delaysPause: Bool
 
@@ -246,6 +250,36 @@ private struct PlaybackControlModule: CapabilityModule {
     let definitions: [ActionFunction]
 }
 
+@Test func nativeVolumeAcceptsNumbersAndStringsAndPreservesFailures() async throws {
+    let playback = PlaybackControlFixture(delaysPause: false)
+    let node = SpeechPlaybackNode(source: SpeechPlayer(playback: playback))
+    let tools = try ToolExecutor(registry: ToolRegistry(modules: [node]))
+    let capabilities = try CapabilityRegistry(tools: [
+        ToolRegistration(alias: "gain", declaration: SpeechPlaybackNode.setVolumeDeclaration)
+    ])
+    let executionContext = ActionExecutionContext(
+        source: "assistant", sessionID: UUID().uuidString, inputID: UUID().uuidString)
+    for json in [#"{"volume":0.5}"#, #"{"volume":"0.5"}"#] {
+        let call = try ToolCallParser.parse(
+            id: UUID().uuidString, alias: "gain", argumentsJSON: Data(json.utf8), capabilities: capabilities)
+        #expect(capabilities.permits(call))
+        let response = try await tools.execute(call.executionRequest, context: executionContext, returning: true)
+        #expect(response?.isError == false)
+    }
+    for (arguments, message): ([String: ActionArgumentValue], String) in [
+        ([:], "Missing required Action argument 'volume'."),
+        (["volume": true], "Invalid value for Action argument 'volume'."),
+        (["volume": 1.5], "Invalid value for Action argument 'volume'."),
+        (["volume": "abc"], "Invalid value for Action argument 'volume'."),
+    ] {
+        let request = ToolRequest(
+            id: UUID().uuidString, toolPath: "Speech.Playback.setVolume", scalarArguments: arguments)
+        let result = try await tools.execute(request, context: executionContext, returning: true)
+        #expect(result?.isError == true && result?.value == message)
+    }
+    #expect(await playback.requestedVolumes == [0.5, 0.5])
+}
+
 enum PlaybackControlScenario: CaseIterable, Sendable {
     case resumeAfterPause, cancelWhilePaused, resumeDuringPause
 }
@@ -258,7 +292,6 @@ func playbackControlUsesExecutionIdentityAndKeepsSpeakRunning(scenario: Playback
     let feedback = Mutex([ActionControlFeedback.Event]())
     let starts = Mutex([ExecutionStart]())
     let results = Mutex([ExecutionResult]())
-    let requestedVolumes = Mutex([Double]())
     let definition = SpeechPlaybackNode.speakDefinition(handler: { _ in
         guard let register = ActionControlRegistration.register else { throw ActionHostError.unavailable }
         try await register(playback)
@@ -268,11 +301,10 @@ func playbackControlUsesExecutionIdentityAndKeepsSpeakRunning(scenario: Playback
             Task { await release.open() }
         }
     }).supportingControls([.pause, .resume, .cancel])
-    let volumeDefinition = SpeechPlaybackNode.setVolumeDefinition(handler: { invocation in
-        try await SpeechPlaybackOperation.setVolume(invocation: invocation) { volume in
-            requestedVolumes.withLock { $0.append(volume) }
-        }
-    })
+    let volumeDefinition = try #require(
+        SpeechPlaybackNode(source: SpeechPlayer(playback: playback)).nodeFunctions.first {
+            $0.path == SpeechPlaybackNode.setVolumeDeclaration.path
+        })
     try actions.configure(
         BehaviorAssembly(capabilityModules: [
             PlaybackControlModule(definitions: [definition, volumeDefinition])
@@ -342,7 +374,7 @@ func playbackControlUsesExecutionIdentityAndKeepsSpeakRunning(scenario: Playback
                     id: UUID().uuidString, toolPath: "Speech.Playback.setVolume",
                     arguments: ["volume": "0.42"]), context: volumeContext)
             #expect(try await execution.execute(volumeInvocation, owner: owner) == .completed)
-            #expect(requestedVolumes.withLock { $0 == [0.42] })
+            #expect(await playback.requestedVolumes == [0.42])
             #expect(await playback.commands == [.pause])
         }
         if scenario == .cancelWhilePaused {

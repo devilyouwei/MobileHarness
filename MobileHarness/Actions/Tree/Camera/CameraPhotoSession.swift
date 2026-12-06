@@ -36,23 +36,25 @@ import FunctionContracts
         private let presentation: any CameraPresenting
         private var state: CameraPresentationSnapshot { presentation.snapshot }
         private let previews: CameraPreviewStore
+        private let activityState: CameraActivityState
         private let photoCues: any CuePlaying
         private let isForeground: @MainActor () -> Bool
         private let captureRevision: @MainActor () -> Int
         private let ensureCaptureAvailable: @MainActor () throws -> Void
         private var foreground: Bool { isForeground() }
         private var revision: Int { captureRevision() }
-        private var photoTask: Task<CameraPhotoReceipt, Error>?
-        private var photoCommand: Task<CameraPhotoBatchReceipt, Error>?
+        private var photoTask: Task<CameraPhotoReceipt, Error>? { didSet { activityState.photoBusy = isBusy } }
+        private var photoCommand: Task<CameraPhotoBatchReceipt, Error>? { didSet { activityState.photoBusy = isBusy } }
         private var presentationFinished: (id: String, success: Bool)?
         private var photoFeedbackContext: ActionExecutionContext?
         var isBusy: Bool { photoTask != nil || photoCommand != nil }
         init(
             camera: any CameraCapturing, presentation: any CameraPresenting, previews: CameraPreviewStore,
-            photoCues: any CuePlaying,
+            photoCues: any CuePlaying, activityState: CameraActivityState,
             isForeground: @escaping @MainActor () -> Bool, captureRevision: @escaping @MainActor () -> Int,
             ensureCaptureAvailable: @escaping @MainActor () throws -> Void
         ) {
+            self.activityState = activityState
             self.camera = camera
             self.presentation = presentation
             self.previews = previews
@@ -95,8 +97,8 @@ import FunctionContracts
                     result = try await previews.saveAll()
                 }
                 if let receipt = result.saved.last {
-                    presentation.present(.savedPreviewID(receipt.previewID))
-                    presentation.present(.savedMediaID(receipt.mediaID))
+                    activityState.savedPreviewID = receipt.previewID
+                    activityState.savedMediaID = receipt.mediaID
                 }
                 var issues: [String] = []
                 if result.saved.contains(where: { !$0.alreadySaved }) {
@@ -108,10 +110,10 @@ import FunctionContracts
                     saved: result.saved, failures: result.failures, feedbackIssues: issues.isEmpty ? nil : issues)
             }
             photoCommand = task
-            presentation.present(.photoBusy(true))
+
             defer {
                 photoCommand = nil
-                presentation.present(.photoBusy(false))
+
             }
             return try await withTaskCancellationHandler {
                 try await task.value
@@ -161,7 +163,7 @@ import FunctionContracts
             try ensureCaptureAvailable()
             let expectedRevision = revision
             let task = Task<CameraPhotoReceipt, Error> {
-                try await CameraCountdown.wait(seconds: delaySeconds) { presentation.present(.countdown($0)) }
+                try await CameraCountdown.wait(seconds: delaySeconds) { activityState.countdown = $0 }
                 try Task.checkCancellation()
                 guard foreground, revision == expectedRevision else { throw CancellationError() }
                 try ensureCaptureAvailable()
@@ -187,8 +189,8 @@ import FunctionContracts
                 try Task.checkCancellation()
                 guard foreground, revision == expectedRevision else { throw CancellationError() }
                 presentationFinished = nil
-                presentation.present(.savedPreviewID(nil))
-                presentation.present(.savedMediaID(nil))
+                activityState.savedPreviewID = nil
+                activityState.savedMediaID = nil
                 presentation.present(.photoMessage(nil))
                 let deadline = ContinuousClock.now.advanced(by: .seconds(3))
                 do {
@@ -213,11 +215,11 @@ import FunctionContracts
                 }
             }
             photoTask = task
-            presentation.present(.photoBusy(true))
+
             defer {
                 photoTask = nil
-                presentation.present(.countdown(nil))
-                presentation.present(.photoBusy(false))
+                activityState.countdown = nil
+
             }
             return try await withTaskCancellationHandler {
                 let result = try await task.value

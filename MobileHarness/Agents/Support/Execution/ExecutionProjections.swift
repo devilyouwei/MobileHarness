@@ -36,8 +36,8 @@ extension OutputEnvelope {
         return .input(inputID)
     }
 
-    func toolFeedbackInput(_ result: ToolResult) -> AgentInput {
-        ExecutionCausality(envelope: self).feedbackInput(.toolResult(result), sessionID: sessionID)
+    func toolReceipt(_ result: ToolResult) -> ExecutionReceipt {
+        .init(sessionID: sessionID, causality: .init(envelope: self), payload: .toolResult(result))
     }
     public var schedulingEnvelope: ExecutionEnvelope {
         .init(
@@ -55,22 +55,6 @@ extension OutputEnvelope {
         return .init(kind: kind, source: source.rawValue, inputID: inputID)
     }
 }
-extension ExecutionCausality {
-    func feedbackInput(
-        _ payload: InputPayload, sessionID: String,
-        sequence: UInt64? = nil, deadline: ContinuousClock.Instant? = nil
-    ) -> AgentInput {
-        AgentInput(
-            id: UUID().uuidString,
-            sessionID: sessionID, payload: payload,
-            metadata: InputMetadata(
-                payload: payload, source: "runtime", origin: .runtime,
-                sequence: sequence ?? self.sequence, rootID: rootID,
-                parentID: inputID, deadline: deadline), turn: turn,
-            taskScope: taskScope)
-    }
-}
-
 extension ExecutionResult {
     var causality: ExecutionCausality {
         envelope.causality
@@ -162,7 +146,8 @@ extension OutputEnvelope {
             correlationID: turn?.id, ordinal: turn?.ordinal, replyRequestID: roundID,
             replyGroupID: taskScope?.replyGroupID,
             workspaceEditorID: source == .writer && taskScope?.executor == .writer
-                ? taskScope.map { AgentTaskScope.workspaceEditorID(for: $0.id) } : nil)
+                ? taskScope.map { AgentTaskScope.workspaceEditorID(for: $0.id) }
+                : (source == .assistant ? "assistant/" + sessionID : nil))
     }
 
 }
@@ -188,7 +173,7 @@ extension ActionReport {
     }
 }
 extension ToolCall {
-    public var executionRequest: ToolRequest { .init(id: id, toolPath: toolPath, arguments: arguments) }
+    public var executionRequest: ToolRequest { .init(id: id, toolPath: toolPath, scalarArguments: scalarArguments) }
 }
 
 extension ToolResponse {

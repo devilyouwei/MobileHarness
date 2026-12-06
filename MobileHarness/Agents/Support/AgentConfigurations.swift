@@ -95,22 +95,7 @@ public enum AgentConfigurations {
 
     }
 
-    struct AppAccess: Decodable, Equatable, Sendable {
-        let startup: [String]
-
-        init(startup: [String]) { self.startup = startup }
-
-        init(from decoder: any Decoder) throws {
-            let fields = try decoder.container(keyedBy: Resource.Key.self)
-            guard Set(fields.allKeys.map(\.stringValue)) == ["startup"],
-                let key = Resource.Key(stringValue: "startup")
-            else { throw AgentConfigurationError.invalidField("actions") }
-            startup = try fields.decode([String].self, forKey: key)
-            guard startup.count <= 128, Set(startup).count == startup.count,
-                startup.allSatisfy({ ActionIdentifier(path: $0) != nil })
-            else { throw AgentConfigurationError.invalidField("actions.startup") }
-        }
-    }
+    typealias AppAccess = ActionCapabilitySessions.Configuration
 
     static func appAccess(named role: String) throws -> AppAccess {
         try resource(named: role).actions

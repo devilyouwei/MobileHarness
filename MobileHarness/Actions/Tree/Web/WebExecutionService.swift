@@ -153,7 +153,7 @@ public struct WebScreenshotImage: Sendable {
         }
         let item = try windows.find(id)
         guard item.phase == .settled,
-            [WindowContent.web.rawValue, WindowContent.artifact.rawValue].contains(item.content),
+            [WindowContent.web.rawValue, WindowContent.artifact.rawValue, "editor"].contains(item.content),
             let page = pageForWindow(id)
         else { throw WebPageError.unavailable }
         operationWindowID = id

@@ -54,7 +54,7 @@ private struct WindowDirectory {
             children: ActionCapabilityNode.modules(for: "Notes", actions: [read], states: [titles]))
         let root = try ActionCapabilityNode(path: "", summary: "System", children: [notes])
         var mount = try ActionCapabilityMount(root: root)
-        #expect(try mount.toMarkdown().contains("<load path=\"Notes\"/>` to load. Actions: 1, States: 1."))
+        #expect(try mount.toMarkdown().contains("Unexpanded. Actions: 1, States: 1."))
         try mount.load("Notes")
         let prompt = try ActionCapabilityPrompt(view: mount.view())
         #expect(prompt.actions == [read.path] && prompt.states.map(\.declaration.path) == [titles.declaration.path])
@@ -68,38 +68,41 @@ private struct WindowDirectory {
 
     @Test func workspaceAndFileOperationsHaveIndependentVisibility() throws {
         let open = ActionDeclaration(
-            path: .init(domain: "Artifacts", module: "", function: "open"), doc: "Open workspace")
+            path: .init(domain: "Editor", module: "", function: "openWorkspace"), doc: "Open workspace")
         let read = ActionDeclaration(
-            path: .init(domain: "Artifacts", module: "Files", function: "read"), doc: "Read file")
+            path: .init(domain: "Editor", module: "Files", function: "viewLines"), doc: "Read file")
         let app = try ActionCapabilityNode(
-            path: "Artifacts", summary: "Workspaces",
+            path: "Editor", summary: "Workspaces",
             children: ActionCapabilityNode.modules(
-                for: "Artifacts", actions: [open, read], states: [], summaries: ["Files": "Workspace files"],
-                instructions: ["Artifacts.Files": ["en": "Read before editing"]]))
+                for: "Editor", actions: [open, read], states: [], summaries: ["Files": "Workspace files"],
+                instructions: ["Editor.Files": ["en": "Read before editing"]]))
         var mount = try ActionCapabilityMount(
             root: .init(path: "", summary: "System", children: [app]))
         let initial = try mount.toMarkdown()
-        try mount.load("Artifacts")
+        try mount.load("Editor")
         let parent = try ActionCapabilityPrompt(view: mount.view())
         #expect(parent.actions == [open.path] && parent.states.isEmpty)
-        #expect(parent.text.contains("### Artifacts.Files\n"))
+        #expect(parent.text.contains("### Editor.Files\n"))
         #expect(parent.text.contains("Actions: 1, States: 0."))
         #expect(!parent.text.contains("Read before editing"))
-        try mount.load("Artifacts.Files")
+        try mount.load("Editor.Files")
         let child = try ActionCapabilityPrompt(view: mount.view())
         #expect(child.actions == [open.path, read.path])
+        let view = mount.view()
+        #expect(Set(view.toolContexts().keys) == [open.path.description, read.path.description])
+        #expect(Set(view.toolContexts(under: "Editor.Files").keys) == [read.path.description])
         #expect(child.text.contains("Read before editing"))
-        try mount.unload("Artifacts.Files")
+        try mount.unload("Editor.Files")
         #expect(try mount.toMarkdown() == parent.text)
-        try mount.load("Artifacts.Files.read")
+        try mount.load("Editor.Files.viewLines")
         #expect(try ActionCapabilityPrompt(view: mount.view()).actions == [open.path, read.path])
-        try mount.unload("Artifacts")
+        try mount.unload("Editor")
         #expect(try ActionCapabilityPrompt(view: mount.view()).actions == [read.path])
-        try mount.load("Artifacts.Files.read")
+        try mount.load("Editor.Files.viewLines")
         #expect(try ActionCapabilityPrompt(view: mount.view()).actions == [read.path])
-        try mount.unload("Artifacts.Files")
+        try mount.unload("Editor.Files")
         #expect(try ActionCapabilityPrompt(view: mount.view()).actions == [read.path])
-        try mount.unload("Artifacts.Files.read")
+        try mount.unload("Editor.Files.viewLines")
         #expect(try mount.toMarkdown() == initial)
     }
 
@@ -236,7 +239,7 @@ private struct WindowDirectory {
         #expect(ui.children.isEmpty && !ui.expanded)
         #expect(ui.actionCount == 2 && ui.stateCount == 2)
         let prompt = try restricted.toMarkdown()
-        #expect(prompt.contains("Unexpanded. Call `<load path=\"UI\"/>` to load. Actions: 2, States: 2."))
+        #expect(prompt.contains("Unexpanded. Actions: 2, States: 2."))
         #expect(!prompt.contains("focus"))
     }
 
@@ -244,17 +247,17 @@ private struct WindowDirectory {
         let fixture = WindowDirectory()
         var mount = try fixture.mount()
         let initial = try mount.toMarkdown()
-        #expect(initial.contains("<load path=\"UI\"/>` to load. Actions: 2, States: 2."))
+        #expect(initial.contains("Unexpanded. Actions: 2, States: 2."))
         try mount.load("UI.Window.resize")
         let partial = try ActionCapabilityPrompt(view: mount.view())
-        #expect(partial.text.contains("<load path=\"UI.Window\"/>` to load. Actions: 2, States: 1."))
+        #expect(partial.text.contains("Unexpanded. Actions: 2, States: 1."))
         #expect(partial.actions == [fixture.resize.path] && partial.states.isEmpty)
         try mount.unload("UI.Window.resize")
         #expect(try mount.toMarkdown() == initial)
         try mount.load("UI")
         let prompt = try mount.toMarkdown(language: "zh-Hans")
-        #expect(prompt.contains("<load path=\"UI.Toast\"/>` to load. Actions: 0, States: 1."))
-        #expect(prompt.contains("<load path=\"UI.Window\"/>` to load. Actions: 2, States: 1."))
+        #expect(prompt.contains("Unexpanded. Actions: 0, States: 1."))
+        #expect(prompt.contains("Unexpanded. Actions: 2, States: 1."))
         var options = ActionCapabilityPrompt.Options()
         options.subtreeCounts = false
         #expect(try !mount.toMarkdown(options: options).contains("Actions: "))
@@ -331,7 +334,8 @@ private struct WindowDirectory {
         #expect(result.text.contains("# System"))
         #expect(result.text.contains("## UI"))
         #expect(result.text.contains("### UI.Window"))
-        #expect(result.text.contains("Invocation: `<UI.Window.resize width="))
+        #expect(result.text.contains("- `<UI.Window.resize width="))
+        #expect(!result.text.contains("Type:") && !result.text.contains("Required:"))
         #expect(result.text.contains("- `width` — Measured width."))
         #expect(!result.text.contains("Schema:") && !result.text.contains("Access:"))
         #expect(!result.text.contains("**Children**"))
@@ -348,7 +352,8 @@ private struct WindowDirectory {
     @Test func appRootCanExposeActionsAndDescribeChildrenBeforeTheyAreLoaded() throws {
         let open = ActionDeclaration(
             path: try #require(ActionIdentifier(path: "Web.open")), doc: "",
-            parameters: [.init("url")], resultType: "String", resultDoc: "Window reference")
+            parameters: [.init("url"), .init("background", type: .boolean, required: false)],
+            resultType: "String", resultDoc: "Window reference")
         let inspect = ActionDeclaration(
             path: try #require(ActionIdentifier(path: "Web.Page.inspect")), doc: "Read page")
         let children = try ActionCapabilityNode.modules(
@@ -361,7 +366,10 @@ private struct WindowDirectory {
         let prompt = try ActionCapabilityPrompt(view: mount.view(language: "zh-Hans"))
         #expect(prompt.actions == [open.path])
         #expect(prompt.text.contains("### Web.Page"))
-        #expect(prompt.text.contains("Return value: String — Window reference"))
+        #expect(prompt.text.contains(#"- `<Web.open url="…" background="…"/>`"#))
+        #expect(prompt.text.contains("- `background` — optional — true | false"))
+        #expect(!prompt.text.contains("- `url`") && !prompt.text.contains("boolean"))
+        #expect(prompt.text.contains("Return value: Window reference"))
         #expect(!prompt.text.contains("Read page"))
     }
 
@@ -391,6 +399,28 @@ private struct WindowDirectory {
         #expect(prompt.toMarkdown() == prompt.text)
         #expect(!prompt.text.contains(Data([1]).base64EncodedString()))
         #expect(try await mount.context().toMarkdown() == prompt.text)
+    }
+
+    @Test @MainActor func sampledFieldsKeepDocumentationAndMissingKeys() async throws {
+        let path = try #require(ActionIdentifier(path: "Media.status"))
+        let schema = ActionStateSchema.object([
+            .init(name: "id", doc: "", type: .string),
+            .init(name: "count", doc: "Current count.", type: .integer),
+            .init(name: "next", doc: "", type: .optional(.string)),
+        ])
+        let reader = ReadOnlyAppState<Void>(path: path, doc: "", schema: schema) { _ in
+            .init(facts: Data(#"{"id":"例","count":2}"#.utf8))
+        }
+        let app = try ActionCapabilityNode(path: "Media", summary: "", states: [reader.bound(to: ())])
+        var mount = try ActionCapabilityMount(root: .init(path: "", summary: "", children: [app]))
+        try mount.load("Media")
+        #expect(try mount.toMarkdown().contains("- `id`"))
+        let snapshot = try await mount.snapshot()
+        let selection = ActionCapabilityMount.PromptSelection.subtrees(["Media"])
+        let text = try snapshot.prompt(selection)
+        #expect(!text.contains("- `id`"))
+        #expect(text.contains("- `next`") && text.contains("- `count` — Current count."))
+        #expect(try snapshot.measure(selection).utf8Bytes == text.utf8.count)
     }
 
     @Test @MainActor func throwingStateRendersItsErrorAndKeepsSiblingMedia() async throws {
@@ -431,7 +461,7 @@ private struct WindowDirectory {
         let fixture = WindowDirectory()
         var mount = try fixture.mount()
         let initial = try mount.toMarkdown()
-        #expect(initial.contains("<load path=\"UI\"/>"))
+        #expect(initial.contains("## UI\n"))
         #expect(!initial.contains("### UI.Window"))
         try mount.load("UI.Window")
         var options = ActionCapabilityPrompt.Options()
@@ -441,7 +471,7 @@ private struct WindowDirectory {
         options.stateFieldDescriptions = false
         let expanded = try mount.toMarkdown(options: options)
         #expect(expanded.contains("Schema:") && expanded.contains("Access: Read-only"))
-        #expect(!expanded.contains("Invocation:"))
+        #expect(!expanded.contains("<UI.Window.resize"))
         #expect(expanded.contains("- Fields:") && expanded.contains("- `width`"))
         try mount.unload("UI.Window")
         #expect(try mount.toMarkdown() == initial)
@@ -611,7 +641,7 @@ private struct WindowDirectory {
 
         mount.publishContext()
         let automatic = try await mount.context().toMarkdown()
-        #expect(automatic.contains("## Notes\n\nNote tools.\nUnexpanded. Call `<load path=\"Notes\"/>`"))
+        #expect(automatic.contains("## Notes\n\nNote tools.\nUnexpanded."))
         #expect(
             !automatic.contains("Notes.open") && !automatic.contains("Notes.title")
                 && !automatic.contains("Parent guide."))
@@ -957,7 +987,13 @@ private actor ContextReadCounter {
     let a = try ActionCapabilityNode(
         path: "A", summary: "Parent", instructions: ["en": "Parent procedure"],
         children: ActionCapabilityNode.modules(
-            for: "A", actions: [], states: [state("A.title"), state("A.B.name")],
+            for: "A",
+            actions: [
+                .init(
+                    path: try #require(ActionIdentifier(path: "A.B.lookup")), doc: "Look up a name",
+                    parameters: [.init("limit", type: .integer, required: false, values: ["1", "2"]), .init("query")])
+            ],
+            states: [state("A.title"), state("A.B.name")],
             localizedSummaries: ["A.B": ["zh-Hans": "子节点"]]))
     let c = try ActionCapabilityNode(
         path: "C", summary: "Other",
@@ -987,6 +1023,25 @@ private actor ContextReadCounter {
         let snapshot = try await tree.snapshot(language: "zh-Hans")
         try tree.unload("A")
         let counts = await reads.snapshot()
+        let tools = snapshot.view.toolContexts()
+        let tool = try #require(tools["A.B.lookup"])
+        #expect(Set(tools.keys) == Set(snapshot.view.loadedDeclarations.map { $0.path.description }))
+        for path in ["", "A", "A.B", "A.B.lookup"] {
+            #expect(Set(snapshot.view.toolContexts(under: path).keys) == [tool.path.description])
+        }
+        for path in ["A.B.look", "A.B.name", "C", "Unknown"] {
+            #expect(snapshot.view.toolContexts(under: path).isEmpty)
+        }
+        #expect(other.view.toolContexts(under: "A").isEmpty)
+        #expect(snapshot.full.actions == [tool.path])
+        #expect(snapshot.prompt().contains(tool.description))
+        #expect(tool.parameters.required == ["query"])
+        let limit = try #require(tool.parameters.properties["limit"])
+        #expect(limit.accepts(.integer(1)) && limit.accepts(.string("2")) && !limit.accepts(.integer(3)))
+        #expect(snapshot.view.instructions(under: "A") == ["Parent procedure"])
+        #expect(snapshot.view.instructions(under: "A.B").isEmpty)
+        let stateID = try #require(ActionIdentifier(path: "A.B.name"))
+        #expect(snapshot.full.samples[stateID]?.images.first?.id == "pic")
         let child = try snapshot.prompt(.subtrees(["A.B"]))
         #expect(child.contains("子节点") && child.contains("多字节") && child.contains("A.B.name.image[0]"))
         #expect(!child.contains("Parent procedure"))
@@ -1002,7 +1057,7 @@ private actor ContextReadCounter {
         let release = ActionCapabilityMount.PromptSelection.removingLoads(["A"])
         let remaining = try snapshot.prompt(release)
         #expect(!remaining.contains("Parent procedure") && !remaining.contains("A.title"))
-        #expect(remaining.contains(child) && remaining.contains("<load path=\"A\"/>"))
+        #expect(remaining.contains(child) && remaining.contains("## A\n\nParent\nUnexpanded."))
         for query: ActionCapabilityMount.PromptSelection in [
             .all, .subtrees(["C", "A.B"]), .subtrees(["A.title"]), release,
             .removingLoads(["A", "A.B", "A"]),

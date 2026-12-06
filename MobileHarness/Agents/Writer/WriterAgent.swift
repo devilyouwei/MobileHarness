@@ -71,14 +71,14 @@ public actor WriterAgent: AgentReportingOnStop {
     var processed = 0
     var sequence: UInt64 = 0
     let actionTree: ActionCapabilityNode
-    static let workspacePath = "Artifacts."
+    static let workspacePath = "Editor."
     private static let internalWorkspaceTools = ["start", "resume", "describe", "preview", "publish"]
 
     public static func capabilities(tree: ActionCapabilityNode) throws -> CapabilityRegistry {
         let editing = try WriterControlDomain.editing.projection(tree: tree).registry
         let lifecycle = try AgentConfigurations.registry(
             internalWorkspaceTools.map {
-                .init(path: workspacePath + $0, alias: $0)
+                .init(path: workspacePath + (WriterControlDomain.functions[$0] ?? $0), alias: $0)
             }, root: .tool)
         return try CapabilityRegistry(
             tools: editing.tools.filter { !WriterLocalTools.contains($0.path) },
