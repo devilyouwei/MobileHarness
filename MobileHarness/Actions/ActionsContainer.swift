@@ -23,6 +23,7 @@ import Foundation
     // Composition installs the business lifetime and its observation hooks before configuration.
     var businessOwner: AnyObject?
     private var definitions: [ActionIdentifier: [ActionBinding]] = [:]
+    public nonisolated let capabilitySessions = ActionCapabilitySessions()
     private var promptMount: ActionCapabilityMount?
     private var capabilityRoot: ActionCapabilityNode?
     private let stateObservations = ActionStateObservationRegistry()
@@ -62,7 +63,7 @@ import Foundation
         do {
             let engine = try ActionExecutionCoordinator(
                 executor: execution, resources: resources, resultDeliveryTimeout: resultDeliveryTimeout,
-                onExecutionSnapshot: onExecutionSnapshot)
+                onExecutionSnapshot: onExecutionSnapshot, capabilitySessions: capabilitySessions)
             executionEngine = engine
             for binding in executionBindings { binding(engine) }
             return engine
@@ -108,6 +109,7 @@ import Foundation
             }
             let root = try CapabilityModules.tree(for: assembly, startupPaths: startupPaths)
             promptMount = try ActionCapabilityMount(root: root)
+            try capabilitySessions.registerAppStates(in: root)
             capabilityRoot = root
             definitions = grouped
             snapshot = ActionCatalogSnapshot(
@@ -311,6 +313,7 @@ import Foundation
         }
         state = .stopping
         stateObservations.cancelAll()
+        capabilitySessions.close()
         revision &+= 1
         executionEngine?.closeAdmission()
         prepared = prepared.filter { $0.value.closing }

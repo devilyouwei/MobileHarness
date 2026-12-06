@@ -43,6 +43,7 @@ public final class ActionExecutionCoordinator: ActionExecutionHost {
     public let direct: DirectExecutionDispatcher
     public let resources: ResourceCoordinator
     private let binding: Binding
+    private let capabilitySessions: ActionCapabilitySessions?
 
     private struct BatchKey: Hashable {
         let id: String
@@ -175,13 +176,15 @@ public final class ActionExecutionCoordinator: ActionExecutionHost {
     public init(
         executor: ActionsExecutionPort, resources definitions: [ResourceDefinition],
         resultDeliveryTimeout: Duration = ExecutionLimits.defaultResultDeliveryTimeout,
-        onExecutionSnapshot: (@Sendable (ActionExecutionSnapshot) -> Void)? = nil
+        onExecutionSnapshot: (@Sendable (ActionExecutionSnapshot) -> Void)? = nil,
+        capabilitySessions: ActionCapabilitySessions? = nil
     ) throws {
         let admission = ActionsAdmission()
         let binding = Binding()
         let resources = try ResourceCoordinator(definitions: definitions, admission: admission)
         self.admission = admission
         self.binding = binding
+        self.capabilitySessions = capabilitySessions
         self.resources = resources
         scheduler = ChannelScheduler(
             executor: executor, resources: resources, resultDeliveryTimeout: resultDeliveryTimeout,
@@ -229,7 +232,10 @@ public final class ActionExecutionCoordinator: ActionExecutionHost {
     public func enqueue(invocation: ScheduledAction) async throws -> String {
         let key = try beginCall(batchID: invocation.envelope.batchID, lane: .action, owner: invocation.owner)
         defer { endCall(key) }
-        return try await scheduler.enqueue(invocation: invocation)
+        let hit = capabilitySessions?.admission(for: invocation)
+        let id = try await scheduler.enqueue(invocation: invocation)
+        if invocation.admissionTicket.claimUsage() { hit?() }
+        return id
     }
     public func finish(scope: ExecutionScope, source: ExecutionSource) async throws {
         try await scheduler.finish(scope: scope, source: source)

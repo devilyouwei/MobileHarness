@@ -12,6 +12,8 @@ Domains, modules and individual actions remain extensible declarations and funct
 
 The [capability tree](Support/Contracts/ActionCapabilityTree.swift) joins Node paths and localized summaries to bound Actions, States and scoped Instructions. Each prompt mount starts at System and includes configured startup nodes such as `UI`. The [directory prompt](Support/Contracts/ActionCapabilityPrompt.swift) groups each expanded node into Actions, States and Instructions with recursive child headings, omitting empty groups. Unexpanded load hints include the available recursive Action/State counts from the installed tree, without sampling live State. From System, loading `Web` exposes all its direct operations, parameters, results, page observations and screenshot State. A direct deep load includes its ancestors as navigation context. If a mounted State reader throws, its Value contains the error description as a JSON string and sampling continues with the next State. Request cancellation stops the read. Request-time sampled(view:) inserts live facts under each mounted State and returns typed media keyed by State path. The mount selects bundled Action translations by request language and returns the complete text by default. Callers can supply an explicit UTF-8 byte budget. The recommended mount.context() entry returns ActionsContext: complete tree text through ActionTextContext.toMarkdown() and flat described raw media through ActionMultimodalContext.media. It samples the shared State once, with no caller binding or per-State permission filter. Agent needs no tree, declaration or State reader logic to assemble its prompt. Granular views, readers, samples and multimodalStates remain available for inspection. Agent owns model-request assembly and any required media encoding. The [authoring template](AGENTS.md#node-template) shows how a host binds a node instance and its services. Registered start/end callbacks share the opening's execution frame; the prompt includes the supported tag forms. The Markdown hierarchy reflects the mounted directory after load and unload without a duplicate tree State. System exposes its session dictionary as one named State, including when empty. Its schema and sampled value use the common State renderer. Its reader binds to the selected caller cache snapshot. Root instance methods use an injected SystemSession port for control, while SystemActionApp commits caller mount changes after success and selects the generated `wait` and host-bound `send` functions for scheduling.
 
+ActionCapabilitySessions owns caller-local mounts, load history, recent-use replacement and context publication. ActionsContainer shares this service with its Shell, which records successful scheduled admissions internally. Publishing a fresh context maintains the usage window and evicts idle selections; load pressure replaces low-use selections. Agents consumes snapshots and submits commands without managing retention. Installed handlers remain independently callable.
+
 ## Direct relationships
 
 ```mermaid
@@ -29,7 +31,7 @@ flowchart LR
 | [Business assembly](Composition/ActionsBusinessAssembly.swift) | App calls `makeBusiness` to obtain the root and native host capabilities. After foundation startup, `configureBusiness` returns [business bindings](Composition/ActionsBusinessBindings.swift) for the host, including settings, voice, artifacts and presentation. |
 | [Installed execution catalog](ActionsContainer.swift) | `catalog()` describes the functions registered in this host, including native-only handlers. Callers receive descriptors. |
 | [Capability directory](Composition/CapabilityModules.swift) | `capabilityTree()` exposes the installed, discoverable Actions, State readers and System controls. See the [App capability tree](Apps/README.md#app-capability-tree) and [System root](System/README.md#root-capability-tree) for canonical addresses. |
-| [Mount and observation](ActionsContainer.swift) | `makeMount` creates a session view. The container also exposes `perform`, `context`, `getState` and `observeState`. Role grants and mount expansion determine what appears in a caller’s prompt. |
+| [Mount and observation](ActionsContainer.swift) | `capabilitySessions` owns caller-local directory commands and immutable context snapshots. `makeMount` remains a low-level value projection. The container also exposes `perform`, `context`, `getState` and `observeState`. Actions owns prompt visibility and replacement. |
 | [Execution engine](Support/Contracts/ActionExecutionEngine.swift) | Agents binds feedback and uses the engine for scheduled calls, direct calls, controls, batch settlement, cancellation and resource leases. |
 | [Preparation port](Support/Contracts/ActionsExecutionPort.swift) | The Shell calls `prepare`, consumes the single-use credential with `execute`, or releases it with `discard`. |
 
@@ -76,6 +78,10 @@ FunctionContracts has no project dependencies. ExecutionRuntime and CallRuntime 
 flowchart TB
     Declarations["CapabilityModules · canonical functions"] --> Assembly["BehaviorAssembly · Action / Tool projections"]
     Assembly --> Catalog["Read-only catalog"]
+    Assembly --> Tree["Installed capability tree"]
+    Tree --> Sessions["ActionCapabilitySessions · load history and replacement"]
+    Admission["Shell admission"] -->|accepted usage| Sessions
+    Sessions --> Context["Immutable context and callable view"]
     Assembly --> Prepare["ActionsContainer.prepare · protocol, input and budget"]
     Bindings["ActionsBusinessAssembly · domain services"] --> Execute
     Prepare -->|single-use credential| Permit["execute admission · live resource context"]

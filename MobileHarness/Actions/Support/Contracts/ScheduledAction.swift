@@ -44,9 +44,18 @@ public final class ActionAdmissionTicket: Sendable {
         case revoked
     }
     private let state = Mutex(State.pending)
+    private let usageRecorded = Mutex(false)
 
     public init() {}
     public func revoke() { state.withLock { $0 = .revoked } }
+
+    public func claimUsage() -> Bool {
+        usageRecorded.withLock { recorded in
+            guard !recorded else { return false }
+            recorded = true
+            return true
+        }
+    }
 
     public func isRetry(in lifetime: UUID?) throws -> Bool {
         try state.withLock {
