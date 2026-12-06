@@ -1,7 +1,7 @@
 import FunctionContracts
 
 enum SpeechDetectionOperation {
-    public static func detectionFunction(using capability: any AudioDetectionCapability) -> ActionFunction {
+    static func detectionFunction(using capability: any AudioDetectionCapability) -> ActionFunction {
         let path = ActionIdentifier(domain: "Speech", module: "", function: "runDetection")
         let doc: ActionDocTable = "Speech"
         return ActionFunction(

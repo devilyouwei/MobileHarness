@@ -55,14 +55,14 @@ flowchart LR
 
 ```mermaid
 flowchart TD
-    Entry[AvatarActionApp] --> Nodes[Caption / VoiceState / Gaze / Feedback]
-    Nodes --> Adapter[AvatarPresentation]
+    Entry[AvatarActionApp] --> Commands[Caption / VoiceState / Gaze / Feedback]
+    Commands --> Adapter[AvatarPresentation]
     Adapter --> Voice[Injected voice connection]
     Adapter --> Eyes[Injected gaze operation]
     Adapter --> Native[Weak feedback port]
 ```
 
-[Conversation](README.md) owns caption append/replacement, turn fences, voice indicators and trusted microphone spectrum delivery. [Gaze](README.md) validates a normalized target. [Feedback](README.md) owns bounded cue and haptic requests. [Support](README.md) contains the app's update interface and AvatarPresentation; the adapter has no expression or Bluetooth implementation. [Resources](Resources) owns localized atomic descriptions. [Instructions](Resources/Instructions.en.md) teaches combinations.
+[Conversation](#conversation-implementation) owns caption append/replacement, turn fences, voice indicators and trusted microphone spectrum delivery. [Gaze](GazeControlCommands.swift) validates a normalized target. [Feedback](#feedback-implementation) owns bounded cue and haptic requests. [AvatarPresentationCapabilities](AvatarPresentationCapabilities.swift) defines the update interface implemented by [AvatarPresentation](AvatarPresentation.swift). [Resources](Resources) owns localized atomic descriptions. [Instructions](Resources/Instructions.en.md) teaches combinations.
 
 ### Lifecycle and failures
 
@@ -74,17 +74,17 @@ Avatar.conversation projects voice/reply activity, readiness and queue counts fr
 
 ### Conversation implementation
 
-CaptionControl and VoiceIndicator collect their annotated instance methods over an injected AvatarPresentationCapability. ConversationPresentationController applies conversation updates to the active UI session. It checks the generation before forwarding a caption, voice-state update or presentation effect.
+AvatarActionApp delegates its caption and voice indicator Actions to CaptionControl and VoiceIndicator, which use the injected AvatarPresentationCapability. ConversationPresentationController applies conversation updates to the active UI session. It checks the generation before forwarding a caption, voice-state update or presentation effect.
 
 Agents authorizes calls before Gateway admission. Actions owns execution and UI owns the rendered state.
 
 | File | Responsibility |
 | --- | --- |
-| [CaptionActions.swift](CaptionControlCommands.swift) | Validate caption arguments and invoke the presentation port. |
+| [CaptionControlCommands.swift](CaptionControlCommands.swift) | Validate caption arguments and invoke the presentation port. |
 | [ConversationPresentation.swift](ConversationPresentation.swift) | Track recognition and reply identities and reject stale or cancelled updates. |
 | [ConversationPresentationController.swift](ConversationPresentationController.swift) | Deliver accepted text and voice state and join expression acknowledgments. |
 | [VoicePresentationHandling.swift](../../Support/Contracts/VoicePresentationHandling.swift) | Declare the session presentation interface. |
-| [VoiceStateActions.swift](VoiceIndicatorCommands.swift) | Validate voice status and submit it for display. |
+| [VoiceIndicatorCommands.swift](VoiceIndicatorCommands.swift) | Validate voice status and submit it for display. |
 
 SpeechPerception replaces or finalizes the user transcript. ASR and typed home input can update the user slot while Assistant continues appending to the current reply. A beginReplyTurn for a different user turn retires the previous reply and clears its slot. The UI keeps the latest 32 retired reply turn IDs to fence a delayed begin. Reply fragments also require the active caption owner.
 
@@ -94,6 +94,6 @@ The independent request-wait Tool goes directly to the root expression port. See
 
 ### Feedback implementation
 
-FeedbackControl owns annotated instance Actions, validates the requested tone, volume or haptic pulse and invokes the injected feedback port. A tone completes after playback drains. Haptic completion records pulse submission.
+AvatarActionApp delegates feedback to FeedbackControl, which validates the requested tone, volume or haptic pulse and invokes the injected port. A tone completes after playback drains. Haptic completion records pulse submission.
 
 FeedbackTone caches six mono Float PCM waveforms at 48 kHz. It scales the immutable samples for each request. The native playback owner controls the device and its audio session.

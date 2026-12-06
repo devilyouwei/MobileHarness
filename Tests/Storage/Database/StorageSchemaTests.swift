@@ -528,6 +528,22 @@ func storageSyntheticWriterUIFixture() async throws {
     }
 }
 
+@MainActor private func historyReadWorkflow(
+    store: AssistantHistoryStore, state: ConversationHistoryState
+) -> ConversationHistoryWorkflow {
+    ConversationHistoryWorkflow(
+        state: state, prepare: {},
+        readSnapshot: {
+            let snapshot = try await HistoryPresentationAdapter.listPresentation(store)
+            return HistorySnapshotReply(snapshot, checkpointError: await store.lastCheckpointError)
+        },
+        deleteArchive: { _ in throw HistoryDetailError.unavailable },
+        startNew: { throw HistoryDetailError.unavailable },
+        summarize: { _ in throw HistoryDetailError.unavailable },
+        readConversation: { try await HistoryPresentationAdapter.conversation(store.page($0)) },
+        readMessage: { try await HistoryPresentationAdapter.conversation(store.message($0)) })
+}
+
 @Test @MainActor func sqlitePhotoRequestDetailReadsLoggedImageThroughHistoryWorkflow() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
@@ -564,8 +580,7 @@ func storageSyntheticWriterUIFixture() async throws {
     try await store.finish(input, state: .completed)
     let state = ConversationHistoryState()
     state.present(try await HistoryPresentationAdapter.listPresentation(store), status: nil)
-    let workflow = ConversationHistoryWorkflow.records(
-        store: store, state: state, mutate: { _, _ in })
+    let workflow = historyReadWorkflow(store: store, state: state)
     let conversation = try await workflow.loadConversation(initial.current.id)
     let row = try #require(ConversationHistoryPresentation.turns(conversation).first)
     let detail = try await workflow.loadMessage(row)
@@ -625,8 +640,7 @@ func storageSyntheticWriterUIFixture() async throws {
     }
     let state = ConversationHistoryState()
     state.present(try await HistoryPresentationAdapter.listPresentation(store), status: nil)
-    let workflow = ConversationHistoryWorkflow.records(
-        store: store, state: state, mutate: { _, _ in })
+    let workflow = historyReadWorkflow(store: store, state: state)
     let conversation = try await workflow.loadConversation(initial.current.id)
     let rows = ConversationHistoryPresentation.turns(conversation)
     #expect(rows.count == 2)

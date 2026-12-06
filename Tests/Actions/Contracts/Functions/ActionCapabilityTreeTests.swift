@@ -544,6 +544,109 @@ private struct WindowDirectory {
             try reduced.unload("UI.Window.focus")
         }
     }
+
+    @Test func boundedMountEvictsColdSelectionsAndPreservesIndependentChildren() throws {
+        let fixture = WindowDirectory()
+        let root = try fixture.tree(startup: ["UI.Toast"])
+        var mount = try ActionCapabilityMount(root: root, maximumDynamicLoads: 2)
+        try mount.load("UI")
+        try mount.load("UI.Window")
+        mount.publishContext()
+        mount.recordHit(try #require(mount.hit(for: fixture.focus.path)))
+        let snapshot = mount.view()
+
+        try mount.load("UI.Window.status")
+        let app = try #require(mount.view().children.first)
+        #expect(!app.expanded)
+        #expect(mount.view().loadedDeclarations.contains { $0.path == fixture.focus.path })
+        #expect(try ActionCapabilityPrompt(view: mount.view()).states.count == 2)
+        #expect(snapshot.children.first?.expanded == true)
+
+        for _ in 0..<7 { mount.publishContext() }
+        #expect(mount.view().loadedDeclarations.contains { $0.path == fixture.focus.path })
+        mount.publishContext()
+        #expect(mount.view().loadedDeclarations.isEmpty)
+        #expect(
+            try ActionCapabilityPrompt(view: mount.view()).states.map(\.declaration.path) == [
+                fixture.notice.declaration.path
+            ])
+        try mount.load("UI.Window")
+        #expect(mount.view().loadedDeclarations.contains { $0.path == fixture.focus.path })
+    }
+
+    @Test @MainActor func parentEvictionAndExplicitUnloadPublishDifferentChildVisibility() async throws {
+        let open = ActionDeclaration(path: try #require(ActionIdentifier(path: "Notes.open")), doc: "")
+        let read = ActionDeclaration(path: try #require(ActionIdentifier(path: "Notes.Files.read")), doc: "")
+        let states = try ["Notes.title", "Notes.Files.name"].map { path in
+            ReadOnlyAppState<Void>(path: try #require(ActionIdentifier(path: path)), doc: "", schema: .string) { _ in
+                .init(facts: try JSONEncoder().encode("Sample for " + path))
+            }.bound(to: ())
+        }
+        let notes = try ActionCapabilityNode(
+            path: "Notes", summary: "Note tools.", instructions: ["en": "Parent guide."],
+            children: ActionCapabilityNode.modules(
+                for: "Notes", actions: [open, read], states: states,
+                instructions: ["Notes.Files": ["en": "File guide."]]))
+        var mount = try ActionCapabilityMount(
+            root: .init(path: "", summary: "", children: [notes]), maximumDynamicLoads: 8)
+        let initial = try await mount.context().toMarkdown()
+        try mount.load("Notes")
+        try mount.load("Notes.Files")
+        let both = try await mount.context().toMarkdown()
+        #expect(
+            both.contains("<Notes.open/>") && both.contains("Sample for Notes.title") && both.contains("Parent guide."))
+        for _ in 0..<7 { mount.publishContext() }
+        mount.recordHit(try #require(mount.hit(for: read.path)))
+        var explicit = mount
+
+        mount.publishContext()
+        let automatic = try await mount.context().toMarkdown()
+        #expect(automatic.contains("## Notes\n\nNote tools.\nUnexpanded. Call `<load path=\"Notes\"/>`"))
+        #expect(
+            !automatic.contains("Notes.open") && !automatic.contains("Notes.title")
+                && !automatic.contains("Parent guide."))
+        #expect(automatic.contains("### Notes.Files\n") && automatic.contains("<Notes.Files.read/>"))
+        #expect(automatic.contains("Sample for Notes.Files.name") && automatic.contains("File guide."))
+        #expect(mount.view().loadedDeclarations.map(\.path) == [read.path])
+
+        try explicit.unload("Notes")
+        #expect(try await explicit.context().toMarkdown() == initial)
+        #expect(explicit.view().loadedDeclarations.isEmpty)
+        try explicit.load("Notes")
+        #expect(explicit.view().loadedDeclarations.map(\.path) == [open.path])
+    }
+
+    @Test func defaultCapacityRanksActualHits() throws {
+        let declarations = try (1...9).map { number in
+            ActionDeclaration(path: try #require(ActionIdentifier(path: "Node\(number).run")), doc: "")
+        }
+        let nodes = try declarations.map { declaration in
+            try ActionCapabilityNode(
+                path: declaration.path.nodePath, summary: "", children: [.init(action: declaration)])
+        }
+        let root = try ActionCapabilityNode(path: "", summary: "", children: nodes)
+        var mount = try ActionCapabilityMount(
+            root: root, maximumDynamicLoads: ActionCapabilityMount.defaultMaximumDynamicLoads)
+        for index in 1...8 { try mount.load("Node\(index)") }
+        mount.publishContext()
+        let old = try #require(mount.hit(for: declarations[0].path))
+        mount.recordHit(old)
+        try mount.load("Node9")
+        let paths = mount.view().loadedDeclarations.map { $0.path.nodePath }
+        #expect(paths.count == 8)
+        #expect(paths.contains("Node1") && !paths.contains("Node2"))
+        var reloaded = try ActionCapabilityMount(root: root, maximumDynamicLoads: 2)
+        reloaded.publishContext()
+        try reloaded.load("Node1")
+        let previous = try #require(reloaded.hit(for: declarations[0].path))
+        try reloaded.unload("Node1")
+        try reloaded.load("Node1")
+        try reloaded.load("Node2")
+        reloaded.recordHit(previous)
+        try reloaded.load("Node3")
+        #expect(reloaded.view().loadedDeclarations.map(\.path.nodePath) == ["Node2", "Node3"])
+    }
+
 }
 
 private actor ContextReadCounter {
@@ -639,5 +742,263 @@ private actor ContextReadCounter {
     #expect(try await mount.context(maximumBytes: markdown.utf8.count).toMarkdown() == markdown)
     await #expect(throws: CapabilityTreeError.promptCapacity) {
         try await mount.context(maximumBytes: markdown.utf8.count - 1)
+    }
+}
+
+@Test func actionAdmissionKeepsOnlyTheOriginalSessionsLoadedSelection() throws {
+    let path = try #require(ActionIdentifier(path: "Example.run"))
+    let load = ActionDeclaration(path: .init(domain: "", module: "", function: "load"), doc: "")
+    let root = try ActionCapabilityNode(
+        path: "", summary: "", actions: [load],
+        children: [.init(path: "Example", summary: "", children: [.init(action: .init(path: path, doc: ""))])],
+        mountControls: [.init(declaration: load) { mount, _ in try mount.load("Example") }])
+    let context = ActionCapabilitySessions()
+    let access = ActionCapabilitySessions.Configuration(startup: [])
+    try context.registerAppStates(in: root)
+    let first = "first"
+    let second = "second"
+    for session in [first, second] {
+        try context.open(session: session)
+        _ = try context.mountedApps(session: session, role: "test", access: access, operation: load.path)
+        for _ in 1...7 { _ = try context.prepareMount(session: session, role: "test", access: access) }
+    }
+    func request(_ session: String) throws -> ScheduledAction {
+        try ScheduledAction(
+            envelope: .init(
+                schedulingScope: .group("input"),
+                context: .init(source: "test", sessionID: session, inputID: "input")), call: .init(actionPath: path))
+    }
+    let admitted = try #require(context.admission(for: request(first)))
+    let rejected = try #require(context.admission(for: request(second)))
+    admitted()
+    for session in [first, second] {
+        let view = try #require(
+            try context.prepareMount(session: session, role: "test", access: access)
+        ).view
+        #expect(view.loadedDeclarations.contains { $0.path == path } == (session == first))
+    }
+    context.close(session: second)
+    try context.open(session: second)
+    _ = try context.mountedApps(session: second, role: "test", access: access, operation: load.path)
+    rejected()
+    for _ in 1...7 { _ = try context.prepareMount(session: second, role: "test", access: access) }
+    let reopened = try #require(
+        try context.prepareMount(session: second, role: "test", access: access)
+    ).view
+    #expect(!reopened.loadedDeclarations.contains { $0.path == path })
+}
+
+@Test func configurationValidatesDynamicMountCapacity() throws {
+    let decoder = JSONDecoder()
+    let standard = try decoder.decode(ActionCapabilitySessions.Configuration.self, from: Data(#"{"startup":[]}"#.utf8))
+    let configured = try decoder.decode(
+        ActionCapabilitySessions.Configuration.self, from: Data(#"{"startup":[],"maximumDynamicLoads":3}"#.utf8))
+    #expect(standard.pressureTieBreak == .recency)
+    let weighted = try decoder.decode(
+        ActionCapabilitySessions.Configuration.self,
+        from: Data(#"{"startup":[],"pressureTieBreak":"promptBytes"}"#.utf8))
+    #expect(weighted.pressureTieBreak == .promptBytes)
+    for value in ["null", #""unknown""#] {
+        let input = Data(("{\"startup\":[],\"pressureTieBreak\":" + value + "}").utf8)
+        #expect(throws: DecodingError.self) {
+            try decoder.decode(ActionCapabilitySessions.Configuration.self, from: input)
+        }
+    }
+    #expect(standard.maximumDynamicLoads == 8)
+    #expect(configured.maximumDynamicLoads == 3)
+    for raw in ["0", "129", "null"] {
+        #expect(throws: (any Error).self) {
+            try decoder.decode(
+                ActionCapabilitySessions.Configuration.self,
+                from: Data(#"{"startup":[],"maximumDynamicLoads":"#.utf8)
+                    + Data(raw.utf8) + Data("}".utf8))
+        }
+    }
+}
+
+@Test func repeatedLoadRefreshesUsageWithoutAnAgentRound() throws {
+    let fixture = WindowDirectory()
+    var mount = try ActionCapabilityMount(root: fixture.tree(), maximumDynamicLoads: 2)
+    try mount.load("UI.Window")
+    for _ in 0..<7 { mount.publishContext() }
+    try mount.load("UI.Window")
+    for _ in 0..<7 { mount.publishContext() }
+    #expect(mount.view().loadedDeclarations.contains { $0.path == fixture.focus.path })
+    mount.publishContext()
+    #expect(!mount.view().loadedDeclarations.contains { $0.path == fixture.focus.path })
+}
+
+/// Replay identical requests with fixed State values. Only explicit loads can reintroduce an evicted path.
+@Test @MainActor func promptWeightReplayMeasuresBytesAndReloads() async throws {
+    let load = ActionDeclaration(path: .init(domain: "", module: "", function: "load"), doc: "")
+    let reads = ContextReadCounter()
+    let nodes = try ["A", "B", "C"].map { name in
+        let state = ReadOnlyAppState<Void>(
+            path: try #require(ActionIdentifier(path: name + ".value")), doc: "", schema: .string
+        ) { _ in
+            await reads.record(name)
+            let text = name == "B" ? String(repeating: "字", count: 160) : name
+            return .init(facts: try JSONEncoder().encode(text))
+        }
+        let action = ActionDeclaration(path: try #require(ActionIdentifier(path: name + ".run")), doc: "")
+        return try ActionCapabilityNode(
+            path: name, summary: "",
+            children: ActionCapabilityNode.modules(for: name, actions: [action], states: [state.bound(to: ())]))
+    }
+    let root = try ActionCapabilityNode(
+        path: "", summary: "", actions: [load], children: nodes,
+        mountControls: [
+            .init(declaration: load) { mount, args in
+                guard let path = args["path"] else { throw CapabilityTreeError.invalidArguments }
+                try mount.load(path)
+            }
+        ])
+    func replay(_ policy: ActionCapabilityMount.PressureTieBreak, revisit: String, hit: String? = nil) async throws
+        -> (meanBytes: Double, shortReloads: Int)
+    {
+        let sessions = ActionCapabilitySessions()
+        let access = ActionCapabilitySessions.Configuration(
+            startup: [], maximumDynamicLoads: 2, pressureTieBreak: policy)
+        try sessions.registerAppStates(in: root)
+        try sessions.open(session: "s")
+        var sizes: [Int] = []
+        var lastEviction: [String: Int] = [:]
+        var reloads = 0
+        func loadPath(_ path: String) throws {
+            func expanded() throws -> Set<String> {
+                let view = try #require(try sessions.mountedApps(session: "s", role: "r", access: access))
+                return Set(view.children.filter(\.expanded).map(\.path))
+            }
+            let before = try expanded()
+            if let prior = lastEviction.removeValue(forKey: path), sizes.count - prior <= 8 { reloads += 1 }
+            _ = try sessions.perform(load.path, arguments: ["path": path], session: "s", role: "r", access: access)
+            for evicted in before.subtracting(try expanded()) { lastEviction[evicted] = sizes.count }
+        }
+        func publish() async throws {
+            let snapshot = try #require(try sessions.prepareMount(session: "s", role: "r", access: access))
+            let result = try await sessions.sampledContext(session: "s", role: "r", snapshot: snapshot)
+            sizes.append(result.context.toMarkdown().utf8.count)
+        }
+        try loadPath("A")
+        try loadPath("B")
+        try await publish()
+        if let hit {
+            let request = try ScheduledAction(
+                envelope: .init(
+                    schedulingScope: .group("g"),
+                    context: .init(source: "r", sessionID: "s", inputID: "g")),
+                call: .init(actionPath: try #require(ActionIdentifier(path: hit + ".run"))))
+            let recordHit = try #require(sessions.admission(for: request))
+            recordHit()
+        }
+        let before = await reads.snapshot()
+        try loadPath("C")
+        #expect(await reads.snapshot() == before)
+        try await publish()
+        try loadPath(revisit)
+        try await publish()
+        return (Double(sizes.reduce(0, +)) / Double(sizes.count), reloads)
+    }
+    for revisit in ["A", "B"] {
+        let baseline = try await replay(.recency, revisit: revisit)
+        let weighted = try await replay(.promptBytes, revisit: revisit)
+        print("weight replay revisit=\(revisit) baseline=\(baseline) weighted=\(weighted)")
+        #expect(weighted.meanBytes < baseline.meanBytes)
+        #expect(baseline.shortReloads == (revisit == "A" ? 1 : 0))
+        #expect(weighted.shortReloads == (revisit == "A" ? 0 : 1))
+    }
+    let hot = try await replay(.promptBytes, revisit: "B", hit: "B")
+    #expect(hot.shortReloads == 0)
+}
+
+@Test func incomingChildRetainsItsOwnLargePromptWhenChoosingAWeightedVictim() throws {
+    let parent = try ActionCapabilityNode(
+        path: "A", summary: "",
+        children: [
+            .init(path: "A.B", summary: "", instructions: ["en": String(repeating: "b", count: 4000)])
+        ], requiredChildren: ["B"])
+    let sibling = try ActionCapabilityNode(
+        path: "C", summary: "", instructions: ["en": String(repeating: "c", count: 500)])
+    var mount = try ActionCapabilityMount(
+        root: .init(path: "", summary: "", children: [parent, sibling]),
+        maximumDynamicLoads: 2, pressureTieBreak: .promptBytes)
+    try mount.load("A")
+    try mount.load("C")
+    try mount.load("A.B")
+    let text = try mount.toMarkdown()
+    #expect(text.contains(String(repeating: "b", count: 4000)))
+    #expect(text.contains(String(repeating: "c", count: 500)) == false)
+    #expect(mount.view().children.first { $0.path == "A" }?.expanded == true)
+}
+
+@Test @MainActor func snapshotQueriesUseOneSampleAndOneVisibilityModel() async throws {
+    let reads = ContextReadCounter()
+    func state(_ path: String) throws -> BoundAppState {
+        let id = try #require(ActionIdentifier(path: path))
+        return ReadOnlyAppState<Void>(path: id, doc: "Description", schema: .string) { _ in
+            await reads.record(path)
+            return .init(
+                facts: Data(#""多字节""#.utf8), images: [.init(id: "pic", width: 1, height: 1, data: Data([0]))])
+        }.bound(to: ())
+    }
+    let a = try ActionCapabilityNode(
+        path: "A", summary: "Parent", instructions: ["en": "Parent procedure"],
+        children: ActionCapabilityNode.modules(
+            for: "A", actions: [], states: [state("A.title"), state("A.B.name")],
+            localizedSummaries: ["A.B": ["zh-Hans": "子节点"]]))
+    let c = try ActionCapabilityNode(
+        path: "C", summary: "Other",
+        children: [
+            .init(path: "C.Hidden", summary: "Hidden")
+        ])
+    let root = try ActionCapabilityNode(path: "", summary: "System", children: [a, c])
+    let sessions = ActionCapabilitySessions()
+    try sessions.registerAppStates(in: root)
+    try sessions.open(session: "chat")
+    let loaded = try #require(
+        try sessions.prepareMount(
+            session: "chat", role: "one",
+            access: .init(startup: ["A.B"]), language: "zh-Hans"))
+    _ = try sessions.prepareMount(session: "chat", role: "two", access: .init(startup: []))
+    let first = try await sessions.promptSnapshot(session: "chat", role: "one", snapshot: loaded)
+    let other = try await sessions.promptSnapshot(session: "chat", role: "two")
+    #expect(try first.prompt(.subtrees(["A.B"])).contains("子节点"))
+    #expect(throws: CapabilityTreeError.unknownNode("A.B")) { try other.prompt(.subtrees(["A.B"])) }
+    await #expect(throws: ActionCapabilitySessionError.closed) {
+        try await sessions.promptSnapshot(session: "chat", role: "two", snapshot: loaded)
+    }
+    for limit: Int? in [nil, 2] {
+        var tree = try ActionCapabilityMount(root: root, maximumDynamicLoads: limit)
+        try tree.load("A")
+        try tree.load("A.B")
+        let snapshot = try await tree.snapshot(language: "zh-Hans")
+        try tree.unload("A")
+        let counts = await reads.snapshot()
+        let child = try snapshot.prompt(.subtrees(["A.B"]))
+        #expect(child.contains("子节点") && child.contains("多字节") && child.contains("A.B.name.image[0]"))
+        #expect(!child.contains("Parent procedure"))
+        let parent = try snapshot.prompt(.subtrees(["A"]))
+        #expect(try snapshot.prompt(.subtrees(["A.B", "A", "A.B"])) == parent)
+        let collapsed = try snapshot.prompt(.subtrees(["C"]))
+        #expect(collapsed.contains("Unexpanded.") && !collapsed.contains("Hidden"))
+        #expect(try snapshot.prompt(.subtrees(["C", "A.B"])) == child + "\n" + collapsed)
+        #expect(try snapshot.prompt(.subtrees([])).isEmpty)
+        #expect(throws: CapabilityTreeError.unknownNode("C.Hidden")) {
+            try snapshot.prompt(.subtrees(["C.Hidden"]))
+        }
+        let release = ActionCapabilityMount.PromptSelection.removingLoads(["A"])
+        let remaining = try snapshot.prompt(release)
+        #expect(!remaining.contains("Parent procedure") && !remaining.contains("A.title"))
+        #expect(remaining.contains(child) && remaining.contains("<load path=\"A\"/>"))
+        for query: ActionCapabilityMount.PromptSelection in [
+            .all, .subtrees(["C", "A.B"]), .subtrees(["A.title"]), release,
+            .removingLoads(["A", "A.B", "A"]),
+        ] {
+            #expect(try snapshot.measure(query).utf8Bytes == snapshot.prompt(query).utf8.count)
+        }
+        #expect(try snapshot.prompt(.subtrees([""])) == snapshot.prompt())
+        #expect(try snapshot.prompt(.removingLoads([])) == snapshot.prompt())
+        #expect(try snapshot.prompt(.removingLoads(["A", "A.B"])) == tree.toMarkdown(language: "zh-Hans"))
+        #expect(await reads.snapshot() == counts)
     }
 }

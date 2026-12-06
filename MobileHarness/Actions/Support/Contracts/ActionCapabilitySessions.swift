@@ -12,7 +12,13 @@ public final class ActionCapabilitySessions: Sendable {
         public let startup: [String]
         public let maximumDynamicLoads: Int
 
-        public init(startup: [String], maximumDynamicLoads: Int = ActionCapabilityMount.defaultMaximumDynamicLoads) {
+        public let pressureTieBreak: ActionCapabilityMount.PressureTieBreak
+
+        public init(
+            startup: [String], maximumDynamicLoads: Int = ActionCapabilityMount.defaultMaximumDynamicLoads,
+            pressureTieBreak: ActionCapabilityMount.PressureTieBreak = .recency
+        ) {
+            self.pressureTieBreak = pressureTieBreak
             self.startup = startup
             self.maximumDynamicLoads = maximumDynamicLoads
         }
@@ -23,14 +29,21 @@ public final class ActionCapabilitySessions: Sendable {
             init?(stringValue: String) { self.stringValue = stringValue }
             init?(intValue: Int) { return nil }
         }
-        private enum CodingKeys: String, CodingKey { case startup, maximumDynamicLoads }
+        private enum CodingKeys: String, CodingKey { case startup, maximumDynamicLoads, pressureTieBreak }
 
         public init(from decoder: any Decoder) throws {
             let fields = try decoder.container(keyedBy: ConfigurationKey.self)
-            guard Set(fields.allKeys.map(\.stringValue)).isSubset(of: ["startup", "maximumDynamicLoads"]) else {
+            guard
+                Set(fields.allKeys.map(\.stringValue)).isSubset(of: [
+                    "startup", "maximumDynamicLoads", "pressureTieBreak",
+                ])
+            else {
                 throw ActionCapabilitySessionError.invalidConfiguration("actions")
             }
             let values = try decoder.container(keyedBy: CodingKeys.self)
+            pressureTieBreak =
+                values.contains(.pressureTieBreak)
+                ? try values.decode(ActionCapabilityMount.PressureTieBreak.self, forKey: .pressureTieBreak) : .recency
             startup = try values.decode([String].self, forKey: .startup)
             maximumDynamicLoads =
                 values.contains(.maximumDynamicLoads)
@@ -48,12 +61,16 @@ public final class ActionCapabilitySessions: Sendable {
     private struct SessionMount: Sendable {
         let access: Configuration
         var mount: ActionCapabilityMount
+        var measurement: UUID?
     }
 
     public struct MountedSnapshot: Sendable {
+        fileprivate let mount: ActionCapabilityMount
+        fileprivate let language: String
         public let view: ActionCapabilityMount.View
         fileprivate let session: String
         fileprivate let role: String
+        fileprivate let measurement: UUID?
         fileprivate let generation: UUID
     }
 
@@ -120,15 +137,24 @@ public final class ActionCapabilitySessions: Sendable {
             } else {
                 mount = try ActionCapabilityMount(
                     root: tree, startup: access.startup, restoring: previous?.mount,
-                    maximumDynamicLoads: access.maximumDynamicLoads)
+                    maximumDynamicLoads: access.maximumDynamicLoads, pressureTieBreak: access.pressureTieBreak,
+                    language: language)
             }
-            if publish { mount.publishContext() }
+            var measurement = previous?.measurement
+            if previous?.access != access || operation != nil || mount.weightLanguage != language { measurement = nil }
+            mount.weightLanguage = language
+            if publish {
+                mount.publishContext()
+                measurement = access.pressureTieBreak == .promptBytes ? UUID() : nil
+            }
             if let operation { try mount.perform(operation, arguments: arguments) }
             let view = mount.view(language: language)
             try validate(view)
             value.mounts[session, default: [:]][role] = .init(
-                access: access, mount: mount)
-            return MountedSnapshot(view: view, session: session, role: role, generation: generation)
+                access: access, mount: mount, measurement: measurement)
+            return MountedSnapshot(
+                mount: mount, language: language, view: view, session: session, role: role, measurement: measurement,
+                generation: generation)
         }
     }
     public func perform(
@@ -175,28 +201,42 @@ public final class ActionCapabilitySessions: Sendable {
     @MainActor public func sampledContext(
         session: String, role: String, snapshot: MountedSnapshot? = nil, language: String = "en"
     ) async throws -> (paths: [String], context: ActionsContext) {
-        let (generation, view) = try registry.withLock { value in
+        let frozen = try await promptSnapshot(session: session, role: role, snapshot: snapshot, language: language)
+        return (frozen.full.states.map { $0.declaration.path.description }.sorted(), frozen.full.context())
+    }
+
+    @MainActor public func promptSnapshot(
+        session: String, role: String, snapshot: MountedSnapshot? = nil, language: String = "en"
+    ) async throws -> ActionCapabilityMount.PromptSnapshot {
+        let publication = try registry.withLock { value in
             guard !value.closed, let generation = value.sessions[session] else {
                 throw ActionCapabilitySessionError.closed
             }
-            guard var mount = value.mounts[session]?[role]?.mount else { throw ActionCapabilitySessionError.missing }
             if let snapshot {
                 guard snapshot.session == session, snapshot.role == role, snapshot.generation == generation else {
                     throw ActionCapabilitySessionError.closed
                 }
-                return (generation, snapshot.view)
+                return snapshot
             }
-            mount.publishContext()
-            value.mounts[session]?[role]?.mount = mount
-            return (generation, mount.view(language: language))
+            guard var entry = value.mounts[session]?[role] else { throw ActionCapabilitySessionError.missing }
+            entry.mount.weightLanguage = language
+            entry.mount.publishContext()
+            entry.measurement = entry.access.pressureTieBreak == .promptBytes ? UUID() : nil
+            value.mounts[session]?[role] = entry
+            return MountedSnapshot(
+                mount: entry.mount, language: language, view: entry.mount.view(language: language),
+                session: session, role: role, measurement: entry.measurement, generation: generation)
         }
-        let prompt = try await ActionCapabilityPrompt.sampled(view: view)
+        let frozen = try await publication.mount.snapshot(view: publication.view, language: publication.language)
         try registry.withLock { value in
-            guard !value.closed, value.sessions[session] == generation else {
+            guard !value.closed, value.sessions[session] == publication.generation else {
                 throw ActionCapabilitySessionError.closed
             }
+            if let measurement = publication.measurement, value.mounts[session]?[role]?.measurement == measurement {
+                value.mounts[session]?[role]?.mount.sampledValueBytes = frozen.full.sampledValueBytes
+            }
         }
-        return (prompt.states.map { $0.declaration.path.description }.sorted(), prompt.context())
+        return frozen
     }
 
     /// Read an installed State even when the caller has not expanded its prompt node.

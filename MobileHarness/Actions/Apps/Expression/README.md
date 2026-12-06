@@ -28,7 +28,7 @@ flowchart TD
 
 The class in [ExpressionActionApp.swift](ExpressionActionApp.swift) co-locates annotated Actions and private lifecycle helpers. The bounded owner map permits nested overlays without sharing a mutable current value across channels. Failed opening clears its value and joins restoration. Primary and cleanup failures remain separate evidence.
 
-[Support](README.md) owns the expression/loading ports, native EyeExpression conversion and ExpressionPresentation. Request-wait ordering and loading revisions belong to this app. Caption/voice/gaze presentation belongs to Avatar; the expression app has no dependency on its implementation. Composition supplies an existing voice presentation connection and the native expression renderer.
+[ExpressionCapabilities](ExpressionCapabilities.swift) defines the expression and loading ports. [ExpressionPresentation](ExpressionPresentation.swift) applies updates to the renderer using the [native eye expression mapping](EyeExpression.swift). Request-wait ordering and loading revisions belong to this app. Caption/voice/gaze presentation belongs to Avatar; the expression app has no dependency on its implementation. Composition supplies an existing voice presentation connection and the native expression renderer.
 
 [Resources](Resources) owns bilingual atomic documentation. [Instructions](Resources/Instructions.en.md) teaches transient, persistent and paired use. State reads and loading have no rendering side effect.
 

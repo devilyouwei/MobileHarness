@@ -8,6 +8,8 @@ This test target depends only on FunctionContracts. Test code uses Foundation an
 
 The failure fixture checks the error string under its State path, the healthy sibling’s value and media, and cancellation of a request during sampling.
 
+Bounded mount fixtures exercise pressure ranking, idle expiration, pinned startup paths, exact-path loads, independently selected descendants and late admission after reloading. The parent/child fixture checks sampled Markdown and the callable catalog after both automatic parent eviction and explicit subtree unload from the same starting state. Caller-session fixtures verify publication-driven expiration, isolated usage and generation fencing after close/reopen.
+
 Run the tree suite independently with `swift test --filter ActionCapabilityTreeTests`.
 
 Multimodal contract fixtures cover original image/audio bytes and descriptions, ordinary property conversion and the association between full Markdown and the separate media collection. Synthetic fixture bytes do not establish native image/audio acceptance.
@@ -15,3 +17,7 @@ Multimodal contract fixtures cover original image/audio bytes and descriptions, 
 Final context fixtures verify both output protocols from one sample, preassembled descriptions, raw bytes, unique references for repeated media IDs, shared State visibility without a caller binding or State grant and removal of unloaded media. Existing granular interfaces remain covered independently. Swift tests require a separate compiled run; source parsing is not execution evidence.
 
 Optional-guide fixtures cover exact-language selection, English fallback independently at parent and child Nodes, absence/blank-guide omission, the Instructions option and removal of child teaching after unload.
+
+The weight replay compares `recency` and `promptBytes` with identical requests and fixed State values. It measures mean published UTF-8 bytes and reloads within eight publications, including a trace that revisits the larger node. Separate cases cover incoming-child overlap and preservation of higher-frequency selections.
+
+The snapshot query fixture compares UTF-8 measurements with rendered Markdown across full, subtree and release queries, verifies a single set of State reads, and covers localized navigation, overlaps and managed role isolation.

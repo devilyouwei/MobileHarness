@@ -35,7 +35,7 @@ States: `History.presentation`.
 
 ## Source layout
 
-All Swift files live directly in this App directory. HistoryActionApp.swift owns self-description and binding. Files ending in Commands.swift implement grouped business operations; files ending in Readings.swift implement observations and their reflected value types. Other source files retain the business services, native adapters, resources and algorithms named below. Implementation grouping does not create model-visible path components.
+[HistoryActionApp](HistoryActionApp.swift) declares the public members. [HistoryWorkflowBinding](HistoryWorkflowBinding.swift) configures the native workflow with the History page size, dialog identity parser and busy-error mapping. Composition supplies its request handlers.
 
 ## Business contracts
 

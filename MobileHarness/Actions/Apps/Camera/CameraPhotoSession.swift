@@ -23,10 +23,7 @@ import FunctionContracts
 }
 
 #if os(iOS)
-    import FunctionContracts
     import ExecutionRuntime
-    import Foundation
-    import OSLog
     import PlatformKit
     import StorageCore
     import StorageMedia
@@ -45,7 +42,6 @@ import FunctionContracts
         private let ensureCaptureAvailable: @MainActor () throws -> Void
         private var foreground: Bool { isForeground() }
         private var revision: Int { captureRevision() }
-        private let log = Logger(subsystem: "dev.mobileharness", category: "CameraPhotos")
         private var photoTask: Task<CameraPhotoReceipt, Error>?
         private var photoCommand: Task<CameraPhotoBatchReceipt, Error>?
         private var presentationFinished: (id: String, success: Bool)?

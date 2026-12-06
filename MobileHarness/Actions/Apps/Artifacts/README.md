@@ -45,7 +45,7 @@ Root files own workspace persistence, dispatch, export and presentation. [Artifa
 
 ### Editing lifecycle
 
-[Editing](README.md) validates the path, file revision and range before opening a stream. A read reference belongs to one file and session. Editing invalidates references to that file. Literal replacement requires exactly one match within the referenced range. Removing the entry file fails. [Workspace](README.md) checkpoints source through Storage and maintains the SQLite file index.
+[Editing](Files/ArtifactEditing.swift) validates the path, file revision and range before opening a stream. A read reference belongs to one file and session. Editing invalidates references to that file. Literal replacement requires exactly one match within the referenced range. Removing the entry file fails. [Workspace](ArtifactWorkspace.swift) checkpoints source through Storage and maintains the SQLite file index.
 
 ```mermaid
 flowchart LR

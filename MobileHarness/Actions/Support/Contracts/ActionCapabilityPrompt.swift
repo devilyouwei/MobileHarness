@@ -3,6 +3,7 @@ import Foundation
 /// Model-facing directory and its visible declarations, derived from the same mount traversal.
 public struct ActionCapabilityPrompt: Sendable {
     public struct Options: Sendable {
+        var measureStateBytes = false
         public var descriptions = true
         public var invocations = true
         public var parameters = true
@@ -26,6 +27,10 @@ public struct ActionCapabilityPrompt: Sendable {
 
     /// Request-time samples retain shared app-owned image/audio attachments alongside their State address.
     public private(set) var samples: [ActionIdentifier: MultimodalContextSnapshot] = [:]
+
+    /// UTF-8 bytes appended by sampled values and their textual attachment references.
+    let sampledValueBytes: [ActionIdentifier: Int]
+    fileprivate let utf8Bytes: Int
 
     /// The complete context in the established tree Markdown format.
     public func toMarkdown() -> String { text }
@@ -91,23 +96,26 @@ public struct ActionCapabilityPrompt: Sendable {
             }
         }
         try Task.checkCancellation()
-        return try Self(view: view, maximumBytes: maximumBytes, options: options, samples: samples)
+        return try Self(roots: [(view, 0)], maximumBytes: maximumBytes, options: options, samples: samples)
     }
 
     public init(
         view: ActionCapabilityMount.View, maximumBytes: Int = .max,
         options: Options = .init()
     ) throws {
-        try self.init(view: view, maximumBytes: maximumBytes, options: options, samples: [:])
+        try self.init(roots: [(view, 0)], maximumBytes: maximumBytes, options: options, samples: [:])
     }
 
-    private init(
-        view: ActionCapabilityMount.View,
-        maximumBytes: Int, options: Options, samples: [ActionIdentifier: MultimodalContextSnapshot]
+    fileprivate init(
+        roots: [(ActionCapabilityMount.View, Int)],
+        maximumBytes: Int, options: Options, samples: [ActionIdentifier: MultimodalContextSnapshot],
+        countingWith stateBytes: [ActionIdentifier: Int]? = nil
     ) throws {
         self.samples = samples
+        var sampledValueBytes: [ActionIdentifier: Int] = [:]
         var lines: [String] = []
         var bytes = 0
+        var hasLines = false
         var actions: Set<ActionIdentifier> = []
         var states: [BoundAppState] = []
         let encoder = JSONEncoder()
@@ -116,9 +124,10 @@ public struct ActionCapabilityPrompt: Sendable {
         func append(_ text: String, depth: Int) throws {
             let indent = String(repeating: "  ", count: depth)
             for line in text.split(separator: "\n", omittingEmptySubsequences: false) {
-                bytes += indent.utf8.count + line.utf8.count + (lines.isEmpty ? 0 : 1)
+                bytes += indent.utf8.count + line.utf8.count + (hasLines ? 1 : 0)
                 guard bytes <= maximumBytes else { throw CapabilityTreeError.promptCapacity }
-                lines.append(indent + line)
+                hasLines = true
+                if stateBytes == nil { lines.append(indent + line) }
             }
         }
         func prose(_ value: String) -> String {
@@ -224,7 +233,11 @@ public struct ActionCapabilityPrompt: Sendable {
                     var heading = false
                     try fields(state.declaration.schema, heading: &heading)
                 }
-                if options.stateValues, let sample = samples[state.declaration.path] {
+                if options.stateValues, let stateBytes {
+                    bytes += stateBytes[state.declaration.path, default: 0]
+                    guard bytes <= maximumBytes else { throw CapabilityTreeError.promptCapacity }
+                } else if options.stateValues, let sample = samples[state.declaration.path] {
+                    let beforeValue = bytes
                     guard sample.facts.count <= maximumBytes else { throw CapabilityTreeError.promptCapacity }
                     guard let facts = String(data: sample.facts, encoding: .utf8) else {
                         throw CapabilityTreeError.invalidNode(state.declaration.path.description)
@@ -242,6 +255,7 @@ public struct ActionCapabilityPrompt: Sendable {
                             Self.mediaReference(state.declaration.path.description, "audio", index) + " (" + audio.id
                                 + ")")
                     }
+                    if options.measureStateBytes { sampledValueBytes[state.declaration.path] = bytes - beforeValue }
                 }
             }
             let guides = ([node] + members).compactMap(\.instructions).filter {
@@ -262,10 +276,12 @@ public struct ActionCapabilityPrompt: Sendable {
             try append("", depth: 0)
             for child in node.children where child.leafKind == nil { try visit(child, depth: depth + 1) }
         }
-        try visit(view, depth: 0)
+        for (view, depth) in roots { try visit(view, depth: depth) }
+        utf8Bytes = bytes
         text = lines.joined(separator: "\n")
         self.actions = actions
         self.states = states
+        self.sampledValueBytes = sampledValueBytes
     }
 }
 
@@ -288,9 +304,107 @@ extension ActionCapabilityMount {
         language: String = "en", translations: [String: ActionTranslation] = [:],
         options: ActionCapabilityPrompt.Options = .init(), maximumBytes: Int = .max
     ) async throws -> ActionsContext {
-        return try await ActionCapabilityPrompt.sampled(
-            view: view(language: language, translations: translations),
-            maximumBytes: maximumBytes, options: options
-        ).context()
+        return try await snapshot(
+            language: language, translations: translations, options: options, maximumBytes: maximumBytes
+        ).full.context()
+    }
+}
+
+extension ActionCapabilityMount {
+    public enum PromptSelection: Sendable {
+        case all
+        case subtrees([String])
+        case removingLoads([String])
+    }
+
+    public struct PromptSize: Sendable {
+        public let utf8Bytes: Int
+    }
+
+    /// Frozen mount, presentation and samples. Subsequent queries perform no State I/O.
+    public struct PromptSnapshot: Sendable {
+        fileprivate let mount: ActionCapabilityMount
+        fileprivate let language: String
+        fileprivate let translations: [String: ActionTranslation]
+        fileprivate let options: ActionCapabilityPrompt.Options
+        fileprivate let maximumBytes: Int
+        let full: ActionCapabilityPrompt
+
+        public func prompt() -> String { full.text }
+
+        public func prompt(_ selection: PromptSelection) throws -> String {
+            if case .all = selection { return prompt() }
+            let roots = try mount.promptRoots(selection, language: language, translations: translations)
+            return try ActionCapabilityPrompt(
+                roots: roots, maximumBytes: maximumBytes, options: options,
+                samples: full.samples
+            ).text
+        }
+
+        public func measure(_ selection: PromptSelection = .all) throws -> PromptSize {
+            if case .all = selection { return PromptSize(utf8Bytes: full.utf8Bytes) }
+            return try mount.measure(
+                selection, language: language, translations: translations, options: options,
+                maximumBytes: maximumBytes, stateBytes: full.sampledValueBytes)
+        }
+    }
+
+    @MainActor public func snapshot(
+        language: String = "en", translations: [String: ActionTranslation] = [:],
+        options: ActionCapabilityPrompt.Options = .init(), maximumBytes: Int = .max
+    ) async throws -> PromptSnapshot {
+        try await snapshot(
+            view: view(language: language, translations: translations), language: language,
+            translations: translations, options: options, maximumBytes: maximumBytes)
+    }
+
+    @MainActor func snapshot(
+        view: View, language: String, translations: [String: ActionTranslation] = [:],
+        options: ActionCapabilityPrompt.Options = .init(), maximumBytes: Int = .max
+    ) async throws -> PromptSnapshot {
+        var options = options
+        options.measureStateBytes = true
+        let full = try await ActionCapabilityPrompt.sampled(
+            view: view,
+            maximumBytes: maximumBytes, options: options)
+        return PromptSnapshot(
+            mount: self, language: language, translations: translations, options: options,
+            maximumBytes: maximumBytes, full: full)
+    }
+
+    private func promptRoots(_ selection: PromptSelection, language: String, translations: [String: ActionTranslation])
+        throws -> [(View, Int)]
+    {
+        switch selection {
+        case .all:
+            return [(view(language: language, translations: translations), 0)]
+        case .removingLoads(let paths):
+            return [(try releasingLoads(paths).view(language: language, translations: translations), 0)]
+        case .subtrees(let paths):
+            var pending = Set(paths)
+            var roots: [(View, Int)] = []
+            func collect(_ node: View, depth: Int, covered: Bool) {
+                guard !pending.isEmpty, node.leafKind == nil || node.loaded else { return }
+                let selected = pending.remove(node.path) != nil
+                if selected && !covered { roots.append((node, depth)) }
+                for child in node.children { collect(child, depth: depth + 1, covered: covered || selected) }
+            }
+            collect(view(language: language, translations: translations), depth: 0, covered: false)
+            if let missing = pending.min() { throw CapabilityTreeError.unknownNode(missing) }
+            return roots
+        }
+    }
+
+    func measure(
+        _ selection: PromptSelection, language: String, translations: [String: ActionTranslation] = [:],
+        options: ActionCapabilityPrompt.Options = .init(), maximumBytes: Int = .max, stateBytes: [ActionIdentifier: Int]
+    )
+        throws -> PromptSize
+    {
+        let roots = try promptRoots(selection, language: language, translations: translations)
+        let result = try ActionCapabilityPrompt(
+            roots: roots, maximumBytes: maximumBytes, options: options,
+            samples: [:], countingWith: stateBytes)
+        return PromptSize(utf8Bytes: result.utf8Bytes)
     }
 }

@@ -65,9 +65,9 @@ flowchart TD
     Capture --> Shared
 ```
 
-[Window](README.md) owns window transitions, capture, component and coordinate input, Toast operations and the reflected window/component/screenshot values. The three Node owners share one PresentationInteraction supplied by composition. Captures retain original bytes and remain readable through loaded State without Agent ownership. Input still checks scene, generation, revision and freshness.
+[HomeWindows](HomeWindowsCommands.swift), [HomeNotices](HomeNoticesCommands.swift) and [PresentationSnapshots](PresentationSnapshotsReadings.swift) share one PresentationInteraction supplied by composition. They implement the root Node’s window operations, Toast controls and presentation States. State reads reuse the retained captures. Input checks scene, generation, revision and freshness.
 
-[Runtime](README.md) owns Island activity commands and native activity submission. [Resources](Resources) contains only these GUI Nodes' bilingual descriptions. [Instructions](Resources/Instructions.en.md) explains semantic-operation preference and capture/input workflows.
+[IslandActivities](IslandActivitiesCommands.swift) binds the Island operations. [Resources](Resources) holds the UI Node’s bilingual descriptions. [Instructions](Resources/Instructions.en.md) explains semantic operations and capture/input workflows.
 
 ### Lifetime and failure
 
@@ -79,17 +79,15 @@ UI.navigation exposes retained native navigation as read-only facts. UI.island e
 
 ### Runtime implementation
 
-IslandActivities owns UI.Island present, end and setPresentation. IslandCommand validates content and revision before IslandPresentationService submits it to foundation UI. The trusted execution identity determines the activity owner. These execution checks are independent of shared screenshot State.
+IslandActivities handles UI.presentActivity, UI.endActivity and UI.setActivityPresentation. IslandCommand validates content and revision before IslandPresentationService submits it to foundation UI. The trusted execution identity determines the activity owner. These execution checks are independent of shared screenshot State.
 
-UI owns local layout, mounting, animation, capacity, ActivityKit submission and teardown. setPresentation accepts compact or expanded; expanded requires detail. Receipts distinguish local completion from system submission, so local presentation can succeed when Live Activities are disabled. Thumbnail registration and cleanup remain scoped to the submitting activity.
+UI owns local layout, mounting, animation, capacity, ActivityKit submission and teardown. UI.setActivityPresentation accepts compact or expanded; expanded requires detail. Receipts distinguish local completion from system submission, so local presentation can succeed when Live Activities are disabled. Thumbnail registration and cleanup remain scoped to the submitting activity.
 
 The service retains its existing explicit stop lifecycle. Producer roles join cleanup before retiring their execution authority. This directory contains no voice, expression, Bluetooth, settings or camera presentation orchestration. Cross-app bindings belong to [Composition](../../Composition).
 
-### Window implementation
-
 ### Window execution
 
-All six use scheduled Action and direct/returning Tool bindings. Finite transitions wait for UIKit receipts, fenced by UI revision/generation, and return Void on success. The caller still receives a typed execution completion. Invalid identity, closed root, resource/permission failure, busy domain and cleanup failures propagate.
+The focus, minimize, maximize, restore, move and close commands support scheduled Action and direct/returning Tool bindings. Finite transitions wait for UIKit receipts, fenced by UI revision/generation, and return Void on success. The caller still receives a typed execution completion. Invalid identity, closed root, resource/permission failure, busy domain and cleanup failures propagate.
 
 WindowContentLifecycle.beginWindowTransition/endWindowTransition bracket lifecycle work and real UI completion. Domains can fence new device operations and join existing work before a presentation handoff. Default implementations are no-ops for content without such coordination. Failure/cancellation always releases a successfully acquired transition scope; minimized/restore semantics remain domain-owned.
 
@@ -104,7 +102,3 @@ UI.operate takes a component ID, an operation and the current shared snapshot. U
 Web viewport IDs produce uiCapture.wrongSnapshotSource before input dispatch. Web.tap owns links and buttons inside the document.
 
 [PresentationInteraction](PresentationInteraction.swift) waits up to eight seconds for the requested native surface. Each retained capture expires after 90 seconds. A State read returns all unexpired current captures, with their original bytes and MIME types. Captures have no Agent or session ownership. Stop clears the image slots and their input-consumption markers.
-
-### Node ownership
-
-[HomeWindows](HomeWindowsCommands.swift) co-locates operations with windows and components State. [HomeNotices](HomeNoticesCommands.swift) owns show/dismiss/inspect and visible Toast State. [PresentationSnapshots](PresentationSnapshotsReadings.swift) owns screenshot State and the reflected presentation value schemas. The app injects the same PresentationInteraction into these owners; State readers never initiate capture. Inspection uses the bound State reader rather than a parallel serialization path.

@@ -1,5 +1,10 @@
 import FunctionContracts
 
+public protocol WebCapability: Sendable {
+    func screenshotSnapshot() async throws -> MultimodalContextSnapshot
+    func perform(_ operation: String, invocation: any FunctionInput) async throws -> String
+}
+
 public final class BrowserPage: Sendable {
     private let web: any WebCapability
 

@@ -207,6 +207,14 @@ public struct ActionCapabilityMount: Sendable {
         fileprivate let selections: [String: UUID]
     }
 
+    public enum PressureTieBreak: String, Decodable, Sendable {
+        case recency, promptBytes
+    }
+
+    private let pressureTieBreak: PressureTieBreak
+    var weightLanguage: String
+    var sampledValueBytes: [ActionIdentifier: Int] = [:]
+
     private struct DynamicSelection: Sendable {
         let identity = UUID()
         let loaded: Set<String>
@@ -232,62 +240,41 @@ public struct ActionCapabilityMount: Sendable {
 
     public init(
         root: ActionCapabilityNode,
-        startup: [String]? = nil, restoring previous: ActionCapabilityMount? = nil, maximumDynamicLoads: Int? = nil
+        startup: [String]? = nil, restoring previous: ActionCapabilityMount? = nil, maximumDynamicLoads: Int? = nil,
+        pressureTieBreak: PressureTieBreak = .recency, language: String = "en"
     ) throws {
         guard root.path.isEmpty else { throw CapabilityTreeError.invalidNode(root.path) }
         if let maximumDynamicLoads, !Self.supportedDynamicLoads.contains(maximumDynamicLoads) {
             throw CapabilityTreeError.mountCapacity
         }
+        self.pressureTieBreak = pressureTieBreak
+        self.weightLanguage = language
         self.maximumDynamicLoads = maximumDynamicLoads
         globalValues = previous?.globalValues ?? [:]
         self.root = root
         expand([root])
-        if let previous, maximumDynamicLoads == nil {
-            // Restore presentation for paths present in the current catalog.
-            var oldPaths: Set<String> = []
-            previous.root.visit { oldPaths.insert($0.path) }
-            root.visit { node in
-                if previous.loaded.contains(node.path) { include(node) }
-                if previous.expanded.contains(node.path) {
-                    expanded.insert(node.path)
-                    for child in node.children where child.leafKind != nil && !oldPaths.contains(child.path) {
-                        include(child)
-                    }
-                }
-            }
-        }
         startupPaths = startup.map(Set.init) ?? previous?.startupPaths.filter { (try? route($0)) != nil } ?? []
         var initial = startupPaths
         root.visit { node in
             if root.startupPaths.contains(node.path) { initial.insert(node.path) }
         }
-        for path in initial.sorted() {
-            let nodes = try route(path)
-            for node in nodes { include(node) }
-            resident.formUnion(nodes.map(\.path))
-            if let selected = nodes.last {
-                includeMemberLeaves(of: selected)
-                pinContents(of: selected)
+        for path in initial.sorted() { expand(try route(path)) }
+        // Startup and required content form the base of every subsequent projection.
+        resident = loaded
+        residentExpanded = expanded
+        if let previous {
+            epoch = previous.epoch
+            suppressedLeaves = previous.suppressedLeaves.filter { (try? route($0)) != nil }
+                .subtracting(resident)
+            for (path, selection) in previous.selections {
+                guard let route = try? route(path), !isResidentSelection(path) else { continue }
+                var restored = footprint(route)
+                restored.lastUsed = selection.lastUsed
+                restored.hits = selection.hits
+                selections[path] = restored
             }
-        }
-        if let maximumDynamicLoads {
-            // Required content introduced through startup ancestors is resident too.
-            resident = loaded
-            residentExpanded = expanded
-            if let previous {
-                epoch = previous.epoch
-                suppressedLeaves = previous.suppressedLeaves.filter { (try? route($0)) != nil }
-                    .subtracting(resident)
-                for (path, selection) in previous.selections {
-                    guard let route = try? route(path), !isResidentSelection(path) else { continue }
-                    var restored = footprint(route)
-                    restored.lastUsed = selection.lastUsed
-                    restored.hits = selection.hits
-                    selections[path] = restored
-                }
-                trim(to: maximumDynamicLoads)
-                rebuildVisibility()
-            }
+            if let maximumDynamicLoads { try trim(to: maximumDynamicLoads) }
+            rebuildVisibility()
         }
     }
 
@@ -319,16 +306,6 @@ public struct ActionCapabilityMount: Sendable {
     private mutating func includeMemberLeaves(of node: ActionCapabilityNode) {
         expanded.insert(node.path)
         for child in node.children where child.leafKind != nil { include(child) }
-    }
-
-    private mutating func pinContents(of node: ActionCapabilityNode) {
-        for child in node.children {
-            guard let name = child.path.split(separator: ".").last,
-                child.leafKind != nil || node.requiredChildren.contains(String(name))
-            else { continue }
-            resident.insert(child.path)
-            pinContents(of: child)
-        }
     }
 
     /// Read only the requested State. Presentation flags never participate in lookup.
@@ -407,14 +384,29 @@ public struct ActionCapabilityMount: Sendable {
         expanded.subtract(suppressedLeaves)
     }
 
-    private mutating func trim(to limit: Int) {
-        guard selections.count > limit else { return }
-        let byPriority = selections.sorted { first, second in
-            if first.value.count != second.value.count { return first.value.count < second.value.count }
-            if first.value.lastUsed != second.value.lastUsed { return first.value.lastUsed < second.value.lastUsed }
-            return first.key < second.key
+    private mutating func trim(to limit: Int, keeping incoming: String? = nil) throws {
+        while selections.count > limit {
+            let eligible = selections.filter { $0.key != incoming }
+            guard let coldest = eligible.values.map(\.count).min() else { return }
+            let tied = eligible.filter { $0.value.count == coldest }
+            var sizes: [String: Int] = [:]
+            if pressureTieBreak == .promptBytes, tied.count > 1 {
+                for path in tied.keys {
+                    sizes[path] = try measure(
+                        .removingLoads([path]), language: weightLanguage,
+                        stateBytes: sampledValueBytes
+                    ).utf8Bytes
+                }
+            }
+            guard
+                let victim = tied.min(by: { first, second in
+                    let a = (sizes[first.key, default: 0], first.value.lastUsed, first.key)
+                    let b = (sizes[second.key, default: 0], second.value.lastUsed, second.key)
+                    return a < b
+                })
+            else { return }
+            releaseLoads([victim.key])
         }
-        for (path, _) in byPriority.prefix(selections.count - limit) { selections.removeValue(forKey: path) }
     }
 
     /// Capture only already visible dynamic selections; execution never loads a node.
@@ -456,26 +448,26 @@ public struct ActionCapabilityMount: Sendable {
         guard maximumDynamicLoads != nil else { return }
         let idle = selections.filter { epoch - $0.value.lastUsed >= Self.usageWindow }.keys
         guard !idle.isEmpty else { return }
-        for path in idle { selections.removeValue(forKey: path) }
-        rebuildVisibility()
+        releaseLoads(idle)
     }
 
     public mutating func load(_ path: String) throws {
         let nodes = try route(path)
-        guard let maximumDynamicLoads else {
-            expand(nodes)
-            return
-        }
         guard !isResidentSelection(path) else { return }
         let contribution = footprint(nodes)
-        suppressedLeaves.subtract(contribution.loaded)
         if selections[path] == nil {
-            trim(to: maximumDynamicLoads - 1)
-            selections[path] = contribution
+            var next = self
+            next.suppressedLeaves.subtract(contribution.loaded)
+            next.selections[path] = contribution
+            if let maximumDynamicLoads { try next.trim(to: maximumDynamicLoads, keeping: path) }
+            self = next
         } else {
+            suppressedLeaves.subtract(contribution.loaded)
             // An explicit repeated load is a demand reference to an existing selection.
-            selections[path]?.lastUsed = epoch
-            selections[path]?.hits[epoch, default: 0] += 1
+            if maximumDynamicLoads != nil {
+                selections[path]?.lastUsed = epoch
+                selections[path]?.hits[epoch, default: 0] += 1
+            }
         }
         rebuildVisibility()
     }
@@ -485,28 +477,27 @@ public struct ActionCapabilityMount: Sendable {
         guard !resident.contains(path), let parent = nodes.dropLast().last, let name = path.split(separator: ".").last,
             !parent.requiredChildren.contains(String(name))
         else { throw CapabilityTreeError.requiredNode(path) }
-        if maximumDynamicLoads != nil {
-            selections = selections.filter { $0.key != path && !$0.key.hasPrefix(path + ".") }
-            if nodes.last?.leafKind != nil { leafVersions[path] = UUID() }
-            if nodes.last?.leafKind != nil, selections.values.contains(where: { $0.loaded.contains(path) }) {
-                suppressedLeaves.insert(path)
-            }
-            suppressedLeaves = suppressedLeaves.filter { leaf in selections.values.contains { $0.loaded.contains(leaf) }
-            }
-            rebuildVisibility()
-            return
+        selections = selections.filter { $0.key != path && !$0.key.hasPrefix(path + ".") }
+        if nodes.last?.leafKind != nil {
+            if maximumDynamicLoads != nil { leafVersions[path] = UUID() }
+            if selections.values.contains(where: { $0.loaded.contains(path) }) { suppressedLeaves.insert(path) }
         }
-        nodes.last?.visit {
-            loaded.remove($0.path)
-            expanded.remove($0.path)
-        }
-        // An implicit ancestor only exists to reach a mounted descendant.
-        for ancestor in nodes.dropLast().reversed() {
-            guard !resident.contains(ancestor.path), !expanded.contains(ancestor.path),
-                !ancestor.children.contains(where: { loaded.contains($0.path) })
-            else { break }
-            loaded.remove(ancestor.path)
-        }
+        suppressedLeaves = suppressedLeaves.filter { leaf in selections.values.contains { $0.loaded.contains(leaf) } }
+        rebuildVisibility()
+    }
+
+    /// Release only these dynamic selections on a copy, preserving other sources of visibility.
+    func releasingLoads(_ paths: [String]) throws -> Self {
+        let unique = Set(paths)
+        for path in unique.sorted() { _ = try route(path) }
+        var remaining = self
+        remaining.releaseLoads(unique)
+        return remaining
+    }
+
+    private mutating func releaseLoads(_ paths: some Sequence<String>) {
+        for path in paths { selections.removeValue(forKey: path) }
+        rebuildVisibility()
     }
 
     public func view(language: String = "en", translations: [String: ActionTranslation] = [:]) -> View {

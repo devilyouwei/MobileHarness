@@ -52,15 +52,13 @@ flowchart LR
     Owner --> Report["Per-motor execution report"]
 ```
 
-[Connection](README.md) projects connection and recovery state. [Motion](README.md) executes finite plans and owns jog planning. [Tracking](README.md) retains the latest target. [Support](README.md) supplies shared request and result types. Finite moves use fresh position feedback to determine arrival. A tracking publication acknowledges a target update. Cancellation joins the software session and preserves the last measured outcome.
+[Connection](#connection-implementation) projects connection and recovery state. [Motion](#motion-implementation) executes finite plans and owns jog planning. [Tracking](#tracking-implementation) retains the latest target. [Support](#support-implementation) supplies shared request and result types. Finite moves use fresh position feedback to determine arrival. A tracking publication acknowledges a target update. Cancellation joins the software session and preserves the last measured outcome.
 
 Motor Actions expose absolute encoder targets or relative encoder-space degrees. Actions acquires the fresh starting measurement and owns the move; PlatformKit owns conversion and final target bounds. RobotInteraction teaches axis selection and composition using these declarations.
 
 ### Reflexive business facts
 
 NexArmControlService owns connection/recovery intent and jogging/tracking phases. Its local passive State includes the latest connected-session native positions in motor-ID order, receipt age in seconds, two-second freshness and connection identity. It never queries hardware; null positions are unknown and stale values are historical. Control availability retains its existing execution conditions and is not fabricated from target positions.
-
-NexArm.connection reads typed service observations, including the current motion owner and six per-motor target/result records. Targets, measured feedback and completion outcomes remain distinct. State reads do not query or move hardware, alter cancellation or change safety policy.
 
 actions.robot.motion independently exposes controller busy/locks/revision in Runtime and active targetCounts in Business without device I/O; reading actions.robot does not sample that controller. Assistant selects domain targets and measurements, excluding motionBusy/recovery/session identity. Targets are keyed by motor ID; trackingTargetCounts is ordered [motor 1/base, motor 4/pitch], in encoder counts. A connection-generation change discards the sampled controller target instead of combining it with a replacement connection. Unknown positions, age and goals encode explicit null.
 

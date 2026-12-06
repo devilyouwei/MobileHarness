@@ -643,6 +643,7 @@
 		EDB0C02FA336453D19103ADF /* MobileHarness/Agents/Support/Communication/AgentPeerTransport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/Agents/Support/Communication/AgentPeerTransport.swift; sourceTree = SOURCE_ROOT; };
 		EE23B785F7C19A6ED2439CBA /* MobileHarness/Actions/Support/Contracts/ActionDeclaration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/Actions/Support/Contracts/ActionDeclaration.swift; sourceTree = SOURCE_ROOT; };
 		0EDFF798B6AB8C8D2E82CA21 /* MobileHarness/Actions/Support/Contracts/ActionStateSchema.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/Actions/Support/Contracts/ActionStateSchema.swift; sourceTree = SOURCE_ROOT; };
+		AC7100000000000000000001 /* MobileHarness/Actions/Support/Contracts/ActionCapabilitySessions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/Actions/Support/Contracts/ActionCapabilitySessions.swift; sourceTree = SOURCE_ROOT; };
 		AD3CEE20428EA76858B419CF /* MobileHarness/Actions/Support/Contracts/ActionCapabilityTree.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/Actions/Support/Contracts/ActionCapabilityTree.swift; sourceTree = SOURCE_ROOT; };
 		BBA37220496A0AA238F5B879 /* MobileHarness/Actions/Support/Contracts/ActionCapabilityPrompt.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/Actions/Support/Contracts/ActionCapabilityPrompt.swift; sourceTree = SOURCE_ROOT; };
 		EE484E9843764CCC18751214 /* MobileHarness/Agents/SpeechPerception/Workflow/SpeechBoundaryPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/Agents/SpeechPerception/Workflow/SpeechBoundaryPolicy.swift; sourceTree = SOURCE_ROOT; };
@@ -2361,6 +2362,7 @@
 				0EDFF798B6AB8C8D2E82CA21 /* MobileHarness/Actions/Support/Contracts/ActionStateSchema.swift */,
 				24C15C6E3E1E85259AF3713A /* MobileHarness/Actions/Support/Contracts/ActionStateObservation.swift */,
 				AD3CEE20428EA76858B419CF /* MobileHarness/Actions/Support/Contracts/ActionCapabilityTree.swift */,
+				AC7100000000000000000001 /* MobileHarness/Actions/Support/Contracts/ActionCapabilitySessions.swift */,
 				BBA37220496A0AA238F5B879 /* MobileHarness/Actions/Support/Contracts/ActionCapabilityPrompt.swift */,
 				CC4DDC584D388BFDFB373912 /* MobileHarness/Actions/Support/Contracts/ActionExecutionBudget.swift */,
 				A8F7E788D421907CF0C2B390 /* MobileHarness/Actions/Support/Contracts/ActionExecutionContext.swift */,

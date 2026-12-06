@@ -2,6 +2,8 @@
 
 ## Actions execution chain coverage
 
+ActionsContainerTests verifies Actions-owned mount usage through the real Shell: successful and duplicate admissions, rejection, automatic context eviction, direct Tool independence and explicit reload.
+
 ActionsContainerTests exercises inert preparation, method-owned argument validation before effects, credentials, both call protocols, resource permits, budgets, output validation, bounded retention and joined cleanup. ActionsContainerTests also covers the execution Shell lifecycle (pause/resume joining resource and action cleanup, repeated-stop failure retention, preparation capacity); GatewayContainerTests binds the actual ActionsContainer Shell to Gateway with neutral endpoint/scope and root lifecycle fixtures. ContainerExecutionFixtures supplies legacy scenario constructors in tests only; production has no registry-based Gateway API. Synthetic business/native substitutes do not establish real-device or real-model acceptance.
 
 Suspension regressions cover Shell-only and native-only failures, their ordering in a combined failure, and closed admission after failed suspension.

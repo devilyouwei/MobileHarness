@@ -1,12 +1,12 @@
 # Database tests
 
-## 基础相册实施契约
+## Album contracts
 
-覆盖旧库丢弃／相册收录／保护保留／分页／删除清理／导入字节与权限失败，区别自动化与真机验收。
+The tests cover legacy database removal, album collection, retention protection, paging, deletion cleanup, import bytes and permission failures. Physical-device acceptance is tracked separately.
 
-Photography完成示例使用明确的“App相册”文案；保持与 Assistant Controls.md 各自的独立成功示例解析和不结束无关Task的断言。
+The Photography completion fixture uses the localized wording “App相册”. It and the Assistant Controls.md fixture exercise separate success examples and verify that unrelated Tasks remain active.
 
-## 文件归属
+## File ownership
 
 - [AlbumTests.swift](AlbumTests.swift)
 - [DatabaseTableRecordTests.swift](DatabaseTableRecordTests.swift)
@@ -14,7 +14,7 @@ Photography完成示例使用明确的“App相册”文案；保持与 Assistan
 - [SQLiteRecordSupport.swift](SQLiteRecordSupport.swift)
 - [SQLiteRecordTests.swift](SQLiteRecordTests.swift)
 - [StorageRepositoryContractTests.swift](StorageRepositoryContractTests.swift)
-- [StorageSchemaTests.swift](StorageSchemaTests.swift)
+- [StorageSchemaTests.swift](StorageSchemaTests.swift) owns the direct-store history workflow fixture used to verify that a conversation detail can retrieve its logged image.
 - [WorkspaceRepositoryTests.swift](WorkspaceRepositoryTests.swift)
 
-DatabaseTableRecordTests 验证 Writer 终态只写入 writer_executions、不写 agent_messages，以及权限退休失败记为 cleanup_failed 后可收尾。
+DatabaseTableRecordTests verifies that Writer terminal records go only to writer_executions and that cleanup can finish after a permission-retirement failure is recorded as cleanup_failed.

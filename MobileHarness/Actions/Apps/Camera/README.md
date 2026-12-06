@@ -43,7 +43,7 @@ CameraActionApp delegates capture configuration and preview selection to its bou
 
 ### Responsibilities and relationships
 
-Camera owns capture, cached previews and disposition. CameraActionApp binds eleven Capture functions, four Video functions, four Perception functions and private Album.perform. CameraExecutionEndpoint validates invocation scope; CameraCoordinator owns native capture and CameraPreviewStore owns temporary image state.
+Camera owns capture, cached previews and disposition. CameraActionApp binds capture, recording, vision and pose Actions under `Camera`, alongside the private `Camera.performAlbum` Tool. CameraExecutionEndpoint validates invocation scope; CameraCoordinator owns native capture and CameraPreviewStore owns temporary image state.
 
 Gateway delivers calls to registered functions. Agents chooses requests and policy, and App injects the foundation capabilities and manages the root lifecycle. Camera consumes FunctionContracts and selected foundation interfaces. Its implementation compiles in the Actions target.
 
@@ -53,7 +53,7 @@ Gateway delivers calls to registered functions. Agents chooses requests and poli
 | --- | --- |
 | [ActionNamespaces.swift](../../Support/Contracts/ActionNamespaces.swift) | Shared lens/type namespace; callable implementations belong to the ordinary services below |
 | [CameraCapabilities.swift](../../Support/Contracts/CameraCapabilities.swift) | Camera interface, capture argument ranges, lens types, receipts and failures |
-| [PerceptionActions.swift](CameraPerceptionCommands.swift) | Background vision and tracking commands openVision, closeVision, retryVision and flipVision, published at Camera.Perception |
+| [CameraPerceptionCommands.swift](CameraPerceptionCommands.swift) | Background vision and tracking commands openVision, closeVision, retryVision and flipVision, published directly under Camera |
 | [CameraCoordinator.swift](CameraCoordinator.swift) | Coordinator for capture, resource leases, previews, pose and public facts |
 | [CameraExecutionEndpoint.swift](CameraExecutionEndpoint.swift) | Invocation identity, session admission and typed receipts |
 | [CameraInteractionWorkflow.swift](CameraInteractionWorkflow.swift) | Single-slot UI submission, busy state and actual errors |
@@ -64,28 +64,17 @@ Gateway delivers calls to registered functions. Agents chooses requests and poli
 | [CameraRuntimePorts.swift](CameraRuntimePorts.swift) | Injected resource arbitration interface and runtime dependencies; perception connections are supplied by App composition |
 | [CameraStorageFactory.swift](CameraStorageFactory.swift) | Repository injection and photo retention policy selection |
 | [CameraCaptureWorkflow.swift](CameraCaptureWorkflow.swift) | PhotoDispositionWorkflow preserves committed saves alongside cue failures. Recording reuses the canonical open Action, stops on preparation failure and returns the actual recording receipt. |
-| [CaptureActions.swift](CameraCaptureCommands.swift) | Argument validation, capability calls and completion values |
-
-### Implementation ownership
-
-CameraActionApp, CameraCoordinator and CameraExecutionEndpoint live at the Camera root. Capability files are grouped by responsibility.
-
-| Directory | Responsibility |
-| --- | --- |
-| [Capture](README.md) | Photo and capture Actions, single-shot composition, photo sessions and activity events |
-| [Video](README.md) | Recording Actions and sessions |
-| [Perception](README.md) | Background vision and tracking Actions |
-| [Album](README.md) | Private album service |
-| [Preview](README.md) | App-owned in-memory photo State and explicit save policy |
-| [Runtime](README.md) | Injected resource arbitration, execution bindings and the single-slot interaction workflow |
+| [CameraCaptureCommands.swift](CameraCaptureCommands.swift) | Argument validation, capability calls and completion values |
+| [CameraVideoCommands.swift](CameraVideoCommands.swift) | Recording and video disposition commands |
+| [PhotoAlbumService.swift](PhotoAlbumService.swift) | Private album request binding and service |
 
 ### State, completion and cleanup
 
-CameraCoordinator owns native demand/leases; CameraPhotoSession joins capture and display feedback. CameraPreviewStore owns temporary bytes/selections/disposition. Persistent album storage remains1024 files/2GiB and cannot evict collected media. Background joins native work without deleting shared previews.
+CameraCoordinator owns native demand/leases; CameraPhotoSession joins capture and display feedback. CameraPreviewStore owns temporary bytes/selections/disposition. Persistent album storage is bounded to 1,024 files and 2 GiB and cannot evict collected media. Background joins native work without deleting shared previews.
 
 ### Interface and completion
 
-Capture exposes twelve functions under `Camera`. `Camera.savePhoto` validates the exact preview ID before it invokes the camera service. Album admission is described below.
+The following capture and preview commands belong to `Camera`. `Camera.savePhoto` validates the exact preview ID before it invokes the camera service. Album admission is described below.
 
 | Function | Arguments | Result and budget |
 | --- | --- | --- |
@@ -154,7 +143,7 @@ Minimize rejects conflicting photo work and hides rendering, retaining the photo
 
 The preview worker feeds one immutable display frame shared by both surfaces. A separate pose task exists only for visual demand. Enabling/disabling pose joins only that task, without cancelling preview or restarting hardware. Native lens changes invalidate old pose/gaze and join the perception/tracking scope before renewing frames; old mechanical targets cannot survive that scope. Model failure preserves preview. Photo and video modes share this graph; video installs a movie output without removing the preview source.
 
-Lens control is admitted by the same UI presentation projection used by buttons: the visible expanded Camera window takes priority; minimized/closed/fully covered camera windows yield to enabled visible Face vision. Other windows never acquire control. No visible camera surface means no holder. Capture.flip and Perception.flipVision have fixed sources; caller parameters cannot choose a more privileged source. Native switching stays in CameraCapturing. Requested facing is distinct from displayed actual facing and is published only after successful native completion.
+Lens control is admitted by the same UI presentation projection used by buttons: the visible expanded Camera window takes priority; minimized/closed/fully covered camera windows yield to enabled visible Face vision. Other windows never acquire control. No visible camera surface means no holder. Camera.flip and Camera.flipVision have fixed sources; caller parameters cannot choose a more privileged source. Native switching stays in CameraCapturing. Requested facing is distinct from displayed actual facing and is published only after successful native completion.
 
 Window lifecycle begin/end gates lens requests across real presentation completion. Beginning a transition joins an admitted native worker; closing rejects a busy photo session, while minimize/open/settings keep their explicit busy checks. At most one demand mutation and one native worker are admitted; excess requests fail rather than queue. Cancellation/background invalidates capture revision and UI generation. Presentation does not acknowledge photo success.
 
@@ -182,7 +171,7 @@ flowchart TB
 
 [CameraCaptureLimits](../../Support/Contracts/CameraCapabilities.swift) defines the Actions ranges for photo countdown (0–30 whole seconds), recording duration (1–600 whole seconds) and zoom (1–6×). Action declarations format their numeric constraints from those ranges. Argument decoding, complete settings validation, the capture override and countdown, and recording startup each validate at their own entry point. PlatformKit enforces native recording and device-specific zoom limits. UI owns the presented choices.
 
-Capture.configure applies supplied mode, countdown, flash, zoom and recording duration updates. Validation is pure; native capability checks remain in CameraCapturing. Failed mode/settings changes join rollback before reporting failure. Settings and supportedFlash/maximumZoom are exposed by actions.camera. CameraCountdown uses monotonic absolute deadlines inside photoTask; cancellation/background prevents the subsequent shutter and clears the display.
+Camera.configure applies supplied mode, countdown, flash, zoom and recording duration updates. Validation is pure; native capability checks remain in CameraCapturing. Failed mode/settings changes join rollback before reporting failure. Settings and supportedFlash/maximumZoom are exposed by Camera.presentation. CameraCountdown uses monotonic absolute deadlines inside photoTask; cancellation/background prevents the subsequent shutter and clears the display.
 
 Camera.startRecording returns the recording ID at native startup and releases its scheduled slot. The recording session keeps the camera until finalization. Camera.takePhoto reports resourceBusy while recording. Camera.stopRecording joins finalization and returns the ready clip for saveVideo or ignoreVideo.
 
@@ -216,7 +205,7 @@ History prompt images come from request logs, independently of current preview S
 
 Camera runtime ports carry PlatformKit.MediaSignalListener<CameraFrame> from native capture. Camera execution retains hardware authority; perception consumers own listener iteration, detachment and joined processing. Returning a preview handle confirms native capture admission, while photo/video calls retain their existing terminal completion semantics.
 
-Camera.showPose and its typed output port/presenter belong to Camera/Perception. UIActionApp does not register camera presentation.
+Camera.showPose delegates to the Camera App’s pose presenter. UIActionApp does not register camera presentation.
 
 ### Public State observations
 
@@ -224,7 +213,7 @@ Camera.presentation projects retained controls, recording and lens presentation.
 
 ### Perception implementation
 
-CameraPerception controls background visual demand. PoseDisplay sends camera-owned pose overlays through CameraPosePresenter. Gaze commands belong to Avatar.Gaze. The receiving endpoint checks frame identity, session and sequence. Camera preview can continue when pose inference fails.
+CameraPerception controls background visual demand. PoseDisplay sends camera-owned pose overlays through CameraPosePresenter. Gaze commands belong to the Avatar App. The receiving endpoint checks frame identity, session and sequence. Camera preview can continue when pose inference fails.
 
 PoseOverlay encodes each joint as three integers. Coordinates use ten-thousandths of the image dimensions and confidence uses thousandths. The action validates rotation, timestamp, payload size and the 17 joints per detected person. An empty people array clears the overlay. Timing statistics describe inference and queueing before the renderer receives the result.
 

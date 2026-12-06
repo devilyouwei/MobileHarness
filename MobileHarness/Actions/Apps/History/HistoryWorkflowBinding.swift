@@ -32,34 +32,4 @@ extension ConversationHistoryWorkflow {
             startNew: startNew, summarize: summarize, readConversation: readConversation,
             readMessage: readMessage, readPage: readPage, readArchives: readArchives)
     }
-
-    /// Reuses the same paged history presentation for a separately scoped Agent repository.
-    @MainActor public static func records(
-        store: AssistantHistoryStore, state: ConversationHistoryState,
-        mutate: @escaping @MainActor (String, String?) async throws -> Void
-    )
-        -> ConversationHistoryWorkflow
-    {
-        let readSnapshot: @MainActor () async throws -> HistorySnapshotReply = {
-            let snapshot = try await HistoryPresentationAdapter.listPresentation(store)
-            return HistorySnapshotReply(snapshot, checkpointError: await store.lastCheckpointError)
-        }
-        return ConversationHistoryWorkflow(
-            state: state, clearLogs: { try await mutate("clearLogs", $0) }, prepare: {}, readSnapshot: readSnapshot,
-            deleteArchive: { id in
-                try await mutate("delete", id)
-            },
-            startNew: {
-                try await mutate("startNew", nil)
-            },
-            summarize: { id in
-                try await mutate("title", id)
-            },
-            readConversation: { try await HistoryPresentationAdapter.conversation(store.page($0)) },
-            readMessage: { try await HistoryPresentationAdapter.conversation(store.message($0)) },
-            readPage: { try await HistoryPresentationAdapter.conversation(store.page($0, after: $1, taskID: $2)) },
-            readArchives: { cursor in
-                try await store.archivePage(before: cursor).map { try HistoryPresentationAdapter.conversation($0) }
-            })
-    }
 }

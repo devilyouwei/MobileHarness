@@ -54,21 +54,21 @@ flowchart LR
 
 ```mermaid
 flowchart TD
-    Entry[DeviceActionApp] --> Nodes[Clock / Locale / Power / Network / Permissions / Audio / Accessibility]
-    Nodes --> Native[Typed native readings]
+    Entry[DeviceActionApp] --> Readers[Clock / Locale / Power / Network / Permissions / Audio / Accessibility]
+    Readers --> Native[Typed native readings]
     Native --> Facts[App-owned projection structs]
     Facts --> State[Annotated read-only State]
 ```
 
-| Directory | Canonical State | Meaning |
+| Reader | Canonical State | Meaning |
 | --- | --- | --- |
-| [Clock](README.md) | Device.clock | Local date/time, weekday and time zone |
-| [Locale](README.md) | Device.locale; Device.applicationLanguage | System locale and selected application language, kept separate |
-| [Power](README.md) | Device.battery; Device.thermal | Battery/low-power and thermal classifications |
-| [Network](README.md) | Device.network | Latest native path observation and timestamp |
-| [Permissions](README.md) | Device.permissions | Existing authorization status only |
-| [Audio](README.md) | Device.audio | Native route, mute and interruption facts |
-| [Accessibility](README.md) | Device.accessibility | Accessibility settings without mutation |
+| [Clock](DeviceClockReadings.swift) | Device.clock | Local date/time, weekday and time zone |
+| [Locale](DeviceLocaleReadings.swift) | Device.locale; Device.applicationLanguage | System locale and selected application language, kept separate |
+| [Power](DevicePowerReadings.swift) | Device.battery; Device.thermal | Battery/low-power and thermal classifications |
+| [Network](DeviceNetworkReadings.swift) | Device.network | Latest native path observation and timestamp |
+| [Permissions](DevicePermissionsReadings.swift) | Device.permissions | Existing authorization status only |
+| [Audio](DeviceAudioReadings.swift) | Device.audio | Native route, mute and interruption facts |
+| [Accessibility](DeviceAccessibilityReadings.swift) | Device.accessibility | Accessibility settings without mutation |
 
 Each observation file co-locates its implementation service and reflected projection structs. [DeviceNativeProjection.swift](DeviceNativeProjection.swift) formats one native Date/TimeZone pair into a coherent local time, offset and weekday. [Resources](Resources) provides bilingual descriptions of all exposed fields. Interpretation and unknown values are explained in the State catalog; no workflow guide is required.
 
