@@ -47,7 +47,7 @@ Browse opens a Web window or loads a URL into an explicitly targeted Web window.
 
 ### Scroll receipt
 
-The up, down, top and bottom commands on Web.navigate clear the previous Web image before invoking the presenter's scroll method. Once WebKit returns its measured change, the service returns windowID, command, scroll.deltaY (signed CSS pixels) and scroll.atBoundary (the edge in the requested direction). A zero displacement at that edge confirms the window was already there. The caller can inspect text or request a fresh screenshot separately. Errors from the scroll operation propagate to its caller.
+The mounted guide uses the windowID from Web.screenshot or the Web receipt for document scrolling. Direction follows document position: down reveals later content. The up, down, top and bottom commands on Web.navigate clear the previous Web image before invoking the presenter's scroll method. Once WebKit returns its measured change, the service returns windowID, command, scroll.deltaY (signed CSS pixels) and scroll.atBoundary (the edge in the requested direction). A zero displacement at that edge confirms the window was already there. The caller can inspect text or request a fresh screenshot separately. Errors from the scroll operation propagate to its caller.
 
 ### Current screenshot State
 
@@ -57,7 +57,7 @@ The asynchronous screenshotSnapshot() capability returns the current shared imag
 
 WebActionApp.screenshot reads the current image through BrowserPage. Every loaded consumer receives the same current image; conversation identity does not filter it. Action state readers supply byte-free diagnostic facts. Image-bearing receipts reference the screenshot by ID. The model request log records the actual attachment.
 
-Web.tap takes the current Web screenshotID as snapshotID and normalized coordinates. It checks the window, renderer and viewport identity, consumes the image and returns activated after link or button dispatch. Inspect the destination separately.
+WebExecutionService assigns web_snapshot_N when capturing the viewport. The receipt and screenshot State share that reference. Web.tap takes the current Web screenshotID as snapshotID and normalized coordinates. It checks the window, renderer and viewport identity, consumes the image and returns activated after link or button dispatch. Inspect the destination separately.
 
 ### Public State observations
 

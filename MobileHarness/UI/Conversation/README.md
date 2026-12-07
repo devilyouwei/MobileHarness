@@ -14,7 +14,7 @@ UIHomeContainer creates ConversationState, HomeNoticeState, HomeEffectsWorkflow 
 | HomeNoticeState.swift | Single application notice, deduplication and expiry |
 | HomeEffectsWorkflow.swift | Reply caption opacity |
 
-Root hosts the [runtime log](../Components/RuntimeLog/README.md), navigation, background gradient and transient toast. The home surface reads production state. [UI root](../README.md) · [Native components](../Components/README.md)
+Root hosts the [runtime log](../Components/RuntimeLog/README.md), navigation, background gradient and transient toast. HomeNoticeState assigns a new toast_N reference to each presentation; runtime issues keep their own identity for deduplication and native dismissal. The home surface reads production state. [UI root](../README.md) · [Native components](../Components/README.md)
 
 ## Captions, expression and interaction
 

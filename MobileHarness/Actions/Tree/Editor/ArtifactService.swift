@@ -519,7 +519,7 @@ public actor ArtifactService: ArtifactCapability, ArtifactStreaming {
             session.revision = project.revision
             sessions[editorID] = session
             return try encode([
-                "workspaceID": project.id.rawValue, "revision": project.revision.uuidString,
+                "workspaceID": project.id.rawValue,
                 "summary": String((args["summary"] ?? ArtifactText.saved.localized(in: language())).prefix(512)),
                 "verification": session.verification,
             ])

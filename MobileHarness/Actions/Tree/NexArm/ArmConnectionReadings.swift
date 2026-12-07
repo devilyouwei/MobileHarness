@@ -29,7 +29,6 @@ struct ArmConnectionFacts: ActionStateReflecting {
     let foreground: Bool
     let cleanupPending: Bool
     let recovery: String
-    let connectionID: String
     let feedbackHealthy: Bool?
     let queriesQuarantined: Bool
     let problem: String?

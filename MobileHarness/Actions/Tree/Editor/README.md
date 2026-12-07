@@ -95,6 +95,6 @@ ArtifactWorkspace validates formats and delegates current-directory storage to S
 The neutral repository indexes files in shared SQLite; source bytes live only in StorageFiles at
 writer/workspace_N/relative-path. Checkpoints replace current files, and finish marks the current content
 accepted after rendering. No historical version catalogue or restore-version tool exists. The UUID
-current token fences stale publication; it is not a retained version. Temporary editor savepoints are
+current token fences stale publication internally. A successful publish returns workspaceID, summary and verification. Temporary editor savepoints are
 in-memory undo state for one active session. Web/render/export snapshots remain separately owned,
 short-lived copies and never create workspace history. Missing files fail explicitly. Deletion requires an inactive workspace without a write lease.

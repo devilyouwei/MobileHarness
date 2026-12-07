@@ -15,6 +15,8 @@ Wait for the returned snapshotID and component inventory. Use a componentID and 
 ```xml
 <UI.operate snapshotID="{snapshotID}" componentID="{componentID}" operation="activate"/>
 ```
+For scrolling inside a Web page, use Web.navigate with the Web windowID and command down to read farther down, or up to read earlier content. A web_snapshot_ ID identifies the Web viewport.
+
 Use tap/swipe only with coordinates from that snapshot. Refresh after a surface change or successful input; stale snapshots are not a basis for retrying an old click. Inspect the next visible or business State to verify the result. UI.screenshots supplies images separately from text.
 
 # Finish presentation

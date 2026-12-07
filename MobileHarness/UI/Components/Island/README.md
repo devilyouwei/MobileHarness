@@ -14,7 +14,7 @@ IslandSystemPresentation projects a bounded snapshot into ActivityKit. The widge
 
 Built-in activity labels opt into locale resolution; free-form content and user-provided details remain verbatim. The system snapshot carries an optional language code. The WidgetKit extension resolves its own paused, stale and ended labels through its bundled catalog, using English for snapshots without a language code.
 
-End is idempotent for an absent activity under the same owner and a nondecreasing revision. An end received before first presentation records a fence in the existing bounded ledger, preventing late older content from appearing. A retry after local removal can still join system reconciliation. Owner, positive revision, root availability and ledger capacity checks remain enforced; explicit remove retains its strict existing-activity contract.
+The activity ledger retains a stable activity_N reference for each native identity through updates and end retries. End is idempotent for an absent activity under the same owner and a nondecreasing revision. An end received before first presentation records a fence in the existing bounded ledger, preventing late older content from appearing. A retry after local removal can still join system reconciliation. Owner, positive revision, root availability and ledger capacity checks remain enforced; explicit remove retains its strict existing-activity contract.
 
 ## Admission and ordering
 

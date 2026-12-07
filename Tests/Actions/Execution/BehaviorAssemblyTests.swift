@@ -25,6 +25,7 @@ private actor BehaviorEndpoint: ExpressionPresentationCapability, AvatarPresenta
     func screenshotSnapshot() throws -> MultimodalContextSnapshot {
         .init(facts: Data("{}".utf8))
     }
+    func resolveActivity(_ reference: String) throws -> UUID { throw CancellationError() }
     func performIsland(_ command: IslandCommand, context: IslandActionContext) async throws -> IslandReceipt {
         throw CancellationError()
     }

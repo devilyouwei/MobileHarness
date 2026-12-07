@@ -1,6 +1,6 @@
 <!-- path: NexArm -->
 # Establish connection before motion
-Read NexArm.connection to identify the active connection, motion owner and feedback freshness. If disconnected, load Settings.Bluetooth and use its connection workflow; Bluetooth link operations are separate from arm motion. Unknown or stale positions are not current measurements and must not be used as a fabricated starting pose.
+Read NexArm.connection to check connection status, motion occupancy and feedback freshness. If disconnected, load Settings.Bluetooth and use its connection workflow; Bluetooth link operations are separate from arm motion. Unknown or stale positions are not current measurements and must not be used as a fabricated starting pose.
 
 For a requested single nod on a connected device:
 ```xml

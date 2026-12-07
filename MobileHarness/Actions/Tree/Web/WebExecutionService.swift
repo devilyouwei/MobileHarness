@@ -26,6 +26,7 @@ public struct WebScreenshotImage: Sendable {
     private let createPage: @MainActor @Sendable (UUID, String?) throws -> any WebPagePresenting
     private let removePage: @MainActor @Sendable (UUID) -> Void
     private let pageForWindow: @MainActor @Sendable (UUID) -> (any WebPagePresenting)?
+    private var screenshotNumber: UInt64 = 0
     private var operationWindowID: UUID?
     private let prepareImage: @Sendable (Data) async throws -> WebScreenshotImage
     private struct Screenshot {
@@ -185,7 +186,9 @@ public struct WebScreenshotImage: Sendable {
         if image {
             do {
                 guard let window, let identity = page.snapshotIdentity else { throw WebPageError.notVisible }
-                let id = "web_snapshot_" + UUID().uuidString
+                guard screenshotNumber < UInt64.max else { throw WebPageError.unavailable }
+                screenshotNumber += 1
+                let id = "web_snapshot_\(screenshotNumber)"
                 let bytes = try await page.snapshot(inputID: id)
                 let prepared = try await prepareImage(bytes)
                 try Task.checkCancellation()

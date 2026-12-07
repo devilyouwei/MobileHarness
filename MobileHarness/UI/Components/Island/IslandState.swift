@@ -4,6 +4,7 @@ import Observation
 
 public struct IslandActivity: Identifiable, Equatable, Sendable {
     public let id: UUID
+    public let reference: String
     public let owner: String
     public var revision: UInt64
     public var order: UInt64 = 0
@@ -37,9 +38,10 @@ public struct IslandActivity: Identifiable, Equatable, Sendable {
     public private(set) var systemStatus = IslandSystemStatus.unsupported
     public private(set) var systemError: String?
     @ObservationIgnored private var slots: [String: UUID] = [:]
+    @ObservationIgnored private var activityNumber: UInt64 = 0
     @ObservationIgnored private var publication: UInt64 = 0
     @ObservationIgnored private var stopped = false
-    @ObservationIgnored private var ledger: [UUID: (owner: String, revision: UInt64)] = [:]
+    @ObservationIgnored private var ledger: [UUID: (owner: String, revision: UInt64, reference: String)] = [:]
     @ObservationIgnored private var systemPresentation: IslandSystemPresentation?
     @ObservationIgnored private var attentionOverride: (id: UUID, token: String)?
     public private(set) var replacesSystemStatusBar = false
@@ -229,6 +231,20 @@ public struct IslandActivity: Identifiable, Equatable, Sendable {
         }
         return id
     }
+    public func reference(for id: UUID) -> String? { ledger[id]?.reference }
+
+    public func resolveActivity(_ reference: String) throws -> UUID {
+        guard let id = ledger.first(where: { $0.value.reference == reference })?.key else { throw IslandError.missing }
+        return id
+    }
+
+    private func activityReference(for id: UUID) throws -> String {
+        if let reference = ledger[id]?.reference { return reference }
+        guard activityNumber < UInt64.max else { throw IslandError.capacity }
+        activityNumber += 1
+        return "activity_\(activityNumber)"
+    }
+
     public func end(id: UUID, owner: String, revision: UInt64) async throws {
         try Task.checkCancellation()
         let expected = generation
@@ -245,7 +261,7 @@ public struct IslandActivity: Identifiable, Equatable, Sendable {
                 guard ledger.count < 256 else { throw IslandError.capacity }
             }
             // End may precede a coalesced first present or retry a locally applied end.
-            ledger[id] = (owner, revision)
+            ledger[id] = (owner, revision, try activityReference(for: id))
         }
         try await flushSystem(expectedGeneration: expected)
     }
@@ -287,6 +303,7 @@ public struct IslandActivity: Identifiable, Equatable, Sendable {
         } else if ledger.count >= 256 {
             throw IslandError.capacity
         }
+        let reference: String
         let previousContent = activities.first { $0.id == id }?.content
         if let i = activities.firstIndex(where: { $0.id == id }) {
             guard activities[i].owner == owner else { throw IslandError.owner }
@@ -298,6 +315,7 @@ public struct IslandActivity: Identifiable, Equatable, Sendable {
                 attentionOverride = nil
             }
             publication &+= 1
+            reference = activities[i].reference
             activities[i].order = publication
             activities[i].revision = revision
             activities[i].content = content
@@ -305,9 +323,13 @@ public struct IslandActivity: Identifiable, Equatable, Sendable {
             guard creating else { throw IslandError.missing }
             guard activities.count < 8 else { throw IslandError.capacity }
             publication &+= 1
-            activities.append(.init(id: id, owner: owner, revision: revision, order: publication, content: content))
+            reference = try activityReference(for: id)
+            activities.append(
+                .init(
+                    id: id, reference: reference, owner: owner, revision: revision,
+                    order: publication, content: content))
         }
-        ledger[id] = (owner, revision)
+        ledger[id] = (owner, revision, reference)
         if let old = previousContent?.detail?.thumbnail, old != content.detail?.thumbnail { thumbnails[old] = nil }
         if let image = content.detail?.thumbnail { thumbnails[image]?.activityID = id }
         if content.detail != nil {
@@ -327,7 +349,7 @@ public struct IslandActivity: Identifiable, Equatable, Sendable {
         guard let i = activities.firstIndex(where: { $0.id == id }) else { throw IslandError.missing }
         guard activities[i].owner == owner else { throw IslandError.owner }
         guard revision > activities[i].revision else { throw IslandError.stale }
-        ledger[id] = (owner, revision)
+        ledger[id] = (owner, revision, activities[i].reference)
         if let image = activities[i].content.detail?.thumbnail { thumbnails[image] = nil }
         activities.remove(at: i)
         presentation[id] = nil

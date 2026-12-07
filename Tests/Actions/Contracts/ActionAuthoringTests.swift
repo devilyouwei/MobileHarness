@@ -478,6 +478,19 @@ private final class MediaStateOwner: Sendable {
     func readAccessibility() throws -> NativeAccessibilityReading { throw Failure.unavailable }
 }
 
+@Test func modelFacingStateOmitsInternalIdentities() {
+    func names(_ schema: ActionStateSchema) -> Set<String> {
+        guard case .object(let fields) = schema else { return [] }
+        return Set(fields.map(\.name))
+    }
+    let activity = names(IslandActivityFacts.stateSchema)
+    #expect(activity.contains("id") && !activity.contains("owner"))
+    let navigation = names(NavigationFacts.stateSchema)
+    #expect(navigation.contains("currentPage") && !navigation.contains("itemID"))
+    let arm = names(ArmConnectionFacts.stateSchema)
+    #expect(arm.contains("connected") && !arm.contains("connectionID"))
+}
+
 @Test(.actionCatalog) @MainActor func deviceStatesLoadIndependentlyWithoutStartupPolicyOrActionGrants() async throws {
     let native = DeviceFactsFixture()
     let catalog = try CapabilityCatalog(modules: [

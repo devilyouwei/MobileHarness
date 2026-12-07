@@ -273,23 +273,6 @@
         }
       }
     },
-    "connection.fields.connectionID.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Connection i d."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "当前connectionID。"
-          }
-        }
-      }
-    },
     "connection.fields.controlAvailable.doc": {
       "extractionState": "manual",
       "localizations": {

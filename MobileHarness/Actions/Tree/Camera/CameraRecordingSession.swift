@@ -18,6 +18,7 @@ import UI
     private let activity: @MainActor (String?) -> Void
     private var startTask: Task<CameraVideoReceipt, any Error>?
     private var completion: Task<CameraVideoReceipt, any Error>?
+    private var recordingNumber: UInt64 = 0
     private var nativeID: String?
     private var audioHeld = false
     private var mayResumeAudio = true
@@ -42,7 +43,7 @@ import UI
         }
     }
     var hasClip: Bool { clip != nil }
-    var id: String? { clip?.id ?? nativeID }
+    var id: String? { clip?.id ?? (nativeID == nil ? nil : activityState.recording.id) }
     init(
         camera: any CameraCapturing, photos: MediaStore, presentation: any CameraPresenting,
         activityState: CameraActivityState,
@@ -106,12 +107,15 @@ import UI
                 let rotation = try await presentation.waitForPhotoCaptureRotation()
                 try Task.checkCancellation()
                 guard foreground() else { throw CameraControlError.notForeground }
-                let id = try await camera.beginRecording(durationSeconds: duration, rotation: CGFloat(rotation))
-                nativeID = id
+                guard recordingNumber < UInt64.max else { throw CameraControlError.unavailable }
+                let native = try await camera.beginRecording(durationSeconds: duration, rotation: CGFloat(rotation))
+                nativeID = native
+                recordingNumber += 1
+                let id = "recording_\(recordingNumber)"
                 phase(.recording, id: id)
-                completion = Task { try await finish(id: id, owner: owner) }
+                completion = Task { try await finish(native: native, id: id, owner: owner) }
                 if Task.isCancelled {
-                    _ = try? await camera.stopRecording(id)
+                    _ = try? await camera.stopRecording(native)
                     _ = await completion?.result
                     throw CancellationError()
                 }
@@ -140,9 +144,9 @@ import UI
         defer { audioHeld = false }
         try await releaseAudio(mayResumeAudio && foreground())
     }
-    private func finish(id: String, owner: StorageOwner) async throws -> CameraVideoReceipt {
+    private func finish(native: String, id: String, owner: StorageOwner) async throws -> CameraVideoReceipt {
         do {
-            let movie = try await camera.waitForRecording(id)
+            let movie = try await camera.waitForRecording(native)
             nativeID = nil
             clip = Clip(id: id, movie: movie, owner: owner)
             phase(.finishing, id: id)
@@ -184,7 +188,7 @@ import UI
                     ? "The recording reached the file size limit. Save or discard it." : nil))
         return CameraVideoReceipt(
             recordingID: selected.id, state: "ready", mediaID: mediaID,
-            durationSeconds: info.duration, stopReason: selected.movie.stopReason, fileName: file.lastPathComponent)
+            durationSeconds: info.duration, stopReason: selected.movie.stopReason, fileName: mediaID + ".mov")
     }
     func stop(_ id: String) async throws -> CameraVideoReceipt {
         guard self.id == id || activityState.recording.id == id, let completion else {

@@ -57,7 +57,7 @@ enum UIObservation {
         -> MultimodalContextSnapshot
     {
         guard let notices = source.notices else { throw PresentationInteractionFailure(cause: .unavailable) }
-        let value = notices.visibleNotice.map { ToastInfo(id: $0.id, tone: $0.tone == .info ? "info" : "error") }
+        let value = notices.visibleNotice.map { ToastInfo(id: $0.reference, tone: $0.tone == .info ? "info" : "error") }
         return .init(facts: try JSONEncoder().encode(value))
     }
 
@@ -80,7 +80,7 @@ public final class PresentationSnapshots: Sendable {
             return try ActionStateProjection.snapshot(
                 NavigationFacts(
                     depth: s.path.count, path: value.path.map(\.rawValue), phase: value.phase.rawValue,
-                    currentPage: value.current?.page.rawValue, itemID: value.current?.itemID,
+                    currentPage: value.current?.page.rawValue,
                     overlay: value.overlay?.rawValue, content: value.content.rawValue,
                     available: s.isPresentationAvailable))
         }
@@ -143,7 +143,6 @@ struct NavigationFacts: ActionStateReflecting {
     let path: [String]
     let phase: String
     let currentPage: String?
-    let itemID: String?
     let overlay: String?
     let content: String
     let available: Bool

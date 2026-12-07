@@ -81,4 +81,4 @@ Typed camera intent also includes perceptionOpen/perceptionClose/perceptionFlip/
 
 ## Capture enhancement requests
 
-CameraInput maps to a bounded CameraCaptureIntent. The role validates camera settings and recording IDs before direct Tool calls. Start acknowledges native startup. Stop uses the returned ID and joins finalization.
+CameraInput maps to a bounded CameraCaptureIntent. The role validates camera settings and canonical recording_N references before direct Tool calls. Start acknowledges native startup. Stop uses the returned ID and joins finalization.

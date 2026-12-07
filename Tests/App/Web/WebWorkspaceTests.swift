@@ -265,6 +265,7 @@ private func webWindowInput(_ command: String, windowID: String? = nil, extra: [
     let (windows, page, service, window) = try await currentWebScreenshotFixture()
     _ = try await service.perform("snapshot", invocation: webWindowInput("snapshot", windowID: window))
     let id = try #require(try await service.screenshotSnapshot().images.first?.id)
+    #expect(id == "web_snapshot_1")
     func tap(_ id: String) async throws -> String {
         try await service.perform(
             "tap", invocation: webWindowInput("tap", extra: ["snapshotID": id, "x": "0.4", "y": "0.46"]))
@@ -273,6 +274,9 @@ private func webWindowInput(_ command: String, windowID: String? = nil, extra: [
     #expect(try await tap(id).contains("activated"))
     await #expect(throws: WebPageError.staleSnapshot) { try await tap(id) }
     #expect(page.taps == 1)
+    _ = try await service.perform("snapshot", invocation: webWindowInput("snapshot", windowID: window))
+    #expect(try await service.screenshotSnapshot().images.first?.id == "web_snapshot_2")
+    await #expect(throws: WebPageError.staleSnapshot) { try await tap(id) }
     await service.stop()
     await windows.stop()
 }

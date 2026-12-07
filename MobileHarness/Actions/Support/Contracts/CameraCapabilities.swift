@@ -233,6 +233,14 @@ extension CameraControlCapability {
 }
 
 public struct CameraVideoReceipt: Codable, Sendable, Equatable {
+    public static func isRecordingReference(_ value: String) -> Bool {
+        let prefix = "recording_"
+        guard value.hasPrefix(prefix), let number = UInt64(value.dropFirst(prefix.count)), number > 0 else {
+            return false
+        }
+        return value == "recording_\(number)"
+    }
+
     public let recordingID: String
     public let state: String
     public let mediaID: String?

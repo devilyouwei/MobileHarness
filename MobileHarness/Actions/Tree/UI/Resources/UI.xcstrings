@@ -364,13 +364,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Stable activity UUID from ui.island."
+            "value": "Current activity reference from UI.island."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "来自 ui.island 的稳定活动 UUID。"
+            "value": "使用 UI.island 中的活动编号。"
           }
         }
       }
@@ -660,23 +660,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "稳定活动标识。"
-          }
-        }
-      }
-    },
-    "island.fields.activities.fields.owner.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Business activity owner."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "业务活动所有者。"
           }
         }
       }
@@ -1191,23 +1174,6 @@
         }
       }
     },
-    "navigation.fields.itemID.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Current page item identifier."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "当前页面条目标识。"
-          }
-        }
-      }
-    },
     "navigation.fields.overlay.doc": {
       "extractionState": "manual",
       "localizations": {
@@ -1418,13 +1384,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "New stable activity UUID for this activity."
+            "value": "Omit to create an activity. Use its returned reference for updates."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "此活动的新稳定 UUID。"
+            "value": "创建时省略，更新时使用返回的活动编号。"
           }
         }
       }
@@ -1707,7 +1673,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Stable activity UUID from ui.island."
+            "value": "Current activity reference from UI.island."
           }
         },
         "zh-Hans": {
@@ -1911,13 +1877,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Scroll the App-owned region under a point in the screenshot. Direction is the motion of the finger."
+            "value": "Swipe a Home control captured by UI.snapshot. Direction is finger motion. For Web page scrolling use Web.navigate with windowID and command."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "在截图位置上的 App 自有区域上下滑动。"
+            "value": "在 UI.snapshot 截取的 Home 控件上滑动，方向指手指移动方向。网页滚动用 Web.navigate，传 windowID 和 command。"
           }
         }
       }

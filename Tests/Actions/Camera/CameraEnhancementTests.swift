@@ -249,10 +249,12 @@ private actor RecordingCameraFixture: CameraCapturing {
         return id
     }
     func waitForRecording(_ id: String) async throws -> CameraMovie {
+        #expect(id == self.id)
         if let terminal { return terminal }
         return try await withCheckedThrowingContinuation { waiter = $0 }
     }
     func stopRecording(_ id: String) -> CameraMovie {
+        #expect(id == self.id)
         complete("stopped")
         return terminal!
     }
@@ -304,6 +306,8 @@ private actor RecordingCameraFixture: CameraCapturing {
     #expect(await native.trace == ["video:true", "settings:off:2.0", "start"])
     #expect(await native.duration == 10)
     #expect(ui.island.headerActivity?.content.title == "Recording")
+    #expect(start.recordingID == "recording_1")
+    await #expect(throws: CameraControlError.unavailable) { _ = try await session.stop("recording_2") }
     #expect(activityState.recording.id == start.recordingID)
     #expect(ui.camera.snapshot.settings.mode == "video" && ui.camera.snapshot.settings.flash == "off")
     #expect(ui.camera.snapshot.settings.zoom == 2 && ui.camera.snapshot.settings.delaySeconds == 3)
@@ -322,6 +326,7 @@ private actor RecordingCameraFixture: CameraCapturing {
     let ready = try await session.stop(start.recordingID)
     try session.requirePhotoAccess()
     #expect(ready.state == "ready" && ready.mediaID != nil)
+    #expect(ready.fileName == ready.mediaID.map { $0 + ".mov" })
     #expect(audio == ["pause", "resume"])
     #expect(activities.contains("Recording") && activities.contains("Finalizing"))
     #expect(try await store.albumPage().items.isEmpty)
@@ -650,7 +655,7 @@ private actor AutomaticCaptureProbe: CameraControlCapability {
     func startRecording(durationSeconds: Int?, invocation: any FunctionInput) throws -> CameraVideoReceipt {
         trace.append("video:\(durationSeconds ?? 600)")
         if failCapture { throw CameraControlError.busy }
-        return .init(recordingID: "11111111-2222-4333-8444-555555555555", state: "recording")
+        return .init(recordingID: "recording_1", state: "recording")
     }
 }
 

@@ -30,6 +30,7 @@ public final class PresentationInteraction {
             let expiresAt: ContinuousClock.Instant
         }
 
+        private var snapshotNumber: UInt64 = 0
         private var captures: [Capture] = []
         private var inFlight = false
         private var stopped = false
@@ -80,8 +81,10 @@ public final class PresentationInteraction {
                     id: windowID, generation: homeGeneration, sceneGeneration: sceneGeneration)
                 let image = try source.screenshot()
                 try Task.checkCancellation()
+                guard snapshotNumber < UInt64.max else { throw PresentationCaptureError.unavailable }
+                snapshotNumber += 1
                 let receipt = Receipt(
-                    snapshotID: "ui_snapshot_" + UUID().uuidString, targetID: reference, capturedAt: .now,
+                    snapshotID: "ui_snapshot_\(snapshotNumber)", targetID: reference, capturedAt: .now,
                     width: image.width, height: image.height, components: image.visibleComponents)
                 let windowRevision = try windows.find(windowID).revision
                 let capture = Capture(

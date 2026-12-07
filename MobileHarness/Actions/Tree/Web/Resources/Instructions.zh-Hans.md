@@ -10,6 +10,13 @@
 ```
 通过 Web.pages 区分窗口。在已有窗口浏览或导航会改变内容，下一次观测中确认目标，不要假设点链接就已经成功。
 
+# 滚动网页
+要查看页面下方的内容（手指上滑），使用 Web.screenshot 或刚才 Web 操作结果中的 windowID：
+```xml
+<Web.navigate windowID="{windowID}" command="down"/>
+```
+查看上方内容用 up，到页首或页尾用 top 或 bottom。滚动只需 windowID 和 command。再次滚动前查看 scroll.deltaY 和 scroll.atBoundary。需要新画面时，对同一窗口调用 Web.snapshot。
+
 # 坐标输入必须使用新截图
 ```xml
 <Web.snapshot windowID="{windowID}"/>

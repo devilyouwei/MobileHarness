@@ -58,11 +58,11 @@ Motor Actions expose absolute encoder targets or relative encoder-space degrees.
 
 ### Reflexive business facts
 
-NexArmControlService owns connection/recovery intent and jogging/tracking phases. Its local passive State includes the latest connected-session native positions in motor-ID order, receipt age in seconds, two-second freshness and connection identity. It never queries hardware; null positions are unknown and stale values are historical. Control availability retains its existing execution conditions and is not fabricated from target positions.
+NexArmControlService owns connection/recovery intent and jogging/tracking phases. Its local passive State includes the latest connected-session native positions in motor-ID order, receipt age in seconds, two-second freshness and connection status. It never queries hardware; null positions are unknown and stale values are historical. Control availability retains its existing execution conditions and is not fabricated from target positions.
 
 actions.robot.motion independently exposes controller busy/locks/revision in Runtime and active targetCounts in Business without device I/O; reading actions.robot does not sample that controller. Assistant selects domain targets and measurements, excluding motionBusy/recovery/session identity. Targets are keyed by motor ID; trackingTargetCounts is ordered [motor 1/base, motor 4/pitch], in encoder counts. A connection-generation change discards the sampled controller target instead of combining it with a replacement connection. Unknown positions, age and goals encode explicit null.
 
-Business holds connection/control availability, jogging/tracking, measured positions with receipt age/freshness, active targets and per-axis outcomes. Runtime holds controller busy/locks/result revision, recovery stage, connection identity, foreground and cleanup. These are separate classifications in one State read, with no model-specific convenience snapshot.
+Business holds connection/control availability, jogging/tracking, measured positions with receipt age/freshness, active targets and per-axis outcomes. Runtime holds controller busy/locks/result revision, recovery stage, foreground and cleanup. These are separate classifications in one State read, with no model-specific convenience snapshot.
 
 Each axis Business.lastResult has a finite outcome vocabulary: arrived, notReached, timedOut, cancelled or unconfirmed. Runtime.lastFailure retains the original native/admission/transport code. Unconfirmed establishes neither arrival nor physical damage. This projection does not alter the controller, motion, cancellation or recovery policies. Connection phase and control eligibility are separately described in State metadata.
 

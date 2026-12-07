@@ -228,13 +228,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Navigate a Web/Writer window. Scroll commands report signed deltaY in CSS pixels and atBoundary. Request pixels separately."
+            "value": "Navigate a Web/Writer window. Use down to read farther down the document (finger swipe up), or up for earlier content. Scroll commands report signed deltaY in CSS pixels and atBoundary. Request pixels separately."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "执行历史导航、刷新或滚动。滚动返回实际位移 deltaY（CSS 像素）及是否到达目标边界 atBoundary。需要图像时单独截图。"
+            "value": "在 Web/Writer 窗口执行历史导航、刷新或滚动。查看页面下方内容（手指上滑）用 down，查看上方内容用 up。滚动返回实际位移 deltaY（CSS 像素）及是否到达目标边界 atBoundary。需要图像时单独截图。"
           }
         }
       }
@@ -251,7 +251,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "导航或滚动指令，使用当前目录中的取值。"
+            "value": "历史导航或刷新用 back、forward、reload；页面滚动用 up、down、top、bottom。"
           }
         }
       }

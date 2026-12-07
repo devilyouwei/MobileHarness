@@ -81,7 +81,7 @@ private actor CameraBridge: CameraControlCapability {
     }
     func startRecording(durationSeconds: Int?, invocation: any FunctionInput) async throws -> CameraVideoReceipt {
         try await perform(.startRecording, invocation: invocation)
-        return .init(recordingID: "11111111-2222-4333-8444-555555555555", state: "recording")
+        return .init(recordingID: "recording_1", state: "recording")
     }
     func stopRecording(_ id: String, invocation: any FunctionInput) async throws -> CameraVideoReceipt {
         try await perform(.stopRecording, invocation: invocation)

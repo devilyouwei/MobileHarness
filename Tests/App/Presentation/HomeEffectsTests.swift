@@ -25,6 +25,11 @@ import Testing
     state.isVoiceActive = false
     #expect(state.liveTranscript.isEmpty && state.assistantReply.isEmpty && !state.transcriptFinalized)
     #expect(notices.visibleNotice?.id == "failed")
+    #expect(notices.visibleNotice?.reference == "toast_1")
+    notices.notify("Next", tone: .info)
+    #expect(notices.visibleNotice?.reference == "toast_2")
+    notices.dismissToast(id: "failed")
+    #expect(notices.visibleNotice?.reference == "toast_2")
     await root.stop()
     #expect(notices.visibleNotice == nil)
 }

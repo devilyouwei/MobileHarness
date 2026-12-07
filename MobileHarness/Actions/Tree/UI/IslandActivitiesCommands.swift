@@ -19,12 +19,12 @@ public final class IslandActivities: Sendable {
                 IslandFacts(
                     activities: s.activities.map {
                         IslandActivityFacts(
-                            id: $0.id.uuidString, owner: $0.owner,
+                            id: $0.reference,
                             title: $0.content.title, canExpand: $0.content.detail != nil,
                             expanded: s.isExpanded(id: $0.id))
                     },
-                    selectedID: s.selectedID?.uuidString, expanded: s.expanded, canExpand: s.detailActivity != nil,
-                    statusID: s.statusActivity?.id.uuidString, detailID: s.expandedID?.uuidString,
+                    selectedID: s.selected?.reference, expanded: s.expanded, canExpand: s.detailActivity != nil,
+                    statusID: s.statusActivity?.reference, detailID: s.detailActivity?.reference,
                     available: s.available, localStatus: s.localStatus, systemStatus: s.systemStatus.rawValue,
                     systemError: s.systemError, message: s.message))
         }
@@ -33,7 +33,7 @@ public final class IslandActivities: Sendable {
     public func present(invocation: any FunctionInput) async throws
         -> String
     {
-        let command = try IslandCommand(operation: .present, parameters: invocation.call.parameters)
+        let command = try await command(.present, parameters: invocation.call.parameters)
         try Task.checkCancellation()
         return try await Self.execute(command, context: IslandActionContext(invocation: invocation), using: island)
             .json()
@@ -42,7 +42,7 @@ public final class IslandActivities: Sendable {
     public func end(invocation: any FunctionInput) async throws
         -> String
     {
-        let command = try IslandCommand(operation: .end, parameters: invocation.call.parameters)
+        let command = try await command(.end, parameters: invocation.call.parameters)
         try Task.checkCancellation()
         return try await Self.execute(command, context: IslandActionContext(invocation: invocation), using: island)
             .json()
@@ -51,11 +51,21 @@ public final class IslandActivities: Sendable {
     public func setPresentation(invocation: any FunctionInput)
         async throws -> String
     {
-        let command = try IslandCommand(operation: .setPresentation, parameters: invocation.call.parameters)
+        let command = try await command(.setPresentation, parameters: invocation.call.parameters)
         try Task.checkCancellation()
         return try await Self.execute(command, context: IslandActionContext(invocation: invocation), using: island)
             .json()
     }
+    private func command(_ operation: IslandCommand.Operation, parameters: [String: String]) async throws
+        -> IslandCommand
+    {
+        if let reference = parameters["activityID"], reference.hasPrefix("activity_") {
+            let id = try await island.resolveActivity(reference)
+            return try IslandCommand(operation: operation, parameters: parameters, resolvedID: id)
+        }
+        return try IslandCommand(operation: operation, parameters: parameters)
+    }
+
     /// Both registered invocations and container-local calls share this typed execution boundary.
     public static func execute(
         _ command: IslandCommand, context: IslandActionContext, using island: any IslandControlCapability
@@ -76,6 +86,10 @@ public struct IslandCommand: Sendable {
     public let content: IslandContent?
     public let size: IslandSize?
     public init(operation: Operation, parameters: [String: String]) throws {
+        try self.init(operation: operation, parameters: parameters, resolvedID: nil)
+    }
+
+    fileprivate init(operation: Operation, parameters: [String: String], resolvedID: UUID?) throws {
         let args = ActionArguments(parameters)
         let allowed: Set<String> =
             operation == .setPresentation
@@ -88,8 +102,16 @@ public struct IslandCommand: Sendable {
             throw IslandError.systemControlled
         }
         try args.validateAllowedKeys(allowed)
-        guard let id = UUID(uuidString: try args.requiredString("activityID", maximumUTF8Bytes: 36)) else {
-            throw IslandError.invalid
+        let id: UUID
+        if let resolvedID {
+            id = resolvedID
+        } else if operation == .present, parameters["activityID"] == nil {
+            id = UUID()
+        } else {
+            guard let existing = UUID(uuidString: try args.requiredString("activityID", maximumUTF8Bytes: 36)) else {
+                throw IslandError.invalid
+            }
+            id = existing
         }
         if operation == .setPresentation {
             try self.init(operation: operation, id: id, size: args.requiredEnum("size", as: IslandSize.self))
@@ -155,6 +177,7 @@ public struct IslandReceipt: Codable, Sendable {
     }
 }
 public protocol IslandControlCapability: Sendable {
+    func resolveActivity(_ reference: String) async throws -> UUID
     func performIsland(_ command: IslandCommand, context: IslandActionContext) async throws -> IslandReceipt
 }
 /// Display image ownership uses the same owner identifier as its published activity.
@@ -168,6 +191,10 @@ public final class IslandPresentationService: IslandControlCapability, IslandThu
     private let state: IslandState
     private var stopped = false
     public init(state: IslandState) { self.state = state }
+    public func resolveActivity(_ reference: String) throws -> UUID {
+        try state.resolveActivity(reference)
+    }
+
     public func performIsland(_ command: IslandCommand, context: IslandActionContext) async throws -> IslandReceipt {
         try Task.checkCancellation()
         guard !stopped else { throw IslandError.unavailable }
@@ -195,8 +222,9 @@ public final class IslandPresentationService: IslandControlCapability, IslandThu
         if command.operation == .present {
             try await state.flushSystem(expectedGeneration: generation)
         }
+        guard let reference = state.reference(for: command.id) else { throw IslandError.missing }
         return IslandReceipt(
-            activityID: command.id.uuidString, state: "submitted", presentation: "localAndSystem",
+            activityID: reference, state: "submitted", presentation: "localAndSystem",
             localStatus: state.localStatus, systemStatus: state.systemStatus.rawValue)
     }
     public func registerThumbnail(_ data: Data, owner: String, generation: UUID) async throws -> IslandThumbnailID {
@@ -228,7 +256,6 @@ struct IslandFacts: ActionStateReflecting {
 @State(fields: .reflected)
 struct IslandActivityFacts: ActionStateReflecting {
     let id: String
-    let owner: String
     let title: String
     let canExpand: Bool
     let expanded: Bool

@@ -10,6 +10,13 @@ Retain that actual identity for later calls, especially with several browser win
 ```
 Use Web.pages to disambiguate windows. Browsing an existing window or navigating changes its content, so verify the destination from the next observation rather than assuming a clicked link succeeded.
 
+# Scroll the document
+To see content farther down the page (a finger swipe up), use the windowID from Web.screenshot or the last Web receipt:
+```xml
+<Web.navigate windowID="{windowID}" command="down"/>
+```
+Use up for earlier content, or top/bottom for an edge. Scrolling needs only the windowID and command. Check scroll.deltaY and scroll.atBoundary before scrolling again. Call Web.snapshot on the same window for updated pixels.
+
 # Use coordinate input only from a fresh snapshot
 ```xml
 <Web.snapshot windowID="{windowID}"/>

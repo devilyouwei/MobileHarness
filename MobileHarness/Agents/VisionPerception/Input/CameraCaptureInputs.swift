@@ -46,7 +46,7 @@ public struct CameraCaptureIntent: Codable, Sendable, Equatable {
                 guard (intent.operation == .configure) == (intent.settings != nil),
                     [.stopRecording, .saveVideo, .ignoreVideo].contains(intent.operation)
                         == (intent.recordingID != nil),
-                    intent.recordingID.map({ UUID(uuidString: $0) != nil }) ?? true,
+                    intent.recordingID.map(CameraVideoReceipt.isRecordingReference) ?? true,
                     (intent.operation == .flip || intent.operation == .perceptionFlip) == (intent.facing != nil),
                     intent.previewID == nil || intent.operation == .savePhoto,
                     !intent.requestID.isEmpty, intent.requestID.utf8.count <= 128,

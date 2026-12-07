@@ -79,7 +79,11 @@ UI.navigation exposes retained native navigation as read-only facts. UI.island e
 
 ### Runtime implementation
 
-IslandActivities handles UI.presentActivity, UI.endActivity and UI.setActivityPresentation. IslandCommand validates content and revision before IslandPresentationService submits it to foundation UI. The trusted execution identity determines the activity owner. These execution checks are independent of shared screenshot State.
+HomeNoticeState assigns toast_N to each displayed notice. Show, inspect and dismiss share that reference while diagnostic notices retain their native issue identity.
+
+UI.navigation describes the page, path and presentation state. Native route item identities stay with the view. Island State identifies activities by their action reference. Session ownership stays with the execution service.
+
+IslandActivities handles UI.presentActivity, UI.endActivity and UI.setActivityPresentation. Omitting activityID on creation creates an activity and returns its activity_N reference for later updates. IslandCommand validates content and revision before IslandPresentationService submits it to foundation UI. The trusted execution identity determines the activity owner. These execution checks are independent of shared screenshot State.
 
 UI owns local layout, mounting, animation, capacity, ActivityKit submission and teardown. UI.setActivityPresentation accepts compact or expanded; expanded requires detail. Receipts distinguish local completion from system submission, so local presentation can succeed when Live Activities are disabled. Thumbnail registration and cleanup remain scoped to the submitting activity.
 
@@ -95,10 +99,10 @@ Window Action parameters use canonical window_N strings. WindowExecutionService 
 
 ### Window interaction
 
-UI.resize takes outer dimensions in scene points. UI.inspect reads current presentation facts. UI.snapshot focuses or restores the requested Home window and waits for its native pane. The receipt identifies the window and capture, pixel dimensions and capture time. Reading the screenshot state reuses the captured image.
+UI.resize takes outer dimensions in scene points. UI.inspect reads current presentation facts. UI.snapshot focuses or restores the requested Home window and waits for its native pane. PresentationInteraction assigns ui_snapshot_N when capturing the image and returns it with window_N, pixel dimensions and capture time. Reading the screenshot state reuses the captured image.
 
 UI.operate takes a component ID, an operation and the current shared snapshot. UI.tap and UI.swipe take normalized coordinates from that snapshot. Input checks Home visibility, scene, navigation generation, window revision and capture age. A dispatched operation consumes the input receipt. PresentationInteraction retains the latest capture per live target and admits one operation at a time.
 
-Web viewport IDs produce uiCapture.wrongSnapshotSource before input dispatch. Web.tap owns links and buttons inside the document.
+Web viewport IDs produce uiCapture.wrongSnapshotSource before input dispatch. The UI gesture guide directs document scrolling to Web.navigate with the Web windowID. Web.tap owns links and buttons inside the document.
 
 [PresentationInteraction](PresentationInteraction.swift) waits up to eight seconds for the requested native surface. Each retained capture expires after 90 seconds. A State read returns all unexpired current captures, with their original bytes and MIME types. Captures have no Agent or session ownership. Stop clears the image slots and their input-consumption markers.

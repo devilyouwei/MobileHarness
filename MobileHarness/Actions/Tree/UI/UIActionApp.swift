@@ -66,7 +66,7 @@ public final class UIActionApp: CapabilityModule, CompiledActionApp {
     @Action(
         name: "presentActivity",
         parameters: [
-            .init("activityID", type: .string, required: true), .init("revision", type: .string, required: true),
+            .init("activityID", type: .string, required: false), .init("revision", type: .string, required: true),
             .init("content", type: .string, required: true),
         ], timeout: .seconds(5))
     public func presentActivity(invocation: any FunctionInput) async throws -> String {

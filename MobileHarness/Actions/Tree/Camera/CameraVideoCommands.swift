@@ -51,7 +51,9 @@ public final class CameraVideo: Sendable {
         let a = ActionArguments(invocation.call.parameters)
         try a.validateAllowedKeys(["recordingID"])
         let id = try a.requiredString("recordingID", maximumUTF8Bytes: 36)
-        guard UUID(uuidString: id) != nil else { throw ActionArguments.ValidationError.invalidValue("recordingID") }
+        guard CameraVideoReceipt.isRecordingReference(id) else {
+            throw ActionArguments.ValidationError.invalidValue("recordingID")
+        }
         try Task.checkCancellation()
         return id
     }

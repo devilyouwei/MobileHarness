@@ -1667,7 +1667,7 @@ func cancellationReportsKeepIndependentFailuresAndNeverRequestCancellationRecove
 
 /// Deterministic native boundary: the real Action, Agent and Gateway paths remain in the test.
 private actor RecordingRoundCamera: CameraControlCapability {
-    let id = UUID().uuidString
+    let id = "recording_1"
     private(set) var opens = 0
     private(set) var starts = 0
     private(set) var duration: Int?

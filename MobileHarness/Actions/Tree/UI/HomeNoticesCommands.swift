@@ -17,9 +17,9 @@ public final class HomeNotices: Sendable {
         guard let notices = source.notices, source.windows.available else {
             throw PresentationInteractionFailure(cause: .unavailable)
         }
-        let previous = notices.visibleNotice?.id
+        let previous = notices.visibleNotice?.reference
         notices.notify(text, tone: .info)
-        guard let id = notices.visibleNotice?.id, id != previous else {
+        guard let id = notices.visibleNotice?.reference, id != previous else {
             throw PresentationInteractionFailure(cause: .unavailable)
         }
         return id
@@ -34,8 +34,10 @@ public final class HomeNotices: Sendable {
         guard let notices = source.notices, source.windows.available else {
             throw PresentationInteractionFailure(cause: .unavailable)
         }
-        guard notices.visibleNotice?.id == id else { throw PresentationInteractionFailure(cause: .staleSnapshot) }
-        notices.dismissToast(id: id)
+        guard let notice = notices.visibleNotice, notice.reference == id else {
+            throw PresentationInteractionFailure(cause: .staleSnapshot)
+        }
+        notices.dismissToast(id: notice.id)
     }
 
     public func inspectToast(invocation: any FunctionInput) async throws -> String {

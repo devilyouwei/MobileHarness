@@ -15,6 +15,8 @@
 ```xml
 <UI.operate snapshotID="{snapshotID}" componentID="{componentID}" operation="activate"/>
 ```
+滚动网页内容时，用网页的 windowID 调用 Web.navigate。查看下方内容用 command="down"，查看上方内容用 command="up"。web_snapshot_ 标识网页视口。
+
 tap/swipe 只使用该截图上的坐标。表面变化或成功输入后重新截图；不要基于过期截图重试旧点击。查看下一次可见或业务 State 来验证结果。UI.screenshots 的图片与文本分开提供。
 
 # 结束呈现

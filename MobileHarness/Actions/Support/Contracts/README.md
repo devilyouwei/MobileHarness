@@ -112,6 +112,8 @@ CameraControlCapability distinguishes photo setEnabled/flip from setPerceptionEn
 
 ## Capture configuration and movie receipts
 
+CameraVideoReceipt validates canonical recording_N references for the Camera Actions and VisionPerception.
+
 [CameraCaptureLimits](CameraCapabilities.swift) defines the shared business ranges for countdown, recording duration and zoom. Camera Actions use them in declarations and runtime checks. CameraCaptureSettings validates the complete settings value and defaults the recording duration to 600 seconds. The default and the allowed duration range are defined independently. CameraCaptureSettings.Update carries only provided fields. CameraControlCapability includes partial configuration, takePhoto(delaySeconds:invocation:) with an optional per-shot 0…30-second override (nil preserves the configured countdown), and typed recording start/stop/save/ignore. Photo capture does not open the window or persist the override; setEnabled owns opening independently. Start accepts an optional validated duration override; its domain owner prepares video mode and otherwise preserves current capture preferences. CameraVideoReceipt separates recording, ready, saved and ignored, carrying recordingID, optional mediaID/duration/stopReason/fileName (a display basename, never a file URL). These values contain no native device or UI implementation. Defaults on capability test adapters reject unavailable operations rather than fabricating a recording.
 
 

@@ -1258,6 +1258,7 @@ private actor WriterRenderProbe {
     await #expect(throws: ArtifactWorkspaceError.renderRequired) { try await call(["command": "finish"]) }
     _ = try await call(["command": "render"])
     let result = try strings(await call(["command": "finish"]))
+    #expect(Set(result.keys) == ["workspaceID", "summary", "verification"])
     #expect(result["verification"] == "observed")
     #expect(try await workspace.project(namingProject).title == "Project flowchart")
 

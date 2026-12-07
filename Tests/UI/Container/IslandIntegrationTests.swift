@@ -78,7 +78,6 @@ private func islandInput(_ function: String, parameters: [String: String], sourc
     state.installSystemDriver(driver)
     state.setAvailable(true)
     let service = IslandPresentationService(state: state)
-    let id = UUID()
     let content = String(
         decoding: try JSONEncoder().encode(
             IslandContent(title: "任务", primary: .symbol(name: "scope"), detail: .init(text: "任务目标"))), as: UTF8.self)
@@ -86,9 +85,12 @@ private func islandInput(_ function: String, parameters: [String: String], sourc
         invocation: islandInput(
             "present",
             parameters: [
-                "activityID": id.uuidString, "revision": "1", "content": content,
+                "revision": "1", "content": content,
             ]))
     let receipt = try #require(try JSONSerialization.jsonObject(with: Data(result.utf8)) as? [String: Any])
+    let id = try #require(state.activities.first?.id)
+    let reference = try #require(receipt["activityID"] as? String)
+    #expect(reference == "activity_1" && state.activities.first?.reference == reference)
     #expect(receipt["state"] as? String == "submitted")
     #expect(receipt["presentation"] as? String == "localAndSystem" && receipt["systemStatus"] as? String == "active")
     #expect(receipt["width"] == nil && receipt["height"] == nil)
@@ -96,7 +98,7 @@ private func islandInput(_ function: String, parameters: [String: String], sourc
         invocation: islandInput(
             "setPresentation",
             parameters: [
-                "activityID": id.uuidString, "size": "expanded",
+                "activityID": reference, "size": "expanded",
             ]))
     #expect(driver.snapshots.last.flatMap { $0 }?.attentionID != nil)
     try state.publish(
@@ -109,7 +111,7 @@ private func islandInput(_ function: String, parameters: [String: String], sourc
         invocation: islandInput(
             "end",
             parameters: [
-                "activityID": id.uuidString, "revision": "3",
+                "activityID": reference, "revision": "3",
             ]))
     #expect(driver.snapshots.last.flatMap { $0 } == nil && state.activities.isEmpty)
     driver.enabled = false

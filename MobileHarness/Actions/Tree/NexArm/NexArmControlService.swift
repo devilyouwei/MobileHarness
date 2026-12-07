@@ -251,7 +251,7 @@ public final class NexArmControlService {
             feedbackFresh: connected && positions != nil && seconds.map { $0 <= 2 } == true,
             trackingTargetCounts: tracking.goal.map { [$0.base, $0.pitch] }, jogging: state.jogging,
             tracking: tracking.isFollowing, foreground: foreground, cleanupPending: cleanup != nil,
-            recovery: state.recoveryStage.rawValue, connectionID: value.connectionID,
+            recovery: state.recoveryStage.rawValue,
             feedbackHealthy: value.feedbackReceivedAt == nil ? nil : value.feedbackHealthy,
             queriesQuarantined: value.queriesQuarantined,
             problem: state.recoveryStage == .failed
