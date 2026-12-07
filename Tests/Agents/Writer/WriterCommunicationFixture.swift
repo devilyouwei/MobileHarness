@@ -363,8 +363,8 @@ struct WriterPromptCase: Decodable {
         let reference = try #require(windows.reference(for: window))
         let invocation = FunctionInvocation(
             call: .init(
-                actionPath: .init(domain: "UI", module: "Window", function: "close"),
-                parameters: ["windowID": reference]),
+                actionPath: .init(domain: "UI", module: "Window", function: "window"),
+                parameters: ["windowID": reference, "command": "close"]),
             context: .init(source: "writer", sessionID: "evaluation", inputID: "close"),
             executionID: UUID().uuidString, results: ActionReportStore())
         try await presentation.closeWindow(invocation: invocation)

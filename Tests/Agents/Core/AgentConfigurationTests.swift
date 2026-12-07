@@ -38,7 +38,7 @@ import Testing
     let other = try fixtureAgentConfiguration("other")
     #expect(throws: AgentConfigurationError.identityMismatch) {
         try AssistantAgent(
-            stateContext: publicStateFixture(), chat: FixedTextChat(), configuration: other,
+            actionSessions: publicActionSessions(), chat: FixedTextChat(), configuration: other,
             context: AgentContextRepository(agent: .assistant, scope: UUID().uuidString, state: AssistantContextState())
         )
     }
@@ -309,7 +309,8 @@ func fixedWorkflowsRejectModelSkills(name: String) throws {
 @Test(.actionCatalog, arguments: [AgentCategory.perception, .cognition])
 func agentDescriptorsPreserveConfiguredCategory(category: AgentCategory) throws {
     let assistant = try AssistantAgent(
-        stateContext: publicStateFixture(), configuration: fixtureAgentConfiguration("assistant", category: category),
+        actionSessions: publicActionSessions(),
+        configuration: fixtureAgentConfiguration("assistant", category: category),
         context: AgentContextRepository(agent: .assistant, scope: UUID().uuidString, state: AssistantContextState()))
     #expect(assistant.descriptor.category == category)
     let memory = try MemoryAgent(

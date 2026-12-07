@@ -44,7 +44,7 @@ final class PublicStateFixtureOwner: Sendable {
     let camera: FixtureFactCell<FixtureCameraFact>
     let application = FixtureFactCell(["scene": "active", "modelPreparation": "idle"])
     init(ready: Bool = false) { camera = FixtureFactCell(FixtureCameraFact(enabled: ready, running: ready)) }
-    func context() throws -> AgentActionsContext { try fixtureActionsContext(states: states()) }
+    func actionSessions() throws -> AgentActionSessions { try fixtureActionSessions(states: states()) }
     func states() -> [BoundAppState] {
         [
             fixtureState("Camera.presentation", schema: .object([])) { [camera] in camera.read() },
@@ -75,7 +75,7 @@ final class PublicStateFixtureOwner: Sendable {
         ]
     }
 }
-func publicStateFixture() throws -> AgentActionsContext { try PublicStateFixtureOwner().context() }
+func publicActionSessions() throws -> AgentActionSessions { try PublicStateFixtureOwner().actionSessions() }
 
 /// Uses the compiled App declarations, with in-memory effects supplied by each fixture.
 func fixtureActionAssembly(
@@ -119,10 +119,10 @@ func fixtureAssistantRegistry(loading paths: [String] = []) throws -> Capability
     return try AssistantAgent.runtimeCapabilities(catalog)
 }
 
-func fixtureActionsContext(states: [BoundAppState] = [], startupPaths: Set<String> = []) throws
-    -> AgentActionsContext
+func fixtureActionSessions(states: [BoundAppState] = [], startupPaths: Set<String> = []) throws
+    -> AgentActionSessions
 {
-    let context = AgentActionsContext()
+    let context = AgentActionSessions()
     let assembly = try fixtureActionAssembly(states: states)
     try context.registerAppStates(in: CapabilityModules.tree(for: assembly, startupPaths: startupPaths))
     return context
@@ -138,7 +138,7 @@ func fixtureState<Value: Encodable & Sendable>(
         .init(facts: try JSONEncoder().encode(read()))
     }.bound(to: ())
 }
-func fixtureAppContext(states: [BoundAppState]) throws -> AgentActionsContext {
+func fixtureAppContext(states: [BoundAppState]) throws -> AgentActionSessions {
     var states = states
     if !states.contains(where: { $0.declaration.path.description == "Speech.speaking" }) {
         states.append(
@@ -153,7 +153,7 @@ func fixtureAppContext(states: [BoundAppState]) throws -> AgentActionsContext {
             children: ActionCapabilityNode.modules(
                 for: app, actions: [], states: states.filter { $0.declaration.path.domain == app }))
     }
-    let context = AgentActionsContext()
+    let context = AgentActionSessions()
     try context.registerAppStates(
         in: ActionCapabilityNode(
             path: "", summary: "System", children: children,

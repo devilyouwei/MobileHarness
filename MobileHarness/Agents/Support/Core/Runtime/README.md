@@ -54,6 +54,6 @@ SignalInbox capacity is 1–8,192, ordered by descending priority then FIFO. Sam
 
 AgentAdmissionGate protects short permits and a bounded FIFO with a lock. Cancellation removes waiters; close wakes them with failure. Every owner exit releases its permit, including cancellation after grant. Model/device work cannot hold the permit.
 
-AgentRoundCoordinator admits at most 120 calls, validates round/call identity and single result ownership, and computes continuation after every call settles and the round seals. Explicit business output or real failure permits reasoning; cancellation alone does not. Values are not truncated or quota-rejected. ActionResultInbox retains 128 terminal results by default (configurable 1–512), deduplicates execution IDs and counts eviction; it is not a work queue.
+AgentRoundCoordinator admits at most `ActionCallLimits.callsPerScope` calls, validates round/call identity and single result ownership, and computes continuation after every call settles and the round seals. Explicit business output or real failure permits reasoning; cancellation alone does not. Values are not truncated or quota-rejected. ActionResultInbox retains 128 terminal results by default (configurable 1–512), deduplicates execution IDs and counts eviction; it is not a work queue.
 
 AgentTaskBudget saturates usage counters and applies optional positive limits across continuation rounds. Production request/native limits are nil. Every new user decision has its own budget even within the same foreground Task. Provider and Action deadlines have independent owners.

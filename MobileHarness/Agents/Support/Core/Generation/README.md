@@ -75,6 +75,8 @@ Hello.
 <wait><moveMotor motor="1" target="0"/></wait>
 ```
 
+The generator admits at most `ActionCallLimits.callsPerScope` calls per response, the same bound the Shell applies per scheduling scope. Actions describes call forms and scheduling to the model; the Assistant output protocol describes only the lexical rules below.
+
 Literal `<` and `&` in natural text must be escaped. Quoted attributes support the five predefined XML entities and valid numeric character references; decoded markup is not parsed again. Duplicate attributes, comments, DOCTYPE, CDATA and processing instructions reject. Internal permissions never create XML aliases. Model tokens, received fragments, parsed FunctionTokens and emitted calls have independent boundaries.
 
 Each boundary flushes preceding text. The generator resolves Actions against the current declaration catalog and uses an injected text mapping. A declaration without a business channel selects the main channel. The parser emits completed tags as fragments arrive. Actions owns execution ordering and completion.

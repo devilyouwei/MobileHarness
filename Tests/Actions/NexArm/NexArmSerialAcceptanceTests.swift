@@ -235,7 +235,7 @@ import Testing
         _ markup: String, workflow: BluetoothWorkflow, expected: ActionExecutionRecord.Phase
     ) async throws {
         let assistant = try AssistantChatWorker<AssistantContextState>(
-            stateContext: try fixtureActionsContext(startupPaths: ["NexArm"]),
+            actionSessions: try fixtureActionSessions(startupPaths: ["NexArm"]),
             chat: FixedTextChat(text: markup),
             context: try AgentContextRepository(
                 agent: AgentID(rawValue: "assistant"), scope: UUID().uuidString, state: loadedRobotAssistantContext())

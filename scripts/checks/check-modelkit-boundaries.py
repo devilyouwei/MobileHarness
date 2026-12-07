@@ -984,7 +984,7 @@ for source in (ROOT / 'MobileHarness').rglob('*.swift'):
 support = ROOT / 'MobileHarness/Agents/Support'
 if not (support / 'AgentConfigurations.swift').is_file():
     errors.append('Missing Support configuration helper: AgentConfigurations.swift')
-for filename in ('AgentActionsContext.swift', 'AgentFixedTaskCoordinator.swift'):
+for filename in ('AgentActionSessions.swift', 'AgentFixedTaskCoordinator.swift'):
     if not (support / 'Context' / filename).is_file():
         errors.append(f'Task context/lifecycle must belong to Context: {filename}')
 for filename in ('AgentSkillLoader.swift', 'AgentTaskSkillState.swift'):
@@ -993,7 +993,7 @@ for filename in ('AgentSkillLoader.swift', 'AgentTaskSkillState.swift'):
 for source in (support / 'Communication').glob('*.swift'):
     if source.resolve() in integration_sources:
         continue
-    if re.search(r'\b(?:AgentContextRepository|AgentActionsContext|AgentFixedTaskCoordinator|AgentConfigurations)\b', source.read_text()):
+    if re.search(r'\b(?:AgentContextRepository|AgentActionSessions|AgentFixedTaskCoordinator|AgentConfigurations)\b', source.read_text()):
         errors.append(f'Communication content cannot own resources or context lifecycle: {source.name}')
 
 # Physical consolidation preserves distinct framework/contracts/capability/persistence layers.
@@ -1008,7 +1008,7 @@ for layer, allowed in {
         if layer != 'Execution' and source.resolve() in integration_sources:
             continue
         imports = set(re.findall(r'\bimport\s+(\w+)', source.read_text()))
-        source_allowed = allowed | ({'Actions', 'FunctionContracts', 'Synchronization'} if layer == 'Context' and source.name == 'AgentActionsContext.swift' else set())
+        source_allowed = allowed | ({'Actions', 'FunctionContracts', 'Synchronization'} if layer == 'Context' and source.name == 'AgentActionSessions.swift' else set())
         if imports - source_allowed:
             errors.append(f'Forbidden Support/{layer} imports {sorted(imports - source_allowed)}: {source.relative_to(ROOT)}')
 
@@ -1740,7 +1740,7 @@ for owner, names in {
     'SpeechPerception/Input': ('SpeechListeningInputs.swift',),
     'SpeechPerception': ('VoiceInteractionSession.swift', 'VoiceInteractionBindings.swift'),
     'Writer/Workflow': ('WriterArtifactTools.swift', 'WriterContentGeneration.swift', 'WriterLocalTools.swift'),
-    'Support/Context': ('AgentActionsContext.swift',),
+    'Support/Context': ('AgentActionSessions.swift',),
     'Support/Communication': ('AgentPeerOutput.swift', 'AgentPeerTransport.swift'),
     'Support/Execution': (
         'ActionDispatcher.swift', 'AgentExecutionFeedbackDelivery.swift', 'AgentExecutionPort.swift',

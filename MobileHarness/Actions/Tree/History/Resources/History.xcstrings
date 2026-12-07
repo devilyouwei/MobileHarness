@@ -143,13 +143,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "List current and archived conversations, current first then newest archives. Returns paged JSON metadata with canonical dialog_number IDs and and truncated title/input previews. Copy the exact returned id for History.read. Start at offset 0; use nextOffset for more."
+            "value": "List current and archived conversations, newest first; returns paged metadata with canonical dialog_N IDs and previews."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "按偏移分页读取对话列表，先返回当前对话。"
+            "value": "按新到旧列出当前与归档对话;返回分页元数据、规范的 dialog_N ID 与预览。"
           }
         }
       }
@@ -160,13 +160,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Decimal integer from 1 through 5, encoded as a string."
+            "value": "1–5 (string)."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "当页数量上限。"
+            "value": "1–5(字符串)。"
           }
         }
       }
@@ -177,13 +177,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Decimal integer from 0 through 64, encoded as a string."
+            "value": "0–64 (string)."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "分页偏移。"
+            "value": "0–64(字符串)。"
           }
         }
       }
@@ -211,81 +211,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Retained observations. Reading neither opens pages nor starts an operation."
+            "value": "Current observed state."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "保留的观测。读取不会打开页面或启动操作。"
-          }
-        }
-      }
-    },
-    "presentation.fields.available.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "History presentation accepts updates."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "历史记录呈现是否接受更新。"
-          }
-        }
-      }
-    },
-    "presentation.fields.busy.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "History operation is in progress."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "历史记录操作是否进行中。"
-          }
-        }
-      }
-    },
-    "presentation.fields.hasMore.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "More archive pages can be requested."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "是否还有更多归档页。"
-          }
-        }
-      }
-    },
-    "presentation.fields.refreshing.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "History refresh is in progress."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "历史记录是否正在刷新。"
+            "value": "当前观测状态。"
           }
         }
       }
@@ -313,30 +245,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Read a conversation using the exact conversation_number id returned by History.list. Never invent or repair an identifier. Request blocks and compressed Tasks are oldest first. Returns paged JSON with bounded user/response previews and truncation flags; never replays behavior. Start at offset 0."
+            "value": "Read a conversation by the exact ID from list (never invent one); paged, oldest first, with bounded previews."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "按实际会话 ID 分页读取历史内容。"
-          }
-        }
-      }
-    },
-    "read.parameters.id.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Exact conversation_number id returned by History.list."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "对应业务的准确标识，使用 State 或实际返回值。"
+            "value": "按 list 返回的准确 ID 读取对话(不得编造);分页,由旧到新,预览有长度上限。"
           }
         }
       }
@@ -347,30 +262,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Decimal integer from 1 through 2, encoded as a string."
+            "value": "1–2 (string)."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "当页数量上限。"
-          }
-        }
-      }
-    },
-    "read.parameters.offset.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Decimal integer from 0 through 1000000, encoded as a string."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "分页偏移。"
+            "value": "1–2(字符串)。"
           }
         }
       }

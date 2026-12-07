@@ -177,13 +177,13 @@ private actor PreviewPersistenceProbe {
     #expect(retained.contains(bytes.base64EncodedString()))
 }
 
-@MainActor private func cameraPreviewContext(_ store: CameraPreviewStore) throws -> AgentActionsContext {
+@MainActor private func cameraPreviewContext(_ store: CameraPreviewStore) throws -> AgentActionSessions {
     let preview = ReadOnlyAppState<CameraPreviewStore>(
         path: ActionIdentifier(path: "Camera.preview")!, doc: "Shared camera preview images.", schema: .array(.image)
     ) { store in
         try await store.snapshot()
     }.bound(to: store)
-    return try fixtureActionsContext(states: [preview])
+    return try fixtureActionSessions(states: [preview])
 }
 
 @Test @MainActor func invalidCaptureKeepsPreviousSharedPreviewsIntact() async throws {

@@ -69,23 +69,6 @@
         }
       }
     },
-    "current.fields.loading.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Loading expression is requested."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "是否请求显示加载表情。"
-          }
-        }
-      }
-    },
     "current.fields.overridden.doc": {
       "extractionState": "manual",
       "localizations": {
@@ -99,40 +82,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "是否有临时表情覆盖。"
-          }
-        }
-      }
-    },
-    "current.fields.rendererAvailable.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Native expression renderer is connected."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "原生表情渲染器是否已连接。"
-          }
-        }
-      }
-    },
-    "current.fields.transitioning.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "A transition is waiting for the renderer."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "是否有过渡等待渲染器。"
           }
         }
       }

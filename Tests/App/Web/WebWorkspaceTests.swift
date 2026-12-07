@@ -416,19 +416,19 @@ private func webWindowInput(_ command: String, windowID: String? = nil, extra: [
     }
     let assembly = try BehaviorAssembly(capabilityModules: [WebActionApp(page: BrowserPage(web: service))])
     var mount = try ActionCapabilityMount(root: CapabilityModules.tree(for: assembly))
-    #expect(try await mount.context().media.isEmpty)
+    #expect(try await mount.treePrompt().media.isEmpty)
     try mount.load("Web")
     var priorID: String?
     for turn in 1...2 {
         _ = try await service.perform("snapshot", invocation: webWindowInput("snapshot", windowID: window))
-        let context = try await mount.context()
+        let context = try await mount.treePrompt()
         let images: [ContextImage] = context.media.compactMap { item in
             if case .image(let image) = item.content { return image }
             return nil
         }
         let id = try #require(images.first?.id)
         #expect(id != priorID && images.count == 1)
-        #expect(context.text.contains("Web.screenshot"))
+        #expect(context.markdown.contains("Web.screenshot"))
         let base = [ChatMessage(role: .user, content: "current page \(turn)")]
         for supported in [true, false] {
             let projection = try await AgentChatContextBuilder.applyingStateImages(
@@ -453,7 +453,7 @@ private func webWindowInput(_ command: String, windowID: String? = nil, extra: [
     }
     #expect(page.snapshots == 2)
     try await service.pauseWindow(invocation: webWindowInput("pause", windowID: window))
-    #expect(try await mount.context().media.isEmpty)
+    #expect(try await mount.treePrompt().media.isEmpty)
     await service.stop()
     await windows.stop()
 }

@@ -20,7 +20,7 @@ MountedActionDispatchTests verifies that the Actions declaration drives normal X
 
 AgentTriggerRuntimeTests uses fake time and observable Actions States to verify timed evaluation, bounded busy retries, compound predicates, and occurrence identity. ContainerContextTests checks production Speech and Task notifications and typed Assistant admission while a user goal is open.
 
-ContainerContextTests builds a production Actions capability tree for AgentActionsContext. It checks sampling across load and unload, direct Task.current reads at either mount state, unknown role mounts and session closure.
+ContainerContextTests builds a production Actions capability tree for AgentActionSessions. It checks sampling across load and unload, direct Task.current reads at either mount state, unknown role mounts and session closure.
 
 Synthetic shared/Qwen fixtures bind app-owned States through Actions trees. Private application-environment and Writer workflow assertions inspect their own role through test access rather than publishing private context globally. Clock formatting and public Diagnostics behavior belong to [Actions authoring tests](../../Actions/Contracts/ActionAuthoringTests.swift); native device mechanisms belong to [PlatformKit](../../PlatformKit/README.md).
 

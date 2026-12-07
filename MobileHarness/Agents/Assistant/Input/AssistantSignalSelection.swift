@@ -53,7 +53,7 @@ extension AssistantChatWorker {
         let snapshot = try await contextRepository.snapshot()
         let disposition = try State.preprocess(input, state: snapshot.state)
         if input.payload.kind == .audio || input.payload.kind == .image { return }
-        if usesActionTree { try stateContext?.open(session: input.sessionID) }
+        if usesActionTree { try actionSessions?.open(session: input.sessionID) }
         let consumed: Bool
         if case .text = input.payload {
             consumed = false

@@ -457,7 +457,7 @@ public actor AssistantChatWorker<State: AssistantChatState>: Agent {
     let uiHome: UIHomeContainer?
     let uiSessionID: String?
     var uiTextOrdinal: UInt64 = 0
-    let stateContext: AgentActionsContext?
+    let actionSessions: AgentActionSessions?
     let quietTimeout: @Sendable () -> Int
     var captureWindows: UInt64 = 0
     var lastRecognizedWindow: UInt64 = 0
@@ -470,7 +470,7 @@ public actor AssistantChatWorker<State: AssistantChatState>: Agent {
     var ephemeralImageIDs: Set<String> = []
 
     public init(
-        stateContext: AgentActionsContext? = nil,
+        actionSessions: AgentActionSessions? = nil,
         speechOutput: (any AssistantSpeechProducing)? = nil,
         inputDecision: AssistantInputDecision? = nil, fullDuplex: Bool = false,
         decisionLog: (@MainActor @Sendable (InputDecisionSnapshot, InputDecisionOutcome, Duration) -> Void)? = nil,
@@ -525,7 +525,7 @@ public actor AssistantChatWorker<State: AssistantChatState>: Agent {
         let taskStream = AsyncStream<ForegroundTaskJournal>.makeStream(bufferingPolicy: .bufferingNewest(1))
         taskUpdates = taskStream.stream
         taskContinuation = taskStream.continuation
-        self.stateContext = stateContext
+        self.actionSessions = actionSessions
         self.presentsReply = presentsReply
         queue = try SignalInbox(capacity: capacity + 1)
         self.contextRepository = context
@@ -547,7 +547,7 @@ public actor AssistantChatWorker<State: AssistantChatState>: Agent {
                 return chat
             }
         usesActionTree = State.usesActionTree
-        guard !usesActionTree || stateContext != nil else {
+        guard !usesActionTree || actionSessions != nil else {
             throw AgentConfigurationError.invalidField("State context required")
         }
         if usesActionTree, let communications {

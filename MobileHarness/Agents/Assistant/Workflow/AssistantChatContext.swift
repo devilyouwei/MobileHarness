@@ -27,7 +27,8 @@ public protocol AssistantChatState: AgentTaskContextState {
     static func systemPrompt(_ capabilities: CapabilityRegistry) throws -> String
     static func systemPrompt(_ capabilities: CapabilityRegistry, tasks: ForegroundTaskJournal?) throws -> String
     static func systemPrompt(
-        _ capabilities: CapabilityRegistry, tasks: ForegroundTaskJournal?, communication: CommunicationDeclaration
+        _ capabilities: CapabilityRegistry, tasks: ForegroundTaskJournal?, communication: CommunicationDeclaration,
+        displayName: String?, tree: String
     ) throws -> String
     init()
     var taskState: ForegroundTaskJournal? { get set }
@@ -97,7 +98,8 @@ extension AssistantChatState {
         try systemPrompt(capabilities)
     }
     public static func systemPrompt(
-        _ capabilities: CapabilityRegistry, tasks: ForegroundTaskJournal?, communication: CommunicationDeclaration
+        _ capabilities: CapabilityRegistry, tasks: ForegroundTaskJournal?, communication: CommunicationDeclaration,
+        displayName: String?, tree: String
     ) throws -> String {
         try systemPrompt(capabilities, tasks: tasks)
     }

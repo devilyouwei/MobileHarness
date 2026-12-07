@@ -6,19 +6,19 @@ import UI
 
 extension AssistantChatWorker {
     func projectedActions(session: String) throws -> CapabilityRegistry {
-        guard let stateContext,
-            let view = try stateContext.mountedApps(
+        guard let actionSessions,
+            let view = try actionSessions.mountedApps(
                 session: session, role: descriptor.id.rawValue,
                 access: AgentConfigurations.appAccess(named: State.configurationName))
         else { throw CommunicationError.invalidPayload }
         return try projectActions(in: view)
     }
 
-    func prepareActionMount(session: String) throws -> AgentActionsContext.MountedSnapshot {
-        guard let stateContext else { throw CommunicationError.invalidPayload }
+    func prepareActionMount(session: String) throws -> AgentActionSessions.MountedSnapshot {
+        guard let actionSessions else { throw CommunicationError.invalidPayload }
         let access = try AgentConfigurations.appAccess(named: State.configurationName)
         guard
-            let snapshot = try stateContext.prepareMount(
+            let snapshot = try actionSessions.prepareMount(
                 session: session, role: descriptor.id.rawValue, access: access)
         else { throw CommunicationError.invalidPayload }
         return snapshot
@@ -32,11 +32,11 @@ extension AssistantChatWorker {
         let result: Result<ActionCompletion, any Error>
         do {
             _ = try liveActionInput(sessionID: input.sessionID, inputID: input.id, decisionID: roundID)
-            guard call.scope == nil, let stateContext else { throw CommunicationError.invalidPayload }
-            try stateContext.open(session: input.sessionID)
+            guard call.scope == nil, let actionSessions else { throw CommunicationError.invalidPayload }
+            try actionSessions.open(session: input.sessionID)
             let access = try AgentConfigurations.appAccess(named: State.configurationName)
             result = .success(
-                try stateContext.perform(
+                try actionSessions.perform(
                     path, arguments: call.parameters, session: input.sessionID, role: descriptor.id.rawValue,
                     access: access, validate: { view in _ = try projectActions(in: view) }))
         } catch {

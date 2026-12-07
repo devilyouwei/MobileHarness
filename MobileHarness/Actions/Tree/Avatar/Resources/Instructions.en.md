@@ -1,11 +1,11 @@
 <!-- path: Avatar -->
-# Present a conversational turn
-For reply captions, begin the current reply turn before appending text:
+# Show a spoken reply as captions
+Begin the reply turn, then print the text; keep reply captions out of the transcript slot:
 ```xml
 <Avatar.beginReplyTurn/>
 <Avatar.print text="{replyText}"/>
 ```
-Use setTranscript for recognized user speech, including an empty string to clear it, then finishTranscript when recognition is final. Do not mix reply captions with the transcript slot. Avatar.conversation helps distinguish the two. Native endpoints reject stale producers or sequence updates; do not bypass that rejection with a fabricated turn identity.
+For recognized user speech use setTranscript while listening (empty text clears it), then finishTranscript when recognition is final. Never fabricate a turn identity to get past a rejected update.
 
-# Coordinate feedback
-moveEyes changes normalized gaze. setVoiceState changes a visual indicator only: Speech owns actual listening/playback. playCue and vibrate provide finite feedback, not evidence that a business task succeeded. Load Expression for facial effects. Keep captions and indicators consistent with the real task result rather than announcing success early.
+# Give feedback
+moveEyes looks toward something, setVoiceState only changes the indicator (Speech owns real listening and playback), and playCue or vibrate give brief feedback. Feedback is not proof a task succeeded; show success only after the real result. Load Expression for facial emotion.

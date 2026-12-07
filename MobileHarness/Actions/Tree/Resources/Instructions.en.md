@@ -8,17 +8,9 @@ After inspecting its child description:
 ```xml
 <load path="Editor.Files"/>
 ```
-Use only advertised XML attributes. Self-closing tags invoke ordinary Actions; opening/closing tags are available only when the declaration advertises paired calls. Escape attribute text such as `&` and `"` as `&amp;` and `&quot;`. Values written as `{name}` in guides are placeholders: replace them with actual user input or observed results.
+Values written as `{name}` in guides are placeholders: replace them with actual user input or observed results.
 
-# Coordinate and keep context
-To delay later calls from this Agent by one second, use a self-closing wait. Its timer starts at its turn on the root Channel. Earlier business work can continue during that second.
-```xml
-<wait time="1"/>
-```
-To wait until work previously forwarded by this Agent’s root has settled, use an empty pair. With no time attribute it adds no delay. Check the individual results for success.
-```xml
-<wait></wait>
-```
+# Keep context and talk to peers
 Use set to store a short string in GlobalState. The next request includes the updated dictionary. Use unset to remove the key.
 ```xml
 <set key="selectedMedia" value="{mediaID}"/>

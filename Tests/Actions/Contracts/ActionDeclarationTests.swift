@@ -16,7 +16,7 @@ import Testing
         #expect(app.actions.allSatisfy { $0.path.domain == app.id })
     }
     let album = try #require(apps.first { $0.id == "Album" })
-    #expect(album.actions.contains(AlbumActionApp.openPhotoDeclaration))
+    #expect(album.actions.contains(AlbumActionApp.listDeclaration))
     let guide = try #require(CapabilityModules.instructions(for: "Album", language: "de"))
     #expect(guide.contains("Album.openPhoto"))
     #expect(CapabilityModules.instructions(for: "Album")?.contains("nextCursor") == true)
@@ -194,17 +194,19 @@ import Testing
         Issue.record("Missing window geometry schema")
         return
     }
-    #expect(geometry.first { $0.name == "width" }?.doc == "以点为单位的宽度。")
     #expect(geometry.first { $0.name == "width" }?.type == .constrained(.number, .init(unit: "pt", minimum: 0)))
 }
 
 @Test func scopedTranslationLookupChecksItsOwnParameterSchema() throws {
-    let action = AlbumActionApp.openPhotoDeclaration
+    let action = AlbumActionApp.listDeclaration
     let translations = try ActionLocalization.translations(for: [action])
     #expect(translations["zh-Hans"]?.count == 1)
     let incomplete = ActionDeclaration(path: action.path, doc: action.doc, docTable: action.docTable)
-    #expect(throws: ActionLocalizationError.unknownParameter(function: action.path.description, parameter: "mediaID")) {
-        try ActionLocalization.translations(for: [incomplete])
+    do {
+        _ = try ActionLocalization.translations(for: [incomplete])
+        Issue.record("Expected an unknown-parameter error")
+    } catch ActionLocalizationError.unknownParameter(let function, _) {
+        #expect(function == action.path.description)
     }
 }
 
@@ -245,7 +247,6 @@ import Testing
         Issue.record("Expected a structured window list")
         return
     }
-    #expect(fields.allSatisfy { !$0.doc.isEmpty })
     #expect(fields.contains { $0.name == "frame" })
     let media = try #require(declarations.first { $0.path.description == "UI.screenshots" })
     #expect(media.schema == .array(.image))
@@ -264,7 +265,7 @@ import Testing
     #expect(SystemActions.nodeDefinition.path.isEmpty)
     #expect(ActionIdentifier(path: ".wait") == nil)
     #expect(ActionIdentifier(path: "") == nil)
-    let markdown = try mount.toMarkdown()
+    let markdown = try mount.treeMarkdown()
     #expect(markdown.contains("- `<load path="))
     #expect(markdown.contains("- `GlobalState`"))
     #expect(!markdown.contains("`System.") && !markdown.contains("<System."))
@@ -282,7 +283,7 @@ import Testing
     let reader = try #require(mount.view().states.first)
     let snapshot = try await reader.read()
     #expect(try JSONDecoder().decode([String: String].self, from: snapshot.facts) == ["topic": "相册"])
-    #expect(try await mount.context().toMarkdown().contains(#""topic":"相册""#))
+    #expect(try await mount.treePrompt().markdown.contains(#""topic":"相册""#))
     #expect(otherSession.globalValues.isEmpty)
     let restored = try ActionCapabilityMount(root: root, restoring: mount)
     #expect(restored.globalValues == mount.globalValues)
@@ -398,28 +399,28 @@ import Testing
     #expect(throws: CapabilityTreeError.unknownNode("Missing")) { try perform(unload, ["path": "Missing"]) }
     var mount = try ActionCapabilityMount(root: root)
     try mount.load(sibling.path)
-    let baseline = try mount.toMarkdown()
+    let baseline = try mount.treeMarkdown()
     try mount.load(child.path)
-    let childOnly = try mount.toMarkdown()
+    let childOnly = try mount.treeMarkdown()
     #expect(childOnly != baseline)
     for flag: String? in [nil, "false"] {
         try mount.load(parent.path)
         var arguments = ["path": parent.path]
         arguments["recursive"] = flag
         try mount.perform(unload, arguments: arguments)
-        #expect(try mount.toMarkdown() == childOnly)
+        #expect(try mount.treeMarkdown() == childOnly)
     }
     #expect(throws: ActionArguments.ValidationError.invalidValue("recursive")) {
         try mount.perform(unload, arguments: ["path": parent.path, "recursive": "yes"])
     }
-    #expect(try mount.toMarkdown() == childOnly)
+    #expect(try mount.treeMarkdown() == childOnly)
     try mount.load(read.path.description)
     let otherCaller = mount
-    let before = try mount.toMarkdown()
+    let before = try mount.treeMarkdown()
     try mount.perform(unload, arguments: ["path": parent.path, "recursive": "true"])
-    #expect(try mount.toMarkdown() == baseline)
+    #expect(try mount.treeMarkdown() == baseline)
     #expect(!mount.view().loadedDeclarations.contains { $0.path == read.path })
-    #expect(try otherCaller.toMarkdown() == before)
+    #expect(try otherCaller.treeMarkdown() == before)
     #expect(otherCaller.view().loadedDeclarations.contains { $0.path == read.path })
 
     var pinned = try ActionCapabilityMount(root: root, startup: [child.path])
@@ -439,7 +440,7 @@ import Testing
         #expect(CapabilityModules.instructions(for: path, language: "zh-Hans") == nil)
     }
     let chinese = try #require(CapabilityModules.instructions(for: "Settings.Bluetooth", language: "zh-Hans"))
-    #expect(chinese.contains("发现外设") && chinese.contains("<Settings.Bluetooth.readStatus/>"))
+    #expect(chinese.contains("查找并连接设备") && chinese.contains("<Settings.Bluetooth.readStatus/>"))
     let english = try #require(CapabilityModules.instructions(for: "Settings.Bluetooth", language: "en"))
     #expect(CapabilityModules.instructions(for: "Settings.Bluetooth", language: "fr") == english)
     let translations = try ActionLocalization.translations(for: [ArtifactFiles.viewLinesDeclaration])
@@ -494,43 +495,43 @@ private func assertAppHierarchy(
             instructions: [child.path: ["en": "Child workflow."]]))
     let root = try ActionCapabilityNode(path: "", summary: "System", children: [app])
     var mount = try ActionCapabilityMount(root: root)
-    let initial = try mount.toMarkdown()
+    let initial = try mount.treeMarkdown()
     #expect(initial.contains("Actions: \(actions.count), States: \(states.count)."))
     try mount.load(parent.path)
-    let parentPrompt = try ActionCapabilityPrompt(view: mount.view())
+    let parentPrompt = try ActionTreePrompt(view: mount.view())
     let parentActions = actions.filter { $0.path.module.isEmpty }
     let parentStates = states.filter { $0.declaration.path.module.isEmpty }
     let childActions = actions.filter { !$0.path.module.isEmpty }
     let childStates = states.filter { !$0.declaration.path.module.isEmpty }
     #expect(parentPrompt.actions == Set(parentActions.map(\.path)))
     #expect(Set(parentPrompt.states.map(\.declaration.path)) == Set(parentStates.map(\.declaration.path)))
-    #expect(parentPrompt.text.contains("### " + child.path + "\n"))
+    #expect(parentPrompt.markdown.contains("### " + child.path + "\n"))
     #expect(
-        parentPrompt.text.contains(
+        parentPrompt.markdown.contains(
             "Unexpanded. Actions: \(childActions.count), States: \(childStates.count)."))
-    #expect(!parentPrompt.text.contains("Child workflow."))
+    #expect(!parentPrompt.markdown.contains("Child workflow."))
 
     try mount.load(child.path)
-    let expanded = try ActionCapabilityPrompt(view: mount.view())
+    let expanded = try ActionTreePrompt(view: mount.view())
     #expect(expanded.actions == Set(actions.map(\.path)))
     #expect(Set(expanded.states.map(\.declaration.path)) == Set(states.map(\.declaration.path)))
-    #expect(expanded.text.contains("Root workflow.") && expanded.text.contains("Child workflow."))
+    #expect(expanded.markdown.contains("Root workflow.") && expanded.markdown.contains("Child workflow."))
     try mount.load(child.path)
-    #expect(try mount.toMarkdown() == expanded.text)
+    #expect(try mount.treeMarkdown() == expanded.markdown)
     try mount.unload(child.path)
-    #expect(try mount.toMarkdown() == parentPrompt.text)
+    #expect(try mount.treeMarkdown() == parentPrompt.markdown)
     try mount.load(child.path)
     try mount.unload(parent.path)
     try mount.unload(child.path)
-    #expect(try mount.toMarkdown() == initial)
+    #expect(try mount.treeMarkdown() == initial)
 
     try mount.load(exact.description)
-    let leaf = try ActionCapabilityPrompt(view: mount.view())
+    let leaf = try ActionTreePrompt(view: mount.view())
     #expect(leaf.actions == Set(actions.filter { $0.path == exact }.map(\.path)))
     #expect(
         leaf.states.map(\.declaration.path) == states.filter { $0.declaration.path == exact }.map(\.declaration.path))
     try mount.unload(exact.description)
-    #expect(try mount.toMarkdown() == initial)
+    #expect(try mount.treeMarkdown() == initial)
 }
 
 @Test(.actionCatalog) @MainActor func contextSelectsPackagedActionAndParameterLanguage() async throws {
@@ -542,7 +543,7 @@ private func assertAppHierarchy(
     let translation = try #require(table["zh-Hans"]?[action.path.description])
     let parameter = try #require(translation.parameters["path"]?.description)
     #expect(!parameter.isEmpty)
-    let text = try await mount.context(language: "zh-Hans").toMarkdown()
+    let text = try await mount.treePrompt(language: "zh-Hans").markdown
     #expect(text.contains(translation.description) && text.contains(parameter))
-    #expect(try mount.toMarkdown(language: "fr").contains(action.doc))
+    #expect(try mount.treeMarkdown(language: "fr").contains(action.doc))
 }

@@ -12,7 +12,7 @@ AssistantContainer is the stable child capability of AgentContainer. It retains 
 | --- | --- |
 | ApplicationControl and SpeechPerception | Gateway delivers interpreted Home text, listening consent and speech observations. UIHomeContainer supplies presentation access. |
 | ChatCapability / chatProvider | ModelKit language requests and model selection. |
-| AgentActionsContext | Read-only text and multimodal context from mounted Actions Apps. |
+| AgentActionSessions | Read-only text and multimodal context from mounted Actions Apps. |
 | AssistantHistoryStore / AssistantTaskRepository / AgentMessageRepository | Separate durable conversation, foreground Task and peer-message boundaries. |
 | AgentContextRepository | Private committed history and runtime Task correlation. |
 | AssistantSpeechProducing | Role-owned audio-handle production, cancellation and playback facts. |
@@ -91,7 +91,7 @@ The Assistant freezes its callable registry for each decision. It samples the mo
 
 ## Prompt ownership and localization
 
-The role supplies identity, input interpretation and spoken-output policy. Assistant's output protocol supplies XML grammar. The Actions tree supplies available paths, argument docs, workflow guides and read-only App State values. Assistant assembles the peer directory from eligible roles’ public descriptions and its own localized Delegation template. Its StateMedia templates label Action State images and audio before constructing the model request. See [resource contracts](../README.md#role-configuration) and [Action dispatch](Output/README.md).
+One system message holds, in order: the role Instructions (which carry the user-given display name), the input protocol, the output protocol, the Actions Shell guide, the sampled Actions tree, the optional peer list, then State media manifests and peer facts. Observation data for the previous round is a separate system message after the latest user input. The role Instructions supply identity, reply and spoken-output policy, and when to track a Task or enter quiet mode. The input protocol covers how to read input and whether speech is addressed to the Assistant. Assistant's output protocol holds only the lexical rules its parser enforces: escaping, forbidden constructs and the `ActionCallLimits.callsPerScope` call bound. [ActionShellPrompt](../../Actions/Support/Shell/README.md#model-facing-prompts) explains call scheduling and sits directly before the tree it governs. The Actions tree supplies available paths, argument docs, App workflow guides and read-only App State values, so role text names an App without repeating its operation steps. Assistant assembles the peer directory from eligible roles’ public descriptions and its own localized Delegation template, which only introduces and lists them. [Section ownership](../../../docs/requirements/technical/Assistant-Prompt-Layout.md). Its StateMedia templates label Action State images and audio before constructing the model request. See [resource contracts](../README.md#role-configuration) and [Action dispatch](Output/README.md).
 
 ## State and goal lifecycle
 
@@ -176,7 +176,7 @@ The original round owns every explicit Action or native Tool result, including f
 
 ## State and image ownership
 
-Actions owns the State tree and complete text/media context. AgentActionsContext consumes the caller’s mount. Assistant keeps typed workflow data in its conversation repository. See [Actions context consumption](../Support/Context/README.md).
+Actions owns the State tree and complete text/media context. AgentActionSessions consumes the caller’s mount. Assistant keeps typed workflow data in its conversation repository. See [Actions context consumption](../Support/Context/README.md).
 
 BasicInteraction includes passive native time, power, thermal, network, permissions, audio, locale and accessibility facts plus navigation/windows. Facts never override authorization or execution checks. Resident state inspection reads initialized committed memory only, without persistence restoration or a second mutable registry; unknown is reported before initialization. start owns restoration and its failures.
 

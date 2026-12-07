@@ -269,7 +269,7 @@ private actor InteractionDevice: DeviceControlCapability {
     #expect(value.modelPreparation == "idle")
     let snapshot = String(decoding: try JSONEncoder().encode(value), as: UTF8.self)
     #expect(!snapshot.contains("private-business-detail") && !snapshot.contains(session))
-    let context = try publicStateFixture()
+    let context = try publicActionSessions()
     await #expect(throws: CapabilityTreeError.unknownNode("agents.applicationcontrol")) {
         try await context.getState(path: "agents.applicationcontrol")
     }

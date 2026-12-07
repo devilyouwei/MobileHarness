@@ -14,7 +14,7 @@ extension AssistantChatWorker {
         _ call: ActionCall, for input: AgentInput, modelGenerated: Bool = false, source: Range<Int>? = nil
     ) throws -> Bool {
         guard roundID != nil, activeInput?.id == input.id else { return emit(.actionCall(call), for: input) }
-        guard roundCalls.count < 120 else { throw GenerationError.limitExceeded }
+        guard roundCalls.count < ActionCallLimits.callsPerScope else { throw GenerationError.limitExceeded }
         let id = UUID().uuidString
 
         try roundCoordinator?.register(id: id)
@@ -313,9 +313,9 @@ extension AssistantChatWorker {
         }
     }
     func reserveGeneratedCall(count: inout Int) throws {
-        guard count < 120 else { throw GenerationError.limitExceeded }
+        guard count < ActionCallLimits.callsPerScope else { throw GenerationError.limitExceeded }
         if roundID != nil {
-            guard generationCalls < 120 else { throw GenerationError.limitExceeded }
+            guard generationCalls < ActionCallLimits.callsPerScope else { throw GenerationError.limitExceeded }
             generationCalls += 1
         }
         count += 1

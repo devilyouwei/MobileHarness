@@ -75,132 +75,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Retained observations. Reading neither opens pages nor starts an operation."
+            "value": "Current observed state."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "保留的观测。读取不会打开页面或启动操作。"
-          }
-        }
-      }
-    },
-    "conversation.fields.available.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Presentation owner accepts live updates."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "呈现所有者是否接受实时更新。"
-          }
-        }
-      }
-    },
-    "conversation.fields.classifyingInputs.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Inputs currently being classified."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "正在分类的输入数。"
-          }
-        }
-      }
-    },
-    "conversation.fields.queuedInputs.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Inputs waiting for processing."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "等待处理的输入数。"
-          }
-        }
-      }
-    },
-    "conversation.fields.ready.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Conversation controls are ready."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "对话控件是否就绪。"
-          }
-        }
-      }
-    },
-    "conversation.fields.replyActive.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "A reply is active."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "是否有活跃回复。"
-          }
-        }
-      }
-    },
-    "conversation.fields.voiceActive.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Voice interaction is active."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "语音交互是否活跃。"
-          }
-        }
-      }
-    },
-    "conversation.fields.voicePhase.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Displayed voice phase."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "显示的语音阶段。"
+            "value": "当前观测状态。"
           }
         }
       }
@@ -341,23 +222,6 @@
         }
       }
     },
-    "playCue.parameters.cue.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cue profile; default wake."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "提示音配置，默认为 wake。"
-          }
-        }
-      }
-    },
     "playCue.parameters.volume.constraints": {
       "extractionState": "manual",
       "localizations": {
@@ -371,23 +235,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "0 至 1 的有限数值。系统音量由用户控制。"
-          }
-        }
-      }
-    },
-    "playCue.parameters.volume.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Relative PCM gain; default 0.85."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "相对 PCM 增益，默认为 0.85。"
           }
         }
       }
@@ -613,23 +460,6 @@
         }
       }
     },
-    "vibrate.parameters.count.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Number of pulses; default 1."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "脉冲次数，默认 1。"
-          }
-        }
-      }
-    },
     "vibrate.parameters.intensity.constraints": {
       "extractionState": "manual",
       "localizations": {
@@ -647,23 +477,6 @@
         }
       }
     },
-    "vibrate.parameters.intensity.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Relative intensity; default 1."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "相对强度，默认为 1。"
-          }
-        }
-      }
-    },
     "vibrate.parameters.intervalMS.constraints": {
       "extractionState": "manual",
       "localizations": {
@@ -677,40 +490,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "40 至 250 的整数。"
-          }
-        }
-      }
-    },
-    "vibrate.parameters.intervalMS.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pulse spacing; default 80 milliseconds."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "脉冲间隔，默认 80 毫秒。"
-          }
-        }
-      }
-    },
-    "vibrate.parameters.style.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Impact style; default heavy."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "触感样式，默认为 heavy。"
           }
         }
       }

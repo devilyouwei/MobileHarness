@@ -8,6 +8,8 @@ PromptTemplateTests bounds the assembled Assistant static instruction/catalog te
 
 AgentConfigurationTests check packaged role metadata, unknown fields and identity mismatches. The resource coverage in PromptTemplateTests matches each role package, including Assistant’s delegation and State media templates to the bytes read from the Agents bundle and compiles packaged templates. Writer prompt cases check content and recovery templates. Task, cancellation, library and Writer workflow tests cover execution independently of prompt assets.
 
+PromptTemplateTests also checks the Assistant system message order: input, output, the Actions Shell guide, the tree directly after it, then the peer list. It parses every XML example in the Shell guide and the System Instructions with the production parser, text mapping and Assistant catalog in both languages; a call form that Actions describes but Agents rejects fails the test.
+
 ## Files
 
 - [AssistantChatTests.swift](AssistantChatTests.swift) checks the leading system message with Assistant instructions and the current Actions reflection.

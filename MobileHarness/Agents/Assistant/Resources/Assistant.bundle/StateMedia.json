@@ -2,6 +2,6 @@
   "version": 1,
   "templates": {
     "images": "\n## CURRENT STATE IMAGES\n{{manifest}}",
-    "audio": "\n## Current State audio\n{{manifest}}"
+    "audio": "\n## CURRENT STATE AUDIO\n{{manifest}}"
   }
 }

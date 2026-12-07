@@ -361,7 +361,7 @@ private func roundHarness(
         )
     } else {
         agent = try AssistantAgent(
-            stateContext: try publicStateFixture(),
+            actionSessions: try publicActionSessions(),
             inputDecision: decision, fullDuplex: fullDuplex, speechSessionID: speechSessionID,
             chat: model, conversations: store,
             context: try AgentContextRepository(
@@ -1001,7 +1001,7 @@ func actionParserFailureCancelsOpenModelStreamWithoutWaitingForAnotherEvent()
 {
     let termination = AsyncStream<SessionTermination>.makeStream(bufferingPolicy: .bufferingOldest(1))
     let agent = try AssistantAgent(
-        stateContext: try publicStateFixture(),
+        actionSessions: try publicActionSessions(),
         chat: OpenMalformedProtocolModel(termination: termination.continuation),
         context: try AgentContextRepository(
             agent: AgentID(rawValue: "assistant"), scope: UUID().uuidString, state: AssistantContextState())
@@ -1172,7 +1172,7 @@ private struct UnfinishedGenerationModel: ChatCapability {
 func modelGenerationWaitsPastThirtySecondsUntilUserCancellation() async throws {
     let store = AssistantHistoryStore()
     let agent = try AssistantAgent(
-        stateContext: try publicStateFixture(),
+        actionSessions: try publicActionSessions(),
         chat: UnfinishedGenerationModel(), conversations: store,
         context: try AgentContextRepository(
             agent: AgentID(rawValue: "assistant"), scope: UUID().uuidString, state: AssistantContextState())
@@ -1288,7 +1288,7 @@ private func agentRequestFailuresTerminateWithoutRetryOrEffectReplay(_ failure: 
                 agent: FixtureNativeChatState.agentID, scope: UUID().uuidString, state: FixtureNativeChatState())
         )
         : try AssistantAgent(
-            stateContext: try publicStateFixture(),
+            actionSessions: try publicActionSessions(),
             chat: model, conversations: store,
             context: context
                 ?? AgentContextRepository(
@@ -1954,7 +1954,7 @@ func fullDuplexFreezesEveryQueuedInputInOneRequest() async throws {
     let system = try #require(request.messages.first)
     #expect(system.role == .system && system.content.hasPrefix("# ASSISTANT ROLE"))
     #expect(system.content.contains(try AgentPrompts.assistantInput()))
-    #expect(system.content.contains("respond selectively"))
+    #expect(system.content.contains("merge related facts"))
     #expect(!system.content.contains("# RESPONSE CHECK"))
     let turns = try await harness.store.snapshot().current.turns
     #expect(turns.count == 2 && turns.allSatisfy { $0.state == .completed })

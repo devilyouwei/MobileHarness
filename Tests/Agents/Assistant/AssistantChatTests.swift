@@ -56,7 +56,7 @@ private func completedTurn(_ outputs: inout FixtureGenerationOutputs.Iterator) a
 @Test(.actionCatalog) func assistantUsesCapabilityAndRetainsConversationAcrossVoiceSessions() async throws {
     let model = ChatFixture()
     let agent = try AssistantAgent(
-        stateContext: try publicStateFixture(),
+        actionSessions: try publicActionSessions(),
         chat: model,
         context: try AgentContextRepository(
             agent: AgentID(rawValue: "assistant"), scope: UUID().uuidString, state: AssistantContextState())
@@ -106,7 +106,7 @@ private func completedTurn(_ outputs: inout FixtureGenerationOutputs.Iterator) a
 @Test(.actionCatalog) func gatewayCancellationInterruptsFullPausedAssistantWithoutStaleReply() async throws {
     let model = ChatFixture()
     let agent = try AssistantAgent(
-        stateContext: try publicStateFixture(),
+        actionSessions: try publicActionSessions(),
         capacity: 1, chat: model,
         context: try AgentContextRepository(
             agent: AgentID(rawValue: "assistant"), scope: UUID().uuidString, state: AssistantContextState())
@@ -182,7 +182,7 @@ private actor MalformedChatFixture: ChatCapability {
 func assistantInvalidOutputTerminatesWithoutRetryAndAcceptsNextTurn(_ malformed: String) async throws {
     let model = MalformedChatFixture(malformed)
     let agent = try AssistantAgent(
-        stateContext: try publicStateFixture(),
+        actionSessions: try publicActionSessions(),
         chat: model,
         context: try AgentContextRepository(
             agent: AgentID(rawValue: "assistant"), scope: UUID().uuidString, state: AssistantContextState())
@@ -233,7 +233,7 @@ private struct LongReplyChat: ChatCapability {
     async throws
 {
     let agent = try AssistantAgent(
-        stateContext: try publicStateFixture(),
+        actionSessions: try publicActionSessions(),
         chat: LongReplyChat(),
         context: try AgentContextRepository(
             agent: AgentID(rawValue: "assistant"), scope: UUID().uuidString, state: AssistantContextState())
@@ -263,7 +263,7 @@ private struct LongReplyChat: ChatCapability {
 func assistantCompletesTurnAfterRejectedAction(_ markup: String) async throws {
     let model = MalformedChatFixture(markup)
     let agent = try AssistantAgent(
-        stateContext: try publicStateFixture(),
+        actionSessions: try publicActionSessions(),
         chat: model,
         context: try AgentContextRepository(
             agent: AgentID(rawValue: "assistant"), scope: UUID().uuidString, state: AssistantContextState())
@@ -324,7 +324,7 @@ private actor RejectedToolChatFixture: ChatCapability {
             })
     )
     let agent = try AssistantAgent(
-        stateContext: try publicStateFixture(),
+        actionSessions: try publicActionSessions(),
         chat: RejectedToolChatFixture(name: "unknown", arguments: "{}", emitsText: false), context: repository)
     try await agent.start()
     var iterator = agent.outputs.makeAsyncIterator()
@@ -349,7 +349,7 @@ private actor RejectedToolChatFixture: ChatCapability {
 func assistantContinuesAfterRejectedNativeTool(_ arguments: String) async throws {
     let model = RejectedToolChatFixture(name: "unknown", arguments: arguments)
     let agent = try AssistantAgent(
-        stateContext: try publicStateFixture(),
+        actionSessions: try publicActionSessions(),
         chat: model,
         context: try AgentContextRepository(
             agent: AgentID(rawValue: "assistant"), scope: UUID().uuidString, state: AssistantContextState())
@@ -378,7 +378,7 @@ func assistantContinuesAfterRejectedNativeTool(_ arguments: String) async throws
 
 @Test(.actionCatalog) func assistantControlCancellationPreservesOtherSessionWork() async throws {
     let agent = try AssistantAgent(
-        stateContext: try publicStateFixture(),
+        actionSessions: try publicActionSessions(),
         capacity: 2, chat: ChatFixture(),
         context: try AgentContextRepository(
             agent: AgentID(rawValue: "assistant"), scope: UUID().uuidString, state: AssistantContextState())
@@ -405,7 +405,7 @@ func assistantContinuesAfterRejectedNativeTool(_ arguments: String) async throws
 @Test(.actionCatalog, arguments: ["legacy", "foreign", "user", "agent", "runtime", "incarnation", "expired"])
 func invalidAssistantControlCannotCancelQueuedWork(_ kind: String) async throws {
     let agent = try AssistantAgent(
-        stateContext: try publicStateFixture(),
+        actionSessions: try publicActionSessions(),
         capacity: 1, chat: ChatFixture(),
         context: try AgentContextRepository(
             agent: AgentID(rawValue: "assistant"), scope: UUID().uuidString, state: AssistantContextState())
@@ -585,7 +585,7 @@ private actor RepeatedNativeChatFixture: ChatCapability {
 func hostCancelTerminatesActiveInferenceBeforeQueuedCancellationAndOtherSessionReply() async throws {
     let model = ChatFixture()
     let agent = try AssistantAgent(
-        stateContext: try publicStateFixture(),
+        actionSessions: try publicActionSessions(),
         chat: model,
         context: try AgentContextRepository(
             agent: AgentID(rawValue: "assistant"), scope: UUID().uuidString, state: AssistantContextState())
@@ -640,7 +640,7 @@ func closingSessionStopsExecutionAndKeepsRunningOrWaitingForegroundTask(_ runnin
         agent: .assistant, scope: UUID().uuidString, state: initial
     )
     let model = ChatFixture()
-    let agent = try AssistantAgent(stateContext: try publicStateFixture(), chat: model, context: repository)
+    let agent = try AssistantAgent(actionSessions: try publicActionSessions(), chat: model, context: repository)
     _ = try await bindSpeechRequests(agent)
     try await agent.start()
     if running {
@@ -679,14 +679,14 @@ func executionInterruptionPreservesTaskAndMountedApps(control: String, mode: Str
     var initial = AssistantContextState()
     initial.taskState = task
     let repository = try AgentContextRepository(agent: .assistant, scope: UUID().uuidString, state: initial)
-    let publicContext = try fixtureActionsContext()
+    let publicContext = try fixtureActionSessions()
     try publicContext.open(session: session)
     let access = try AgentConfigurations.appAccess(named: "Assistant")
     let load = try #require(ActionIdentifier(path: "load"))
     _ = try publicContext.mountedApps(
         session: session, role: "assistant", access: access, operation: load, arguments: ["path": "Camera"])
     let model = ChatFixture()
-    let agent = try AssistantAgent(stateContext: publicContext, chat: model, context: repository)
+    let agent = try AssistantAgent(actionSessions: publicContext, chat: model, context: repository)
     _ = try await bindSpeechRequests(agent)
     try await agent.start()
     if mode == "running" {
@@ -716,7 +716,7 @@ func executionInterruptionPreservesTaskAndMountedApps(control: String, mode: Str
     #expect(request.messages.contains { $0.role == .system && $0.content.contains("Camera.close") })
     try await agent.receive(AssistantSessionControl.cancelSession.input(sessionID: session))
     await #expect(throws: ActionCapabilitySessionError.closed) {
-        try await publicContext.context(session: session, role: "assistant")
+        try await publicContext.treePrompt(session: session, role: "assistant")
     }
     await agent.stop()
 }
@@ -726,7 +726,7 @@ func executionInterruptionPreservesTaskAndMountedApps(control: String, mode: Str
         agent: .assistant, scope: UUID().uuidString, state: AssistantContextState())
     let usage = try ChatTokenUsage(input: 100, generated: 3, total: 103, cachedInput: 80, cacheWriteInput: 10)
     let agent = try AssistantAgent(
-        stateContext: publicStateFixture(), chat: FixedTextChat(text: "reply", usage: usage), context: repository)
+        actionSessions: publicActionSessions(), chat: FixedTextChat(text: "reply", usage: usage), context: repository)
     _ = try await bindSpeechRequests(agent)
     try await agent.start()
     try await agent.receive(.init(id: UUID().uuidString, sessionID: UUID().uuidString, payload: .text("hello")))
@@ -763,7 +763,7 @@ func modelProtocolFailureKeepsAgentClassificationHistoryAndGatewayCorrelation() 
     let model = DiagnosticFailureChat()
     let history = AssistantHistoryStore()
     let agent = try AssistantAgent(
-        stateContext: try publicStateFixture(), chat: model, conversations: history,
+        actionSessions: try publicActionSessions(), chat: model, conversations: history,
         context: try AgentContextRepository(agent: .assistant, scope: UUID().uuidString, state: AssistantContextState())
     )
     _ = try await bindSpeechRequests(agent)
@@ -849,7 +849,7 @@ private actor ReplyWaitingChat: ChatCapability {
 {
     let model = ReplyWaitingChat(failsOpening: false)
     let agent = try AssistantAgent(
-        stateContext: try publicStateFixture(), presentsReply: true, chat: model,
+        actionSessions: try publicActionSessions(), presentsReply: true, chat: model,
         context: try AgentContextRepository(
             agent: .assistant, scope: UUID().uuidString, state: AssistantContextState()))
     let updates = AsyncStream<Bool>.makeStream(bufferingPolicy: .bufferingOldest(2))
@@ -885,7 +885,7 @@ func assistantReplyWaitingSpansStreamingAndEndsOnAllRequestTerminations(outcome:
     let model = ReplyWaitingChat(failsOpening: outcome == "openFailure")
     let store = AssistantHistoryStore()
     let agent = try AssistantAgent(
-        stateContext: try publicStateFixture(), presentsReply: true, chat: model, conversations: store,
+        actionSessions: try publicActionSessions(), presentsReply: true, chat: model, conversations: store,
         context: try AgentContextRepository(
             agent: .assistant, scope: UUID().uuidString, state: AssistantContextState()))
     let waiting = Mutex([Bool]())
@@ -957,7 +957,7 @@ func assistantReplyWaitingSpansStreamingAndEndsOnAllRequestTerminations(outcome:
 @Test(.actionCatalog, .timeLimit(.minutes(1))) func assistantReplyWaitingEmitsOneExitForAStreamingAnswer() async throws
 {
     let agent = try AssistantAgent(
-        stateContext: try publicStateFixture(), presentsReply: true, chat: ChatFixture(),
+        actionSessions: try publicActionSessions(), presentsReply: true, chat: ChatFixture(),
         context: try AgentContextRepository(
             agent: .assistant, scope: UUID().uuidString, state: AssistantContextState()))
     _ = try await bindSpeechRequests(agent)
@@ -994,7 +994,7 @@ func internalCaptionAcknowledgmentAndFailureNeverTriggerModelReACT(_ failed: Boo
     let model = ChatFixture()
     let store = AssistantHistoryStore()
     let agent = try AssistantAgent(
-        stateContext: publicStateFixture(), chat: model, conversations: store,
+        actionSessions: publicActionSessions(), chat: model, conversations: store,
         context: AgentContextRepository(agent: .assistant, scope: UUID().uuidString, state: AssistantContextState()))
     _ = try await bindSpeechRequests(agent)
     try await agent.start()

@@ -139,8 +139,8 @@ import Foundation
         return promptMount
     }
 
-    public func context(language: String = "en") async throws -> ActionsContext {
-        try await currentMount().context(language: language)
+    public func treePrompt(language: String = "en") async throws -> ActionTreePrompt {
+        try await currentMount().treePrompt(language: language)
     }
 
     public func perform(_ command: ActionIdentifier, arguments: [String: String]) throws {

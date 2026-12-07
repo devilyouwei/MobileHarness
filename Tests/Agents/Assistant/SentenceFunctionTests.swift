@@ -33,7 +33,7 @@ private actor StreamingSentenceChat: ChatCapability {
 @Test(.actionCatalog) func sentenceTokensArriveBeforeModelCompletionAndFlushFinalTail() async throws {
     let model = StreamingSentenceChat()
     let agent = try AssistantAgent(
-        stateContext: try publicStateFixture(),
+        actionSessions: try publicActionSessions(),
         chat: model,
         context: try AgentContextRepository(
             agent: AgentID(rawValue: "assistant"), scope: UUID().uuidString, state: AssistantContextState())
@@ -65,7 +65,7 @@ private actor StreamingSentenceChat: ChatCapability {
 @Test(.actionCatalog) func cancellationDiscardsUnfinishedSentenceAndTurnCompletion() async throws {
     let model = StreamingSentenceChat()
     let agent = try AssistantAgent(
-        stateContext: try publicStateFixture(),
+        actionSessions: try publicActionSessions(),
         chat: model,
         context: try AgentContextRepository(
             agent: AgentID(rawValue: "assistant"), scope: UUID().uuidString, state: AssistantContextState())
@@ -125,7 +125,7 @@ private struct ExcessiveSentencesChat: ChatCapability {
 
 @Test(.actionCatalog) func assistantSentenceBudgetFailsExplicitlyAfterSixtyPairs() async throws {
     let agent = try AssistantAgent(
-        stateContext: try publicStateFixture(),
+        actionSessions: try publicActionSessions(),
         chat: ExcessiveSentencesChat(),
         context: try AgentContextRepository(
             agent: AgentID(rawValue: "assistant"), scope: UUID().uuidString, state: AssistantContextState())

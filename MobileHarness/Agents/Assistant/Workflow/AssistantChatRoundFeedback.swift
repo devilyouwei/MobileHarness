@@ -70,7 +70,7 @@ extension AssistantChatWorker {
             !$0.tool && !isInternalRuntimeCall($0) && $0.result?.requiresReasoning == true
         }.map { call -> [String: Any] in
             guard let result = call.result else { throw CommunicationError.invalidPayload }
-            return AgentChatContextBuilder.actionObservation(
+            return AgentChatContextBuilder.observationEntry(
                 name: call.rejection?.alias ?? call.path, result: result,
                 action: call.actionResult, rejection: call.rejection)
         }

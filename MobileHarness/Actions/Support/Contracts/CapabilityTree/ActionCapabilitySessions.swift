@@ -197,22 +197,16 @@ public final class ActionCapabilitySessions: Sendable {
         }
     }
 
-    @MainActor public func context(session: String, role: String, language: String = "en") async throws
-        -> ActionsContext
-    {
-        try await sampledContext(session: session, role: role, language: language).context
+    /// The caller's sampled tree. Its `states` lists the State paths read for this request.
+    @MainActor public func treePrompt(
+        session: String, role: String, snapshot: MountedSnapshot? = nil, language: String = "en"
+    ) async throws -> ActionTreePrompt {
+        try await treeSnapshot(session: session, role: role, snapshot: snapshot, language: language).tree
     }
 
-    @MainActor public func sampledContext(
+    @MainActor public func treeSnapshot(
         session: String, role: String, snapshot: MountedSnapshot? = nil, language: String = "en"
-    ) async throws -> (paths: [String], context: ActionsContext) {
-        let frozen = try await promptSnapshot(session: session, role: role, snapshot: snapshot, language: language)
-        return (frozen.full.states.map { $0.declaration.path.description }.sorted(), frozen.full.context())
-    }
-
-    @MainActor public func promptSnapshot(
-        session: String, role: String, snapshot: MountedSnapshot? = nil, language: String = "en"
-    ) async throws -> ActionCapabilityMount.PromptSnapshot {
+    ) async throws -> ActionCapabilityMount.TreeSnapshot {
         let publication = try registry.withLock { value in
             guard !value.closed, let generation = value.sessions[session] else {
                 throw ActionCapabilitySessionError.closed
@@ -230,13 +224,13 @@ public final class ActionCapabilitySessions: Sendable {
                 mount: entry.mount, language: language, view: entry.mount.view(language: language),
                 session: session, role: role, measurement: entry.measurement, generation: generation)
         }
-        let frozen = try await publication.mount.snapshot(view: publication.view, language: publication.language)
+        let frozen = try await publication.mount.treeSnapshot(view: publication.view, language: publication.language)
         try registry.withLock { value in
             guard !value.closed, value.sessions[session] == publication.generation else {
                 throw ActionCapabilitySessionError.closed
             }
             if let measurement = publication.measurement, value.mounts[session]?[role]?.measurement == measurement {
-                value.mounts[session]?[role]?.mount.sampledStateBytes = frozen.full.sampledStateBytes
+                value.mounts[session]?[role]?.mount.sampledStateBytes = frozen.tree.sampledStateBytes
             }
         }
         return frozen
@@ -266,7 +260,7 @@ public final class ActionCapabilitySessions: Sendable {
             }
             var readers: [String: BoundAppState] = [:]
             for (owner, entry) in value.mounts[session] ?? [:] where role == nil || owner == role {
-                let prompt = try ActionCapabilityPrompt(view: entry.mount.view())
+                let prompt = try ActionTreePrompt(view: entry.mount.view())
                 for state in prompt.states { readers[state.declaration.path.description] = state }
             }
             return (generation, readers)

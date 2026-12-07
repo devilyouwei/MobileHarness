@@ -92,7 +92,7 @@ private func preparedSpeech(
 @Test(.actionCatalog) func voiceGatewaysRoundTripThroughSayAndPrint() async throws {
     let manager = AgentManager()
     let agent = try AssistantAgent(
-        stateContext: try publicStateFixture(),
+        actionSessions: try publicActionSessions(),
         chat: FixedTextChat(text: "固定回复"),
         context: try AgentContextRepository(
             agent: AgentID(rawValue: "assistant"), scope: UUID().uuidString, state: AssistantContextState())
@@ -163,7 +163,7 @@ private func preparedSpeech(
 @Test(.actionCatalog) func partialRecognitionNeverSubmitsAgentInput() async throws {
     let manager = AgentManager()
     let agent = try AssistantAgent(
-        stateContext: try publicStateFixture(),
+        actionSessions: try publicActionSessions(),
         chat: FixedTextChat(),
         context: try AgentContextRepository(
             agent: AgentID(rawValue: "assistant"), scope: UUID().uuidString, state: AssistantContextState())
@@ -198,7 +198,7 @@ private func preparedSpeech(
     let manager = AgentManager()
     try await manager.register(
         AssistantAgent(
-            stateContext: try publicStateFixture(),
+            actionSessions: try publicActionSessions(),
             chat: FixedTextChat(),
             context: try AgentContextRepository(
                 agent: AgentID(rawValue: "assistant"), scope: UUID().uuidString, state: AssistantContextState())
@@ -238,7 +238,7 @@ private func preparedSpeech(
 @Test(.actionCatalog) func longVoiceTurnRecognizesChunksButSubmitsOnlyOnce() async throws {
     let manager = AgentManager()
     let agent = try AssistantAgent(
-        stateContext: try publicStateFixture(),
+        actionSessions: try publicActionSessions(),
         chat: FixedTextChat(),
         context: try AgentContextRepository(
             agent: AgentID(rawValue: "assistant"), scope: UUID().uuidString, state: AssistantContextState())
@@ -351,7 +351,7 @@ private struct LiveRecognitionFixture: SpeechRecognitionCapability {
 @Test(.actionCatalog) func livePreviewArrivesBeforeEndpointAndDoesNotTriggerAgent() async throws {
     let manager = AgentManager()
     let agent = try AssistantAgent(
-        stateContext: try publicStateFixture(),
+        actionSessions: try publicActionSessions(),
         chat: FixedTextChat(),
         context: try AgentContextRepository(
             agent: AgentID(rawValue: "assistant"), scope: UUID().uuidString, state: AssistantContextState())
@@ -1902,7 +1902,7 @@ func speechRolesOwnIndependentIslandsAndJoinShutdown(initiallyUnavailable: Bool)
     try await synthesis.configure(synthesis: SynthesisFixture(probe: VoiceProbe()), store: AudioCache())
     try await manager.register(perception)
     let assistant = try AssistantAgent(
-        stateContext: publicStateFixture(), speechOutput: synthesis, chat: FixedTextChat(),
+        actionSessions: publicActionSessions(), speechOutput: synthesis, chat: FixedTextChat(),
         context: AgentContextRepository(agent: .assistant, scope: UUID().uuidString, state: AssistantContextState()))
     try await manager.register(assistant)
     try await manager.start(perception.descriptor.id)

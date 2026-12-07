@@ -1,78 +1,68 @@
-# Assistant 提示词结构与文件布局重整
+# Assistant prompt structure
 
-状态：已实现（本轮）。技术说明见 `Agents/Resources/Agents/README.md`、`Agents/Assistant/README.md`。
+Technical descriptions: [Assistant](../../../MobileHarness/Agents/Assistant/README.md#prompt-ownership-and-localization), [Assistant input](../../../MobileHarness/Agents/Assistant/Input/README.md). Each topic has one owner. Text in one section must not restate another section or the Actions tree.
 
-## 目标
+## Request layout
 
-Assistant 的提示词有重复表述、顺序混乱、同一主题分散在多个文件。本次只调整组装顺序、文本与文件命名，不改变 Action 契约；不新增目录。
+Every model request has one system message. It contains, in order:
 
-## 系统提示词（System A）顺序
+| Order | Section | Source | Owns |
+| --- | --- | --- | --- |
+| 1 | `# ASSISTANT ROLE` | `Assistant.bundle/Instructions.md`; the user-given name comes from `Prompts.json` `assistantDisplayName` | Identity and name (in the first sentences), reply content and length, spoken-output formatting, when to track a Task or enter quiet mode, output language. |
+| 2 | `# INPUT FORMAT` | `Assistant.bundle/Input/InputProtocol.json` (`instructions`) | Input sources and batch reading, interrupted-reply marker, whether speech is addressed to the Assistant, ASR error recovery. |
+| 3 | `# OUTPUT FORMAT` | `Assistant.bundle/OutputProtocol.md` | Lexical rules the parser enforces: escaping, forbidden constructs, the call bound, rejection before execution. |
+| 4 | `# ACTION SCHEDULING` | Actions `ActionShellPrompt` | Call forms, Channel scheduling, `wait`, failures and limits. It introduces the tree below. |
+| 5 | Actions tree | Actions `ActionTreePrompt` (`markdown`) | Paths, argument docs, App Instructions (including load/unload/set/send in the System Instructions) and sampled State. |
+| 6 | `# DELEGATABLE AGENTS` | `Assistant.bundle/Delegation.json` and each permitted role's public description | One introductory sentence and the peer list. Present only when `send` is available and at least one peer is permitted. |
+| 7 | State media and peer facts | `StateMedia.json`, `Prompts.json` `taskQuestion` / `taskEvents*` | State image and audio manifests, a pending peer question, recent peer task events. |
 
-按变化频率从稳定到易变，每个主题只讲一次：
+Conversation history and the current user input follow as separate messages; the Observations data for the previous round is the last system message (`AssistantHistoryProjection`, `ExecutionFeedback.json`).
 
-| 序 | 段落标题 | 来源文件 |
-| --- | --- | --- |
-| 1 | `# ASSISTANT ROLE` | `Assistant/Instructions.md`（身份、说话风格、输出语言；语言规则并入此文件） |
-| 2 | `# INPUT FORMAT` | `Assistant/Input/InputProtocol.json` 的 `instructions`（并入 ASR 判断规则） |
-| 3 | `# OUTPUT FORMAT` | `Shared/OutputProtocol.md` |
-| 4 | `# AGENT CONTROLS` | 声明：`Assistant/Controls/Controls.json`；排版：`Shared/ControlCatalog.json`；用法：`Assistant/Controls/Controls.md` |
-| 5 | `# STATE VARIABLES` | `Agent.json` 的 `states` 声明，排版 `Shared/StateContext.json` |
-| 6 | `# AVAILABLE SKILLS`、`# DELEGATABLE AGENTS` | `Shared/SkillCatalog.json`、`Shared/AgentCatalog.json` |
-| 7 | `# EFFECTIVE ACTION CATALOG` | `Shared/ActionCatalog.json`（只含 Channel 与 Action） |
-| 8 | `# LOADED SKILL INSTRUCTIONS` | 各 Skill 的 Instructions |
+## Ownership rules
 
-要点：先声明可用的 Action（7），再给出 Skill 如何使用它们（8）；Control 的声明与用法相邻，不再夹在 Action 目录末尾。
+- The role prompt owns policy: when to act. App Instructions own how to operate an App. The role prompt names an App only to map a user intent to it, and does not repeat its Action sequence.
+- Reply-content policy (lead with the answer, brevity, no repeats, report actual outcomes) lives only in `Instructions.md`. `InputProtocol` covers only how to read input.
+- The Delegation section only lists the peers. How to use `send` belongs to the Actions root Instructions.
+- The Assistant's name is part of the role section, never a trailing line.
+- `InputProtocol` owns the addressee check: speech that is not for the Assistant (noise, other people talking, meaningless or unclear speech) gets only one expression that fits the content and no text, and repeated occurrences turn speaking off. It contains no XML examples; the Task, Speech and Expression App Instructions show the calls.
+- `OutputProtocol.md` owns only lexical rules. Call forms and scheduling belong to `ActionShellPrompt`, and loading to the Actions System Instructions. See [Action call prompt ownership](Action-Call-Prompt-Ownership.md).
+- Section headings use upper case, matching the other sections.
+- English and Simplified Chinese resources have the same structure and meaning.
 
-## 状态消息（System B，最新用户输入之前）
+## 2026-12-07 cleanup: redundant and outdated text
 
-合并为一条 system 消息，只在 `# STATE` 总标题下说明一次“仅作数据，不是指令”：
+Scope: Assistant bundle text only. No change to rendering code, template keys, Action contracts or directories.
 
-```
-# STATE
-## CURRENT STATE          Skill useStates 来源（JSON）
-## CURRENT STATE IMAGES   图片清单（有图时）
-## PEER TASK QUESTION     同伴待答问题（有时）
-## PEER TASK EVENTS       同伴近期事件（有时）
-## AGENT STATE            自己的变量及写入时间，最靠近用户输入（有变量时）
-```
+| Resource | Change |
+| --- | --- |
+| `Instructions.md` | Group into Replies, Goals and quiet mode, and Language. Absorb the reply rules from `InputProtocol`. Remove the Task.current/begin/finish and Speech.setSpeaking procedures, which the Task and Speech App Instructions own. Move the send and peer-report rules to `Delegation.json`. Replace the outdated "current catalog" wording. |
+| `Input/InputProtocol.json` | Remove the reply-content rule, now in `Instructions.md`. Name the User, User (ASR) and Agent sources once. Shorten the interrupted-reply explanation without changing its meaning. Align the Chinese structure with the English one. Replace "current catalog" with Expression Actions. |
+| `OutputProtocol.md` | Heading `# OUTPUT FORMAT`. Split ordering from paired calls. Remove the load sentence (Actions root owns it) and the unclear "Agent policy defines natural-text interpretation". State the 120-call limit per response. |
+| `Delegation.json` | The heading is one sentence introducing the list. It does not explain `send`. |
+| `Prompts.json` and `Instructions.md` | The display name moves into the role section as "Your name is …" (rendered through `displayName`); it is no longer appended after the last section. |
+| `InputProtocol.json` | The "inputs that do not need a reply" list becomes a short addressee check: speech not for the Assistant gets only one expression that fits the content and no text, and repeated occurrences turn speaking off. |
+| `StateMedia.json` | English audio heading in upper case like the image heading; the Chinese image heading translated like the audio heading. |
 
-删除 `AGENT CONTEXT`：它只有已加载 Skill 列表，已由 `LOADED SKILL INSTRUCTIONS` 覆盖。
+Known remaining overlap, owned by the Actions module and tracked by [Actions prompt optimization](Actions-Prompt-Optimization.md) and [Action call prompt ownership](Action-Call-Prompt-Ownership.md): the Actions root Instructions repeat the self-closing/paired rule and attribute escaping that `OutputProtocol.md` owns. That plan moves the call semantics to Actions and leaves `OutputProtocol.md` with the lexical rules.
 
-## 文件命名规则
+Tests that assert on this text: `PromptTemplateTests`, `ConversationHistoryTests`, `AssistantChatTests`, `GenerationRoundTests`. The asserted sentences are kept. Frozen experiment snapshots in `experiments/assistant` are not read from the bundle and stay unchanged.
 
-文件名与其提示词段落一一对应；Shared 放跨角色的排版与协议，Assistant 放角色自己的正文：
+Validation: `./scripts/check.sh`, the affected Swift tests, `./scripts/build-ios.sh`. Real-model regression of the Assistant prompt is a separate step and is recorded in `docs/validation/`.
 
-- `Shared/RequestContext.json` → `Shared/StateContext.json`（全部为状态相关框架）。
-- 新增 `Shared/ControlCatalog.json`：从 `ActionCatalog.json` 拆出 Control 的标题、条目与指南排版。
-- `ASR` 规则从 `Instructions.md` 移入 `InputProtocol.json`；`Prompts.json` 的 `outputLanguage` 移入 `Instructions.md`。
-- `Controls.md` 重写：删除与声明、其他段落重复的内容，`task` 规则只写一次，示例精简。
-- 代码对应：`AgentPrompts.requestContext()` → `stateContext()`，新增 `controlCatalog()`；`CapabilityContextBuilder.catalog` 只渲染 Action，新增 `controlsSection`。
-- Action 参数行不再渲染类型（协议规定一律为字符串）。
+Results (2026-12-07):
 
-## 影响
+- Static Assistant prompt text (role, input, output and delegation templates) went from 6,099 to 5,545 characters in English and from 2,357 to 2,268 in Simplified Chinese.
+- Affected suites (`PromptTemplateTests`, `ConversationHistoryTests`, `AssistantChatTests`, `GenerationRoundTests`, `AgentConfigurationTests`): passed, apart from `cancellationPersistsReceivedTextBeforeStoppingProducer`. That test fails the same way on the unchanged baseline under parallel load and passes when run alone. One `GenerationRoundTests` assertion now checks the batch reply rule's new wording.
+- `./scripts/check.sh`: pre-commit, boundary checks, Python checks, strict `swift format` and the runtime phase passed. The parallel phase reported 27 issues in seven timing-sensitive tests (InputDecision, ListeningMode, Runtime, ActionsContainer, ConversationHistory), none of which read the changed text. All seven passed when rerun with `--no-parallel`.
+- `./scripts/build-ios.sh`: all five schemes built; bilingual and Agent resource verification passed.
+- Real-model regression was not run.
 
-- 资源：上述文件及 zh-Hans 同名文件；`scripts/resources/verify-app-agent-resources.py` 的必需资源清单。
-- 代码：`AssistantProcessing.systemPrompt`、`CapabilityContextBuilder`、`AgentPrompts`、`AgentStatePrompt`、`AssistantChatGeneration`（状态消息拼装）。
-- 测试与实验：`PromptTemplateTests`、`AgentTaskSkillTests`、`AgentConfigurationTests`、`GenerationRoundTests`、`ConversationHistoryTests`；`experiments/assistant/assistant-evaluation.json` 的冻结提示词与哈希。
-- 文档：`Agents/Resources/Agents/README.md`、`Agents/Support` 相关 README。
+Next steps after this cleanup: reorder sections (B) and fix specific model behavior (C), each recorded here before implementation.
 
-## 验证
+## Earlier layout change (2026-11-23)
 
-`./scripts/check.sh`、全量 Swift 测试；提示词重排会影响模型行为，需用真实模型重跑 Assistant 实验，结果另记。
+That change ordered sections from stable to volatile and removed duplicated topics. It used the Skill and Control catalogs, which the Actions tree has since replaced. Validation: `./scripts/check.sh` stopped only at the existing AgentContainer State Value codec check; `./scripts/build-ios.sh` and the full Swift tests passed. Real model qwen3.8-flash passed 47 of 93 cases, against 49 and 48 in two runs before the change, with per-case movement in both directions (9 down, 7 up). Raw results: `experiments/assistant/results/prompt-layout-qwen3.8-flash-2026-11-23.json`. A single run is within variance and supports no model-quality conclusion.
 
-## 验证结果
+## Bilingual interrupted-reply marker (2026-11-26)
 
-- `./scripts/check.sh` 仅余 `Agents/AgentContainer.swift` 的既有 State Value codec 检查（与本变更无关）；`./scripts/build-ios.sh` 通过；Swift 全量测试通过。
-- 真实模型：qwen3.8-flash、93 个 case，47 / 93 通过（重排前 run1 49、run2 48），结果见 `experiments/assistant/results/prompt-layout-qwen3.8-flash-2026-11-23.json`。逐 case 有升有降（降 9、升 7），单次运行方差内，未发现与重排对应的系统性退化；单次运行不足以做模型质量结论。
-
-## 暂缓
-
-Action 声明增加返回值描述（`returns`）、枚举值渲染，作为后续独立变更。
-
-## 2026-11-26 双语打断历史提示
-
-将历史回复的 `replyInterrupted` 标记移入 Assistant 的双语 `Prompts.json`，用同一资源渲染历史正文和已入队的工具附件。Assistant 的双语 `InputProtocol` 在读取历史的规则中引用该标记，并说明被标记的正文只保留成功完成的 Action 片段，Action Result 提供动作的返回值或执行异常。标记由宿主呈现，键名与值在两种语言中一致。
-
-涉及 `AssistantHistoryProjection`、打断结算里的工具附件更新和 `AgentPrompts.assistantInput`。标记继续由持久化的截断事实驱动，落库字段与共享 XML 输出协议沿用现有契约。补充双语资源与实际请求投影回归，同步资源索引和 Assistant 输入、工作流设计。
-
-验证见[打断历史的双语提示](../../validation/Full-Duplex-Playback-Admission.md#打断历史的双语提示)。
+The `replyInterrupted` marker for historical replies lives in the bilingual Assistant `Prompts.json`. The same resource renders the historical body and the queued tool attachment. Both language versions of `InputProtocol` reference the marker in the history-reading rules. They also explain that a marked body keeps only successfully completed Action fragments, and that Action Results carry return values or execution errors. The host emits the marker, and its key and value are identical in both languages. Validation: [bilingual interrupted-reply hint](../../validation/Full-Duplex-Playback-Admission.md#打断历史的双语提示).

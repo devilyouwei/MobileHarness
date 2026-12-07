@@ -279,7 +279,7 @@ import StorageFiles
                 containerFailures: containerFailures, home: homeUI, log: runtimeLog,
                 assistantContainer: assistant, applicationControlContainer: applicationControl,
                 memoryContainer: memory, visionContainer: visionPerception, writerContainer: writer,
-                stateContext: AgentActionsContext(), cache: cacheStorage,
+                actionSessions: AgentActionSessions(), cache: cacheStorage,
                 repositories: try repositories(),
                 cameraUI: cameraUI, albumUI: albumUI, windowsUI: windows, settingsUI: settingsUI,
                 resourcesUI: resourcesUI, devicesUI: devicesUI, historyUI: historyUI, diagnosticsUI: diagnosticsUI,

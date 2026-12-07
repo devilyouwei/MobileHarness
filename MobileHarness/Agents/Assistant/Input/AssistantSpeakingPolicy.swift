@@ -8,8 +8,8 @@ import enum Actions.SpeakingPolicyTransition
 extension AssistantChatWorker {
     func allowsChat() async throws -> Bool {
         guard usesActionTree else { return listening?.isSpeaking != false }
-        guard let stateContext else { throw CommunicationError.invalidPayload }
-        let state = try await stateContext.getState(path: "Speech.speaking")
+        guard let actionSessions else { throw CommunicationError.invalidPayload }
+        let state = try await actionSessions.getState(path: "Speech.speaking")
         return try JSONDecoder().decode(SpeakingPolicySnapshot.self, from: state.facts).enabled
     }
 

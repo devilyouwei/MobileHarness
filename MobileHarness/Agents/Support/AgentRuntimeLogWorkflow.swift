@@ -106,26 +106,26 @@ public final class AgentRuntimeLogWorkflow: ExecutionFailureReporting {
     }
 
     func bindActionsStateLog(
-        context stateContext: AgentActionsContext, role: AgentID, session: @escaping @Sendable () async -> String?
+        context actionSessions: AgentActionSessions, role: AgentID, session: @escaping @Sendable () async -> String?
     ) {
         log?.provideStateVariables {
             guard let session = await session(),
-                let names = try? stateContext.visibleStatePaths(session: session, role: role.rawValue)
+                let names = try? actionSessions.visibleStatePaths(session: session, role: role.rawValue)
             else { return [] }
-            return await Self.mountedActionStates(names, context: stateContext, session: session)
+            return await Self.mountedActionStates(names, context: actionSessions, session: session)
         }
     }
 
     private static func mountedActionStates(
-        _ names: [String], context stateContext: AgentActionsContext, session: String
+        _ names: [String], context actionSessions: AgentActionSessions, session: String
     ) async -> [StateVariableItem] {
         var items: [StateVariableItem] = []
         for name in names {
-            if stateContext.isMedia(name) {
+            if actionSessions.isMedia(name) {
                 items.append(.init(path: name, category: .image, value: nil))
                 continue
             }
-            let text = try? await stateContext.snapshot(session: session, names: [name])
+            let text = try? await actionSessions.snapshot(session: session, names: [name])
             let fields =
                 (text.flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) } as? [String: Any])?[name]
             let rendered = fields.flatMap {

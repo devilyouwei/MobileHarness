@@ -18,74 +18,6 @@
         }
       }
     },
-    "close.completion": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Complete after joined execution."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "等待执行及其子任务结束后完成。"
-          }
-        }
-      }
-    },
-    "close.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Close window; await presentation and required lifecycle."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "关闭指定窗口，依当前窗口的关闭规则处理未完成内容。"
-          }
-        }
-      }
-    },
-    "close.parameters.windowID.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Actual ID from ui.windows."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "State 或回执返回的实际窗口 ID。"
-          }
-        }
-      }
-    },
-    "close.title": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "close"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "关闭"
-          }
-        }
-      }
-    },
     "components.doc": {
       "extractionState": "manual",
       "localizations": {
@@ -120,125 +52,6 @@
         }
       }
     },
-    "components.fields.controls.fields.choices.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Public choices for selection."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "公开的可选项。"
-          }
-        }
-      }
-    },
-    "components.fields.controls.fields.enabled.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Whether the component currently accepts input."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "控件当前是否接受输入。"
-          }
-        }
-      }
-    },
-    "components.fields.controls.fields.id.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Target ID for an operation within this surface."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "在此界面内执行操作的目标 ID。"
-          }
-        }
-      }
-    },
-    "components.fields.controls.fields.label.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Display label."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "显示标签。"
-          }
-        }
-      }
-    },
-    "components.fields.controls.fields.operations.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Supported operation names."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "支持的操作名称。"
-          }
-        }
-      }
-    },
-    "components.fields.controls.fields.role.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Native component role."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "原生控件角色。"
-          }
-        }
-      }
-    },
-    "components.fields.controls.fields.value.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Value explicitly published by the component."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "控件主动公开的值。"
-          }
-        }
-      }
-    },
     "components.fields.target.doc": {
       "extractionState": "manual",
       "localizations": {
@@ -252,74 +65,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "此界面所对应窗口或页面的稳定引用。"
-          }
-        }
-      }
-    },
-    "focus.completion": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Complete after joined execution."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "等待执行及其子任务结束后完成。"
-          }
-        }
-      }
-    },
-    "focus.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Focus window; await presentation and required lifecycle."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "将现有窗口置于前台。"
-          }
-        }
-      }
-    },
-    "focus.parameters.windowID.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Actual ID from ui.windows."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "State 或回执返回的实际窗口 ID。"
-          }
-        }
-      }
-    },
-    "focus.title": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "focus"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "聚焦"
           }
         }
       }
@@ -347,13 +92,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Read the shared scene window list, focus and geometry in points."
+            "value": "Read the window list, focus and geometry."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "读取当前场景的窗口列表、焦点和窗口尺寸。"
+            "value": "读取窗口列表、焦点与几何信息。"
           }
         }
       }
@@ -371,142 +116,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "查看窗口"
-          }
-        }
-      }
-    },
-    "maximize.completion": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Complete after joined execution."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "等待执行及其子任务结束后完成。"
-          }
-        }
-      }
-    },
-    "maximize.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Maximize window; await presentation and required lifecycle."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "最大化指定窗口。"
-          }
-        }
-      }
-    },
-    "maximize.parameters.windowID.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Actual ID from ui.windows."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "State 或回执返回的实际窗口 ID。"
-          }
-        }
-      }
-    },
-    "maximize.title": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "maximize"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "最大化"
-          }
-        }
-      }
-    },
-    "minimize.completion": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Complete after joined execution."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "等待执行及其子任务结束后完成。"
-          }
-        }
-      }
-    },
-    "minimize.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Minimize window; await presentation and required lifecycle."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "最小化指定窗口并保留其内容。"
-          }
-        }
-      }
-    },
-    "minimize.parameters.windowID.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Actual ID from ui.windows."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "State 或回执返回的实际窗口 ID。"
-          }
-        }
-      }
-    },
-    "minimize.title": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "minimize"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "最小化"
           }
         }
       }
@@ -534,64 +143,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Move window; await presentation and required lifecycle."
+            "value": "Move a window; x and y are fractions 0–1 of the safe area."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "在允许范围内移动指定窗口。"
-          }
-        }
-      }
-    },
-    "move.parameters.windowID.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Actual ID from ui.windows."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "State 或回执返回的实际窗口 ID。"
-          }
-        }
-      }
-    },
-    "move.parameters.x.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Horizontal safe-area position, 0...1."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "横向位置的归一化比例。"
-          }
-        }
-      }
-    },
-    "move.parameters.y.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Vertical safe-area position, 0...1."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "纵向位置的归一化比例。"
+            "value": "移动窗口;x、y 为安全区域内 0–1 的比例。"
           }
         }
       }
@@ -636,64 +194,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Use one advertised operation on a component in the latest target screenshot. Returns input dispatch."
+            "value": "Operate a component listed in a snapshot. Omit value for activate; otherwise pass text, option ID, true/false, or zoom 1–4."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "在本会话的截图上，按控件标识执行该控件公开的操作。回执确认输入已分派。"
-          }
-        }
-      }
-    },
-    "operate.parameters.componentID.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Stable ID from the snapshot component list."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "截图中公开的控件标识。"
-          }
-        }
-      }
-    },
-    "operate.parameters.operation.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Operation advertised by this component."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "控件声明支持的操作。"
-          }
-        }
-      }
-    },
-    "operate.parameters.snapshotID.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Screenshot from this target and session."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "当前目标的截图标识。"
+            "value": "操作快照中列出的组件。activate 不带 value;其他传入文本、选项 ID、true/false 或 1–4 的缩放。"
           }
         }
       }
@@ -755,13 +262,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Resize a settled normal Home window in scene points. The requested size must fit within the scene."
+            "value": "Resize a normal window in scene points (width ≥ 120, height ≥ 96); it must fit the scene."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "按点数调整已完成呈现的普通 Home 窗口尺寸，宽高须在当前场景范围内。"
+            "value": "按场景点缩放普通窗口(宽 ≥ 120,高 ≥ 96),须在场景内。"
           }
         }
       }
@@ -800,23 +307,6 @@
         }
       }
     },
-    "resize.parameters.windowID.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Live window reference."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "现有窗口引用。"
-          }
-        }
-      }
-    },
     "resize.title": {
       "extractionState": "manual",
       "localizations": {
@@ -830,74 +320,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "调整窗口大小"
-          }
-        }
-      }
-    },
-    "restore.completion": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Complete after joined execution."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "等待执行及其子任务结束后完成。"
-          }
-        }
-      }
-    },
-    "restore.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Restore window; await presentation and required lifecycle."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "恢复指定窗口。"
-          }
-        }
-      }
-    },
-    "restore.parameters.windowID.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Actual ID from ui.windows."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "State 或回执返回的实际窗口 ID。"
-          }
-        }
-      }
-    },
-    "restore.title": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "restore"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "恢复"
           }
         }
       }
@@ -942,30 +364,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Capture the visible App window after bringing it forward."
+            "value": "Bring a window forward and capture it; returns snapshotID and components."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "将指定窗口置前并截取可见画面。"
-          }
-        }
-      }
-    },
-    "snapshot.parameters.windowID.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Actual window_N from ui.windows."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "实际窗口 ID。"
+            "value": "将窗口置前并截图;返回 snapshotID 与组件列表。"
           }
         }
       }
@@ -1010,13 +415,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Swipe a Home control captured by UI.snapshot. Direction is finger motion. For Web page scrolling use Web.navigate with windowID and command."
+            "value": "Swipe at a point in a snapshot; direction is finger motion. x and y are image fractions 0–1."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "在 UI.snapshot 截取的 Home 控件上滑动，方向指手指移动方向。网页滚动用 Web.navigate，传 windowID 和 command。"
+            "value": "在快照的某点滑动,direction 为手指方向。x、y 为图像 0–1 的比例。"
           }
         }
       }
@@ -1034,57 +439,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "手指方向 up 或 down。"
-          }
-        }
-      }
-    },
-    "swipe.parameters.snapshotID.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ui_snapshot_ ID returned by UI.snapshot for this target."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "UI.snapshot 对该目标返回的 ui_snapshot_ ID。"
-          }
-        }
-      }
-    },
-    "swipe.parameters.x.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Horizontal fraction of the image."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "从图像左边起算的横向比例。"
-          }
-        }
-      }
-    },
-    "swipe.parameters.y.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Vertical fraction of the image."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "从图像顶部起算的纵向比例。"
           }
         }
       }
@@ -1129,64 +483,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Activate an App-owned control at a point in the identified screenshot."
+            "value": "Tap a point in a snapshot. x and y are image fractions 0–1."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "点击截图位置上的 App 自有控件。"
-          }
-        }
-      }
-    },
-    "tap.parameters.snapshotID.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ui_snapshot_ ID returned by UI.snapshot for this target."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "UI.snapshot 对该目标返回的 ui_snapshot_ ID。"
-          }
-        }
-      }
-    },
-    "tap.parameters.x.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Horizontal fraction of the image."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "从图像左边起算的横向比例。"
-          }
-        }
-      }
-    },
-    "tap.parameters.y.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Vertical fraction of the image."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "从图像顶部起算的纵向比例。"
+            "value": "点击快照中的某点。x、y 为图像 0–1 的比例。"
           }
         }
       }
@@ -1225,40 +528,6 @@
         }
       }
     },
-    "windows.fields.content.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Registered content kind."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已注册的内容类型。"
-          }
-        }
-      }
-    },
-    "windows.fields.focused.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "True when the window owns focus."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "此窗口拥有焦点时为 true。"
-          }
-        }
-      }
-    },
     "windows.fields.frame.doc": {
       "extractionState": "manual",
       "localizations": {
@@ -1272,74 +541,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "以安全区域为原点、以点为单位的窗口位置和尺寸。"
-          }
-        }
-      }
-    },
-    "windows.fields.frame.fields.height.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Height in points."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "以点为单位的高度。"
-          }
-        }
-      }
-    },
-    "windows.fields.frame.fields.width.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Width in points."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "以点为单位的宽度。"
-          }
-        }
-      }
-    },
-    "windows.fields.frame.fields.x.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Horizontal origin in points."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "以点为单位的水平起点。"
-          }
-        }
-      }
-    },
-    "windows.fields.frame.fields.y.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Vertical origin in points."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "以点为单位的垂直起点。"
           }
         }
       }
@@ -1361,53 +562,70 @@
         }
       }
     },
-    "windows.fields.mode.doc": {
+    "window.title": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Normal, minimized or maximized."
+            "value": "Window"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "正常、最小化或最大化。"
+            "value": "窗口"
           }
         }
       }
     },
-    "windows.fields.phase.doc": {
+    "window.doc": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Current presentation transition."
+            "value": "Focus, minimize, maximize, restore or close a window."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "当前呈现过渡阶段。"
+            "value": "置前、最小化、最大化、恢复或关闭窗口。"
           }
         }
       }
     },
-    "windows.fields.title.doc": {
+    "window.completion": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Display title."
+            "value": "Complete after the window lifecycle settles."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "显示标题。"
+            "value": "窗口生命周期完成后结束。"
+          }
+        }
+      }
+    },
+    "window.parameters.command.constraints": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "focus | minimize | maximize | restore | close"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "focus | minimize | maximize | restore | close"
           }
         }
       }

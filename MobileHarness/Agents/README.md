@@ -67,7 +67,7 @@ Support owns reusable adapters and mechanisms, including Gateway assembly and ob
 
 Assistant alone interprets model-generated XML Action calls. Writer selects Actions-reflected Editor and Editor.Files tools and adapts them to provider definitions for its control requests and streams raw content in a separate stage. Each role owns its model selection, inference stages and output contract. The authoring template covers role integration and asset ownership.
 
-AgentActionsContext provides complete text/media context and observations from Actions. Agents keeps private workflow data for execution and persistence. See [Actions context consumption](Support/Context/README.md).
+AgentActionSessions provides complete text/media context and observations from Actions. Agents keeps private workflow data for execution and persistence. See [Actions context consumption](Support/Context/README.md).
 
 AgentRuntime assembles cognitive services and role hosts. Its preparation stage returns a neutral business request to App. App calls ActionsContainer configuration, passes the resulting host ports into the single-use Agent validation stage, configures the Actions engine and the Gateway transport separately, then passes both capabilities to AgentContainer for its own startup. AgentRuntime does not invoke Actions/Gateway configuration callbacks. Preparation and binding handles consume their continuation before execution; failures require scope rollback rather than retrying a partially prepared scope. Role-specific resource takeover policy is authored here and injected as opaque endpoint values. Native stop callbacks belong to the execution owner.
 
@@ -141,7 +141,7 @@ Ordinary `setSceneActive(false)` reports the scene fact, joins VisionPerception 
 
 ## Actions context consumption
 
-AgentActionsContext forwards context and observation requests to Actions. AgentChatContextBuilder.actionsPromptContext adapts the returned complete Markdown and described media into provider-facing messages. Each request uses the corresponding callable declarations.
+AgentActionSessions forwards context and observation requests to Actions. AgentChatContextBuilder.actionTreeProjection adapts the returned complete Markdown and described media into provider-facing messages. Each request uses the corresponding callable declarations.
 
 Agent-private variables, goals and working context remain with the role. Diagnostics.Agents receives lifecycle and queue activity only.
 

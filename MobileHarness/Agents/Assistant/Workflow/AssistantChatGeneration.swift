@@ -11,14 +11,12 @@ import struct Actions.ForegroundTaskJournal
 
 extension AssistantChatWorker {
     private func namedSystemPrompt(
-        _ capabilities: CapabilityRegistry, tasks: ForegroundTaskJournal?, communication: CommunicationDeclaration
+        _ capabilities: CapabilityRegistry, tasks: ForegroundTaskJournal?, communication: CommunicationDeclaration,
+        tree: String = ""
     ) async throws -> String {
-        let base = try State.systemPrompt(capabilities, tasks: tasks, communication: communication)
-        guard let name = try await wakeIdentity().name else { return base }
-        let quoted = String(decoding: try JSONEncoder().encode(name), as: UTF8.self)
-        return base + "\n"
-            + (try AgentPrompts.load(named: State.configurationName).render(
-                "assistantDisplayName", variables: ["name": quoted]))
+        try State.systemPrompt(
+            capabilities, tasks: tasks, communication: communication, displayName: try await wakeIdentity().name,
+            tree: tree)
     }
 
     func generate(
@@ -344,17 +342,17 @@ extension AssistantChatWorker {
             var requestedStates: [String]?
             ephemeralImageIDs.removeAll()
             if usesActionTree {
-                guard let stateContext else { throw CommunicationError.invalidPayload }
-                let taskState = try await AgentChatContextBuilder.actionsPromptContext(
-                    from: stateContext, session: input.sessionID, role: AgentID.assistant.rawValue,
+                guard let actionSessions else { throw CommunicationError.invalidPayload }
+                let tree = try await AgentChatContextBuilder.actionTreeProjection(
+                    from: actionSessions, session: input.sessionID, role: AgentID.assistant.rawValue,
                     messages: stateMessages, user: userIntent,
                     mediaTemplates: AgentPrompts.load(role: State.configurationName, asset: "StateMedia.json"),
                     supportsImages: await chat.supportsImages, supportsAudioInput: await chat.supportsAudioInput,
                     snapshot: mount)
-                requestedStates = taskState.paths
-                stateMessages = taskState.messages
-                ephemeralImageIDs = taskState.ephemeralImageIDs
-                var block = taskState.prompt
+                requestedStates = tree.statePaths
+                stateMessages = tree.messages
+                ephemeralImageIDs = tree.ephemeralImageIDs
+                var block = tree.stateMedia
                 if let waiting = inputInteractions[input.id]?.first(where: {
                     AgentTaskMessaging.isPeer($0.scope.executor)
                 }),
@@ -371,8 +369,9 @@ extension AssistantChatWorker {
                     budget: 3_072,
                     templates: AgentPrompts.load(named: State.configurationName))
                 let system = try await namedSystemPrompt(
-                    catalog, tasks: decisionContext.state.taskState, communication: communicationPolicy)
-                stateMessages[0] = .init(role: .system, content: system + "\n\n" + block)
+                    catalog, tasks: decisionContext.state.taskState, communication: communicationPolicy,
+                    tree: tree.markdown)
+                stateMessages[0] = .init(role: .system, content: block.isEmpty ? system : system + "\n" + block)
             }
             let providerMessages = try AgentChatContextBuilder.retainingRecent(
                 stateMessages, preservingUser: userIntent,
@@ -542,7 +541,7 @@ extension AssistantChatWorker {
             messages.append(
                 ChatMessage(
                     role: .tool,
-                    content: try AgentChatContextBuilder.nativeObservation(result, rejection: call.rejection),
+                    content: try AgentChatContextBuilder.nativeToolObservation(result, rejection: call.rejection),
                     toolCallID: native.id))
         }
         do {

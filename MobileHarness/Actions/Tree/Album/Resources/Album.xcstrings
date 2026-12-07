@@ -75,132 +75,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Retained observations. Reading neither opens pages nor starts an operation."
+            "value": "Current observed state."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "保留的观测。读取不会打开页面或启动操作。"
-          }
-        }
-      }
-    },
-    "catalog.fields.busy.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "A media mutation is in progress."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "是否正在修改媒体。"
-          }
-        }
-      }
-    },
-    "catalog.fields.content.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Retained native album content phase."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "保留的原生相册内容阶段。"
-          }
-        }
-      }
-    },
-    "catalog.fields.hasLoaded.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "At least one load has completed."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "是否完成过一次加载。"
-          }
-        }
-      }
-    },
-    "catalog.fields.hasMore.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Additional media pages exist."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "是否还有更多媒体页。"
-          }
-        }
-      }
-    },
-    "catalog.fields.loadedCount.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Media entries already loaded."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已加载的媒体条目数。"
-          }
-        }
-      }
-    },
-    "catalog.fields.loading.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "A media page is loading."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "是否正在加载媒体页。"
-          }
-        }
-      }
-    },
-    "catalog.fields.operation.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Current native album operation."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "当前原生相册操作。"
+            "value": "当前观测状态。"
           }
         }
       }
@@ -392,23 +273,6 @@
         }
       }
     },
-    "openPhoto.parameters.mediaID.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Exact collected media ID."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已收录媒体的真实 ID。"
-          }
-        }
-      }
-    },
     "openPhoto.title": {
       "extractionState": "manual",
       "localizations": {
@@ -511,23 +375,6 @@
         }
       }
     },
-    "playVideo.parameters.mediaID.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Exact collected media ID."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已收录媒体的真实 ID。"
-          }
-        }
-      }
-    },
     "playVideo.title": {
       "extractionState": "manual",
       "localizations": {
@@ -613,121 +460,19 @@
         }
       }
     },
-    "selection.fields.kind.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Photo or video, absent on the grid."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "照片或视频。在网格视图中为空。"
-          }
-        }
-      }
-    },
-    "selection.fields.mediaID.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Selected library item, absent on the grid."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "选中的相册条目。在网格视图中为空。"
-          }
-        }
-      }
-    },
-    "selection.fields.playback.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Playing, waiting or paused for the selected video."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "所选视频的播放、等待或暂停状态。"
-          }
-        }
-      }
-    },
-    "selection.fields.windowID.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Live Home window reference."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "当前主屏窗口的引用。"
-          }
-        }
-      }
-    },
-    "selection.fields.zoom.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Current photo magnification when viewing a photo."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "查看照片时的当前放大倍率。"
-          }
-        }
-      }
-    },
     "zoomPhoto.doc": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Set the magnification of the selected photo."
+            "value": "Set the selected photo's magnification, 1–4 (1 fits the photo)."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "设置当前选中照片的显示倍率。"
-          }
-        }
-      }
-    },
-    "zoomPhoto.parameters.scale.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Absolute magnification from 1 to 4. Use 1 to fit the photo."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "绝对倍率，范围 1 到 4。传 1 恢复适应窗口。"
+            "value": "设置所选照片的放大倍数,1–4(1 为适应屏幕)。"
           }
         }
       }

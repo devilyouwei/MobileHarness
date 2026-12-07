@@ -227,7 +227,7 @@ extension AssistantChatWorker {
                     "History checkpoint failed: \(String(describing: error), privacy: .private)")
             }
         }
-        stateContext?.close()
+        actionSessions?.close()
         continuation.finish()
         taskContinuation.finish()
     }

@@ -1,4 +1,5 @@
 import Foundation
+import FunctionContracts
 
 /// Shared model-output interpreter. It owns one parser and sentence buffer per generation.
 public struct AgentGenerator: Sendable {
@@ -143,7 +144,7 @@ public struct AgentGenerator: Sendable {
     }
 
     private mutating func reserve(_ count: Int) throws {
-        guard calls + count <= 120 else { throw GenerationError.limitExceeded }
+        guard calls + count <= ActionCallLimits.callsPerScope else { throw GenerationError.limitExceeded }
         calls += count
     }
 }

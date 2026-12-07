@@ -107,7 +107,7 @@ Shared permissions/bind helpers own internal-tool declarations, trusted identity
 
 ## State, configuration and localization
 
-AgentActionsContext forwards context and observation requests to Actions. Private workflow data stays with the role. See [Actions context consumption](../README.md).
+AgentActionSessions forwards context and observation requests to Actions. Private workflow data stays with the role. See [Actions context consumption](../README.md).
 
 AgentConfigurations validates role-owned v17 resources (category, identity, peer channels and Actions startup paths), then projects an AgentCore configuration. Public descriptions are loaded from role-owned localized Markdown and limited to 2,048 UTF-8 bytes each; the delegation overview is limited to 8,192 bytes and uses the actual communication adapter and caller permissions. It never loads peer private instructions. Runtime availability comes from State. Category is preserved by effective-capability projection; temporary registry-only configuration explicitly uses perception without registering a role or inventing category policy.
 

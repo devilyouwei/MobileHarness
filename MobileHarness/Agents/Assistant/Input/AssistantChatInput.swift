@@ -1,5 +1,6 @@
 import AgentCore
 import Foundation
+import FunctionContracts
 import ModelKit
 import OSLog
 import StorageChat
@@ -441,7 +442,7 @@ extension AssistantChatWorker {
                 }
                 try await conversations.checkpoint()
                 if closesSession {
-                    stateContext?.close(session: input.sessionID)
+                    actionSessions?.close(session: input.sessionID)
                 }
                 if reportHostCancellationFailure { throw HarnessError.queueFull }
             }
@@ -522,7 +523,7 @@ extension AssistantChatWorker {
         }
         do {
             if semantic?.senderRole == .agent {
-                if usesActionTree { try stateContext?.open(session: input.sessionID) }
+                if usesActionTree { try actionSessions?.open(session: input.sessionID) }
                 try await contextRepository.update { context in
                     if var tasks = context.state.taskState {
                         try tasks.bind(input.id, task: tasks.activeTaskID)
@@ -917,7 +918,7 @@ extension AssistantChatWorker {
         }
         let call = try Self.beginReply.call([:])
         if roundID != nil {
-            guard generationCalls < 120 else { throw GenerationError.limitExceeded }
+            guard generationCalls < ActionCallLimits.callsPerScope else { throw GenerationError.limitExceeded }
             generationCalls += 1
         }
         guard try emitAction(call, for: input) else { throw HarnessError.queueFull }

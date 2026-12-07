@@ -51,60 +51,6 @@ public struct MultimodalContextSnapshot: Sendable {
     }
 }
 
-/// Optional per-State inspection remains available independently of the final context outputs.
-public struct ActionMultimodalState: Sendable {
-    public let path: String
-    public let description: String
-    public let images: [ContextImage]
-    public let audio: [ContextAudio]
-
-    public init(path: String, description: String, images: [ContextImage], audio: [ContextAudio]) {
-        self.path = path
-        self.description = description
-        self.images = images
-        self.audio = audio
-    }
-}
-
-/// Complete capability text, ready to append to the caller's own context.
-public protocol ActionTextContext: Sendable {
-    func toMarkdown() -> String
-}
-
-/// Original media plus its ready-to-use description, independent of the Actions tree.
-public protocol ActionMultimodalContext: Sendable {
-    var media: [ActionContextMedia] { get }
-}
-
-public struct ActionsContext: ActionTextContext, ActionMultimodalContext {
-    public let text: String
-    public let media: [ActionContextMedia]
-
-    public init(text: String, media: [ActionContextMedia]) {
-        self.text = text
-        self.media = media
-    }
-
-    public func toMarkdown() -> String { text }
-}
-
-public struct ActionContextMedia: Sendable {
-    public enum Content: Sendable {
-        case image(ContextImage)
-        case audio(ContextAudio)
-    }
-    /// Opaque identifier shared with the text; consumers do not parse it as an Action path.
-    public let reference: String
-    public let description: String
-    public let content: Content
-
-    public init(reference: String, description: String, content: Content) {
-        self.reference = reference
-        self.description = description
-        self.content = content
-    }
-}
-
 /// Uniform property conversion; multimodal values preserve media rather than JSON-encoding Data.
 public enum ActionStateProjection {
     public static func snapshot<Value: Encodable>(_ value: Value) throws -> MultimodalContextSnapshot {

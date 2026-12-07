@@ -980,7 +980,7 @@ func isolatedWakeAcknowledgementDispatchesAsSoonAsInterruptionCleanupSettles(sce
     let revision = UUID()
     let clip = UUID()
     let assistant = try AssistantAgent(
-        stateContext: try publicStateFixture(), fullDuplex: true, speechSessionID: "s", chat: model,
+        actionSessions: try publicActionSessions(), fullDuplex: true, speechSessionID: "s", chat: model,
         wakeIdentity: { ("阿洛", revision, true, true) }, savedWakeReply: { _ in ("我在", clip) }, context: context)
     let speech = try await bindSpeechRequests(assistant)
     let playedClips = Mutex([String]())

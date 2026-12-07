@@ -1,11 +1,15 @@
 <!-- path: Editor -->
-# 打开编辑工作区
-用 Editor.searchWorkspaces 查找项目，使用实际 ID 调用 Editor.openWorkspace。新建项目时提供标题和相对入口路径：
+# 开始或继续项目
+创建前先搜索,以便继续已有作品而不是重复创建:
+```xml
+<Editor.searchWorkspaces query="{关键词}"/>
+```
+用 workspace ID 打开匹配项,或提供标题和入口文件新建,然后加载文件工具:
 ```xml
 <Editor.createWorkspace title="示例" entry="main.swift"/>
 <load path="Editor.Files"/>
 ```
-用 Files 查询源码。查看工作区时其他参与方可以继续编辑。遇到占用或版本冲突后先核对当前版本。
+操作报告占用或版本过期时,先重新读取当前状态再重试。
 
-# 保存与发布
-Editor.saveWorkspace 可直接保存普通源码。成组编辑前可调用 Editor.createSavepoint，并用返回值比较或恢复。可预览的作品经 Editor.renderWorkspace 验证后再调用 Editor.publishWorkspace。Editor.closeWorkspace 释放编辑会话；卸载仅改变能力可见性。
+# 修改、检查与交付
+有风险的成组编辑前先创建 savepoint,结果不对时比较或恢复。编辑后保存。可渲染的作品先渲染,读取诊断与可见页面,修复问题后再用简短摘要发布。完成后关闭工作区。仅在用户明确要求时删除作品。

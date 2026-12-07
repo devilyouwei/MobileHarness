@@ -1,7 +1,7 @@
 {
   "version": 1,
   "templates": {
-    "heading": "# 可委托的 AGENT",
+    "heading": "# 可委托的 AGENT\n以下 Agent 可以接受委派的工作：",
     "entry": "Agent ID={{id}}；说明={{description}}"
   }
 }

@@ -64,7 +64,7 @@ public enum AssistantHistoryProjection {
             let receipt = ToolResult(
                 callID: "", value: value, isError: failed,
                 failureCode: failed ? outcome?["failureCode"] as? String : nil)
-            var fact = AgentChatContextBuilder.actionObservation(name: path, result: receipt)
+            var fact = AgentChatContextBuilder.observationEntry(name: path, result: receipt)
             if let status = row["status"] as? String { fact["status"] = status }
             if failed {
                 fact["effect"] = row["effect"]

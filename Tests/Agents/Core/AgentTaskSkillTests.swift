@@ -191,10 +191,10 @@ func fullDuplexTaskEndPersistsAndFoldsWhileGenerationAndAnotherChannelAreRunning
         }
         return .completed
     }
-    let mounted = AgentActionsContext()
+    let mounted = AgentActionSessions()
     try mounted.registerAppStates(in: CapabilityModules.tree(for: assembly))
     let agent = try AssistantAgent(
-        stateContext: mounted, fullDuplex: true, chat: model, conversations: store, context: context)
+        actionSessions: mounted, fullDuplex: true, chat: model, conversations: store, context: context)
     bindings.bind(agent)
     let manager = AgentManager()
     try await manager.register(agent)
@@ -321,10 +321,10 @@ func fullDuplexInterruptedReplyPreservesPhotographyTaskAndPersistsSummary() asyn
         }
         return .completed
     }
-    let mounted = AgentActionsContext()
+    let mounted = AgentActionSessions()
     try mounted.registerAppStates(in: CapabilityModules.tree(for: assembly, startupPaths: ["Camera"]))
     let agent = try AssistantAgent(
-        stateContext: mounted, inputDecision: decision, fullDuplex: true,
+        actionSessions: mounted, inputDecision: decision, fullDuplex: true,
         chat: InterruptedPhotographyModel(), conversations: store, context: context)
     bindings.bind(agent)
     let manager = AgentManager()
@@ -521,10 +521,10 @@ private func photographyAcceptance(
         }
         return .completed
     }
-    let publicContext = AgentActionsContext()
+    let publicContext = AgentActionSessions()
     try publicContext.registerAppStates(in: CapabilityModules.tree(for: assembly))
     let agent = try AssistantAgent(
-        stateContext: publicContext, chat: model, conversations: store,
+        actionSessions: publicContext, chat: model, conversations: store,
         communications: persistentRecords?.agentMessages, context: context)
     bindings.bind(agent)
     _ = try await bindSpeechRequests(agent)
@@ -733,7 +733,8 @@ private func photographyAcceptance(
         #expect(queryRequests.contains { $0.response.contains("<load") })
         #expect(
             queryRequests.contains { $0.response.contains("<History.list") && $0.state == .completed })
-        #expect(try await publicContext.context(session: session, role: "assistant").text.contains("History.list"))
+        #expect(
+            try await publicContext.treePrompt(session: session, role: "assistant").markdown.contains("History.list"))
         #expect(await effects.failures == [])
         #expect(requests.contains { $0.response.contains("<Task.begin") })
         if run == 0 {
@@ -864,7 +865,7 @@ private func photographyAcceptance(
         agent: AgentID.assistant, scope: UUID().uuidString, state: initial
     )
     let model = PhotographyModel(mediaID: "preview_1")
-    let agent = try AssistantAgent(stateContext: try publicStateFixture(), chat: model, context: context)
+    let agent = try AssistantAgent(actionSessions: try publicActionSessions(), chat: model, context: context)
     try await agent.start()
     let session = UUID().uuidString
     let turn = AgentTurn(id: UUID().uuidString, ordinal: 1)
@@ -924,7 +925,7 @@ private func photographyAcceptance(
 
 @Test(.actionCatalog) func unstartedAssistantRejectsInputWithoutEmittingRuntimeError() async throws {
     let agent = try AssistantAgent(
-        stateContext: try publicStateFixture(),
+        actionSessions: try publicActionSessions(),
         chat: PhotographyModel(mediaID: "preview_1"),
         context: try AgentContextRepository(
             agent: AgentID(rawValue: "assistant"), scope: UUID().uuidString, state: AssistantContextState())
@@ -1188,10 +1189,10 @@ func writerFeedbackUpdatesAssistantStateWithoutModelTurns(foreground: Bool, outc
     let model = PeerNoticeModel(delegate: true, retryRejected: outcome == "rejectedRetry")
     let bindings = await AssistantActionBindings()
     let assembly = try fixtureActionAssembly(overrides: SystemActionApp.functions(messenger: bindings))
-    let mounted = AgentActionsContext()
+    let mounted = AgentActionSessions()
     try mounted.registerAppStates(in: CapabilityModules.tree(for: assembly))
     let assistant = try AssistantAgent(
-        stateContext: mounted,
+        actionSessions: mounted,
         presentsReply: true, chat: model, conversations: history, communications: database.agentMessages,
         context: context)
     bindings.bind(assistant)
@@ -1698,7 +1699,7 @@ private func fixtureEventPublication(
         manager: manager, requests: input, tools: ToolRegistry(), policy: policy, sink: { _ in })
     for _ in 0..<2 {
         let assistant = try AssistantAgent(
-            stateContext: publicStateFixture(), presentsReply: false,
+            actionSessions: publicActionSessions(), presentsReply: false,
             context: AgentContextRepository(agent: .assistant, scope: UUID().uuidString, state: AssistantContextState())
         )
         try await manager.register(assistant, sessionID: UUID().uuidString)

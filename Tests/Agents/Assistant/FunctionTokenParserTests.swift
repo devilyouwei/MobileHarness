@@ -228,7 +228,7 @@ private actor MarkupChat: ChatCapability {
 
 @Test(.actionCatalog) func assistantEmitsResolvedMarkupAndRejectsUnpairedToolResults() async throws {
     let agent = try AssistantAgent(
-        stateContext: try publicStateFixture(),
+        actionSessions: try publicActionSessions(),
         chat: MarkupChat(markup: "你好<Expression.express emotion='smile'/>尾巴"),
         context: try AgentContextRepository(
             agent: AgentID(rawValue: "assistant"), scope: UUID().uuidString, state: AssistantContextState())
@@ -262,7 +262,7 @@ private actor MarkupChat: ChatCapability {
 
 @Test(.actionCatalog) func incompleteModelMarkupFailsTurnAndFreshTurnGetsFreshParser() async throws {
     let agent = try AssistantAgent(
-        stateContext: try publicStateFixture(),
+        actionSessions: try publicActionSessions(),
         chat: MarkupChat(markup: "<Expression.express emotion='未结束", subsequent: "recovered"),
         context: try AgentContextRepository(
             agent: AgentID(rawValue: "assistant"), scope: UUID().uuidString, state: AssistantContextState())
@@ -479,7 +479,7 @@ func waitArgumentsReachTheActionUnmodified(_ value: String) throws {
 
 @Test(.actionCatalog) func assistantPreservesWaitEventsAroundSpeechHandleConversion() async throws {
     let agent = try AssistantAgent(
-        stateContext: try publicStateFixture(),
+        actionSessions: try publicActionSessions(),
         chat: MarkupChat(markup: "<wait>你好。</wait><wait><Expression.express emotion='smile'/></wait>"),
         context: try AgentContextRepository(
             agent: AgentID(rawValue: "assistant"), scope: UUID().uuidString, state: AssistantContextState())

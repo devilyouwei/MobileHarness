@@ -1,7 +1,25 @@
 import Foundation
 
-/// Model-facing directory and its visible declarations, derived from the same mount traversal.
-public struct ActionCapabilityPrompt: Sendable {
+/// State media referenced from the tree Markdown by an opaque identifier.
+public struct ActionTreeMedia: Sendable {
+    public enum Content: Sendable {
+        case image(ContextImage)
+        case audio(ContextAudio)
+    }
+    /// Opaque identifier shared with the Markdown; consumers do not parse it as an Action path.
+    public let reference: String
+    public let description: String
+    public let content: Content
+
+    public init(reference: String, description: String, content: Content) {
+        self.reference = reference
+        self.description = description
+        self.content = content
+    }
+}
+
+/// The collapsible capability tree: visible Nodes, Actions, States and Node Instructions, with sampled State media.
+public struct ActionTreePrompt: Sendable {
     public struct Options: Sendable {
         var measureStateBytes = false
         public var descriptions = true
@@ -20,7 +38,7 @@ public struct ActionCapabilityPrompt: Sendable {
         public init() {}
     }
 
-    public let text: String
+    public let markdown: String
     public let actions: Set<ActionIdentifier>
     public let states: [BoundAppState]
 
@@ -31,24 +49,9 @@ public struct ActionCapabilityPrompt: Sendable {
     let sampledStateBytes: [ActionIdentifier: Int]
     fileprivate let utf8Bytes: Int
 
-    /// The complete context in the established tree Markdown format.
-    public func toMarkdown() -> String { text }
-
-    /// Per-State media inspection; the final context does not require callers to use this API.
-    public var multimodalStates: [ActionMultimodalState] {
-        states.compactMap { state in
-            guard let sample = samples[state.declaration.path],
-                !sample.images.isEmpty || !sample.audio.isEmpty
-            else { return nil }
-            return .init(
-                path: state.declaration.path.description, description: state.declaration.doc,
-                images: sample.images, audio: sample.audio)
-        }
-    }
-
-    /// Reduce internal reflection details to the two outputs consumed by Agent/provider adapters.
-    public func context() -> ActionsContext {
-        var media: [ActionContextMedia] = []
+    /// Sampled State images and audio in tree order, each labelled with the reference used in the Markdown.
+    public var media: [ActionTreeMedia] {
+        var media: [ActionTreeMedia] = []
         for state in states {
             guard let sample = samples[state.declaration.path] else { continue }
             let path = state.declaration.path.description
@@ -71,7 +74,7 @@ public struct ActionCapabilityPrompt: Sendable {
                         content: .audio(audio)))
             }
         }
-        return .init(text: text, media: media)
+        return media
     }
 
     private static func mediaReference(_ path: String, _ kind: String, _ index: Int) -> String {
@@ -217,7 +220,9 @@ public struct ActionCapabilityPrompt: Sendable {
                         }
                         if !parameter.constraints.isEmpty { details.append(prose(parameter.constraints)) }
                     }
-                    if options.parameters && options.descriptions && !parameter.description.isEmpty {
+                    if options.parameters && options.descriptions && !parameter.description.isEmpty
+                        && parameter.description != parameter.constraints
+                    {
                         details.append(prose(parameter.description))
                     }
                     if !details.isEmpty || !options.invocations {
@@ -298,7 +303,7 @@ public struct ActionCapabilityPrompt: Sendable {
         }
         for (view, depth) in roots { try visit(view, depth: depth) }
         utf8Bytes = bytes
-        text = lines.joined(separator: "\n")
+        markdown = lines.joined(separator: "\n")
         self.actions = actions
         self.states = states
         self.sampledStateBytes = sampledStateBytes
@@ -306,94 +311,93 @@ public struct ActionCapabilityPrompt: Sendable {
 }
 
 extension ActionCapabilityMount {
-    public func toMarkdown(
+    /// Tree Markdown without State values; no State reader runs.
+    public func treeMarkdown(
         language: String = "en", translations: [String: ActionTranslation] = [:],
-        options: ActionCapabilityPrompt.Options = .init(),
+        options: ActionTreePrompt.Options = .init(),
         maximumBytes: Int = .max
     ) throws -> String {
-        try ActionCapabilityPrompt(
+        try ActionTreePrompt(
             view: view(language: language, translations: translations),
             maximumBytes: maximumBytes, options: options
-        ).text
+        ).markdown
     }
-}
 
-extension ActionCapabilityMount {
-    /// Read shared app State and assemble both context outputs from one mounted view.
-    @MainActor public func context(
+    /// Read shared app State once and render the tree with its values and media.
+    @MainActor public func treePrompt(
         language: String = "en", translations: [String: ActionTranslation] = [:],
-        options: ActionCapabilityPrompt.Options = .init(), maximumBytes: Int = .max
-    ) async throws -> ActionsContext {
-        return try await snapshot(
+        options: ActionTreePrompt.Options = .init(), maximumBytes: Int = .max
+    ) async throws -> ActionTreePrompt {
+        try await treeSnapshot(
             language: language, translations: translations, options: options, maximumBytes: maximumBytes
-        ).full.context()
+        ).tree
     }
 }
 
 extension ActionCapabilityMount {
-    public enum PromptSelection: Sendable {
+    public enum TreeSelection: Sendable {
         case all
         case subtrees([String])
         case removingLoads([String])
     }
 
-    public struct PromptSize: Sendable {
+    public struct TreeSize: Sendable {
         public let utf8Bytes: Int
     }
 
     /// Frozen mount, presentation and samples. Subsequent queries perform no State I/O.
-    public struct PromptSnapshot: Sendable {
+    public struct TreeSnapshot: Sendable {
         fileprivate let mount: ActionCapabilityMount
         fileprivate let language: String
         fileprivate let translations: [String: ActionTranslation]
-        fileprivate let options: ActionCapabilityPrompt.Options
+        fileprivate let options: ActionTreePrompt.Options
         fileprivate let maximumBytes: Int
         public let view: View
-        public let full: ActionCapabilityPrompt
+        public let tree: ActionTreePrompt
 
-        public func prompt() -> String { full.text }
+        public func markdown() -> String { tree.markdown }
 
-        public func prompt(_ selection: PromptSelection) throws -> String {
-            if case .all = selection { return prompt() }
-            let roots = try mount.promptRoots(selection, language: language, translations: translations)
-            return try ActionCapabilityPrompt(
+        public func markdown(_ selection: TreeSelection) throws -> String {
+            if case .all = selection { return markdown() }
+            let roots = try mount.treeRoots(selection, language: language, translations: translations)
+            return try ActionTreePrompt(
                 roots: roots, maximumBytes: maximumBytes, options: options,
-                samples: full.samples
-            ).text
+                samples: tree.samples
+            ).markdown
         }
 
-        public func measure(_ selection: PromptSelection = .all) throws -> PromptSize {
-            if case .all = selection { return PromptSize(utf8Bytes: full.utf8Bytes) }
+        public func measure(_ selection: TreeSelection = .all) throws -> TreeSize {
+            if case .all = selection { return TreeSize(utf8Bytes: tree.utf8Bytes) }
             return try mount.measure(
                 selection, language: language, translations: translations, options: options,
-                maximumBytes: maximumBytes, stateBytes: full.sampledStateBytes)
+                maximumBytes: maximumBytes, stateBytes: tree.sampledStateBytes)
         }
     }
 
-    @MainActor public func snapshot(
+    @MainActor public func treeSnapshot(
         language: String = "en", translations: [String: ActionTranslation] = [:],
-        options: ActionCapabilityPrompt.Options = .init(), maximumBytes: Int = .max
-    ) async throws -> PromptSnapshot {
-        try await snapshot(
+        options: ActionTreePrompt.Options = .init(), maximumBytes: Int = .max
+    ) async throws -> TreeSnapshot {
+        try await treeSnapshot(
             view: view(language: language, translations: translations), language: language,
             translations: translations, options: options, maximumBytes: maximumBytes)
     }
 
-    @MainActor func snapshot(
+    @MainActor func treeSnapshot(
         view: View, language: String, translations: [String: ActionTranslation] = [:],
-        options: ActionCapabilityPrompt.Options = .init(), maximumBytes: Int = .max
-    ) async throws -> PromptSnapshot {
+        options: ActionTreePrompt.Options = .init(), maximumBytes: Int = .max
+    ) async throws -> TreeSnapshot {
         var options = options
         options.measureStateBytes = true
-        let full = try await ActionCapabilityPrompt.sampled(
+        let tree = try await ActionTreePrompt.sampled(
             view: view,
             maximumBytes: maximumBytes, options: options)
-        return PromptSnapshot(
+        return TreeSnapshot(
             mount: self, language: language, translations: translations, options: options,
-            maximumBytes: maximumBytes, view: view, full: full)
+            maximumBytes: maximumBytes, view: view, tree: tree)
     }
 
-    private func promptRoots(_ selection: PromptSelection, language: String, translations: [String: ActionTranslation])
+    private func treeRoots(_ selection: TreeSelection, language: String, translations: [String: ActionTranslation])
         throws -> [(View, Int)]
     {
         switch selection {
@@ -417,15 +421,15 @@ extension ActionCapabilityMount {
     }
 
     func measure(
-        _ selection: PromptSelection, language: String, translations: [String: ActionTranslation] = [:],
-        options: ActionCapabilityPrompt.Options = .init(), maximumBytes: Int = .max, stateBytes: [ActionIdentifier: Int]
+        _ selection: TreeSelection, language: String, translations: [String: ActionTranslation] = [:],
+        options: ActionTreePrompt.Options = .init(), maximumBytes: Int = .max, stateBytes: [ActionIdentifier: Int]
     )
-        throws -> PromptSize
+        throws -> TreeSize
     {
-        let roots = try promptRoots(selection, language: language, translations: translations)
-        let result = try ActionCapabilityPrompt(
+        let roots = try treeRoots(selection, language: language, translations: translations)
+        let result = try ActionTreePrompt(
             roots: roots, maximumBytes: maximumBytes, options: options,
             samples: [:], countingWith: stateBytes)
-        return PromptSize(utf8Bytes: result.utf8Bytes)
+        return TreeSize(utf8Bytes: result.utf8Bytes)
     }
 }

@@ -107,7 +107,7 @@ import StorageFiles
             assistantContainer: AssistantContainer, applicationControlContainer: ApplicationControlContainer,
             memoryContainer: MemoryContainer, visionContainer: VisionPerceptionContainer,
             writerContainer: WriterContainer,
-            stateContext: AgentActionsContext, cache: CacheContainer,
+            actionSessions: AgentActionSessions, cache: CacheContainer,
             repositories: AgentRepositories,
             cameraUI: UICameraContainer, albumUI: UIAlbumContainer? = nil, windowsUI: WindowState? = nil,
             settingsUI: UISettingsContainer,
@@ -237,7 +237,7 @@ import StorageFiles
                         applicationControlSessionID: applicationControlSessionID,
                         activity: activity, log: log, visionAgent: visionAgent,
                         applicationControlAgent: applicationControlAgent, historyAgent: historyAgent,
-                        stateContext: stateContext, chatProvider: chatProvider,
+                        actionSessions: actionSessions, chatProvider: chatProvider,
                         inputDecision: decision, inputQueueStatus: business.inputQueueStatus,
                         listening: ListeningCoordinator(
                             judge: QuietExitJudge(decision: decision),
@@ -270,7 +270,7 @@ import StorageFiles
             applicationControlSessionID: String, activity: AgentRuntimeLogWorkflow, log: (any RuntimeLogWriting)?,
             visionAgent: VisionPerceptionAgent,
             applicationControlAgent: ApplicationControlAgent, historyAgent: MemoryAgent,
-            stateContext: AgentActionsContext,
+            actionSessions: AgentActionSessions,
             chatProvider: @escaping @Sendable () async throws -> any ChatCapability,
             inputDecision: AssistantInputDecision? = nil,
             inputQueueStatus: @escaping @MainActor @Sendable (Int, Int) -> Void = { _, _ in },
@@ -332,7 +332,7 @@ import StorageFiles
                 manager: manager, output: outputRouter, agent: historyAgent)
             memorySession = history
             guard let actions = facilities.actions else { throw AgentContainerError.unavailable }
-            try stateContext.bind(actions)
+            try actionSessions.bind(actions)
             let speechOutput = AssistantSpeechOutput()
             let decisionLog: @MainActor @Sendable (InputDecisionSnapshot, InputDecisionOutcome, Duration) -> Void = {
                 [weak home] snapshot, decision, duration in
@@ -344,7 +344,8 @@ import StorageFiles
                 }
             }
             let main = try AssistantAgent(
-                stateContext: stateContext, speechOutput: speechOutput, inputDecision: inputDecision, fullDuplex: true,
+                actionSessions: actionSessions, speechOutput: speechOutput, inputDecision: inputDecision,
+                fullDuplex: true,
                 decisionLog: decisionLog, keywordLog: { log?.record(.decision($0)) }, controlLog: log,
                 inputQueueStatus: { ready, deciding in await inputQueueStatus(ready, deciding) },
                 uiHome: home, uiSessionID: applicationControlSessionID, speechSessionID: interactionSessionID,
@@ -372,7 +373,7 @@ import StorageFiles
                 context: assistantContext, speakingPolicyChanges: assistantActions.speakingPolicyChanges,
                 foregroundTaskChanges: assistantActions.foregroundTaskChanges, language: language)
             assistantActions.bind(main)
-            activity.bindActionsStateLog(context: stateContext, role: .assistant) {
+            activity.bindActionsStateLog(context: actionSessions, role: .assistant) {
                 await main.actionsLogSession()
             }
             let interaction = AssistantExecutionSession(

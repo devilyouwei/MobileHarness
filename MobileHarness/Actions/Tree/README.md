@@ -32,7 +32,7 @@ System ("")
 
 [SystemActions](SystemActions.swift) implements the root commands. The wait declaration directly names startWait and endWait. Its macro builds the internal phase adapter. startWait delegates directly to wait, which owns duration parsing and sleeping. The initializer injects the clock once; generated run and start callbacks capture the same Node instance. Both a single call and an opening accept an optional duration. An absent duration completes immediately; a supplied value is validated inside wait. The matching closing joins that frame's descendants without delaying a second time. The root schedules wait. The mount view marks `load`, `unload`, `set` and `unset` for caller-local dispatch. Their mounted and ordinary entry points share the generated typed argument adapters. They use SystemSession, an injected port; SystemActionApp binds that port to a mutex-protected candidate mount and commits it only after success. A Node without a bound session can wait but rejects mount/cache mutations. `send` delegates to a host-injected peer messaging port and preserves the original FunctionInput for reply correlation. [System.xcstrings](Resources/System.xcstrings) supplies their English and Chinese documentation.
 
-The mount reflects its directory through toMarkdown after load or unload. The Markdown hierarchy represents expanded and available branches directly, without a duplicate tree State. A deep load retains ancestors as context.
+The mount reflects its directory through treeMarkdown after load or unload. The Markdown hierarchy represents expanded and available branches directly, without a duplicate tree State. A deep load retains ancestors as context.
 
 The root exposes `GlobalState` as one dictionary State. The directory lists its canonical name and map schema. Sampling adds the current session’s dictionary value, including an empty object for a new session. SystemActionApp binds its generated reader to an immutable cache snapshot from the selected mount; later mutations cannot change an issued view. GlobalState is the role/session’s free-form string cache. Set and unset are its writers. Cache keys can have the same names as tree nodes or States. GlobalState holds up to 32 keys. Keys allow 1–64 UTF-8 bytes, values allow up to 1,024 bytes, and the encoded map allows 4,096 bytes. Rejected writes leave previous values intact. Agent-owned state and app-owned read-only projections have their own declarations.
 
@@ -236,20 +236,16 @@ System ("")
 │   │   ├── inspect  [action]
 │   │   ├── show  [action]
 │   │   └── visible  [state]
-│   ├── close  [action]
 │   ├── components  [state]
-│   ├── focus  [action]
 │   ├── inspect  [action]
-│   ├── maximize  [action]
-│   ├── minimize  [action]
 │   ├── move  [action]
 │   ├── operate  [action]
 │   ├── resize  [action]
-│   ├── restore  [action]
 │   ├── screenshots  [state]
 │   ├── snapshot  [action]
 │   ├── swipe  [action]
 │   ├── tap  [action]
+│   ├── window  [action]
 │   └── windows  [state]
 └── Web
     ├── browse  [action]

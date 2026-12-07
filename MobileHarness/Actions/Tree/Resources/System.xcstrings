@@ -211,13 +211,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "An ordinary wait starts its timer at its turn on this Agent’s root Channel. A paired wait first joins phases this root previously forwarded, then applies the optional delay. Its close waits for the entire body."
+            "value": "Hold later calls on the caller's root Channel. The ACTION SCHEDULING section describes the ordinary and paired forms."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "普通 wait 在本 Agent 的根 Channel 轮到时开始计时。成对 wait 先等本根此前已放行的阶段完成，再按可选时长延迟。结束阶段等待整个组完成。"
+            "value": "让调用方根 Channel 上的后续调用等待。普通与成对形式见“ACTION 调度”一节。"
           }
         }
       }
@@ -228,13 +228,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Optional delay in seconds, 0.001 to 60. Omitting it skips the timer. Paired calls still wait for prior and enclosed work."
+            "value": "Delay in seconds, 0.001 to 60. Omit it to wait without a delay."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "可选延迟秒数，范围为 0.001 至 60，可用小数。省略时跳过计时，成对调用仍会等待前序阶段和组内工作。"
+            "value": "延迟秒数，范围为 0.001 至 60，可用小数。省略时不计时。"
           }
         }
       }

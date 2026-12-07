@@ -1,4 +1,4 @@
-"""Emit Swift references to source-built Action apps and their exact-scope workflow text."""
+"""Emit Swift references to source-built Action apps, their exact-scope workflow text and Actions prompts."""
 from pathlib import Path
 import re
 import sys
@@ -29,9 +29,34 @@ def register_guide(guides, guide, *, system):
     variants[language] = body
 
 
-def generate(tree, sources=None):
+def register_prompt(prompts, source):
+    match = re.fullmatch(r'([A-Z][A-Za-z]*)Prompt\.([a-zA-Z0-9-]+)\.md', source.name)
+    if not match:
+        raise ValueError(f'Invalid prompt filename: {source}')
+    name, language = match[1], match[2]
+    body = source.read_text(encoding='utf-8')
+    if not body.strip():
+        raise ValueError(f'Empty prompt: {source}')
+    variants = prompts.setdefault(name, {})
+    if language in variants:
+        raise ValueError(f'Duplicate prompt for {name} ({language}): {source}')
+    variants[language] = body
+
+
+def table(values):
+    rows = []
+    for key, variants in sorted(values.items()):
+        items = ', '.join(f'{literal(k)}: {literal(v)}' for k, v in sorted(variants.items()))
+        rows.append(f'        {literal(key)}: [{items}]')
+    return '[\n' + ',\n'.join(rows) + '\n    ]' if rows else '[:]'
+
+
+def generate(tree, sources=None, prompt_sources=()):
     entries = set()
     guides = {}
+    prompts = {}
+    for source in sorted(prompt_sources):
+        register_prompt(prompts, source)
     if sources is None:
         sources = tree.rglob('*')
     for source in sorted(sources):
@@ -47,18 +72,18 @@ def generate(tree, sources=None):
                     or entry == 'SystemActionApp' or entry in entries):
                 raise ValueError(f'Invalid or duplicate app entry: {source}')
             entries.add(entry)
-    rows = []
-    for scope, variants in sorted(guides.items()):
-        values = ', '.join(f'{literal(k)}: {literal(v)}' for k, v in sorted(variants.items()))
-        rows.append(f'        {literal(scope)}: [{values}]')
-    table = '[\n' + ',\n'.join(rows) + '\n    ]' if rows else '[:]'
-    return ('// Generated from Actions/Tree.\n'
+    return ('// Generated from Actions/Tree and Actions/Support/Shell prompts.\n'
             'enum CompiledAppIndex {\n'
             f'    static let apps: [any CompiledActionApp.Type] = [{", ".join(entry + ".self" for entry in sorted(entries))}]\n'
-            f'    static let instructions: [String: [String: String]] = {table}\n'
+            f'    static let instructions: [String: [String: String]] = {table(guides)}\n'
+            f'    static let prompts: [String: [String: String]] = {table(prompts)}\n'
             '}\n')
 
 
 if __name__ == '__main__':
     output, root, *inputs = sys.argv[1:]
-    Path(output).write_text(generate(Path(root), map(Path, inputs)), encoding='utf-8')
+    paths = list(map(Path, inputs))
+    tree = Path(root)
+    prompts = [path for path in paths if path.name.endswith('.md') and 'Prompt.' in path.name]
+    sources = [path for path in paths if path not in prompts]
+    Path(output).write_text(generate(tree, sources, prompts), encoding='utf-8')

@@ -22,6 +22,17 @@ struct ActionAppIndexPlugin: BuildToolPlugin {
                 inputs.append(url)
             }
         }
+        // Shell scheduling and result guides are model-facing prompts owned outside the tree.
+        let shell = root.appending(path: "MobileHarness/Actions/Support/Shell")
+        for path in try FileManager.default.subpathsOfDirectory(atPath: shell.path).sorted() {
+            let url = shell.appending(path: path)
+            let name = url.lastPathComponent
+            if !path.split(separator: "/").contains(where: { $0.hasPrefix(".") }), name.hasSuffix(".md"),
+                name.contains("Prompt.")
+            {
+                inputs.append(url)
+            }
+        }
         let output = context.pluginWorkDirectoryURL.appending(path: "CompiledAppIndex.swift")
         var commands: [Command] = [
             .buildCommand(

@@ -1,11 +1,15 @@
 <!-- path: Editor -->
-# Open an editable source workspace
-Use Editor.searchWorkspaces to locate existing projects. Open a known ID with Editor.openWorkspace. Create a new workspace with a title and relative entry path, for example:
+# Start or continue a project
+Search before creating, so existing work is continued instead of duplicated:
+```xml
+<Editor.searchWorkspaces query="{keyword}"/>
+```
+Open a match with its workspace ID, or create a new one with a title and entry file, then load the file tools:
 ```xml
 <Editor.createWorkspace title="Example" entry="main.swift"/>
 <load path="Editor.Files"/>
 ```
-Use Files queries for content. Opening a workspace for inspection allows other callers to keep writing. Resolve busy or stale results before retrying a mutation.
+If an operation reports busy or stale, re-read the current state before retrying.
 
-# Save and publish
-Editor.saveWorkspace persists source independently of a preview. Use Editor.createSavepoint before a group of edits and retain its result for Editor.compareWithSavepoint or Editor.restoreSavepoint. For a renderable work, call Editor.renderWorkspace and inspect the result before Editor.publishWorkspace. Editor.closeWorkspace releases the edit session. Unloading changes capability visibility only.
+# Change, check and deliver
+Create a savepoint before a risky group of edits; compare or restore it if the result is wrong. Save after editing. For a renderable work, render, read the diagnostics and visible page, fix problems, and only then publish with a short summary. Close the workspace when finished. Delete a work only on explicit request.

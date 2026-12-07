@@ -11,7 +11,7 @@ public final class HomeWindows: Sendable {
     }
 
     func supportsAction(_ name: String) -> Bool {
-        let windowCommands: Set<String> = ["focus", "minimize", "maximize", "restore", "move", "close"]
+        let windowCommands: Set<String> = ["window", "move"]
         return windowCommands.contains(name) ? controls != nil : presentation != nil
     }
     var supportsState: Bool { presentation != nil }
@@ -54,40 +54,15 @@ public final class HomeWindows: Sendable {
             component: (id, operation, value), invocation: invocation)
     }
 
-    public func focus(invocation: any FunctionInput) async throws {
+    public func window(invocation: any FunctionInput) async throws {
         guard let windows = controls else { throw PresentationInteractionFailure(cause: .unavailable) }
         let args = ActionArguments(invocation.call.parameters)
 
         let id = try windowID(args)
+        let command = try args.requiredEnum("command", as: WindowOperation.self)
+        guard command != .move else { throw ActionArguments.ValidationError.invalidValue("command") }
         try Task.checkCancellation()
-        try await windows.performWindow(.focus, id: id, x: nil, y: nil, invocation: invocation)
-    }
-
-    public func minimize(invocation: any FunctionInput) async throws {
-        guard let windows = controls else { throw PresentationInteractionFailure(cause: .unavailable) }
-        let args = ActionArguments(invocation.call.parameters)
-
-        let id = try windowID(args)
-        try Task.checkCancellation()
-        try await windows.performWindow(.minimize, id: id, x: nil, y: nil, invocation: invocation)
-    }
-
-    public func maximize(invocation: any FunctionInput) async throws {
-        guard let windows = controls else { throw PresentationInteractionFailure(cause: .unavailable) }
-        let args = ActionArguments(invocation.call.parameters)
-
-        let id = try windowID(args)
-        try Task.checkCancellation()
-        try await windows.performWindow(.maximize, id: id, x: nil, y: nil, invocation: invocation)
-    }
-
-    public func restore(invocation: any FunctionInput) async throws {
-        guard let windows = controls else { throw PresentationInteractionFailure(cause: .unavailable) }
-        let args = ActionArguments(invocation.call.parameters)
-
-        let id = try windowID(args)
-        try Task.checkCancellation()
-        try await windows.performWindow(.restore, id: id, x: nil, y: nil, invocation: invocation)
+        try await windows.performWindow(command, id: id, x: nil, y: nil, invocation: invocation)
     }
 
     public func move(invocation: any FunctionInput) async throws {
@@ -102,15 +77,6 @@ public final class HomeWindows: Sendable {
         }
         try Task.checkCancellation()
         try await windows.performWindow(.move, id: id, x: x, y: y, invocation: invocation)
-    }
-
-    public func close(invocation: any FunctionInput) async throws {
-        guard let windows = controls else { throw PresentationInteractionFailure(cause: .unavailable) }
-        let args = ActionArguments(invocation.call.parameters)
-
-        let id = try windowID(args)
-        try Task.checkCancellation()
-        try await windows.performWindow(.close, id: id, x: nil, y: nil, invocation: invocation)
     }
 
     public func snapshot(invocation: any FunctionInput) async throws

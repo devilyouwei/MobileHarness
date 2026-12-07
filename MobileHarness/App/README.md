@@ -63,7 +63,7 @@ Composition injects NativeDeviceCapabilities into Actions' Device app and the ex
 
 ## Actions context binding
 
-Actions owns the only public State tree. App injects the configured ActionsContainer into Agents. AgentActionsContext obtains the bound capability tree from that container. AgentActionsContext retains caller-local mounts and consumes the complete Actions text/media context. There is no ApplicationStateInspection registry and no seven-module State protocol.
+Actions owns the only public State tree. App injects the configured ActionsContainer into Agents. AgentActionSessions obtains the bound capability tree from that container. AgentActionSessions retains caller-local mounts and consumes the complete Actions text/media context. There is no ApplicationStateInspection registry and no seven-module State protocol.
 
 ApplicationContainer retains the unique business root. Actions owns Camera previews and clears them on actual closure; App does not install media reset callbacks or cache preview bytes in Storage. Startup loading remains Agent configuration. See [Actions](../Actions/README.md) and [Composition](Composition/README.md).
 

@@ -441,6 +441,12 @@ let actionTree = URL(fileURLWithPath: #filePath).deletingLastPathComponent().app
 let treeNonSources = try FileManager.default.subpathsOfDirectory(atPath: actionTree.path)
     .filter { $0.hasSuffix(".md") || $0.hasSuffix(".xcstrings") }.sorted().map { "Tree/" + $0 }
 
+// Shell prompt guides are also plugin inputs, compiled into the Actions index.
+let actionShell = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent(
+    "MobileHarness/Actions/Support/Shell")
+let shellPrompts = try FileManager.default.subpathsOfDirectory(atPath: actionShell.path)
+    .filter { $0.hasSuffix(".md") && $0.contains("Prompt.") }.sorted().map { "Shell/" + $0 }
+
 let package = Package(
     name: "HarnessKit",
     defaultLocalization: "en",
@@ -559,7 +565,7 @@ let package = Package(
         .target(
             name: "ExecutionRuntime", dependencies: ["FunctionContracts"],
             path: "MobileHarness/Actions/Support",
-            exclude: ["Call", "Contracts", "Localization", "Shell/README.md", "README.md"],
+            exclude: ["Call", "Contracts", "Localization", "Shell/README.md", "README.md"] + shellPrompts,
             sources: ["Function", "Shell"]),
         .target(
             name: "CallRuntime", dependencies: ["FunctionContracts", "ExecutionRuntime"],

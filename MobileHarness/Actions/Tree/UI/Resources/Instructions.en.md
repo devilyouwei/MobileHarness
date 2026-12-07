@@ -1,20 +1,17 @@
 <!-- path: UI -->
-# Identify the Home window
-Use a content App's semantic Action first. For generic window presentation, read UI.windows and select the live windowID by its App/content and current state, not by list position. For example, enlarge that containing window:
+# Arrange windows
+Use a content App's own Action when one exists. For window layout, read UI.windows and pick the live windowID by its content and state, not by list position:
 ```xml
-<UI.maximize windowID="{windowID}"/>
+<UI.window windowID="{windowID}" command="maximize"/>
 ```
-This changes the outer window; content zoom is a separate operation. resize uses scene points. Native navigation pages are not a model-control surface.
+This changes the outer window; content zoom is separate. Close a window only when the user asks.
 
-# Observe, interact and verify
-When no semantic operation exists, capture the selected window:
+# Operate a screen that has no semantic Action
+Capture the window, wait for the snapshotID and its components, and prefer a listed component:
 ```xml
 <UI.snapshot windowID="{windowID}"/>
 ```
-Wait for the returned snapshotID and component inventory. Use a componentID and supported operation from the same capture:
 ```xml
 <UI.operate snapshotID="{snapshotID}" componentID="{componentID}" operation="activate"/>
 ```
-For scrolling inside a Web page, use Web.navigate with the Web windowID and command down to read farther down, or up to read earlier content. A web_snapshot_ ID identifies the Web viewport.
-
-Use tap/swipe only with coordinates from that snapshot. Refresh after a surface change or successful input; stale snapshots are not a basis for retrying an old click. Inspect the next visible or business State to verify the result. UI.screenshots supplies images separately from text.
+Use tap or swipe only with coordinates measured on that snapshot. After any change, take a new snapshot before the next input and verify the result from it or from the App's State. Never replay old coordinates. To scroll a Web page, use Web.navigate instead of swipe.

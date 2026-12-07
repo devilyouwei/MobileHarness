@@ -3,8 +3,8 @@ import AgentCore
 import Foundation
 import Synchronization
 
-/// Adapts role configuration and language to the Actions-owned context service.
-public final class AgentActionsContext: Sendable {
+/// Adapts role configuration and prompt language to the Actions-owned capability sessions.
+public final class AgentActionSessions: Sendable {
     typealias MountedSnapshot = ActionCapabilitySessions.MountedSnapshot
     private let service = Mutex(ActionCapabilitySessions())
     public init() {}
@@ -39,18 +39,18 @@ public final class AgentActionsContext: Sendable {
             command, arguments: arguments, session: session, role: role,
             access: access, language: AgentPrompts.language, validate: validate)
     }
-    @MainActor public func promptSnapshot(session: String, role: String) async throws
-        -> ActionCapabilityMount.PromptSnapshot
+    @MainActor public func treeSnapshot(session: String, role: String) async throws
+        -> ActionCapabilityMount.TreeSnapshot
     {
-        try await actions.promptSnapshot(session: session, role: role, language: AgentPrompts.language)
+        try await actions.treeSnapshot(session: session, role: role, language: AgentPrompts.language)
     }
-    @MainActor public func context(session: String, role: String) async throws -> ActionsContext {
-        try await actions.context(session: session, role: role, language: AgentPrompts.language)
+    @MainActor public func treePrompt(session: String, role: String) async throws -> ActionTreePrompt {
+        try await treePrompt(session: session, role: role, snapshot: nil)
     }
-    @MainActor func sampledContext(session: String, role: String, snapshot: MountedSnapshot? = nil) async throws
-        -> (paths: [String], context: ActionsContext)
+    @MainActor func treePrompt(session: String, role: String, snapshot: MountedSnapshot?) async throws
+        -> ActionTreePrompt
     {
-        try await actions.sampledContext(
+        try await actions.treePrompt(
             session: session, role: role, snapshot: snapshot, language: AgentPrompts.language)
     }
     @MainActor public func getState(path: String) async throws -> MultimodalContextSnapshot {

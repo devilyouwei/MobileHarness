@@ -1,17 +1,19 @@
+import FunctionContracts
+
 @usableFromInline
 package enum ExecutionLimits {
     // Named business Channels include preparing, queued and running calls. Overflow rejects admission.
-    @usableFromInline static let defaultPendingCallsPerChannel = 32
+    @usableFromInline package static let defaultPendingCallsPerChannel = 32
     // Defaults for scopes retained by the scheduler and live named Channels.
     @usableFromInline static let defaultTrackedScopes = 64
-    @usableFromInline static let defaultNamedChannels = 16
+    @usableFromInline package static let defaultNamedChannels = 16
 
-    enum Scheduling {
+    package enum Scheduling {
         // Count admitted logical scheduled calls for one scope, including completed calls, until it retires.
-        static let callsPerScope = 120
+        package static let callsPerScope = ActionCallLimits.callsPerScope
         // Bounds the total paired groups and their nesting within a scope.
-        static let pairedGroupsPerScope = 32
-        static let pairedGroupDepth = 8
+        package static let pairedGroupsPerScope = 32
+        package static let pairedGroupDepth = 8
         // Shared by all scopes. Every open group reserves the phase needed for its close.
         static let bufferedMainAndGroupPhases = 256
         // Admission includes preparation through the admission task return.

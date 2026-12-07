@@ -1,17 +1,11 @@
 <!-- path: Task -->
-# Track a foreground goal
-Read `Task.current` before changing the active goal. Begin a goal with a concise description:
+# Track a multi-step goal
+Read Task.current first. Begin with a concise goal; if an unfinished task exists, pass its summary as previousSummary:
 ```xml
-<Task.begin goal="{goal}"/>
+<Task.begin goal="{goal}" previousSummary="{previous task summary}"/>
 ```
-If `Task.current` already contains an unfinished task, first summarize it and provide that result as `previousSummary` when beginning the replacement:
-```xml
-<Task.begin goal="{new goal}" previousSummary="{previous task summary}"/>
-```
-Use the Action receipt and reread `Task.current` to confirm the new task is active. Task state also drives task progress presentation; do not report work as complete from the presentation alone.
-
-When the goal is complete, pass a concise result summary:
+Do the real work with other Apps, then finish with a short result and reread Task.current to confirm:
 ```xml
 <Task.finish summary="{completion summary}"/>
 ```
-Wait for the receipt and inspect `Task.current` before claiming the task lifecycle has settled. Starting or finishing a tracked task does not itself perform the underlying work.
+Begin and finish only track the lifecycle; they perform no work, and progress display is not proof of completion.

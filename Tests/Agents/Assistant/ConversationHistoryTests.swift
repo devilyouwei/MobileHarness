@@ -389,7 +389,7 @@ private actor HistoryModel: ChatCapability {
     let store = AssistantHistoryStore()
     let model = HistoryModel("<wait x='1'>")
     let agent = try AssistantAgent(
-        stateContext: try publicStateFixture(),
+        actionSessions: try publicActionSessions(),
         chat: model, conversations: store,
         context: try AgentContextRepository(
             agent: AgentID(rawValue: "assistant"), scope: UUID().uuidString, state: AssistantContextState())
@@ -417,7 +417,7 @@ private actor HistoryModel: ChatCapability {
 @Test(.actionCatalog) func cancellationPersistsReceivedTextBeforeStoppingProducer() async throws {
     let store = AssistantHistoryStore()
     let agent = try AssistantAgent(
-        stateContext: try publicStateFixture(),
+        actionSessions: try publicActionSessions(),
         chat: HistoryModel("partial", leaveOpen: true), conversations: store,
         context: try AgentContextRepository(
             agent: AgentID(rawValue: "assistant"), scope: UUID().uuidString, state: AssistantContextState())
@@ -496,7 +496,7 @@ func assistantLoadsSQLiteHistoryWithFreshRuntimeWithoutReplayingActions(interrup
     )
     let restored = try fixtureAssistantStore(repository: repository, directory: directory)
     let agent = try AssistantAgent(
-        stateContext: try publicStateFixture(), chat: model, conversations: restored, context: repository)
+        actionSessions: try publicActionSessions(), chat: model, conversations: restored, context: repository)
     try await agent.start()
     try await agent.receive(
         AgentInput(
@@ -742,7 +742,7 @@ extension AssistantHistoryStore {
     let store = AssistantHistoryStore()
     let model = HistoryModel("should not run")
     let agent = try AssistantAgent(
-        stateContext: try publicStateFixture(),
+        actionSessions: try publicActionSessions(),
         chat: model, conversations: store,
         modelName: {
             _ = try await store.startNew()
@@ -782,7 +782,7 @@ extension AssistantHistoryStore {
     )
     let model = HistoryModel("should not run")
     let agent = try AssistantAgent(
-        stateContext: try publicStateFixture(), chat: model, conversations: store, context: repository)
+        actionSessions: try publicActionSessions(), chat: model, conversations: store, context: repository)
     try await agent.start()
     await #expect(throws: DocumentStorageError.capacityExceeded) {
         try await agent.receive(
@@ -953,7 +953,7 @@ extension AssistantHistoryStore {
     )
     let firstStore = try fixtureAssistantStore(repository: first, directory: root)
     let agent = try AssistantAgent(
-        stateContext: try publicStateFixture(),
+        actionSessions: try publicActionSessions(),
         chat: HistoryModel("<Expression.express emotion=\"happy\"/>"), conversations: firstStore, context: first)
     try await agent.start()
     try await agent.receive(
@@ -970,7 +970,7 @@ extension AssistantHistoryStore {
     )
     let secondStore = try fixtureAssistantStore(repository: second, directory: root)
     let restarted = try AssistantAgent(
-        stateContext: try publicStateFixture(), chat: HistoryModel("unused"), conversations: secondStore,
+        actionSessions: try publicActionSessions(), chat: HistoryModel("unused"), conversations: secondStore,
         context: second)
     try await restarted.start()
     let restored = try await second.snapshot()

@@ -65,7 +65,7 @@ private struct WindowToolsFixture: ToolModule { let definitions: [ActionBinding]
     let expanded = try fixtureAssistantRegistry(loading: ["Camera", "Settings.Bluetooth"])
     let initialWindowCommands = base.actions.filter { $0.path.domain == "UI" }
     #expect(initialWindowCommands.contains { $0.alias == "UI.move" })
-    #expect(initialWindowCommands.contains { $0.alias == "UI.close" })
+    #expect(initialWindowCommands.contains { $0.alias == "UI.window" })
     #expect(
         Set(initialWindowCommands.map(\.alias)) == Set(expanded.actions.filter { $0.path.domain == "UI" }.map(\.alias)))
     #expect(!base.actions.contains { $0.path.domain == "Camera" })

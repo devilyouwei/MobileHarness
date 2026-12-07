@@ -2,6 +2,19 @@
 
 本文件是按日期追加的跨模块验证日志。每节中的版本、数字、失败与未执行范围只对应该轮，不作为当前设计；专项模型和硬件样本在 [验证索引](README.md) 所列报告中拥有正文。相同运行的摘要与专项报告不能算作两次独立验收。
 
+## 2026-12-08 — Action call prompt ownership
+
+- Scope, interface names and figures are in [Action call prompt ownership](../requirements/technical/Action-Call-Prompt-Ownership.md#implementation-and-validation-2026-12-08).
+- `./scripts/check.sh`: static and boundary checks, Python checks, `swift format` and the runtime phase passed. The parallel phase had one issue, the cancellation timing test that also fails on the baseline under parallel load and passes alone. `./scripts/build-ios.sh` passed for all five schemes, with resource verification.
+- After the observation guide was removed, the parallel phase failed four timing-sensitive interruption and cancellation tests, which passed with `--no-parallel`; the other phases and `./scripts/build-ios.sh` passed.
+- No real-model regression, device installation or speech acceptance was performed.
+
+## 2026-12-07 — Assistant prompt redundancy cleanup
+
+- Scope and figures are in [Assistant prompt structure](../requirements/technical/Assistant-Prompt-Layout.md#2026-12-07-cleanup-redundant-and-outdated-text). The affected Assistant prompt suites passed, except a cancellation timing test that fails the same way on the baseline under parallel load and passes alone.
+- `./scripts/check.sh`: the static checks, `swift format` and the runtime phase passed. The parallel phase failed seven timing-sensitive tests, all of which passed when rerun serially. `./scripts/build-ios.sh` passed for all five schemes, with resource verification.
+- No real-model regression, device installation or speech acceptance was performed.
+
 ## 2026-11-26 — 眼睛直接跟随视线目标
 
 - `./scripts/build-ios.sh` 的五个模拟器 scheme 构建通过，主应用的 Agent/Skill、Live Activity 与中英文资源校验通过。

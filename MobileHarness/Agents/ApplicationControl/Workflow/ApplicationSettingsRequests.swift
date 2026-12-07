@@ -13,12 +13,12 @@ extension ApplicationControlAgent {
         defer { uiExecution.finish(context.requestID) }
         guard
             let permission = ApplicationControlFunctions.windows.first(where: {
-                $0.path == "UI." + value.command.rawValue
+                $0.path == "UI.window"
             })
         else { throw CommunicationError.invalidPayload }
         guard windowCalls.count < 5 else { throw CommunicationError.capacityExceeded }
         guard let reference = await uiWindows?.reference(for: value.id) else { throw CommunicationError.scopeClosed }
-        let call = try permission.call(["windowID": reference])
+        let call = try permission.call(["windowID": reference, "command": value.command.rawValue])
         windowCalls.insert(call.id)
         defer { windowCalls.remove(call.id) }
         let result = try await consumer.callTool(

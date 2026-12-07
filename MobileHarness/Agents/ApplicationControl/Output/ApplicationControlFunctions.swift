@@ -2,9 +2,10 @@ import AgentCore
 
 /// Code-owned permissions, independent of model-callable JSON catalogs.
 enum ApplicationControlFunctions {
-    static let windows = ["focus", "minimize", "maximize", "restore", "move", "close"].map {
-        InternalTool(path: "UI." + $0, required: $0 == "move" ? ["windowID", "x", "y"] : ["windowID"])
-    }
+    static let windows = [
+        InternalTool(path: "UI.window", required: ["windowID", "command"]),
+        InternalTool(path: "UI.move", required: ["windowID", "x", "y"]),
+    ]
     static let loadingExpression = InternalTool(path: "Expression.setLoading", required: ["enabled", "revision"])
     static let bluetoothHome = InternalTool(
         path: "Settings.Bluetooth.showBluetoothHome", required: ["phase", "revision"])

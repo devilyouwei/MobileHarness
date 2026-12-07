@@ -13,7 +13,7 @@ import Testing
 
 @Test(.actionCatalog) func lifecycleAndBoundedQueue() async throws {
     let agent = try AssistantAgent(
-        stateContext: try publicStateFixture(),
+        actionSessions: try publicActionSessions(),
         capacity: 1, chat: FixedTextChat(),
         context: try AgentContextRepository(
             agent: AgentID(rawValue: "assistant"), scope: UUID().uuidString, state: AssistantContextState())
@@ -35,7 +35,7 @@ import Testing
 
 @Test(.actionCatalog) func outputOverflowFailsAgent() async throws {
     let agent = try AssistantAgent(
-        stateContext: try publicStateFixture(),
+        actionSessions: try publicActionSessions(),
         outputCapacity: 2,
         chat: FixedTextChat(text: "<express emotion=\"happy\"/><express emotion=\"sad\"/><express emotion=\"love\"/>"),
         context: try AgentContextRepository(

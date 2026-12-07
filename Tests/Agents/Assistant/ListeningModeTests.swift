@@ -224,11 +224,11 @@ func modelCanEnterQuietAndSettleBeforeTheNextSpeechInput(literal: Bool) async th
     let otherStartupNodes = try ["Expression", "Device", "UI", "Task"].map {
         try ActionCapabilityNode(path: $0, summary: $0)
     }
-    let mounted = AgentActionsContext()
+    let mounted = AgentActionSessions()
     try mounted.registerAppStates(
         in: ActionCapabilityNode(path: "", summary: "System", children: otherStartupNodes + [speechNode]))
     let agent = try AssistantAgent(
-        stateContext: mounted, inputDecision: decision, fullDuplex: true, speechSessionID: "s",
+        actionSessions: mounted, inputDecision: decision, fullDuplex: true, speechSessionID: "s",
         chat: model, listening: coordinator, context: context)
     link.bind(agent)
     let speech = try await bindSpeechRequests(agent)
@@ -391,7 +391,7 @@ func cancellingWakeJudgmentPreservesQuietState() async throws {
     let context = try AgentContextRepository(
         agent: .assistant, scope: UUID().uuidString, state: AssistantContextState())
     let agent = try AssistantAgent(
-        stateContext: try publicStateFixture(), speechSessionID: "s", chat: model,
+        actionSessions: try publicActionSessions(), speechSessionID: "s", chat: model,
         wakeIdentity: { ("小满", nil, false, false) }, context: context)
     _ = try await bindSpeechRequests(agent)
     try await agent.start()
@@ -413,7 +413,7 @@ func cancellingWakeJudgmentPreservesQuietState() async throws {
     let context = try AgentContextRepository(
         agent: .assistant, scope: UUID().uuidString, state: AssistantContextState())
     let agent = try AssistantAgent(
-        stateContext: try publicStateFixture(), fullDuplex: true, speechSessionID: "s",
+        actionSessions: try publicActionSessions(), fullDuplex: true, speechSessionID: "s",
         chat: ScriptedChat([]), listening: coordinator, wakeIdentity: { ("阿洛", revision, wake, true) }, context: context
     )
     try await agent.start()
@@ -447,7 +447,7 @@ func wakeNameFinalAndKeywordDeliverOneResponse(command: Bool) async throws {
     let context = try AgentContextRepository(
         agent: .assistant, scope: UUID().uuidString, state: AssistantContextState())
     let assistant = try AssistantAgent(
-        stateContext: try publicStateFixture(), fullDuplex: true, speechSessionID: "s", chat: model,
+        actionSessions: try publicActionSessions(), fullDuplex: true, speechSessionID: "s", chat: model,
         listening: coordinator, wakeIdentity: { ("阿洛", version, true, true) }, savedWakeReply: { _ in ("我在", fileID) },
         context: context, language: { "zh-Hans" }
     )
@@ -512,7 +512,7 @@ func wakeNameOrEditedKeywordInterruptsTheReplyAlreadyInProgressOnce(personalName
     let context = try AgentContextRepository(
         agent: .assistant, scope: UUID().uuidString, state: AssistantContextState())
     let agent = try AssistantAgent(
-        stateContext: try publicStateFixture(), fullDuplex: true, speechSessionID: "s", chat: model,
+        actionSessions: try publicActionSessions(), fullDuplex: true, speechSessionID: "s", chat: model,
         listening: coordinator,
         allowsInterruptionKeyword: { label, phrase in try await words.lexicon().phrase(for: label) == phrase },
         wakeIdentity: { ("Alo", revision, true, interrupt) }, context: context)
@@ -566,7 +566,7 @@ func wakeNameOrEditedKeywordInterruptsTheReplyAlreadyInProgressOnce(personalName
     let context = try AgentContextRepository(
         agent: .assistant, scope: UUID().uuidString, state: AssistantContextState())
     let agent = try AssistantAgent(
-        stateContext: try publicStateFixture(), speechSessionID: "s",
+        actionSessions: try publicActionSessions(), speechSessionID: "s",
         listening: coordinator, quietTimeout: { 30 }, context: context)
     try await agent.start()
     let input = AgentInput(id: "capture", sessionID: "s", payload: .event("capture"))

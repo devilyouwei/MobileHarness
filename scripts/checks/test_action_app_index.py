@@ -79,6 +79,16 @@ class ActionAppIndexTests(unittest.TestCase):
         self.assertIn('"en": "Read a note."', index)
         self.assertIn('"zh-Hans": "读取笔记。"', index)
 
+    def test_shell_prompts_are_indexed_by_name_and_language(self):
+        prompt = self.put('Shell/ShellPrompt.en.md', '# Scheduling\n')
+        translated = self.put('Shell/ShellPrompt.zh-Hans.md', '# 调度\n')
+        index = generate(self.tree, [], [prompt, translated])
+        self.assertIn('"Shell": ["en": "# Scheduling\\n", "zh-Hans": "# 调度\\n"]', index)
+        with self.assertRaisesRegex(ValueError, 'Duplicate prompt'):
+            generate(self.tree, [], [prompt, prompt])
+        with self.assertRaisesRegex(ValueError, 'Empty prompt'):
+            generate(self.tree, [], [self.put('Shell/EmptyPrompt.en.md', ' \n')])
+
     def test_unsuffixed_and_empty_guides_are_rejected(self):
         self.put('Notes/Resources/Instructions.md', '<!-- path: Notes -->\nGuide')
         with self.assertRaisesRegex(ValueError, 'Invalid instruction filename'):

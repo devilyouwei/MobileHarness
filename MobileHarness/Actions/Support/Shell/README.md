@@ -68,13 +68,23 @@ Both phases use the opening invocation and result slot. The close request has it
 | Tracked scheduling scopes | `maximumTrackedScopes` defaults to 64 until finish/cancel. The `actions.scheduler` snapshot reports this count under `inputs`. |
 | Live Channel names | 16 distinct active business prefixes per Shell |
 | Unfinished Actions per Channel name | 32 reservations per business prefix. Transit reservations release at forwarding. The destination reservation is retained through settlement, including the end of a pair. Accepted closing phases use their reserved credentials and group budget. |
-| Cumulative Actions / paired groups | 120 logical Action calls and 32 paired groups per scheduling scope. The parser admits at most 120 generated calls. |
+| Cumulative Actions / paired groups | `ActionCallLimits.callsPerScope` (120) logical Action calls and 32 paired groups per scheduling scope. The Agents parser applies the same constant to one response. |
 | Buffered main jobs and paired boundaries | 256 across scopes, including a reserved close per open group. Admission rejects overflow. |
 | Paired Action nesting depth | Eight frames plus the root. The parser also bounds lexical depth. |
 | In-flight admission tasks | 128, including tasks preparing invocations. The `preparing` snapshot field reports preparations in progress. |
 | Finish | One terminal signal and one waiter; duplicate finish rejects |
 
 Preparation reserves Channel capacity before the asynchronous prepare hop, validates matching envelope/context and registered endpoint scope, and rechecks scope and admission after actor hops. Actions resolves required resources from the prepared ticket and selects the supplied lease or the current matching owner lease. Rejection discards the credential; each accepted job retains the same report store. On cancellation, removing a queued job releases admission capacity immediately. The scope joins disposal of its credential, and a released job counts toward its main's outstanding work through disposal. A running job retains its business Channel through cleanup. The Shell executes under ResourceCoordinator's permit; action budgets apply during execution, not queue residence, and Channel/wait has no hidden overall timeout. finish seals a root and joins accepted work; an unclosed paired Action fails with invalidSchedule and triggers cleanup. A handler failure keeps its terminal report and advances later eligible work. Explicit cancellation removes dormant work and joins running handlers before advancing lanes or releasing resources. Executed effects are not rolled back.
+
+### Model-facing prompts
+
+The Shell owns the model-facing description of its own behavior. The text is bilingual Markdown compiled into the Actions index by `ActionAppIndexPlugin` and exposed by [ActionPrompts.swift](../../Composition/ActionPrompts.swift) with exact-language selection and English fallback. It is independent of the tree, and the caller places it directly before the tree.
+
+| Source | Interface | Content |
+| --- | --- | --- |
+| [ShellPrompt.en.md](ShellPrompt.en.md), [ShellPrompt.zh-Hans.md](ShellPrompt.zh-Hans.md) | `ActionShellPrompt(language:)` | Ordinary and paired call forms, root commands outside pairs, Channel FIFO and forwarding, the opening and close waits, the `wait` forms, timing examples, failures and limits. It states that the tree below follows these rules. |
+
+`{{name}}` placeholders in the Shell text render from `ExecutionLimits`, so the stated pair, depth, Channel and live-Channel limits match enforcement. A missing text or an unresolved placeholder throws `ActionPromptError`. The examples follow the scheduler rules above and the timing cases asserted in ChannelSchedulerTests. The Agents prompt tests parse every XML example with the real parser.
 
 ### Instance control
 

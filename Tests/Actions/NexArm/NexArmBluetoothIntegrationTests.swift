@@ -2488,7 +2488,7 @@ extension LiveRuntimeTests {
         let workflow = bluetoothTestWorkflow(link, file: file)
         let chat = BluetoothRecoveryChat()
         let assistant = try AssistantChatWorker<AssistantContextState>(
-            stateContext: try fixtureActionsContext(startupPaths: ["NexArm"]),
+            actionSessions: try fixtureActionSessions(startupPaths: ["NexArm"]),
             chat: chat,
             context: try AgentContextRepository(
                 agent: AgentID(rawValue: "assistant"), scope: UUID().uuidString, state: loadedRobotAssistantContext())
@@ -2771,7 +2771,7 @@ extension LiveRuntimeTests {
         let link = BluetoothArmFixture()
         let workflow = bluetoothTestWorkflow(link, file: file)
         let assistant = try AssistantChatWorker<AssistantContextState>(
-            stateContext: try publicStateFixture(),
+            actionSessions: try publicActionSessions(),
             chat: BluetoothRecoveryChat(),
             context: try AgentContextRepository(
                 agent: AgentID(rawValue: "assistant"), scope: UUID().uuidString, state: loadedRobotAssistantContext())

@@ -1,7 +1,7 @@
 {
   "version": 1,
   "templates": {
-    "heading": "# DELEGATABLE AGENTS",
+    "heading": "# DELEGATABLE AGENTS\nThese Agents can take delegated work:",
     "entry": "Agent ID={{id}}; description={{description}}"
   }
 }

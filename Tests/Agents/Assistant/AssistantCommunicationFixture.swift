@@ -312,8 +312,7 @@ actor QwenEffects {
                     "windowID": QwenWindowFacts.id, "title": "Writer 流程图",
                     "text": "开始 → 执行测试 → 结束", "diagnostics": "",
                 ]))
-        case "UI.focus", "UI.minimize", "UI.maximize",
-            "UI.restore", "UI.move", "UI.close":
+        case "UI.window", "UI.move":
             return .completed
         default:
             if path.hasPrefix("NexArm.") && scenario.failure == "robotPartial" {
@@ -450,7 +449,7 @@ func qwenRun(_ scenario: QwenCase, provider: OpenAIChat, requestLimit: Int = 32)
         states: facts.states() + task.appStates,
         overrides: task.definitions + SystemActionApp.functions(messenger: actions)
     ) { try await effects.perform($0) }
-    let state = AgentActionsContext()
+    let state = AgentActionSessions()
     try state.registerAppStates(
         in: CapabilityModules.tree(for: assembly, startupPaths: Set(scenario.startupApps ?? [])))
     let history = AssistantHistoryStore()
@@ -464,7 +463,7 @@ func qwenRun(_ scenario: QwenCase, provider: OpenAIChat, requestLimit: Int = 32)
     }
     let repository = try AgentContextRepository(agent: .assistant, scope: UUID().uuidString, state: initial)
     let model = QwenBoundedChat(provider, requestLimit: requestLimit)
-    let agent = try AssistantAgent(stateContext: state, chat: model, conversations: history, context: repository)
+    let agent = try AssistantAgent(actionSessions: state, chat: model, conversations: history, context: repository)
     actions.bind(agent)
     let speechRequests = try await bindSpeechRequests(agent)
     let manager = AgentManager()

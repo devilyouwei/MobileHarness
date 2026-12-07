@@ -35,57 +35,6 @@
         }
       }
     },
-    "listening.fields.enabled.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Whether the voice session has listening enabled."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "语音会话是否启用聆听。"
-          }
-        }
-      }
-    },
-    "listening.fields.paused.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Whether enabled listening is paused by the applied policy."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已启用的聆听是否被当前策略暂停。"
-          }
-        }
-      }
-    },
-    "listening.fields.revision.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Latest applied perception policy revision."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "最近应用的感知策略版本。"
-          }
-        }
-      }
-    },
     "prepare.completion": {
       "extractionState": "manual",
       "localizations": {
@@ -188,23 +137,6 @@
         }
       }
     },
-    "setListening.parameters.enabled.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "True to start listening. False to stop listening."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "true 开启聆听，false 关闭聆听。"
-          }
-        }
-      }
-    },
     "setListening.title": {
       "extractionState": "manual",
       "localizations": {
@@ -239,23 +171,6 @@
         }
       }
     },
-    "setSpeaking.parameters.enabled.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Enable speaking, or disable it while keeping listening active."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "启用语音，或关闭语音输出并保持监听。"
-          }
-        }
-      }
-    },
     "setSpeaking.parameters.wakeCondition.doc": {
       "extractionState": "manual",
       "localizations": {
@@ -286,40 +201,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "已保存的语音策略及可选的静默模式唤醒条件。"
-          }
-        }
-      }
-    },
-    "speaking.fields.enabled.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Whether speech output is enabled."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "是否启用语音输出。"
-          }
-        }
-      }
-    },
-    "speaking.fields.wakeCondition.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Optional condition that can resume speech from quiet mode."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "可从静默模式恢复语音的可选条件。"
           }
         }
       }

@@ -54,15 +54,15 @@ private struct WindowDirectory {
             children: ActionCapabilityNode.modules(for: "Notes", actions: [read], states: [titles]))
         let root = try ActionCapabilityNode(path: "", summary: "System", children: [notes])
         var mount = try ActionCapabilityMount(root: root)
-        #expect(try mount.toMarkdown().contains("Unexpanded. Actions: 1, States: 1."))
+        #expect(try mount.treeMarkdown().contains("Unexpanded. Actions: 1, States: 1."))
         try mount.load("Notes")
-        let prompt = try ActionCapabilityPrompt(view: mount.view())
+        let prompt = try ActionTreePrompt(view: mount.view())
         #expect(prompt.actions == [read.path] && prompt.states.map(\.declaration.path) == [titles.declaration.path])
-        #expect(prompt.text.contains("## Notes\n") && !prompt.text.contains("### Notes."))
-        #expect(prompt.text.contains("<Notes.read/>") && prompt.text.contains("Check titles before reading."))
+        #expect(prompt.markdown.contains("## Notes\n") && !prompt.markdown.contains("### Notes."))
+        #expect(prompt.markdown.contains("<Notes.read/>") && prompt.markdown.contains("Check titles before reading."))
         try mount.unload("Notes.read")
-        let remaining = try ActionCapabilityPrompt(view: mount.view())
-        #expect(remaining.text == prompt.text)
+        let remaining = try ActionTreePrompt(view: mount.view())
+        #expect(remaining.markdown == prompt.markdown)
         #expect(mount.view().actionCount == 1 && mount.view().stateCount == 1)
     }
 
@@ -78,32 +78,32 @@ private struct WindowDirectory {
                 instructions: ["Editor.Files": ["en": "Read before editing"]]))
         var mount = try ActionCapabilityMount(
             root: .init(path: "", summary: "System", children: [app]))
-        let initial = try mount.toMarkdown()
+        let initial = try mount.treeMarkdown()
         try mount.load("Editor")
-        let parent = try ActionCapabilityPrompt(view: mount.view())
+        let parent = try ActionTreePrompt(view: mount.view())
         #expect(parent.actions == [open.path] && parent.states.isEmpty)
-        #expect(parent.text.contains("### Editor.Files\n"))
-        #expect(parent.text.contains("Actions: 1, States: 0."))
-        #expect(!parent.text.contains("Read before editing"))
+        #expect(parent.markdown.contains("### Editor.Files\n"))
+        #expect(parent.markdown.contains("Actions: 1, States: 0."))
+        #expect(!parent.markdown.contains("Read before editing"))
         try mount.load("Editor.Files")
-        let child = try ActionCapabilityPrompt(view: mount.view())
+        let child = try ActionTreePrompt(view: mount.view())
         #expect(child.actions == [open.path, read.path])
         let view = mount.view()
         #expect(Set(view.toolContexts().keys) == [open.path.description, read.path.description])
         #expect(Set(view.toolContexts(under: "Editor.Files").keys) == [read.path.description])
-        #expect(child.text.contains("Read before editing"))
+        #expect(child.markdown.contains("Read before editing"))
         try mount.unload("Editor.Files")
-        #expect(try mount.toMarkdown() == parent.text)
+        #expect(try mount.treeMarkdown() == parent.markdown)
         try mount.load("Editor.Files.viewLines")
-        #expect(try ActionCapabilityPrompt(view: mount.view()).actions == [open.path, read.path])
+        #expect(try ActionTreePrompt(view: mount.view()).actions == [open.path, read.path])
         try mount.unload("Editor")
-        #expect(try ActionCapabilityPrompt(view: mount.view()).actions == [read.path])
+        #expect(try ActionTreePrompt(view: mount.view()).actions == [read.path])
         try mount.load("Editor.Files.viewLines")
-        #expect(try ActionCapabilityPrompt(view: mount.view()).actions == [read.path])
+        #expect(try ActionTreePrompt(view: mount.view()).actions == [read.path])
         try mount.unload("Editor.Files")
-        #expect(try ActionCapabilityPrompt(view: mount.view()).actions == [read.path])
+        #expect(try ActionTreePrompt(view: mount.view()).actions == [read.path])
         try mount.unload("Editor.Files.viewLines")
-        #expect(try mount.toMarkdown() == initial)
+        #expect(try mount.treeMarkdown() == initial)
     }
 
     @Test func settingsStatesAndBluetoothChildFollowTheSameTreeRules() throws {
@@ -128,36 +128,37 @@ private struct WindowDirectory {
         )
         let root = try ActionCapabilityNode(path: "", summary: "System", children: [app])
         var mount = try ActionCapabilityMount(root: root)
-        let initial = try mount.toMarkdown()
+        let initial = try mount.treeMarkdown()
         #expect(initial.contains("Actions: 1, States: 5."))
         try mount.load("Settings")
-        let parent = try ActionCapabilityPrompt(view: mount.view())
+        let parent = try ActionTreePrompt(view: mount.view())
         #expect(parent.actions.isEmpty && parent.states.count == 2)
-        #expect(parent.text.contains("### Settings.Bluetooth\n"))
-        #expect(parent.text.contains("### Settings.Models\n") && parent.text.contains("### Settings.Provider\n"))
+        #expect(parent.markdown.contains("### Settings.Bluetooth\n"))
+        #expect(
+            parent.markdown.contains("### Settings.Models\n") && parent.markdown.contains("### Settings.Provider\n"))
         try mount.load("Settings.Models")
-        #expect(try mount.toMarkdown().contains("- `Settings.Models.inventory`"))
-        #expect(!(try mount.toMarkdown()).contains("- `Settings.Provider.confirmed`"))
+        #expect(try mount.treeMarkdown().contains("- `Settings.Models.inventory`"))
+        #expect(!(try mount.treeMarkdown()).contains("- `Settings.Provider.confirmed`"))
         try mount.unload("Settings.Models")
-        #expect(parent.text.contains("Actions: 1, States: 1."))
+        #expect(parent.markdown.contains("Actions: 1, States: 1."))
         try mount.load("Settings.Bluetooth")
-        let child = try ActionCapabilityPrompt(view: mount.view())
+        let child = try ActionTreePrompt(view: mount.view())
         #expect(child.actions == [control.path] && child.states.count == 3)
         try mount.unload("Settings.Bluetooth")
-        #expect(try mount.toMarkdown() == parent.text)
+        #expect(try mount.treeMarkdown() == parent.markdown)
         try mount.unload("Settings")
-        #expect(try mount.toMarkdown() == initial)
+        #expect(try mount.treeMarkdown() == initial)
         try mount.load("Settings.Bluetooth.connection")
-        let exact = try ActionCapabilityPrompt(view: mount.view())
+        let exact = try ActionTreePrompt(view: mount.view())
         #expect(exact.actions.isEmpty && exact.states.map(\.declaration.path) == [states[3].declaration.path])
         try mount.unload("Settings.Bluetooth")
-        #expect(try mount.toMarkdown() == exact.text)
+        #expect(try mount.treeMarkdown() == exact.markdown)
         try mount.unload("Settings.Bluetooth.connection")
-        #expect(try mount.toMarkdown() == initial)
+        #expect(try mount.treeMarkdown() == initial)
         var stateOnly = try ActionCapabilityMount(root: root)
         try stateOnly.load("Settings.Bluetooth")
-        #expect(try ActionCapabilityPrompt(view: stateOnly.view()).states.count == 1)
-        #expect(try stateOnly.toMarkdown().contains("- `Settings.Bluetooth.connection`"))
+        #expect(try ActionTreePrompt(view: stateOnly.view()).states.count == 1)
+        #expect(try stateOnly.treeMarkdown().contains("- `Settings.Bluetooth.connection`"))
     }
 
     @Test func optionalInstructionsSelectLanguageAndFollowTreeVisibility() throws {
@@ -179,22 +180,22 @@ private struct WindowDirectory {
             root: .init(path: "", summary: "System", children: [notes, withoutGuide, whitespaceGuide]))
         try mount.load("Plain")
         try mount.load("Blank")
-        #expect(!(try mount.toMarkdown()).contains("**Instructions**"))
+        #expect(!(try mount.treeMarkdown()).contains("**Instructions**"))
         try mount.load("Notes")
-        let chinese = try mount.toMarkdown(language: "zh-Hans")
+        let chinese = try mount.treeMarkdown(language: "zh-Hans")
         #expect(chinese.contains("编辑前先读取。") && !chinese.contains("Read before editing."))
         #expect(!chinese.contains("Keep the fresh reference."))
-        #expect(try mount.toMarkdown(language: "fr").contains("Read before editing."))
+        #expect(try mount.treeMarkdown(language: "fr").contains("Read before editing."))
         try mount.load("Notes.Files")
-        let child = try mount.toMarkdown(language: "zh-Hans")
+        let child = try mount.treeMarkdown(language: "zh-Hans")
         #expect(child.contains("编辑前先读取。") && child.contains("Keep the fresh reference."))
         try mount.unload("Notes.Files")
-        #expect(try mount.toMarkdown(language: "zh-Hans") == chinese)
-        var options = ActionCapabilityPrompt.Options()
+        #expect(try mount.treeMarkdown(language: "zh-Hans") == chinese)
+        var options = ActionTreePrompt.Options()
         options.instructions = false
-        #expect(!(try mount.toMarkdown(options: options)).contains("**Instructions**"))
+        #expect(!(try mount.treeMarkdown(options: options)).contains("**Instructions**"))
         try mount.unload("Notes")
-        #expect(!(try mount.toMarkdown()).contains("**Instructions**"))
+        #expect(!(try mount.treeMarkdown()).contains("**Instructions**"))
     }
 
     @Test @MainActor func sessionDictionaryUsesTheCommonStateProjection() async throws {
@@ -209,14 +210,14 @@ private struct WindowDirectory {
         try mount.setGlobalValue("two", for: "mood")
         for (view, expected) in [(empty, [:]), (mount.view(), ["task": "one", "mood": "two"])] {
             #expect(view.stateCount == 1)
-            let prompt = try await ActionCapabilityPrompt.sampled(view: view)
-            #expect(prompt.text.contains("- `GlobalState`") && prompt.text.contains("Value:"))
+            let prompt = try await ActionTreePrompt.sampled(view: view)
+            #expect(prompt.markdown.contains("- `GlobalState`") && prompt.markdown.contains("Value:"))
             let facts = try #require(prompt.samples[global.declaration.path]?.facts)
             #expect(try JSONDecoder().decode([String: String].self, from: facts) == expected)
-            var options = ActionCapabilityPrompt.Options()
+            var options = ActionTreePrompt.Options()
             options.stateValues = false
-            let hidden = try ActionCapabilityPrompt(view: view, options: options)
-            #expect(hidden.text.contains("- `GlobalState`") && !hidden.text.contains("Value:"))
+            let hidden = try ActionTreePrompt(view: view, options: options)
+            #expect(hidden.markdown.contains("- `GlobalState`") && !hidden.markdown.contains("Value:"))
         }
     }
 
@@ -238,7 +239,7 @@ private struct WindowDirectory {
         let ui = try #require(view.children.first)
         #expect(ui.children.isEmpty && !ui.expanded)
         #expect(ui.actionCount == 2 && ui.stateCount == 2)
-        let prompt = try restricted.toMarkdown()
+        let prompt = try restricted.treeMarkdown()
         #expect(prompt.contains("Unexpanded. Actions: 2, States: 2."))
         #expect(!prompt.contains("focus"))
     }
@@ -246,21 +247,21 @@ private struct WindowDirectory {
     @Test func unexpandedCountsStayStableAcrossDeepLoadUnloadAndPresentationOptions() throws {
         let fixture = WindowDirectory()
         var mount = try fixture.mount()
-        let initial = try mount.toMarkdown()
+        let initial = try mount.treeMarkdown()
         #expect(initial.contains("Unexpanded. Actions: 2, States: 2."))
         try mount.load("UI.Window.resize")
-        let partial = try ActionCapabilityPrompt(view: mount.view())
-        #expect(partial.text.contains("Unexpanded. Actions: 2, States: 1."))
+        let partial = try ActionTreePrompt(view: mount.view())
+        #expect(partial.markdown.contains("Unexpanded. Actions: 2, States: 1."))
         #expect(partial.actions == [fixture.resize.path] && partial.states.isEmpty)
         try mount.unload("UI.Window.resize")
-        #expect(try mount.toMarkdown() == initial)
+        #expect(try mount.treeMarkdown() == initial)
         try mount.load("UI")
-        let prompt = try mount.toMarkdown(language: "zh-Hans")
+        let prompt = try mount.treeMarkdown(language: "zh-Hans")
         #expect(prompt.contains("Unexpanded. Actions: 0, States: 1."))
         #expect(prompt.contains("Unexpanded. Actions: 2, States: 1."))
-        var options = ActionCapabilityPrompt.Options()
+        var options = ActionTreePrompt.Options()
         options.subtreeCounts = false
-        #expect(try !mount.toMarkdown(options: options).contains("Actions: "))
+        #expect(try !mount.treeMarkdown(options: options).contains("Actions: "))
         #expect(mount.view().actionCount == 2 && mount.view().stateCount == 2)
     }
 
@@ -287,22 +288,22 @@ private struct WindowDirectory {
         let fixture = WindowDirectory()
         var mount = try fixture.mount()
         let separate = mount
-        func reflect(_ mount: ActionCapabilityMount) throws -> ActionCapabilityPrompt {
+        func reflect(_ mount: ActionCapabilityMount) throws -> ActionTreePrompt {
             try .init(view: mount.view())
         }
         let initial = try reflect(mount)
-        #expect(initial.actions.isEmpty && !initial.text.contains("UI.Window"))
+        #expect(initial.actions.isEmpty && !initial.markdown.contains("UI.Window"))
         try mount.load("UI")
         let app = try reflect(mount)
-        #expect(app.actions.isEmpty && app.text.contains("### UI.Window"))
-        #expect(!app.text.contains("Resize guide."))
+        #expect(app.actions.isEmpty && app.markdown.contains("### UI.Window"))
+        #expect(!app.markdown.contains("Resize guide."))
         try mount.load("UI.Window.resize")
         try mount.load("UI.Window.resize")
         #expect(try reflect(mount).actions == [fixture.resize.path])
         #expect(try reflect(mount).states.isEmpty)
         try mount.load("UI.Window.status")
         #expect(try reflect(mount).states.map(\.declaration.path) == [fixture.status.declaration.path])
-        #expect(try reflect(separate).text == initial.text)
+        #expect(try reflect(separate).markdown == initial.markdown)
         try mount.load("UI.Window")
         #expect(try reflect(mount).actions == [fixture.resize.path, fixture.focus.path])
         try mount.unload("UI.Window.resize")
@@ -315,11 +316,11 @@ private struct WindowDirectory {
                 && Set(toast.states.map(\.declaration.path)) == [
                     fixture.notice.declaration.path, fixture.status.declaration.path,
                 ])
-        #expect(!toast.text.contains("Window guide."))
+        #expect(!toast.markdown.contains("Window guide."))
         try mount.unload("UI")
         try mount.unload("UI.Toast")
         try mount.unload("UI.Window.status")
-        #expect(try reflect(mount).text == initial.text)
+        #expect(try reflect(mount).markdown == initial.markdown)
     }
 
     @Test func promptNestsGuidesParametersAndStateSchemasAtTheirOwner() throws {
@@ -327,25 +328,25 @@ private struct WindowDirectory {
         var mount = try fixture.mount()
         try mount.load("UI.Window.resize")
         try mount.load("UI.Window.status")
-        let result = try ActionCapabilityPrompt(
+        let result = try ActionTreePrompt(
             view: mount.view(
                 language: "zh-Hans",
                 translations: [fixture.resize.path.description: .init(description: "调整窗口。")]))
-        #expect(result.text.contains("# System"))
-        #expect(result.text.contains("## UI"))
-        #expect(result.text.contains("### UI.Window"))
-        #expect(result.text.contains("- `<UI.Window.resize width="))
-        #expect(!result.text.contains("Type:") && !result.text.contains("Required:"))
-        #expect(result.text.contains("- `width` — Measured width."))
-        #expect(!result.text.contains("Schema:") && !result.text.contains("Access:"))
-        #expect(!result.text.contains("**Children**"))
+        #expect(result.markdown.contains("# System"))
+        #expect(result.markdown.contains("## UI"))
+        #expect(result.markdown.contains("### UI.Window"))
+        #expect(result.markdown.contains("- `<UI.Window.resize width="))
+        #expect(!result.markdown.contains("Type:") && !result.markdown.contains("Required:"))
+        #expect(result.markdown.contains("- `width` — Measured width."))
+        #expect(!result.markdown.contains("Schema:") && !result.markdown.contains("Access:"))
+        #expect(!result.markdown.contains("**Children**"))
         #expect(result.actions == [fixture.resize.path])
         #expect(result.states.map(\.declaration.path) == [fixture.status.declaration.path])
         let view = mount.view()
-        let bytes = try ActionCapabilityPrompt(view: view).text.utf8.count
-        #expect(try ActionCapabilityPrompt(view: view, maximumBytes: bytes).text.utf8.count == bytes)
+        let bytes = try ActionTreePrompt(view: view).markdown.utf8.count
+        #expect(try ActionTreePrompt(view: view, maximumBytes: bytes).markdown.utf8.count == bytes)
         #expect(throws: CapabilityTreeError.promptCapacity) {
-            try ActionCapabilityPrompt(view: view, maximumBytes: bytes - 1)
+            try ActionTreePrompt(view: view, maximumBytes: bytes - 1)
         }
     }
 
@@ -363,14 +364,14 @@ private struct WindowDirectory {
         var mount = try ActionCapabilityMount(
             root: .init(path: "", summary: "System", children: [web]))
         try mount.load("Web")
-        let prompt = try ActionCapabilityPrompt(view: mount.view(language: "zh-Hans"))
+        let prompt = try ActionTreePrompt(view: mount.view(language: "zh-Hans"))
         #expect(prompt.actions == [open.path])
-        #expect(prompt.text.contains("### Web.Page"))
-        #expect(prompt.text.contains(#"- `<Web.open url="…" background="…"/>`"#))
-        #expect(prompt.text.contains("- `background` — optional — true | false"))
-        #expect(!prompt.text.contains("- `url`") && !prompt.text.contains("boolean"))
-        #expect(prompt.text.contains("Return value: Window reference"))
-        #expect(!prompt.text.contains("Read page"))
+        #expect(prompt.markdown.contains("### Web.Page"))
+        #expect(prompt.markdown.contains(#"- `<Web.open url="…" background="…"/>`"#))
+        #expect(prompt.markdown.contains("- `background` — optional — true | false"))
+        #expect(!prompt.markdown.contains("- `url`") && !prompt.markdown.contains("boolean"))
+        #expect(prompt.markdown.contains("Return value: Window reference"))
+        #expect(!prompt.markdown.contains("Read page"))
     }
 
     @Test @MainActor func requestSamplingReflectsOnlyMountedStateAndPreservesTypedMedia() async throws {
@@ -385,20 +386,20 @@ private struct WindowDirectory {
         let app = try ActionCapabilityNode(path: "Media", summary: "Media", states: [reader])
         var mount = try ActionCapabilityMount(
             root: .init(path: "", summary: "System", children: [app]))
-        let unloaded = try await ActionCapabilityPrompt.sampled(view: mount.view())
+        let unloaded = try await ActionTreePrompt.sampled(view: mount.view())
         #expect(unloaded.samples.isEmpty)
         try mount.load("Media")
-        let prompt = try await ActionCapabilityPrompt.sampled(view: mount.view())
+        let prompt = try await ActionTreePrompt.sampled(view: mount.view())
         #expect(
-            prompt.text.contains(#"Value: {"id":"clip"}"#)
-                && prompt.text.contains("Audio: Media.selection.audio[0] (clip)"))
+            prompt.markdown.contains(#"Value: {"id":"clip"}"#)
+                && prompt.markdown.contains("Audio: Media.selection.audio[0] (clip)"))
         #expect(prompt.samples[path]?.audio.first?.data == Data([1]))
-        let media = try #require(prompt.multimodalStates.first)
-        #expect(media.path == path.description)
-        #expect(media.audio.first?.data == Data([1]))
-        #expect(prompt.toMarkdown() == prompt.text)
-        #expect(!prompt.text.contains(Data([1]).base64EncodedString()))
-        #expect(try await mount.context().toMarkdown() == prompt.text)
+        let media = try #require(prompt.media.first)
+        #expect(media.reference == path.description + ".audio[0]")
+        guard case .audio(let clip) = media.content else { throw CapabilityTreeError.unknownNode("audio") }
+        #expect(clip.data == Data([1]))
+        #expect(!prompt.markdown.contains(Data([1]).base64EncodedString()))
+        #expect(try await mount.treePrompt().markdown == prompt.markdown)
     }
 
     @Test @MainActor func sampledFieldsKeepDocumentationAndMissingKeys() async throws {
@@ -414,10 +415,10 @@ private struct WindowDirectory {
         let app = try ActionCapabilityNode(path: "Media", summary: "", states: [reader.bound(to: ())])
         var mount = try ActionCapabilityMount(root: .init(path: "", summary: "", children: [app]))
         try mount.load("Media")
-        #expect(try mount.toMarkdown().contains("- `id`"))
-        let snapshot = try await mount.snapshot()
-        let selection = ActionCapabilityMount.PromptSelection.subtrees(["Media"])
-        let text = try snapshot.prompt(selection)
+        #expect(try mount.treeMarkdown().contains("- `id`"))
+        let snapshot = try await mount.treeSnapshot()
+        let selection = ActionCapabilityMount.TreeSelection.subtrees(["Media"])
+        let text = try snapshot.markdown(selection)
         #expect(!text.contains("- `id`"))
         #expect(text.contains("- `next`") && text.contains("- `count` — Current count."))
         #expect(try snapshot.measure(selection).utf8Bytes == text.utf8.count)
@@ -439,8 +440,8 @@ private struct WindowDirectory {
             path: "Media", summary: "", states: [preview.bound(to: ()), sound.bound(to: ())])
         var mount = try ActionCapabilityMount(root: .init(path: "", summary: "", children: [app]))
         try mount.load("Media")
-        let context = try await mount.context()
-        let markdown = context.toMarkdown()
+        let context = try await mount.treePrompt()
+        let markdown = context.markdown
         #expect(markdown.contains("- `Media.preview`\n  - Value: \"Cannot read preview\""))
         #expect(markdown.contains("- `Media.sound`\n  - Value: \"ready\""))
         #expect(context.media.map(\.reference) == ["Media.sound.audio[0]"])
@@ -453,28 +454,28 @@ private struct WindowDirectory {
             throw CancellationError()
         }
         let mount = try ActionCapabilityMount(root: .init(path: "", summary: "", states: [reader.bound(to: ())]))
-        let task = Task { try await mount.context() }
+        let task = Task { try await mount.treePrompt() }
         await #expect(throws: CancellationError.self) { try await task.value }
     }
 
     @Test func markdownOptionsAndUnloadUseTheSameMount() throws {
         let fixture = WindowDirectory()
         var mount = try fixture.mount()
-        let initial = try mount.toMarkdown()
+        let initial = try mount.treeMarkdown()
         #expect(initial.contains("## UI\n"))
         #expect(!initial.contains("### UI.Window"))
         try mount.load("UI.Window")
-        var options = ActionCapabilityPrompt.Options()
+        var options = ActionTreePrompt.Options()
         options.stateSchema = true
         options.stateAccess = true
         options.invocations = false
         options.stateFieldDescriptions = false
-        let expanded = try mount.toMarkdown(options: options)
+        let expanded = try mount.treeMarkdown(options: options)
         #expect(expanded.contains("Schema:") && expanded.contains("Access: Read-only"))
         #expect(!expanded.contains("<UI.Window.resize"))
         #expect(expanded.contains("- Fields:") && expanded.contains("- `width`"))
         try mount.unload("UI.Window")
-        #expect(try mount.toMarkdown() == initial)
+        #expect(try mount.treeMarkdown() == initial)
     }
 
     @Test func nestedStateAndActionShareOneDirectory() throws {
@@ -490,11 +491,11 @@ private struct WindowDirectory {
         let root = try ActionCapabilityNode(path: "", summary: "System", children: [app])
         var mount = try ActionCapabilityMount(root: root)
         try mount.load(id.description)
-        let prompt = try ActionCapabilityPrompt(view: mount.view())
+        let prompt = try ActionTreePrompt(view: mount.view())
         #expect(prompt.states.map(\.declaration.path) == [id] && prompt.actions.isEmpty)
         try mount.load("Album.Playback")
         try mount.unload(id.description)
-        let remaining = try ActionCapabilityPrompt(view: mount.view())
+        let remaining = try ActionTreePrompt(view: mount.view())
         #expect(remaining.states.map(\.declaration.path) == [id] && remaining.actions == [action.path])
         #expect(throws: CapabilityTreeError.invalidNode("Album.Playback")) {
             try ActionCapabilityNode.modules(for: "Album", actions: [.init(path: id, doc: "Conflict")], states: [state])
@@ -506,15 +507,16 @@ private struct WindowDirectory {
         var mount = try ActionCapabilityMount(
             root: fixture.tree())
         try mount.load("UI.Window")
-        let before = try ActionCapabilityPrompt(view: mount.view())
+        let before = try ActionTreePrompt(view: mount.view())
         #expect(
-            before.text.contains("focus") && before.states.map(\.declaration.path) == [fixture.status.declaration.path]
+            before.markdown.contains("focus")
+                && before.states.map(\.declaration.path) == [fixture.status.declaration.path]
         )
         for path in ["UI.missing", "UI..Window", ".UI", "UI."] {
             #expect(throws: CapabilityTreeError.unknownNode(path)) { try mount.load(path) }
             #expect(throws: CapabilityTreeError.unknownNode(path)) { try mount.unload(path) }
         }
-        #expect(try ActionCapabilityPrompt(view: mount.view()).text == before.text)
+        #expect(try ActionTreePrompt(view: mount.view()).markdown == before.markdown)
     }
 
     @Test func failedControlPreservesBothVisibilityAndGlobalState() throws {
@@ -532,10 +534,10 @@ private struct WindowDirectory {
             ])
         var mount = try ActionCapabilityMount(
             root: root)
-        let before = try ActionCapabilityPrompt(view: mount.view())
+        let before = try ActionTreePrompt(view: mount.view())
         #expect(throws: CapabilityTreeError.invalidArguments) { try mount.perform(command.path, arguments: [:]) }
         #expect(mount.globalValues.isEmpty)
-        #expect(try ActionCapabilityPrompt(view: mount.view()).text == before.text)
+        #expect(try ActionTreePrompt(view: mount.view()).markdown == before.markdown)
     }
 
     @Test func hostStartupCombinesWithCallerStartup() throws {
@@ -544,7 +546,7 @@ private struct WindowDirectory {
         var mount = try ActionCapabilityMount(
             root: root,
             startup: ["UI.Toast"])
-        let visible = try ActionCapabilityPrompt(view: mount.view())
+        let visible = try ActionTreePrompt(view: mount.view())
         #expect(visible.actions == [fixture.resize.path, fixture.focus.path])
         #expect(
             Set(visible.states.map(\.declaration.path)) == [
@@ -556,7 +558,7 @@ private struct WindowDirectory {
         let restricted = try ActionCapabilityMount(root: root)
         #expect(restricted.view().loaded)
         #expect(
-            try ActionCapabilityPrompt(view: restricted.view()).states.map(\.declaration.path) == [
+            try ActionTreePrompt(view: restricted.view()).states.map(\.declaration.path) == [
                 fixture.status.declaration.path
             ])
         #expect(throws: CapabilityTreeError.unknownNode("UI.Absent")) { try fixture.tree(startup: ["UI.Absent"]) }
@@ -571,15 +573,15 @@ private struct WindowDirectory {
         var required = try ActionCapabilityMount(
             root: fixture.tree(required: ["Window"]))
         try required.load("UI")
-        #expect(try ActionCapabilityPrompt(view: required.view()).actions == [fixture.resize.path, fixture.focus.path])
+        #expect(try ActionTreePrompt(view: required.view()).actions == [fixture.resize.path, fixture.focus.path])
         #expect(throws: CapabilityTreeError.requiredNode("UI.Window")) { try required.unload("UI.Window") }
         try required.unload("UI")
-        #expect(try ActionCapabilityPrompt(view: required.view()).actions.isEmpty)
+        #expect(try ActionTreePrompt(view: required.view()).actions.isEmpty)
         var reduced = try ActionCapabilityMount(
             root: fixture.tree(), restoring: resident)
-        let reflected = try ActionCapabilityPrompt(view: reduced.view())
+        let reflected = try ActionTreePrompt(view: reduced.view())
         #expect(reflected.actions == [fixture.resize.path, fixture.focus.path])
-        #expect(reflected.text.contains("resize"))
+        #expect(reflected.markdown.contains("resize"))
         #expect(throws: CapabilityTreeError.requiredNode("UI.Window.focus")) {
             try reduced.unload("UI.Window.focus")
         }
@@ -599,7 +601,7 @@ private struct WindowDirectory {
         let app = try #require(mount.view().children.first)
         #expect(!app.expanded)
         #expect(mount.view().loadedDeclarations.contains { $0.path == fixture.focus.path })
-        #expect(try ActionCapabilityPrompt(view: mount.view()).states.count == 2)
+        #expect(try ActionTreePrompt(view: mount.view()).states.count == 2)
         #expect(snapshot.children.first?.expanded == true)
 
         for _ in 0..<7 { mount.publishContext() }
@@ -607,7 +609,7 @@ private struct WindowDirectory {
         mount.publishContext()
         #expect(mount.view().loadedDeclarations.isEmpty)
         #expect(
-            try ActionCapabilityPrompt(view: mount.view()).states.map(\.declaration.path) == [
+            try ActionTreePrompt(view: mount.view()).states.map(\.declaration.path) == [
                 fixture.notice.declaration.path
             ])
         try mount.load("UI.Window")
@@ -629,10 +631,10 @@ private struct WindowDirectory {
                 instructions: ["Notes.Files": ["en": "File guide."]]))
         var mount = try ActionCapabilityMount(
             root: .init(path: "", summary: "", children: [notes]), maximumDynamicLoads: 8)
-        let initial = try await mount.context().toMarkdown()
+        let initial = try await mount.treePrompt().markdown
         try mount.load("Notes")
         try mount.load("Notes.Files")
-        let both = try await mount.context().toMarkdown()
+        let both = try await mount.treePrompt().markdown
         #expect(
             both.contains("<Notes.open/>") && both.contains("Sample for Notes.title") && both.contains("Parent guide."))
         for _ in 0..<7 { mount.publishContext() }
@@ -640,7 +642,7 @@ private struct WindowDirectory {
         var explicit = mount
 
         mount.publishContext()
-        let automatic = try await mount.context().toMarkdown()
+        let automatic = try await mount.treePrompt().markdown
         #expect(automatic.contains("## Notes\n\nNote tools.\nUnexpanded."))
         #expect(
             !automatic.contains("Notes.open") && !automatic.contains("Notes.title")
@@ -650,10 +652,10 @@ private struct WindowDirectory {
         #expect(mount.view().loadedDeclarations.map(\.path) == [read.path])
 
         try explicit.unload("Notes")
-        #expect(try await explicit.context().toMarkdown() == automatic)
+        #expect(try await explicit.treePrompt().markdown == automatic)
         #expect(explicit.view().loadedDeclarations.map(\.path) == [read.path])
         try explicit.unload("Notes.Files")
-        #expect(try await explicit.context().toMarkdown() == initial)
+        #expect(try await explicit.treePrompt().markdown == initial)
         #expect(explicit.view().loadedDeclarations.isEmpty)
         try explicit.load("Notes")
         #expect(explicit.view().loadedDeclarations.map(\.path) == [open.path])
@@ -734,15 +736,13 @@ private actor ContextReadCounter {
     var mount = try ActionCapabilityMount(root: root)
     try mount.load("Gallery")
     try mount.load("Notes")
-    let context = try await mount.context()
-    let text: any ActionTextContext = context
-    let media: any ActionMultimodalContext = context
-    #expect(text.toMarkdown().contains("Value: \"Caption\""))
-    #expect(text.toMarkdown().contains("Gallery.current.image[0]"))
-    #expect(media.media.count == 3)
-    #expect(Set(media.media.map(\.reference)).count == 3)
-    for item in media.media {
-        #expect(text.toMarkdown().contains(item.reference))
+    let tree = try await mount.treePrompt()
+    #expect(tree.markdown.contains("Value: \"Caption\""))
+    #expect(tree.markdown.contains("Gallery.current.image[0]"))
+    #expect(tree.media.count == 3)
+    #expect(Set(tree.media.map(\.reference)).count == 3)
+    for item in tree.media {
+        #expect(tree.markdown.contains(item.reference))
         #expect(item.description.contains("Current view"))
         switch item.content {
         case .image(let image):
@@ -756,19 +756,19 @@ private actor ContextReadCounter {
     #expect(
         await counter.snapshot() == [photoPath.description: 1, otherPath.description: 1, captionPath.description: 1])
     let restored = try ActionCapabilityMount(root: root, restoring: mount)
-    _ = try await restored.context()
+    _ = try await restored.treePrompt()
     var unloaded = restored
     try unloaded.unload("Gallery")
     try unloaded.unload("Notes")
-    let empty = try await unloaded.context()
+    let empty = try await unloaded.treePrompt()
     let sample = try await unloaded.getState(path: photoPath.description)
     #expect(sample.images.first?.data == Data([7]) && sample.audio.first?.data == Data([8]))
-    #expect(try await unloaded.context().media.isEmpty)
+    #expect(try await unloaded.treePrompt().media.isEmpty)
     #expect(empty.media.isEmpty)
-    #expect(!empty.text.contains("Photo description"))
+    #expect(!empty.markdown.contains("Photo description"))
     let another = try ActionCapabilityMount(root: root, startup: ["Gallery", "Notes"])
-    let shared = try await another.context()
-    #expect(shared.media.map(\.reference) == context.media.map(\.reference))
+    let shared = try await another.treePrompt()
+    #expect(shared.media.map(\.reference) == tree.media.map(\.reference))
 }
 
 @Test @MainActor func defaultContextPreservesLargeStateAndExplicitUTF8BudgetStillApplies() async throws {
@@ -780,11 +780,11 @@ private actor ContextReadCounter {
     let root = try ActionCapabilityNode(path: "", summary: "System", children: [app])
     var mount = try ActionCapabilityMount(root: root)
     try mount.load("Album")
-    let markdown = try await mount.context().toMarkdown()
+    let markdown = try await mount.treePrompt().markdown
     #expect(markdown.contains(value))
-    #expect(try await mount.context(maximumBytes: markdown.utf8.count).toMarkdown() == markdown)
+    #expect(try await mount.treePrompt(maximumBytes: markdown.utf8.count).markdown == markdown)
     await #expect(throws: CapabilityTreeError.promptCapacity) {
-        try await mount.context(maximumBytes: markdown.utf8.count - 1)
+        try await mount.treePrompt(maximumBytes: markdown.utf8.count - 1)
     }
 }
 
@@ -919,8 +919,8 @@ private actor ContextReadCounter {
         }
         func publish() async throws {
             let snapshot = try #require(try sessions.prepareMount(session: "s", role: "r", access: access))
-            let result = try await sessions.sampledContext(session: "s", role: "r", snapshot: snapshot)
-            sizes.append(result.context.toMarkdown().utf8.count)
+            let tree = try await sessions.treePrompt(session: "s", role: "r", snapshot: snapshot)
+            sizes.append(tree.markdown.utf8.count)
         }
         try loadPath("A")
         try loadPath("B")
@@ -968,7 +968,7 @@ private actor ContextReadCounter {
     try mount.load("A")
     try mount.load("C")
     try mount.load("A.B")
-    let text = try mount.toMarkdown()
+    let text = try mount.treeMarkdown()
     #expect(text.contains(String(repeating: "b", count: 4000)))
     #expect(text.contains(String(repeating: "c", count: 500)) == false)
     #expect(mount.view().children.first { $0.path == "A" }?.expanded == true)
@@ -1009,18 +1009,18 @@ private actor ContextReadCounter {
             session: "chat", role: "one",
             access: .init(startup: ["A.B"]), language: "zh-Hans"))
     _ = try sessions.prepareMount(session: "chat", role: "two", access: .init(startup: []))
-    let first = try await sessions.promptSnapshot(session: "chat", role: "one", snapshot: loaded)
-    let other = try await sessions.promptSnapshot(session: "chat", role: "two")
-    #expect(try first.prompt(.subtrees(["A.B"])).contains("子节点"))
-    #expect(throws: CapabilityTreeError.unknownNode("A.B")) { try other.prompt(.subtrees(["A.B"])) }
+    let first = try await sessions.treeSnapshot(session: "chat", role: "one", snapshot: loaded)
+    let other = try await sessions.treeSnapshot(session: "chat", role: "two")
+    #expect(try first.markdown(.subtrees(["A.B"])).contains("子节点"))
+    #expect(throws: CapabilityTreeError.unknownNode("A.B")) { try other.markdown(.subtrees(["A.B"])) }
     await #expect(throws: ActionCapabilitySessionError.closed) {
-        try await sessions.promptSnapshot(session: "chat", role: "two", snapshot: loaded)
+        try await sessions.treeSnapshot(session: "chat", role: "two", snapshot: loaded)
     }
     for limit: Int? in [nil, 2] {
         var tree = try ActionCapabilityMount(root: root, maximumDynamicLoads: limit)
         try tree.load("A")
         try tree.load("A.B")
-        let snapshot = try await tree.snapshot(language: "zh-Hans")
+        let snapshot = try await tree.treeSnapshot(language: "zh-Hans")
         try tree.unload("A")
         let counts = await reads.snapshot()
         let tools = snapshot.view.toolContexts()
@@ -1033,41 +1033,41 @@ private actor ContextReadCounter {
             #expect(snapshot.view.toolContexts(under: path).isEmpty)
         }
         #expect(other.view.toolContexts(under: "A").isEmpty)
-        #expect(snapshot.full.actions == [tool.path])
-        #expect(snapshot.prompt().contains(tool.description))
+        #expect(snapshot.tree.actions == [tool.path])
+        #expect(snapshot.markdown().contains(tool.description))
         #expect(tool.parameters.required == ["query"])
         let limit = try #require(tool.parameters.properties["limit"])
         #expect(limit.accepts(.integer(1)) && limit.accepts(.string("2")) && !limit.accepts(.integer(3)))
         #expect(snapshot.view.instructions(under: "A") == ["Parent procedure"])
         #expect(snapshot.view.instructions(under: "A.B").isEmpty)
         let stateID = try #require(ActionIdentifier(path: "A.B.name"))
-        #expect(snapshot.full.samples[stateID]?.images.first?.id == "pic")
-        let child = try snapshot.prompt(.subtrees(["A.B"]))
+        #expect(snapshot.tree.samples[stateID]?.images.first?.id == "pic")
+        let child = try snapshot.markdown(.subtrees(["A.B"]))
         #expect(child.contains("子节点") && child.contains("多字节") && child.contains("A.B.name.image[0]"))
         #expect(!child.contains("Parent procedure"))
-        let parent = try snapshot.prompt(.subtrees(["A"]))
-        #expect(try snapshot.prompt(.subtrees(["A.B", "A", "A.B"])) == parent)
-        let collapsed = try snapshot.prompt(.subtrees(["C"]))
+        let parent = try snapshot.markdown(.subtrees(["A"]))
+        #expect(try snapshot.markdown(.subtrees(["A.B", "A", "A.B"])) == parent)
+        let collapsed = try snapshot.markdown(.subtrees(["C"]))
         #expect(collapsed.contains("Unexpanded.") && !collapsed.contains("Hidden"))
-        #expect(try snapshot.prompt(.subtrees(["C", "A.B"])) == child + "\n" + collapsed)
-        #expect(try snapshot.prompt(.subtrees([])).isEmpty)
+        #expect(try snapshot.markdown(.subtrees(["C", "A.B"])) == child + "\n" + collapsed)
+        #expect(try snapshot.markdown(.subtrees([])).isEmpty)
         #expect(throws: CapabilityTreeError.unknownNode("C.Hidden")) {
-            try snapshot.prompt(.subtrees(["C.Hidden"]))
+            try snapshot.markdown(.subtrees(["C.Hidden"]))
         }
-        let release = ActionCapabilityMount.PromptSelection.removingLoads(["A"])
-        let remaining = try snapshot.prompt(release)
+        let release = ActionCapabilityMount.TreeSelection.removingLoads(["A"])
+        let remaining = try snapshot.markdown(release)
         #expect(!remaining.contains("Parent procedure") && !remaining.contains("A.title"))
         #expect(remaining.contains(child) && remaining.contains("## A\n\nParent\nUnexpanded."))
-        for query: ActionCapabilityMount.PromptSelection in [
+        for query: ActionCapabilityMount.TreeSelection in [
             .all, .subtrees(["C", "A.B"]), .subtrees(["A.title"]), release,
             .removingLoads(["A", "A.B", "A"]),
         ] {
-            #expect(try snapshot.measure(query).utf8Bytes == snapshot.prompt(query).utf8.count)
+            #expect(try snapshot.measure(query).utf8Bytes == snapshot.markdown(query).utf8.count)
         }
-        #expect(try snapshot.prompt(.subtrees([""])) == snapshot.prompt())
-        #expect(try snapshot.prompt(.removingLoads([])) == snapshot.prompt())
+        #expect(try snapshot.markdown(.subtrees([""])) == snapshot.markdown())
+        #expect(try snapshot.markdown(.removingLoads([])) == snapshot.markdown())
         try tree.unload("A.B")
-        #expect(try snapshot.prompt(.removingLoads(["A", "A.B"])) == tree.toMarkdown(language: "zh-Hans"))
+        #expect(try snapshot.markdown(.removingLoads(["A", "A.B"])) == tree.treeMarkdown(language: "zh-Hans"))
         #expect(await reads.snapshot() == counts)
     }
 }

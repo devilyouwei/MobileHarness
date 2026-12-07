@@ -1,12 +1,16 @@
 <!-- path: Expression -->
-# 选择临时或持久表情
-setExpression 修改持久基础表情；express 短暂呈现覆盖表情并在完成后恢复。需要在一组任务执行期间保持表情时，使用声明支持的成对形式：
+# 表达情绪
+短暂反应用 express,结束后会恢复基础表情。需要持续的情绪用 setExpression,用完清除:
 ```xml
-<Expression.express emotion="smile">
+<Expression.express emotion="smile"/>
+```
+要在其他工作进行时保持情绪,用成对调用包住这些工作,结束后自动恢复:
+```xml
+<Expression.express emotion="thinking">
   <wait time="1"/>
 </Expression.express>
 ```
-嵌套 express 暂时覆盖外层，内层结束后恢复父级的有效表情。Expression.current 区分基础表情、有效覆盖与过渡状态。clear 只能通过基础表情操作使用，临时 express 不接受它。
+嵌套调用会覆盖外层,结束后外层恢复。clear 仅对 setExpression 有效。
 
-# 完成与恢复
-保持中的表情随 Action 生命周期结束，不随 load/unload 改变。取消会等待恢复完成；恢复失败仍应作为真实失败保留。请求等待与本地加载指示有各自标识和版本，不需要字幕。按实际任务进度协调指示，不要把指示本身视为任务完成。
+# 加载与等待指示
+setLoading 和 setReplyWaiting 只表示进度而非完成。要与真实任务进度配合,任务结束后关闭。读 Expression.current 可查看基础、有效和覆盖状态。

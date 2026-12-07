@@ -224,7 +224,7 @@ private actor FailedDiagnosticDatabase: DatabaseStorage {
     let context = try AgentContextRepository(
         agent: .assistant, scope: "diagnostic-root", state: AssistantContextState())
     let chat = DiagnosticChat()
-    let agent = try AssistantAgent(stateContext: try publicStateFixture(), chat: chat, context: context)
+    let agent = try AssistantAgent(actionSessions: try publicActionSessions(), chat: chat, context: context)
     try await manager.register(agent, sessionID: "diagnostic-session")
     try await agent.start()
     let channel = ContainerFailureChannel()
@@ -406,7 +406,7 @@ private actor FailedDiagnosticDatabase: DatabaseStorage {
 
 @Test(.actionCatalog) @MainActor func containerFailureAssistantRejectsForgedSourceAndMalformedEvents() async throws {
     let agent = try AssistantAgent(
-        stateContext: try publicStateFixture(),
+        actionSessions: try publicActionSessions(),
         context: AgentContextRepository(agent: .assistant, scope: "fault-auth", state: AssistantContextState()))
     try await agent.start()
     let channel = ContainerFailureChannel()

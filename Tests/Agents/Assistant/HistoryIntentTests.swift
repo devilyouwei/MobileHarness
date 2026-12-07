@@ -79,7 +79,7 @@ struct HistoryReadFixture: HistoryFullReadCapability {
             context: AgentContextRepository(
                 agent: .applicationControl, scope: sessionID, state: ApplicationControlContextState())))
     let assistant = try AssistantAgent(
-        stateContext: publicStateFixture(),
+        actionSessions: publicActionSessions(),
         context:
             AgentContextRepository(agent: .assistant, scope: sessionID, state: AssistantContextState()))
     try await manager.register(assistant, sessionID: sessionID)
@@ -602,7 +602,8 @@ func summarizeRejectsCurrentAndMissingArchivesWithoutInference() async throws {
         agent: AgentID.assistant, scope: UUID().uuidString, state: AssistantContextState()
     )
     let store = AssistantHistoryContext.store(repository: repository)
-    let agent = try AssistantAgent(stateContext: try publicStateFixture(), conversations: store, context: repository)
+    let agent = try AssistantAgent(
+        actionSessions: try publicActionSessions(), conversations: store, context: repository)
     try await agent.start()
     let input = UUID().uuidString
     try await agent.changeTask(

@@ -24,30 +24,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Delete one saved work on explicit user request."
+            "value": "Delete one saved work; only on explicit user request."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "仅按明确授权删除作品，使用本次搜索返回的准确 ID。"
-          }
-        }
-      }
-    },
-    "deleteWorkspace.parameters.workspaceID.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Exact workspace_N from this delegation's workspace.search results."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "真实工作区 ID。"
+            "value": "删除一个已保存作品;仅在用户明确要求时使用。"
           }
         }
       }
@@ -65,23 +48,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "更新当前作品窗口的副标题。"
-          }
-        }
-      }
-    },
-    "describeWorkspace.parameters.subtitle.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Current goal or actual operation."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "当前目标或实际操作。"
           }
         }
       }
@@ -120,40 +86,6 @@
         }
       }
     },
-    "compareWithSavepoint.parameters.path.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Exact relative file path. Omit for all changed files."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "可选的确切相对路径。"
-          }
-        }
-      }
-    },
-    "compareWithSavepoint.parameters.savepoint.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Checkpoint ID returned by savepoint."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "由 savepoint 返回的实际 ID。"
-          }
-        }
-      }
-    },
     "openWorkspace.doc": {
       "extractionState": "manual",
       "localizations": {
@@ -177,13 +109,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Exact workspace_N known from the user, current context, or workspace.search."
+            "value": "workspace_N from the user, context or searchWorkspaces."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "真实工作区 ID。"
+            "value": "来自用户、上下文或 searchWorkspaces 的 workspace_N。"
           }
         }
       }
@@ -222,23 +154,6 @@
         }
       }
     },
-    "publishWorkspace.parameters.summary.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Final brief summary."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "最终简短摘要。"
-          }
-        }
-      }
-    },
     "renameWorkspace.doc": {
       "extractionState": "manual",
       "localizations": {
@@ -252,23 +167,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "更新当前工作区的显示标题。"
-          }
-        }
-      }
-    },
-    "renameWorkspace.parameters.title.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nonempty artifact title."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "使用用户语言的非空显示标题。"
           }
         }
       }
@@ -307,23 +205,6 @@
         }
       }
     },
-    "restoreSavepoint.parameters.savepoint.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Checkpoint ID returned by savepoint."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "由 savepoint 返回的实际 ID。"
-          }
-        }
-      }
-    },
     "resumeWorkspace.doc": {
       "extractionState": "manual",
       "localizations": {
@@ -337,91 +218,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "恢复 Writer 编辑会话。"
-          }
-        }
-      }
-    },
-    "resumeWorkspace.parameters.createWorkspace.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Initialize an allocated workspace."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "初始化已分配的工作区。"
-          }
-        }
-      }
-    },
-    "resumeWorkspace.parameters.entry.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Project entry file."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "项目入口文件。"
-          }
-        }
-      }
-    },
-    "resumeWorkspace.parameters.subtitle.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Current goal or actual operation."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "当前目标或实际操作。"
-          }
-        }
-      }
-    },
-    "resumeWorkspace.parameters.title.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Artifact title."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "作品标题。"
-          }
-        }
-      }
-    },
-    "resumeWorkspace.parameters.workspaceID.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Host-bound registered workspace identity."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "由宿主绑定的已注册工作区标识。"
           }
         }
       }
@@ -507,91 +303,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "准备 Writer 编辑会话。"
-          }
-        }
-      }
-    },
-    "createWorkspace.parameters.createWorkspace.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Initialize an allocated workspace."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "初始化已分配的工作区。"
-          }
-        }
-      }
-    },
-    "createWorkspace.parameters.entry.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Project entry file."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "项目入口文件。"
-          }
-        }
-      }
-    },
-    "createWorkspace.parameters.subtitle.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Current goal or actual operation."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "当前目标或实际操作。"
-          }
-        }
-      }
-    },
-    "createWorkspace.parameters.title.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Artifact title."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "作品标题。"
-          }
-        }
-      }
-    },
-    "createWorkspace.parameters.workspaceID.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Host-bound registered workspace identity."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "由宿主绑定的已注册工作区标识。"
           }
         }
       }

@@ -4,13 +4,13 @@
 
 ## Responsibilities
 
-Agents keeps typed workflow and history data in its role repositories. AgentActionsContext adapts caller configuration and language to the injected Actions service and forwards session lifecycle, context requests and function calls.
+Agents keeps typed workflow and history data in its role repositories. AgentActionSessions adapts caller configuration and language to the injected Actions service and forwards session lifecycle, tree requests and function calls.
 
 ## Context consumption
 
-context(session:role:) returns complete text through ActionTextContext.toMarkdown and described media through ActionMultimodalContext.media. The Agent message adapter converts the returned media into provider inputs and applies provider limits. A request uses the corresponding returned declarations for call parsing.
+treePrompt(session:role:) returns the sampled ActionTreePrompt: complete text through `markdown`, described media through `media` and the State paths read through `states`. The Agent message adapter converts the returned media into provider inputs and applies provider limits. A request uses the corresponding returned declarations for call parsing.
 
-`promptSnapshot(session:role:)` returns the Actions-owned frozen tree, typed Tool inputs and sampled prompt when a role needs structured input.
+`treeSnapshot(session:role:)` returns the Actions-owned frozen tree, typed Tool inputs and sampled prompt when a role needs structured input.
 
 getState(path:) forwards an individual observation request. visibleStatePaths, snapshot and multimodalSnapshot support grouped observations. Calls return the service's values or errors. Session open and close follow the calling role's lifecycle.
 

@@ -1,11 +1,13 @@
 <!-- path: Editor.Files -->
-# Inspect and change source
-Editor.Files.openFile activates a file without returning its contents. Use an explicit bounded view to inspect source. The result contains a range reference and the next offset.
+# Read, then edit
+Never edit from memory. View the range first, then edit with the fresh reference:
 ```xml
 <Editor.Files.viewLines path="{path}"/>
 ```
-Use the fresh reference and exact selected text for a literal replacement:
 ```xml
 <Editor.Files.replaceText path="{path}" reference="{reference}" oldText="{oldText}" newText="{newText}"/>
 ```
-Use findText to search and applyEdits for an atomic batch of nonoverlapping ranges. Check the result before using another reference to a changed file. Writer uses prepareEdit to start its own generated edit stream. Assistant supplies its own text directly to applyEdits or replaceText. Save the workspace after editing.
+Use findText to locate code across files. Use applyEdits for several non-overlapping changes at once. After a file changes, view it again before using a new reference. Writer generates content through prepareEdit; Assistant supplies text itself. Save the workspace after editing.
+
+# Create, move and delete
+Create a file with its content, or move and delete only after reading every affected file. The entry file cannot be deleted.

@@ -1,3 +1,9 @@
+/// Call bounds shared by the Actions Shell and the callers that generate calls.
+public enum ActionCallLimits {
+    /// Scheduled calls admitted for one scheduling scope. Callers apply the same bound to one model response.
+    public static let callsPerScope = 120
+}
+
 package enum FunctionContractLimits {
     // Action identifiers and named business Channels share this UTF-8 name grammar.
     static let identifierBytes = 64

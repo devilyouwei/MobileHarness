@@ -1,4 +1,5 @@
 import Foundation
+import FunctionContracts
 
 /// No model knowledge; feedback does not queue behind the work awaiting it.
 public struct AgentRoundCoordinator: Sendable {
@@ -19,7 +20,8 @@ public struct AgentRoundCoordinator: Sendable {
         self.taskID = taskID
     }
     public mutating func register(id: String) throws {
-        guard !cancelled, !sealed, calls.count < 120, !calls.contains(where: { $0.id == id }) else {
+        guard !cancelled, !sealed, calls.count < ActionCallLimits.callsPerScope, !calls.contains(where: { $0.id == id })
+        else {
             throw CommunicationError.invalidPayload
         }
         calls.append(Call(id: id))

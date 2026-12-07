@@ -426,7 +426,7 @@ private final class MediaStateOwner: Sendable {
             var mount = try ActionCapabilityMount(root: tree)
             try mount.load(node.path)
             let view = mount.view()
-            let reflected = try ActionCapabilityPrompt(view: view)
+            let reflected = try ActionTreePrompt(view: view)
             #expect(declared.isSubset(of: reflected.actions))
             let registry = try CapabilityRegistry(
                 actions: view.loadedDeclarations.map { .init(alias: $0.path.description, declaration: $0) })
@@ -449,10 +449,10 @@ private final class MediaStateOwner: Sendable {
     let states = statePaths.map { fixtureState($0, schema: .string) { "fixture" } }
     var mount = try ActionCapabilityMount(root: CapabilityModules.tree(for: fixtureActionAssembly(states: states)))
     try mount.load("UI")
-    let windows = try ActionCapabilityPrompt(view: mount.view())
+    let windows = try ActionTreePrompt(view: mount.view())
     #expect(
         Set(windows.actions.filter { $0.domain == "UI" }.map(\.function)) == [
-            "focus", "minimize", "maximize", "restore", "move", "close", "resize", "inspect", "snapshot", "operate",
+            "window", "move", "resize", "inspect", "snapshot", "operate",
             "tap", "swipe",
         ])
     #expect(
@@ -464,15 +464,15 @@ private final class MediaStateOwner: Sendable {
         ("UI.Island", "UI.Island.current", ["UI.Island.present", "UI.Island.end", "UI.Island.setPresentation"]),
         ("UI.Navigation", "UI.Navigation.current", []),
     ] {
-        #expect(windows.text.contains(child))
+        #expect(windows.markdown.contains(child))
         try mount.load(child)
-        let loaded = try ActionCapabilityPrompt(view: mount.view())
+        let loaded = try ActionTreePrompt(view: mount.view())
         #expect(Set(loaded.actions).subtracting(windows.actions).map(\.description).sorted() == actions.sorted())
         #expect(
             Set(loaded.states.map(\.declaration.path)).subtracting(windows.states.map(\.declaration.path)).map(
                 \.description) == [state])
         try mount.unload(child)
-        #expect(try mount.toMarkdown() == windows.text)
+        #expect(try mount.treeMarkdown() == windows.markdown)
     }
 }
 
@@ -536,21 +536,21 @@ private final class MediaStateOwner: Sendable {
     let device = try ActionCapabilityNode(path: "Device", summary: "Local host", children: children)
     let root = try ActionCapabilityNode(path: "", summary: "System", children: [device])
     var mount = try ActionCapabilityMount(root: root)
-    #expect(try mount.toMarkdown().contains("## Device\n\nLocal host\nUnexpanded."))
+    #expect(try mount.treeMarkdown().contains("## Device\n\nLocal host\nUnexpanded."))
     #expect(native.calls.isEmpty)
     try mount.load("Device.clock")
-    let clock = try await mount.context()
-    #expect(clock.toMarkdown().contains("2026-12-04T12:00:00+08:00"))
+    let clock = try await mount.treePrompt()
+    #expect(clock.markdown.contains("2026-12-04T12:00:00+08:00"))
     #expect(native.calls == ["clock"])
     try mount.load("Device.locale")
     try mount.load("Device.applicationLanguage")
-    let localized = try await mount.context()
-    #expect(localized.toMarkdown().contains("en-US"))
-    #expect(localized.toMarkdown().contains("zh-Hans"))
+    let localized = try await mount.treePrompt()
+    #expect(localized.markdown.contains("en-US"))
+    #expect(localized.markdown.contains("zh-Hans"))
     #expect(localized.media.isEmpty)
     let before = native.calls.count
     for path in ["Device.clock", "Device.locale", "Device.applicationLanguage"] { try mount.unload(path) }
-    _ = try await mount.context()
+    _ = try await mount.treePrompt()
     #expect(native.calls.count == before)
 }
 
@@ -591,16 +591,16 @@ private final class MediaStateOwner: Sendable {
         children: ActionCapabilityNode.modules(for: "Diagnostics", actions: [], states: catalog.appStates))
     let root = try ActionCapabilityNode(path: "", summary: "System", children: [app])
     var mount = try ActionCapabilityMount(root: root)
-    _ = try await mount.context()
+    _ = try await mount.treePrompt()
     #expect(reads.withLock { $0 } == 0)
     try mount.load("Diagnostics.agents")
-    let context = try await mount.context()
-    #expect(context.toMarkdown().contains("writer"))
-    #expect(context.toMarkdown().contains("queuedInputs"))
-    #expect(!context.toMarkdown().contains("privateContext"))
+    let context = try await mount.treePrompt()
+    #expect(context.markdown.contains("writer"))
+    #expect(context.markdown.contains("queuedInputs"))
+    #expect(!context.markdown.contains("privateContext"))
     #expect(context.media.isEmpty && reads.withLock { $0 } == 1)
     try mount.unload("Diagnostics.agents")
-    _ = try await mount.context()
+    _ = try await mount.treePrompt()
     #expect(reads.withLock { $0 } == 1)
     let failed = DiagnosticsModel { throw DiagnosticsReadError.unavailable }
     await #expect(throws: DiagnosticsReadError.unavailable) {
@@ -616,4 +616,35 @@ private final class MediaStateOwner: Sendable {
     #expect(first.localDateTime == "2024-11-03T01:30:00-04:00")
     #expect(second.localDateTime == "2024-11-03T01:30:00-05:00")
     #expect(first.weekday == "Sunday" && second.weekday == "Sunday")
+}
+
+/// Static prompt budgets (UTF-8 bytes added by loading one App) for the production declarations.
+/// State samples are excluded because the fixture binds no production State readers.
+private let loadedAppBudgets: [String: Int] = [
+    "Album": 1_650, "Avatar": 2_300, "Camera": 4_200, "Device": 300, "Editor": 3_350, "Expression": 2_600,
+    "History": 1_750, "NexArm": 6_400, "Settings": 500, "Speech": 1_250, "Task": 950, "UI": 2_550,
+    "Web": 2_450,
+]
+
+@Test(.actionCatalog, arguments: ["en", "zh-Hans"])
+func loadingEachAppStaysWithinItsStaticPromptBudget(language: String) throws {
+    let root = try CapabilityModules.tree(for: fixtureActionAssembly())
+    let collapsed = try ActionCapabilityMount(root: root).view(language: language)
+    let baseline = try ActionTreePrompt(view: collapsed).markdown.utf8.count
+    var report: [String] = []
+    for app in CapabilityModules.apps.map(\.id).sorted() {
+        var mount = try ActionCapabilityMount(root: root)
+        // Apps that contribute only States are absent from the fixture tree.
+        guard (try? mount.load(app)) != nil else { continue }
+        let text = try ActionTreePrompt(view: mount.view(language: language)).markdown
+        let added = text.utf8.count - baseline
+        let guide = CapabilityModules.instructions(for: app, language: language)?.utf8.count ?? 0
+        report.append("\(app): +\(added) bytes, root guide \(guide)")
+        if let budget = loadedAppBudgets[app] {
+            #expect(added <= budget, "\(app) (\(language)) added \(added) bytes, budget \(budget)")
+        } else {
+            Issue.record("No prompt budget for App \(app)")
+        }
+    }
+    print("Prompt size [\(language)] baseline \(baseline)\n" + report.joined(separator: "\n"))
 }

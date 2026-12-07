@@ -73,7 +73,7 @@ private struct SpecialistTools: ToolModule { let definitions: [ActionBinding] }
     let repository = try AgentContextRepository(
         agent: AgentID.assistant, scope: UUID().uuidString, state: AssistantContextState()
     )
-    let parent = try AssistantAgent(stateContext: try publicStateFixture(), context: repository)
+    let parent = try AssistantAgent(actionSessions: try publicActionSessions(), context: repository)
     let camera = VisionPerceptionExecutionSession(
         manager: manager, output: gateway,
         agent: try VisionPerceptionAgent(
@@ -134,7 +134,7 @@ private actor SpecialistPendingModel: ChatCapability {
         agent: .assistant, scope: UUID().uuidString, state: AssistantContextState()
     )
     let model = SpecialistPendingModel()
-    let failing = try AssistantAgent(stateContext: try publicStateFixture(), chat: model, context: context)
+    let failing = try AssistantAgent(actionSessions: try publicActionSessions(), chat: model, context: context)
     try await failing.bind(
         AgentMessaging(
             subscribe: { _ in AgentEventSubscription(cancel: {}) },
@@ -183,7 +183,7 @@ extension LiveRuntimeTests {
         )
         let model = SpecialistRobotModel()
         let assistant = try AssistantAgent(
-            stateContext: try publicStateFixture(), chat: model, context: context)
+            actionSessions: try publicActionSessions(), chat: model, context: context)
         let manager = AgentManager()
         let policy = try CommunicationPolicy(
             contracts: AgentContracts.communication,
@@ -306,7 +306,7 @@ extension LiveRuntimeTests {
         manager: manager, requests: input, tools: ToolRegistry(), actions: ChannelScheduler(registry: ActionRegistry()),
         sink: { _ in })
     let parent = try AssistantAgent(
-        stateContext: try publicStateFixture(),
+        actionSessions: try publicActionSessions(),
         context: try AgentContextRepository(
             agent: AgentID(rawValue: "assistant"), scope: UUID().uuidString, state: AssistantContextState())
     )
@@ -418,7 +418,7 @@ func perceptionRoutesHomeRequestsAndPreservesUIRequestGenerationAndTurn() async 
     let ui = UIContainer()
     try ui.start()
     let agent = try AssistantAgent(
-        stateContext: publicStateFixture(), uiHome: ui.home, uiSessionID: "assistant-ui", chat: FixedTextChat(),
+        actionSessions: publicActionSessions(), uiHome: ui.home, uiSessionID: "assistant-ui", chat: FixedTextChat(),
         context: AgentContextRepository(agent: .assistant, scope: UUID().uuidString, state: AssistantContextState()))
     let manager = AgentManager()
     let policy = try CommunicationPolicy(
@@ -472,7 +472,7 @@ private actor ReplyOccupancyBlockedModel: ChatCapability {
 func directIslandResultMustNotBecomeAssistantInputDuringAReply() async throws {
     let session = UUID().uuidString
     let agent = try AssistantAgent(
-        stateContext: publicStateFixture(), presentsReply: true, chat: ReplyOccupancyBlockedModel(),
+        actionSessions: publicActionSessions(), presentsReply: true, chat: ReplyOccupancyBlockedModel(),
         context: AgentContextRepository(agent: .assistant, scope: UUID().uuidString, state: AssistantContextState()))
     let manager = AgentManager()
     try await manager.register(agent)
@@ -508,7 +508,7 @@ func directIslandResultMustNotBecomeAssistantInputDuringAReply() async throws {
 @Test(.actionCatalog, .timeLimit(.minutes(1)))
 func wakePlaybackBusyReturnsOnlyToTheCaller() async throws {
     let agent = try AssistantAgent(
-        stateContext: publicStateFixture(), chat: FixedTextChat(),
+        actionSessions: publicActionSessions(), chat: FixedTextChat(),
         context: AgentContextRepository(agent: .assistant, scope: UUID().uuidString, state: AssistantContextState()))
     let manager = AgentManager()
     try await manager.register(agent)

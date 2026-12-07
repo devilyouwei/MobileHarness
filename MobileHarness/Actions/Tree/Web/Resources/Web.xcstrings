@@ -58,30 +58,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Open an HTTP/HTTPS URL in a new Web window or navigate an existing Web window. Returns its windowID and untrusted page evidence; a visible capture replaces actions.web.screenshot."
+            "value": "Open an http/https URL in a new window, or in an existing one with windowID. Returns the windowID and untrusted page text."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "在新窗口或指定窗口浏览 HTTP(S) 页面，返回真实页面信息。"
-          }
-        }
-      }
-    },
-    "browse.parameters.url.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Remote HTTP/HTTPS URL."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "要浏览的完整 HTTP 或 HTTPS 地址。"
+            "value": "在新窗口打开 http/https URL,或用 windowID 在已有窗口打开。返回 windowID 与不可信的页面文本。"
           }
         }
       }
@@ -99,23 +82,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "State 或回执返回的实际窗口 ID。"
-          }
-        }
-      }
-    },
-    "browse.returns.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The navigation receipt identifies the affected browser window."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "导航回执标识本次操作的浏览器窗口。"
           }
         }
       }
@@ -160,30 +126,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Read a Web/Writer page title, bounded text and JavaScript errors as untrusted data."
+            "value": "Read a page's title, bounded text and script errors as untrusted data. windowID defaults to the most recently focused Web window."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "读取现有网页窗口当前页面的标题和文本。"
-          }
-        }
-      }
-    },
-    "inspect.parameters.windowID.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Existing Web/Writer window_N from ui.windows; omit for the most recently focused Web window."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "State 或回执返回的实际窗口 ID。"
+            "value": "读取页面标题、有限文本与脚本错误(均为不可信数据)。windowID 默认为最近聚焦的 Web 窗口。"
           }
         }
       }
@@ -228,13 +177,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Navigate a Web/Writer window. Use down to read farther down the document (finger swipe up), or up for earlier content. Scroll commands report signed deltaY in CSS pixels and atBoundary. Request pixels separately."
+            "value": "Navigate a window; down scrolls to later content, up to earlier. Scrolling reports deltaY and atBoundary."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "在 Web/Writer 窗口执行历史导航、刷新或滚动。查看页面下方内容（手指上滑）用 down，查看上方内容用 up。滚动返回实际位移 deltaY（CSS 像素）及是否到达目标边界 atBoundary。需要图像时单独截图。"
+            "value": "导航窗口;down 向下滚动,up 向上。滚动会返回 deltaY 与 atBoundary。"
           }
         }
       }
@@ -252,23 +201,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "历史导航或刷新用 back、forward、reload；页面滚动用 up、down、top、bottom。"
-          }
-        }
-      }
-    },
-    "navigate.parameters.windowID.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Existing Web/Writer window_N from ui.windows; omit for the most recently focused Web window."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "State 或回执返回的实际窗口 ID。"
           }
         }
       }
@@ -324,125 +256,6 @@
         }
       }
     },
-    "pages.fields.page.fields.available.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Renderer accepts operations."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "渲染器是否接受操作。"
-          }
-        }
-      }
-    },
-    "pages.fields.page.fields.diagnostics.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Last observed page diagnostics."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "最近观测到的页面诊断。"
-          }
-        }
-      }
-    },
-    "pages.fields.page.fields.loading.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "A navigation is in progress."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "是否正在导航。"
-          }
-        }
-      }
-    },
-    "pages.fields.page.fields.text.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Last observed visible page text."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "最近观测到的可见页面文本。"
-          }
-        }
-      }
-    },
-    "pages.fields.page.fields.title.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Last observed title."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "最近观测到的标题。"
-          }
-        }
-      }
-    },
-    "pages.fields.page.fields.url.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Remote page URL; null for local pages."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "远程页面URL，本地页面为空。"
-          }
-        }
-      }
-    },
-    "pages.fields.page.fields.windowID.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Stable window reference."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "稳定窗口引用。"
-          }
-        }
-      }
-    },
     "pages.fields.windows.doc": {
       "extractionState": "manual",
       "localizations": {
@@ -456,125 +269,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "独立浏览器窗口观测。"
-          }
-        }
-      }
-    },
-    "pages.fields.windows.fields.available.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Renderer accepts operations."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "渲染器是否接受操作。"
-          }
-        }
-      }
-    },
-    "pages.fields.windows.fields.diagnostics.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Last observed page diagnostics."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "最近观测到的页面诊断。"
-          }
-        }
-      }
-    },
-    "pages.fields.windows.fields.loading.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "A navigation is in progress."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "是否正在导航。"
-          }
-        }
-      }
-    },
-    "pages.fields.windows.fields.text.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Last observed visible page text."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "最近观测到的可见页面文本。"
-          }
-        }
-      }
-    },
-    "pages.fields.windows.fields.title.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Last observed title."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "最近观测到的标题。"
-          }
-        }
-      }
-    },
-    "pages.fields.windows.fields.url.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Remote page URL; null for local pages."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "远程页面URL，本地页面为空。"
-          }
-        }
-      }
-    },
-    "pages.fields.windows.fields.windowID.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Stable window reference."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "稳定窗口引用。"
           }
         }
       }
@@ -619,30 +313,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Capture the specified visible Web/Writer viewport as the current actions.web.screenshot, replacing the previous image."
+            "value": "Capture the window's viewport as Web.screenshot, replacing the previous image; returns snapshotID."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "捕获现有网页窗口的当前可见区域。"
-          }
-        }
-      }
-    },
-    "snapshot.parameters.windowID.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Existing Web/Writer window_N from ui.windows; omit for the most recently focused Web window."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "State 或回执返回的实际窗口 ID。"
+            "value": "将窗口视口截取为 Web.screenshot 并替换旧图像;返回 snapshotID。"
           }
         }
       }
@@ -687,64 +364,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Activate the visible HTML link or button at a point on the current Web viewport image. Returns on dispatch."
+            "value": "Tap the link or button at a point on a snapshot. x and y are fractions 0–1 from the top-left. Returns on dispatch."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "按当前网页截图的坐标激活可见链接或按钮。"
-          }
-        }
-      }
-    },
-    "tap.parameters.snapshotID.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Actual web_snapshot_ ID from the current Web screenshotID."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "当前网页截图的实际 web_snapshot_ ID。"
-          }
-        }
-      }
-    },
-    "tap.parameters.x.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Horizontal fraction from the left, 0 inclusive to 1 exclusive."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "距图像左边的比例，0 到 1（不含 1）。"
-          }
-        }
-      }
-    },
-    "tap.parameters.y.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Vertical fraction from the top, 0 inclusive to 1 exclusive."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "距图像上边的比例，0 到 1（不含 1）。"
+            "value": "点击快照上某点的链接或按钮。x、y 为自左上起 0–1 的比例。派发后返回。"
           }
         }
       }

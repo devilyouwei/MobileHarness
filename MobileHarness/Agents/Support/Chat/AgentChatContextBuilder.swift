@@ -7,31 +7,35 @@ import StorageCore
 
 /// Preserve provider call/result blocks when interleaving independent task rounds.
 public enum AgentChatContextBuilder {
-    public struct ActionsPromptContext: Sendable {
-        public let paths: [String]
+    /// The sampled Actions tree projected into one request: its Markdown, the State media manifests,
+    /// the State paths it read, and the messages with State media attached to the current user input.
+    public struct ActionTreeProjection: Sendable {
+        public let statePaths: [String]
         public let messages: [ChatMessage]
-        public let prompt: String
+        public let markdown: String
+        public let stateMedia: String
         public let ephemeralImageIDs: Set<String>
     }
 
-    /// Consume only the complete context published by mounted Actions apps.
-    public static func actionsPromptContext(
-        from context: AgentActionsContext, session: String, role: String,
+    public static func actionTreeProjection(
+        from sessions: AgentActionSessions, session: String, role: String,
         messages: [ChatMessage], user: String, mediaTemplates: PromptTemplates,
         supportsImages: Bool, supportsAudioInput: Bool = false
-    ) async throws -> ActionsPromptContext {
-        try await actionsPromptContext(
-            from: context, session: session, role: role, messages: messages, user: user, mediaTemplates: mediaTemplates,
-            supportsImages: supportsImages, supportsAudioInput: supportsAudioInput, snapshot: nil)
+    ) async throws -> ActionTreeProjection {
+        try await actionTreeProjection(
+            from: sessions, session: session, role: role, messages: messages, user: user,
+            mediaTemplates: mediaTemplates, supportsImages: supportsImages, supportsAudioInput: supportsAudioInput,
+            snapshot: nil)
     }
 
-    static func actionsPromptContext(
-        from context: AgentActionsContext, session: String, role: String,
+    static func actionTreeProjection(
+        from sessions: AgentActionSessions, session: String, role: String,
         messages: [ChatMessage], user: String, mediaTemplates: PromptTemplates,
-        supportsImages: Bool, supportsAudioInput: Bool, snapshot: AgentActionsContext.MountedSnapshot?
-    ) async throws -> ActionsPromptContext {
-        let (paths, complete) = try await context.sampledContext(session: session, role: role, snapshot: snapshot)
-        let images = complete.media.compactMap { media -> ContextImage? in
+        supportsImages: Bool, supportsAudioInput: Bool, snapshot: AgentActionSessions.MountedSnapshot?
+    ) async throws -> ActionTreeProjection {
+        let tree = try await sessions.treePrompt(session: session, role: role, snapshot: snapshot)
+        let statePaths = tree.states.map { $0.declaration.path.description }.sorted()
+        let images = tree.media.compactMap { media -> ContextImage? in
             if case .image(let image) = media.content {
                 return ContextImage(
                     id: media.reference, mimeType: image.mimeType, width: image.width, height: image.height,
@@ -41,11 +45,11 @@ public enum AgentChatContextBuilder {
         }
         let projection = try await applyingStateImages(
             images, to: messages, user: user, supportsImages: supportsImages)
-        var prompt = complete.toMarkdown()
+        var stateMedia = ""
         if projection.ephemeralIDs.isEmpty, let manifest = projection.manifest {
-            prompt += try mediaTemplates.render("images", variables: ["manifest": manifest])
+            stateMedia += try mediaTemplates.render("images", variables: ["manifest": manifest])
         }
-        let clips = complete.media.compactMap { item -> ContextAudio? in
+        let clips = tree.media.compactMap { item -> ContextAudio? in
             guard case .audio(let clip) = item.content else { return nil }
             return .init(id: item.reference, mimeType: clip.mimeType, data: clip.data, description: item.description)
         }
@@ -79,10 +83,12 @@ public enum AgentChatContextBuilder {
                 role: input.role, content: input.content, toolCalls: input.toolCalls,
                 toolCallID: input.toolCallID, images: input.images ?? [], audio: audio)
             let manifest = try JSONSerialization.data(withJSONObject: entries, options: .sortedKeys)
-            prompt += try mediaTemplates.render(
+            stateMedia += try mediaTemplates.render(
                 "audio", variables: ["manifest": String(decoding: manifest, as: UTF8.self)])
         }
-        return .init(paths: paths, messages: projected, prompt: prompt, ephemeralImageIDs: projection.ephemeralIDs)
+        return .init(
+            statePaths: statePaths, messages: projected, markdown: tree.markdown, stateMedia: stateMedia,
+            ephemeralImageIDs: projection.ephemeralIDs)
     }
 
     struct StateImageProjection {
@@ -177,26 +183,28 @@ public enum AgentChatContextBuilder {
         return .init(messages: result, manifest: metadata, ephemeralIDs: Set(prepared.keys))
     }
 
-    /// Model-only projection. Causal IDs and full execution journals remain owned by the worker.
-    static func actionObservation(
+    /// One Observations entry for a scheduled call. Causal IDs and full execution journals remain with the worker.
+    static func observationEntry(
         name: String, result: ToolResult, action: ActionResult? = nil,
         rejection: CallRejection? = nil
     ) -> [String: Any] {
-        var value = compactResult(result, action: action, rejection: rejection)
+        var value = observationFields(result, action: action, rejection: rejection)
         value["action"] = name
         return value
     }
 
-    static func nativeObservation(_ result: ToolResult, rejection: CallRejection? = nil) throws -> String {
+    /// Native Tool result text: the raw value on plain success, otherwise the same fields as an Observations entry.
+    static func nativeToolObservation(_ result: ToolResult, rejection: CallRejection? = nil) throws -> String {
         let isReport: Bool
         if case .report = result.completion { isReport = true } else { isReport = false }
         if !result.hasFailure && !result.isCancellationOnly && rejection == nil && !isReport { return result.value }
         return String(
             decoding: try JSONSerialization.data(
-                withJSONObject: compactResult(result, rejection: rejection), options: [.sortedKeys]), as: UTF8.self)
+                withJSONObject: observationFields(result, rejection: rejection), options: [.sortedKeys]), as: UTF8.self)
     }
 
-    static func compactResult(
+    /// Observations fields: status, value, executed, effect, error and report.
+    static func observationFields(
         _ result: ToolResult, action: ActionResult? = nil, rejection: CallRejection? = nil
     ) -> [String: Any] {
         let report: AgentActionReport?

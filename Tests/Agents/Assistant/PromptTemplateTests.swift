@@ -118,8 +118,11 @@ func promptRenderingRejectsMalformedExpressions(body: String) throws {
         let catalog = try AssistantAgent.runtimeCapabilities(CapabilityRegistry(actions: [send]))
         let description = try AgentConfigurations.publicDescription(named: "Writer")
         let allowed = try AssistantContextState.systemPrompt(
-            catalog, tasks: nil, communication: configuration.communication)
-        let denied = try AssistantContextState.systemPrompt(catalog, tasks: nil, communication: .empty)
+            catalog, tasks: nil, communication: configuration.communication, displayName: "Alo", tree: "")
+        let denied = try AssistantContextState.systemPrompt(
+            catalog, tasks: nil, communication: .empty, displayName: nil, tree: "")
+        #expect(allowed.contains("on a phone. Your name is \"Alo\". Understand"))
+        #expect(!denied.contains("Your name is"))
         #expect(allowed.contains("Agent ID=writer; description=" + description))
         #expect(!denied.contains("# DELEGATABLE AGENTS"))
         #expect(!allowed.contains(try AgentConfigurations.identityInstructions(named: "Writer")))
@@ -209,12 +212,13 @@ func assistantMountReflectsLocalizedActionsAndWorkflows(language: String) throws
     let root = try CapabilityModules.tree(for: fixtureActionAssembly())
     var mount = try ActionCapabilityMount(
         root: root, startup: AgentConfigurations.appAccess(named: "Assistant").startup)
-    let original = try ActionCapabilityPrompt(view: mount.view(language: language)).toMarkdown()
+    let original = try ActionTreePrompt(view: mount.view(language: language)).markdown
     #expect(original.contains("## Camera\n"))
     #expect(!original.contains("<Camera.takePhoto"))
-    #expect(original.contains("<wait>") && original.contains("</wait>"))
+    // The System guide is part of the tree; call scheduling is in the separate Shell guide.
+    #expect(original.contains(#"<set key="selectedMedia""#) && !original.contains("<wait></wait>"))
     try mount.load("Camera")
-    let expanded = try ActionCapabilityPrompt(view: mount.view(language: language)).toMarkdown()
+    let expanded = try ActionTreePrompt(view: mount.view(language: language)).markdown
     let camera = try #require(CapabilityModules.instructions(for: "Camera", language: language))
     for line in camera.components(separatedBy: "\n") where line.hasPrefix("<Camera.") {
         #expect(expanded.contains(line))
@@ -222,14 +226,14 @@ func assistantMountReflectsLocalizedActionsAndWorkflows(language: String) throws
     #expect(expanded.contains("delaySeconds"))
     #expect(expanded.contains("- `<Camera.takePhoto"))
     try mount.unload("Camera")
-    #expect(try ActionCapabilityPrompt(view: mount.view(language: language)).toMarkdown() == original)
+    #expect(try ActionTreePrompt(view: mount.view(language: language)).markdown == original)
 }
 
 @Test(.actionCatalog, arguments: ["en", "zh-Hans"])
 func cameraGuideUsesExecutableActionsAndKeepsCaptureSaveAndVideoDistinct(language: String) throws {
     let guide = try #require(CapabilityModules.instructions(for: "Camera", language: language))
     let registry = try fixtureAssistantRegistry(loading: ["Camera"])
-    let calls = ["Camera.open", "Camera.takePhoto", "Camera.savePhoto"]
+    let calls = ["Camera.open", "Camera.takePhoto", "Camera.savePhoto", "Camera.startRecording"]
     var trace = GenerationTrace(capabilities: registry, textMapping: { _ in [] })
     for line in guide.components(separatedBy: "\n") where line.hasPrefix("<Camera.") {
         try trace.append(line.replacingOccurrences(of: "{previewID}", with: "photo_1"))
@@ -247,10 +251,66 @@ func cameraGuideUsesExecutableActionsAndKeepsCaptureSaveAndVideoDistinct(languag
 @Test(.actionCatalog) func writerFileWorkflowAppearsOnlyAfterExpandingTheModule() throws {
     let root = try CapabilityModules.tree(for: fixtureActionAssembly())
     var mount = try ActionCapabilityMount(root: root, startup: ["Editor"])
-    let library = try ActionCapabilityPrompt(view: mount.view()).toMarkdown()
+    let library = try ActionTreePrompt(view: mount.view()).markdown
     #expect(library.contains("### Editor.Files\n"))
     #expect(!library.contains("<Editor.Files.viewLines"))
     try mount.load("Editor.Files")
-    let workspace = try ActionCapabilityPrompt(view: mount.view()).toMarkdown()
+    let workspace = try ActionTreePrompt(view: mount.view()).markdown
     #expect(workspace.contains("Editor.Files.viewLines"))
+}
+
+@Test(.actionCatalog, arguments: ["en", "zh-Hans"])
+func assistantSystemPromptOrdersOutputShellTreeThenPeers(language: String) throws {
+    try AgentPrompts.$language.withValue(language) {
+        let configuration = try AgentConfigurations.load(named: "Assistant")
+        let send = ActionRegistration(alias: "send", path: .init(domain: "", module: "", function: "send"))
+        let catalog = try AssistantAgent.runtimeCapabilities(CapabilityRegistry(actions: [send]))
+        let tree = "# System\n\nTree fixture"
+        let prompt = try AssistantContextState.systemPrompt(
+            catalog, tasks: nil, communication: configuration.communication, displayName: nil, tree: tree)
+        let shell = try ActionShellPrompt(language: language).markdown
+        let delegation = try AgentPrompts.load(role: "Assistant", asset: "Delegation.json").render("heading")
+        let output = try AgentPrompts.load(role: "Assistant", asset: "OutputProtocol.md").render(
+            "body", variables: ["callLimit": String(ActionCallLimits.callsPerScope)])
+        let sections = [try AgentPrompts.assistantInput(), output, shell, tree, delegation]
+        let positions = try sections.map { try #require(prompt.range(of: $0)).lowerBound }
+        #expect(positions == positions.sorted())
+        // The Shell guide introduces the tree directly below it.
+        #expect(prompt.contains(shell + "\n\n" + tree))
+        #expect(!prompt.contains("{{"))
+    }
+}
+
+/// Actions describes call syntax that the Agents parser must accept against the real Assistant catalog.
+@Test(.actionCatalog, arguments: ["en", "zh-Hans"])
+func actionsPromptExamplesParseAgainstTheAssistantCatalog(language: String) throws {
+    let capabilities = try fixtureAssistantRegistry()
+    let guides = [
+        try ActionShellPrompt(language: language).markdown,
+        try #require(CapabilityModules.instructions(for: "", language: language)),
+    ]
+    var examples: [String] = []
+    for guide in guides {
+        let blocks = guide.components(separatedBy: "```xml\n")
+        examples += blocks.dropFirst().compactMap { $0.components(separatedBy: "\n```").first }
+        // Inline code outside the fenced blocks.
+        let prose = blocks.enumerated().map {
+            $0.offset == 0 ? $0.element : $0.element.components(separatedBy: "\n```").dropFirst().joined()
+        }
+        examples += prose.joined().matches(of: /`([^`\n]*<[^`\n]*)`/).map { String($0.1) }
+    }
+    #expect(examples.count >= 12)
+    for example in examples {
+        let filled = example.replacing(/\{[^}]+\}/, with: "x")
+        var generator = AgentGenerator(
+            capabilities: capabilities, textMapping: AssistantAgent.mapText,
+            segmentation: try AssistantAgent.textSegmentation)
+        let events: [GenerationEvent]
+        do { events = try generator.append(filled) + generator.finish() } catch {
+            Issue.record("\(example): \(error)")
+            continue
+        }
+        #expect(!events.contains { if case .rejected = $0 { true } else { false } }, "\(example)")
+        #expect(events.contains { $0.actionCall != nil }, "\(example)")
+    }
 }

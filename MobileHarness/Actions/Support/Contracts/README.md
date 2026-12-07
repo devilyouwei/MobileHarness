@@ -28,7 +28,7 @@ This target imports Foundation and Synchronization only, with no project-target 
 | ActionRequestSlot | Per-request typed attachment/result, session/input admission, single completion/take and explicit close; not a global table or role authorization gate. |
 | ActionAssemblyRequest / ActionMaintenancePorts / ActionUIFacades | Generic App-bound collaboration and UI-owned interfaces without foundation imports. |
 | Provider, camera, voice, detection ports | Narrow host collaboration; execution services cannot retain/search upstream containers. |
-| [ActionsContext](ActionsContext.swift) | Prompt text, typed State samples and media attachments. |
+| [ActionStateSnapshot](ActionStateSnapshot.swift) | State reader output: JSON facts with typed image and audio samples. |
 | [ForegroundTaskAccess](ForegroundTaskAccess.swift), [speaking policy](SpeechTypes.swift), [PeerMessageSending](PeerMessageSending.swift) | Host ports used by Task, Speech and the System send command. |
 | ContainerContextValue / native fact values | Bounded encoded read-only observations supplied by their actual owners. |
 
@@ -38,23 +38,21 @@ Action/Tool requests and response encoding are protocol-neutral values. ActionNa
 
 Actions owns its capability tree and self-explanatory Markdown. Agent consumes the complete context and independently assembles the provider request. Actions exposes the structured view as well, but consumers do not need to reconstruct the Markdown hierarchy.
 
-The recommended consumer entry is mount.context(), returning an immutable ActionsContext that conforms to two protocols:
+The consumer entry is `mount.treePrompt()`, returning an immutable [ActionTreePrompt](CapabilityTree/ActionTreePrompt.swift) with two outputs:
 
-- ActionTextContext.toMarkdown() returns the complete established tree text, including Actions, parameters, States, values, Instructions and unexpanded child descriptions.
-- ActionMultimodalContext.media returns a flat ordered list. Each item contains an opaque reference, ready-to-use descriptive text and typed image/audio content holding the original bytes. It contains no State reader, Action declaration, schema or tree traversal requirement.
+- `markdown` is the complete tree text, including Actions, parameters, States, values, Instructions and unexpanded child descriptions.
+- `media` is a flat ordered list of ActionTreeMedia. Each item contains an opaque reference, ready-to-use descriptive text and typed image/audio content holding the original bytes. It contains no State reader, Action declaration, schema or tree traversal requirement.
 
-State is app-owned and shared across Agents. A reader takes no scope, session or Agent identifier. mount.context() needs no context binding, and no State grant list is accepted by the mount. Loading a node includes its current States for every consumer; invocation grants remain a separate Action execution concern.
+State is app-owned and shared across Agents. A reader takes no scope, session or Agent identifier. `treePrompt()` needs no context binding, and no State grant list is accepted by the mount. Loading a node includes its current States for every consumer; invocation grants remain a separate Action execution concern.
 
 ```swift
-let context = try await mount.context(language: "zh-Hans")
-let text: any ActionTextContext = context
-let attachments: any ActionMultimodalContext = context
-// Consumer appends text.toMarkdown() and routes attachments.media by image/audio content.
+let tree = try await mount.treePrompt(language: "zh-Hans")
+// Consumer appends tree.markdown and routes tree.media by image/audio content.
 ```
 
 The context is assembled from one sampled mounted view. Reading its text and media does not sample again. References use owner path, modality and array position to avoid collisions when separate producers reuse a media ID. Markdown and media descriptions carry the same reference; consumers treat it as opaque. These are sequential per-State observations, not a cross-service atomic transaction. Unloaded States contribute neither values nor media on the next read.
 
-All existing granular APIs remain available: tree views, actions, states, samples, schemas, individual readers and the grouped multimodalStates projection. They support inspection and specialized callers. Callers assembling structured input can read the mounted view and sampled values from the same prompt snapshot. ActionDeclaration.toolContext supplies the provider-independent argument schema. Low-level ActionCapabilityPrompt.sampled still supports callers explicitly managing sampling and inspection.
+Granular APIs remain available: tree views, actions, states, samples, schemas and individual readers. They support inspection and specialized callers. Callers assembling structured input can read the mounted view and sampled values from the same prompt snapshot. ActionDeclaration.toolContext supplies the provider-independent argument schema. Low-level ActionTreePrompt.sampled still supports callers explicitly managing sampling and inspection.
 
 There is no serialized State envelope or media encoding layer. JSON/Base64 export and provider-specific content parts belong to Agent/provider adapters. Markdown contains text and media IDs, not bytes. The consumer pairs the State path and descriptions with its raw attachments; no Markdown parsing is needed to recover media. Text-only States do not produce multimodal entries.
 
@@ -149,9 +147,9 @@ ActionInvocationSnapshot in FunctionRequest.swift captures the canonical functio
 
 ActionTagPhases is the internal start/end adapter. ActionTagRuntime exposes matching execution identity and ancestors; business values belong to private Node class storage. ActionFunction.supportingCallbacks registers pause/resume with the existing execution controller and restores the invocation context when those callbacks run.
 
-Markdown reflection uses the mount directly. Composition binds the packaged Action translations once to the tree. Both context accessors select the requested language and fall back to English. By default the full text is returned. An explicit maximumBytes counts UTF-8 bytes including formatting and raises promptCapacity on overflow. Call load or unload, then toMarkdown. Visible Nodes use recursive Markdown headings. An unexpanded Node shows its documentation and expansion status followed by `Actions: N, States: M.` for the available authorized subtree. Options.subtreeCounts controls this suffix independently of descriptions and invocation details. Zero counts remain explicit for State-only Nodes. Action attributes use one shared XML signature with optional markers, accepted values and documented constraints. Sampled States retain documented field meanings and hints for missing keys. Empty return values and controls are omitted. ActionCapabilityPrompt.Options independently selects descriptions, invocation syntax, parameter details, returns, controls, State schemas, access labels, fields, values and instructions. Use sampled(view:options:) to include current State values and preserve typed attachments.
+Markdown reflection uses the mount directly. Composition binds the packaged Action translations once to the tree. Both tree accessors select the requested language and fall back to English. By default the full text is returned. An explicit maximumBytes counts UTF-8 bytes including formatting and raises promptCapacity on overflow. Call load or unload, then treeMarkdown. Visible Nodes use recursive Markdown headings. An unexpanded Node shows its documentation and expansion status followed by `Actions: N, States: M.` for the available authorized subtree. Options.subtreeCounts controls this suffix independently of descriptions and invocation details. Zero counts remain explicit for State-only Nodes. Action attributes use one shared XML signature with optional markers, accepted values and documented constraints. Sampled States retain documented field meanings and hints for missing keys. Empty return values and controls are omitted. ActionTreePrompt.Options independently selects descriptions, invocation syntax, parameter details, returns, controls, State schemas, access labels, fields, values and instructions. Use sampled(view:options:) to include current State values and preserve typed attachments.
 
-Use synchronous toMarkdown() for directory metadata and await context() for complete current text and media. Call sampled(view:) for granular inspection. State field names and explanations have independent stateFields and stateFieldDescriptions options. Fields and Parameters use nested Markdown lists.
+Use synchronous treeMarkdown() for directory metadata and await treePrompt() for complete current text and media. Call sampled(view:) for granular inspection. State field names and explanations have independent stateFields and stateFieldDescriptions options. Fields and Parameters use nested Markdown lists.
 
 State declarations and bound readers use canonical paths. Agent-specific contextAlias and resetSession hooks are removed from this contract; the owning app manages its observation lifetime. Business session identities and resource fencing remain explicit in the owning service and are distinct from State reflection.
 
@@ -165,7 +163,7 @@ The subscription uses installed App paths independently of a prompt mount. Unkno
 
 ToolRequest and FunctionRequest carry scalarArguments. ActionArguments reads matching native scalars directly and parses string values against the Swift signature. Integer inputs can widen exactly to Double. Invocation snapshots retain scalar types across archival. The parameters property provides a text projection for dictionary-based handlers. Missing required keys and malformed supplied values produce invalidArguments with a bounded report description identifying the parameter. Optional absence yields nil.
 
-Nodes supply member addresses; prompt invocation examples use those canonical paths directly. App Instructions teach combinations, while ActionDeclaration contains atomic metadata. Every Action supports an ordinary call; start/end additionally advertise paired calls. The macro derives this from callback registration. There is no paired-only declaration, prompt alias map, ActionDeclaration JSON/alias exporter or provider-tool schema builder. Consumers inspect the retained declarations, parameter metadata and State schemas directly, or consume the complete ActionsContext. Provider message construction belongs to the caller.
+Nodes supply member addresses; prompt invocation examples use those canonical paths directly. App Instructions teach combinations, while ActionDeclaration contains atomic metadata. Every Action supports an ordinary call; start/end additionally advertise paired calls. The macro derives this from callback registration. There is no paired-only declaration, prompt alias map, ActionDeclaration JSON/alias exporter or provider-tool schema builder. Consumers inspect the retained declarations, parameter metadata and State schemas directly, or consume the complete ActionTreePrompt. Provider message construction belongs to the caller.
 
 ### Root global-variable projection
 

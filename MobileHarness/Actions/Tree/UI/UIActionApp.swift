@@ -82,39 +82,15 @@ public final class UIActionApp: CapabilityModule, CompiledActionApp {
     }
 
     @Action(
-        name: "focus",
-        parameters: [.init("windowID", type: .string, required: true)],
-        timeout: .seconds(60))
-    public func focus(invocation: any FunctionInput) async throws {
+        name: "window",
+        parameters: [
+            .init("windowID", type: .string, required: true),
+            .init(
+                "command", type: .string, required: true, values: ["focus", "minimize", "maximize", "restore", "close"]),
+        ], timeout: .seconds(60))
+    public func window(invocation: any FunctionInput) async throws {
         guard let source = windowsSource else { throw ActionExecutionError.invalidInvocation }
-        try await source.focus(invocation: invocation)
-    }
-
-    @Action(
-        name: "minimize",
-        parameters: [.init("windowID", type: .string, required: true)],
-        timeout: .seconds(60))
-    public func minimize(invocation: any FunctionInput) async throws {
-        guard let source = windowsSource else { throw ActionExecutionError.invalidInvocation }
-        try await source.minimize(invocation: invocation)
-    }
-
-    @Action(
-        name: "maximize",
-        parameters: [.init("windowID", type: .string, required: true)],
-        timeout: .seconds(60))
-    public func maximize(invocation: any FunctionInput) async throws {
-        guard let source = windowsSource else { throw ActionExecutionError.invalidInvocation }
-        try await source.maximize(invocation: invocation)
-    }
-
-    @Action(
-        name: "restore",
-        parameters: [.init("windowID", type: .string, required: true)],
-        timeout: .seconds(60))
-    public func restore(invocation: any FunctionInput) async throws {
-        guard let source = windowsSource else { throw ActionExecutionError.invalidInvocation }
-        try await source.restore(invocation: invocation)
+        try await source.window(invocation: invocation)
     }
 
     @Action(
@@ -126,15 +102,6 @@ public final class UIActionApp: CapabilityModule, CompiledActionApp {
     public func move(invocation: any FunctionInput) async throws {
         guard let source = windowsSource else { throw ActionExecutionError.invalidInvocation }
         try await source.move(invocation: invocation)
-    }
-
-    @Action(
-        name: "close",
-        parameters: [.init("windowID", type: .string, required: true)],
-        timeout: .seconds(60))
-    public func close(invocation: any FunctionInput) async throws {
-        guard let source = windowsSource else { throw ActionExecutionError.invalidInvocation }
-        try await source.close(invocation: invocation)
     }
 
     @Action(
