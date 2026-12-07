@@ -1,4 +1,4 @@
-![MobileHarness concept banner showing a winking phone, four robots, and illustrated panels for drawing, document writing, web browsing, and taking photos.](output/mobileharness-office-banner-v2.png)
+![MobileHarness concept banner showing a winking phone, four robots, and illustrated panels for drawing, document writing, web browsing, and taking photos.](imgs/banners/mobileharness-office-banner-v2.png)
 
 <h1 align="center"><img src="imgs/mobileharness-eyes.png" width="48" alt="" style="vertical-align: 0.1em;"> MobileHarness</h1>
 
@@ -34,7 +34,7 @@ A **Skill** gives the model instructions for carrying out a task. **Actions** le
 
 **Agents** resemble specialized parts of the human brain, processing observations and **Signals** through capabilities such as speech recognition, visual pose detection and reasoning. **Gateway** routes peer messages between Agents. **Actions** schedules execution and manages execution resources. **UI**, **PlatformKit**, **ModelKit** and **Storage** provide presentation, native I/O, inference and storage capabilities. **App** assembles the modules and owns their lifetimes.
 
-[Quick Start](#quick-start) · [Documentation](docs/README.md) · [Technical Design](MobileHarness/README.md) · [Contributing](CONTRIBUTING.md)
+[Quick Start](#quick-start) · [Documentation](docs/README.md) · [Technical Design](MobileHarness/README.md) · [Contributing](.github/CONTRIBUTING.md)
 
 ## Quick Start
 
@@ -82,6 +82,10 @@ For full device compatibility, simulator variant limits, model download sources,
 ```
 
 Run these commands from the repository root. `check.sh` runs engineering boundary checks, Python tooling regressions, Swift formatting, package tests and project metadata checks. Timing-sensitive runtime tests run in a separate serial phase. `build-ios.sh` builds five unsigned simulator schemes and verifies packaged Agent resources, Action translations, Island resources and app localizations.
+
+For a physical device, run `./scripts/build-device.sh` to build and verify the signed **MobileHarness** scheme, or `./scripts/build-device.sh --install <device UDID or name>` to also install it with `devicectl`. It requires `Config/Local.xcconfig`.
+
+All generated build output stays in ignored directories: SwiftPM and SourceKit-LSP use `.build/`, and the simulator and device scripts use `build/SimulatorDerivedData` and `build/DeviceDerivedData`. Nothing should be emitted into the repository root; to reclaim space, delete `build/` and `.build/` (the next build recreates them).
 
 Research runner checks and model evaluations run separately from `check.sh`; use the commands in [experiments](experiments/README.md) and its task directories. For focused module tests, model communication checks and simulator acceptance, use the [Tests guide](Tests/README.md) and [script inventory](scripts/README.md). Report engineering tests, builds and real-model/native/device acceptance separately in [validation reports](docs/validation/README.md).
 
@@ -199,11 +203,11 @@ This root README introduces the project and its concepts. Source READMEs define 
 
 ## Contributing
 
-Issues and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for contribution guidelines and [AGENTS.md](AGENTS.md) for development rules.
+Issues and pull requests are welcome. See [CONTRIBUTING.md](.github/CONTRIBUTING.md) for contribution guidelines and [AGENTS.md](AGENTS.md) for development rules.
 
 ## Security and Privacy
 
-See [SECURITY.md](SECURITY.md) for data handling, platform permissions and sensitive-report guidance. Never include credentials or private user data in public reports.
+See [SECURITY.md](.github/SECURITY.md) for data handling, platform permissions and sensitive-report guidance. Never include credentials or private user data in public reports.
 
 ## License and Acknowledgments
 

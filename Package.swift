@@ -424,8 +424,8 @@ let testNonSources = [
 
 func organizedTestTarget(name: String, dependencies: [Target.Dependency]) -> Target {
     let unrelated = [
-        "MobileHarness", "Macros", "Models", "Config", "docs", "scripts", "output", "build",
-        "MobileHarness.xcodeproj", "AGENTS.md", "CONTRIBUTING.md", "LICENSE", "README.md", "SECURITY.md",
+        "MobileHarness", "Macros", "Models", "Config", "docs", "scripts", "build",
+        "MobileHarness.xcodeproj", "AGENTS.md", "LICENSE", "README.md",
     ]
     let repository = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
     return .testTarget(

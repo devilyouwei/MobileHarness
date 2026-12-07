@@ -51,3 +51,6 @@ Config/Local.xcconfig
 /*.swiftinterface
 /*.swiftconstvalues
 /*.abi.json
+
+# Retired root output directory; generated assets now live in imgs/ and experiment evidence in experiments/.
+/output/

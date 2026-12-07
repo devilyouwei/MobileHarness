@@ -10,6 +10,7 @@ Research 的纯 Python 工作区：运行模型 case、提示词对照、准确�
 | [Decision](decision/README.md) | 分类、布尔判断、多问题与多模型对照 |
 | [Writer](writer/README.md) | 写作、文件内容与合成工作区操作 |
 | [Vision](vision/README.md) | 图片 case 的 Core ML 推理和计时 |
+| [Legacy](legacy/README.md) | 历史 Swift/App 设备实验与模拟器验收证据，仅保留不再执行 |
 
 - 任务根：Python 入口、评分逻辑、配置和提示词。`datasets/`：原始 case、标签和冻结请求。`results/`：逐条输出、指标、请求轨迹和环境快照。
 - `utils/runtime.py`：云端/Apple/Core AI 文本调用、有界运行和结果写入；`coreai_decoder.py`：Core AI 逐 token 解码与每请求独立状态。

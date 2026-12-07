@@ -1,5 +1,6 @@
 {
   "swiftPM": {
-    "buildSystem": "swiftbuild"
+    "buildSystem": "swiftbuild",
+    "scratchPath": ".build/sourcekit-lsp"
   }
 }

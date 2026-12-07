@@ -2,9 +2,9 @@
 
 ## 2026-11-10 桌面截图反馈调整
 
-根据用户提供的桌面截图，保留 v4 的颜色和 `<` 形眨眼，仅将双眼略缩小并收拢。目标整体宽度约62%、左右留白约19%、眼间空隙约13%，作为本图形的视觉设计值，不作为 Apple 强制规格。生成 v5 原稿及提示词至现有 output/icon-concepts，更新 eyes-wink.png 与正式 AppIcon；同步两个资源 README 和概念稿记录。README banner 与标题图保持独立。按用户要求不编译、不测试，仅检查图像尺寸、透明度、视觉构图和资源一致性，实际安装效果待验收。
+根据用户提供的桌面截图，保留 v4 的颜色和 `<` 形眨眼，仅将双眼略缩小并收拢。目标整体宽度约62%、左右留白约19%、眼间空隙约13%，作为本图形的视觉设计值，不作为 Apple 强制规格。生成 v5 原稿及提示词至现有 imgs/old-icons，更新 eyes-wink.png 与正式 AppIcon；同步两个资源 README 和概念稿记录。README banner 与标题图保持独立。按用户要求不编译、不测试，仅检查图像尺寸、透明度、视觉构图和资源一致性，实际安装效果待验收。
 
-采用已选定的 `output/icon-concepts/mobile-eyes-wink-v4.png`，保持深色背景、放大的蓝色睁眼和圆润 `<` 形眨眼。将图像等比规范为不透明 1024×1024 PNG，保存到现有 Resources/AppIconVariants/eyes-wink.png；选择器增加 eyes-wink，并复制至 Assets.xcassets/AppIcon.appiconset/AppIcon.png。不新增目录，不改变资源声明、运行时接口或模块边界。
+采用已选定的 `imgs/old-icons/mobile-eyes-wink-v4.png`，保持深色背景、放大的蓝色睁眼和圆润 `<` 形眨眼。将图像等比规范为不透明 1024×1024 PNG，保存到现有 Resources/AppIconVariants/eyes-wink.png；选择器增加 eyes-wink，并复制至 Assets.xcassets/AppIcon.appiconset/AppIcon.png。不新增目录，不改变资源声明、运行时接口或模块边界。
 
 同步 AppIconVariants、AppIcon.appiconset、scripts 及概念图说明；保留历史源图。检查尺寸、透明度、源图与所选资源一致性，运行 check.sh；完整 Xcode 可用时运行 build-ios.sh。安装后的桌面效果独立验收。
 

@@ -1,5 +1,5 @@
 Built-in image_gen edit; transparent_background=false.
-Edit target: output/mobileharness-lab-banner-v2.png
+Edit target: imgs/banners/mobileharness-lab-banner-v2.png
 Insert reference: MobileHarness/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png
 
 Use case: compositing

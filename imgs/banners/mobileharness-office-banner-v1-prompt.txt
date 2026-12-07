@@ -1,6 +1,6 @@
 Built-in ImageGen edit; transparent_background=false.
-Reference 1: output/mobileharness-lab-banner-v3.png (layout and relationships only).
-Reference 2: output/icon-concepts/mobile-eyes-wink-v4.png (phone-screen eye artwork).
+Reference 1: imgs/banners/mobileharness-lab-banner-v3.png (layout and relationships only).
+Reference 2: imgs/old-icons/mobile-eyes-wink-v4.png (phone-screen eye artwork).
 
 Use case: style-transfer and compositing.
 Asset type: finished GitHub README hero banner, panoramic 3:1 composition, target 2400x800.

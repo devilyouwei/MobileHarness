@@ -6,6 +6,7 @@ Run the commands from the repository root. The root scripts orchestrate the owni
 | --- | --- |
 | [check.sh](check.sh) | Check boundaries and Swift formatting, run offline Python regressions and both Swift test phases, and validate plists. Real-model runs are separate. |
 | [build-ios.sh](build-ios.sh) | Build five simulator schemes with locked dependencies and verify packaged resources. Set MOBILEHARNESS_SIMULATOR_DERIVED_DATA to override DerivedData. |
+| [build-device.sh](build-device.sh) | Build the signed MobileHarness scheme for iOS into build/DeviceDerivedData (override with MOBILEHARNESS_DEVICE_DERIVED_DATA), verify the code signature and packaged resources, and with `--install <device>` install through devicectl. Requires the ignored Config/Local.xcconfig. |
 
 ## Repository and tool checks
 
@@ -14,7 +15,7 @@ Run the commands from the repository root. The root scripts orchestrate the owni
 | [check-modelkit-boundaries.py](checks/check-modelkit-boundaries.py) | Verify compiled targets, acyclic dependencies, source ownership and resource boundaries. Reject model artifacts, .build, .local, __pycache__ or nested packages in Tests. |
 | [test_model_download.py](checks/test_model_download.py) | Exercise ZIP paths, hashes, symlinks and replacement safeguards offline. |
 
-The [workspace SourceKit-LSP configuration](../.sourcekit-lsp/config.json) selects Swift Build for editor indexing. Its output map places generated Actions catalog and resource accessor intermediates in the ignored build tree. Restart an existing Swift language server to load changed workspace settings.
+The [workspace SourceKit-LSP configuration](../.sourcekit-lsp/config.json) selects Swift Build for editor indexing. Its `scratchPath` keeps editor-index build output in `.build/sourcekit-lsp`, separate from command-line SwiftPM builds; the root .gitignore additionally covers stray compiler intermediates in the repository root. Restart an existing Swift language server to load changed workspace settings.
 
 The [pre-commit check](checks/pre-commit) rejects tracked root files matched by the repository .gitignore, including Swift compiler intermediates. It runs in check.sh and CI. For a checkout using the default Git hooks with no existing pre-commit hook, run `ln -s "$(git rev-parse --show-toplevel)/scripts/checks/pre-commit" "$(git rev-parse --git-path hooks/pre-commit)"` to run it at commit time as well.
 

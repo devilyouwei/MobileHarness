@@ -1,5 +1,14 @@
 # Documentation and architecture change history
 
+## 2026-12-07 — Build output hygiene and device build entry
+
+- Removed stray Swift compiler intermediates from the repository root and stale probe/DerivedData directories under `build/`; only `build/SimulatorDerivedData` and `build/DeviceDerivedData` remain.
+- SourceKit-LSP now uses `.build/sourcekit-lsp` as its scratch path.
+- Added `scripts/build-device.sh` for signed device builds into `build/DeviceDerivedData` with optional `devicectl` install; documented in the root and scripts READMEs.
+- Retired the root `output/` directory: README banners, icon concepts and ImageGen prompts moved to `imgs/` (`banners/`, `old-icons/`, `product-concepts/`); historical Qwen and WebKit evidence moved to `experiments/legacy/results/`. Updated references in the root README, `imgs/README.md`, the WebKit validation report, ADR 0027 and the icon requirement; older history entries keep their original paths. `/output/` is now ignored.
+- Moved `CONTRIBUTING.md` and `SECURITY.md` into `.github/` and updated links and the SwiftPM test-target exclusions. `.env.local` was renamed to the ignored `.env`.
+- Validation: shell syntax check and a Markdown link check of the touched documents only. The device build and install were not run.
+
 ## 2026-11-10 — Agent 静态类别
 
 - 新增 perception/cognition 两值的 AgentCategory 和必填 Descriptor.category；生产角色的类别唯一声明在各自 Agent.json。

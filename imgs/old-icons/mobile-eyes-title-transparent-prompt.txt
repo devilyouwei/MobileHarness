@@ -1,5 +1,5 @@
 Built-in ImageGen; transparent_background=true.
-Edit target: output/icon-concepts/mobile-eyes-wink-v4.png
+Edit target: imgs/old-icons/mobile-eyes-wink-v4.png
 
 Use case: background-extraction.
 Edit target: the supplied minimal dark-background eye icon.
