@@ -10,123 +10,42 @@ public final class UIActionApp: CapabilityModule, CompiledActionApp {
             UIActionApp(
                 windows: (host.windows != nil || host.presentationInteraction != nil)
                     ? HomeWindows(controls: host.windows, presentation: host.presentationInteraction) : nil,
-                notices: host.presentationInteraction.map { HomeNotices(source: $0) },
-                snapshots: host.presentationInteraction.map { PresentationSnapshots(source: $0, ui: host.ui) },
-                activities: host.island.map { IslandActivities(island: $0, ui: host.ui) })
+                snapshots: host.presentationInteraction.map { PresentationSnapshots(source: $0) },
+                children: [
+                    host.island.map { UIIsland(activities: IslandActivities(island: $0, ui: host.ui)) },
+                    host.presentationInteraction.map { UIToast(notices: HomeNotices(source: $0)) },
+                    host.ui.map { UINavigationObservation(ui: $0) },
+                ].compactMap { $0 })
         ]
     }
 
     private let windowsSource: HomeWindows?
-    private let noticesSource: HomeNotices?
     private let snapshotsSource: PresentationSnapshots?
-    private let activitiesSource: IslandActivities?
-    init(
-        windows: HomeWindows? = nil,
-        notices: HomeNotices? = nil,
-        snapshots: PresentationSnapshots? = nil,
-        activities: IslandActivities? = nil
-    ) {
-        self.windowsSource = windows
-        self.noticesSource = notices
-        self.snapshotsSource = snapshots
-        self.activitiesSource = activities
-    }
+    private let children: [any CapabilityModule]
 
+    init(windows: HomeWindows? = nil, snapshots: PresentationSnapshots? = nil, children: [any CapabilityModule] = []) {
+        windowsSource = windows
+        snapshotsSource = snapshots
+        self.children = children
+    }
+    public static var childDefinitions: [ActionNodeDefinition] {
+        [UIIsland.nodeDefinition, UIToast.nodeDefinition, UINavigationObservation.nodeDefinition]
+    }
     public var definitions: [ActionFunction] {
-        nodeFunctions.filter { function in
-            switch function.path.function {
-            case "resize", "operate", "focus", "minimize", "maximize", "restore", "move", "close", "snapshot", "tap",
-                "swipe", "inspect":
-                return windowsSource != nil && windowsSource?.supportsAction(function.path.function) == true
-            case "showToast", "dismissToast", "inspectToast": return noticesSource != nil
-            case "presentActivity", "endActivity", "setActivityPresentation": return activitiesSource != nil
-            default: return false
-            }
-        }
+        nodeFunctions.filter { windowsSource?.supportsAction($0.path.function) == true }
+            + children.flatMap(\.definitions)
     }
-
     public var appStates: [BoundAppState] {
-        nodeStates.filter { state in
-            switch state.declaration.path.function {
-            case "windows", "components": return windowsSource != nil && windowsSource?.supportsState == true
-            case "toast": return noticesSource != nil
-            case "navigation", "screenshots": return snapshotsSource != nil
-            case "island": return activitiesSource != nil
-            default: return false
-            }
-        }
-    }
-
-    @State(name: "island", type: .optional(IslandFacts.stateSchema))
-    public func island() async throws -> MultimodalContextSnapshot {
-        guard let source = activitiesSource else { throw ActionExecutionError.invalidInvocation }
-        return try await source.current()
-    }
-
-    @Action(
-        name: "presentActivity",
-        parameters: [
-            .init("activityID", type: .string, required: false), .init("revision", type: .string, required: true),
-            .init("content", type: .string, required: true),
-        ], timeout: .seconds(5))
-    public func presentActivity(invocation: any FunctionInput) async throws -> String {
-        guard let source = activitiesSource else { throw ActionExecutionError.invalidInvocation }
-        return try await source.present(invocation: invocation)
-    }
-
-    @Action(
-        name: "endActivity",
-        parameters: [
-            .init("activityID", type: .string, required: true), .init("revision", type: .string, required: true),
-        ], timeout: .seconds(5))
-    public func endActivity(invocation: any FunctionInput) async throws -> String {
-        guard let source = activitiesSource else { throw ActionExecutionError.invalidInvocation }
-        return try await source.end(invocation: invocation)
-    }
-
-    @Action(
-        name: "setActivityPresentation",
-        parameters: [.init("activityID", type: .string, required: true), .init("size", type: .string, required: true)],
-        timeout: .seconds(5))
-    public func setActivityPresentation(invocation: any FunctionInput) async throws -> String {
-        guard let source = activitiesSource else { throw ActionExecutionError.invalidInvocation }
-        return try await source.setPresentation(invocation: invocation)
-    }
-
-    @State(name: "navigation", type: .optional(NavigationFacts.stateSchema))
-    public func navigation() async throws -> MultimodalContextSnapshot {
-        guard let source = snapshotsSource else { throw ActionExecutionError.invalidInvocation }
-        return try await source.navigation()
+        nodeStates.filter {
+            $0.declaration.path.function == "screenshots"
+                ? snapshotsSource != nil : windowsSource?.supportsState == true
+        } + children.flatMap(\.appStates)
     }
 
     @State(name: "screenshots", type: .array(.image))
     public func screenshots() async throws -> MultimodalContextSnapshot {
         guard let source = snapshotsSource else { throw ActionExecutionError.invalidInvocation }
         return try await source.screenshots()
-    }
-
-    @State(name: "toast", type: Optional<ToastInfo>.stateSchema)
-    public func toast() async throws -> MultimodalContextSnapshot {
-        guard let source = noticesSource else { throw ActionExecutionError.invalidInvocation }
-        return try await source.visible()
-    }
-
-    @Action(name: "showToast", parameters: [.init("text")])
-    public func showToast(invocation: any FunctionInput) async throws -> String {
-        guard let source = noticesSource else { throw ActionExecutionError.invalidInvocation }
-        return try await source.showToast(invocation: invocation)
-    }
-
-    @Action(name: "dismissToast", parameters: [.init("id")])
-    public func dismissToast(invocation: any FunctionInput) async throws {
-        guard let source = noticesSource else { throw ActionExecutionError.invalidInvocation }
-        try await source.dismissToast(invocation: invocation)
-    }
-
-    @Action(name: "inspectToast")
-    public func inspectToast(invocation: any FunctionInput) async throws -> String {
-        guard let source = noticesSource else { throw ActionExecutionError.invalidInvocation }
-        return try await source.inspectToast(invocation: invocation)
     }
 
     @State(name: "windows", type: [WindowInfo].stateSchema)

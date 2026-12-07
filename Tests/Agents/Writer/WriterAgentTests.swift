@@ -362,7 +362,7 @@ func writerBackgroundRoleUsesDirectGatewayAndPublishesActualArtifact(mode: Int)
     let input = AgentPeerTransport(
         manager: manager, policy: policy, signals: transport.signals, admission: transport.admission)
     let assembly = try BehaviorAssembly(capabilityModules: [
-        EditorActionApp(workspace: artifacts), UIActionApp(activities: IslandActivities(island: islandService)),
+        EditorActionApp(workspace: artifacts), UIIsland(activities: IslandActivities(island: islandService)),
     ])
     let actions = await ActionsContainer()
     try await actions.configure(assembly)
@@ -1697,7 +1697,7 @@ func writerCompletesTwentyTasksWhileProgressReportsAreDropped() async throws {
     try await manager.register(writer)
     let input = AgentPeerTransport(manager: manager, policy: policy)
     let assembly = try BehaviorAssembly(capabilityModules: [
-        EditorActionApp(workspace: artifacts), UIActionApp(activities: IslandActivities(island: islandService)),
+        EditorActionApp(workspace: artifacts), UIIsland(activities: IslandActivities(island: islandService)),
     ])
     let output = await AgentOutputRouter(
         manager: manager, requests: input, tools: assembly.tools, policy: policy, sink: { _ in })
@@ -2667,7 +2667,7 @@ func writerOwnsTargetSelectionAndCompletion(mode: String) async throws {
     await island.setAvailable(true)
     let assembly = try BehaviorAssembly(capabilityModules: [
         EditorActionApp(workspace: artifacts),
-        UIActionApp(activities: IslandActivities(island: await IslandPresentationService(state: island))),
+        UIIsland(activities: IslandActivities(island: await IslandPresentationService(state: island))),
     ])
     let policy = try CommunicationPolicy(
         contracts: AgentContracts.communication, configurations: AgentConfigurations.all())

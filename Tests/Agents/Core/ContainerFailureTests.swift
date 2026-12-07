@@ -124,7 +124,7 @@ private actor FailedDiagnosticDatabase: DatabaseStorage {
                         + SettingsBluetooth(indicator: BluetoothIndicator(presentation: presentation)).definitions).map(
                             BehaviorProtocolBindings.bind)),
                 DiagnosticTools(
-                    definitions: try UIActionApp(
+                    definitions: try UIIsland(
                         activities: IslandActivities(island: IslandPresentationService(state: ui.island))
                     ).definitions.map(
                         BehaviorProtocolBindings.bind)),

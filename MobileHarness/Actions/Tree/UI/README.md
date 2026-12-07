@@ -1,93 +1,32 @@
-# Generic GUI Actions
+# Home windows and presentation components
 
 [Development guide](../../AGENTS.md)
 
 ## Public interface and ownership
 
-UIActionApp is the only public Node for this App. Its annotated instance methods expose direct `UI.member` addresses. Loading `UI` exposes its direct Actions and States, with no intermediate module. Private implementation services receive the same injected business/native owners and retain their original resource, cancellation and cleanup responsibilities. They publish no second Node or declaration catalog.
+Loading UI exposes Home window operations and the windows, components and screenshots States. The directory lists the available child summaries. Loading a child adds its bound declarations, localized documentation and State to that caller's context. Internal role tools address Island directly.
 
 ```mermaid
 flowchart LR
-    Caller[Mounted caller] --> App[UIActionApp]
-    Host[Composition] -->|Injected existing owners| App
-    App --> Native[Foundation capability ports]
+    Caller --> UIActionApp
+    UIActionApp --> HomeWindows
+    HomeWindows --> WindowExecutionService
+    HomeWindows --> PresentationInteraction
+    PresentationSnapshots --> PresentationInteraction
+    UIActionApp --> UIIsland
+    UIActionApp --> UIToast
+    UIActionApp --> UINavigationObservation
 ```
 
-## Internal flow
+[UIActionApp](UIActionApp.swift) binds [window commands](HomeWindowsCommands.swift), [window observations](PresentationSnapshotsReadings.swift) and the child nodes from services supplied by [Composition](../../Composition). The foundation UI owns rendering, input dispatch and authoritative window facts. Content apps own semantic commands and private business State. The [window guide](Resources/Instructions.en.md) describes capture and input.
 
-```mermaid
-flowchart TD
-    Entry[App instance] --> Metadata[Annotated Actions and States]
-    Metadata --> Commands[Ordinary command services]
-    Metadata --> Observations[Ordinary observation services]
-    Commands --> Owners[App-owned business services]
-    Observations --> Owners
-    Metadata --> Context[Shared tree and context reflection]
-```
+| Child | Actions and State | Owner |
+| --- | --- | --- |
+| UI.Island | present, end, setPresentation, current | [Island](Island/) validates activity revisions, producer identity and expanded content. Omit activityID to create an activity and use the returned reference for updates. Receipts distinguish local presentation and ActivityKit submission. Thumbnail registration and cleanup are scoped to the producer. |
+| UI.Toast | show, inspect, dismiss, visible | [Toast](Toast/) uses the shared Home notice service. Show returns the notice reference. Dismiss requires that same notice to remain visible. |
+| UI.Navigation | current | [Navigation](Navigation/) observes the native page, path, overlay and availability. State sampling reads the scene without changing it. |
 
-## Published members
-
-Actions: `UI.presentActivity`, `UI.endActivity`, `UI.setActivityPresentation`, `UI.showToast`, `UI.dismissToast`, `UI.inspectToast`, `UI.resize`, `UI.operate`, `UI.focus`, `UI.minimize`, `UI.maximize`, `UI.restore`, `UI.move`, `UI.close`, `UI.snapshot`, `UI.tap`, `UI.swipe`, `UI.inspect`.
-
-States: `UI.island`, `UI.navigation`, `UI.screenshots`, `UI.toast`, `UI.windows`, `UI.components`.
-
-[Resources](Resources/) contains the single UI.xcstrings catalog with root member keys. [Instructions](Resources/Instructions.en.md) contains the combined workflows. No startup loading policy is declared by this App. State readers observe existing owners and never activate native services for reflection. Host binding omits unavailable capabilities.
-
-## Source layout
-
-All Swift files live directly in this App directory. UIActionApp.swift owns self-description and binding. Files ending in Commands.swift implement grouped business operations; files ending in Readings.swift implement observations and their reflected value types. Other source files retain the business services, native adapters, resources and algorithms named below. Implementation grouping does not create model-visible path components.
-
-## Business contracts
-
-### Responsibility and interfaces
-
-UIActionApp exposes generic Home window operations, component input, captured presentation State, Toast notices and Island activities. Foundation UI owns native components, rendering, input dispatch and authoritative window facts. Business apps own semantic commands and private business State. Use their semantic operations before generic coordinate input.
-
-Expression, Avatar, Bluetooth and Camera own their respective feedback. Native settings and records pages own their rendering. UIActionApp injects none of their services and imports none of their implementations. Cross-app host wiring belongs to [Composition](../../Composition).
-
-```mermaid
-flowchart LR
-    Caller[Authorized caller] --> App[UI app]
-    Host[Host composition] -->|window and activity ports| App
-    App --> GUI[Foundation UI]
-```
-
-### Internal owners
-
-```mermaid
-flowchart TD
-    Entry[UIActionApp] --> Windows[HomeWindows]
-    Entry --> Toast[HomeNotices]
-    Entry --> Capture[PresentationSnapshots]
-    Entry --> Island[IslandActivities]
-    Windows --> Shared[PresentationInteraction]
-    Toast --> Shared
-    Capture --> Shared
-```
-
-[HomeWindows](HomeWindowsCommands.swift), [HomeNotices](HomeNoticesCommands.swift) and [PresentationSnapshots](PresentationSnapshotsReadings.swift) share one PresentationInteraction supplied by composition. They implement the root Node’s window operations, Toast controls and presentation States. State reads reuse the retained captures. Input checks scene, generation, revision and freshness.
-
-[IslandActivities](IslandActivitiesCommands.swift) binds the Island operations. [Resources](Resources) holds the UI Node’s bilingual descriptions. [Instructions](Resources/Instructions.en.md) explains semantic operations and capture/input workflows.
-
-### Lifetime and failure
-
-Loading a Node changes capability visibility. The host owns native service lifetime. WindowContentLifecycle joins the owning business app's pause/resume/close work; UI does not implement camera, album or browser semantics. Finite transitions join native receipts. Invalid identities, stale captures, unavailable capabilities and cleanup failures propagate. Native settings and navigation pages have no model-facing control surface.
-
-### Public State observations
-
-UI.navigation exposes retained native navigation as read-only facts. UI.island exposes activities and local/system presentation outcomes. Model page control remains absent. State metadata, descriptions and serialization belong to this app; the GUI/native SDK supplies ordinary typed values only.
-
-### Runtime implementation
-
-HomeNoticeState assigns toast_N to each displayed notice. Show, inspect and dismiss share that reference while diagnostic notices retain their native issue identity.
-
-UI.navigation describes the page, path and presentation state. Native route item identities stay with the view. Island State identifies activities by their action reference. Session ownership stays with the execution service.
-
-IslandActivities handles UI.presentActivity, UI.endActivity and UI.setActivityPresentation. Omitting activityID on creation creates an activity and returns its activity_N reference for later updates. IslandCommand validates content and revision before IslandPresentationService submits it to foundation UI. The trusted execution identity determines the activity owner. These execution checks are independent of shared screenshot State.
-
-UI owns local layout, mounting, animation, capacity, ActivityKit submission and teardown. UI.setActivityPresentation accepts compact or expanded; expanded requires detail. Receipts distinguish local completion from system submission, so local presentation can succeed when Live Activities are disabled. Thumbnail registration and cleanup remain scoped to the submitting activity.
-
-The service retains its existing explicit stop lifecycle. Producer roles join cleanup before retiring their execution authority. This directory contains no voice, expression, Bluetooth, settings or camera presentation orchestration. Cross-app bindings belong to [Composition](../../Composition).
+Loading and unloading change caller visibility. The host controls service lifetime and producer cleanup.
 
 ### Window execution
 

@@ -174,7 +174,7 @@ import Testing
         for: declarations)
     let chinese = try #require(translations["zh-Hans"])
     #expect(translations.keys.sorted() == ["zh-Hans"])
-    let declaration = try #require(declarations.first { $0.path.description == "UI.setActivityPresentation" })
+    let declaration = try #require(declarations.first { $0.path.description == "UI.Island.setPresentation" })
     let translated = declaration.localized(try #require(chinese[declaration.path.description]))
     #expect(translated.doc != declaration.doc)
     #expect(translated.parameters.map(\.name) == declaration.parameters.map(\.name))
@@ -237,7 +237,7 @@ import Testing
 
     let declarations = [
         UIActionApp.windowsState.declaration, UIActionApp.componentsState.declaration,
-        UIActionApp.toastState.declaration, UIActionApp.screenshotsState.declaration,
+        UIToast.visibleState.declaration, UIActionApp.screenshotsState.declaration,
     ]
     #expect(Set(declarations.map(\.path)).count == declarations.count)
     let windows = try #require(declarations.first { $0.path.description == "UI.windows" })

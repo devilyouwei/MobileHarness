@@ -218,7 +218,7 @@ extension RuntimeLogState {
 @Test(arguments: [
     "Avatar.print", "Avatar.beginReplyTurn", "Avatar.setTranscript",
     "Avatar.finishTranscript", "Expression.setReplyWaiting", "Avatar.setVoiceState",
-    "Speech.update", "UI.presentActivity", "UI.endActivity", "UI.setActivityPresentation",
+    "Speech.update", "UI.Island.present", "UI.Island.end", "UI.Island.setPresentation",
 ]) @MainActor func executionLogInternalFilteringMatchesHomeAndPreservesFailures(
     _ function: String
 ) {

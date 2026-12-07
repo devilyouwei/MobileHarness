@@ -53,38 +53,11 @@ enum UIObservation {
         return .init(facts: try JSONEncoder().encode(SurfaceInfo(target: id, controls: controls)))
     }
 
-    @MainActor static func toast(_ source: PresentationInteraction) async throws
-        -> MultimodalContextSnapshot
-    {
-        guard let notices = source.notices else { throw PresentationInteractionFailure(cause: .unavailable) }
-        let value = notices.visibleNotice.map { ToastInfo(id: $0.reference, tone: $0.tone == .info ? "info" : "error") }
-        return .init(facts: try JSONEncoder().encode(value))
-    }
-
 }
 
 public final class PresentationSnapshots: Sendable {
     private let source: PresentationInteraction
-    private let ui: UIContainer?
-    public init(source: PresentationInteraction, ui: UIContainer? = nil) {
-        self.source = source
-        self.ui = ui
-    }
-
-    func navigation() async throws -> MultimodalContextSnapshot {
-        try await MainActor.run {
-            try Task.checkCancellation()
-            guard let ui else { return try ActionStateProjection.snapshot(Optional<NavigationFacts>.none) }
-            let s = ui.navigation.state
-            let value = s.contextSnapshot()
-            return try ActionStateProjection.snapshot(
-                NavigationFacts(
-                    depth: s.path.count, path: value.path.map(\.rawValue), phase: value.phase.rawValue,
-                    currentPage: value.current?.page.rawValue,
-                    overlay: value.overlay?.rawValue, content: value.content.rawValue,
-                    available: s.isPresentationAvailable))
-        }
-    }
+    public init(source: PresentationInteraction) { self.source = source }
 
     func screenshots() async throws -> MultimodalContextSnapshot { try await source.snapshots() }
 }
@@ -129,21 +102,4 @@ struct SurfaceInfo: ActionStateReflecting {
         let operations: [String]
         let enabled: Bool
     }
-}
-
-@State(fields: .reflected)
-struct ToastInfo: ActionStateReflecting {
-    let id: String
-    let tone: String
-}
-
-@State(fields: .reflected)
-struct NavigationFacts: ActionStateReflecting {
-    let depth: Int
-    let path: [String]
-    let phase: String
-    let currentPage: String?
-    let overlay: String?
-    let content: String
-    let available: Bool
 }

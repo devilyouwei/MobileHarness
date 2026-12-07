@@ -12,6 +12,12 @@ Extend WindowState, the root renderer and PresentationCapture. Adapt Album photo
 
 The UI and Actions READMEs own the public interfaces. Window, Shared, Album, Settings, Action Window and the macro README own their local mechanics. Application composition injects the existing scene services. Later work moves role grants, startup loads and Skill removal through the Agent boundary.
 
+## On-demand UI components
+
+Keep window operations, window inventory, registered controls and window screenshots on the UI root. Move activity control, transient notices and native navigation observations into UI.Island, UI.Toast and UI.Navigation. The parent mount lists the available child summaries. Each child contributes its own actions, state schemas and localized documentation only when selected. Keep the existing service lifetimes and bind internal role activity tools directly to the new canonical paths.
+
+Update Actions/Tree/UI, its scoped resource catalogs, the Actions tree inventory and the role tool declarations in Agents. Verify parent-only loading, independent child loading and unloading, localized discovery, and the existing island lifecycle tests.
+
 ## Review surface
 
 | App module | New actions | Published State |

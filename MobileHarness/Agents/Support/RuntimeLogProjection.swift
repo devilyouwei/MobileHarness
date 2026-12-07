@@ -151,8 +151,8 @@ extension ActionActivityItem {
             isInternal: [
                 "Avatar.print", "Avatar.beginReplyTurn", "Avatar.setTranscript",
                 "Avatar.finishTranscript", "Expression.setReplyWaiting", "Avatar.setVoiceState",
-                "Speech.update", "UI.presentActivity", "UI.endActivity",
-                "UI.setActivityPresentation",
+                "Speech.update", "UI.Island.present", "UI.Island.end",
+                "UI.Island.setPresentation",
             ].contains(execution.path.description),
             parameters: execution.parameters, output: mapped.output)
     }

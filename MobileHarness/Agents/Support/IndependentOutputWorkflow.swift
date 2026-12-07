@@ -446,8 +446,8 @@ private actor OutputStreamReader {
 /// One in-flight command and one replaceable latest command; end participates in the same revision fence.
 actor AgentIslandPublication {
     nonisolated static let permissions: [InternalTool] = [
-        .init(path: "UI.presentActivity", required: ["activityID", "revision", "content"]),
-        .init(path: "UI.endActivity", required: ["activityID", "revision"]),
+        .init(path: "UI.Island.present", required: ["activityID", "revision", "content"]),
+        .init(path: "UI.Island.end", required: ["activityID", "revision"]),
     ]
     func bind(consumer: AgentExecutionPort, source: AgentID) {
         bind { operation, parameters, session in
@@ -500,7 +500,7 @@ actor AgentIslandPublication {
             parameters["revision"] = String(revision)
             self.content = content
             touched = true
-            pending = (revision, content == nil ? "UI.endActivity" : "UI.presentActivity", parameters)
+            pending = (revision, content == nil ? "UI.Island.end" : "UI.Island.present", parameters)
             drain()
         } catch { lastFailure = String(String(describing: error).prefix(512)) }
     }
@@ -538,7 +538,7 @@ actor AgentIslandPublication {
         if touched, let sender {
             revision += 1
             do {
-                try await sender("UI.endActivity", ["activityID": activityID, "revision": String(revision)], sessionID)
+                try await sender("UI.Island.end", ["activityID": activityID, "revision": String(revision)], sessionID)
                 lastFailure = nil
             } catch { lastFailure = String(String(describing: error).prefix(512)) }
         }

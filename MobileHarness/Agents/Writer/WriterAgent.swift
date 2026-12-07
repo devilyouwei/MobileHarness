@@ -85,8 +85,8 @@ public actor WriterAgent: AgentReportingOnStop {
             internalTools: lifecycle.tools.map {
                 .init(path: $0.path, required: $0.requiredParameters, optional: $0.optionalParameters)
             } + [
-                .init(path: "UI.presentActivity", required: ["activityID", "revision", "content"]),
-                .init(path: "UI.endActivity", required: ["activityID", "revision"]),
+                .init(path: "UI.Island.present", required: ["activityID", "revision", "content"]),
+                .init(path: "UI.Island.end", required: ["activityID", "revision"]),
             ])
     }
     public init(

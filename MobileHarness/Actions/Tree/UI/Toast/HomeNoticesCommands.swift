@@ -6,7 +6,13 @@ public final class HomeNotices: Sendable {
     private let source: PresentationInteraction
     public init(source: PresentationInteraction) { self.source = source }
 
-    func visible() async throws -> MultimodalContextSnapshot { try await UIObservation.toast(source) }
+    @MainActor func visible() async throws
+        -> MultimodalContextSnapshot
+    {
+        guard let notices = source.notices else { throw PresentationInteractionFailure(cause: .unavailable) }
+        let value = notices.visibleNotice.map { ToastInfo(id: $0.reference, tone: $0.tone == .info ? "info" : "error") }
+        return .init(facts: try JSONEncoder().encode(value))
+    }
 
     @MainActor
 
@@ -41,6 +47,12 @@ public final class HomeNotices: Sendable {
     }
 
     public func inspectToast(invocation: any FunctionInput) async throws -> String {
-        try await UIObservation.describe(UIActionApp.toastState.bound(to: UIActionApp(notices: self)))
+        try await UIObservation.describe(UIToast.visibleState.bound(to: UIToast(notices: self)))
     }
+}
+
+@State(fields: .reflected)
+struct ToastInfo: ActionStateReflecting {
+    let id: String
+    let tone: String
 }

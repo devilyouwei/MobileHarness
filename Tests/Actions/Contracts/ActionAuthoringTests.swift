@@ -438,10 +438,42 @@ private final class MediaStateOwner: Sendable {
             }
         }
     }
+
+}
+
+@Test(.actionCatalog) func uiMountLoadsWindowAndComponentInterfacesIndependently() throws {
+    let statePaths = [
+        "UI.windows", "UI.components", "UI.screenshots", "UI.Toast.visible", "UI.Island.current",
+        "UI.Navigation.current",
+    ]
+    let states = statePaths.map { fixtureState($0, schema: .string) { "fixture" } }
+    var mount = try ActionCapabilityMount(root: CapabilityModules.tree(for: fixtureActionAssembly(states: states)))
+    try mount.load("UI")
+    let windows = try ActionCapabilityPrompt(view: mount.view())
     #expect(
-        Set(UIActionApp.nodeDefinition.declarations().map(\.path.function)).isSuperset(of: [
-            "inspect", "showToast", "dismissToast", "inspectToast",
-        ]))
+        Set(windows.actions.filter { $0.domain == "UI" }.map(\.function)) == [
+            "focus", "minimize", "maximize", "restore", "move", "close", "resize", "inspect", "snapshot", "operate",
+            "tap", "swipe",
+        ])
+    #expect(
+        Set(windows.states.map(\.declaration.path).filter { $0.domain == "UI" }.map(\.description)) == [
+            "UI.windows", "UI.screenshots", "UI.components",
+        ])
+    for (child, state, actions) in [
+        ("UI.Toast", "UI.Toast.visible", ["UI.Toast.show", "UI.Toast.dismiss", "UI.Toast.inspect"]),
+        ("UI.Island", "UI.Island.current", ["UI.Island.present", "UI.Island.end", "UI.Island.setPresentation"]),
+        ("UI.Navigation", "UI.Navigation.current", []),
+    ] {
+        #expect(windows.text.contains(child))
+        try mount.load(child)
+        let loaded = try ActionCapabilityPrompt(view: mount.view())
+        #expect(Set(loaded.actions).subtracting(windows.actions).map(\.description).sorted() == actions.sorted())
+        #expect(
+            Set(loaded.states.map(\.declaration.path)).subtracting(windows.states.map(\.declaration.path)).map(
+                \.description) == [state])
+        try mount.unload(child)
+        #expect(try mount.toMarkdown() == windows.text)
+    }
 }
 
 /// Native facts only; the fixture starts no monitor, permissions, audio or device work.

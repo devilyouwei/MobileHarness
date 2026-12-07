@@ -101,7 +101,7 @@ private actor Recorder {
     let recorder = Recorder()
     let island = AgentIslandPublication()
     await island.bind { operation, _, _ in
-        guard operation == "UI.presentActivity" else { return }
+        guard operation == "UI.Island.present" else { return }
         _ = try await transport.request(source: producer, target: peer, using: present, request: 1)
         await recorder.act()
     }

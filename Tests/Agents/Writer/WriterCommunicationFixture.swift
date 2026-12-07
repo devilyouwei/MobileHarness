@@ -426,7 +426,7 @@ func writerPromptCase(_ scenario: WriterPromptCase, env: [String: String], root:
         contracts: AgentContracts.communication, configurations: AgentConfigurations.all())
     let input = AgentPeerTransport(manager: manager, policy: policy)
     let assembly = try BehaviorAssembly(capabilityModules: [
-        EditorActionApp(workspace: artifacts), UIActionApp(activities: IslandActivities(island: islandService)),
+        EditorActionApp(workspace: artifacts), UIIsland(activities: IslandActivities(island: islandService)),
     ])
     let output = await AgentOutputRouter(
         manager: manager, requests: input, tools: assembly.tools, policy: policy, sink: { _ in })

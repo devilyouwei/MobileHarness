@@ -50,13 +50,13 @@ private func islandInput(_ function: String, parameters: [String: String], sourc
 }
 @Test(.actionCatalog) func islandControlsArePublishedByUIApp() throws {
     let declarations = CapabilityModules.declarations
-    for name in ["presentActivity", "endActivity", "setActivityPresentation"] {
-        #expect(declarations.contains { $0.path.description == "UI." + name })
+    for name in ["present", "end", "setPresentation"] {
+        #expect(declarations.contains { $0.path.description == "UI.Island." + name })
     }
 }
 
 @Test @MainActor func islandModuleSupportsBothCallRoutesAndReturnsToolReceipts() throws {
-    let module = UIActionApp(activities: IslandActivities(island: IslandPresentationService(state: IslandState())))
+    let module = UIIsland(activities: IslandActivities(island: IslandPresentationService(state: IslandState())))
     for definition in module.definitions {
         let binding = try BehaviorProtocolBindings.bind(definition)
         #expect(binding.protocols == [.action, .tool])
@@ -149,7 +149,7 @@ private func islandInput(_ function: String, parameters: [String: String], sourc
 }
 
 @Test func islandActionCatalogOmitsRetiredGeometryAndAnimationParameters() throws {
-    let declaration = UIActionApp.setActivityPresentationDeclaration
+    let declaration = UIIsland.setPresentationDeclaration
     #expect(declaration.parameters.map(\.name) == ["activityID", "size"])
     for value in ["large", "custom"] {
         #expect(throws: IslandError.systemControlled) {
@@ -174,7 +174,7 @@ private func islandInput(_ function: String, parameters: [String: String], sourc
             call: .init(actionPath: try #require(ActionIdentifier(path: operation)), parameters: parameters),
             context: .init(source: "writer", sessionID: session, inputID: "display"),
             executionID: UUID().uuidString, results: ActionReportStore())
-        if operation == "UI.endActivity" {
+        if operation == "UI.Island.end" {
             _ = try await IslandActivities(island: service).end(invocation: input)
         } else {
             _ = try await IslandActivities(island: service).present(invocation: input)
@@ -244,7 +244,7 @@ private actor WriterIslandPublicationProbe {
             call: .init(actionPath: try #require(ActionIdentifier(path: operation)), parameters: parameters),
             context: .init(source: "writer", sessionID: session, inputID: "display"),
             executionID: UUID().uuidString, results: ActionReportStore())
-        if operation == "UI.endActivity" {
+        if operation == "UI.Island.end" {
             _ = try await IslandActivities(island: service).end(invocation: input)
         } else {
             _ = try await IslandActivities(island: service).present(invocation: input)
@@ -316,7 +316,7 @@ private actor WriterIslandPublicationProbe {
             call: .init(actionPath: try #require(ActionIdentifier(path: operation)), parameters: parameters),
             context: .init(source: "writer", sessionID: session, inputID: "display"),
             executionID: UUID().uuidString, results: ActionReportStore())
-        if operation == "UI.endActivity" {
+        if operation == "UI.Island.end" {
             _ = try await IslandActivities(island: service).end(invocation: input)
         } else {
             _ = try await IslandActivities(island: service).present(invocation: input)
@@ -388,7 +388,7 @@ func cameraAndApplicationControlOwnIndependentIslandSlots() async throws {
     let service = IslandPresentationService(state: ui.island)
     let camera = CameraActivityState(presentation: ui.camera, island: ui.island)
     let assembly = try BehaviorAssembly(capabilityModules: [
-        UIActionApp(activities: IslandActivities(island: service)),
+        UIIsland(activities: IslandActivities(island: service)),
         CameraActionApp(view: CameraView(ui: ui, activity: camera)),
     ])
     let mount = try ActionCapabilityMount(root: CapabilityModules.tree(for: assembly))

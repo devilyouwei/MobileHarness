@@ -477,7 +477,7 @@ func directIslandResultMustNotBecomeAssistantInputDuringAReply() async throws {
     let manager = AgentManager()
     try await manager.register(agent)
     try await manager.start(.assistant)
-    let path = ActionIdentifier(domain: "UI", module: "", function: "presentActivity")
+    let path = ActionIdentifier(domain: "UI", module: "Island", function: "present")
     let binding = ActionBinding(
         path: path, displayName: "Island fixture", kind: .finite, completion: "Presentation acknowledged",
         protocols: [.tool], executionPolicy: .direct, directResultPolicy: .returning,

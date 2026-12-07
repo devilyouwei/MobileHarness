@@ -1888,7 +1888,7 @@ func speechRolesOwnIndependentIslandsAndJoinShutdown(initiallyUnavailable: Bool)
     let policy = try CommunicationPolicy(
         contracts: AgentContracts.communication, configurations: AgentConfigurations.all())
     let input = AgentPeerTransport(manager: manager, policy: policy)
-    let assembly = try BehaviorAssembly(capabilityModules: [UIActionApp(activities: IslandActivities(island: service))])
+    let assembly = try BehaviorAssembly(capabilityModules: [UIIsland(activities: IslandActivities(island: service))])
     let output = await AgentOutputRouter(
         manager: manager, requests: input, tools: assembly.tools, policy: policy, sink: { _ in })
     let session = UUID().uuidString

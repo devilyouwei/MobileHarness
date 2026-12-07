@@ -16,8 +16,8 @@ public struct AssistantContextState: AssistantChatState {
     public static func runtimeCapabilities(_ capabilities: CapabilityRegistry) throws -> CapabilityRegistry {
         return try AssistantChatWorker<Self>.chatRuntimeCapabilities(capabilities).adding(
             internalTools: [
-                .init(path: "UI.presentActivity", required: ["activityID", "revision", "content"]),
-                .init(path: "UI.endActivity", required: ["activityID", "revision"]),
+                .init(path: "UI.Island.present", required: ["activityID", "revision", "content"]),
+                .init(path: "UI.Island.end", required: ["activityID", "revision"]),
             ])
     }
     public static let acceptsDirectedUserInput = true
