@@ -1106,7 +1106,7 @@ private struct ControlAgnosticChatState: AssistantChatState {
                 agent: AgentID(rawValue: "applicationControl"), scope: UUID().uuidString,
                 state: ApplicationControlContextState())
         ).descriptor.capabilities)
-    add(try WriterAgent.capabilities(tree: writerFixtureTree()))
+    add(try WriterAgent.capabilities(directory: writerFixtureDirectory()))
     granted.formUnion(AgentContracts.localToolPaths)
     let declared = Set(CapabilityModules.declarations.map(\.path.description))
     #expect(declared.isSubset(of: granted))

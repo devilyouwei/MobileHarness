@@ -115,7 +115,7 @@ public struct AppStateDeclaration: Encodable, Equatable, Sendable {
 
     func validateDocumentation() throws {
         guard path.isValid, doc.utf8.count <= FunctionContractLimits.declarationTextBytes else {
-            throw CapabilityTreeError.invalidNode(path.description)
+            throw ActionCapabilityError.invalidNode(path.description)
         }
     }
 

@@ -120,7 +120,7 @@ extension AssistantChatWorker {
                 else {
                     throw CommunicationError.scopeClosed
                 }
-                modelCapabilities = try projectedActions(session: input.sessionID)
+                modelCapabilities = try currentActionRegistry(session: input.sessionID)
             }
             let dynamicSystem = try await namedSystemPrompt(
                 modelCapabilities, tasks: decision.state.taskState, communication: communicationPolicy)
@@ -332,23 +332,24 @@ extension AssistantChatWorker {
             roundCoordinator = AgentRoundCoordinator(id: roundID, taskID: input.id)
             generationFinishReason = nil
             let decisionContext = try await contextRepository.snapshot()
-            let mount = usesActionTree ? try prepareActionMount(session: input.sessionID) : nil
-            let catalog = try mount.map { try projectActions(in: $0.view) } ?? modelCapabilities
+            let publication = usesActionTree ? try prepareActionPublication(session: input.sessionID) : nil
+            let catalog = try publication.map { try actionRegistry(for: $0.view) } ?? modelCapabilities
             requestCatalog = catalog
+            requestActionContext = nil
             var stateMessages = request.messages
             if let actionObservations {
                 stateMessages.append(.init(role: .system, content: actionObservations))
             }
             var requestedStates: [String]?
             ephemeralImageIDs.removeAll()
-            if usesActionTree {
+            if usesActionTree, let publication {
                 guard let actionSessions else { throw CommunicationError.invalidPayload }
                 let tree = try await AgentChatContextBuilder.actionTreeProjection(
-                    from: actionSessions, session: input.sessionID, role: AgentID.assistant.rawValue,
+                    from: actionSessions, publication: publication,
                     messages: stateMessages, user: userIntent,
                     mediaTemplates: AgentPrompts.load(role: State.configurationName, asset: "StateMedia.json"),
-                    supportsImages: await chat.supportsImages, supportsAudioInput: await chat.supportsAudioInput,
-                    snapshot: mount)
+                    supportsImages: await chat.supportsImages, supportsAudioInput: await chat.supportsAudioInput)
+                requestActionContext = (publication, tree.manifest)
                 requestedStates = tree.statePaths
                 stateMessages = tree.messages
                 ephemeralImageIDs = tree.ephemeralImageIDs

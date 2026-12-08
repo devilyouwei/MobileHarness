@@ -11,7 +11,7 @@ Shared Chat adapts ModelKit requests/events, records request evidence, renders i
 | File | Responsibility |
 | --- | --- |
 | [AgentChatDriver.swift](AgentChatDriver.swift) | Provider-session consumption, bounded text/native streams, timing and joined cleanup. |
-| [AgentChatContextBuilder.swift](AgentChatContextBuilder.swift) | actionTreeProjection consumes the sampled Actions tree and its media from the current role mount, returning the tree Markdown and the State media manifests separately so the role can place its own sections between them. Also owns message budgeting, complete native call/result groups, State image projection and the Observations projection (`observationEntry`, `nativeToolObservation`, `observationFields`) for the Observations message. |
+| [AgentChatContextBuilder.swift](AgentChatContextBuilder.swift) | actionTreeProjection renders a role's Actions publication, returning the tree Markdown, the call manifest and the State media manifests separately so the role can place its own sections between them. Also owns message budgeting, complete native call/result groups, State image projection and the Observations projection (`observationEntry`, `nativeToolObservation`, `observationFields`) for the Observations message. |
 | [AgentModelRequestRecording.swift](AgentModelRequestRecording.swift) | Neutral request/event and HTTP transport evidence passed to an injected recorder. |
 | [AgentPrompts.swift](AgentPrompts.swift) | Locale-aware bundled template loading, rendering, caching and release. |
 

@@ -20,68 +20,66 @@ private final class MountedStateFixture: Sendable {
             reads.withLock { $0 += 1 }
             return .init(facts: try JSONEncoder().encode(value.withLock { $0 }))
         }.bound(to: ())
-        let load = ActionDeclaration(path: .init(domain: "", module: "", function: "load"), doc: "Expand an app.")
-        let unload = ActionDeclaration(path: .init(domain: "", module: "", function: "unload"), doc: "Collapse an app.")
         let app = try ActionCapabilityNode(
             path: "Example", summary: "Example observations.",
             children: ActionCapabilityNode.modules(for: "Example", actions: [], states: [state]))
         return try ActionCapabilityNode(
-            path: "", summary: "System", actions: [load, unload], children: [app],
-            mountControls: [
-                .init(declaration: load) { mount, arguments in try mount.load(arguments["path"] ?? "") },
-                .init(declaration: unload) { mount, arguments in try mount.unload(arguments["path"] ?? "") },
-            ])
+            path: "", summary: "System", actions: SystemActionApp.sessionCommands, children: [app])
     }
 }
+
+private let load = SystemActions.loadDeclaration.path
+private let unload = SystemActions.unloadDeclaration.path
 
 @Test @MainActor func mountedActionsSupplyFreshCompleteContextAndUnloadStopsReads() async throws {
     let fixture = MountedStateFixture()
     let context = AgentActionSessions()
-    try context.registerAppStates(in: fixture.tree())
+    try context.bind(ActionCapabilityDirectory(root: fixture.tree()))
     try context.open(session: "one")
-    let access = AgentConfigurations.AppAccess(startup: [])
-    _ = try context.mountedApps(session: "one", role: "assistant", access: access)
-    #expect(try await context.treePrompt(session: "one", role: "assistant").markdown.contains("Unexpanded"))
+    let configuration = AgentConfigurations.ActionContext(startup: [])
+    _ = try context.view(session: "one", role: "assistant", configuration: configuration)
+    #expect(try await context.snapshot(session: "one", role: "assistant").markdown.contains("Unexpanded"))
     #expect(fixture.reads.withLock { $0 } == 0)
-    _ = try context.mountedApps(
-        session: "one", role: "assistant", access: access,
-        operation: .init(path: "load"), arguments: ["path": "Example.View"])
-    #expect(try await context.treePrompt(session: "one", role: "assistant").markdown.contains("first"))
+    _ = try context.perform(
+        load, arguments: ["path": "Example.View"], session: "one", role: "assistant", configuration: configuration)
+    #expect(try await context.snapshot(session: "one", role: "assistant").markdown.contains("first"))
     fixture.value.withLock { $0 = "second" }
-    #expect(try await context.treePrompt(session: "one", role: "assistant").markdown.contains("second"))
+    #expect(try await context.snapshot(session: "one", role: "assistant").markdown.contains("second"))
     let reads = fixture.reads.withLock { $0 }
-    _ = try context.mountedApps(
-        session: "one", role: "assistant", access: access,
-        operation: .init(path: "unload"), arguments: ["path": "Example.View"])
-    _ = try await context.treePrompt(session: "one", role: "assistant")
+    _ = try context.perform(
+        unload, arguments: ["path": "Example.View"], session: "one", role: "assistant", configuration: configuration)
+    _ = try await context.snapshot(session: "one", role: "assistant")
     #expect(fixture.reads.withLock { $0 } == reads)
-    let direct = try await context.getState(path: "Example.View.current")
+    let direct = try await context.readState(path: "Example.View.current")
     #expect(try JSONDecoder().decode(String.self, from: direct.facts) == "second")
-    await #expect(throws: ActionCapabilitySessionError.missing) {
-        _ = try await context.treePrompt(session: "one", role: "missing")
+    await #expect(throws: AgentActionSessions.SessionError.missing) {
+        _ = try await context.snapshot(session: "one", role: "missing")
     }
+    let stale = try #require(
+        try context.preparePublication(session: "one", role: "assistant", configuration: configuration))
     context.close(session: "one")
-    await #expect(throws: ActionCapabilitySessionError.closed) {
-        _ = try await context.treePrompt(session: "one", role: "assistant")
+    await #expect(throws: AgentActionSessions.SessionError.closed) {
+        _ = try await context.snapshot(session: "one", role: "assistant")
     }
+    try context.open(session: "one")
+    await #expect(throws: AgentActionSessions.SessionError.closed) { _ = try await context.snapshot(of: stale) }
 }
 
 @Test func startupMountsAreResidentAndIndependentAcrossRoles() throws {
-    let access = AgentConfigurations.AppAccess(startup: ["Example.View"])
+    let configuration = AgentConfigurations.ActionContext(startup: ["Example.View"])
     let context = AgentActionSessions()
-    try context.registerAppStates(in: MountedStateFixture().tree())
+    try context.bind(ActionCapabilityDirectory(root: MountedStateFixture().tree()))
     try context.open(session: "one")
-    _ = try context.mountedApps(session: "one", role: "first", access: access)
+    _ = try context.view(session: "one", role: "first", configuration: configuration)
     let loaded = try context.visibleStatePaths(session: "one", role: "first")
     #expect(!loaded.isEmpty)
     for path in ["Example", "Example.View"] {
-        #expect(throws: CapabilityTreeError.requiredNode(path)) {
-            try context.mountedApps(
-                session: "one", role: "first", access: access,
-                operation: .init(path: "unload"), arguments: ["path": path])
+        #expect(throws: ActionCapabilityError.requiredNode(path)) {
+            try context.perform(
+                unload, arguments: ["path": path], session: "one", role: "first", configuration: configuration)
         }
     }
-    _ = try context.mountedApps(session: "one", role: "second", access: .init(startup: []))
+    _ = try context.view(session: "one", role: "second", configuration: .init(startup: []))
     #expect(try context.visibleStatePaths(session: "one", role: "second").isEmpty)
     #expect(try context.visibleStatePaths(session: "one", role: "first") == loaded)
 }
@@ -106,20 +104,19 @@ private struct ForegroundTaskFixture: ForegroundTaskAccess {
     let context = AgentActionSessions()
     try context.bind(actions)
     try context.open(session: "one")
-    let startup = AgentConfigurations.AppAccess(startup: [])
-    _ = try context.mountedApps(session: "one", role: "assistant", access: startup)
+    let startup = AgentConfigurations.ActionContext(startup: [])
+    _ = try context.view(session: "one", role: "assistant", configuration: startup)
     #expect(try context.visibleStatePaths(session: "one", role: "assistant").contains("Task.current") == false)
-    let initial = try await context.getState(path: "Task.current")
+    let initial = try await context.readState(path: "Task.current")
     #expect(try JSONDecoder().decode(ForegroundTaskSnapshot.self, from: initial.facts).id == "task_1")
 
-    _ = try context.mountedApps(
-        session: "one", role: "assistant", access: startup, operation: .init(path: "load"), arguments: ["path": "Task"])
+    _ = try context.perform(
+        load, arguments: ["path": "Task"], session: "one", role: "assistant", configuration: startup)
     #expect(try context.visibleStatePaths(session: "one", role: "assistant").contains("Task.current"))
-    _ = try context.mountedApps(
-        session: "one", role: "assistant", access: startup, operation: .init(path: "unload"),
-        arguments: ["path": "Task"])
+    _ = try context.perform(
+        unload, arguments: ["path": "Task"], session: "one", role: "assistant", configuration: startup)
     #expect(try context.visibleStatePaths(session: "one", role: "assistant").contains("Task.current") == false)
-    let afterUnload = try await context.getState(path: "Task.current")
+    let afterUnload = try await context.readState(path: "Task.current")
     #expect(try JSONDecoder().decode(ForegroundTaskSnapshot.self, from: afterUnload.facts).goal == "Review the notes")
 }
 
@@ -138,9 +135,8 @@ private struct ForegroundTaskFixture: ForegroundTaskAccess {
     let context = AgentActionSessions()
     try context.bind(actions)
     try context.open(session: "conversation")
-    _ = try context.mountedApps(
-        session: "conversation", role: "assistant",
-        access: .init(startup: ["Speech.speaking", "Task"]))
+    _ = try context.view(
+        session: "conversation", role: "assistant", configuration: .init(startup: ["Speech.speaking", "Task"]))
     let assistant = try AssistantAgent(
         actionSessions: context, chat: FixedTextChat(), conversations: history,
         context: try AgentContextRepository(
@@ -169,7 +165,7 @@ private struct ForegroundTaskFixture: ForegroundTaskAccess {
     try await speech.setSpeaking(
         invocation("Speech.setSpeaking", ["enabled": "false", "wakeCondition": " literal:wake "]))
     #expect(observation.revision == 1)
-    let observedSpeech = try await context.getState(path: "Speech.speaking")
+    let observedSpeech = try await context.readState(path: "Speech.speaking")
     let policy = try JSONDecoder().decode(SpeakingPolicySnapshot.self, from: observedSpeech.facts)
     #expect(!policy.enabled && policy.wakeCondition == "literal:wake")
 
@@ -181,7 +177,7 @@ private struct ForegroundTaskFixture: ForegroundTaskAccess {
     await #expect(throws: ActionArguments.ValidationError.missing("previousSummary")) {
         try await task.begin(invocation("Task.begin", ["goal": "Write a summary"]))
     }
-    let first = try await context.getState(path: "Task.current")
+    let first = try await context.readState(path: "Task.current")
     #expect(try JSONDecoder().decode(ForegroundTaskSnapshot.self, from: first.facts).goal == "Review the notes")
     try await task.begin(
         invocation(
@@ -190,7 +186,7 @@ private struct ForegroundTaskFixture: ForegroundTaskAccess {
                 "goal": "Write a summary", "previousSummary": "Notes reviewed",
             ]))
 
-    let prompt = try await context.treePrompt(session: "conversation", role: "assistant").markdown
+    let prompt = try await context.snapshot(session: "conversation", role: "assistant").markdown
     #expect(prompt.contains("literal:wake"))
     #expect(prompt.contains("Write a summary"))
     #expect(!prompt.contains("agents.assistant"))
@@ -199,13 +195,13 @@ private struct ForegroundTaskFixture: ForegroundTaskAccess {
     #expect(archive?.tasks.first?.status == "completed")
 
     try await task.finish(invocation("Task.finish", ["summary": "Summary written"]))
-    let finished = try await context.getState(path: "Task.current")
+    let finished = try await context.readState(path: "Task.current")
     #expect(try JSONDecoder().decode(ForegroundTaskSnapshot?.self, from: finished.facts) == nil)
     let ran = Mutex(false)
     #expect(try await assistant.admitTrigger(trigger) { _ in ran.withLock { $0 = true } } == .accepted)
     #expect(ran.withLock { $0 })
     try await speech.setSpeaking(invocation("Speech.setSpeaking", ["enabled": "true"]))
-    let restoredSpeech = try await context.getState(path: "Speech.speaking")
+    let restoredSpeech = try await context.readState(path: "Speech.speaking")
     let restored = try JSONDecoder().decode(SpeakingPolicySnapshot.self, from: restoredSpeech.facts)
     #expect(restored.enabled && restored.wakeCondition == nil)
     await assistant.stop()

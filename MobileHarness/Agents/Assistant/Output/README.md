@@ -25,7 +25,7 @@ Action terminal feedback is routed through one entry. It matches the owning roun
 | File | Responsibility |
 | --- | --- |
 | [AssistantChatEmission.swift](AssistantChatEmission.swift) | Output collection, Action and native Tool emission, playback, failures and runtime events. |
-| [AssistantMountedActions.swift](AssistantMountedActions.swift) | Adapts returned callable declarations, forwards calls to Actions and records correlated outcomes. |
+| [AssistantActionContext.swift](AssistantActionContext.swift) | Adapts published callable declarations, applies root session commands through AgentActionSessions and records correlated outcomes. |
 | [AssistantGenerationTransport.swift](AssistantGenerationTransport.swift) | Ordered output reader, bounded native execution slots and per-round seals. |
 | [AssistantSpeechOutput.swift](AssistantSpeechOutput.swift) | `AssistantSpeechProducing`, audio-handle production and synthesis/playback presentation. |
 

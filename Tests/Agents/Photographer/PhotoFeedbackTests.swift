@@ -87,10 +87,10 @@ private actor PreviewPersistenceProbe {
     #expect(try store.snapshot().revision == beforeHistoryRead.revision)
     try store.unload(a)
     let secondAgent = try cameraPreviewContext(store)
-    #expect(try await secondAgent.getState(path: "Camera.preview").images.map(\.id) == [b])
+    #expect(try await secondAgent.readState(path: "Camera.preview").images.map(\.id) == [b])
     try await store.load(a)
     for consumer in [context, secondAgent] {
-        let snapshot = try await consumer.getState(path: "Camera.preview")
+        let snapshot = try await consumer.readState(path: "Camera.preview")
         #expect(snapshot.images.map(\.id) == [a, b])
         #expect(snapshot.images.map(\.data) == [Data([1, 2]), Data([3, 4])])
     }
@@ -152,7 +152,7 @@ private actor PreviewPersistenceProbe {
     let selected = Array(ids.prefix(5))
     try await store.load(selected)
     let state = try cameraPreviewContext(store)
-    #expect(try await state.getState(path: "Camera.preview").images.map(\.id) == selected)
+    #expect(try await state.readState(path: "Camera.preview").images.map(\.id) == selected)
     await #expect(throws: CameraControlError.self) {
         try await store.load([ids[5], "preview_99"])
     }

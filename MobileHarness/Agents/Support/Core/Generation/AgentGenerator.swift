@@ -97,8 +97,8 @@ public struct AgentGenerator: Sendable {
                 try reserve(1)
                 do {
                     let call = try capabilities.resolveAction(alias, parameters: parameters)
-                    let usesMount = capabilities.actions.first { $0.alias == alias }?.usesMount == true
-                    guard !usesMount || scopeDepth == 0 else { throw GenerationError.mountedActionInsideGroup }
+                    let runsInSession = capabilities.actions.first { $0.alias == alias }?.runsInSession == true
+                    guard !runsInSession || scopeDepth == 0 else { throw GenerationError.mountedActionInsideGroup }
                     result.append(.init(.action(call), source: located.source))
                 } catch let error as GenerationError
                     where error == .unknownCapability || error == .invalidParameters

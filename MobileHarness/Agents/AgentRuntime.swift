@@ -184,7 +184,7 @@ import StorageFiles
                         SpeechPerceptionAgent.runtimeCapabilities(),
                         VisionPerceptionAgent.runtimeCapabilities(),
                         historyAgent.descriptor.capabilities, applicationControlAgent.descriptor.capabilities,
-                        WriterAgent.capabilities(tree: business.capabilities),
+                        WriterAgent.capabilities(directory: business.capabilityDirectory),
                     ], locallyExecutedTools: AgentContracts.localToolPaths)
                 let configuration = AgentGatewayConfiguration(
                     catalog: catalog, policy: policy,
@@ -304,7 +304,7 @@ import StorageFiles
             }
             try writerContainer.install(
                 manager: manager, output: outputRouter, model: writerModel, streaming: streaming,
-                tree: business.capabilities, language: language)
+                directory: business.capabilityDirectory, language: language)
             runtimeLogWorkflow = activity
             let feedbackDelivery = outputRouter.feedback
             business.bindDeferredFailure { result in

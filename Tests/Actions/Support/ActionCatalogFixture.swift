@@ -24,6 +24,6 @@ extension Trait where Self == ActionCatalogFixture {
 @Suite(.serialized) struct LiveRuntimeTests {}
 
 /// Writer tests exercise both phases using the packaged workspace and file declarations.
-func writerFixtureTree() throws -> ActionCapabilityNode {
-    try CapabilityModules.tree(for: fixtureActionAssembly())
+func writerFixtureDirectory() throws -> ActionCapabilityDirectory {
+    try ActionCapabilityDirectory(root: CapabilityModules.tree(for: fixtureActionAssembly()))
 }

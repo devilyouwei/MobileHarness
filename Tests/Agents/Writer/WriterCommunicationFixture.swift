@@ -411,7 +411,8 @@ func writerPromptCase(_ scenario: WriterPromptCase, env: [String: String], root:
     let journal = WriterHistoryStore(
         records: try WriterRecordStore(repository: records.writerMessages, logs: records.logs))
     let writer = try WriterAgent(
-        tree: writerFixtureTree(), model: { ChatModel(capability: model, modelName: modelID) }, streaming: artifacts,
+        directory: writerFixtureDirectory(), model: { ChatModel(capability: model, modelName: modelID) },
+        streaming: artifacts,
         history: journal,
         executions: records.writerExecutions, communications: records.agentMessages)
     let sink = WriterEvaluationSink()

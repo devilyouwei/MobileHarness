@@ -31,8 +31,10 @@ enum WriterControlDomain: String {
     ]
 
     /// Library selection and editing share one caller identity and differ only in visible tools.
-    func projection(tree: ActionCapabilityNode) throws -> (registry: CapabilityRegistry, instructions: String) {
-        let access = try AgentConfigurations.appAccess(named: "Writer")
+    func projection(directory: ActionCapabilityDirectory) throws
+        -> (registry: CapabilityRegistry, instructions: String)
+    {
+        let startup = try AgentConfigurations.actionContext(named: "Writer").startup
         let libraryAliases = [
             "Editor.searchWorkspaces": "workspace.search",
             "Editor.openWorkspace": "workspace.open",
@@ -42,9 +44,8 @@ enum WriterControlDomain: String {
             "compareWithSavepoint", "createSavepoint", "restoreSavepoint", "renameWorkspace", "renderWorkspace",
             "saveWorkspace",
         ]
-        var mount = try ActionCapabilityMount(root: tree, startup: access.startup)
-        if self == .editing { try mount.load("Editor.Files") }
-        let view = mount.view(language: AgentPrompts.language)
+        let selection = ActionCapabilitySelection(startup + (self == .editing ? ["Editor.Files"] : []))
+        let view = try directory.project(selection, language: AgentPrompts.language)
         let contexts = view.toolContexts(under: "Editor").values.filter { context in
             let path = context.path
             return libraryAliases[path.description] != nil

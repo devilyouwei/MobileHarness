@@ -5,27 +5,29 @@ import FunctionContracts
 import UI
 
 extension AssistantChatWorker {
-    func projectedActions(session: String) throws -> CapabilityRegistry {
+    /// The callable registry for the role's current Actions selection, without publishing a new context.
+    func currentActionRegistry(session: String) throws -> CapabilityRegistry {
         guard let actionSessions,
-            let view = try actionSessions.mountedApps(
+            let view = try actionSessions.view(
                 session: session, role: descriptor.id.rawValue,
-                access: AgentConfigurations.appAccess(named: State.configurationName))
+                configuration: AgentConfigurations.actionContext(named: State.configurationName))
         else { throw CommunicationError.invalidPayload }
-        return try projectActions(in: view)
+        return try actionRegistry(for: view)
     }
 
-    func prepareActionMount(session: String) throws -> AgentActionSessions.MountedSnapshot {
+    /// Freeze the role's Actions selection for one model request.
+    func prepareActionPublication(session: String) throws -> AgentActionSessions.Publication {
         guard let actionSessions else { throw CommunicationError.invalidPayload }
-        let access = try AgentConfigurations.appAccess(named: State.configurationName)
         guard
-            let snapshot = try actionSessions.prepareMount(
-                session: session, role: descriptor.id.rawValue, access: access)
+            let publication = try actionSessions.preparePublication(
+                session: session, role: descriptor.id.rawValue,
+                configuration: AgentConfigurations.actionContext(named: State.configurationName))
         else { throw CommunicationError.invalidPayload }
-        return snapshot
+        return publication
     }
 
-    /// Dispatch a mounted Action in emission order and return its result to the initiating call.
-    func dispatchMountedAction(_ call: ActionCall, input: AgentInput, callID: String) async throws -> ToolResult {
+    /// Apply a root session command in emission order and return its result to the initiating call.
+    func performSessionCommand(_ call: ActionCall, input: AgentInput, callID: String) async throws -> ToolResult {
         let path = ActionIdentifier(
             domain: call.actionPath.domain, module: call.actionPath.module, function: call.actionPath.function)
         let startedAt = Date()
@@ -34,11 +36,11 @@ extension AssistantChatWorker {
             _ = try liveActionInput(sessionID: input.sessionID, inputID: input.id, decisionID: roundID)
             guard call.scope == nil, let actionSessions else { throw CommunicationError.invalidPayload }
             try actionSessions.open(session: input.sessionID)
-            let access = try AgentConfigurations.appAccess(named: State.configurationName)
+            let configuration = try AgentConfigurations.actionContext(named: State.configurationName)
             result = .success(
                 try actionSessions.perform(
                     path, arguments: call.parameters, session: input.sessionID, role: descriptor.id.rawValue,
-                    access: access, validate: { view in _ = try projectActions(in: view) }))
+                    configuration: configuration, validate: { view in _ = try actionRegistry(for: view) }))
         } catch {
             if error is CancellationError || Task.isCancelled { throw error }
             result = .failure(error)
@@ -69,10 +71,10 @@ extension AssistantChatWorker {
         }
     }
 
-    func projectActions(in view: ActionCapabilityMount.View) throws -> CapabilityRegistry {
+    func actionRegistry(for view: ActionCapabilityView) throws -> CapabilityRegistry {
         let fixed = descriptor.capabilities
         return try CapabilityRegistry(
-            actions: view.loadedDeclarations.map { .init(alias: $0.path.description, declaration: $0) },
+            actions: view.declarations.map { .init(alias: $0.path.description, declaration: $0) },
             internalActions: fixed.internalActions, internalTools: fixed.internalTools)
     }
 }

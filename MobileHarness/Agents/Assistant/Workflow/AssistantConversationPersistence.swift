@@ -112,7 +112,7 @@ extension AssistantChatWorker {
             "actions": registry.actions.map {
                 [
                     "path": $0.path.description, "alias": $0.alias, "channel": $0.defaultChannel,
-                    "usesMount": $0.usesMount,
+                    "runsInSession": $0.runsInSession,
                     "required": $0.requiredParameters.sorted(), "optional": $0.optionalParameters.sorted(),
                 ] as [String: Any]
             },

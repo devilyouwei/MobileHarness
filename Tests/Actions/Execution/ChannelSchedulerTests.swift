@@ -1303,7 +1303,7 @@ private final class NestedScopeOwner: Sendable {
         let id = try #require(ActionTagRuntime.current.owner)
         let value = try #require(input.call.parameters["label"])
         try values.withLock { values in
-            guard values.count < 64, values[id] == nil else { throw CapabilityTreeError.stateCapacity }
+            guard values.count < 64, values[id] == nil else { throw ActionExecutionError.invalidInvocation }
             values[id] = value
         }
     }

@@ -112,20 +112,20 @@ public final class AgentRuntimeLogWorkflow: ExecutionFailureReporting {
             guard let session = await session(),
                 let names = try? actionSessions.visibleStatePaths(session: session, role: role.rawValue)
             else { return [] }
-            return await Self.mountedActionStates(names, context: actionSessions, session: session)
+            return await Self.visibleActionStates(names, context: actionSessions, session: session)
         }
     }
 
-    private static func mountedActionStates(
+    private static func visibleActionStates(
         _ names: [String], context actionSessions: AgentActionSessions, session: String
     ) async -> [StateVariableItem] {
         var items: [StateVariableItem] = []
         for name in names {
-            if actionSessions.isMedia(name) {
+            if actionSessions.isMediaState(name) {
                 items.append(.init(path: name, category: .image, value: nil))
                 continue
             }
-            let text = try? await actionSessions.snapshot(session: session, names: [name])
+            let text = try? await actionSessions.stateFacts(session: session, paths: [name])
             let fields =
                 (text.flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) } as? [String: Any])?[name]
             let rendered = fields.flatMap {

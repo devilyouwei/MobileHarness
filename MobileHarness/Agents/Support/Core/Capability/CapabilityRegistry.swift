@@ -24,7 +24,7 @@ public struct CapabilityRegistry: Sendable {
         guard aliases.allSatisfy({ Self.validName($0) }),
             actions.allSatisfy({
                 $0.path.isValid
-                    && (!$0.usesMount || $0.tagForm == .single)
+                    && (!$0.runsInSession || $0.tagForm == .single)
             }),
             tools.allSatisfy({ Self.validPath($0.path) })
         else { throw GenerationError.invalidParameters }
@@ -94,7 +94,7 @@ public struct CapabilityRegistry: Sendable {
 
     public func permits(_ call: ActionCall) -> Bool {
         return actions.contains {
-            guard !$0.usesMount, $0.path == call.actionPath,
+            guard !$0.runsInSession, $0.path == call.actionPath,
                 let resolved = try? resolveAction($0.alias, parameters: call.parameters, scope: call.scope)
             else { return false }
             return Set(resolved.parameters.keys) == Set(call.parameters.keys)

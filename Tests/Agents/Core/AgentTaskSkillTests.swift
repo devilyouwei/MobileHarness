@@ -192,7 +192,7 @@ func fullDuplexTaskEndPersistsAndFoldsWhileGenerationAndAnotherChannelAreRunning
         return .completed
     }
     let mounted = AgentActionSessions()
-    try mounted.registerAppStates(in: CapabilityModules.tree(for: assembly))
+    try mounted.bind(ActionCapabilityDirectory(root: CapabilityModules.tree(for: assembly)))
     let agent = try AssistantAgent(
         actionSessions: mounted, fullDuplex: true, chat: model, conversations: store, context: context)
     bindings.bind(agent)
@@ -322,7 +322,7 @@ func fullDuplexInterruptedReplyPreservesPhotographyTaskAndPersistsSummary() asyn
         return .completed
     }
     let mounted = AgentActionSessions()
-    try mounted.registerAppStates(in: CapabilityModules.tree(for: assembly, startupPaths: ["Camera"]))
+    try mounted.bind(ActionCapabilityDirectory(root: CapabilityModules.tree(for: assembly, requiredApps: ["Camera"])))
     let agent = try AssistantAgent(
         actionSessions: mounted, inputDecision: decision, fullDuplex: true,
         chat: InterruptedPhotographyModel(), conversations: store, context: context)
@@ -522,7 +522,7 @@ private func photographyAcceptance(
         return .completed
     }
     let publicContext = AgentActionSessions()
-    try publicContext.registerAppStates(in: CapabilityModules.tree(for: assembly))
+    try publicContext.bind(ActionCapabilityDirectory(root: CapabilityModules.tree(for: assembly)))
     let agent = try AssistantAgent(
         actionSessions: publicContext, chat: model, conversations: store,
         communications: persistentRecords?.agentMessages, context: context)
@@ -734,7 +734,7 @@ private func photographyAcceptance(
         #expect(
             queryRequests.contains { $0.response.contains("<History.list") && $0.state == .completed })
         #expect(
-            try await publicContext.treePrompt(session: session, role: "assistant").markdown.contains("History.list"))
+            try await publicContext.snapshot(session: session, role: "assistant").markdown.contains("History.list"))
         #expect(await effects.failures == [])
         #expect(requests.contains { $0.response.contains("<Task.begin") })
         if run == 0 {
@@ -1190,7 +1190,7 @@ func writerFeedbackUpdatesAssistantStateWithoutModelTurns(foreground: Bool, outc
     let bindings = await AssistantActionBindings()
     let assembly = try fixtureActionAssembly(overrides: SystemActionApp.functions(messenger: bindings))
     let mounted = AgentActionSessions()
-    try mounted.registerAppStates(in: CapabilityModules.tree(for: assembly))
+    try mounted.bind(ActionCapabilityDirectory(root: CapabilityModules.tree(for: assembly)))
     let assistant = try AssistantAgent(
         actionSessions: mounted,
         presentsReply: true, chat: model, conversations: history, communications: database.agentMessages,

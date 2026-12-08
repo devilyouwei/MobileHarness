@@ -1008,7 +1008,12 @@ for layer, allowed in {
         if layer != 'Execution' and source.resolve() in integration_sources:
             continue
         imports = set(re.findall(r'\bimport\s+(\w+)', source.read_text()))
-        source_allowed = allowed | ({'Actions', 'FunctionContracts', 'Synchronization'} if layer == 'Context' and source.name == 'AgentActionSessions.swift' else set())
+        # The Actions adapter and the selection state over FunctionContracts directory types.
+        context_extras = {
+            'AgentActionSessions.swift': {'Actions', 'FunctionContracts', 'Synchronization'},
+            'AgentPromptSelection.swift': {'FunctionContracts'},
+        }
+        source_allowed = allowed | (context_extras.get(source.name, set()) if layer == 'Context' else set())
         if imports - source_allowed:
             errors.append(f'Forbidden Support/{layer} imports {sorted(imports - source_allowed)}: {source.relative_to(ROOT)}')
 
@@ -1740,7 +1745,7 @@ for owner, names in {
     'SpeechPerception/Input': ('SpeechListeningInputs.swift',),
     'SpeechPerception': ('VoiceInteractionSession.swift', 'VoiceInteractionBindings.swift'),
     'Writer/Workflow': ('WriterArtifactTools.swift', 'WriterContentGeneration.swift', 'WriterLocalTools.swift'),
-    'Support/Context': ('AgentActionSessions.swift',),
+    'Support/Context': ('AgentActionSessions.swift', 'AgentPromptSelection.swift'),
     'Support/Communication': ('AgentPeerOutput.swift', 'AgentPeerTransport.swift'),
     'Support/Execution': (
         'ActionDispatcher.swift', 'AgentExecutionFeedbackDelivery.swift', 'AgentExecutionPort.swift',

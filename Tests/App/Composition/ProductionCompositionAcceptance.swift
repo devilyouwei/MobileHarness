@@ -70,7 +70,7 @@
                 }
                 for child in node.children { collect(child) }
             }
-            collect(try actions.capabilityTree())
+            collect(try actions.capabilityDirectory().root)
             let installed = try actions.catalog().entries.map { $0.path.description }
             return [
                 "node": nodes.sorted(), "action": commands.sorted(), "state": states.sorted(),
@@ -80,14 +80,16 @@
 
         private func verifyProvider(_ services: ServiceFactories.Services) async throws {
             let path = "Settings.Provider.saveSettings"
-            var mount = try ActionCapabilityMount(root: services.actions.capabilityTree(), maximumDynamicLoads: 1)
-            try mount.load("Settings.Provider")
-            let context = try await mount.treePrompt()
+            let directory = try services.actions.capabilityDirectory()
+            let provider = ActionCapabilitySelection(["Settings.Provider"])
+            let context = try await directory.snapshot(provider).prompt
             let text = context.markdown
             try require(text.contains("- `<" + path + " "), "Expanded Provider omitted saveSettings")
             try require(text.contains("- `Settings.Provider.confirmed`"), "Expanded Provider omitted confirmed")
             let catalog = try CapabilityRegistry(
-                actions: mount.view().loadedDeclarations.map { .init(alias: $0.path.description, declaration: $0) })
+                actions: directory.project(provider).declarations.map {
+                    .init(alias: $0.path.description, declaration: $0)
+                })
             var trace = GenerationTrace(capabilities: catalog)
             try trace.append(#"<Settings.Provider.saveSettings requestID="probe"/>"#)
             trace.finish()
@@ -100,14 +102,10 @@
             let bindings = try services.actions.catalog().entries.filter { $0.path == identifier }
             let protocols = Set(bindings.flatMap(\.protocols))
             try require(protocols == [.action, .tool], "Provider save missing an execution route")
-            try mount.unload("Settings.Provider")
             try require(
-                !mount.view().loadedDeclarations.contains { $0.path.description == path }, "Provider stayed loaded")
-            try mount.load("Settings.Provider")
-            try mount.load("Settings.Models")
-            let evicted = try await mount.treePrompt()
-            try require(!evicted.markdown.contains("- `<" + path + " "), "Displaced Provider still in prompt")
-            let beforeSave = try await services.actions.treePrompt()
+                try context.manifest.verify(FunctionRequest(actionPath: identifier, parameters: call.parameters))
+                    == (), "Provider save failed manifest verification")
+            let beforeSave = try await directory.snapshot(.init()).prompt
             try require(!beforeSave.markdown.contains("- `<" + path + " "), "Provider loaded before native save")
             let requests = services.uiContainer.settings.requests
             guard case .draft(var draft) = try await requests.submit(.restore) else {
@@ -118,7 +116,7 @@
                 case .draft(let saved) = try await requests.submit(.restore),
                 saved.writerThinking == draft.writerThinking
             else { throw CompositionAcceptanceFailure.assertion("Internal Provider save did not persist the change") }
-            let actual = try await services.actions.treePrompt()
+            let actual = try await directory.snapshot(.init()).prompt
             try require(!actual.markdown.contains("- `<" + path + " "), "Native save expanded the host prompt")
         }
 

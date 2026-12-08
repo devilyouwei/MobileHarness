@@ -2,7 +2,7 @@
 
 These tests cover role runtime, cognition and cross-module workflows. Fixtures replace models, devices, PCM and selected presentation endpoints. Workflows bind the production Actions, Gateway and Storage interfaces where applicable.
 
-Core covers configuration, mounted Actions, foreground Tasks, communication, failures and generation rounds. Assistant covers conversation, parsing, history and resources. Photographer covers capture and tracking. SpeechPerception covers audio input. Writer covers delegation, editing and publishing.
+Core covers configuration, Actions prompt selection and usage counting, foreground Tasks, communication, failures and generation rounds. Assistant covers conversation, parsing, history and resources. Photographer covers capture and tracking. SpeechPerception covers audio input. Writer covers delegation, editing and publishing.
 
 ## Test levels
 

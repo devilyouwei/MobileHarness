@@ -839,10 +839,10 @@ private actor PreviewSaveProbe {
         children: [
             .init(path: "Camera", summary: "Camera", states: [reader])
         ])
-    let first = try ActionCapabilityMount(root: root, startup: ["Camera"])
-    let second = try ActionCapabilityMount(root: root, startup: ["Camera"])
-    let one = try await first.treePrompt()
-    let two = try await second.treePrompt()
+    let directory = try ActionCapabilityDirectory(root: root)
+    let camera = ActionCapabilitySelection(["Camera"])
+    let one = try await directory.snapshot(camera).prompt
+    let two = try await directory.snapshot(camera).prompt
     #expect(one.media.count == 7 && two.media.count == 7)
     #expect(one.media.map(\.reference) == two.media.map(\.reference))
     #expect(try previews.snapshot().images.map(\.id) == ids)
@@ -859,8 +859,7 @@ private actor PreviewSaveProbe {
     try await previews.load(ids)
     #expect(try previews.snapshot().images.count == 7)
     await previews.clear()
-    #expect(try await first.treePrompt().media.isEmpty)
-    #expect(try await second.treePrompt().media.isEmpty)
+    #expect(try await directory.snapshot(camera).prompt.media.isEmpty)
     #expect(previews.catalog.isEmpty)
     #expect(throws: CameraControlError.photoUnavailable) { _ = try previews.original(ids[0]) }
     try previews.open()

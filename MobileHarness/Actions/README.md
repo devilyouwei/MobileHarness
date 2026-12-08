@@ -15,7 +15,7 @@ Actions assembles capability context from bound declarations, Node-owned documen
 ```mermaid
 flowchart LR
     App -->|makeBusiness, configureBusiness, start, stop| Root[ActionsContainer]
-    Agents -->|mount, context, State reads and observation| Root
+    Agents -->|directory queries, projection, rendering, State reads and observation| Root
     Agents -->|enqueue, execute, control, scope and lease management| Engine[Actions execution engine]
     Root -->|owns| Engine
     Engine -->|start, control and terminal feedback or direct completion| Agents
@@ -26,13 +26,13 @@ flowchart LR
 | --- | --- |
 | [Business assembly](Composition/ActionsBusinessAssembly.swift) | App calls `makeBusiness` to obtain the root and native host capabilities. After foundation startup, `configureBusiness` returns [business bindings](Composition/ActionsBusinessBindings.swift) for the host, including settings, voice, artifacts and presentation. |
 | [Installed execution catalog](ActionsContainer.swift) | `catalog()` describes the functions registered in this host, including native-only handlers. Callers receive descriptors. |
-| [Capability directory](Composition/CapabilityModules.swift) | `capabilityTree()` exposes the installed, discoverable Actions, State readers and System controls. See the [App capability tree](Tree/README.md#app-capability-tree) and [System root](Tree/README.md#root-capability-tree) for canonical addresses. |
-| [Mount and observation](ActionsContainer.swift) | `capabilitySessions` owns caller-local directory commands and immutable tree snapshots. `makeMount` remains a low-level value projection. The container also exposes `perform`, `treePrompt`, `getState` and `observeState`. Actions owns prompt visibility and replacement. |
+| [Capability directory](Support/Contracts/CapabilityTree/README.md) | `capabilityDirectory()` returns the stateless `ActionCapabilityDirectory` over the installed Actions, State readers and System commands, assembled by [CapabilityModules](Composition/CapabilityModules.swift). See the [App capability tree](Tree/README.md#app-capability-tree) and [System root](Tree/README.md#root-capability-tree) for canonical addresses. |
+| [State observation](ActionsContainer.swift) | `observeState` reports committed changes of installed State paths. The directory reads any installed State with `readState(path:)`. Callers own prompt selection, retention and usage counting; Actions keeps no caller state. |
 | [Model-facing prompts](Composition/ActionPrompts.swift) | Two independent parts that the caller places: `ActionShellPrompt` (call forms, Channel scheduling, wait, failures and limits) and `ActionTreePrompt` (the sampled collapsible tree with State media). The Shell text describes the tree that follows it. `ActionCallLimits.callsPerScope` is the call bound shared with callers. |
 | [Execution engine](Support/Contracts/ActionExecutionEngine.swift) | Agents binds feedback and uses the engine for scheduled calls, direct calls, controls, batch settlement, cancellation and resource leases. |
 | [Preparation port](Support/Contracts/ActionsExecutionPort.swift) | The Shell calls `prepare`, consumes the single-use credential with `execute`, or releases it with `discard`. |
 
-Scheduled calls return an execution ID at admission. Bind execution feedback before submitting scheduled work to receive starts, control updates and terminal results. Tools return their ActionCompletion directly. The execution engine retains its batch boundaries, cancellation, resource leases and result ledger. A scheduled call derives its Channel from its owning Node path. System marks caller-local commands on the declaration contract for dispatch to the bound mount.
+Scheduled calls return an execution ID at admission. Bind execution feedback before submitting scheduled work to receive starts, control updates and terminal results. Tools return their ActionCompletion directly. The execution engine retains its batch boundaries, cancellation, resource leases and result ledger. A scheduled call derives its Channel from its owning Node path. System marks its session commands with the `.session` route; the caller applies them through `SystemActionApp.perform` with its own `SystemSession`.
 
 ## Three trees
 
@@ -41,7 +41,7 @@ All three structures use the same canonical addresses. For `Speech.Playback.spea
 | Tree | Owning implementation | State and lifetime |
 | --- | --- | --- |
 | Capability tree | `CapabilityModules.tree` and `ActionCapabilityNode` | Immutable inventory of bound Actions, State readers, Node metadata and Instructions retained by ActionsContainer. |
-| Prompt tree | `ActionCapabilityMount`, `ActionCapabilitySessions` and `ActionTreePrompt` | Caller/session selections over the capability tree, projected into a localized view and sampled request snapshot. |
+| Prompt tree | `ActionCapabilityDirectory`, `ActionTreePrompt`, `ActionCallManifest` and `ActionCapabilitySnapshot` | A caller-supplied selection projected into a localized view, sampled request snapshot and manifest. Actions retains no selection between requests. |
 | Channel scheduling tree | `ChannelScheduler` and `ChannelTree` | Live phase queues, running slots and forwarded-phase tracking owned by the Shell actor. Business Channels are shared across sources. |
 
 ### Capability tree
@@ -72,11 +72,11 @@ Production assembly indexes canonical function paths and projects each installed
 
 ### Prompt tree
 
-The prompt tree is the caller's mounted projection of the capability tree. `ActionCapabilityMount` holds load selections by value. ActionsContainer retains a default mount and offers `makeMount(startup:)` for independent consumers. `ActionCapabilitySessions` manages role/session mounts, their load history and context publication. System, configured startup selections and their required content form the resident base. Required children follow their selected parent. See the [mount and session design](Support/Contracts/CapabilityTree/README.md).
+The prompt tree is a caller's projection of the capability tree. The caller passes an explicit `ActionCapabilitySelection`; the root is always presented, and required children follow their selected parent. The directory keeps no selection, load history, usage count or GlobalState value between calls. Agents owns startup residency, load and unload, retention and counting. See the [directory design](Support/Contracts/CapabilityTree/README.md) and [Agent context](../Agents/Support/Context/README.md).
 
-Loading a Node exposes its direct bound Actions, States and Instructions and lists its child summaries. Loading `Web`, for example, exposes its operations and screenshot State. An exact member or deep Node load includes its ancestors as navigation context. Unload releases the named dynamic selection, with `recursive: true` also releasing descendant selections. Shared visibility from other selections and resident content contributes to the next view. Load/unload changes prompt visibility. Business services follow the execution root's lifetime, and installed functions remain independently callable.
+Selecting a Node exposes its direct bound Actions, States and Instructions and lists its child summaries. Selecting `Web`, for example, exposes its operations and screenshot State. An exact member or deep Node path includes its ancestors as navigation context. Overlapping paths merge once, so removing one path keeps members another path still presents. Selection changes prompt visibility only. Business services follow the execution root's lifetime, and installed functions remain independently callable.
 
-The diagram shows part of a mount after loading `Speech` and `Speech.Playback`. Member leaves become content inside their owning Node's chapter. Child Nodes retain their own headings and expansion state.
+The diagram shows part of a view for a selection of `Speech` and `Speech.Playback`. Member leaves become content inside their owning Node's chapter. Child Nodes retain their own headings and expansion state.
 
 ```mermaid
 flowchart TB
@@ -87,13 +87,13 @@ flowchart TB
     System --> Editor["Editor · unexpanded<br/>summary · Action and State counts"]
 ```
 
-`ActionTreePrompt` walks the mounted view in deterministic depth-first order. Each Node's section groups its selected Actions, States and Instructions and then recurses into child headings. Empty groups and missing or blank guides are omitted. Action entries include canonical XML signatures, supported single/paired forms, parameter requiredness and constraints, documented results and controls. State entries include schemas, field meanings, hints for missing sampled keys and sampled values. An unexpanded heading shows its summary, expansion status and recursive member counts. Localization selects the request language with English fallback. `ActionTreePrompt.Options` controls the included content, and an explicit UTF-8 byte budget rejects overflow. See the [prompt renderer](Support/Contracts/CapabilityTree/ActionTreePrompt.swift).
+`ActionTreePrompt` walks the projected view in deterministic depth-first order. Each Node's section groups its selected Actions, States and Instructions and then recurses into child headings. Empty groups and missing or blank guides are omitted. Action entries include canonical XML signatures, supported single/paired forms, parameter requiredness and constraints, documented results and controls. State entries include schemas, field meanings, hints for missing sampled keys and sampled values. An unexpanded heading shows its summary, expansion status and recursive member counts. Localization selects the request language with English fallback. `ActionTreePrompt.Options` controls the included content, and an explicit UTF-8 byte budget rejects overflow. See the [prompt renderer](Support/Contracts/CapabilityTree/ActionTreePrompt.swift).
 
-`treeSnapshot` freezes the selection and localized view and reads each visible State once for that sample. `treePrompt` returns the sampled `ActionTreePrompt` directly. Its `markdown` carries the tree text, and `media` carries described raw image/audio attachments associated with State paths. A failed State read appears as a JSON string in that State's Value and sampling continues. Request cancellation propagates. App-owned readers observe shared service facts. System's `GlobalState` binds to an immutable snapshot of the selected caller's string cache, including an empty map. `perform` commits mount/cache commands only after success through SystemActionApp's injected SystemSession port. `getState(path:)` can read any installed State directly. See the [System root](Tree/README.md#root-capability-tree).
+`ActionCapabilityDirectory.snapshot(_:)` projects a selection, reads each presented State once and renders it. The resulting `ActionCapabilitySnapshot` carries the view, the sampled `ActionTreePrompt` and its `ActionCallManifest`. `markdown` carries the tree text, and `media` carries described raw image/audio attachments associated with State paths. A failed State read appears as a JSON string in that State's Value and sampling continues. Request cancellation propagates. App-owned readers observe shared service facts. System's `GlobalState` renders the string dictionary the caller supplies, including an empty map. `readState(path:)` reads any installed State directly. See the [System root](Tree/README.md#root-capability-tree).
 
-The same frozen snapshot exposes structured declarations, `view.toolContexts(under:)`, scoped Instructions and Markdown subtree/size queries. Tool contexts contain canonical paths, localized descriptions and scalar parameter schemas. Agents selects provider names, assembles its request and encodes media. Actions supplies a separate `ActionShellPrompt` describing call forms, ordering, wait and failures for the tree that follows. See the [prompt interfaces](Composition/ActionPrompts.swift).
+The same frozen snapshot exposes structured declarations, `view.toolContexts(under:)`, scoped Instructions and Markdown subtree, alternative-selection and size queries. Tool contexts contain canonical paths, localized descriptions and scalar parameter schemas. Actions therefore supports both Action call text and native Tool definitions from one projection, and the caller chooses which to present. Agents selects provider names, assembles its request and encodes media. Actions supplies a separate `ActionShellPrompt` describing call forms, ordering, wait and failures for the tree that follows. See the [prompt interfaces](Composition/ActionPrompts.swift).
 
-With bounded dynamic loading, the Shell captures eligible mount usage before scheduling and credits it once after successful admission. New context publications age usage and release idle selections, while load pressure replaces low-use selections. The optional `promptBytes` tie-breaker compares remaining Markdown sizes using the latest observed State sizes. Snapshot inspection reuses the frozen publication. Retention belongs to ActionCapabilitySessions. See the [usage and replacement policy](Support/Contracts/CapabilityTree/README.md).
+The manifest lists the Nodes, Actions and States a rendering presented with their UTF-8 cost. `verify(_:scope:)` checks that a resolved call names a presented Action with a supported form and well-typed arguments. Callers use it to verify model calls and to budget their selections; Actions never learns the outcome. See [manifest and verification](Support/Contracts/CapabilityTree/README.md#manifest-and-verification).
 
 ### Channel scheduling tree
 
@@ -149,7 +149,7 @@ The module root owns the [Node, Action and State macros](ActionMacros.swift), Ac
 | [Camera](Tree/Camera/README.md) | Capture, camera control and the attachment-based settings album operation. |
 | [History](Tree/History/README.md) | Record queries, full reads, mutations, title jobs and archive change notifications. |
 | [NexArm](Tree/NexArm/README.md) | Connection recovery, finite motion, manual control, person following from published pose observations, motor arbitration and actual feedback. |
-| [System root app](Tree/README.md) | Hosts the app directory and role/session GlobalState. set and unset update that state. Wait runs on the source root Channel. Load and unload operate on the caller's prompt mount. `send` delivers peer messages through an injected port. The [execution Shell](Support/Shell/README.md) owns ordering, cancellation and settlement for scheduled Actions. |
+| [System root app](Tree/README.md) | Hosts the app directory and role/session GlobalState. set and unset update that state. Wait runs on the source root Channel. Load and unload validate their arguments in Actions and apply them to the caller's session. `send` delivers peer messages through an injected port. The [execution Shell](Support/Shell/README.md) owns ordering, cancellation and settlement for scheduled Actions. |
 | [Speech](Tree/Speech/README.md) | Speaking policy, playback, listening, detection and native voice sessions. |
 | [Task](Tree/Task/README.md) | Foreground task State, lifecycle, recovery and task progress presentation. |
 | [UI](Tree/UI/README.md) | Callable presentation and interaction facades using UI-owned protocols. Generic GUI observations remain app-owned; feature observations live with their feature Apps. |
@@ -170,14 +170,13 @@ flowchart TB
     Declarations["Node declarations and bound services"] --> Assembly["BehaviorAssembly · Action / Tool bindings"]
     Assembly --> Catalog["Installed execution catalog"]
     Assembly --> Tree["CapabilityModules.tree · capability tree"]
-    Tree --> Sessions["ActionCapabilitySessions · prompt mounts"]
-    Sessions --> Context["Snapshot · sampled ActionTreePrompt and Tool contexts"]
-    Context --> Caller["Caller"]
-    Caller -->|load and unload| Sessions
+    Tree --> Directory["ActionCapabilityDirectory · stateless projection"]
+    Caller["Caller"] -->|explicit selection and GlobalState| Directory
+    Directory --> Context["Snapshot · sampled ActionTreePrompt, manifest and Tool contexts"]
+    Context --> Caller
     Caller -->|ActionCall or ToolCall| Prepare["Shell admission · ActionsContainer.prepare"]
     Catalog --> Prepare
     Prepare -->|scheduled phase and credential| Channels["ChannelTree · route and wait for readiness"]
-    Channels -.->|accepted admission usage| Sessions
     Prepare -->|direct call and credential| Direct["Direct Tool dispatcher"]
     Channels --> Permit["Resource admission · live execution permit"]
     Direct --> Permit
@@ -199,7 +198,7 @@ Macros emit canonical declarations and factories. CapabilityModules explicitly b
 
 Actions checks service availability, execution session/generation, native ownership, business preconditions and permits; it does not authorize role names. App State is shared and has no media-owner or per-State grant filter.
 
-Direct consumers can observe installed App State paths through [State observation](Support/Contracts/README.md#observing-installed-state). An App can bind its committed changes to the same reader used by prompts. Prompt mount changes affect reflection only.
+Direct consumers can observe installed App State paths through [State observation](Support/Contracts/README.md#observing-installed-state). An App can bind its committed changes to the same reader used by prompts. Prompt selections affect reflection only.
 
 ## Lifecycle, bounds and failures
 
@@ -320,7 +319,7 @@ Binding indexing and execution descriptor projection belong to Support/Call/Acti
 
 ## Shared app-owned media State
 
-Multimodal State belongs to its app and is shared by all consumers that load its node. Bound State reads take no scope, session or Agent identity. The mount assembles current text and all available raw attachments without requiring a context binding or per-State grant. Model-request filtering belongs to the consumer. CameraPreviewStore owns original and prepared preview bytes in Actions memory, not StorageCache. Capture publishes images to shared preview State; closing Camera joins pending save work and clears the entire preview catalog and attachment array. Explicit save alone persists photos through the injected media repository. Existing resource leases, hardware execution ownership, generation checks and native rendering validity remain execution/lifecycle mechanisms rather than media ownership.
+Multimodal State belongs to its app and is shared by all consumers that load its node. Bound State reads take no scope, session or Agent identity. A snapshot assembles current text and all available raw attachments without requiring a context binding or per-State grant. Model-request filtering belongs to the consumer. CameraPreviewStore owns original and prepared preview bytes in Actions memory, not StorageCache. Capture publishes images to shared preview State; closing Camera joins pending save work and clears the entire preview catalog and attachment array. Explicit save alone persists photos through the injected media repository. Existing resource leases, hardware execution ownership, generation checks and native rendering validity remain execution/lifecycle mechanisms rather than media ownership.
 
 
 ## Business presentation ownership

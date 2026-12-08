@@ -225,8 +225,9 @@ func modelCanEnterQuietAndSettleBeforeTheNextSpeechInput(literal: Bool) async th
         try ActionCapabilityNode(path: $0, summary: $0)
     }
     let mounted = AgentActionSessions()
-    try mounted.registerAppStates(
-        in: ActionCapabilityNode(path: "", summary: "System", children: otherStartupNodes + [speechNode]))
+    try mounted.bind(
+        ActionCapabilityDirectory(
+            root: .init(path: "", summary: "System", children: otherStartupNodes + [speechNode])))
     let agent = try AssistantAgent(
         actionSessions: mounted, inputDecision: decision, fullDuplex: true, speechSessionID: "s",
         chat: model, listening: coordinator, context: context)

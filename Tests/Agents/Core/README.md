@@ -16,11 +16,13 @@ AgentConfigurationTests covers role bundle discovery, missing descriptors, rejec
 
 ## Actions context consumption
 
-MountedActionDispatchTests verifies that the Actions declaration drives normal XML resolution and selects the caller mount. It covers paired-group rejection, isolation across mounts, declared scheduling channels and the Task and Speech transition contracts.
+MountedActionDispatchTests verifies that the Actions declaration drives normal XML resolution and that a session command changes only its role's selection. It covers paired-group rejection, isolation across roles, declared scheduling channels and the Task and Speech transition contracts.
 
 AgentTriggerRuntimeTests uses fake time and observable Actions States to verify timed evaluation, bounded busy retries, compound predicates, and occurrence identity. ContainerContextTests checks production Speech and Task notifications and typed Assistant admission while a user goal is open.
 
-ContainerContextTests builds a production Actions capability tree for AgentActionSessions. It checks sampling across load and unload, direct Task.current reads at either mount state, unknown role mounts and session closure.
+ContainerContextTests builds a production Actions capability directory for AgentActionSessions. It checks sampling across load and unload, startup residency per role, direct Task.current reads regardless of selection, unknown roles, session closure and stale publications after reopening.
+
+AgentPromptSelectionTests covers the Agent-owned selection state machine: startup residency, required children, reconfiguration, recursive unload, capacity ranking by actual use, the eight-publication usage window, the promptBytes tie-break and its replay, configuration validation, transactional session commands with GlobalState capacity, role isolation, and usage counting that accepts only calls the publication's manifest verifies and drops credits from an earlier session generation.
 
 Synthetic shared/Qwen fixtures bind app-owned States through Actions trees. Private application-environment and Writer workflow assertions inspect their own role through test access rather than publishing private context globally. Clock formatting and public Diagnostics behavior belong to [Actions authoring tests](../../Actions/Contracts/ActionAuthoringTests.swift); native device mechanisms belong to [PlatformKit](../../PlatformKit/README.md).
 

@@ -681,10 +681,11 @@ func executionInterruptionPreservesTaskAndMountedApps(control: String, mode: Str
     let repository = try AgentContextRepository(agent: .assistant, scope: UUID().uuidString, state: initial)
     let publicContext = try fixtureActionSessions()
     try publicContext.open(session: session)
-    let access = try AgentConfigurations.appAccess(named: "Assistant")
-    let load = try #require(ActionIdentifier(path: "load"))
-    _ = try publicContext.mountedApps(
-        session: session, role: "assistant", access: access, operation: load, arguments: ["path": "Camera"])
+    let configuration = try AgentConfigurations.actionContext(named: "Assistant")
+    _ = try publicContext.perform(
+        try #require(ActionIdentifier(path: "load")), arguments: ["path": "Camera"], session: session,
+        role: "assistant",
+        configuration: configuration)
     let model = ChatFixture()
     let agent = try AssistantAgent(actionSessions: publicContext, chat: model, context: repository)
     _ = try await bindSpeechRequests(agent)
@@ -715,8 +716,8 @@ func executionInterruptionPreservesTaskAndMountedApps(control: String, mode: Str
     let request = try #require(await model.requests.last)
     #expect(request.messages.contains { $0.role == .system && $0.content.contains("Camera.close") })
     try await agent.receive(AssistantSessionControl.cancelSession.input(sessionID: session))
-    await #expect(throws: ActionCapabilitySessionError.closed) {
-        try await publicContext.treePrompt(session: session, role: "assistant")
+    await #expect(throws: AgentActionSessions.SessionError.closed) {
+        try await publicContext.snapshot(session: session, role: "assistant")
     }
     await agent.stop()
 }

@@ -63,12 +63,26 @@ public final class SystemActions: Sendable {
 
     @Action(name: "set")
     public func set(key: String, value: String) throws {
+        try Self.validateKey(key)
+        guard value.utf8.count <= Self.maximumValueBytes else {
+            throw ActionArguments.ValidationError.invalidValue("value")
+        }
         try requireSession().set(value, for: key)
     }
 
     @Action(name: "unset")
     public func unset(key: String) throws {
+        try Self.validateKey(key)
         try requireSession().unset(key)
+    }
+
+    static let maximumKeyBytes = 64
+    static let maximumValueBytes = 1024
+
+    private static func validateKey(_ key: String) throws {
+        guard !key.isEmpty, key.utf8.count <= maximumKeyBytes else {
+            throw ActionArguments.ValidationError.invalidValue("key")
+        }
     }
 
     @Action(name: "send", parameters: [.init("agent_id"), .init("text")])
@@ -86,7 +100,8 @@ public final class SystemActions: Sendable {
     }
 }
 
-/// The caller supplies its own session. A Node never resolves a global current mount.
+/// The caller's session behind the root session commands and GlobalState. Actions validates arguments and never
+/// stores the session's selections or values.
 public protocol SystemSession: Sendable {
     var globalValues: [String: String] { get }
     func load(_ path: String) throws

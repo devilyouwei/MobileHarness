@@ -123,7 +123,7 @@
         public let decisionStatus: @MainActor @Sendable (String) -> Void
         public let decisionConfiguration:
             (@Sendable () async throws -> (String?, (@Sendable () async throws -> ChatModel)?))?
-        public let capabilities: ActionCapabilityNode
+        public let capabilityDirectory: ActionCapabilityDirectory
         public let catalog: ActionCatalogSnapshot
         public let settings: any ProviderSettingsStaging
         public let discovery: any ProviderDiscoveryStaging
@@ -140,7 +140,7 @@
         public let decodeResources: @Sendable (String) throws -> ModelResourceViewSnapshot
         public let makeVoice: @MainActor (ActionsVoiceHost) throws -> ActionsVoiceExecution
         public init(
-            catalog: ActionCatalogSnapshot, capabilities: ActionCapabilityNode,
+            catalog: ActionCatalogSnapshot, capabilityDirectory: ActionCapabilityDirectory,
             presentForegroundTask: @escaping @MainActor @Sendable (ForegroundTaskJournal) -> Void = { _ in },
             editorRequests: UIRequests<EditorWindowRequest, String>? = nil,
             artifactStreaming: (any ArtifactStreaming)? = nil,
@@ -180,7 +180,7 @@
             self.decisionConfiguration = decisionConfiguration
             self.decisionStatus = decisionStatus
             self.inputQueueStatus = inputQueueStatus
-            self.capabilities = capabilities
+            self.capabilityDirectory = capabilityDirectory
             self.catalog = catalog
             self.settings = settings
             self.discovery = discovery

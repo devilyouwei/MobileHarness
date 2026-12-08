@@ -334,6 +334,8 @@ public actor AssistantChatWorker<State: AssistantChatState>: Agent {
     var modelCapabilities: CapabilityRegistry
     let usesActionTree: Bool
     var requestCatalog: CapabilityRegistry?
+    /// The current request's Actions publication and the manifest of declarations it presented.
+    var requestActionContext: (publication: AgentActionSessions.Publication, manifest: ActionCallManifest)?
     let language: @Sendable () -> String
     let prompt: @Sendable (CapabilityRegistry) throws -> String
     var hostCancellationInProgress = false

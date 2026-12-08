@@ -450,8 +450,9 @@ func qwenRun(_ scenario: QwenCase, provider: OpenAIChat, requestLimit: Int = 32)
         overrides: task.definitions + SystemActionApp.functions(messenger: actions)
     ) { try await effects.perform($0) }
     let state = AgentActionSessions()
-    try state.registerAppStates(
-        in: CapabilityModules.tree(for: assembly, startupPaths: Set(scenario.startupApps ?? [])))
+    try state.bind(
+        ActionCapabilityDirectory(
+            root: CapabilityModules.tree(for: assembly, requiredApps: Set(scenario.startupApps ?? []))))
     let history = AssistantHistoryStore()
     var initial = AssistantContextState()
     if let goal = scenario.taskGoal {
@@ -511,9 +512,10 @@ func qwenRun(_ scenario: QwenCase, provider: OpenAIChat, requestLimit: Int = 32)
             let current = snapshot.state.taskState
             let calls = await effects.calls.filter { $0.input == input.id }
             let task = current?.tasks.first { $0.id == current?.activeTaskID }
-            let access = try AgentConfigurations.appAccess(named: "Assistant")
-            let view = try state.mountedApps(session: session, role: agent.descriptor.id.rawValue, access: access)
-            func loadedPaths(_ node: ActionCapabilityMount.View) -> [String] {
+            let configuration = try AgentConfigurations.actionContext(named: "Assistant")
+            let view = try state.view(
+                session: session, role: agent.descriptor.id.rawValue, configuration: configuration)
+            func loadedPaths(_ node: ActionCapabilityView) -> [String] {
                 guard node.expanded else { return [] }
                 return [node.path] + node.children.flatMap(loadedPaths)
             }

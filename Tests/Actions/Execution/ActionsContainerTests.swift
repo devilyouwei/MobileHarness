@@ -629,7 +629,8 @@ func actionsEngineReservesChannelCapacityBeforePreparation() async throws {
     try await harness.root.stop()
 }
 
-@Test(.actionCatalog) @MainActor func actionsOwnMountUsageAtShellAdmission() async throws {
+/// Execution never consults a caller's prompt selection; the directory projects only what callers request.
+@Test(.actionCatalog) @MainActor func installedFunctionsRunIndependentlyOfPromptSelection() async throws {
     let path = ActionIdentifier(domain: "Expression", module: "", function: "setExpression")
     let root = ActionsContainer()
     try root.configure(
@@ -642,48 +643,20 @@ func actionsEngineReservesChannelCapacityBeforePreparation() async throws {
         ]))
     let engine = try root.configureExecution(resources: [])
     try root.start()
-    let sessions = root.capabilitySessions
-    let access = ActionCapabilitySessions.Configuration(startup: [])
-    let load = ActionIdentifier(domain: "", module: "", function: "load")
-    func publish(_ session: String) throws -> ActionCapabilityMount.View {
-        try #require(try sessions.prepareMount(session: session, role: "caller", access: access)).view
-    }
-    func request(_ session: String, path: ActionIdentifier) throws -> ScheduledAction {
-        try ScheduledAction(
-            envelope: .init(
-                schedulingScope: .group("input"),
-                context: .init(source: "caller", sessionID: session, inputID: "input")),
-            call: .init(actionPath: path, parameters: ["value": "1"]))
-    }
-    for session in ["used", "rejected", "tool"] {
-        try sessions.open(session: session)
-        _ = try sessions.perform(
-            load, arguments: ["path": "Expression"],
-            session: session, role: "caller", access: access)
-        for _ in 0..<7 { _ = try publish(session) }
-    }
-    let accepted = try request("used", path: path)
-    _ = try await engine.enqueue(invocation: accepted)
-    _ = try await engine.enqueue(invocation: accepted)
-    #expect(!accepted.admissionTicket.claimAdmissionObservation())
-    engine.closeAdmission()
-    await #expect(throws: (any Error).self) { try await engine.enqueue(invocation: request("rejected", path: path)) }
-    engine.open()
+    let directory = try root.capabilityDirectory()
+    #expect(try !directory.project(.init()).declarations.contains { $0.path == path })
+    let scheduled = try ScheduledAction(
+        envelope: .init(
+            schedulingScope: .group("input"), context: .init(source: "caller", sessionID: "s", inputID: "input")),
+        call: .init(actionPath: path, parameters: ["value": "1"]))
+    _ = try await engine.enqueue(invocation: scheduled)
     let owner = ExecutionOwner(endpoint: "caller", incarnation: "fixture", sessionID: "tool")
     let tool = FunctionInvocation(
         call: .init(actionPath: path, parameters: ["value": "1"]),
         context: .init(source: "caller", sessionID: "tool", inputID: "native"), executionID: UUID().uuidString,
         results: ActionReportStore(), executionOwner: owner)
     _ = try await engine.execute(tool, owner: owner)
-    #expect(try publish("used").loadedDeclarations.contains { $0.path == path })
-    for session in ["rejected", "tool"] {
-        #expect(try !publish(session).loadedDeclarations.contains { $0.path == path })
-    }
-    // Installed native functions remain callable after automatic prompt eviction.
-    _ = try await engine.execute(tool, owner: owner)
-    _ = try sessions.perform(
-        load, arguments: ["path": "Expression"],
-        session: "tool", role: "caller", access: access)
-    #expect(try publish("tool").loadedDeclarations.contains { $0.path == path })
+    #expect(try directory.project(.init(["Expression"])).declarations.contains { $0.path == path })
+    #expect(try !directory.project(.init()).declarations.contains { $0.path == path })
     try await root.stop()
 }

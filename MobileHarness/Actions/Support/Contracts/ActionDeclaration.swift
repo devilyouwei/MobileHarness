@@ -49,10 +49,11 @@ public struct ActionTagRuntime: Sendable {
 
 /// Immutable atomic metadata of the owning @Action. Nodes supply paths; Instructions teach workflows.
 public struct ActionDeclaration: Codable, Sendable, Equatable {
-    /// Installed dispatch route. Scheduled Actions use their node path at admission.
-    public enum Route: Codable, Sendable, Equatable {
+    /// Installed dispatch route. Scheduled Actions use their node path at admission. Session commands act on the
+    /// caller's session and are never scheduled.
+    public enum Route: String, Codable, Sendable, Equatable {
         case scheduled
-        case mounted
+        case session
     }
 
     public let path: ActionIdentifier

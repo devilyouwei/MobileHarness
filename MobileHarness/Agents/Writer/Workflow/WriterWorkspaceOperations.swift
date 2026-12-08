@@ -9,8 +9,8 @@ import UI
 
 extension WriterAgent {
     func toolPorts(input: AgentInput, preview: WriterPreview, supportsImages: Bool) throws -> WriterTools {
-        let library = try WriterControlDomain.library.projection(tree: actionTree)
-        let editing = try WriterControlDomain.editing.projection(tree: actionTree)
+        let library = try WriterControlDomain.library.projection(directory: actionDirectory)
+        let editing = try WriterControlDomain.editing.projection(directory: actionDirectory)
         let editingTools = try WriterControlDomain.editing.definitions(editing.registry)
         let libraryTools = try WriterControlDomain.library.definitions(library.registry)
         guard let delegateID = input.taskScope?.id else { throw CommunicationError.unauthorized }

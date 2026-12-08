@@ -10,7 +10,7 @@ Detailed implementation design belongs in the owning module and nested directory
 
 ## Part I — Architecture
 
-Actions owns its caller-local capability tree, directory commands, use-based replacement and the model-facing description of Action calls in two independent parts: the Shell scheduling guide and the sampled tree. Agents places them in its request, consumes immutable tree snapshots, renders the Observations data and submits calls; it owns no load/unload policy, hit accounting or automatic-eviction lifecycle. Both sides share `ActionCallLimits.callsPerScope`. See [Actions contracts](Actions/Support/Contracts/README.md).
+Actions owns the installed capability tree, every Action, State and Instruction definition including the root System commands, stateless projection, rendering, call verification and the model-facing description of Action calls in two independent parts: the Shell scheduling guide and the sampled tree. It keeps no caller state. Agents owns prompt selection, load/unload behavior, GlobalState values, usage counting and automatic eviction; it places Actions content in its request, renders the Observations data and submits calls. Both sides share `ActionCallLimits.callsPerScope`. See [Actions contracts](Actions/Support/Contracts/README.md).
 
 ### 1. Biomimetic design
 
@@ -66,7 +66,7 @@ flowchart TB
 
 **UI requests and native observations enter the responsible Agents directly**. **Perception roles** process audio, images and device observations; **cognitive roles** interpret intent, maintain goals and context, manage **conversation and Task scope** and coordinate specialized roles. Agents use deterministic processing or model inference to decide which operations to request. Role categories and their configuration are described in [Agents](Agents/README.md#agent-categories).
 
-Actions publishes a host-bound directory of Apps and Nodes. Each role sets its initial prompt mounts through startup configuration. System exposes load, unload, set, unset, wait and bare send. Load and unload update the caller's prompt view. Host code can invoke any installed capability and read a State by its path.
+Actions publishes a host-bound directory of Apps and Nodes. Each role sets its startup selection through configuration. System exposes load, unload, set, unset, wait and bare send. Load and unload update the caller's Agent-owned selection. Host code can invoke any installed capability and read a State by its path.
 
 Agents calls ActionsContainer through the direct execution interface. Actions owns Channel scheduling, resources and business validation. Scheduled calls return admission and deliver correlated start, control and terminal receipts. Direct Tool calls return their completion to the waiting caller. Gateway carries peer Agent messages and publications.
 
@@ -644,16 +644,17 @@ Face remains a persistent sibling of navigation. WindowHost overlays only the re
 
 ```mermaid
 flowchart LR
-    Startup["Role startup paths"] --> Mount["Caller-local Actions mount"]
-    Mount -->|Markdown and raw media| Request["Agent model request"]
+    Startup["Role startup paths"] --> Selection["Agent prompt selection"]
+    Selection -->|explicit selection| Directory["Actions directory snapshot"]
+    Directory -->|Markdown, manifest and raw media| Request["Agent model request"]
     Prompt["Role policy and output protocol"] --> Request
     History["History, peer facts and execution feedback"] --> Request
     Request --> Model["ModelKit"]
 ```
 
-Assistant consumes the Actions tree's Markdown, which includes loaded declarations, current State and App-owned workflow instructions. Available child summaries teach the model how to load deeper Nodes. Audio and images arrive as described byte attachments. Agents use PlatformKit to prepare size-limited JPEG copies for model requests and their request logs. The Agent message adapter appends selected State images with their descriptions in a dedicated user message. Audio attaches to the current user input. Unsupported media references remain in the context. A direct host State read remains available for installed paths at any mount state.
+Assistant consumes the Actions tree's Markdown, which includes loaded declarations, current State and App-owned workflow instructions. Available child summaries teach the model how to load deeper Nodes. Audio and images arrive as described byte attachments. Agents use PlatformKit to prepare size-limited JPEG copies for model requests and their request logs. The Agent message adapter appends selected State images with their descriptions in a dedicated user message. Audio attaches to the current user input. Unsupported media references remain in the context. A direct host State read remains available for installed paths regardless of any selection.
 
-A load or unload affects the next request. Each request freezes the model-visible call catalog and resamples mounted State. The role supplies identity, interaction and output policy. Actions reflects both XML Action signatures and native Tool input schemas. Writer adapts the selected Tool schemas to provider definitions for its library or selected workspace and adds its role-local tools. Peer visibility is based on the actual communication adapter.
+A load or unload affects the next request. Each request freezes the model-visible call catalog and manifest and resamples the selected States. The role supplies identity, interaction and output policy. Actions reflects both XML Action signatures and native Tool input schemas. Writer adapts the selected Tool schemas to provider definitions for its library or selected workspace and adds its role-local tools. Peer visibility is based on the actual communication adapter.
 
 The request preserves complete native call and result groups, then inserts current facts near the latest user input. See [Assistant](Agents/Assistant/README.md#request-state-assembly) and [Agent resources](Agents/README.md#role-configuration).
 
@@ -674,9 +675,9 @@ flowchart LR
     Media --> Agent
 ```
 
-App binds existing service instances through narrow interfaces and Actions-owned DiagnosticsSources callbacks. It holds no cross-module State registry. Actions' mount controls visibility; recursive Markdown includes expanded Nodes and unexpanded child summaries. Every loaded State uses the same typed sampling and reflection path. Reads do not start services, request permission, execute commands or confer execution authority. Native observation time and request sampling time remain distinct; cross-owner sampling is not atomic.
+App binds existing service instances through narrow interfaces and Actions-owned DiagnosticsSources callbacks. It holds no cross-module State registry. The caller's selection controls visibility; recursive Markdown includes expanded Nodes and unexpanded child summaries. Every loaded State uses the same typed sampling and reflection path. Reads do not start services, request permission, execute commands or confer execution authority. Native observation time and request sampling time remain distinct; cross-owner sampling is not atomic.
 
-AgentActionSessions forwards requests to Actions-owned caller mounts and exposes their frozen structured snapshots. AgentChatContextBuilder.actionTreeProjection consumes the complete ActionTreePrompt Markdown and media. Provider encoding, including any Base64 representation, belongs to the request adapter. Shared App images/audio have no session owner, State grant or dialog reset. App lifecycle clears shared media, such as Camera clearing previews on closure. Optional granular readers remain available.
+AgentActionSessions owns role selections and publishes frozen Actions snapshots. AgentChatContextBuilder.actionTreeProjection consumes the complete ActionTreePrompt Markdown, manifest and media. Provider encoding, including any Base64 representation, belongs to the request adapter. Shared App images/audio have no session owner, State grant or dialog reset. App lifecycle clears shared media, such as Camera clearing previews on closure. Optional granular readers remain available.
 
 Actions Apps declare read-only State and implement changes through their Actions. Agents retain typed conversation and scheduling data for their internal workflows. Diagnostics.Agents exposes lifecycle and queue activity only. See [Actions context](Actions/Support/Contracts/README.md#multimodal-state-interface) and [Agent context](Agents/Support/Context/README.md).
 
@@ -771,7 +772,7 @@ Paired Action and round boundaries keep the original execution identities. Contr
 | Boundary              | Contract                                                                                                                                                                                                                                                       |
 | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Function Token syntax | Natural text and restricted XML. The Action declaration authorizes a self-closing call, a start/end pair or both. Controls use self-closing tags outside groups. |
-| Mount control | System defines self-closing load, unload, set and unset. Assistant applies them to the caller’s Actions mount in emission order. |
+| Session commands | System defines self-closing load, unload, set and unset and validates their arguments. Assistant applies them to its own selection and GlobalState in emission order. |
 | FunctionToken         | An Agent-local text fragment, self-closing call or paired boundary. Its boundary is independent of provider tokenizer tokens and network fragments. Incremental parsing handles incomplete UTF-8 and markup across fragments.                                    |
 | ActionCall            | A resolved actionPath, channel and string parameter map. Agents resolves aliases and parameters against its effective catalog; text mapping, when configured, produces ordered calls through the same generation pipeline.                                     |
 | Paired Action boundaries | Start and end travel as ordered Action calls. The Shell matches instances, runs each phase on the selected lane, and delivers one logical terminal to the caller. |

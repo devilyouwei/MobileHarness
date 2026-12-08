@@ -258,7 +258,7 @@
             }
             return ActionsBusinessBindings(
                 catalog: try actions.catalog(),
-                capabilities: try actions.capabilityTree(),
+                capabilityDirectory: try actions.capabilityDirectory(),
                 presentForegroundTask: { taskPresentation.submit($0) },
                 editorRequests: artifactPresentation.requests, artifactStreaming: artifacts, writerArtifacts: exports,
                 writerModel: { [model] in

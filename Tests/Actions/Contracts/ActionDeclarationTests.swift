@@ -252,44 +252,67 @@ import Testing
     #expect(media.schema == .array(.image))
 }
 
-@Test(.actionCatalog) func rootGlobalStateIsBoundedAndIsolatedByMount() async throws {
+/// Records the effects a root session command forwards to the caller's session.
+private final class RecordingSystemSession: SystemSession, @unchecked Sendable {
+    var globalValues: [String: String] = [:]
+    var loads: [String] = []
+    var unloads: [(path: String, recursive: Bool)] = []
+    func load(_ path: String) throws { loads.append(path) }
+    func unload(_ path: String, recursive: Bool) throws { unloads.append((path, recursive)) }
+    func set(_ value: String, for key: String) throws { globalValues[key] = value }
+    func unset(_ key: String) throws { globalValues[key] = nil }
+}
+
+@Test(.actionCatalog) func rootSessionCommandsValidateArgumentsBeforeReachingTheCallerSession() async throws {
     let root = try CapabilityModules.tree(
         for: BehaviorAssembly(capabilityModules: [], rootFunctions: SystemActionApp.functions))
-    var mount = try ActionCapabilityMount(root: root)
-    let otherSession = mount
     #expect(
         Set(root.actions.map { $0.path.description }) == [
             "load", "unload", "set", "unset", "wait",
         ])
+    #expect(
+        Set(root.actions.filter { $0.route == .session }.map(\.path))
+            == Set(SystemActionApp.sessionCommands.map(\.path)))
     #expect(ActionIdentifier(path: "wait") == SystemActions.waitDeclaration.path)
     #expect(SystemActions.nodeDefinition.path.isEmpty)
     #expect(ActionIdentifier(path: ".wait") == nil)
     #expect(ActionIdentifier(path: "") == nil)
-    let markdown = try mount.treeMarkdown()
+    let directory = try ActionCapabilityDirectory(root: root)
+    let markdown = try directory.markdown(.init())
     #expect(markdown.contains("- `<load path="))
     #expect(markdown.contains("- `GlobalState`"))
     #expect(!markdown.contains("`System.") && !markdown.contains("<System."))
     #expect(ActionIdentifier(path: "System..wait") == nil)
+
+    let session = RecordingSystemSession()
     let set = SystemActions.setDeclaration.path
     let delete = SystemActions.unsetDeclaration.path
-    try mount.perform(set, arguments: ["key": "topic", "value": "album"])
-    try mount.perform(set, arguments: ["key": "topic", "value": "相册"])
+    #expect(
+        try SystemActionApp.perform(set, arguments: ["key": "topic", "value": "相册"], session: session)
+            == .value(#"{"key":"topic","operation":"set"}"#))
     #expect(throws: ActionArguments.ValidationError.missing("key")) {
-        try mount.perform(delete, arguments: ["path": "topic"])
+        try SystemActionApp.perform(delete, arguments: ["path": "topic"], session: session)
     }
-    #expect(throws: CapabilityTreeError.stateCapacity) {
-        try mount.perform(set, arguments: ["key": "topic", "value": String(repeating: "a", count: 1025)])
+    #expect(throws: ActionArguments.ValidationError.invalidValue("value")) {
+        try SystemActionApp.perform(
+            set, arguments: ["key": "topic", "value": String(repeating: "a", count: 1025)], session: session)
     }
-    let reader = try #require(mount.view().states.first)
+    #expect(throws: ActionArguments.ValidationError.invalidValue("key")) {
+        try SystemActionApp.perform(
+            set, arguments: ["key": String(repeating: "k", count: 65), "value": "a"], session: session)
+    }
+    #expect(throws: ActionExecutionError.invalidInvocation) {
+        try SystemActionApp.perform(SystemActions.waitDeclaration.path, arguments: [:], session: session)
+    }
+    #expect(session.globalValues == ["topic": "相册"])
+    let reader = try #require(try directory.project(.init(), globalState: session.globalValues).states.first)
     let snapshot = try await reader.read()
     #expect(try JSONDecoder().decode([String: String].self, from: snapshot.facts) == ["topic": "相册"])
-    #expect(try await mount.treePrompt().markdown.contains(#""topic":"相册""#))
-    #expect(otherSession.globalValues.isEmpty)
-    let restored = try ActionCapabilityMount(root: root, restoring: mount)
-    #expect(restored.globalValues == mount.globalValues)
-    try mount.perform(delete, arguments: ["key": "topic"])
-    try mount.perform(delete, arguments: ["key": "topic"])
-    #expect(mount.globalValues.isEmpty)
+    #expect(
+        try await directory.snapshot(.init(), globalState: session.globalValues).markdown.contains(
+            #""topic":"相册""#))
+    #expect(try SystemActionApp.perform(delete, arguments: ["key": "topic"], session: session) != .completed)
+    #expect(session.globalValues.isEmpty)
 }
 
 @Test(.actionCatalog) func appDirectoryPublishesAnnotatedSettingsAndHistoryOperations() throws {
@@ -314,24 +337,23 @@ import Testing
     }
 }
 
-@Test(.actionCatalog) @MainActor func freeFormCacheIsLocalToTheSelectedSession() async throws {
+@Test(.actionCatalog) @MainActor func globalStateRendersOnlyTheValuesTheCallerSupplies() async throws {
     let root = try CapabilityModules.tree(
         for: BehaviorAssembly(capabilityModules: [], rootFunctions: SystemActionApp.functions))
-    var mount = try ActionCapabilityMount(
-        root: root)
-    let original = mount
-    #expect(mount.view().states.map { $0.declaration.path.description } == ["GlobalState"])
-    try mount.perform(SystemActions.setDeclaration.path, arguments: ["key": "selected", "value": "one"])
-    for (snapshot, expected) in [(mount, ["selected": "one"]), (original, [:])] {
+    let directory = try ActionCapabilityDirectory(root: root)
+    #expect(try directory.project(.init()).states.map { $0.declaration.path.description } == ["GlobalState"])
+    for expected in [["selected": "one"], [:]] {
         let state = try #require(
-            snapshot.view().states.first { $0.declaration.path.description == "GlobalState" })
+            try directory.project(.init(), globalState: expected).states.first {
+                $0.declaration.path.description == "GlobalState"
+            })
         let value = try await state.read()
         #expect(try JSONDecoder().decode([String: String].self, from: value.facts) == expected)
     }
     #expect(SystemActions.waitDeclaration.tagForm == .both)
 }
 
-@Test(.actionCatalog) func systemOwnsPermanentRootAndSessionLocalCommands() throws {
+@Test(.actionCatalog) func systemOwnsPermanentRootAndSessionCommands() throws {
     let root = try CapabilityModules.tree(
         for: BehaviorAssembly(capabilityModules: [], rootFunctions: SystemActionApp.functions))
     let paths = Set(root.actions.map(\.path))
@@ -349,87 +371,48 @@ import Testing
     let list = AlbumActionApp.listDeclaration
     let app = try ActionCapabilityNode(
         path: "Album", summary: "Photos", actions: [list], instructions: ["en": "Select a photo"])
-    let fixture = try ActionCapabilityNode(
-        path: "", summary: "System", actions: root.actions,
-        children: [app], mountControls: root.mountControls)
-    var mount = try ActionCapabilityMount(root: fixture)
-    let otherSession = mount
-    #expect(mount.view().children.first?.loaded == false)
-    try mount.perform(SystemActions.loadDeclaration.path, arguments: ["path": ""])
-    try mount.perform(SystemActions.loadDeclaration.path, arguments: ["path": "Album"])
-    try mount.perform(SystemActions.loadDeclaration.path, arguments: ["path": "Album"])
-    #expect(mount.view(language: "de").children.first?.instructions == "Select a photo")
-    #expect(mount.view().children.first?.actions == [list])
-    #expect(otherSession.view().children.first?.loaded == false)
-    #expect(throws: CapabilityTreeError.unknownNode("Album.Missing")) { try mount.load("Album.Missing") }
-    #expect(throws: CapabilityTreeError.requiredNode("")) { try mount.unload("") }
-    try mount.perform(SystemActions.unloadDeclaration.path, arguments: ["path": "Album"])
-    #expect(mount.view().children.first?.children.isEmpty == true)
-    #expect(Set(mount.view().actions.map(\.path)) == paths)
-    let required = try ActionCapabilityNode(path: "", summary: "System", children: [app], requiredChildren: ["Album"])
-    var permanent = try ActionCapabilityMount(root: required)
-    #expect(permanent.view().children.first?.loaded == true)
-    #expect(throws: CapabilityTreeError.requiredNode("Album")) { try permanent.unload("Album") }
+    let directory = try ActionCapabilityDirectory(
+        root: .init(path: "", summary: "System", actions: root.actions, children: [app]))
+    #expect(try directory.project(.init()).children.first?.visible == false)
+    let session = RecordingSystemSession()
+    let load = SystemActions.loadDeclaration.path
+    #expect(
+        try SystemActionApp.perform(load, arguments: ["path": "Album"], session: session)
+            == .value(#"{"operation":"load","path":"Album"}"#))
+    _ = try SystemActionApp.perform(load, arguments: ["path": ""], session: session)
+    #expect(throws: ActionArguments.ValidationError.invalidValue("path")) {
+        try SystemActionApp.perform(load, arguments: ["path": String(repeating: "a", count: 257)], session: session)
+    }
+    #expect(session.loads == ["Album", ""])
+    let selected = try directory.project(.init(session.loads), language: "de")
+    #expect(selected.children.first?.instructions == "Select a photo")
+    #expect(selected.children.first?.actions == [list])
+    #expect(throws: ActionCapabilityError.unknownNode("Album.Missing")) {
+        try directory.project(.init(["Album.Missing"]))
+    }
+    #expect(Set(try directory.project(.init()).actions.map(\.path)) == paths)
+    let required = try ActionCapabilityDirectory(
+        root: .init(path: "", summary: "System", children: [app], requiredChildren: ["Album"]))
+    #expect(try required.project(.init()).children.first?.visible == true)
+    #expect(try required.isRequiredChild("Album") && !directory.isRequiredChild("Album"))
 }
 
-@Test(.actionCatalog) func systemUnloadOptionControlsDescendantSelections() throws {
-    let system = try CapabilityModules.tree(
-        for: BehaviorAssembly(capabilityModules: [], rootFunctions: SystemActionApp.functions))
-    let read = ActionDeclaration(path: try #require(ActionIdentifier(path: "Notes.Files.read")), doc: "Read")
-    let child = try ActionCapabilityNode(
-        path: "Notes.Files", summary: "Files", children: [.init(action: read)])
-    let parent = try ActionCapabilityNode(path: "Notes", summary: "Notes", children: [child])
-    let sibling = try ActionCapabilityNode(path: "NotesExtra", summary: "Neighbor")
-    let root = try ActionCapabilityNode(
-        path: "", summary: "System", actions: system.actions, children: [parent, sibling],
-        mountControls: system.mountControls)
+@Test(.actionCatalog) func systemUnloadForwardsItsRecursiveOption() throws {
     let unload = SystemActions.unloadDeclaration.path
-    let sessions = ActionCapabilitySessions()
-    try sessions.registerAppStates(in: root)
-    try sessions.open(session: "caller")
-    func perform(_ command: ActionIdentifier, _ arguments: [String: String]) throws -> ActionCompletion {
-        try sessions.perform(command, arguments: arguments, session: "caller", role: "test", access: .init(startup: []))
-    }
-    for recursive in [false, true] {
-        #expect(
-            try perform(SystemActions.loadDeclaration.path, ["path": child.path])
-                == .value(#"{"operation":"load","path":"Notes.Files"}"#))
-        #expect(try perform(unload, ["path": child.path, "recursive": String(recursive)]) == .completed)
-    }
-    #expect(throws: CapabilityTreeError.unknownNode("Missing")) { try perform(unload, ["path": "Missing"]) }
-    var mount = try ActionCapabilityMount(root: root)
-    try mount.load(sibling.path)
-    let baseline = try mount.treeMarkdown()
-    try mount.load(child.path)
-    let childOnly = try mount.treeMarkdown()
-    #expect(childOnly != baseline)
-    for flag: String? in [nil, "false"] {
-        try mount.load(parent.path)
-        var arguments = ["path": parent.path]
+    let session = RecordingSystemSession()
+    for flag: String? in [nil, "false", "true"] {
+        var arguments = ["path": "Notes"]
         arguments["recursive"] = flag
-        try mount.perform(unload, arguments: arguments)
-        #expect(try mount.treeMarkdown() == childOnly)
+        #expect(try SystemActionApp.perform(unload, arguments: arguments, session: session) == .completed)
     }
+    #expect(session.unloads.map(\.recursive) == [false, false, true])
     #expect(throws: ActionArguments.ValidationError.invalidValue("recursive")) {
-        try mount.perform(unload, arguments: ["path": parent.path, "recursive": "yes"])
+        try SystemActionApp.perform(unload, arguments: ["path": "Notes", "recursive": "yes"], session: session)
     }
-    #expect(try mount.treeMarkdown() == childOnly)
-    try mount.load(read.path.description)
-    let otherCaller = mount
-    let before = try mount.treeMarkdown()
-    try mount.perform(unload, arguments: ["path": parent.path, "recursive": "true"])
-    #expect(try mount.treeMarkdown() == baseline)
-    #expect(!mount.view().loadedDeclarations.contains { $0.path == read.path })
-    #expect(try otherCaller.treeMarkdown() == before)
-    #expect(otherCaller.view().loadedDeclarations.contains { $0.path == read.path })
-
-    var pinned = try ActionCapabilityMount(root: root, startup: [child.path])
-    try pinned.load(parent.path)
-    try pinned.perform(unload, arguments: ["path": parent.path, "recursive": "true"])
-    #expect(pinned.view().loadedDeclarations.contains { $0.path == read.path })
-    #expect(throws: CapabilityTreeError.requiredNode(child.path)) {
-        try pinned.perform(unload, arguments: ["path": child.path, "recursive": "true"])
+    #expect(throws: ActionArguments.ValidationError.invalidValue("path")) {
+        try SystemActionApp.perform(unload, arguments: ["path": " "], session: session)
     }
+    #expect(session.unloads.count == 3)
 }
 
 @Test(.actionCatalog) func nodeOwnedDocumentationAndOptionalGuidesAreLocalized() throws {
@@ -493,17 +476,18 @@ private func assertAppHierarchy(
             for: parent.path, actions: actions, states: states,
             localizedSummaries: [child.path: child.summaries],
             instructions: [child.path: ["en": "Child workflow."]]))
-    let root = try ActionCapabilityNode(path: "", summary: "System", children: [app])
-    var mount = try ActionCapabilityMount(root: root)
-    let initial = try mount.treeMarkdown()
+    let directory = try ActionCapabilityDirectory(root: .init(path: "", summary: "System", children: [app]))
+    func prompt(_ paths: [String]) throws -> ActionTreePrompt {
+        try ActionTreePrompt(view: directory.project(.init(paths)))
+    }
+    let initial = try prompt([]).markdown
     #expect(initial.contains("Actions: \(actions.count), States: \(states.count)."))
-    try mount.load(parent.path)
-    let parentPrompt = try ActionTreePrompt(view: mount.view())
+    let parentPrompt = try prompt([parent.path])
     let parentActions = actions.filter { $0.path.module.isEmpty }
     let parentStates = states.filter { $0.declaration.path.module.isEmpty }
     let childActions = actions.filter { !$0.path.module.isEmpty }
     let childStates = states.filter { !$0.declaration.path.module.isEmpty }
-    #expect(parentPrompt.actions == Set(parentActions.map(\.path)))
+    #expect(Set(parentPrompt.manifest.actions.map(\.path)) == Set(parentActions.map(\.path)))
     #expect(Set(parentPrompt.states.map(\.declaration.path)) == Set(parentStates.map(\.declaration.path)))
     #expect(parentPrompt.markdown.contains("### " + child.path + "\n"))
     #expect(
@@ -511,39 +495,27 @@ private func assertAppHierarchy(
             "Unexpanded. Actions: \(childActions.count), States: \(childStates.count)."))
     #expect(!parentPrompt.markdown.contains("Child workflow."))
 
-    try mount.load(child.path)
-    let expanded = try ActionTreePrompt(view: mount.view())
-    #expect(expanded.actions == Set(actions.map(\.path)))
+    let expanded = try prompt([parent.path, child.path])
+    #expect(Set(expanded.manifest.actions.map(\.path)) == Set(actions.map(\.path)))
     #expect(Set(expanded.states.map(\.declaration.path)) == Set(states.map(\.declaration.path)))
     #expect(expanded.markdown.contains("Root workflow.") && expanded.markdown.contains("Child workflow."))
-    try mount.load(child.path)
-    #expect(try mount.treeMarkdown() == expanded.markdown)
-    try mount.unload(child.path)
-    #expect(try mount.treeMarkdown() == parentPrompt.markdown)
-    try mount.load(child.path)
-    try mount.unload(parent.path)
-    try mount.unload(child.path)
-    #expect(try mount.treeMarkdown() == initial)
+    #expect(try prompt([child.path, parent.path, child.path]).markdown == expanded.markdown)
 
-    try mount.load(exact.description)
-    let leaf = try ActionTreePrompt(view: mount.view())
-    #expect(leaf.actions == Set(actions.filter { $0.path == exact }.map(\.path)))
+    let leaf = try prompt([exact.description])
+    #expect(Set(leaf.manifest.actions.map(\.path)) == Set(actions.filter { $0.path == exact }.map(\.path)))
     #expect(
         leaf.states.map(\.declaration.path) == states.filter { $0.declaration.path == exact }.map(\.declaration.path))
-    try mount.unload(exact.description)
-    #expect(try mount.treeMarkdown() == initial)
 }
 
 @Test(.actionCatalog) @MainActor func contextSelectsPackagedActionAndParameterLanguage() async throws {
     let assembly = try BehaviorAssembly(capabilityModules: [], rootFunctions: SystemActionApp.functions)
-    let root = try CapabilityModules.tree(for: assembly)
-    let mount = try ActionCapabilityMount(root: root)
+    let directory = try ActionCapabilityDirectory(root: CapabilityModules.tree(for: assembly))
     let action = SystemActions.loadDeclaration
     let table = try ActionLocalization.translations(for: [action])
     let translation = try #require(table["zh-Hans"]?[action.path.description])
     let parameter = try #require(translation.parameters["path"]?.description)
     #expect(!parameter.isEmpty)
-    let text = try await mount.treePrompt(language: "zh-Hans").markdown
+    let text = try await directory.snapshot(.init(), language: "zh-Hans").markdown
     #expect(text.contains(translation.description) && text.contains(parameter))
-    #expect(try mount.treeMarkdown(language: "fr").contains(action.doc))
+    #expect(try directory.markdown(.init(), language: "fr").contains(action.doc))
 }

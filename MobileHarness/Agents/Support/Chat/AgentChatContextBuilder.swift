@@ -7,33 +7,24 @@ import StorageCore
 
 /// Preserve provider call/result blocks when interleaving independent task rounds.
 public enum AgentChatContextBuilder {
-    /// The sampled Actions tree projected into one request: its Markdown, the State media manifests,
-    /// the State paths it read, and the messages with State media attached to the current user input.
+    /// The sampled Actions tree projected into one request: its Markdown, the manifest of presented declarations, the
+    /// State media manifests, the State paths it read, and the messages with State media attached to the current
+    /// user input.
     public struct ActionTreeProjection: Sendable {
         public let statePaths: [String]
         public let messages: [ChatMessage]
         public let markdown: String
+        public let manifest: ActionCallManifest
         public let stateMedia: String
         public let ephemeralImageIDs: Set<String>
     }
 
     public static func actionTreeProjection(
-        from sessions: AgentActionSessions, session: String, role: String,
+        from sessions: AgentActionSessions, publication: AgentActionSessions.Publication,
         messages: [ChatMessage], user: String, mediaTemplates: PromptTemplates,
         supportsImages: Bool, supportsAudioInput: Bool = false
     ) async throws -> ActionTreeProjection {
-        try await actionTreeProjection(
-            from: sessions, session: session, role: role, messages: messages, user: user,
-            mediaTemplates: mediaTemplates, supportsImages: supportsImages, supportsAudioInput: supportsAudioInput,
-            snapshot: nil)
-    }
-
-    static func actionTreeProjection(
-        from sessions: AgentActionSessions, session: String, role: String,
-        messages: [ChatMessage], user: String, mediaTemplates: PromptTemplates,
-        supportsImages: Bool, supportsAudioInput: Bool, snapshot: AgentActionSessions.MountedSnapshot?
-    ) async throws -> ActionTreeProjection {
-        let tree = try await sessions.treePrompt(session: session, role: role, snapshot: snapshot)
+        let tree = try await sessions.snapshot(of: publication).prompt
         let statePaths = tree.states.map { $0.declaration.path.description }.sorted()
         let images = tree.media.compactMap { media -> ContextImage? in
             if case .image(let image) = media.content {
@@ -87,8 +78,8 @@ public enum AgentChatContextBuilder {
                 "audio", variables: ["manifest": String(decoding: manifest, as: UTF8.self)])
         }
         return .init(
-            statePaths: statePaths, messages: projected, markdown: tree.markdown, stateMedia: stateMedia,
-            ephemeralImageIDs: projection.ephemeralIDs)
+            statePaths: statePaths, messages: projected, markdown: tree.markdown, manifest: tree.manifest,
+            stateMedia: stateMedia, ephemeralImageIDs: projection.ephemeralIDs)
     }
 
     struct StateImageProjection {

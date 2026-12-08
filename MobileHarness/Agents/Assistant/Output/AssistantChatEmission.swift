@@ -391,9 +391,13 @@ extension AssistantChatWorker {
             guard let call = event.actionCall else { continue }
             let modelGenerated: Bool
             if case .action = event { modelGenerated = true } else { modelGenerated = false }
+            // Usage counts what the model generated and the request presented, including cancelled or rejected work.
+            if modelGenerated, let context = requestActionContext {
+                actionSessions?.recordUse(of: call, manifest: context.manifest, publication: context.publication)
+            }
             try Task.checkCancellation()
             guard lifecycle == .running || lifecycle == .paused else { throw HarnessError.notRunning }
-            if modelGenerated, catalog.actions.contains(where: { $0.path == call.actionPath && $0.usesMount }) {
+            if modelGenerated, catalog.actions.contains(where: { $0.path == call.actionPath && $0.runsInSession }) {
                 try reserveGeneratedCall(count: &count)
                 let id = UUID().uuidString
                 let originatingRound = roundID
@@ -403,7 +407,7 @@ extension AssistantChatWorker {
                         .init(id: id, path: call.actionPath.description, tool: false, native: nil, modelGenerated: true)
                     )
                 }
-                let result = try await dispatchMountedAction(call, input: input, callID: id)
+                let result = try await performSessionCommand(call, input: input, callID: id)
                 if let originatingRound, roundID == originatingRound,
                     let index = roundCalls.firstIndex(where: { $0.id == result.callID })
                 {

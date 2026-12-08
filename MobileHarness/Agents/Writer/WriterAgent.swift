@@ -70,12 +70,12 @@ public actor WriterAgent: AgentReportingOnStop {
     var workspaceContexts: [String: WriterWorkspaceContext] = [:]
     var processed = 0
     var sequence: UInt64 = 0
-    let actionTree: ActionCapabilityNode
+    let actionDirectory: ActionCapabilityDirectory
     static let workspacePath = "Editor."
     private static let internalWorkspaceTools = ["start", "resume", "describe", "preview", "publish"]
 
-    public static func capabilities(tree: ActionCapabilityNode) throws -> CapabilityRegistry {
-        let editing = try WriterControlDomain.editing.projection(tree: tree).registry
+    public static func capabilities(directory: ActionCapabilityDirectory) throws -> CapabilityRegistry {
+        let editing = try WriterControlDomain.editing.projection(directory: directory).registry
         let lifecycle = try AgentConfigurations.registry(
             internalWorkspaceTools.map {
                 .init(path: workspacePath + (WriterControlDomain.functions[$0] ?? $0), alias: $0)
@@ -90,7 +90,7 @@ public actor WriterAgent: AgentReportingOnStop {
             ])
     }
     public init(
-        tree: ActionCapabilityNode, model: @escaping @Sendable () async throws -> ChatModel,
+        directory: ActionCapabilityDirectory, model: @escaping @Sendable () async throws -> ChatModel,
         streaming: any ArtifactStreaming,
         history: WriterHistoryStore? = nil, executions: any WriterExecutionRepository,
         communications: any AgentMessageRepository, startBackground: WriterBackgroundExecution.Start? = nil,
@@ -105,14 +105,14 @@ public actor WriterAgent: AgentReportingOnStop {
         self.language = language
         island = WriterIslandPresentation(language: language)
         self.history = history
-        actionTree = tree
+        actionDirectory = directory
         self.model = model
         self.streaming = streaming
         let config = try AgentConfigurations.load(named: "Writer")
         descriptor = AgentDescriptor(
             category: config.category, publicationChannels: config.communication.publicationChannels,
             id: .writer, name: "Writer", inputs: config.inputKinds, executionContracts: config.executionFeedback,
-            outputs: [.toolCall, .communication, .control], capabilities: try Self.capabilities(tree: tree))
+            outputs: [.toolCall, .communication, .control], capabilities: try Self.capabilities(directory: directory))
         let pair = AsyncStream<OutputEnvelope>.makeStream(bufferingPolicy: .bufferingOldest(16))
         outputs = pair.stream
         continuation = pair.continuation

@@ -209,24 +209,20 @@ extension AgentConfiguration {
 
 @Test(.actionCatalog, arguments: ["en", "zh-Hans"])
 func assistantMountReflectsLocalizedActionsAndWorkflows(language: String) throws {
-    let root = try CapabilityModules.tree(for: fixtureActionAssembly())
-    var mount = try ActionCapabilityMount(
-        root: root, startup: AgentConfigurations.appAccess(named: "Assistant").startup)
-    let original = try ActionTreePrompt(view: mount.view(language: language)).markdown
+    let directory = try ActionCapabilityDirectory(root: CapabilityModules.tree(for: fixtureActionAssembly()))
+    let startup = try ActionCapabilitySelection(AgentConfigurations.actionContext(named: "Assistant").startup)
+    let original = try directory.markdown(startup, language: language)
     #expect(original.contains("## Camera\n"))
     #expect(!original.contains("<Camera.takePhoto"))
     // The System guide is part of the tree; call scheduling is in the separate Shell guide.
     #expect(original.contains(#"<set key="selectedMedia""#) && !original.contains("<wait></wait>"))
-    try mount.load("Camera")
-    let expanded = try ActionTreePrompt(view: mount.view(language: language)).markdown
+    let expanded = try directory.markdown(startup.adding(["Camera"]), language: language)
     let camera = try #require(CapabilityModules.instructions(for: "Camera", language: language))
     for line in camera.components(separatedBy: "\n") where line.hasPrefix("<Camera.") {
         #expect(expanded.contains(line))
     }
     #expect(expanded.contains("delaySeconds"))
     #expect(expanded.contains("- `<Camera.takePhoto"))
-    try mount.unload("Camera")
-    #expect(try ActionTreePrompt(view: mount.view(language: language)).markdown == original)
 }
 
 @Test(.actionCatalog, arguments: ["en", "zh-Hans"])
@@ -249,13 +245,11 @@ func cameraGuideUsesExecutableActionsAndKeepsCaptureSaveAndVideoDistinct(languag
 }
 
 @Test(.actionCatalog) func writerFileWorkflowAppearsOnlyAfterExpandingTheModule() throws {
-    let root = try CapabilityModules.tree(for: fixtureActionAssembly())
-    var mount = try ActionCapabilityMount(root: root, startup: ["Editor"])
-    let library = try ActionTreePrompt(view: mount.view()).markdown
+    let directory = try ActionCapabilityDirectory(root: CapabilityModules.tree(for: fixtureActionAssembly()))
+    let library = try directory.markdown(.init(["Editor"]))
     #expect(library.contains("### Editor.Files\n"))
     #expect(!library.contains("<Editor.Files.viewLines"))
-    try mount.load("Editor.Files")
-    let workspace = try ActionTreePrompt(view: mount.view()).markdown
+    let workspace = try directory.markdown(.init(["Editor", "Editor.Files"]))
     #expect(workspace.contains("Editor.Files.viewLines"))
 }
 

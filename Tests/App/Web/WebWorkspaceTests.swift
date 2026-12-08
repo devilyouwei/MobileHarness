@@ -415,13 +415,13 @@ private func webWindowInput(_ command: String, windowID: String? = nil, extra: [
         .init(data: png, width: 1, height: 1, mimeType: "image/png")
     }
     let assembly = try BehaviorAssembly(capabilityModules: [WebActionApp(page: BrowserPage(web: service))])
-    var mount = try ActionCapabilityMount(root: CapabilityModules.tree(for: assembly))
-    #expect(try await mount.treePrompt().media.isEmpty)
-    try mount.load("Web")
+    let directory = try ActionCapabilityDirectory(root: CapabilityModules.tree(for: assembly))
+    #expect(try await directory.snapshot(.init()).prompt.media.isEmpty)
+    let web = ActionCapabilitySelection(["Web"])
     var priorID: String?
     for turn in 1...2 {
         _ = try await service.perform("snapshot", invocation: webWindowInput("snapshot", windowID: window))
-        let context = try await mount.treePrompt()
+        let context = try await directory.snapshot(web).prompt
         let images: [ContextImage] = context.media.compactMap { item in
             if case .image(let image) = item.content { return image }
             return nil
@@ -448,12 +448,12 @@ private func webWindowInput(_ command: String, windowID: String? = nil, extra: [
             }
         }
         #expect(base[0].images == nil)
-        #expect(try await mount.getState(path: "Web.screenshot").images.first?.id == id)
+        #expect(try await directory.readState(path: "Web.screenshot").images.first?.id == id)
         priorID = id
     }
     #expect(page.snapshots == 2)
     try await service.pauseWindow(invocation: webWindowInput("pause", windowID: window))
-    #expect(try await mount.treePrompt().media.isEmpty)
+    #expect(try await directory.snapshot(web).prompt.media.isEmpty)
     await service.stop()
     await windows.stop()
 }

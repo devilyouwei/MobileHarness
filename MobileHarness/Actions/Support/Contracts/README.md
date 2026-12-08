@@ -38,21 +38,22 @@ Action/Tool requests and response encoding are protocol-neutral values. ActionNa
 
 Actions owns its capability tree and self-explanatory Markdown. Agent consumes the complete context and independently assembles the provider request. Actions exposes the structured view as well, but consumers do not need to reconstruct the Markdown hierarchy.
 
-The consumer entry is `mount.treePrompt()`, returning an immutable [ActionTreePrompt](CapabilityTree/ActionTreePrompt.swift) with two outputs:
+The consumer entry is `ActionCapabilityDirectory.snapshot(_:)` for an explicit selection. Its `prompt` is an immutable [ActionTreePrompt](CapabilityTree/ActionTreePrompt.swift) with three outputs:
 
 - `markdown` is the complete tree text, including Actions, parameters, States, values, Instructions and unexpanded child descriptions.
 - `media` is a flat ordered list of ActionTreeMedia. Each item contains an opaque reference, ready-to-use descriptive text and typed image/audio content holding the original bytes. It contains no State reader, Action declaration, schema or tree traversal requirement.
+- `manifest` lists the presented declarations with their byte costs and verifies calls against them.
 
-State is app-owned and shared across Agents. A reader takes no scope, session or Agent identifier. `treePrompt()` needs no context binding, and no State grant list is accepted by the mount. Loading a node includes its current States for every consumer; invocation grants remain a separate Action execution concern.
+State is app-owned and shared across Agents. A reader takes no scope, session or Agent identifier. A snapshot needs no context binding, and no State grant list is accepted by the directory. Selecting a node includes its current States for every consumer; invocation grants remain a separate Action execution concern.
 
 ```swift
-let tree = try await mount.treePrompt(language: "zh-Hans")
+let tree = try await directory.snapshot(selection, language: "zh-Hans").prompt
 // Consumer appends tree.markdown and routes tree.media by image/audio content.
 ```
 
-The context is assembled from one sampled mounted view. Reading its text and media does not sample again. References use owner path, modality and array position to avoid collisions when separate producers reuse a media ID. Markdown and media descriptions carry the same reference; consumers treat it as opaque. These are sequential per-State observations, not a cross-service atomic transaction. Unloaded States contribute neither values nor media on the next read.
+The context is assembled from one sampled projected view. Reading its text and media does not sample again. References use owner path, modality and array position to avoid collisions when separate producers reuse a media ID. Markdown and media descriptions carry the same reference; consumers treat it as opaque. These are sequential per-State observations, not a cross-service atomic transaction. States outside the next selection contribute neither values nor media.
 
-Granular APIs remain available: tree views, actions, states, samples, schemas and individual readers. They support inspection and specialized callers. Callers assembling structured input can read the mounted view and sampled values from the same prompt snapshot. ActionDeclaration.toolContext supplies the provider-independent argument schema. Low-level ActionTreePrompt.sampled still supports callers explicitly managing sampling and inspection.
+Granular APIs remain available: tree views, actions, states, samples, schemas and individual readers. They support inspection and specialized callers. Callers assembling structured input can read the projected view, sampled values and manifest from the same snapshot. ActionDeclaration.toolContext supplies the provider-independent argument schema. Low-level ActionTreePrompt.sampled still supports callers explicitly managing sampling and inspection.
 
 There is no serialized State envelope or media encoding layer. JSON/Base64 export and provider-specific content parts belong to Agent/provider adapters. Markdown contains text and media IDs, not bytes. The consumer pairs the State path and descriptions with its raw attachments; no Markdown parsing is needed to recover media. Text-only States do not produce multimodal entries.
 
@@ -64,7 +65,7 @@ Prompt sampling reads each visible State once. If a reader throws, its error des
 
 ## Capability directory
 
-[CapabilityTree](CapabilityTree/README.md) owns the bound directory, caller-local mounts, admission reference accounting, context publication and prompt snapshots.
+[CapabilityTree](CapabilityTree/README.md) owns the installed tree, stateless directory queries and projection, prompt rendering, the call manifest and frozen snapshots. It keeps no caller state.
 
 ## Validation and bounds
 
@@ -147,17 +148,17 @@ ActionInvocationSnapshot in FunctionRequest.swift captures the canonical functio
 
 ActionTagPhases is the internal start/end adapter. ActionTagRuntime exposes matching execution identity and ancestors; business values belong to private Node class storage. ActionFunction.supportingCallbacks registers pause/resume with the existing execution controller and restores the invocation context when those callbacks run.
 
-Markdown reflection uses the mount directly. Composition binds the packaged Action translations once to the tree. Both tree accessors select the requested language and fall back to English. By default the full text is returned. An explicit maximumBytes counts UTF-8 bytes including formatting and raises promptCapacity on overflow. Call load or unload, then treeMarkdown. Visible Nodes use recursive Markdown headings. An unexpanded Node shows its documentation and expansion status followed by `Actions: N, States: M.` for the available authorized subtree. Options.subtreeCounts controls this suffix independently of descriptions and invocation details. Zero counts remain explicit for State-only Nodes. Action attributes use one shared XML signature with optional markers, accepted values and documented constraints. Sampled States retain documented field meanings and hints for missing keys. Empty return values and controls are omitted. ActionTreePrompt.Options independently selects descriptions, invocation syntax, parameter details, returns, controls, State schemas, access labels, fields, values and instructions. Use sampled(view:options:) to include current State values and preserve typed attachments.
+Markdown reflection renders an explicit selection through the directory. Composition binds the packaged Action translations once to the tree. Both tree accessors select the requested language and fall back to English. By default the full text is returned. An explicit maximumBytes counts UTF-8 bytes including formatting and raises promptCapacity on overflow. Visible Nodes use recursive Markdown headings. An unexpanded Node shows its documentation and expansion status followed by `Actions: N, States: M.` for the available authorized subtree. Options.subtreeCounts controls this suffix independently of descriptions and invocation details. Zero counts remain explicit for State-only Nodes. Action attributes use one shared XML signature with optional markers, accepted values and documented constraints. Sampled States retain documented field meanings and hints for missing keys. Empty return values and controls are omitted. ActionTreePrompt.Options independently selects descriptions, invocation syntax, parameter details, returns, controls, State schemas, access labels, fields, values and instructions. Use sampled(view:options:) to include current State values and preserve typed attachments.
 
-Use synchronous treeMarkdown() for directory metadata and await treePrompt() for complete current text and media. Call sampled(view:) for granular inspection. State field names and explanations have independent stateFields and stateFieldDescriptions options. Fields and Parameters use nested Markdown lists.
+Use synchronous `directory.markdown(_:)` for directory metadata and await `directory.snapshot(_:)` for complete current text, media and manifest. Call sampled(view:) for granular inspection. State field names and explanations have independent stateFields and stateFieldDescriptions options. Fields and Parameters use nested Markdown lists.
 
 State declarations and bound readers use canonical paths. Agent-specific contextAlias and resetSession hooks are removed from this contract; the owning app manages its observation lifetime. Business session identities and resource fencing remain explicit in the owning service and are distinct from State reflection.
 
 ## Observing installed State
 
-ActionsContainer.observeState(paths:) returns a cancellable observation alongside the existing getState(path:) reader. An App attaches an ActionStateChanges source to a BoundAppState with observing(_:), then publishes after committing data. Observers receive a sequence counter and at most one pending wake signal. A consumer subscribes before the initial read and rereads its dependencies when the counter advances. The stream carries no State value or media.
+ActionsContainer.observeState(paths:) returns a cancellable observation alongside the directory's readState(path:) reader. An App attaches an ActionStateChanges source to a BoundAppState with observing(_:), then publishes after committing data. Observers receive a sequence counter and at most one pending wake signal. A consumer subscribes before the initial read and rereads its dependencies when the counter advances. The stream carries no State value or media.
 
-The subscription uses installed App paths independently of a prompt mount. Unknown paths, paths without a source and capacity failures are distinct errors. The registry allows up to 64 active observations and 64 paths per observation. The returned handle detaches on cancellation and the container detaches all handles on stop. Readers own the State, and the notification registry holds only observation bindings.
+The subscription uses installed App paths independently of any prompt selection. Unknown paths, paths without a source and capacity failures are distinct errors. The registry allows up to 64 active observations and 64 paths per observation. The returned handle detaches on cancellation and the container detaches all handles on stop. Readers own the State, and the notification registry holds only observation bindings.
 
 ## Canonical reflection and authoring
 
@@ -167,4 +168,4 @@ Nodes supply member addresses; prompt invocation examples use those canonical pa
 
 ### Root global-variable projection
 
-The root binds its dictionary reader to an immutable snapshot of the caller’s mount. Each view counts that reader once. The common State renderer displays its name and schema, and sampling supplies its JSON value. Later set/unset calls affect subsequent views.
+Projection binds the root dictionary reader to the GlobalState values the caller supplies. Each view counts that reader once. The common State renderer displays its name and schema, and sampling supplies its JSON value. Actions stores no values; the caller's later set/unset calls affect the values it passes to subsequent projections.

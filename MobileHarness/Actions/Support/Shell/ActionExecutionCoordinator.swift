@@ -29,15 +29,11 @@ public final class ActionExecutionCoordinator: ActionExecutionHost {
             return await binding.deliverStart(started)
         }
     }
-    /// Captures optional caller state before enqueue and returns work to run once after admission succeeds.
-    public typealias AdmissionObserver = @Sendable (ScheduledAction) -> (@Sendable () -> Void)?
-
     public let admission: ActionsAdmission
     public let scheduler: ChannelScheduler
     public let direct: DirectExecutionDispatcher
     public let resources: ResourceCoordinator
     private let binding: Binding
-    private let observeAdmission: AdmissionObserver?
 
     private let batches = ExecutionBatches()
 
@@ -57,15 +53,13 @@ public final class ActionExecutionCoordinator: ActionExecutionHost {
     public init(
         executor: ActionsExecutionPort, resources definitions: [ResourceDefinition],
         resultDeliveryTimeout: Duration = ExecutionLimits.defaultResultDeliveryTimeout,
-        onExecutionSnapshot: (@Sendable (ActionExecutionSnapshot) -> Void)? = nil,
-        observeAdmission: AdmissionObserver? = nil
+        onExecutionSnapshot: (@Sendable (ActionExecutionSnapshot) -> Void)? = nil
     ) throws {
         let admission = ActionsAdmission()
         let binding = Binding()
         let resources = try ResourceCoordinator(definitions: definitions, admission: admission)
         self.admission = admission
         self.binding = binding
-        self.observeAdmission = observeAdmission
         self.resources = resources
         scheduler = ChannelScheduler(
             executor: executor, resources: resources, resultDeliveryTimeout: resultDeliveryTimeout,
@@ -113,10 +107,7 @@ public final class ActionExecutionCoordinator: ActionExecutionHost {
     public func enqueue(invocation: ScheduledAction) async throws -> String {
         let key = try batches.beginCall(batchID: invocation.envelope.batchID, lane: .action, owner: invocation.owner)
         defer { batches.endCall(key) }
-        let didAdmit = observeAdmission?(invocation)
-        let id = try await scheduler.enqueue(invocation: invocation)
-        if invocation.admissionTicket.claimAdmissionObservation() { didAdmit?() }
-        return id
+        return try await scheduler.enqueue(invocation: invocation)
     }
     public func finish(scope: ExecutionScope, source: ExecutionSource) async throws {
         try await scheduler.finish(scope: scope, source: source)

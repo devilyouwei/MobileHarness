@@ -270,8 +270,8 @@ private actor InteractionDevice: DeviceControlCapability {
     let snapshot = String(decoding: try JSONEncoder().encode(value), as: UTF8.self)
     #expect(!snapshot.contains("private-business-detail") && !snapshot.contains(session))
     let context = try publicActionSessions()
-    await #expect(throws: CapabilityTreeError.unknownNode("agents.applicationcontrol")) {
-        try await context.getState(path: "agents.applicationcontrol")
+    await #expect(throws: ActionCapabilityError.unknownNode("agents.applicationcontrol")) {
+        try await context.readState(path: "agents.applicationcontrol")
     }
     try await agent.pause()
     try await agent.observeEnvironment(.init(category: .scene, sequence: 6, value: "background"))

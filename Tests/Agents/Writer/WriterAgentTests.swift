@@ -342,7 +342,7 @@ func writerBackgroundRoleUsesDirectGatewayAndPublishesActualArtifact(mode: Int)
     let journal = WriterHistoryStore(
         records: try WriterRecordStore(repository: records.writerMessages, logs: records.logs))
     let writer = try WriterAgent(
-        tree: writerFixtureTree(),
+        directory: writerFixtureDirectory(),
         model: {
             // Model acquisition and questions must not create an empty artifact.
             if !(await startup.shown) { #expect(try await workspace.inventory().isEmpty) }
@@ -1684,7 +1684,7 @@ func writerCompletesTwentyTasksWhileProgressReportsAreDropped() async throws {
     let islandService = await IslandPresentationService(state: islandState)
     let models = WriterModelCount()
     let writer = try WriterAgent(
-        tree: writerFixtureTree(), model: { await models.acquire() }, streaming: artifacts,
+        directory: writerFixtureDirectory(), model: { await models.acquire() }, streaming: artifacts,
         history: WriterHistoryStore(
             records: try WriterRecordStore(repository: records.writerMessages, logs: records.logs)),
         executions: records.writerExecutions, communications: records.agentMessages)
@@ -2655,7 +2655,7 @@ func writerOwnsTargetSelectionAndCompletion(mode: String) async throws {
             return #"{"status":"observed","windowID":"window_\#(id.rawValue.dropFirst("workspace_".count))"}"#
         })
     let writer = try WriterAgent(
-        tree: writerFixtureTree(), model: { ChatModel(capability: model, modelName: "cohesion-fixture") },
+        directory: writerFixtureDirectory(), model: { ChatModel(capability: model, modelName: "cohesion-fixture") },
         streaming: artifacts, history: journal,
         executions: records.writerExecutions, communications: records.agentMessages)
     let sink = WriterResultSink()

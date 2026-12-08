@@ -92,9 +92,9 @@ func fixtureActionAssembly(
     ]
     let declared = Set(states.map(\.declaration.path))
     let installedStates = states + fallbackStates.filter { !declared.contains($0.declaration.path) }
-    let mountPaths = Set(SystemActionApp.mountControls.map(\.declaration.path))
+    let sessionPaths = Set(SystemActionApp.sessionCommands.map(\.path))
     let implementations = Dictionary(uniqueKeysWithValues: overrides.map { ($0.path, $0) })
-    let functions = CapabilityModules.declarations.filter { !mountPaths.contains($0.path) }.map { declaration in
+    let functions = CapabilityModules.declarations.filter { !sessionPaths.contains($0.path) }.map { declaration in
         implementations[declaration.path]
             ?? ActionFunction(
                 path: declaration.path, declaration: declaration, displayName: declaration.path.description,
@@ -110,21 +110,21 @@ private struct FixtureActionModule: CapabilityModule {
 }
 
 func fixtureAssistantRegistry(loading paths: [String] = []) throws -> CapabilityRegistry {
-    var mount = try ActionCapabilityMount(
-        root: CapabilityModules.tree(for: fixtureActionAssembly()),
-        startup: AgentConfigurations.appAccess(named: "Assistant").startup)
-    for path in paths { try mount.load(path) }
+    let directory = try ActionCapabilityDirectory(root: CapabilityModules.tree(for: fixtureActionAssembly()))
+    let startup = try AgentConfigurations.actionContext(named: "Assistant").startup
+    let view = try directory.project(ActionCapabilitySelection(startup + paths))
     let catalog = try CapabilityRegistry(
-        actions: mount.view().loadedDeclarations.map { .init(alias: $0.path.description, declaration: $0) })
+        actions: view.declarations.map { .init(alias: $0.path.description, declaration: $0) })
     return try AssistantAgent.runtimeCapabilities(catalog)
 }
 
-func fixtureActionSessions(states: [BoundAppState] = [], startupPaths: Set<String> = []) throws
+/// Required apps are presented to every role, standing in for a host that always shows them.
+func fixtureActionSessions(states: [BoundAppState] = [], requiredApps: Set<String> = []) throws
     -> AgentActionSessions
 {
     let context = AgentActionSessions()
     let assembly = try fixtureActionAssembly(states: states)
-    try context.registerAppStates(in: CapabilityModules.tree(for: assembly, startupPaths: startupPaths))
+    try context.bind(ActionCapabilityDirectory(root: CapabilityModules.tree(for: assembly, requiredApps: requiredApps)))
     return context
 }
 
@@ -154,9 +154,8 @@ func fixtureAppContext(states: [BoundAppState]) throws -> AgentActionSessions {
                 for: app, actions: [], states: states.filter { $0.declaration.path.domain == app }))
     }
     let context = AgentActionSessions()
-    try context.registerAppStates(
-        in: ActionCapabilityNode(
-            path: "", summary: "System", children: children,
-            startupPaths: Set(apps)))
+    try context.bind(
+        ActionCapabilityDirectory(
+            root: .init(path: "", summary: "System", children: children, requiredChildren: Set(apps))))
     return context
 }

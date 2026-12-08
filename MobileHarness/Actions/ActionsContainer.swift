@@ -23,9 +23,7 @@ import Foundation
     // Composition installs the business lifetime and its observation hooks before configuration.
     var businessOwner: AnyObject?
     private var definitions: [ActionIdentifier: [ActionBinding]] = [:]
-    public nonisolated let capabilitySessions = ActionCapabilitySessions()
-    private var promptMount: ActionCapabilityMount?
-    private var capabilityRoot: ActionCapabilityNode?
+    private var directory: ActionCapabilityDirectory?
     private let stateObservations = ActionStateObservationRegistry()
     private var snapshot: ActionCatalogSnapshot?
     private var prepared: [UUID: Preparation] = [:]
@@ -63,7 +61,7 @@ import Foundation
         do {
             let engine = try ActionExecutionCoordinator(
                 executor: execution, resources: resources, resultDeliveryTimeout: resultDeliveryTimeout,
-                onExecutionSnapshot: onExecutionSnapshot, observeAdmission: capabilitySessions.admission(for:))
+                onExecutionSnapshot: onExecutionSnapshot)
             executionEngine = engine
             for binding in executionBindings { binding(engine) }
             return engine
@@ -87,7 +85,7 @@ import Foundation
             discard: { [weak self] ticket in await self?.discard(ticket) })
     }
     public func configure(
-        _ assembly: BehaviorAssembly, startupPaths: Set<String> = [],
+        _ assembly: BehaviorAssembly,
         cleanup: [@MainActor @Sendable () async throws -> Void] = [],
         workers: [@Sendable () async -> Void] = [], invalidateNative: @escaping @MainActor @Sendable () -> Void = {},
         nativeForeground: @escaping @MainActor @Sendable (Bool) async throws -> Void = { _ in }
@@ -107,10 +105,7 @@ import Foundation
             guard grouped.count <= FunctionContractLimits.catalogFunctions else {
                 throw ActionsContainerError.capacityExceeded
             }
-            let root = try CapabilityModules.tree(for: assembly, startupPaths: startupPaths)
-            promptMount = try ActionCapabilityMount(root: root)
-            try capabilitySessions.registerAppStates(in: root)
-            capabilityRoot = root
+            directory = try ActionCapabilityDirectory(root: CapabilityModules.tree(for: assembly))
             definitions = grouped
             snapshot = ActionCatalogSnapshot(
                 revision: UUID(), entries: grouped.values.flatMap { $0.map(\.descriptor) })
@@ -120,41 +115,16 @@ import Foundation
             throw failure("configure", error)
         }
     }
-    public func capabilityTree() throws -> ActionCapabilityNode {
-        guard state == .configured || state == .running || state == .suspended, let capabilityRoot else {
+    /// The installed capability directory. Callers own every selection, session value and usage count.
+    public func capabilityDirectory() throws -> ActionCapabilityDirectory {
+        guard state == .configured || state == .running || state == .suspended, let directory else {
             throw ActionsContainerError.unavailable
         }
-        return capabilityRoot
-    }
-
-    /// Create an independent presentation and global cache for another conversation.
-    public func makeMount(startup: [String] = []) throws -> ActionCapabilityMount {
-        try ActionCapabilityMount(root: capabilityTree(), startup: startup)
-    }
-
-    private func currentMount() throws -> ActionCapabilityMount {
-        guard state == .configured || state == .running || state == .suspended, let promptMount else {
-            throw ActionsContainerError.unavailable
-        }
-        return promptMount
-    }
-
-    public func treePrompt(language: String = "en") async throws -> ActionTreePrompt {
-        try await currentMount().treePrompt(language: language)
-    }
-
-    public func perform(_ command: ActionIdentifier, arguments: [String: String]) throws {
-        var mount = try currentMount()
-        try mount.perform(command, arguments: arguments)
-        promptMount = mount
-    }
-
-    public func getState(path: String) async throws -> MultimodalContextSnapshot {
-        try await currentMount().getState(path: path)
+        return directory
     }
 
     public func observeState(paths: Set<ActionIdentifier>) throws -> ActionStateObservation {
-        try stateObservations.observe(paths, in: capabilityTree())
+        try stateObservations.observe(paths, in: capabilityDirectory().root)
     }
 
     private func engine() throws -> ActionExecutionCoordinator {
@@ -313,7 +283,6 @@ import Foundation
         }
         state = .stopping
         stateObservations.cancelAll()
-        capabilitySessions.close()
         revision &+= 1
         executionEngine?.closeAdmission()
         prepared = prepared.filter { $0.value.closing }
@@ -343,8 +312,7 @@ import Foundation
             try await task.value
             definitions.removeAll()
             snapshot = nil
-            capabilityRoot = nil
-            promptMount = nil
+            directory = nil
             self.cleanup.removeAll()
             executionEngine = nil
             executionBindings.removeAll()

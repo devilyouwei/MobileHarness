@@ -75,7 +75,7 @@ public typealias AgentBusinessRequest = ActionAssemblyRequest<
     any ExecutionFailureReporting, any ModelArtifactsManaging, AssistantConversation
 >
 @MainActor public struct AgentBusinessBindings {
-    public let capabilities: ActionCapabilityNode
+    public let capabilityDirectory: ActionCapabilityDirectory
     public let presentForegroundTask: @MainActor @Sendable (ForegroundTaskJournal) -> Void
     public let editorRequests: UIRequests<EditorWindowRequest, String>?
     public let artifactStreaming: (any ArtifactStreaming)?
@@ -99,7 +99,7 @@ public typealias AgentBusinessRequest = ActionAssemblyRequest<
     public let makeVoice: @MainActor (AgentVoiceHost) throws -> AgentVoiceExecution
     public init(
         catalog: ActionCatalogSnapshot,
-        capabilities: ActionCapabilityNode,
+        capabilityDirectory: ActionCapabilityDirectory,
         presentForegroundTask: @escaping @MainActor @Sendable (ForegroundTaskJournal) -> Void = { _ in },
         editorRequests: UIRequests<EditorWindowRequest, String>? = nil,
         artifactStreaming: (any ArtifactStreaming)? = nil,
@@ -121,7 +121,7 @@ public typealias AgentBusinessRequest = ActionAssemblyRequest<
         decodeResources: @escaping @Sendable (String) throws -> ModelResourceViewSnapshot,
         makeVoice: @escaping @MainActor (AgentVoiceHost) throws -> AgentVoiceExecution
     ) {
-        self.capabilities = capabilities
+        self.capabilityDirectory = capabilityDirectory
         self.presentForegroundTask = presentForegroundTask
         self.editorRequests = editorRequests
         self.artifactStreaming = artifactStreaming

@@ -418,18 +418,16 @@ private final class MediaStateOwner: Sendable {
     #expect(settings.actions.contains { $0.path == SettingsBluetooth.controlDeclaration.path })
     let history = try #require(CapabilityModules.apps.first { $0.id == "History" })
     #expect(history.actions.contains { $0.path == HistoryActionApp.listDeclaration.path })
-    let tree = try CapabilityModules.tree(for: fixtureActionAssembly())
+    let directory = try ActionCapabilityDirectory(root: CapabilityModules.tree(for: fixtureActionAssembly()))
     for app in CompiledAppIndex.apps {
         for node in [app.nodeDefinition] + app.childDefinitions {
             let declared = Set(node.declarations().map(\.path))
             guard !declared.isEmpty else { continue }
-            var mount = try ActionCapabilityMount(root: tree)
-            try mount.load(node.path)
-            let view = mount.view()
+            let view = try directory.project(.init([node.path]))
             let reflected = try ActionTreePrompt(view: view)
-            #expect(declared.isSubset(of: reflected.actions))
+            #expect(declared.isSubset(of: reflected.manifest.actions.map(\.path)))
             let registry = try CapabilityRegistry(
-                actions: view.loadedDeclarations.map { .init(alias: $0.path.description, declaration: $0) })
+                actions: view.declarations.map { .init(alias: $0.path.description, declaration: $0) })
             for member in node.declarations() {
                 let arguments = Dictionary(
                     uniqueKeysWithValues: member.parameters.filter(\.required).map { ($0.name, "fixture") })
@@ -441,17 +439,18 @@ private final class MediaStateOwner: Sendable {
 
 }
 
-@Test(.actionCatalog) func uiMountLoadsWindowAndComponentInterfacesIndependently() throws {
+@Test(.actionCatalog) func uiSelectionsPresentWindowAndComponentInterfacesIndependently() throws {
     let statePaths = [
         "UI.windows", "UI.components", "UI.screenshots", "UI.Toast.visible", "UI.Island.current",
         "UI.Navigation.current",
     ]
     let states = statePaths.map { fixtureState($0, schema: .string) { "fixture" } }
-    var mount = try ActionCapabilityMount(root: CapabilityModules.tree(for: fixtureActionAssembly(states: states)))
-    try mount.load("UI")
-    let windows = try ActionTreePrompt(view: mount.view())
+    let directory = try ActionCapabilityDirectory(
+        root: CapabilityModules.tree(for: fixtureActionAssembly(states: states)))
+    let windows = try ActionTreePrompt(view: directory.project(.init(["UI"])))
+    let windowActions = Set(windows.manifest.actions.map(\.path))
     #expect(
-        Set(windows.actions.filter { $0.domain == "UI" }.map(\.function)) == [
+        Set(windowActions.filter { $0.domain == "UI" }.map(\.function)) == [
             "window", "move", "resize", "inspect", "snapshot", "operate",
             "tap", "swipe",
         ])
@@ -465,14 +464,13 @@ private final class MediaStateOwner: Sendable {
         ("UI.Navigation", "UI.Navigation.current", []),
     ] {
         #expect(windows.markdown.contains(child))
-        try mount.load(child)
-        let loaded = try ActionTreePrompt(view: mount.view())
-        #expect(Set(loaded.actions).subtracting(windows.actions).map(\.description).sorted() == actions.sorted())
+        let loaded = try ActionTreePrompt(view: directory.project(.init(["UI", child])))
+        #expect(
+            Set(loaded.manifest.actions.map(\.path)).subtracting(windowActions).map(\.description).sorted()
+                == actions.sorted())
         #expect(
             Set(loaded.states.map(\.declaration.path)).subtracting(windows.states.map(\.declaration.path)).map(
                 \.description) == [state])
-        try mount.unload(child)
-        #expect(try mount.treeMarkdown() == windows.markdown)
     }
 }
 
@@ -535,22 +533,20 @@ private final class MediaStateOwner: Sendable {
     let children = try ActionCapabilityNode.modules(for: "Device", actions: [], states: catalog.appStates)
     let device = try ActionCapabilityNode(path: "Device", summary: "Local host", children: children)
     let root = try ActionCapabilityNode(path: "", summary: "System", children: [device])
-    var mount = try ActionCapabilityMount(root: root)
-    #expect(try mount.treeMarkdown().contains("## Device\n\nLocal host\nUnexpanded."))
+    let directory = try ActionCapabilityDirectory(root: root)
+    #expect(try directory.markdown(.init()).contains("## Device\n\nLocal host\nUnexpanded."))
     #expect(native.calls.isEmpty)
-    try mount.load("Device.clock")
-    let clock = try await mount.treePrompt()
+    let clock = try await directory.snapshot(.init(["Device.clock"])).prompt
     #expect(clock.markdown.contains("2026-12-04T12:00:00+08:00"))
     #expect(native.calls == ["clock"])
-    try mount.load("Device.locale")
-    try mount.load("Device.applicationLanguage")
-    let localized = try await mount.treePrompt()
+    let localized = try await directory.snapshot(
+        .init(["Device.clock", "Device.locale", "Device.applicationLanguage"])
+    ).prompt
     #expect(localized.markdown.contains("en-US"))
     #expect(localized.markdown.contains("zh-Hans"))
     #expect(localized.media.isEmpty)
     let before = native.calls.count
-    for path in ["Device.clock", "Device.locale", "Device.applicationLanguage"] { try mount.unload(path) }
-    _ = try await mount.treePrompt()
+    _ = try await directory.snapshot(.init())
     #expect(native.calls.count == before)
 }
 
@@ -590,17 +586,15 @@ private final class MediaStateOwner: Sendable {
         path: "Diagnostics", summary: "Operational observations.",
         children: ActionCapabilityNode.modules(for: "Diagnostics", actions: [], states: catalog.appStates))
     let root = try ActionCapabilityNode(path: "", summary: "System", children: [app])
-    var mount = try ActionCapabilityMount(root: root)
-    _ = try await mount.treePrompt()
+    let directory = try ActionCapabilityDirectory(root: root)
+    _ = try await directory.snapshot(.init())
     #expect(reads.withLock { $0 } == 0)
-    try mount.load("Diagnostics.agents")
-    let context = try await mount.treePrompt()
+    let context = try await directory.snapshot(.init(["Diagnostics.agents"])).prompt
     #expect(context.markdown.contains("writer"))
     #expect(context.markdown.contains("queuedInputs"))
     #expect(!context.markdown.contains("privateContext"))
     #expect(context.media.isEmpty && reads.withLock { $0 } == 1)
-    try mount.unload("Diagnostics.agents")
-    _ = try await mount.treePrompt()
+    _ = try await directory.snapshot(.init())
     #expect(reads.withLock { $0 } == 1)
     let failed = DiagnosticsModel { throw DiagnosticsReadError.unavailable }
     await #expect(throws: DiagnosticsReadError.unavailable) {
@@ -628,15 +622,13 @@ private let loadedAppBudgets: [String: Int] = [
 
 @Test(.actionCatalog, arguments: ["en", "zh-Hans"])
 func loadingEachAppStaysWithinItsStaticPromptBudget(language: String) throws {
-    let root = try CapabilityModules.tree(for: fixtureActionAssembly())
-    let collapsed = try ActionCapabilityMount(root: root).view(language: language)
-    let baseline = try ActionTreePrompt(view: collapsed).markdown.utf8.count
+    let directory = try ActionCapabilityDirectory(root: CapabilityModules.tree(for: fixtureActionAssembly()))
+    let baseline = try directory.markdown(.init(), language: language).utf8.count
     var report: [String] = []
     for app in CapabilityModules.apps.map(\.id).sorted() {
-        var mount = try ActionCapabilityMount(root: root)
         // Apps that contribute only States are absent from the fixture tree.
-        guard (try? mount.load(app)) != nil else { continue }
-        let text = try ActionTreePrompt(view: mount.view(language: language)).markdown
+        guard (try? directory.footprint(of: app)) != nil else { continue }
+        let text = try directory.markdown(.init([app]), language: language)
         let added = text.utf8.count - baseline
         let guide = CapabilityModules.instructions(for: app, language: language)?.utf8.count ?? 0
         report.append("\(app): +\(added) bytes, root guide \(guide)")

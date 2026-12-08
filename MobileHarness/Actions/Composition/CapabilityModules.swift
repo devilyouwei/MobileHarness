@@ -153,16 +153,16 @@ extension CompiledActionApp {
 
 extension CapabilityModules {
     /// Reflect only public declarations that have a handler in this host.
-    public static func tree(
-        for assembly: BehaviorAssembly, requiredApps: Set<String> = [], startupPaths: Set<String> = []
-    ) throws -> ActionCapabilityNode {
+    public static func tree(for assembly: BehaviorAssembly, requiredApps: Set<String> = []) throws
+        -> ActionCapabilityNode
+    {
         var identities: Set<String> = [SystemActionApp.id]
         let statesByApp = Dictionary(grouping: assembly.appStates, by: { $0.declaration.path.domain })
         var installedDeclarations: [ActionDeclaration] = []
         let children = try CompiledAppIndex.apps.compactMap { app -> ActionCapabilityNode? in
             guard ActionIdentifier.validName(app.id, allowDots: false), identities.insert(app.id).inserted,
                 app.actions.allSatisfy({ $0.path.domain == app.id })
-            else { throw CapabilityTreeError.invalidNode(app.id) }
+            else { throw ActionCapabilityError.invalidNode(app.id) }
             let actions: [ActionDeclaration] = app.actions.compactMap { source in
                 guard let declaration = assembly.functions.find(source.path)?.declaration else { return nil }
                 if case nil = declaration.route {
@@ -176,14 +176,14 @@ extension CapabilityModules {
             for node in [app.nodeDefinition] + app.childDefinitions {
                 guard node.path == app.id || node.path.hasPrefix(app.id + "."),
                     docs[node.path] == nil, node.summaries["en"] != nil
-                else { throw CapabilityTreeError.invalidNode(node.path) }
+                else { throw ActionCapabilityError.invalidNode(node.path) }
                 docs[node.path] = node.summaries
                 descriptions[node.path] = node.descriptions
             }
             let states = statesByApp[app.id] ?? []
             for address in actions.map(\.path) + states.map(\.declaration.path) {
                 let owner = address.module.isEmpty ? app.id : app.id + "." + address.module
-                guard docs[owner] != nil else { throw CapabilityTreeError.invalidNode(owner) }
+                guard docs[owner] != nil else { throw ActionCapabilityError.invalidNode(owner) }
             }
             let modules = try ActionCapabilityNode.modules(
                 for: app.id, actions: actions, states: states,
@@ -196,11 +196,10 @@ extension CapabilityModules {
                 requiredChildren: app.requiredModules)
         }
         guard SystemActions.nodeDefinition.summaries["en"] != nil else {
-            throw CapabilityTreeError.invalidNode("System")
+            throw ActionCapabilityError.invalidNode("System")
         }
-        let controls = SystemActionApp.mountControls
         let scheduled = SystemActionApp.commands.compactMap { assembly.functions.find($0.path)?.declaration }
-        let rootActions = (controls.map(\.declaration) + scheduled).sorted {
+        let rootActions = (SystemActionApp.sessionCommands + scheduled).sorted {
             $0.path.description < $1.path.description
         }
         let sessionState = SystemActionApp.sessionState
@@ -210,8 +209,7 @@ extension CapabilityModules {
             descriptions: SystemActions.nodeDefinition.descriptions,
             actions: rootActions, states: rootStates,
             instructions: CompiledAppIndex.instructions[""] ?? [:], children: children,
-            requiredChildren: requiredApps, startupPaths: startupPaths, mountControls: controls,
-            sessionState: sessionState,
+            requiredChildren: requiredApps, sessionState: sessionState,
             actionTranslations: try ActionLocalization.translations(for: installedDeclarations + rootActions))
     }
 

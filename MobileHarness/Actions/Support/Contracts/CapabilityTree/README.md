@@ -1,32 +1,66 @@
-# Capability tree and caller mounts
+# Capability directory, rendering and manifest
 
 [Development guide](../../../AGENTS.md) · [Function contracts](../README.md)
 
-[ActionCapabilityNode and ActionCapabilityMount](ActionCapabilityTree.swift) store an immutable tree and a separate value-type mount per caller. The shared module builder groups host-bound declarations by app and module, including State-only branches. Most shipped Apps use empty member.module addresses, so this builder creates direct App.member leaves. Editor.Files owns file operations. Speech.Playback and Speech.Detection own playback and diagnostic observations. Settings.Bluetooth, Settings.Models and Settings.Provider own peripheral connections, model inventory and confirmed cloud settings. Each business Action or State reader is a terminal node at its canonical path. System commands and the GlobalState dictionary reader live directly at the root. Read a single State with getState(path:) whether its node is loaded or unloaded.
+This directory owns the installed capability tree and the stateless interfaces that callers use to browse it, project a selection, sample State, render prompts and verify calls. Actions keeps no caller state here. Selections, retention, usage counts, GlobalState values and model budgets belong to the caller. The Agents implementation is described in [Agent context](../../../../Agents/Support/Context/README.md).
 
-Loading a shipped App exposes its direct Action and State leaves. The general tree also supports arbitrary deeper Nodes when explicitly declared. An exact Action or State path opens its ancestors and required children while using unexpanded ancestors as path context. Unloading releases the exact dynamic selection by default. Passing recursive: true also releases dynamic descendants. Members inherited from another selection stay visible. Required children follow the mounted parent. The root validates host startup paths during configuration. Each mount pins the host selections alongside its own explicit startup paths, their ancestors and initially included content. Restoring a mount retains surviving presentation paths. All lookups resolve complete dot-separated components before changing visibility.
+| File | Responsibility |
+| --- | --- |
+| [ActionCapabilityNode.swift](ActionCapabilityNode.swift) | Immutable installed Nodes, the module builder and `ActionCapabilityError` |
+| [ActionCapabilityDirectory.swift](ActionCapabilityDirectory.swift) | `ActionCapabilityDirectory`, `ActionCapabilitySelection`, `ActionCapabilityFootprint` and `ActionCapabilityView` |
+| [ActionTreePrompt.swift](ActionTreePrompt.swift) | Action call Markdown, State sampling and media for one view |
+| [ActionCallManifest.swift](ActionCallManifest.swift) | Declarations a rendering presented, their byte costs and call verification |
+| [ActionCapabilitySnapshot.swift](ActionCapabilitySnapshot.swift) | One frozen publication and the directory's render and measure entry points |
 
-Role mounts can limit dynamic selections. Explicit Node and member loads each consume one selection. Startup paths remain resident and navigation-only ancestors consume no selection. The mount ranks recent admitted Action hits over eight Actions context publications, using recency and path to break ties, and removes idle selections before publishing a new snapshot. Metadata inspection and sampling an already published snapshot do not advance this window. [ActionCapabilitySessions](ActionCapabilitySessions.swift) owns the bounded caller/session registry, configuration validation, directory command completion and immutable snapshots. Each control can name the argument included in its success receipt; controls without one return completion only. Failed controls propagate their error. Its Configuration accepts startup paths and an optional maximumDynamicLoads value, defaulting to eight and restricted to 1...128. Startup paths identify Nodes or exact members and remain resident for the session. The Shell captures an admission hit before asynchronous scheduling and commits it once after acceptance using the request admission ticket. A hit belongs to its original session generation and selection instance; failed admissions and direct Tools do not count. The service permits 64 sessions and 16 callers per session and rejects overflow. Explicit unload and automatic replacement use the same selection-release operation. When a child is independently loaded, its catalog and expanded prompt survive eviction of its parent. The parent heading, summary and expansion status provide navigation to that child.
+## Installed tree
 
-A mount's `treeSnapshot(language:translations:options:maximumBytes:)` freezes its load selections, presentation and one pass of State samples. Managed callers obtain the same type from `ActionCapabilitySessions.treeSnapshot`, optionally using their prepared publication. The snapshot exposes its localized `view` (Actions, States, node Instructions and children) and its sampled `tree` (an ActionTreePrompt with Markdown, State samples and media). `ActionCapabilitySessions.treePrompt` returns that tree directly; its `states` list the State paths read for the request. `view.toolContexts(under:)` returns a Swift dictionary keyed by canonical Action path. Omit the argument to select all visible Tools. A node path selects its visible subtree, an Action path selects that Tool, and a path with no visible Action returns an empty dictionary. `view.instructions(under:)` returns visible guides beneath an exact path in directory order. These projections reuse the same publication. The full Markdown is cached. A query returns visible paths in tree order; duplicate or overlapping subtree requests render once. A visible collapsed Node returns its heading, summary and expansion status. A hidden or unknown subtree throws unknownNode, an empty subtree list returns empty text, and the empty root path selects System. Removing loads simulates releasing only the named selections, including on an unbounded mount. Known paths with no dynamic selection have no effect, and unknown paths throw. Subtree and removal queries preserve the snapshot's language, options and byte budget.
+`ActionCapabilityNode` stores an immutable tree. The shared module builder groups host-bound declarations by App and module, including State-only branches. Most shipped Apps use empty `member.module` addresses, so this builder creates direct `App.member` leaves. Editor.Files owns file operations. Speech.Playback and Speech.Detection own playback and diagnostic observations. Settings.Bluetooth, Settings.Models and Settings.Provider own peripheral connections, model inventory and confirmed cloud settings. Each business Action or State reader is a terminal node at its canonical path. System commands and the GlobalState reader live directly at the root.
+
+Each Node stores immutable `actionCount` and `stateCount` totals for its direct declarations and every descendant. `stateCount` includes the root session State when present. State readers, fields and media are never evaluated for counting. A selection changes visibility, not the available subtree inventory.
+
+The root may declare `sessionState`, a State whose value the caller supplies at projection. System uses it for the GlobalState dictionary. `requiredChildren` name children that always follow their parent's presentation. A host can make an App permanently visible by marking it required at the root.
+
+## Directory interface
+
+`ActionCapabilityDirectory` wraps the root and answers every query from explicit inputs.
+
+| Operation | Contract |
+| --- | --- |
+| `node(at:)`, `isRequiredChild(_:)`, `isMediaState(_:)` | Browse the installed tree independent of any selection. Unknown paths throw `unknownNode`. |
+| `footprint(of:)` | Nodes a path or selection makes visible and expanded. Callers use footprints for residency and usage credit. |
+| `project(_:language:translations:globalState:)` | One localized `ActionCapabilityView` for a selection. |
+| `readState(path:globalState:)` | Read one installed State whether or not any selection presents it. |
+| `markdown(_:…)`, `measure(_:…sampledStateBytes:)` | Render without State values, or count UTF-8 bytes using previously sampled sizes. Neither reads State. |
+| `snapshot(_:…)` | Project, read each presented State once and render. Cancellation stops sampling. |
+
+`ActionCapabilitySelection` is a set of canonical paths. The root is always presented. A selected path presents its ancestors with their summaries, includes required children, and expands its own member leaves. An exact Action or State path presents only that member under its ancestors. Overlapping selections merge once, so removing one path keeps members that another path still presents. All lookups resolve complete dot-separated components.
+
+`ActionCapabilityView` carries each Node's localized summary, description, visibility, expansion, Actions, States, Instructions and subtree counts. `declarations` lists the callable declarations in directory order. `toolContexts(under:)` returns a dictionary keyed by canonical Action path; omit the argument or pass the empty path to select every Tool. A node path selects its visible subtree, an Action path selects that Tool, and a path with no visible Action returns an empty dictionary. `instructions(under:)` returns visible guides beneath an exact path in directory order.
+
+## Rendering
+
+[ActionTreePrompt](ActionTreePrompt.swift) traverses one view in deterministic depth-first order. Each expanded node groups its local Actions, States and Instructions with recursive child headings. A direct deep selection projects the ancestor path with its summary. Missing or whitespace-only guides produce no Instructions section, and collapsed children contribute no workflow text. One shared Action template uses the XML signature as its heading. Attributes are required unless marked optional. Parameter details convey documented meanings, ranges and accepted literals. A description identical to the constraints is rendered once, and a parameter or State field with a self-explanatory name may omit its description. Documented results and supported execution controls follow the signature. A collapsed node shows its status and subtree inventory. System explains expansion once.
+
+The view selects optional workflow text with exact-language selection and English fallback, and Action translations and State schemas for the request language with English fallback. `sampled(view:)` reads presented States once, inserts UTF-8 facts and attachment IDs under each State, preserves field documentation and hints for fields missing from the sample, and retains typed images and audio by path. A failing reader renders its error at its own path. The caller can set a UTF-8 output budget; overflow throws `promptCapacity` before returning a partial directory. Invocation examples always use canonical paths. `ActionTreePrompt.Options` independently selects descriptions, invocation syntax, parameter details, returns, controls, State schemas, access labels, fields, values, instructions and subtree counts.
+
+`sampledStateBytes` reports the UTF-8 length of sample-dependent field hints, values and attachment references per State. A caller may retain these sizes to measure alternative selections later without reading State again.
+
+## Manifest and verification
+
+Every rendering returns an `ActionCallManifest` frozen with its text. It lists the Nodes, Actions and States it presented. Each Node entry records whether it was expanded and the bytes of its own section, excluding child sections; the section sizes sum to the rendering size. Each Action and State entry records its owning Node section and its own bytes.
+
+`verify(_:scope:)` checks a resolved `FunctionRequest` against the presented declarations without reading any caller state. It rejects an Action absent from the manifest, an opening or closing phase for an Action without paired form, arguments on a closing phase, missing required arguments, undeclared arguments, and values that do not parse as the declared scalar type or are not among its accepted literals. XML attributes are verified as text; native Tool arguments may also carry typed scalars.
+
+## Snapshots
+
+`ActionCapabilitySnapshot` freezes one selection, its view, one pass of State samples and the rendered prompt and manifest. `markdown(_:)` and `measure(_:)` accept `.all`, `.subtrees` or another `.selection`. Subtree queries return visible paths in tree order, render overlapping paths once and preserve the snapshot's language, options and byte budget. A visible collapsed Node returns its heading, summary and expansion status. A hidden or unknown subtree throws `unknownNode`, an empty list returns empty text, and the empty root path selects System. A `.selection` scope re-renders another selection with the same samples, for example a budget-reduced request. Measurement uses the same renderer in counting mode and performs no State I/O.
 
 ```swift
-let snapshot = try await mount.treeSnapshot()
-let markdown = snapshot.markdown()
-let tools = snapshot.view.toolContexts()
+let directory = try actions.capabilityDirectory()
+let snapshot = try await directory.snapshot(.init(["Camera", "Editor.Files"]), language: "en")
+let markdown = snapshot.markdown
 let fileTools = snapshot.view.toolContexts(under: "Editor.Files")
 let guides = snapshot.view.instructions(under: "Editor")
-let samples = snapshot.tree.samples
-let selected = try snapshot.markdown(.subtrees(["Speech", "UI"]))
-let remaining = try snapshot.measure(.removingLoads(["UI"])).utf8Bytes
+let reduced = try snapshot.measure(.selection(snapshot.selection.removing(["Camera"])))
+try snapshot.manifest.verify(FunctionRequest(actionPath: path, parameters: arguments))
 ```
-
-`measure` uses the same renderer in counting mode. Counts include UTF-8 text, indentation, separators and textual media references. The caller can pass the returned Markdown to its model tokenizer when an exact token count is needed.
-
-The optional caller configuration `pressureTieBreak` accepts `recency` (default) and `promptBytes`. Both rank by recent reference count first. At capacity, `promptBytes` compares tied victims by the UTF-8 size of the remaining localized Markdown with the incoming selection already present. The regular projection preserves shared ancestors, independently loaded descendants, exact members and required content. The metadata renderer accounts for headings, expansion status and instructions. The most recent accepted prompt sample supplies integer lengths for sample-dependent field hints, values and attachment references. Unsampled States contribute their declared field hints. Measurements belong to the role, session and presentation language. A language change clears the cached lengths of localized field hints. A superseded publication cannot overwrite current measurements. No State reads or business calls occur during comparison. Equal estimates use last reference generation and then lexical path order. This work scales with the number of tied candidates (bounded by configured capacity) and the visible directory size.
-
-ActionCapabilityNode stores immutable actionCount/stateCount totals including its direct declarations and every descendant; stateCount also includes the root session State when present. The mount carries the same subtree totals as the immutable tree, including for collapsed children. State readers, fields and media are never evaluated for counting. Load/unload changes visibility, not the available subtree inventory.
-
-[ActionTreePrompt](ActionTreePrompt.swift) traverses one mounted view in deterministic depth-first order. Each explicitly expanded node groups its local Actions, States and Instructions with recursive child headings. A direct deep load projects the ancestor path with its summary. Missing or whitespace-only guides produce no Instructions section; unloaded children contribute no workflow text. One shared Action template uses the XML signature as its heading. Attributes are required unless marked optional. Parameter details convey documented meanings, ranges and accepted literals. A description identical to the constraints is rendered once; a parameter or State field with a self-explanatory name may omit its description. Documented results and supported execution controls follow the signature. A collapsed node shows its status and subtree inventory. System explains expansion once. Children use their own localized summaries. Rendering returns the same visible Action identifiers and bound State readers without invoking the readers. The view selects optional workflow text with exact-language selection and English fallback, Action translations and the corresponding State schemas for the request language, with English fallback. The sampled(view:) entry point reads mounted States once for the request, inserts UTF-8 facts and attachment IDs under each State, preserves field documentation and hints for fields missing from the sample, and retains typed images/audio by path. A bound reader keeps the same owner across languages. The caller can select a UTF-8 output budget; invocation examples always use canonical paths. Overflow throws before returning a partial directory.
-
-The mount view projects the directory directly for Markdown rendering. System exposes its free-form cache as State; the directory hierarchy has no duplicate State reader.

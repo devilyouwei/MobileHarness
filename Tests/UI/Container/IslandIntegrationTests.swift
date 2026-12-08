@@ -391,7 +391,7 @@ func cameraAndApplicationControlOwnIndependentIslandSlots() async throws {
         UIIsland(activities: IslandActivities(island: service)),
         CameraActionApp(view: CameraView(ui: ui, activity: camera)),
     ])
-    let mount = try ActionCapabilityMount(root: CapabilityModules.tree(for: assembly))
+    let directory = try ActionCapabilityDirectory(root: CapabilityModules.tree(for: assembly))
     let output = await AgentOutputRouter(
         manager: manager, requests: input, tools: assembly.tools, policy: policy, sink: { _ in })
     let visionPerception = try VisionPerceptionAgent(
@@ -415,7 +415,7 @@ func cameraAndApplicationControlOwnIndependentIslandSlots() async throws {
     #expect(ui.camera.snapshot.countdown == 3)
     camera.controlBusy = true
     let reflected = try #require(
-        try JSONSerialization.jsonObject(with: try await mount.getState(path: "Camera.presentation").facts)
+        try JSONSerialization.jsonObject(with: try await directory.readState(path: "Camera.presentation").facts)
             as? [String: Any])
     #expect(reflected["busy"] as? Bool == true)
     #expect(reflected["countdown"] as? Int == 3)

@@ -1,69 +1,73 @@
+import Foundation
 import FunctionContracts
-import Synchronization
 
-/// Root composition keeps caller-local controls separate from scheduled functions.
+/// Root composition. Scheduled root functions run through the Shell; session commands act on the caller's session.
 public enum SystemActionApp {
     static let id = SystemActions.nodeDefinition.path
     static let summary = SystemActions.nodeDefinition.summaries["en"] ?? id
+    static let commands = SystemActions.nodeDefinition.declarations()
+
     public static var functions: [ActionFunction] {
         functions(messenger: nil)
     }
 
     public static func functions(messenger: (any PeerMessageSending)?) -> [ActionFunction] {
-        let local = Set(mountControls.map(\.declaration.path))
+        let session = Set(sessionCommandPaths)
         return SystemActions(messenger: messenger).nodeFunctions.filter { function in
-            !local.contains(function.path) && (function.path != SystemActions.sendDeclaration.path || messenger != nil)
+            !session.contains(function.path)
+                && (function.path != SystemActions.sendDeclaration.path || messenger != nil)
         }
     }
-    static let mountControls = [
-        control(SystemActions.setDeclaration, receiptArgument: "key") { try $0.setFromArguments(ActionArguments($1)) },
-        control(SystemActions.unsetDeclaration, receiptArgument: "key") {
-            try $0.unsetFromArguments(ActionArguments($1))
-        },
-        control(SystemActions.loadDeclaration, receiptArgument: "path") {
-            try $0.loadFromArguments(ActionArguments($1))
-        },
-        control(SystemActions.unloadDeclaration) { try $0.unloadFromArguments(ActionArguments($1)) },
-    ]
-    static let commands = SystemActions.nodeDefinition.declarations()
 
+    /// Root commands whose effects belong to the caller's session rather than to a business service.
+    public static let sessionCommands: [ActionDeclaration] = [
+        SystemActions.setDeclaration, SystemActions.unsetDeclaration, SystemActions.loadDeclaration,
+        SystemActions.unloadDeclaration,
+    ].map { $0.routed(.session) }
+
+    private static var sessionCommandPaths: [ActionIdentifier] { sessionCommands.map(\.path) }
+
+    /// Validate a session command's arguments and apply it to the caller's session. The success receipt names the
+    /// operation and its subject; unload completes without a value.
+    public static func perform(
+        _ command: ActionIdentifier, arguments: [String: String], session: any SystemSession
+    ) throws -> ActionCompletion {
+        let node = SystemActions(session: session)
+        let input = ActionArguments(arguments)
+        let subject: String?
+        switch command {
+        case SystemActions.setDeclaration.path:
+            try node.setFromArguments(input)
+            subject = "key"
+        case SystemActions.unsetDeclaration.path:
+            try node.unsetFromArguments(input)
+            subject = "key"
+        case SystemActions.loadDeclaration.path:
+            try node.loadFromArguments(input)
+            subject = "path"
+        case SystemActions.unloadDeclaration.path:
+            try node.unloadFromArguments(input)
+            subject = nil
+        default:
+            throw ActionExecutionError.invalidInvocation
+        }
+        guard let subject else { return .completed }
+        let receipt = ["operation": command.description, subject: arguments[subject] ?? ""]
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        return .value(String(decoding: try encoder.encode(receipt), as: UTF8.self))
+    }
+
+    /// The session dictionary State, rendered through the common State projection with caller-supplied values.
     static var sessionState: ReadOnlyAppState<[String: String]> {
-        SystemActions.globalStateState.projecting { SystemActions(session: CacheSnapshot(globalValues: $0)) }
+        SystemActions.globalStateState.projecting { SystemActions(session: GlobalStateValues(globalValues: $0)) }
     }
 
-    private static func control(
-        _ declaration: ActionDeclaration, receiptArgument: String? = nil,
-        run: @escaping @Sendable (SystemActions, [String: String]) throws -> Void
-    ) -> ActionMountControl {
-        .init(declaration: declaration, receiptArgument: receiptArgument) { mount, arguments in
-            let session = MountedSession(mount)
-            let node = SystemActions(session: session)
-            try run(node, arguments)
-            mount = session.snapshot
-        }
-    }
-
-    private struct CacheSnapshot: SystemSession {
+    private struct GlobalStateValues: SystemSession {
         let globalValues: [String: String]
         func load(_ path: String) throws { throw ActionExecutionError.invalidInvocation }
         func unload(_ path: String, recursive: Bool) throws { throw ActionExecutionError.invalidInvocation }
         func set(_ value: String, for key: String) throws { throw ActionExecutionError.invalidInvocation }
         func unset(_ key: String) throws { throw ActionExecutionError.invalidInvocation }
     }
-
-    private final class MountedSession: SystemSession, Sendable {
-        private let mount: Mutex<ActionCapabilityMount>
-        init(_ mount: ActionCapabilityMount) { self.mount = Mutex(mount) }
-        var snapshot: ActionCapabilityMount { mount.withLock { $0 } }
-        var globalValues: [String: String] { mount.withLock { $0.globalValues } }
-        func load(_ path: String) throws { try mount.withLock { try $0.load(path) } }
-        func unload(_ path: String, recursive: Bool) throws {
-            try mount.withLock { try $0.unload(path, recursive: recursive) }
-        }
-        func set(_ value: String, for key: String) throws {
-            try mount.withLock { try $0.setGlobalValue(value, for: key) }
-        }
-        func unset(_ key: String) throws { try mount.withLock { try $0.setGlobalValue(nil, for: key) } }
-    }
-
 }

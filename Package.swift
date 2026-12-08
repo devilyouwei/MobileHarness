@@ -146,7 +146,7 @@ let testSources: [String: [String]] = [
         "Tests/ModelKit/Speech/VAD/Energy/EnergyVADTests.swift"
     ],
     "FunctionContractTests": [
-        "Tests/Actions/Contracts/Functions/ActionCapabilityTreeTests.swift",
+        "Tests/Actions/Contracts/Functions/ActionCapabilityDirectoryTests.swift",
         "Tests/Actions/Contracts/Functions/ActionStateObservationTests.swift",
         "Tests/Actions/Contracts/Functions/FunctionContractTests.swift",
     ],
@@ -213,6 +213,7 @@ let testSources: [String: [String]] = [
         "Tests/Agents/Core/AgentArchitectureTests.swift",
         "Tests/Agents/Core/AgentConfigurationTests.swift",
         "Tests/Agents/Core/AgentContainerTests.swift",
+        "Tests/Agents/Core/AgentPromptSelectionTests.swift",
         "Tests/Agents/Core/AgentSpecialistTests.swift",
         "Tests/Agents/Core/AgentTaskSkillTests.swift",
         "Tests/Agents/Core/AgentTriggerRuntimeTests.swift",

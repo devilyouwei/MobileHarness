@@ -153,7 +153,7 @@ final class ApplicationActionAssembly {
         let ports = try actions.configureBusiness(request: request)
         selectHomeModels = ports.homeModelSelections
         let agent = AgentBusinessBindings(
-            catalog: ports.catalog, capabilities: ports.capabilities,
+            catalog: ports.catalog, capabilityDirectory: ports.capabilityDirectory,
             presentForegroundTask: ports.presentForegroundTask,
             editorRequests: ports.editorRequests, artifactStreaming: ports.artifactStreaming,
             writerModel: ports.writerModel, decisionConfiguration: ports.decisionConfiguration,

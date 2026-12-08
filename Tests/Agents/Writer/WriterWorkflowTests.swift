@@ -56,7 +56,8 @@ private func writerDefinitions() throws -> [ChatToolDefinition] {
             actions: CapabilityModules.declarations.filter { $0.path.domain == "Editor" },
             states: []))
     let root = try ActionCapabilityNode(path: "", summary: "System", children: [app])
-    let definitions = try editing.definitions(editing.projection(tree: root).registry)
+    let definitions = try editing.definitions(
+        editing.projection(directory: ActionCapabilityDirectory(root: root)).registry)
     let read = try #require(definitions.first { $0.name == "read" })
     let definition = try JSONDecoder().decode(NativeToolDefinition.self, from: read.declaration)
     for key in ["line", "offset", "limit"] {

@@ -119,7 +119,7 @@ Role assets are described by [shared Chat](../../Chat/README.md#templates-and-lo
 
 ## Protocol guidance and segmentation
 
-The role supplies its XML grammar or native Tool schemas. Actions supplies the mounted catalog and App instructions. Role instructions govern conversation policy, speech and captions.
+The role supplies its XML grammar or native Tool schemas. Actions supplies the published catalog and App instructions. Role instructions govern conversation policy, speech and captions.
 
 Known multi-step output can include consecutive waits. Actions on different Channels can overlap within a group. Decisions that depend on results require actual feedback. All tasks share the Shell FIFO for each Channel. The generator validates the grant and tag form and forwards the declared arguments. The Wait handler validates the duration and sleeps when execution reaches it.
 
@@ -127,4 +127,4 @@ SentenceFunctionBuffer preserves the first-segment state across XML and scope fl
 
 AgentGenerator marks code-expanded text mappings as runtimeAction and explicit XML calls as action. The actionCall accessor reads both. GenerationTrace and history previews preserve their origin so shared Chat can select model observations.
 
-AgentGenerator resolves Action Calls from the fixed XML catalog. Each ActionCall carries its canonical function path, arguments and optional start/end boundary. Actions resolves its scheduling node at admission. Caller-mounted Actions support a single call outside paired groups. An attempt inside a paired group produces `mountedActionInsideGroup`. A closing tag has no arguments. The originating role tracks one logical call for a pair.
+AgentGenerator resolves Action Calls from the fixed XML catalog. Each ActionCall carries its canonical function path, arguments and optional start/end boundary. Actions resolves its scheduling node at admission. Session commands (`runsInSession`) support a single call outside paired groups. An attempt inside a paired group produces the stable feedback code `mountedActionInsideGroup`. A closing tag has no arguments. The originating role tracks one logical call for a pair.

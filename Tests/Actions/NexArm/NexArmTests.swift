@@ -355,7 +355,7 @@ private func runNexArmAssistantMarkup(
     }
 ) async throws {
     let assistant = try AssistantChatWorker<AssistantContextState>(
-        actionSessions: try fixtureActionSessions(startupPaths: ["NexArm"]),
+        actionSessions: try fixtureActionSessions(requiredApps: ["NexArm"]),
         chat: FixedTextChat(text: markup),
         context: try AgentContextRepository(
             agent: AgentID(rawValue: "assistant"), scope: UUID().uuidString, state: loadedRobotAssistantContext())

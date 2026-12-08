@@ -1,6 +1,6 @@
 # Assistant — Conversation and Actions dispatch
 
-Assistant owns conversation input, private workflow data and the decision to reply. Its worker snapshots the mounted Actions and context for each model request, then correlates output and execution feedback with that round.
+Assistant owns conversation input, private workflow data and the decision to reply. Its worker publishes its Actions selection and snapshots context for each model request, then correlates output and execution feedback with that round.
 
 ## Ownership and interfaces
 
@@ -12,7 +12,7 @@ AssistantContainer is the stable child capability of AgentContainer. It retains 
 | --- | --- |
 | ApplicationControl and SpeechPerception | Gateway delivers interpreted Home text, listening consent and speech observations. UIHomeContainer supplies presentation access. |
 | ChatCapability / chatProvider | ModelKit language requests and model selection. |
-| AgentActionSessions | Read-only text and multimodal context from mounted Actions Apps. |
+| AgentActionSessions | Prompt selection, publications, usage counting and multimodal context from selected Actions Apps. |
 | AssistantHistoryStore / AssistantTaskRepository / AgentMessageRepository | Separate durable conversation, foreground Task and peer-message boundaries. |
 | AgentContextRepository | Private committed history and runtime Task correlation. |
 | AssistantSpeechProducing | Role-owned audio-handle production, cancellation and playback facts. |
@@ -53,7 +53,7 @@ The root keeps the Agent entry, container, execution session and processing asse
 | [AssistantChatTaskCommunication.swift](Workflow/AssistantChatTaskCommunication.swift) | Directed task communication: receiving tasks and reports, delegation, `send` delivery and rejection. |
 | [AssistantChatPeerEvents.swift](Workflow/AssistantChatPeerEvents.swift) | Writer events, completion facts and the Writer notice queue and playback. |
 | [AssistantActionBindings.swift](AssistantActionBindings.swift) | Binds the Task, Speech and peer Actions to the current Assistant session. |
-| [AssistantMountedActions.swift](Output/AssistantMountedActions.swift) | Dispatches caller-local System Actions and correlates their results. |
+| [AssistantActionContext.swift](Output/AssistantActionContext.swift) | Builds the callable registry from the role's Actions selection, prepares publications and applies root session commands with correlated results. |
 | [AssistantChatContext.swift](Workflow/AssistantChatContext.swift) | AssistantChatState, workflow control intent, transactional AssistantHistoryContext and recovery/compression. |
 | [AssistantHistoryProjection.swift](Workflow/AssistantHistoryProjection.swift) | Durable history reconstruction and private request selection. |
 | [AssistantContainer.swift](AssistantContainer.swift) | Stable role capability, UI-facing state/control and resident-state projection. |
@@ -87,7 +87,7 @@ flowchart TB
 
 ## Request state assembly
 
-The Assistant freezes its callable registry for each decision. It samples the mounted tree for the current session and collects the Markdown, State references and raw media from one view. The request includes fresh peer facts alongside Actions context. Historical input and tool/result groups preserve their original order. Request records retain the selected State paths and text alongside attachment metadata.
+The Assistant prepares one Actions publication for each decision and freezes its callable registry from that publication. It samples the published selection and collects the Markdown, manifest, State references and raw media from one view. During emission it counts each parsed model call that the manifest verifies; calls it constructs itself are not counted. The request includes fresh peer facts alongside Actions context. Historical input and tool/result groups preserve their original order. Request records retain the selected State paths and text alongside attachment metadata.
 
 ## Prompt ownership and localization
 
@@ -176,7 +176,7 @@ The original round owns every explicit Action or native Tool result, including f
 
 ## State and image ownership
 
-Actions owns the State tree and complete text/media context. AgentActionSessions consumes the caller’s mount. Assistant keeps typed workflow data in its conversation repository. See [Actions context consumption](../Support/Context/README.md).
+Actions owns the State tree and complete text/media context. AgentActionSessions owns the role's selection and consumes Actions snapshots. Assistant keeps typed workflow data in its conversation repository. See [Actions context consumption](../Support/Context/README.md).
 
 BasicInteraction includes passive native time, power, thermal, network, permissions, audio, locale and accessibility facts plus navigation/windows. Facts never override authorization or execution checks. Resident state inspection reads initialized committed memory only, without persistence restoration or a second mutable registry; unknown is reported before initialization. start owns restoration and its failures.
 

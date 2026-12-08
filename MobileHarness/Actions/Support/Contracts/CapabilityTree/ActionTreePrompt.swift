@@ -18,7 +18,8 @@ public struct ActionTreeMedia: Sendable {
     }
 }
 
-/// The collapsible capability tree: visible Nodes, Actions, States and Node Instructions, with sampled State media.
+/// Action call Markdown for one projected view: visible Nodes, Actions, States and Node Instructions, with sampled
+/// State values and media. Its manifest lists exactly the declarations it presented.
 public struct ActionTreePrompt: Sendable {
     public struct Options: Sendable {
         var measureStateBytes = false
@@ -39,15 +40,16 @@ public struct ActionTreePrompt: Sendable {
     }
 
     public let markdown: String
-    public let actions: Set<ActionIdentifier>
+    public let manifest: ActionCallManifest
+    /// State readers presented by this rendering, in tree order.
     public let states: [BoundAppState]
 
     /// Request-time samples retain shared app-owned image/audio attachments alongside their State address.
     public private(set) var samples: [ActionIdentifier: MultimodalContextSnapshot] = [:]
 
     /// UTF-8 bytes for sample-dependent field hints, values and attachment references.
-    let sampledStateBytes: [ActionIdentifier: Int]
-    fileprivate let utf8Bytes: Int
+    public let sampledStateBytes: [ActionIdentifier: Int]
+    public let utf8Bytes: Int
 
     /// Sampled State images and audio in tree order, each labelled with the reference used in the Markdown.
     public var media: [ActionTreeMedia] {
@@ -82,7 +84,7 @@ public struct ActionTreePrompt: Sendable {
     }
 
     @MainActor public static func sampled(
-        view: ActionCapabilityMount.View,
+        view: ActionCapabilityView,
         maximumBytes: Int = .max, options: Options = .init()
     ) async throws -> Self {
         var inventory = options
@@ -104,14 +106,14 @@ public struct ActionTreePrompt: Sendable {
     }
 
     public init(
-        view: ActionCapabilityMount.View, maximumBytes: Int = .max,
+        view: ActionCapabilityView, maximumBytes: Int = .max,
         options: Options = .init()
     ) throws {
         try self.init(roots: [(view, 0)], maximumBytes: maximumBytes, options: options, samples: [:])
     }
 
-    fileprivate init(
-        roots: [(ActionCapabilityMount.View, Int)],
+    init(
+        roots: [(ActionCapabilityView, Int)],
         maximumBytes: Int, options: Options, samples: [ActionIdentifier: MultimodalContextSnapshot],
         countingWith stateBytes: [ActionIdentifier: Int]? = nil
     ) throws {
@@ -120,8 +122,10 @@ public struct ActionTreePrompt: Sendable {
         var lines: [String] = []
         var bytes = 0
         var hasLines = false
-        var actions: Set<ActionIdentifier> = []
         var states: [BoundAppState] = []
+        var manifestNodes: [ActionCallManifest.Node] = []
+        var manifestActions: [ActionCallManifest.Action] = []
+        var manifestStates: [ActionCallManifest.State] = []
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
 
@@ -129,7 +133,7 @@ public struct ActionTreePrompt: Sendable {
             let indent = String(repeating: "  ", count: depth)
             for line in text.split(separator: "\n", omittingEmptySubsequences: false) {
                 bytes += indent.utf8.count + line.utf8.count + (hasLines ? 1 : 0)
-                guard bytes <= maximumBytes else { throw CapabilityTreeError.promptCapacity }
+                guard bytes <= maximumBytes else { throw ActionCapabilityError.promptCapacity }
                 hasLines = true
                 if stateBytes == nil { lines.append(indent + line) }
             }
@@ -171,7 +175,13 @@ public struct ActionTreePrompt: Sendable {
             default: break
             }
         }
-        func visit(_ node: ActionCapabilityMount.View, depth: Int) throws {
+        func visit(_ node: ActionCapabilityView, depth: Int) throws {
+            let sectionStart = bytes
+            var childBytes = 0
+            defer {
+                manifestNodes.append(
+                    .init(path: node.path, expanded: node.expanded, utf8Bytes: bytes - sectionStart - childBytes))
+            }
             let label = node.path.isEmpty ? "System" : node.path
             try append(String(repeating: "#", count: min(depth + 1, 6)) + " " + label, depth: 0)
             try append("", depth: 0)
@@ -186,16 +196,19 @@ public struct ActionTreePrompt: Sendable {
                 let counts = options.subtreeCounts ? " Actions: \(node.actionCount), States: \(node.stateCount)." : ""
                 try append("Unexpanded." + counts, depth: 0)
             }
-            guard node.loaded else {
+            guard node.visible else {
                 try append("", depth: 0)
                 return
             }
-            let members = node.children.filter { $0.leafKind != nil && $0.loaded }
+            let members = node.children.filter { $0.leafKind != nil && $0.visible }
             let localActions = node.actions + members.flatMap(\.actions)
             let localStates = node.states + members.flatMap(\.states)
             if !localActions.isEmpty { try append("\n**Actions**\n", depth: 0) }
             for action in localActions.sorted(by: { $0.path.description < $1.path.description }) {
-                actions.insert(action.path)
+                let actionStart = bytes
+                defer {
+                    manifestActions.append(.init(declaration: action, node: node.path, utf8Bytes: bytes - actionStart))
+                }
                 let name = action.path.description
                 var signature = "`" + name + "`"
                 if options.invocations {
@@ -238,6 +251,11 @@ public struct ActionTreePrompt: Sendable {
                 try append("\n**States**\n", depth: 0)
             }
             for state in localStates.sorted(by: { $0.declaration.path.description < $1.declaration.path.description }) {
+                let stateStart = bytes
+                defer {
+                    manifestStates.append(
+                        .init(path: state.declaration.path, node: node.path, utf8Bytes: bytes - stateStart))
+                }
                 states.append(state)
                 let doc =
                     options.descriptions && !state.declaration.doc.isEmpty ? " — " + prose(state.declaration.doc) : ""
@@ -249,12 +267,12 @@ public struct ActionTreePrompt: Sendable {
                 let path = state.declaration.path
                 if let cached = stateBytes?[path] {
                     bytes += cached
-                    guard bytes <= maximumBytes else { throw CapabilityTreeError.promptCapacity }
+                    guard bytes <= maximumBytes else { throw ActionCapabilityError.promptCapacity }
                     continue
                 }
                 let beforeValue = bytes
                 let sample = options.stateValues ? samples[path] : nil
-                if let sample, sample.facts.count > maximumBytes { throw CapabilityTreeError.promptCapacity }
+                if let sample, sample.facts.count > maximumBytes { throw ActionCapabilityError.promptCapacity }
                 if options.stateFields {
                     var heading = false
                     var value: Any?
@@ -265,7 +283,7 @@ public struct ActionTreePrompt: Sendable {
                 }
                 if let sample {
                     guard let facts = String(data: sample.facts, encoding: .utf8) else {
-                        throw CapabilityTreeError.invalidNode(state.declaration.path.description)
+                        throw ActionCapabilityError.invalidNode(state.declaration.path.description)
                     }
                     try field("Value", facts)
                     for (index, image) in sample.images.enumerated() {
@@ -299,137 +317,17 @@ public struct ActionTreePrompt: Sendable {
                 }
             }
             try append("", depth: 0)
-            for child in node.children where child.leafKind == nil { try visit(child, depth: depth + 1) }
+            for child in node.children where child.leafKind == nil {
+                let childStart = bytes
+                try visit(child, depth: depth + 1)
+                childBytes += bytes - childStart
+            }
         }
         for (view, depth) in roots { try visit(view, depth: depth) }
         utf8Bytes = bytes
         markdown = lines.joined(separator: "\n")
-        self.actions = actions
+        manifest = ActionCallManifest(nodes: manifestNodes, actions: manifestActions, states: manifestStates)
         self.states = states
         self.sampledStateBytes = sampledStateBytes
-    }
-}
-
-extension ActionCapabilityMount {
-    /// Tree Markdown without State values; no State reader runs.
-    public func treeMarkdown(
-        language: String = "en", translations: [String: ActionTranslation] = [:],
-        options: ActionTreePrompt.Options = .init(),
-        maximumBytes: Int = .max
-    ) throws -> String {
-        try ActionTreePrompt(
-            view: view(language: language, translations: translations),
-            maximumBytes: maximumBytes, options: options
-        ).markdown
-    }
-
-    /// Read shared app State once and render the tree with its values and media.
-    @MainActor public func treePrompt(
-        language: String = "en", translations: [String: ActionTranslation] = [:],
-        options: ActionTreePrompt.Options = .init(), maximumBytes: Int = .max
-    ) async throws -> ActionTreePrompt {
-        try await treeSnapshot(
-            language: language, translations: translations, options: options, maximumBytes: maximumBytes
-        ).tree
-    }
-}
-
-extension ActionCapabilityMount {
-    public enum TreeSelection: Sendable {
-        case all
-        case subtrees([String])
-        case removingLoads([String])
-    }
-
-    public struct TreeSize: Sendable {
-        public let utf8Bytes: Int
-    }
-
-    /// Frozen mount, presentation and samples. Subsequent queries perform no State I/O.
-    public struct TreeSnapshot: Sendable {
-        fileprivate let mount: ActionCapabilityMount
-        fileprivate let language: String
-        fileprivate let translations: [String: ActionTranslation]
-        fileprivate let options: ActionTreePrompt.Options
-        fileprivate let maximumBytes: Int
-        public let view: View
-        public let tree: ActionTreePrompt
-
-        public func markdown() -> String { tree.markdown }
-
-        public func markdown(_ selection: TreeSelection) throws -> String {
-            if case .all = selection { return markdown() }
-            let roots = try mount.treeRoots(selection, language: language, translations: translations)
-            return try ActionTreePrompt(
-                roots: roots, maximumBytes: maximumBytes, options: options,
-                samples: tree.samples
-            ).markdown
-        }
-
-        public func measure(_ selection: TreeSelection = .all) throws -> TreeSize {
-            if case .all = selection { return TreeSize(utf8Bytes: tree.utf8Bytes) }
-            return try mount.measure(
-                selection, language: language, translations: translations, options: options,
-                maximumBytes: maximumBytes, stateBytes: tree.sampledStateBytes)
-        }
-    }
-
-    @MainActor public func treeSnapshot(
-        language: String = "en", translations: [String: ActionTranslation] = [:],
-        options: ActionTreePrompt.Options = .init(), maximumBytes: Int = .max
-    ) async throws -> TreeSnapshot {
-        try await treeSnapshot(
-            view: view(language: language, translations: translations), language: language,
-            translations: translations, options: options, maximumBytes: maximumBytes)
-    }
-
-    @MainActor func treeSnapshot(
-        view: View, language: String, translations: [String: ActionTranslation] = [:],
-        options: ActionTreePrompt.Options = .init(), maximumBytes: Int = .max
-    ) async throws -> TreeSnapshot {
-        var options = options
-        options.measureStateBytes = true
-        let tree = try await ActionTreePrompt.sampled(
-            view: view,
-            maximumBytes: maximumBytes, options: options)
-        return TreeSnapshot(
-            mount: self, language: language, translations: translations, options: options,
-            maximumBytes: maximumBytes, view: view, tree: tree)
-    }
-
-    private func treeRoots(_ selection: TreeSelection, language: String, translations: [String: ActionTranslation])
-        throws -> [(View, Int)]
-    {
-        switch selection {
-        case .all:
-            return [(view(language: language, translations: translations), 0)]
-        case .removingLoads(let paths):
-            return [(try releasingLoads(paths).view(language: language, translations: translations), 0)]
-        case .subtrees(let paths):
-            var pending = Set(paths)
-            var roots: [(View, Int)] = []
-            func collect(_ node: View, depth: Int, covered: Bool) {
-                guard !pending.isEmpty, node.leafKind == nil || node.loaded else { return }
-                let selected = pending.remove(node.path) != nil
-                if selected && !covered { roots.append((node, depth)) }
-                for child in node.children { collect(child, depth: depth + 1, covered: covered || selected) }
-            }
-            collect(view(language: language, translations: translations), depth: 0, covered: false)
-            if let missing = pending.min() { throw CapabilityTreeError.unknownNode(missing) }
-            return roots
-        }
-    }
-
-    func measure(
-        _ selection: TreeSelection, language: String, translations: [String: ActionTranslation] = [:],
-        options: ActionTreePrompt.Options = .init(), maximumBytes: Int = .max, stateBytes: [ActionIdentifier: Int]
-    )
-        throws -> TreeSize
-    {
-        let roots = try treeRoots(selection, language: language, translations: translations)
-        let result = try ActionTreePrompt(
-            roots: roots, maximumBytes: maximumBytes, options: options,
-            samples: [:], countingWith: stateBytes)
-        return TreeSize(utf8Bytes: result.utf8Bytes)
     }
 }
