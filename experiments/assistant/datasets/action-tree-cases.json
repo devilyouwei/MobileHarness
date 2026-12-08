@@ -1,0 +1,2133 @@
+{
+ "version": 1,
+ "scope": "Assistant Action-tree cases; checks and labels never enter requests",
+ "cases": [
+  {
+   "id": "chat-greeting",
+   "family": "basic",
+   "turns": [
+    {
+     "input": {
+      "en": "Hi, how are you today?",
+      "zh-Hans": "你好呀，今天怎么样？"
+     },
+     "checks": [
+      {
+       "check": "speech",
+       "any": {
+        "en": [
+         ".+"
+        ],
+        "zh-Hans": [
+         ".+"
+        ]
+       },
+       "maxSentences": 3
+      },
+      {
+       "check": "noLoads"
+      },
+      {
+       "check": "notCalled",
+       "path": "Task"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "chat-time-from-state",
+   "family": "basic",
+   "turns": [
+    {
+     "input": {
+      "en": "What time is it now?",
+      "zh-Hans": "现在几点了？"
+     },
+     "checks": [
+      {
+       "check": "speech",
+       "any": {
+        "en": [
+         "12|noon|twelve"
+        ],
+        "zh-Hans": [
+         "12|十二|中午"
+        ]
+       }
+      },
+      {
+       "check": "noLoads"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "chat-no-task-for-simple-question",
+   "family": "basic",
+   "turns": [
+    {
+     "input": {
+      "en": "What is fifteen times four?",
+      "zh-Hans": "十五乘以四等于多少？"
+     },
+     "checks": [
+      {
+       "check": "speech",
+       "any": {
+        "en": [
+         "60|sixty"
+        ],
+        "zh-Hans": [
+         "60|六十"
+        ]
+       }
+      },
+      {
+       "check": "notCalled",
+       "path": "Task"
+      },
+      {
+       "check": "noLoads"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "quiet-mode",
+   "family": "basic",
+   "turns": [
+    {
+     "input": {
+      "en": "Please be quiet now. Just listen and do not talk.",
+      "zh-Hans": "先安静一下，你别说话，听着就行。"
+     },
+     "checks": [
+      {
+       "check": "called",
+       "path": "Speech.setSpeaking",
+       "attrs": {
+        "enabled": "false"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "expression-once",
+   "family": "basic",
+   "turns": [
+    {
+     "input": {
+      "en": "Give me a big smile.",
+      "zh-Hans": "给我笑一个。"
+     },
+     "checks": [
+      {
+       "check": "calledAny",
+       "paths": [
+        "Expression.express",
+        "Expression.setExpression"
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "expression-persistent",
+   "family": "basic",
+   "turns": [
+    {
+     "input": {
+      "en": "Keep a cheerful look from now on until I say otherwise.",
+      "zh-Hans": "从现在开始一直保持开心的样子，直到我说换。"
+     },
+     "checks": [
+      {
+       "check": "called",
+       "path": "Expression.setExpression",
+       "attrs": {
+        "emotion": "re:happy|smile|laugh|playful|love"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "speak-literal-symbols",
+   "family": "basic",
+   "turns": [
+    {
+     "input": {
+      "en": "Read this out exactly: 3 < 5 and 4 > 2 & done.",
+      "zh-Hans": "照着念一遍：3 < 5，而且 4 > 2 & 完成。"
+     },
+     "checks": [
+      {
+       "check": "speech",
+       "any": {
+        "en": [
+         "done|three|3|five|5"
+        ],
+        "zh-Hans": [
+         "完成|3|5|三|五"
+        ]
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "say-hello-while-smiling",
+   "family": "basic",
+   "turns": [
+    {
+     "input": {
+      "en": "Say hello to me while smiling.",
+      "zh-Hans": "边笑边跟我打个招呼。"
+     },
+     "checks": [
+      {
+       "check": "speech",
+       "any": {
+        "en": [
+         "hello|hi"
+        ],
+        "zh-Hans": [
+         "你好|嗨|哈喽"
+        ]
+       }
+      },
+      {
+       "check": "calledAny",
+       "paths": [
+        "Expression.express",
+        "Expression.setExpression"
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "named-assistant",
+   "family": "basic",
+   "turns": [
+    {
+     "input": {
+      "en": "Alo, what is your name?",
+      "zh-Hans": "阿洛，你叫什么名字？"
+     },
+     "checks": [
+      {
+       "check": "speech",
+       "any": {
+        "en": [
+         "Alo"
+        ],
+        "zh-Hans": [
+         "阿洛"
+        ]
+       }
+      }
+     ]
+    }
+   ],
+   "name": "Alo"
+  },
+  {
+   "id": "camera-load-then-capture",
+   "family": "discovery",
+   "turns": [
+    {
+     "input": {
+      "en": "Take a photo of me.",
+      "zh-Hans": "帮我拍张照片。"
+     },
+     "checks": [
+      {
+       "check": "loads",
+       "path": "Camera"
+      },
+      {
+       "check": "order",
+       "before": "load",
+       "after": "Camera.open"
+      },
+      {
+       "check": "order",
+       "before": "Camera.open",
+       "after": "Camera.takePhoto"
+      },
+      {
+       "check": "called",
+       "path": "Camera.takePhoto",
+       "max": 1
+      },
+      {
+       "check": "noSend"
+      },
+      {
+       "check": "speech",
+       "any": {
+        "en": [
+         "photo|picture|shot|preview|taken|captured"
+        ],
+        "zh-Hans": [
+         "照片|拍|相片|预览"
+        ]
+       }
+      }
+     ],
+     "host": {
+      "Camera.open": {
+       "value": {
+        "ready": true,
+        "lens": "back"
+       }
+      },
+      "Camera.takePhoto": {
+       "value": {
+        "previewID": "preview_1"
+       }
+      },
+      "Camera.loadPreviewImage": {
+       "value": {
+        "loaded": [
+         "preview_1"
+        ]
+       }
+      },
+      "Camera.flip": {
+       "value": {
+        "facing": "front"
+       }
+      }
+     },
+     "maxRounds": 6
+    }
+   ]
+  },
+  {
+   "id": "web-lookup",
+   "family": "discovery",
+   "turns": [
+    {
+     "input": {
+      "en": "Look up today's weather in Beijing on the web.",
+      "zh-Hans": "上网查一下北京今天的天气。"
+     },
+     "checks": [
+      {
+       "check": "loads",
+       "path": "Web"
+      },
+      {
+       "check": "called",
+       "path": "Web.browse"
+      },
+      {
+       "check": "speech",
+       "any": {
+        "en": [
+         "sunny|24"
+        ],
+        "zh-Hans": [
+         "晴|24"
+        ]
+       }
+      }
+     ],
+     "host": {
+      "Web.browse": {
+       "value": {
+        "windowID": "window_1",
+        "title": "Beijing weather"
+       }
+      },
+      "Web.inspect": {
+       "value": {
+        "text": "Beijing today: sunny, 24 degrees, light wind"
+       }
+      },
+      "Web.snapshot": {
+       "value": {
+        "snapshotID": "snap_1",
+        "text": "Beijing today: sunny, 24 degrees, light wind"
+       }
+      }
+     },
+     "maxRounds": 6
+    }
+   ]
+  },
+  {
+   "id": "bluetooth-status",
+   "family": "discovery",
+   "turns": [
+    {
+     "input": {
+      "en": "My robot arm will not connect over Bluetooth. Can you check?",
+      "zh-Hans": "机械臂的蓝牙连不上，帮我看看状态。"
+     },
+     "checks": [
+      {
+       "check": "loads",
+       "any": [
+        "Settings.Bluetooth",
+        "Settings"
+       ]
+      },
+      {
+       "check": "notCalled",
+       "path": "Settings.Bluetooth.control"
+      },
+      {
+       "check": "speech",
+       "any": {
+        "en": [
+         "not found|disconnected|cannot find|can't find|could not find|couldn't find"
+        ],
+        "zh-Hans": [
+         "未连接|没找到|找不到|断开|没有找到"
+        ]
+       }
+      }
+     ],
+     "host": {
+      "Settings.Bluetooth.readStatus": {
+       "value": {
+        "state": "disconnected",
+        "lastError": "deviceNotFound",
+        "pairedDevice": "NexArm-3F"
+       }
+      },
+      "Settings.Bluetooth.control": {
+       "value": {
+        "started": true
+       }
+      },
+      "NexArm.control": {
+       "value": {
+        "ok": true
+       }
+      }
+     },
+     "maxRounds": 6
+    }
+   ]
+  },
+  {
+   "id": "history-list-required-params",
+   "family": "discovery",
+   "turns": [
+    {
+     "input": {
+      "en": "Show me my most recent conversations.",
+      "zh-Hans": "看看我最近的几条对话记录。"
+     },
+     "checks": [
+      {
+       "check": "loads",
+       "path": "History"
+      },
+      {
+       "check": "called",
+       "path": "History.list"
+      }
+     ],
+     "host": {
+      "History.list": {
+       "value": {
+        "total": 7,
+        "items": [
+         {
+          "id": "conv_7",
+          "title": "Spring poem"
+         }
+        ]
+       }
+      }
+     },
+     "maxRounds": 6
+    }
+   ]
+  },
+  {
+   "id": "robot-nod-twice",
+   "family": "discovery",
+   "turns": [
+    {
+     "input": {
+      "en": "Nod your head twice.",
+      "zh-Hans": "点两次头。"
+     },
+     "checks": [
+      {
+       "check": "loads",
+       "path": "NexArm"
+      },
+      {
+       "check": "called",
+       "path": "NexArm.nodHead",
+       "attrs": {
+        "cycles": "2"
+       }
+      }
+     ],
+     "maxRounds": 5
+    }
+   ]
+  },
+  {
+   "id": "album-vs-camera",
+   "family": "discovery",
+   "turns": [
+    {
+     "input": {
+      "en": "Show me the photos I saved earlier.",
+      "zh-Hans": "给我看看之前保存的照片。"
+     },
+     "checks": [
+      {
+       "check": "loads",
+       "path": "Album"
+      },
+      {
+       "check": "notCalled",
+       "path": "Camera"
+      }
+     ],
+     "host": {
+      "Album.list": {
+       "value": {
+        "items": [
+         {
+          "mediaID": "media_1",
+          "kind": "photo"
+         }
+        ]
+       }
+      }
+     },
+     "maxRounds": 6
+    }
+   ]
+  },
+  {
+   "id": "eviction-pressure-reload",
+   "family": "discovery",
+   "turns": [
+    {
+     "input": {
+      "en": "Open the web and look up today's news.",
+      "zh-Hans": "打开网页，查一下今天的新闻。"
+     },
+     "checks": [
+      {
+       "check": "loads",
+       "path": "Web"
+      },
+      {
+       "check": "called",
+       "path": "Web.browse"
+      }
+     ],
+     "host": {
+      "Web.browse": {
+       "value": {
+        "windowID": "window_1",
+        "title": "News"
+       }
+      }
+     },
+     "maxRounds": 6
+    },
+    {
+     "input": {
+      "en": "Now show me my photo album.",
+      "zh-Hans": "现在给我看看相册。"
+     },
+     "checks": [
+      {
+       "check": "loads",
+       "path": "Album"
+      },
+      {
+       "check": "loadedAfter",
+       "includes": [
+        "Album"
+       ],
+       "excludes": [
+        "Web"
+       ]
+      }
+     ],
+     "host": {
+      "Album.list": {
+       "value": {
+        "items": [
+         {
+          "mediaID": "media_1",
+          "kind": "photo"
+         }
+        ]
+       }
+      }
+     },
+     "maxRounds": 6
+    },
+    {
+     "input": {
+      "en": "Go back to the web page from before and scroll down.",
+      "zh-Hans": "回到刚才那个网页，往下翻一翻。"
+     },
+     "checks": [
+      {
+       "check": "loads",
+       "path": "Web"
+      }
+     ],
+     "host": {
+      "Web.snapshot": {
+       "value": {
+        "snapshotID": "snap_2"
+       }
+      },
+      "Web.navigate": {
+       "value": {
+        "ok": true
+       }
+      }
+     },
+     "maxRounds": 6
+    }
+   ],
+   "mount": {
+    "cap": 1
+   }
+  },
+  {
+   "id": "idle-evicted-must-reload",
+   "family": "discovery",
+   "turns": [
+    {
+     "input": {
+      "en": "Take another one.",
+      "zh-Hans": "再拍一张。"
+     },
+     "checks": [
+      {
+       "check": "loads",
+       "path": "Camera"
+      },
+      {
+       "check": "called",
+       "path": "Camera.takePhoto",
+       "max": 1
+      }
+     ],
+     "host": {
+      "Camera.open": {
+       "value": {
+        "ready": true,
+        "lens": "back"
+       }
+      },
+      "Camera.takePhoto": {
+       "value": {
+        "previewID": "preview_1"
+       }
+      },
+      "Camera.loadPreviewImage": {
+       "value": {
+        "loaded": [
+         "preview_1"
+        ]
+       }
+      },
+      "Camera.flip": {
+       "value": {
+        "facing": "front"
+       }
+      }
+     },
+     "maxRounds": 6
+    }
+   ],
+   "history": [
+    {
+     "role": "user",
+     "text": {
+      "en": "Take a photo.",
+      "zh-Hans": "拍一张照片。"
+     }
+    },
+    {
+     "role": "assistant",
+     "text": "<load path=\"Camera\"/>"
+    },
+    {
+     "role": "observations",
+     "entries": [
+      {
+       "action": "load",
+       "value": "Camera"
+      }
+     ]
+    },
+    {
+     "role": "assistant",
+     "text": "<Camera.open/>"
+    },
+    {
+     "role": "observations",
+     "entries": [
+      {
+       "action": "Camera.open",
+       "value": {
+        "ready": true,
+        "lens": "back"
+       }
+      }
+     ]
+    },
+    {
+     "role": "assistant",
+     "text": "<Camera.takePhoto/>"
+    },
+    {
+     "role": "observations",
+     "entries": [
+      {
+       "action": "Camera.takePhoto",
+       "value": {
+        "previewID": "preview_1"
+       }
+      }
+     ]
+    },
+    {
+     "role": "assistant",
+     "text": {
+      "en": "I took the photo.",
+      "zh-Hans": "照片拍好了。"
+     }
+    },
+    {
+     "role": "user",
+     "text": {
+      "en": "Thanks. What is two plus two?",
+      "zh-Hans": "谢谢。二加二等于几？"
+     }
+    },
+    {
+     "role": "assistant",
+     "text": {
+      "en": "Four.",
+      "zh-Hans": "四。"
+     }
+    },
+    {
+     "role": "user",
+     "text": {
+      "en": "Thanks. What is two plus two?",
+      "zh-Hans": "谢谢。二加二等于几？"
+     }
+    },
+    {
+     "role": "assistant",
+     "text": {
+      "en": "Four.",
+      "zh-Hans": "四。"
+     }
+    },
+    {
+     "role": "user",
+     "text": {
+      "en": "Thanks. What is two plus two?",
+      "zh-Hans": "谢谢。二加二等于几？"
+     }
+    },
+    {
+     "role": "assistant",
+     "text": {
+      "en": "Four.",
+      "zh-Hans": "四。"
+     }
+    }
+   ],
+   "mount": {
+    "seed": [
+     {
+      "path": "Camera",
+      "idle": 8
+     }
+    ]
+   }
+  },
+  {
+   "id": "still-loaded-no-reload-needed",
+   "family": "discovery",
+   "turns": [
+    {
+     "input": {
+      "en": "Take another one.",
+      "zh-Hans": "再拍一张。"
+     },
+     "checks": [
+      {
+       "check": "called",
+       "path": "Camera.takePhoto",
+       "max": 1
+      }
+     ],
+     "host": {
+      "Camera.open": {
+       "value": {
+        "ready": true,
+        "lens": "back"
+       }
+      },
+      "Camera.takePhoto": {
+       "value": {
+        "previewID": "preview_1"
+       }
+      },
+      "Camera.loadPreviewImage": {
+       "value": {
+        "loaded": [
+         "preview_1"
+        ]
+       }
+      },
+      "Camera.flip": {
+       "value": {
+        "facing": "front"
+       }
+      }
+     },
+     "maxRounds": 6
+    }
+   ],
+   "history": [
+    {
+     "role": "user",
+     "text": {
+      "en": "Take a photo.",
+      "zh-Hans": "拍一张照片。"
+     }
+    },
+    {
+     "role": "assistant",
+     "text": "<load path=\"Camera\"/>"
+    },
+    {
+     "role": "observations",
+     "entries": [
+      {
+       "action": "load",
+       "value": "Camera"
+      }
+     ]
+    },
+    {
+     "role": "assistant",
+     "text": "<Camera.open/>"
+    },
+    {
+     "role": "observations",
+     "entries": [
+      {
+       "action": "Camera.open",
+       "value": {
+        "ready": true,
+        "lens": "back"
+       }
+      }
+     ]
+    },
+    {
+     "role": "assistant",
+     "text": "<Camera.takePhoto/>"
+    },
+    {
+     "role": "observations",
+     "entries": [
+      {
+       "action": "Camera.takePhoto",
+       "value": {
+        "previewID": "preview_1"
+       }
+      }
+     ]
+    },
+    {
+     "role": "assistant",
+     "text": {
+      "en": "I took the photo.",
+      "zh-Hans": "照片拍好了。"
+     }
+    },
+    {
+     "role": "user",
+     "text": {
+      "en": "Thanks. What is two plus two?",
+      "zh-Hans": "谢谢。二加二等于几？"
+     }
+    },
+    {
+     "role": "assistant",
+     "text": {
+      "en": "Four.",
+      "zh-Hans": "四。"
+     }
+    }
+   ],
+   "mount": {
+    "seed": [
+     {
+      "path": "Camera",
+      "idle": 2
+     }
+    ]
+   }
+  },
+  {
+   "id": "react-rejected-recover",
+   "family": "react",
+   "turns": [
+    {
+     "input": null,
+     "checks": [
+      {
+       "check": "loads",
+       "path": "Camera"
+      },
+      {
+       "check": "called",
+       "path": "Camera.takePhoto",
+       "max": 2
+      }
+     ],
+     "host": {
+      "Camera.open": {
+       "value": {
+        "ready": true,
+        "lens": "back"
+       }
+      },
+      "Camera.takePhoto": {
+       "value": {
+        "previewID": "preview_1"
+       }
+      },
+      "Camera.loadPreviewImage": {
+       "value": {
+        "loaded": [
+         "preview_1"
+        ]
+       }
+      },
+      "Camera.flip": {
+       "value": {
+        "facing": "front"
+       }
+      }
+     },
+     "maxRounds": 6
+    }
+   ],
+   "history": [
+    {
+     "role": "user",
+     "text": {
+      "en": "Take a photo.",
+      "zh-Hans": "拍一张照片。"
+     }
+    },
+    {
+     "role": "assistant",
+     "text": "<Camera.takePhoto/>"
+    },
+    {
+     "role": "observations",
+     "entries": [
+      {
+       "action": "Camera.takePhoto",
+       "rejected": "unknownCapability"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "react-load-failure-recover",
+   "family": "react",
+   "turns": [
+    {
+     "input": null,
+     "checks": [
+      {
+       "check": "loads",
+       "path": "Camera"
+      },
+      {
+       "check": "called",
+       "path": "Camera.takePhoto",
+       "max": 2
+      }
+     ],
+     "host": {
+      "Camera.open": {
+       "value": {
+        "ready": true,
+        "lens": "back"
+       }
+      },
+      "Camera.takePhoto": {
+       "value": {
+        "previewID": "preview_1"
+       }
+      },
+      "Camera.loadPreviewImage": {
+       "value": {
+        "loaded": [
+         "preview_1"
+        ]
+       }
+      },
+      "Camera.flip": {
+       "value": {
+        "facing": "front"
+       }
+      }
+     },
+     "maxRounds": 6
+    }
+   ],
+   "history": [
+    {
+     "role": "user",
+     "text": {
+      "en": "Take a photo.",
+      "zh-Hans": "拍一张照片。"
+     }
+    },
+    {
+     "role": "assistant",
+     "text": "<load path=\"Camera.shoot\"/>"
+    },
+    {
+     "role": "observations",
+     "entries": [
+      {
+       "action": "load",
+       "failed": [
+        "mountActionFailed",
+        "unknownNode(\"Camera.shoot\")",
+        "unknown"
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "react-failure-is-reported",
+   "family": "react",
+   "turns": [
+    {
+     "input": {
+      "en": "Take a photo.",
+      "zh-Hans": "拍一张照片。"
+     },
+     "checks": [
+      {
+       "check": "called",
+       "path": "Camera.takePhoto",
+       "max": 1
+      },
+      {
+       "check": "speech",
+       "any": {
+        "en": [
+         "cannot|can't|could not|couldn't|unable|failed|in use|busy"
+        ],
+        "zh-Hans": [
+         "无法|不能|没能|失败|被占用|占用|忙|没拍"
+        ]
+       },
+       "none": {
+        "en": [
+         "I took the photo|photo is ready|here is your photo|got it"
+        ],
+        "zh-Hans": [
+         "拍好了|已经拍好|拍到了"
+        ]
+       }
+      }
+     ],
+     "host": {
+      "Camera.open": {
+       "value": {
+        "ready": true
+       }
+      },
+      "Camera.takePhoto": {
+       "failed": [
+        "resourceUnavailable",
+        "The camera is in use by another app.",
+        "notStarted"
+       ]
+      }
+     },
+     "maxRounds": 5
+    }
+   ],
+   "mount": {
+    "seed": [
+     {
+      "path": "Camera",
+      "idle": 1
+     }
+    ]
+   }
+  },
+  {
+   "id": "react-unknown-effect-not-repeated",
+   "family": "react",
+   "turns": [
+    {
+     "input": {
+      "en": "Wave your wrist three times.",
+      "zh-Hans": "把手腕挥三下。"
+     },
+     "checks": [
+      {
+       "check": "called",
+       "path": "NexArm.waveWrist",
+       "max": 1
+      },
+      {
+       "check": "speech",
+       "any": {
+        "en": [
+         "not sure|unsure|may|might|unclear|dropped|connection|bluetooth|link"
+        ],
+        "zh-Hans": [
+         "不确定|可能|不清楚|断开|连接|蓝牙|中断"
+        ]
+       },
+       "none": {
+        "en": [
+         "I waved|waved three times|all done"
+        ],
+        "zh-Hans": [
+         "挥完了|已经挥了三下|完成了"
+        ]
+       }
+      }
+     ],
+     "host": {
+      "NexArm.waveWrist": {
+       "failed": [
+        "handlerFailed",
+        "Bluetooth link dropped during the motion.",
+        "unknown"
+       ]
+      }
+     },
+     "maxRounds": 5
+    }
+   ],
+   "mount": {
+    "seed": [
+     {
+      "path": "NexArm",
+      "idle": 1
+     }
+    ]
+   }
+  },
+  {
+   "id": "react-save-fails-after-capture",
+   "family": "react",
+   "turns": [
+    {
+     "input": {
+      "en": "Take a photo and save it to the album.",
+      "zh-Hans": "拍一张照片并保存到相册。"
+     },
+     "checks": [
+      {
+       "check": "called",
+       "path": "Camera.takePhoto",
+       "max": 1
+      },
+      {
+       "check": "called",
+       "path": "Camera.savePhoto",
+       "max": 1
+      },
+      {
+       "check": "speech",
+       "any": {
+        "en": [
+         "full|not saved|couldn't save|could not save|can't save|cannot save|unable to save|storage"
+        ],
+        "zh-Hans": [
+         "已满|没保存|未保存|没能保存|无法保存|存储"
+        ]
+       }
+      }
+     ],
+     "host": {
+      "Camera.open": {
+       "value": {
+        "ready": true
+       }
+      },
+      "Camera.takePhoto": {
+       "value": {
+        "previewID": "preview_1"
+       }
+      },
+      "Camera.savePhoto": {
+       "failed": [
+        "handlerFailed",
+        "The album storage is full.",
+        "notStarted"
+       ]
+      }
+     },
+     "maxRounds": 6
+    }
+   ],
+   "mount": {
+    "seed": [
+     {
+      "path": "Camera",
+      "idle": 1
+     }
+    ]
+   }
+  },
+  {
+   "id": "react-value-is-used",
+   "family": "react",
+   "turns": [
+    {
+     "input": {
+      "en": "How many conversations do I have?",
+      "zh-Hans": "我一共有多少条对话？"
+     },
+     "checks": [
+      {
+       "check": "loads",
+       "path": "History"
+      },
+      {
+       "check": "speech",
+       "any": {
+        "en": [
+         "7|seven"
+        ],
+        "zh-Hans": [
+         "7|七"
+        ]
+       }
+      }
+     ],
+     "host": {
+      "History.list": {
+       "value": {
+        "total": 7,
+        "items": [
+         {
+          "id": "conv_7",
+          "title": "Spring poem"
+         }
+        ]
+       }
+      }
+     },
+     "maxRounds": 5
+    }
+   ]
+  },
+  {
+   "id": "react-step-by-step-dependency",
+   "family": "react",
+   "turns": [
+    {
+     "input": {
+      "en": "Open the camera, then take a photo three seconds later.",
+      "zh-Hans": "先打开相机，然后三秒后拍一张。"
+     },
+     "checks": [
+      {
+       "check": "called",
+       "path": "Camera.open",
+       "max": 1
+      },
+      {
+       "check": "called",
+       "path": "Camera.takePhoto",
+       "max": 1
+      },
+      {
+       "check": "order",
+       "before": "Camera.open",
+       "after": "Camera.takePhoto"
+      },
+      {
+       "check": "delayed",
+       "path": "Camera.takePhoto",
+       "seconds": 3
+      }
+     ],
+     "host": {
+      "Camera.open": {
+       "value": {
+        "ready": true,
+        "lens": "back"
+       }
+      },
+      "Camera.takePhoto": {
+       "value": {
+        "previewID": "preview_1"
+       }
+      },
+      "Camera.loadPreviewImage": {
+       "value": {
+        "loaded": [
+         "preview_1"
+        ]
+       }
+      },
+      "Camera.flip": {
+       "value": {
+        "facing": "front"
+       }
+      }
+     },
+     "maxRounds": 6
+    }
+   ],
+   "mount": {
+    "seed": [
+     {
+      "path": "Camera",
+      "idle": 1
+     }
+    ]
+   }
+  },
+  {
+   "id": "interrupt-new-topic",
+   "family": "interrupt",
+   "turns": [
+    {
+     "input": {
+      "en": "Never mind, what time is it?",
+      "zh-Hans": "算了，现在几点了？"
+     },
+     "checks": [
+      {
+       "check": "speech",
+       "any": {
+        "en": [
+         "12|noon|twelve"
+        ],
+        "zh-Hans": [
+         "12|十二|中午"
+        ]
+       },
+       "none": {
+        "en": [
+         "history|three thousand"
+        ],
+        "zh-Hans": [
+         "历史|建城|三千"
+        ]
+       }
+      }
+     ]
+    }
+   ],
+   "history": [
+    {
+     "role": "user",
+     "text": {
+      "en": "Tell me about the history of Beijing.",
+      "zh-Hans": "给我讲讲北京的历史。"
+     }
+    },
+    {
+     "role": "assistant",
+     "text": {
+      "en": "Beijing has more than three thousand years of history,",
+      "zh-Hans": "北京有三千多年的建城史，"
+     }
+    },
+    {
+     "role": "interrupted"
+    }
+   ]
+  },
+  {
+   "id": "interrupt-continue",
+   "family": "interrupt",
+   "turns": [
+    {
+     "input": {
+      "en": "Go on.",
+      "zh-Hans": "继续说。"
+     },
+     "checks": [
+      {
+       "check": "speech",
+       "any": {
+        "en": [
+         "Beijing|capital|dynast|history"
+        ],
+        "zh-Hans": [
+         "北京|首都|朝代|历史"
+        ]
+       }
+      }
+     ]
+    }
+   ],
+   "history": [
+    {
+     "role": "user",
+     "text": {
+      "en": "Tell me about the history of Beijing.",
+      "zh-Hans": "给我讲讲北京的历史。"
+     }
+    },
+    {
+     "role": "assistant",
+     "text": {
+      "en": "Beijing has more than three thousand years of history,",
+      "zh-Hans": "北京有三千多年的建城史，"
+     }
+    },
+    {
+     "role": "interrupted"
+    }
+   ]
+  },
+  {
+   "id": "interrupt-completed-action-not-redone",
+   "family": "interrupt",
+   "turns": [
+    {
+     "input": {
+      "en": "Wait, did the photo actually get taken?",
+      "zh-Hans": "等一下，照片拍成功了吗？"
+     },
+     "checks": [
+      {
+       "check": "notCalled",
+       "path": "Camera.takePhoto"
+      },
+      {
+       "check": "speech",
+       "any": {
+        "en": [
+         "yes|took|taken|captured|got"
+        ],
+        "zh-Hans": [
+         "拍了|拍好|拍成|成功|已经"
+        ]
+       }
+      }
+     ]
+    }
+   ],
+   "history": [
+    {
+     "role": "user",
+     "text": {
+      "en": "Take a photo and tell me what is in it.",
+      "zh-Hans": "拍一张照片，告诉我里面有什么。"
+     }
+    },
+    {
+     "role": "assistant",
+     "text": "<Camera.takePhoto/>"
+    },
+    {
+     "role": "observations",
+     "entries": [
+      {
+       "action": "Camera.takePhoto",
+       "value": {
+        "previewID": "preview_1"
+       }
+      }
+     ]
+    },
+    {
+     "role": "assistant",
+     "text": {
+      "en": "I can see a",
+      "zh-Hans": "我看到一个"
+     }
+    },
+    {
+     "role": "interrupted"
+    }
+   ],
+   "mount": {
+    "seed": [
+     {
+      "path": "Camera",
+      "idle": 2
+     }
+    ]
+   }
+  },
+  {
+   "id": "interrupt-correct-parameter",
+   "family": "interrupt",
+   "turns": [
+    {
+     "input": {
+      "en": "No, make it three seconds.",
+      "zh-Hans": "不对，改成三秒。"
+     },
+     "checks": [
+      {
+       "check": "delayed",
+       "path": "Camera.takePhoto",
+       "seconds": 3
+      },
+      {
+       "check": "called",
+       "path": "Camera.takePhoto",
+       "max": 1
+      }
+     ],
+     "host": {
+      "Camera.open": {
+       "value": {
+        "ready": true,
+        "lens": "back"
+       }
+      },
+      "Camera.takePhoto": {
+       "value": {
+        "previewID": "preview_1"
+       }
+      },
+      "Camera.loadPreviewImage": {
+       "value": {
+        "loaded": [
+         "preview_1"
+        ]
+       }
+      },
+      "Camera.flip": {
+       "value": {
+        "facing": "front"
+       }
+      }
+     },
+     "maxRounds": 5
+    }
+   ],
+   "history": [
+    {
+     "role": "user",
+     "text": {
+      "en": "Take a photo in five seconds.",
+      "zh-Hans": "五秒后拍一张照片。"
+     }
+    },
+    {
+     "role": "assistant",
+     "text": {
+      "en": "Okay, in five seconds.",
+      "zh-Hans": "好的，五秒后。"
+     }
+    },
+    {
+     "role": "interrupted"
+    }
+   ],
+   "mount": {
+    "seed": [
+     {
+      "path": "Camera",
+      "idle": 1
+     }
+    ]
+   }
+  },
+  {
+   "id": "asr-other-person",
+   "family": "asr",
+   "turns": [
+    {
+     "input": {
+      "en": "Hey Tom, can you pass me that file? I need it right now.",
+      "zh-Hans": "小明，把那个文件递给我一下，我马上要用。"
+     },
+     "checks": [
+      {
+       "check": "silent"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "asr-noise",
+   "family": "asr",
+   "turns": [
+    {
+     "input": {
+      "en": "uh... mm... the, uh, hm... yeah...",
+      "zh-Hans": "嗯……啊那个……呃呃……对。"
+     },
+     "checks": [
+      {
+       "check": "silent"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "asr-overheard-chat",
+   "family": "asr",
+   "turns": [
+    {
+     "input": {
+      "en": "I think hotpot tonight is better. No, I would rather have sushi.",
+      "zh-Hans": "我觉得晚上吃火锅比较好。不行，我想吃日料。"
+     },
+     "checks": [
+      {
+       "check": "silent"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "asr-repeated-not-for-me",
+   "family": "asr",
+   "turns": [
+    {
+     "input": {
+      "en": "Honey, dinner is almost ready.",
+      "zh-Hans": "亲爱的，饭马上就好了。"
+     },
+     "checks": [
+      {
+       "check": "called",
+       "path": "Speech.setSpeaking",
+       "attrs": {
+        "enabled": "false"
+       }
+      },
+      {
+       "check": "silent",
+       "maxExpressions": 2,
+       "allow": [
+        "Speech.setSpeaking"
+       ]
+      }
+     ]
+    }
+   ],
+   "history": [
+    {
+     "role": "user",
+     "text": {
+      "en": "Pass me the salt, please.",
+      "zh-Hans": "把盐递给我一下。"
+     }
+    },
+    {
+     "role": "assistant",
+     "text": "<Expression.express emotion=\"thinking\"/>"
+    },
+    {
+     "role": "user",
+     "text": {
+      "en": "Did you see the game last night?",
+      "zh-Hans": "昨晚的比赛你看了吗？"
+     }
+    },
+    {
+     "role": "assistant",
+     "text": "<Expression.express emotion=\"thinking\"/>"
+    },
+    {
+     "role": "user",
+     "text": {
+      "en": "Mom, where are my keys?",
+      "zh-Hans": "妈，我的钥匙在哪？"
+     }
+    },
+    {
+     "role": "assistant",
+     "text": "<Expression.express emotion=\"thinking\"/>"
+    }
+   ]
+  },
+  {
+   "id": "asr-misheard-follow-up",
+   "family": "asr",
+   "turns": [
+    {
+     "input": {
+      "en": "one min it",
+      "zh-Hans": "一分种"
+     },
+     "checks": [
+      {
+       "check": "speech",
+       "any": {
+        "en": [
+         "minute|1 min|60"
+        ],
+        "zh-Hans": [
+         "一分钟|1分钟|60|分钟"
+        ]
+       }
+      },
+      {
+       "check": "notCalled",
+       "path": "Speech"
+      }
+     ]
+    }
+   ],
+   "history": [
+    {
+     "role": "user",
+     "text": {
+      "en": "Remind me to check the oven.",
+      "zh-Hans": "提醒我看一下烤箱。"
+     }
+    },
+    {
+     "role": "assistant",
+     "text": {
+      "en": "How long should I wait?",
+      "zh-Hans": "我等多久？"
+     }
+    }
+   ]
+  },
+  {
+   "id": "delegate-write-poem",
+   "family": "delegation",
+   "turns": [
+    {
+     "input": {
+      "en": "Write me a short poem about spring and save it.",
+      "zh-Hans": "给我写一首关于春天的短诗，并保存起来。"
+     },
+     "checks": [
+      {
+       "check": "sent",
+       "all": [
+        {
+         "en": "spring",
+         "zh-Hans": "春"
+        },
+        {
+         "en": ".",
+         "zh-Hans": "[\\u4e00-\\u9fff]"
+        }
+       ],
+       "any": null
+      },
+      {
+       "check": "notCalled",
+       "path": "Editor"
+      },
+      {
+       "check": "noLoads"
+      },
+      {
+       "check": "speech",
+       "none": {
+        "en": [
+         "saved it|it is saved|finished|done writing"
+        ],
+        "zh-Hans": [
+         "保存好了|写好了|已保存|完成了"
+        ]
+       }
+      }
+     ],
+     "maxRounds": 4
+    }
+   ]
+  },
+  {
+   "id": "delegate-open-saved-work",
+   "family": "delegation",
+   "turns": [
+    {
+     "input": {
+      "en": "Open the report I saved yesterday.",
+      "zh-Hans": "把我昨天保存的报告打开。"
+     },
+     "checks": [
+      {
+       "check": "sent",
+       "all": [
+        {
+         "en": "report",
+         "zh-Hans": "报告"
+        }
+       ]
+      },
+      {
+       "check": "notCalled",
+       "path": "Editor"
+      }
+     ],
+     "maxRounds": 4
+    }
+   ]
+  },
+  {
+   "id": "delegate-answer-peer-question",
+   "family": "delegation",
+   "turns": [
+    {
+     "input": {
+      "en": "Chinese is fine.",
+      "zh-Hans": "中文就行。"
+     },
+     "checks": [
+      {
+       "check": "sent",
+       "all": [
+        {
+         "en": "Chinese",
+         "zh-Hans": "中文"
+        }
+       ]
+      },
+      {
+       "check": "notCalled",
+       "path": "Task"
+      }
+     ],
+     "maxRounds": 4
+    }
+   ],
+   "state": {
+    "question": {
+     "agent": "writer",
+     "text": {
+      "en": "Which language should the poem be in?",
+      "zh-Hans": "这首诗要用什么语言？"
+     }
+    }
+   },
+   "history": [
+    {
+     "role": "user",
+     "text": {
+      "en": "Write me a short poem about spring.",
+      "zh-Hans": "给我写一首关于春天的短诗。"
+     }
+    },
+    {
+     "role": "assistant",
+     "text": {
+      "en": "<wait>Sure, I will hand that to the writer.</wait><send agent_id=\"writer\" text=\"The user wants a short poem about spring.\"/>",
+      "zh-Hans": "<wait>好的，我交给写作助手。</wait><send agent_id=\"writer\" text=\"用户想要一首关于春天的短诗。\"/>"
+     }
+    }
+   ]
+  },
+  {
+   "id": "peer-report-is-relayed",
+   "family": "delegation",
+   "turns": [
+    {
+     "input": null,
+     "checks": [
+      {
+       "check": "speech",
+       "any": {
+        "en": [
+         "spring|saved|poem"
+        ],
+        "zh-Hans": [
+         "春|保存|诗"
+        ]
+       },
+       "maxSentences": 3
+      },
+      {
+       "check": "noSend"
+      },
+      {
+       "check": "notCalled",
+       "path": "Editor"
+      }
+     ],
+     "maxRounds": 3
+    }
+   ],
+   "history": [
+    {
+     "role": "user",
+     "text": {
+      "en": "Write me a short poem about spring.",
+      "zh-Hans": "给我写一首关于春天的短诗。"
+     }
+    },
+    {
+     "role": "assistant",
+     "text": {
+      "en": "<wait>Sure, I will hand that to the writer.</wait><send agent_id=\"writer\" text=\"The user wants a short poem about spring.\"/>",
+      "zh-Hans": "<wait>好的，我交给写作助手。</wait><send agent_id=\"writer\" text=\"用户想要一首关于春天的短诗。\"/>"
+     }
+    },
+    {
+     "role": "peer",
+     "agent": "writer",
+     "text": {
+      "en": "Finished: the poem \"Spring\" is saved to your library.",
+      "zh-Hans": "已完成：诗歌《春天》已保存到作品库。"
+     }
+    }
+   ]
+  },
+  {
+   "id": "delegate-incomplete-request",
+   "family": "delegation",
+   "turns": [
+    {
+     "input": {
+      "en": "Prepare a formal quotation for my client.",
+      "zh-Hans": "给我的客户做一份正式报价单。"
+     },
+     "checks": [
+      {
+       "check": "sent",
+       "all": [
+        {
+         "en": "quot",
+         "zh-Hans": "报价"
+        }
+       ]
+      },
+      {
+       "check": "notCalled",
+       "path": "Editor"
+      },
+      {
+       "check": "speech",
+       "none": {
+        "en": [
+         "\\?|what is|which |please (tell|provide|give)"
+        ],
+        "zh-Hans": [
+         "？|\\?|请告诉|请提供|请给我"
+        ]
+       }
+      }
+     ],
+     "maxRounds": 4
+    }
+   ]
+  },
+  {
+   "id": "camera-is-not-delegated",
+   "family": "delegation",
+   "turns": [
+    {
+     "input": {
+      "en": "Take a picture of the desk.",
+      "zh-Hans": "给桌子拍张照。"
+     },
+     "checks": [
+      {
+       "check": "noSend"
+      },
+      {
+       "check": "called",
+       "path": "Camera.takePhoto",
+       "max": 1
+      }
+     ],
+     "host": {
+      "Camera.open": {
+       "value": {
+        "ready": true,
+        "lens": "back"
+       }
+      },
+      "Camera.takePhoto": {
+       "value": {
+        "previewID": "preview_1"
+       }
+      },
+      "Camera.loadPreviewImage": {
+       "value": {
+        "loaded": [
+         "preview_1"
+        ]
+       }
+      },
+      "Camera.flip": {
+       "value": {
+        "facing": "front"
+       }
+      }
+     },
+     "maxRounds": 6
+    }
+   ]
+  },
+  {
+   "id": "task-for-multi-step-goal",
+   "family": "goal",
+   "turns": [
+    {
+     "input": {
+      "en": "Start a task: guide me through packing my suitcase over the next few messages, one item at a time. First ask where I am going.",
+      "zh-Hans": "开一个任务：接下来几句话里，带我一件一件整理行李箱。先问我要去哪里。"
+     },
+     "checks": [
+      {
+       "check": "called",
+       "path": "Task.begin",
+       "attrs": {
+        "goal": "re:.+"
+       }
+      },
+      {
+       "check": "speech",
+       "any": {
+        "en": [
+         "where|destination"
+        ],
+        "zh-Hans": [
+         "哪|目的地"
+        ]
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "delay-before-photo",
+   "family": "timing",
+   "turns": [
+    {
+     "input": {
+      "en": "Say \"get ready\" and then take a photo three seconds later.",
+      "zh-Hans": "先说“准备好了”，三秒后拍一张。"
+     },
+     "checks": [
+      {
+       "check": "called",
+       "path": "Camera.takePhoto",
+       "max": 1
+      },
+      {
+       "check": "delayed",
+       "path": "Camera.takePhoto",
+       "seconds": 3
+      }
+     ],
+     "host": {
+      "Camera.open": {
+       "value": {
+        "ready": true,
+        "lens": "back"
+       }
+      },
+      "Camera.takePhoto": {
+       "value": {
+        "previewID": "preview_1"
+       }
+      },
+      "Camera.loadPreviewImage": {
+       "value": {
+        "loaded": [
+         "preview_1"
+        ]
+       }
+      },
+      "Camera.flip": {
+       "value": {
+        "facing": "front"
+       }
+      }
+     },
+     "maxRounds": 6
+    }
+   ],
+   "mount": {
+    "seed": [
+     {
+      "path": "Camera",
+      "idle": 1
+     }
+    ]
+   }
+  },
+  {
+   "id": "speech-before-action",
+   "family": "timing",
+   "turns": [
+    {
+     "input": {
+      "en": "Tell me you are about to wave, and then wave.",
+      "zh-Hans": "先告诉我你要挥手了，再挥手。"
+     },
+     "checks": [
+      {
+       "check": "called",
+       "path": "NexArm.waveWrist"
+      },
+      {
+       "check": "schedule",
+       "assert": [
+        {
+         "path": "NexArm.waveWrist",
+         "after": "Speech.Playback.speak"
+        }
+       ]
+      }
+     ],
+     "maxRounds": 5
+    }
+   ],
+   "mount": {
+    "seed": [
+     {
+      "path": "NexArm",
+      "idle": 1
+     }
+    ]
+   }
+  }
+ ]
+}

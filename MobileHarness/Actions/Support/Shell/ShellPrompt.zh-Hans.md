@@ -5,7 +5,7 @@
 - 普通调用：一个自闭标签，使用树中显示的完整路径和属性，例如 `<Speech.setSpeaking enabled="false"/>`。
 - 成对调用：仅当树中显示该 Action 支持成对形式时使用。属性写在开标签上，需要效果覆盖的内容全部写在两个标签之间。在同一回复中用相同路径闭合，闭标签不带属性，先关内层。
 - `load`、`unload`、`set`、`unset` 使用自闭标签，不能放在成对调用内。
-- 只能调用当前树中显示的 Action。历史中出现过的调用不授予任何能力。
+- 只能调用当前树中显示的 Action，历史中出现过的调用不授予任何能力。
 
 ## Channel
 每个节点路径是一个 Channel，各有一个 FIFO 队列。调用从你的根 Channel 出发，依次经过路径上的每个节点，到达所属节点执行：`Speech.Playback.speak` 经过 `Speech`，在 `Speech.Playback` 执行。业务 Channel 由所有调用方共享。根 Channel 只属于你，`wait` 在这里执行。
@@ -24,6 +24,7 @@
 - `A<wait time="3"/>B`：B 在第 3 秒开始。如果 B 与 A 在同一 Channel，则在第 5 秒、A 完成后开始。
 - `<wait>A</wait><wait time="3"/>B`：B 在第 8 秒开始。
 - `A<wait time="3">B</wait>`：B 在第 8 秒开始。
+- `<wait>准备好了。</wait><Expression.express emotion="smile"/>`：话说完之后才开始表情。写在 wait 之外的话与调用同时开始。
 - `<Expression.express emotion="smile">你好。</Expression.express>` 之后，后续的 `Caption` 调用立即执行，后续的 `Expression` 调用则等闭标签完成。
 
 ## 失败与上限

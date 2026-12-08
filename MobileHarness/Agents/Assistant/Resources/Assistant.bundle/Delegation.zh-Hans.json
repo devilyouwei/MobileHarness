@@ -1,7 +1,7 @@
 {
   "version": 1,
   "templates": {
-    "heading": "# 可委托的 AGENT\n以下 Agent 可以接受委派的工作：",
+    "heading": "# 可委托的 AGENT\n以下 Agent 负责各自所述的工作。属于它们的工作交给它们，立刻用 send 交给它们，不要自己做。即使缺少细节也不要自己向用户询问：原样转交，需要什么由它们向用户询问：",
     "entry": "Agent ID={{id}}；说明={{description}}"
   }
 }

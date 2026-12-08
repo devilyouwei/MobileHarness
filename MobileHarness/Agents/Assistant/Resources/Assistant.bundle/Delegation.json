@@ -1,7 +1,7 @@
 {
   "version": 1,
   "templates": {
-    "heading": "# DELEGATABLE AGENTS\nThese Agents can take delegated work:",
+    "heading": "# DELEGATABLE AGENTS\nThese Agents own the work they describe. Hand matching work to them with send right away instead of doing it yourself. Even when details are missing, do not ask the user yourself: send the request as it is, and they ask the user for what they need:",
     "entry": "Agent ID={{id}}; description={{description}}"
   }
 }

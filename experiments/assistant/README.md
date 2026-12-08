@@ -11,6 +11,11 @@
 | [control-protocol-snapshot.json](control-protocol-snapshot.json) | Frozen localized inputs from the recorded source revision for the historical comparison. |
 | [evaluate_wait.py](evaluate_wait.py) | Single-round validation of wait scope, ordering, concurrency and delay on synthetic timelines. |
 | [wait-prompt.json](wait-prompt.json) | Hashed production English prompt snapshot and a manually authored wait catalog. |
+| [evaluate_action_tree.py](evaluate_action_tree.py) | Multi-turn Action-tree evaluation with simulated host, mount auto-unload and ReAct observations; options include `--snapshot`, `--render`, `--rescore`, `--resume`. |
+| [action_prompt.py](action_prompt.py) and [action_calls.py](action_calls.py) | Prompt assembly and mount simulation; parser and Channel scheduler ports. |
+| [action-tree-snapshot.json](action-tree-snapshot.json) | Frozen export of the production prompts, tree and States; regenerate from the Swift assembly after editing prompt resources. |
+| [evaluate_handoff.py](evaluate_handoff.py) | Assistant to Writer chains using the `experiments/writer` abstraction. |
+| [test_action_tree.py](test_action_tree.py) | Offline tests for the parser, scheduler and mount ports. |
 | [gemma-model.json](gemma-model.json) | Local Gemma Core AI graph, tokenizer and PLE configuration. |
 | [datasets](datasets/README.md) and [results](results/README.md) | Case inputs and raw results. |
 

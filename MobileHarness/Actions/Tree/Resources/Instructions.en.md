@@ -8,7 +8,7 @@ After inspecting its child description:
 ```xml
 <load path="Editor.Files"/>
 ```
-Values written as `{name}` in guides are placeholders: replace them with actual user input or observed results.
+An expanded node collapses again when it sits idle or too many nodes are open, so before calling an Action, check that its section is expanded in the current tree and load the node again if it is collapsed. Values written as `{name}` in guides are placeholders: replace them with actual user input or observed results.
 
 # Keep context and talk to peers
 Use set to store a short string in GlobalState. The next request includes the updated dictionary. Use unset to remove the key.

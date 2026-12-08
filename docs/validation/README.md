@@ -271,3 +271,5 @@ refactor, Agent-only model recording, current-file recovery and automated/build/
 - [Tests / experiments 独立验证](Independent-Research-Tests.md)：仅共享模型制品，源码、数据和验证入口独立。
 
 - [State 泛化后的控制提示词评估](State-Controls-Prompt-Evaluation.md)：state/skill/send 控制库的 qwen3.8-flash 实验结果与对照。
+
+[Assistant Action 树提示词评估](Assistant-Action-Tree-Prompt-Evaluation.md)：真实模型、模拟宿主的 43 个 case 前后对比、已采纳提示词变更及限制。

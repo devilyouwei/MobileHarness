@@ -3798,3 +3798,7 @@ Camera采用独立内存会话编号与20张FIFO缓存，保存/忽略保留标�
 - 通过：`./scripts/build-ios.sh`（退出码 0），MobileHarnessSimulator、ModelKitRuntime、ModelKitNemotron、ModelKitSilero 四个 iOS Simulator 目标构建及脚本内资源验证。
 - 通过：提交内容的 `git diff --cached --check`。本次未运行真实模型、手机原生界面或物理设备验收；已有测量资料保留其原始范围与结论。
 - 本机完整日志：`/tmp/mobileharness-precommit-check.log`、`/tmp/mobileharness-precommit-ios.log`；临时日志不随仓库提交。
+
+## 2026-12-08 — Assistant Action-tree prompt evaluation
+
+Real-model evaluation of the split Assistant and Actions prompts (43 cases, EN and ZH, three models, simulated host): 361/516 baseline to 411/516 after prompt changes. Details, limits (GPT and Aliyun quota exhaustion, simulated host, no device acceptance) and the parser-tolerance recommendation are in [Assistant-Action-Tree-Prompt-Evaluation.md](Assistant-Action-Tree-Prompt-Evaluation.md). `./scripts/check.sh` passed; real-device acceptance not run.

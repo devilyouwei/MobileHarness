@@ -24,6 +24,7 @@ Each Node path is a Channel with one FIFO queue. A call travels from your root C
 - `A<wait time="3"/>B`: B starts at 3 seconds. If B is on A's Channel, it starts at 5 seconds, after A.
 - `<wait>A</wait><wait time="3"/>B`: B starts at 8 seconds.
 - `A<wait time="3">B</wait>`: B starts at 8 seconds.
+- `<wait>Ready.</wait><Expression.express emotion="smile"/>`: the expression starts after the speech ends. Speech outside a wait is spoken while the calls run.
 - After `<Expression.express emotion="smile">Hello.</Expression.express>`, a later `Caption` call runs at once, but a later `Expression` call waits for the close.
 
 ## Failures and limits
