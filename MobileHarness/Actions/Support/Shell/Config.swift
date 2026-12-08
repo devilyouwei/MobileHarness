@@ -14,8 +14,8 @@ package enum ExecutionLimits {
         // Bounds the total paired groups and their nesting within a scope.
         package static let pairedGroupsPerScope = 32
         package static let pairedGroupDepth = 8
-        // Shared by all scopes. Every open group reserves the phase needed for its close.
-        static let bufferedMainAndGroupPhases = 256
+        // Root calls and pair boundaries, shared by all scopes. Every open pair reserves its close.
+        static let bufferedBoundaryPhases = 256
         // Admission includes preparation through the admission task return.
         static let concurrentAdmissions = 128
         static let concurrentDirectCalls = 128

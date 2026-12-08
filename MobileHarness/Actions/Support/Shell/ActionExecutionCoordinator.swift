@@ -2,15 +2,6 @@ import Foundation
 import FunctionContracts
 import Synchronization
 
-/// Closing admission does not assert native completion; cleanup is joined by the engine lifecycle.
-public final class ActionsAdmission: Sendable {
-    private let available = Mutex(false)
-    public init() {}
-    public var isOpen: Bool { available.withLock { $0 } }
-    func setOpen(_ value: Bool) { available.withLock { $0 = value } }
-    public func check() throws { guard isOpen else { throw ActionSchedulingError.unavailable } }
-}
-
 /// Actions-owned execution engine: Channel scheduling, direct Tool calls, resource arbitration and result feedback.
 /// ActionsContainer owns this engine and its delivery callbacks.
 public final class ActionExecutionCoordinator: ActionExecutionHost {
@@ -48,132 +39,19 @@ public final class ActionExecutionCoordinator: ActionExecutionHost {
     private let binding: Binding
     private let observeAdmission: AdmissionObserver?
 
-    private struct BatchKey: Hashable {
-        let id: String
-        let lane: CallLane
-        let owner: ExecutionOwner
-    }
-
-    private enum BatchState {
-        case opening(Task<Void, any Error>)
-        case open(active: Int)
-        case sealed(ExecutionSettlement)
-        case settled(ExecutionSettlement)
-        case cancelled
-    }
-
-    private let batches = Mutex<[BatchKey: BatchState]>([:])
+    private let batches = ExecutionBatches()
 
     public func scopeBoundary(
         _ boundary: ExecutionBoundary, lane: CallLane, owner: ExecutionOwner
     ) async throws -> ExecutionSettlement? {
         try admission.check()
-        guard (1...ExecutionLimits.Scheduling.batchIDBytes).contains(boundary.batchID.utf8.count) else {
-            throw ActionExecutionError.invalidInvocation
-        }
-        let key = BatchKey(id: boundary.batchID, lane: lane, owner: owner)
-        var opening: Task<Void, any Error>?
-        let result = try batches.withLock { states -> ExecutionSettlement? in
-            switch (boundary.scope, states[key]) {
-            case (.start, .opening(let task)):
-                opening = task
-                return nil
-            case (.start, .open), (.start, .sealed), (.start, .settled):
-                return nil
-            case (.start, nil):
-                if states.count >= ExecutionLimits.Scheduling.batchBoundaryRecords {
-                    states = states.filter { _, state in
-                        switch state {
-                        case .settled, .cancelled: false
-                        case .opening, .open, .sealed: true
-                        }
-                    }
-                }
-                guard states.count < ExecutionLimits.Scheduling.batchBoundaryRecords else {
-                    throw ActionSchedulingError.inputCapacityExceeded
-                }
-                if lane == .action {
-                    let task = Task {
-                        do {
-                            try await scheduler.openBatch(key.id, owner: owner)
-                        } catch {
-                            batches.withLock { if !Task.isCancelled, case .opening = $0[key] { $0[key] = nil } }
-                            throw error
-                        }
-                        let opened = batches.withLock {
-                            guard !Task.isCancelled, case .opening = $0[key] else { return false }
-                            $0[key] = .open(active: 0)
-                            return true
-                        }
-                        if !opened {
-                            await scheduler.cancel(scope: .batch(key.id), source: .endpoint(owner))
-                            throw CancellationError()
-                        }
-                    }
-                    states[key] = .opening(task)
-                    opening = task
-                } else {
-                    states[key] = .open(active: 0)
-                }
-                return nil
-            case (.end, .open(active: 0)):
-                let task = Task {
-                    defer {
-                        batches.withLock {
-                            if case .sealed(let settlement) = $0[key] { $0[key] = .settled(settlement) }
-                        }
-                    }
-                    if lane == .action {
-                        try await self.settleBatch(key.id, owner: owner)
-                    }
-                }
-                let settlement = ExecutionSettlement(task: task)
-                states[key] = .sealed(settlement)
-                return settlement
-            case (.end, .sealed(let settlement)), (.end, .settled(let settlement)):
-                return settlement
-            default:
-                throw ActionSchedulingError.invalidSchedule
-            }
-        }
-        try await opening?.value
-        return result
-    }
-
-    private func beginCall(batchID: String?, lane: CallLane, owner: ExecutionOwner?) throws -> BatchKey? {
-        guard let batchID else { return nil }
-        guard let owner else { throw ActionExecutionError.invalidInvocation }
-        let key = BatchKey(id: batchID, lane: lane, owner: owner)
-        try batches.withLock {
-            guard case .open(let active) = $0[key] else { throw ActionSchedulingError.invalidSchedule }
-            $0[key] = .open(active: active + 1)
-        }
-        return key
-    }
-
-    private func endCall(_ key: BatchKey?) {
-        guard let key else { return }
-        batches.withLock {
-            if case .open(let active) = $0[key] { $0[key] = .open(active: active - 1) }
-        }
-    }
-
-    private func cancelBatches(where predicate: (BatchKey) -> Bool) async {
-        let openings = batches.withLock { states in
-            var openings: [Task<Void, any Error>] = []
-            for key in states.keys.filter(predicate) {
-                switch states[key] {
-                case .opening(let task):
-                    task.cancel()
-                    openings.append(task)
-                    states[key] = .cancelled
-                case .open: states[key] = .cancelled
-                default: break
-                }
-            }
-            return openings
-        }
-        for task in openings { _ = await task.result }
+        let scheduler = scheduler
+        let id = boundary.batchID
+        return try await batches.boundary(
+            boundary, lane: lane, owner: owner,
+            open: { try await scheduler.openBatch(id, owner: owner) },
+            abandon: { await scheduler.cancel(scope: .batch(id), source: .endpoint(owner)) },
+            settle: { try await self.settleBatch(id, owner: owner) })
     }
 
     public init(
@@ -204,7 +82,7 @@ public final class ActionExecutionCoordinator: ActionExecutionHost {
 
     /// Cancels and joins ordinary work and releases leases; the engine can reopen afterwards.
     public func suspend() async throws {
-        await cancelBatches { _ in true }
+        await batches.cancel { _ in true }
         async let scheduled: Void = scheduler.suspend()
         async let directWork: Void = direct.suspend()
         var failure: (any Error)?
@@ -233,8 +111,8 @@ public final class ActionExecutionCoordinator: ActionExecutionHost {
         return await scheduler.control(control, owner: owner)
     }
     public func enqueue(invocation: ScheduledAction) async throws -> String {
-        let key = try beginCall(batchID: invocation.envelope.batchID, lane: .action, owner: invocation.owner)
-        defer { endCall(key) }
+        let key = try batches.beginCall(batchID: invocation.envelope.batchID, lane: .action, owner: invocation.owner)
+        defer { batches.endCall(key) }
         let didAdmit = observeAdmission?(invocation)
         let id = try await scheduler.enqueue(invocation: invocation)
         if invocation.admissionTicket.claimAdmissionObservation() { didAdmit?() }
@@ -245,16 +123,16 @@ public final class ActionExecutionCoordinator: ActionExecutionHost {
     }
     public func cancel(scope: ExecutionScope, source: ExecutionSource) async {
         if case .batch(let id) = scope, case .endpoint(let owner) = source {
-            await cancelBatches { $0.id == id && $0.owner == owner }
+            await batches.cancel { $0.id == id && $0.owner == owner }
         }
         await scheduler.cancel(scope: scope, source: source)
     }
     public func cancel(sessionID: String) async {
-        await cancelBatches { $0.owner.sessionID == sessionID }
+        await batches.cancel { $0.owner.sessionID == sessionID }
         await scheduler.cancel(sessionID: sessionID)
     }
     @discardableResult public func cancel(endpoint: String, incarnation: String, sessionID: String?) async -> Bool {
-        await cancelBatches {
+        await batches.cancel {
             $0.owner.endpoint == endpoint && $0.owner.incarnation == incarnation
                 && (sessionID == nil || $0.owner.sessionID == sessionID)
         }
@@ -264,8 +142,8 @@ public final class ActionExecutionCoordinator: ActionExecutionHost {
         guard input.context.source == owner.endpoint, input.context.sessionID == owner.sessionID else {
             throw ActionExecutionError.invalidInvocation
         }
-        let key = try beginCall(batchID: input.batchID, lane: .tool, owner: owner)
-        defer { endCall(key) }
+        let key = try batches.beginCall(batchID: input.batchID, lane: .tool, owner: owner)
+        defer { batches.endCall(key) }
         return try await direct.execute(input, owner: owner)
     }
     public func finishBatchDelivery(_ batchID: String, owner: ExecutionOwner) async throws {

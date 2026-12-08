@@ -199,7 +199,12 @@ struct ActionResultLedger {
         return entry.result.map(Delivery.finished)
     }
 
-    var hasPending: Bool { entries.values.contains { $0.startedAt != nil || $0.result != nil } }
+    var hasPending: Bool { nextDue() != nil }
+
+    /// Earliest attempt time among deliverable starts and terminals.
+    func nextDue() -> ContinuousClock.Instant? {
+        entries.values.filter { $0.startedAt != nil || $0.result != nil }.map(\.nextAttempt).min()
+    }
 
     mutating func delivered(_ delivery: Delivery, outcome: ActionResultDelivery) {
         let id = delivery.executionID

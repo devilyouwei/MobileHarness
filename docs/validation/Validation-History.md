@@ -2,6 +2,13 @@
 
 本文件是按日期追加的跨模块验证日志。每节中的版本、数字、失败与未执行范围只对应该轮，不作为当前设计；专项模型和硬件样本在 [验证索引](README.md) 所列报告中拥有正文。相同运行的摘要与专项报告不能算作两次独立验收。
 
+## 2026-12-08 — Shell Channel Tree scheduling
+
+- Scope is in [Shell Channel Tree scheduling](../requirements/technical/Shell-Channel-Tree-Scheduling.md). Before the change, two probes reproduced the ordering defects: a close waited for a later call on an ancestor Channel, and a parent opening ran before an earlier descendant call held by its pair. Both are now regression tests, alongside a randomized test of 64 seeded two-source nested schedules that checks settlement, per-Channel serial and FIFO order, pair readiness and the opening barrier.
+- The 144 Actions execution tests passed. The IntegrationTests target ran 1,282 tests with one failure, the cancellation timing test that also fails on the baseline.
+- `./scripts/check.sh`: static and boundary checks, Python checks, `swift format` and the runtime phase passed. The parallel phase failed three Assistant interruption and cancellation timing tests. Two of them also fail on the baseline under parallel load. The third passed in 12 isolated runs and in the IntegrationTests run. `./scripts/build-ios.sh` passed for all five schemes, with resource verification.
+- No real-model regression, device installation or physical acceptance was performed.
+
 ## 2026-12-08 — Action call prompt ownership
 
 - Scope, interface names and figures are in [Action call prompt ownership](../requirements/technical/Action-Call-Prompt-Ownership.md#implementation-and-validation-2026-12-08).

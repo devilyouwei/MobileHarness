@@ -89,6 +89,8 @@
 			527E4459BC57DAEA14CAFDFB /* MobileHarness/Actions/Support/Contracts/ActionExecutionEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/Actions/Support/Contracts/ActionExecutionEngine.swift; sourceTree = SOURCE_ROOT; };
 			CCE94058A4E720D2CD30BE28 /* MobileHarness/Actions/Support/Contracts/ExecutionRuntimeFacts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/Actions/Support/Contracts/ExecutionRuntimeFacts.swift; sourceTree = SOURCE_ROOT; };
 			81B3F90DF18939B949CB948D /* MobileHarness/Actions/Support/Shell/ActionExecutionCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/Actions/Support/Shell/ActionExecutionCoordinator.swift; sourceTree = SOURCE_ROOT; };
+		B11BB3C9FF828A2F5B89A2C4 /* MobileHarness/Actions/Support/Shell/ActionsAdmission.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/Actions/Support/Shell/ActionsAdmission.swift; sourceTree = SOURCE_ROOT; };
+		2C4A74DC0C6FF52C7A3C945B /* MobileHarness/Actions/Support/Shell/ExecutionBatches.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/Actions/Support/Shell/ExecutionBatches.swift; sourceTree = SOURCE_ROOT; };
 		0072D6CE707356443991750D /* MobileHarness/Agents/Support/CapabilityCoverage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/Agents/Support/CapabilityCoverage.swift; sourceTree = SOURCE_ROOT; };
 		007DD7E720A54C631013319A /* MobileHarness/Agents/Support/Core/Communication/SignalObservation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/Agents/Support/Core/Communication/SignalObservation.swift; sourceTree = SOURCE_ROOT; };
 		0131B1D5D37C6FB1BA0FE9CD /* MobileHarness/UI/Settings/ConversationHistoryState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/UI/Settings/ConversationHistoryState.swift; sourceTree = SOURCE_ROOT; };
@@ -112,6 +114,10 @@
 		068BC328668C60C902F2190D /* MobileHarness/UI/Camera/CameraFrameView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/UI/Camera/CameraFrameView.swift; sourceTree = SOURCE_ROOT; };
 		083F9CB9FA3114ABA8C91F5A /* MobileHarness/Agents/Writer/Resources/Writer.bundle/Prompts.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = MobileHarness/Agents/Writer/Resources/Writer.bundle/Prompts.json; sourceTree = SOURCE_ROOT; };
 		08636EA24BA78B9745FD27D5 /* MobileHarness/Actions/Support/Shell/Scheduling/ChannelScheduler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/Actions/Support/Shell/Scheduling/ChannelScheduler.swift; sourceTree = SOURCE_ROOT; };
+		4F98A0C07B24AE031F164582 /* MobileHarness/Actions/Support/Shell/Scheduling/ChannelTree.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/Actions/Support/Shell/Scheduling/ChannelTree.swift; sourceTree = SOURCE_ROOT; };
+		C28EE558E0ADC2E915AC97E4 /* MobileHarness/Actions/Support/Shell/Scheduling/PhaseExecution.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/Actions/Support/Shell/Scheduling/PhaseExecution.swift; sourceTree = SOURCE_ROOT; };
+		0FF964EAEEBE6FBACC5847E4 /* MobileHarness/Actions/Support/Shell/Scheduling/PhaseTerminal.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/Actions/Support/Shell/Scheduling/PhaseTerminal.swift; sourceTree = SOURCE_ROOT; };
+		AF833FE7FFA0F918912D3A12 /* MobileHarness/Actions/Support/Shell/Scheduling/SchedulingScope.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/Actions/Support/Shell/Scheduling/SchedulingScope.swift; sourceTree = SOURCE_ROOT; };
 		08D278FCA7ED20A6031B6D0A /* MobileHarness/UI/Root/NavigationState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/UI/Root/NavigationState.swift; sourceTree = SOURCE_ROOT; };
 		0BA0B71F5F15E41C468A98F4 /* docs/history/Tech_Design.md */ = {isa = PBXFileReference; lastKnownFileType = text; path = docs/history/Tech_Design.md; sourceTree = SOURCE_ROOT; };
 		0BB360A027F30EAED3C45922 /* MobileHarness/Agents/Support/Core/Output/OutputFailureState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/Agents/Support/Core/Output/OutputFailureState.swift; sourceTree = SOURCE_ROOT; };
@@ -1398,6 +1404,8 @@
 					02FD5A54953A0E694D83E84C /* Results */,
 					C776DE65B95EA9F326929919 /* Scheduling */,
 					81B3F90DF18939B949CB948D /* MobileHarness/Actions/Support/Shell/ActionExecutionCoordinator.swift */,
+					B11BB3C9FF828A2F5B89A2C4 /* MobileHarness/Actions/Support/Shell/ActionsAdmission.swift */,
+					2C4A74DC0C6FF52C7A3C945B /* MobileHarness/Actions/Support/Shell/ExecutionBatches.swift */,
 					82A63662D15244BAA65B6FB5 /* MobileHarness/Actions/Support/Shell/Config.swift */,
 					5EFE1F08AD98B481D4F2645F /* MobileHarness/Actions/Support/Shell/DirectExecutionDispatcher.swift */,
 					10A83A8D0F1D2A0CF45E891D /* MobileHarness/Actions/Support/Shell/README.md */,
@@ -1431,6 +1439,10 @@
 					0E21DCC3CDC66BE07A45BFE2 /* MobileHarness/Actions/Support/Shell/Scheduling/ActionControlRuntime.swift */,
 					32EAA1A798BA523C78A0E871 /* MobileHarness/Actions/Support/Shell/Scheduling/ActionExecutionLedger.swift */,
 					08636EA24BA78B9745FD27D5 /* MobileHarness/Actions/Support/Shell/Scheduling/ChannelScheduler.swift */,
+					4F98A0C07B24AE031F164582 /* MobileHarness/Actions/Support/Shell/Scheduling/ChannelTree.swift */,
+					C28EE558E0ADC2E915AC97E4 /* MobileHarness/Actions/Support/Shell/Scheduling/PhaseExecution.swift */,
+					0FF964EAEEBE6FBACC5847E4 /* MobileHarness/Actions/Support/Shell/Scheduling/PhaseTerminal.swift */,
+					AF833FE7FFA0F918912D3A12 /* MobileHarness/Actions/Support/Shell/Scheduling/SchedulingScope.swift */,
 					);
 					name = Scheduling;
 					sourceTree = "<group>";

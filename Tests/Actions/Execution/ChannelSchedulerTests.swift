@@ -860,7 +860,7 @@ private func boundary(_ input: AgentInput) -> ExecutionEnvelope {
     let envelope = boundary(input)
     let owner = ExecutionOwner(endpoint: "assistant", incarnation: "first", sessionID: input.sessionID)
     for _ in 0..<3 { try await scheduler.enqueueWait(time: "60", envelope: envelope, owner: owner) }
-    #expect(try await scheduler.stateSnapshot().runtime["pendingMainAndGroupPhases"] == .count(3))
+    #expect(try await scheduler.stateSnapshot().runtime["pendingBoundaryPhases"] == .count(3))
     let open = try ScheduledAction(
         envelope: envelope, call: .init(actionPath: SystemActions.waitDeclaration.path), owner: owner,
         scope: .start)
@@ -872,7 +872,7 @@ private func boundary(_ input: AgentInput) -> ExecutionEnvelope {
     await #expect(throws: CancellationError.self) {
         try await scheduler.finish(scope: .input(input.id), source: .endpoint(owner))
     }
-    #expect(try await scheduler.stateSnapshot().runtime["pendingMainAndGroupPhases"] == .count(0))
+    #expect(try await scheduler.stateSnapshot().runtime["pendingBoundaryPhases"] == .count(0))
     await scheduler.shutdown()
 }
 
@@ -978,7 +978,7 @@ func registeredMainIsSharedAcrossItsInputsAndIsolatedFromReplacementIncarnations
     await replacementEntered.wait()
     #expect(await effects.values == ["replacement"])
     await scheduler.cancel(scope: .input("timed"), source: .endpoint(owner("original")))
-    #expect(try await scheduler.stateSnapshot().runtime["pendingMainAndGroupPhases"] == .count(0))
+    #expect(try await scheduler.stateSnapshot().runtime["pendingBoundaryPhases"] == .count(0))
     #expect(await effects.values == ["replacement"])
     await releaseCamera.open()
     try await scheduler.finish(scope: .input("replacement"), source: .endpoint(owner("replacement")))
@@ -1051,7 +1051,7 @@ private func threeSecondWaitWithFiveSecondAction(_ order: WaitTiming) async thro
     clock.withLock { $0 = origin.advanced(by: .seconds(joinsA ? 8 : 3)) }
     await timerElapsed.open()
     if order == .bareTimerSameChannel {
-        while try await scheduler.stateSnapshot().runtime["pendingMainAndGroupPhases"] == .count(1) {
+        while try await scheduler.stateSnapshot().runtime["pendingBoundaryPhases"] == .count(1) {
             await Task.yield()
         }
         #expect(observed.withLock { $0 } == nil)
@@ -1107,7 +1107,7 @@ private func threeSecondWaitWithFiveSecondAction(_ order: WaitTiming) async thro
     try await scheduler.finish(scope: .input(input.id), source: .assistant)
     let result = await scheduler.executionSnapshot().records.first { $0.id == executionID }
     #expect(result?.phase == .failed)
-    #expect(try await scheduler.stateSnapshot().runtime["pendingMainAndGroupPhases"] == .count(0))
+    #expect(try await scheduler.stateSnapshot().runtime["pendingBoundaryPhases"] == .count(0))
     await scheduler.shutdown()
 }
 
@@ -1148,11 +1148,11 @@ func waitValidatesTimeBeforeSleeping(_ time: String) async {
         try await scheduler.enqueueWait(time: "0.001", envelope: envelope, owner: owner)
     }
     try await scheduler.enqueueWait(.end, envelope: envelope, owner: owner)
-    #expect(try await scheduler.stateSnapshot().runtime["pendingMainAndGroupPhases"] == .count(256))
+    #expect(try await scheduler.stateSnapshot().runtime["pendingBoundaryPhases"] == .count(256))
     #expect(await scheduler.cancel(endpoint: owner.endpoint, incarnation: owner.incarnation))
     #expect(try await scheduler.stateSnapshot().runtime["inputs"] == .count(0))
     await #expect(throws: CancellationError.self) { _ = try await scheduler.enqueue(invocation: timer) }
-    #expect(try await scheduler.stateSnapshot().runtime["pendingMainAndGroupPhases"] == .count(0))
+    #expect(try await scheduler.stateSnapshot().runtime["pendingBoundaryPhases"] == .count(0))
     await scheduler.shutdown()
 }
 
@@ -1532,4 +1532,176 @@ func parentStartCanRunInsideAnOpenDescendantGroup() async throws {
     try await fixture.send("", "Speech.Playback", .end)
     try await fixture.finish()
     #expect(await log.values == ["child.start", "parent.start", "parent.end", "child.end"])
+}
+
+@Test(.timeLimit(.minutes(1))) func closeDoesNotWaitForALaterCallOnAnAncestorChannel() async throws {
+    let log = ActionTestLog()
+    let later = ActionTestGate()
+    let laterRunning = ActionTestGate()
+    let closed = ActionTestGate()
+    let fixture = ScopedFixture { input in
+        let label = input.call.parameters["label"] ?? ""
+        let phase = ActionTagRuntime.current.boundary?.rawValue ?? "single"
+        await log.append(label + "." + phase)
+        if label == "later" {
+            await laterRunning.open()
+            await later.wait()
+        }
+        if label == "group" && phase == "end" { await closed.open() }
+    }
+    try await fixture.send("group", "Speech.Playback", .start)
+    try await fixture.send("body", "Caption")
+    try await fixture.send("", "Speech.Playback", .end)
+    try await fixture.send("later", "Speech")
+    await laterRunning.wait()
+    // The close joins only its body; the later parent call is not part of it.
+    await closed.wait()
+    #expect(await log.values.contains("body.single"))
+    await later.open()
+    try await fixture.finish()
+}
+
+@Test(.timeLimit(.minutes(1))) func parentOpeningWaitsForAnEarlierDescendantHeldByItsPair() async throws {
+    let log = ActionTestLog()
+    let opening = ActionTestGate()
+    let fixture = ScopedFixture { input in
+        let label = input.call.parameters["label"] ?? ""
+        let phase = ActionTagRuntime.current.boundary?.rawValue ?? "single"
+        if label == "outer" && phase == "start" { await opening.wait() }
+        await log.append(label + "." + phase)
+    }
+    try await fixture.send("outer", "Caption", .start)
+    try await fixture.send("held", "Speech.Playback")
+    try await fixture.send("", "Caption", .end)
+    try await fixture.send("parent", "Speech", .start)
+    try await fixture.send("", "Speech", .end)
+    try await Task.sleep(for: .milliseconds(50))
+    // The held descendant passed Speech first, so the Speech opening cannot overtake it.
+    #expect(await log.values.isEmpty)
+    await opening.open()
+    try await fixture.finish()
+    let values = await log.values
+    let held = try #require(values.firstIndex(of: "held.single"))
+    let parent = try #require(values.firstIndex(of: "parent.start"))
+    #expect(held < parent)
+    #expect(values.firstIndex(of: "outer.end")! > held)
+}
+
+private struct SeededGenerator: RandomNumberGenerator {
+    private var state: UInt64
+    init(seed: UInt64) { state = seed &* 0x9E37_79B9_7F4A_7C15 | 1 }
+    mutating func next() -> UInt64 {
+        state ^= state << 13
+        state ^= state >> 7
+        state ^= state << 17
+        return state
+    }
+}
+
+/// Random nested schedules from two sources must settle and keep every Channel Tree ordering guarantee.
+@Test(.timeLimit(.minutes(1)), arguments: 0..<64)
+func randomizedTreeSchedulesSettleAndKeepTheirOrdering(_ seed: Int) async throws {
+    struct Emission {
+        let source: Int
+        let label: String
+        let boundary: String
+        let channel: String
+        let index: Int
+        let enclosing: [String]
+        var key: String { label + "|" + boundary }
+        var lane: String { channel.isEmpty ? "#\(source)" : channel }
+    }
+    var generator = SeededGenerator(seed: UInt64(seed) + 1)
+    let channels = [
+        "Expression", "Expression.Overlay", "Speech", "Speech.Playback", "Speech.Playback.Stream", "Caption", "",
+    ]
+    let events = Mutex<[(key: String, begins: Bool)]>([])
+    let fixture = ScopedFixture { input in
+        let key =
+            (input.call.parameters["label"] ?? "") + "|" + (ActionTagRuntime.current.boundary?.rawValue ?? "single")
+        events.withLock { $0.append((key, true)) }
+        try await Task.sleep(for: .microseconds(Int.random(in: 0...300)))
+        events.withLock { $0.append((key, false)) }
+    }
+    let owners = ["a", "b"].map {
+        ExecutionOwner(endpoint: "assistant", incarnation: $0, sessionID: fixture.input.sessionID)
+    }
+    func request(_ label: String, _ channel: String, _ phase: CallScope?, source: Int) throws -> ScheduledAction {
+        try ScheduledAction(
+            envelope: boundary(fixture.input),
+            call: .init(
+                actionPath: ScopedFixture.path(for: channel), parameters: phase == .end ? [:] : ["label": label]),
+            owner: owners[source], feedback: .terminal, scope: phase)
+    }
+    var emissions: [Emission] = []
+    var scripts: [[ScheduledAction]] = [[], []]
+    for source in 0..<2 {
+        var stack: [(label: String, channel: String)] = []
+        let calls = Int.random(in: 6...18, using: &generator)
+        var emitted = 0
+        var pairs = 0
+        var index = 0
+        while emitted < calls || !stack.isEmpty {
+            index += 1
+            let roll = Int.random(in: 0..<10, using: &generator)
+            if let top = stack.last, emitted >= calls || roll < 3 {
+                stack.removeLast()
+                emissions.append(
+                    .init(
+                        source: source, label: top.label, boundary: "end", channel: top.channel, index: index,
+                        enclosing: stack.map(\.label)))
+                scripts[source].append(try request(top.label, top.channel, .end, source: source))
+                continue
+            }
+            let channel = channels.randomElement(using: &generator)!
+            let label = "\(source)-\(index)"
+            let opens = roll < 6 && stack.count < 3 && pairs < 6
+            emissions.append(
+                .init(
+                    source: source, label: label, boundary: opens ? "start" : "single", channel: channel, index: index,
+                    enclosing: stack.map(\.label)))
+            scripts[source].append(try request(label, channel, opens ? .start : nil, source: source))
+            if opens {
+                stack.append((label, channel))
+                pairs += 1
+            }
+            emitted += 1
+        }
+    }
+    while !scripts[0].isEmpty || !scripts[1].isEmpty {
+        let source = scripts[0].isEmpty ? 1 : (scripts[1].isEmpty ? 0 : Int.random(in: 0...1, using: &generator))
+        try await fixture.scheduler.enqueue(invocation: scripts[source].removeFirst())
+    }
+    for owner in owners {
+        try await fixture.scheduler.finish(scope: .input(fixture.input.id), source: .endpoint(owner))
+    }
+
+    var begin: [String: Int] = [:]
+    var end: [String: Int] = [:]
+    for (position, event) in events.withLock({ $0 }).enumerated() {
+        if event.begins { begin[event.key] = position } else { end[event.key] = position }
+    }
+    try #require(emissions.allSatisfy { begin[$0.key] != nil && end[$0.key] != nil })
+    for lane in Dictionary(grouping: emissions, by: \.lane).values {
+        let started = lane.sorted { begin[$0.key]! < begin[$1.key]! }
+        for (first, second) in zip(started, started.dropFirst()) { #expect(end[first.key]! < begin[second.key]!) }
+        for source in Dictionary(grouping: lane, by: \.source).values {
+            #expect(
+                source.sorted { $0.index < $1.index }.map(\.key)
+                    == source.sorted { begin[$0.key]! < begin[$1.key]! }.map(\.key))
+        }
+    }
+    for opening in emissions where opening.boundary == "start" {
+        let close = opening.label + "|end"
+        #expect(end[opening.key]! < begin[close]!)
+        for phase in emissions where phase.source == opening.source && phase.enclosing.contains(opening.label) {
+            #expect(end[opening.key]! < begin[phase.key]! && end[phase.key]! < begin[close]!)
+        }
+        for earlier in emissions
+        where earlier.source == opening.source && earlier.index < opening.index
+            && (opening.channel.isEmpty ? !earlier.channel.isEmpty : earlier.channel.hasPrefix(opening.channel + "."))
+        {
+            #expect(end[earlier.key]! < begin[opening.key]!, "\(opening.key) overtook \(earlier.key)")
+        }
+    }
 }

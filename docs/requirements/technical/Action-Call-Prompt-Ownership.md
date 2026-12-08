@@ -18,15 +18,12 @@ The call protocol has no single owner.
 
 ### What the Shell actually does
 
-`ChannelScheduler` has two levels. Terms: a source is one caller incarnation; its root is a private FIFO; a business node is a dotted prefix such as `Speech` or `Speech.Playback`; a call's route is `[source root] + its business prefixes`; its lane is its destination node, or the source root for root commands such as `wait`.
+`ChannelScheduler` routes every phase through one Channel Tree ([Shell Channel Tree scheduling](Shell-Channel-Tree-Scheduling.md)). Terms: a source is one caller incarnation; its root is a private FIFO; a business node is a dotted prefix such as `Speech` or `Speech.Playback`; a call's route is `[source root] + its business prefixes`; its lane is its destination node, or the source root for root commands such as `wait`.
 
-1. **Source order (`advance`).** A call leaves the source queue in order, except:
-   - A body call waits until the opening of every group that lexically encloses it has finished.
-   - A close (end) waits until its opening and every descendant phase have finished.
-   - A call that is held makes its lane "held". Later calls whose route crosses a held lane stay behind it; calls on disjoint routes are released.
-2. **Channel FIFOs (`startChannel`).** A released call enters its source root. At each node it either executes (the node is its lane) or is forwarded to the next node on its route. Forwarding takes no time and records the call as "forwarded" at that node until the call finishes anywhere downstream. At its lane a call executes when the lane has no running phase and it is at the head of that lane's FIFO. An opening (start) also waits until the lane has no unfinished forwarded call. A nonempty forwarded set blocks the whole FIFO behind the start.
+1. **Admission.** Every call, opening and close enters its source root in emission order.
+2. **Channel FIFOs.** At each node a phase either executes (the node is its lane) or is forwarded to the next node on its route. Forwarding takes no time and records the call as "forwarded" at that node until the call finishes anywhere downstream. At its lane a call executes when the lane has no running phase and it is at the head of that lane's FIFO. An opening (start) also waits until the lane has no unfinished forwarded call, and a nonempty forwarded set blocks the whole FIFO behind the start. A body call additionally waits at its lane until its enclosing opening has succeeded, and a close until its opening and body have finished. A waiting call holds later calls of the same source at that lane; other sources pass it.
 3. **Sharing.** Business nodes are shared by every source. The root is per source. So "previously forwarded" at a business node includes other callers' calls, and at the root only the caller's own calls.
-4. **Close.** The close is enqueued only after the body is done, and executes at the opening's lane. Other callers may use that lane while the body runs. Later calls from the same caller that cross the close's lane stay behind it.
+4. **Close.** The close enters the route when emitted and waits at the opening's lane until the body is done. Other callers may use that lane while the body runs. Later calls from the same caller that pass through the close's lane stay behind it; a later parent opening waits for it because it was forwarded earlier.
 5. **Failure.** A failed opening skips its body and still runs its close for cleanup. A missing close fails the scope with `invalidSchedule` and unwinds open groups innermost first. Cancellation removes queued work, joins running work, then runs the retained closes innermost first. Executed effects are never rolled back.
 6. **Bounds.** 120 Action calls and 32 paired groups per scope, nesting depth 8, 32 unfinished calls per Channel name and 16 live Channel names. Overflow rejects the call; it is never queued silently.
 
