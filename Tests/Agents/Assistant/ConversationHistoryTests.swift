@@ -680,7 +680,11 @@ extension AssistantHistoryStore {
         -> AssistantRecord
     {
         let read = try await readCurrent()
-        let request = try ConversationContextBuilder.request(system: system, user: user, conversation: read.current)
+        let request = try AssistantContextState.buildChatMessages(
+            system: system, user: user, conversation: read.current
+        ).compactMap { message in
+            ModelMessage.Role(rawValue: message.role.rawValue).map { ModelMessage(role: $0, content: message.content) }
+        }
         return try await begin(id: id, user: user, request: request, expecting: read.token, model: model)
     }
 }

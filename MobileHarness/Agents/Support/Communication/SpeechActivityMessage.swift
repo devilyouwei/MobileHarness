@@ -60,10 +60,3 @@ public struct SpeechActivity: Codable, Sendable, Equatable {
             validate: { try $0.validate() })
     }
 }
-
-extension InputPayload {
-    public var speechActivity: SpeechActivity? {
-        guard case .observation(let message) = self, message.contract == SpeechActivity.contract else { return nil }
-        return message.content(as: SpeechActivity.self)
-    }
-}

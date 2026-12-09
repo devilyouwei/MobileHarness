@@ -117,6 +117,8 @@ Completed scope: [可读预览编号与合并图片输入](../../completed/Reada
 
 - [Agents responsibility boundaries](Agents-Responsibility-Boundaries.md): Assistant orchestration ownership, injected local-tool declarations and module-level host/Gateway contracts.
 
+- [Agents Assistant and Writer structure cleanup](Agents-Assistant-Writer-Cleanup.md): dead-code removal, file/type naming, concern-based file splits and prompt key cleanup without behavior change.
+
 - [Agents root contract placement](Agents-Root-Contracts.md): root file audit, state snapshot extraction and relocation of reusable catalog/implementation types to Support.
 
 - [模型下载源交互](Model-Download-Source.md)：统一即时选择与系统语言默认源。

@@ -263,13 +263,6 @@ extension AssistantChatWorker {
         )
     }
 
-    func requireTaskSignal(_ input: AgentInput) throws -> AgentTaskSignal {
-        guard case .observation(let message) = input.payload,
-            let signal = message.content(as: AgentTaskSignal.self)
-        else { throw CommunicationError.invalidPayload }
-        return signal
-    }
-
     func releaseDelegations(parent: AgentInput) async throws {
         let snapshot = try await contextRepository.snapshot()
         for view in (snapshot.state.taskViews ?? [:]).values

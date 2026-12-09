@@ -84,7 +84,7 @@ A host write entering quiet joins interruption cleanup. A model write settles in
 
 The composed Assistant validates each interruption label and phrase against the saved shared lexicon. A removed or renamed entry cannot interrupt a reply using a stale detection. Valid hits must belong to the active speech session and start after the current reply. Keyword and Decision hits use the same interruption barrier as ApplicationControl. The Assistant records the phrase, model, onset-to-match latency, model inference time and cleanup outcome in the Decision log.
 
-[AssistantSignalSelection.swift](AssistantSignalSelection.swift) classifies signals and selects the decision batch. [AssistantChatRoundFeedback.swift](../Workflow/AssistantChatRoundFeedback.swift) verifies feedback origin, session and turn.
+[AssistantSignalPreprocessor.swift](AssistantSignalPreprocessor.swift) classifies signals as control or queued input, and [AssistantSignalAdmission.swift](AssistantSignalAdmission.swift) records each admitted signal and begins its work. [AssistantChatRoundFeedback.swift](../Workflow/AssistantChatRoundFeedback.swift) verifies feedback origin, session and turn.
 
 For a VAD utterance that triggered an interruption keyword, Assistant consumes the final transcript when it contains only the matched phrase, ignoring case, whitespace and punctuation. A longer transcript enters admission in full. The final carries the acoustic match so its processing can precede delivery of the standalone keyword event.
 

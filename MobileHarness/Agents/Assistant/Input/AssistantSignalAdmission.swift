@@ -7,47 +7,6 @@ import StorageCore
 import StorageTasks
 import UI
 
-public struct AssistantSignalPreprocessor: SignalPreprocessor {
-    public static let inputCapacity = 32
-    public static let outputCapacity = 256
-    public static let maximumInputBytes = 4096
-    public static let queueWaitSeconds = 60
-
-    public init() {}
-    public func classify(_ input: AgentInput, state: AssistantContextState) throws -> SignalDisposition {
-        guard !input.metadata.expired else { throw CommunicationError.expired }
-        switch input.payload {
-        case .text: return .enqueue(priority: 0)
-        case .observation(let message):
-            return ["assistant.control", AssistantInterrupt.contract].contains(message.contract)
-                ? .control : .enqueue(priority: 0)
-        default: throw HarnessError.unsupportedInput
-        }
-    }
-}
-
-public struct AssistantContextBuilder: ContextBuilder {
-    public struct Request: Sendable {
-        public let input: AgentInput
-        public let state: AssistantContextState
-        public let batch: SignalBatch
-        public func messages(system: String, user: String) throws -> [ChatMessage] {
-            try AssistantContextState.buildChatMessages(system: system, user: user, conversation: state.history.current)
-        }
-    }
-    public init() {}
-    public func build(state: AgentDecisionContext<AssistantContextState>, batch: SignalBatch) throws -> Request {
-        let input = try state.selected(by: batch)
-        return Request(input: input, state: state.snapshot.state, batch: batch)
-    }
-}
-
-extension AssistantContextState {
-    public static func preprocess(_ input: AgentInput, state: Self) throws -> SignalDisposition {
-        try AssistantSignalPreprocessor().classify(input, state: state)
-    }
-}
-
 extension AssistantChatWorker {
     func prepareSignal(_ input: AgentInput) async throws {
         let snapshot = try await contextRepository.snapshot()

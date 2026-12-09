@@ -9,18 +9,6 @@ import UI
 
 import struct Actions.ForegroundTaskJournal
 
-/// Metadata-only UI projection. Exact capability requests and native pairs are retained in modelRequests.
-public enum ConversationContextBuilder {
-    public static func request(system: String, user: String, conversation: AssistantConversation) throws
-        -> [ModelMessage]
-    {
-        try AssistantContextState.buildChatMessages(system: system, user: user, conversation: conversation).compactMap {
-            guard let role = ModelMessage.Role(rawValue: $0.role.rawValue) else { return nil }
-            return ModelMessage(role: role, content: $0.content)
-        }
-    }
-}
-
 /// Live Agent state stays in memory; normalized SQLite rows are the durable business facts.
 public enum AssistantConversationStorage {
     public static func store(

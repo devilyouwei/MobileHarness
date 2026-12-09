@@ -1254,7 +1254,8 @@
 		4238EACD1D6A555E9A5B1370 /* MobileHarness/Agents/ApplicationControl/Workflow/ApplicationSettingsRequests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/Agents/ApplicationControl/Workflow/ApplicationSettingsRequests.swift; sourceTree = SOURCE_ROOT; };
 		0B34BAAD85CD5AF991A10695 /* MobileHarness/Agents/Assistant/AssistantContextState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/Agents/Assistant/AssistantContextState.swift; sourceTree = SOURCE_ROOT; };
 		CFA9A08CACAACF5F713AAC23 /* MobileHarness/Agents/Assistant/AssistantActionBindings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/Agents/Assistant/AssistantActionBindings.swift; sourceTree = SOURCE_ROOT; };
-		EE3157FD38365035B903859A /* MobileHarness/Agents/Assistant/Input/AssistantSignalSelection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/Agents/Assistant/Input/AssistantSignalSelection.swift; sourceTree = SOURCE_ROOT; };
+		EE3157FD38365035B903859A /* MobileHarness/Agents/Assistant/Input/AssistantSignalPreprocessor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/Agents/Assistant/Input/AssistantSignalPreprocessor.swift; sourceTree = SOURCE_ROOT; };
+		EE3157FD38365035B903AA01 /* MobileHarness/Agents/Assistant/Input/AssistantSignalAdmission.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/Agents/Assistant/Input/AssistantSignalAdmission.swift; sourceTree = SOURCE_ROOT; };
 		80859422D4795F9EA31494AF /* MobileHarness/Agents/Assistant/Workflow/AssistantConversationPersistence.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/Agents/Assistant/Workflow/AssistantConversationPersistence.swift; sourceTree = SOURCE_ROOT; };
 		5CBD5FB918C487CBB306EFEC /* MobileHarness/Agents/Assistant/Input/AssistantSpeakingPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/Agents/Assistant/Input/AssistantSpeakingPolicy.swift; sourceTree = SOURCE_ROOT; };
 		A748F2F2E01C567B971028DA /* MobileHarness/Agents/Memory/Output/HistoryOutputDispatch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/Agents/Memory/Output/HistoryOutputDispatch.swift; sourceTree = SOURCE_ROOT; };
@@ -3816,7 +3817,8 @@
 		ABC9FB37C73A4152CE4EC341 /* Input */ = {
 			isa = PBXGroup;
 			children = (
-				EE3157FD38365035B903859A /* MobileHarness/Agents/Assistant/Input/AssistantSignalSelection.swift */,
+				EE3157FD38365035B903859A /* MobileHarness/Agents/Assistant/Input/AssistantSignalPreprocessor.swift */,
+				EE3157FD38365035B903AA01 /* MobileHarness/Agents/Assistant/Input/AssistantSignalAdmission.swift */,
 				D6A0EF508A35D9BC06357474 /* MobileHarness/Agents/Assistant/Input/README.md */,
 				30C2B5A7A1F14E4C8E3BF999 /* MobileHarness/Agents/Assistant/Input/AssistantInputBatch.swift */,
 				108EA0410652EAC3804B4996 /* MobileHarness/Agents/Assistant/Input/AssistantInputDecision.swift */,
