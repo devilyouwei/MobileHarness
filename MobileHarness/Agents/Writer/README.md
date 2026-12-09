@@ -29,10 +29,6 @@ flowchart TB
 
 Each dispatched model request gets its own history entry. A content request receives the validated file selection and emits source into a backpressured stream. Preview can display a safe checkpoint while writing continues. A completed file returns control to the parent request. Recoverable failures use a bounded retry path. An uncertain commit or failed cleanup remains visible to the caller.
 
-<a id="委托与主动事件"></a>
-
-<a id="窗口命名操作副标题与场景"></a>
-
 ## Delegation and scene lifecycle
 
 Writer grants execution authority to accepted new work and returns an acceptance receipt on the addressed send. Follow-ups return the original delegation reference. Accepted work continues if its requester stops. Writer publishes start, milestones and terminal outcomes once on its task event channel. Orderly stop can publish an interruption while its endpoint is live. A missing subscriber or a lost event has no effect on execution.
@@ -62,8 +58,6 @@ Code-format content streams (HTML/CSS/JS/JSON/SVG) validate the initial prefix a
 Each workspace tool has its own parameter schema projected from the registered function. The Writer runtime exposes its own control tools and authorizes internal preview and publication separately. Character ranges are decimal offsets inside a fresh read reference. Omitting offsets replaces that read range. A positive read count selects the requested number of lines or characters. Edit instructions and related reads pass through to the content request without Writer-specific length or item quotas. Pre-dispatch invalidParameters becomes a repairable WriterToolFailure with validationCode and executed=false; undeclared fields are rejected rather than ignored. Writer calls Actions directly for available artifact operations. Instructions require the smallest goal-complete artifact and finish after successful checks, without unsolicited cosmetic rewriting.
 
 Writer history is request-scoped. Workspace selection changes only the target for newly admitted messages; the existing journal and invocation IDs remain unchanged. Workspace files remain owned by Storage Files and WorkspaceStore.
-
-<a id="sqlite-历史与设置页"></a>
 
 ## Model request recording
 

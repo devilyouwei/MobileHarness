@@ -18,8 +18,6 @@ Review one numbered item at a time with the user. Each item is a proposal awaiti
 
 ## Cleanup candidates
 
-- **12. Verify consumers of the public `AssistantContextBuilder`.** The repository's generation path uses `AssistantChatRequestBuilder`. Check external API use before deciding whether to remove the unused builder. [Candidate](Assistant/Input/AssistantSignalSelection.swift) · [Active generation path](Assistant/Workflow/AssistantChatGeneration.swift)
-
 - **13. Verify consumers of the public `ActionResultInbox`.** Only tests instantiate it in this repository. Decide whether it supports external custom Agents or belongs in test support. Preserve the receipt deduplication behavior exercised by those clients. [Inbox](Support/Core/Runtime/ActionResultInbox.swift) · [Lifecycle test](../../Tests/Actions/Execution/ActionLifecycleTests.swift)
 
 - **14. `recordSignal` ignores its disposition argument.** Review removing the parameter from evidence recording and its callers. Keep classification with the role that applies admission policy. Verify evidence recording and batch consumption. [Repository method](Support/Context/AgentContextRepository.swift)

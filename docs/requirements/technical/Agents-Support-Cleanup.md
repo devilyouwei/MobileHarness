@@ -33,7 +33,7 @@ This inventory reflects the subsequent [responsibility-boundary correction](Agen
 | `AgentConfigurations.swift` | Validated packaged role declarations, public descriptions and function catalogs. |
 | `AgentContainerLifecycle.swift` | Coalesced startup/transition/cleanup/shutdown, revision fencing and retained failure. |
 | `AgentGatewayAssembly.swift` | Gateway assembly, scoped observations and feedback adapters. |
-| `AgentInputMetrics.swift` | Opt-in content-free timing and rejection diagnostics. |
+| `ContainerInputMetrics.swift` | Opt-in content-free timing and rejection diagnostics. |
 | `AgentRuntimeLogWorkflow.swift` | Root-owned Agent/Task observations and bounded failure delivery. |
 | `AgentSkillLoader.swift` | Skill dependency expansion, owner checks, function binding and teaching. |
 | `AgentUIRequests.swift` | Long-lived ordinary/control consumers, cancellation/deadlines and original reply completion. |

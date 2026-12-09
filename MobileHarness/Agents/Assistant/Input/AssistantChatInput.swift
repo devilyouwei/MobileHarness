@@ -53,7 +53,7 @@ extension AssistantChatWorker {
     }
 
     private func validatePublication(_ input: AgentInput, message: AgentMessage, from source: AgentID) throws {
-        guard State.agentID == .assistant, input.metadata.origin == .agent, input.metadata.incarnation != nil,
+        guard input.metadata.origin == .agent, input.metadata.incarnation != nil,
             input.metadata.source == source.rawValue,
             communicationPolicy.subscriptions.contains(where: {
                 $0.protocol == message.contract && $0.sources.contains(source.rawValue)
@@ -91,7 +91,7 @@ extension AssistantChatWorker {
             guard !input.metadata.expired else { throw CommunicationError.expired }
             if case .observation(let message) = input.payload { try input.validate(message) }
             if let match = recognition.wakeMatch ?? recognition.interruptionMatch {
-                guard State.agentID == .assistant, input.metadata.origin == .agent, input.metadata.incarnation != nil,
+                guard input.metadata.origin == .agent, input.metadata.incarnation != nil,
                     communicationPolicy.subscriptions.contains(where: {
                         $0.protocol == SpeechRecognition.contract && $0.sources.contains(input.metadata.source)
                             && input.metadata.topic == $0.channel
@@ -124,7 +124,7 @@ extension AssistantChatWorker {
             ordered = false
         }
         do {
-            let serial = ordered && State.agentID == .assistant
+            let serial = ordered
             if serial { try await inputAdmission.acquire() }
             defer { if serial { inputAdmission.release() } }
             try await receiveSignal(input, awakened: awakened)
@@ -151,104 +151,12 @@ extension AssistantChatWorker {
         awakened: Bool = false
     ) async throws {
         guard acceptsSpeechAfterStop(input) else { return }
-        if case .observation(let message) = input.payload, message.contract == AssistantInterrupt.contract {
-            guard State.agentID == .assistant,
-                input.metadata.origin == .agent
-                    || (input.metadata.origin == .local && input.metadata.source == "runtime"),
-                input.metadata.origin == .local
-                    || communicationPolicy.subscriptions.contains(where: {
-                        $0.protocol == AssistantInterrupt.contract
-                            && $0.sources.contains(input.metadata.source)
-                            && input.metadata.incarnation != nil && input.metadata.topic == $0.channel
-                    }),
-                let signal = message.content(as: AssistantInterrupt.self)
-            else { throw CommunicationError.unauthorized }
-            guard !input.metadata.expired else { throw CommunicationError.expired }
-            guard input.metadata.contract == AssistantInterrupt.contract, input.metadata.version == 1 else {
-                throw CommunicationError.invalidPayload
-            }
-            try input.validate(message)
-            let result = try await requestInterrupt(signal, sessionID: input.sessionID, source: input.metadata.source)
-            if input.metadata.origin == .agent { try await prepareSignal(input) }
-            emit(.control("assistant.interrupt: \(result.rawValue)"), for: input)
-            return
-        }
-        if case .observation(let message) = input.payload, message.contract == SpeechActivity.contract {
-            guard State.agentID == .assistant, input.metadata.origin == .agent,
-                input.metadata.incarnation != nil,
-                communicationPolicy.subscriptions.contains(where: {
-                    $0.protocol == SpeechActivity.contract
-                        && $0.sources.contains(input.metadata.source) && input.metadata.topic == $0.channel
-                }),
-                let activity = message.content(as: SpeechActivity.self)
-            else { throw CommunicationError.unauthorized }
-            guard !input.metadata.expired else { throw CommunicationError.expired }
-            guard input.metadata.contract == SpeechActivity.contract, input.metadata.version == 1 else {
-                throw CommunicationError.invalidPayload
-            }
-            try input.validate(message)
-            try await receiveSpeechActivity(input, activity)
-            return
-        }
-        if case .observation(let message) = input.payload, message.contract == SpeechKeywordMatch.contract {
-            guard State.agentID == .assistant, input.metadata.origin == .agent, input.metadata.incarnation != nil,
-                communicationPolicy.subscriptions.contains(where: {
-                    $0.protocol == SpeechKeywordMatch.contract
-                        && $0.sources.contains(input.metadata.source) && input.metadata.topic == $0.channel
-                }),
-                let match = message.content(as: SpeechKeywordMatch.self)
-            else { throw CommunicationError.unauthorized }
-            guard !input.metadata.expired else { throw CommunicationError.expired }
-            guard input.metadata.contract == SpeechKeywordMatch.contract, input.metadata.version == 1,
-                input.turn?.id == match.utterance
-            else { throw CommunicationError.invalidPayload }
-            try input.validate(message)
-            try await receiveSpeechKeyword(input, match)
-            return
-        }
+        if try await receivePeerObservation(input) { return }
         if let recognition = input.payload.speechRecognition, recognition.kind == .final,
-            input.sessionID == speechSessionID
+            input.sessionID == speechSessionID,
+            try await receiveSpeechFinal(input, recognition: recognition, awakened: awakened)
         {
-            guard lifecycle == .running || lifecycle == .paused else { throw HarnessError.notRunning }
-            if let match = recognition.wakeMatch, match.utterance == input.turn?.id,
-                let acknowledge = try await acceptWakeName(input, match: match)
-            {
-                let text = recognition.text.trimmingCharacters(
-                    in: .punctuationCharacters.union(.whitespacesAndNewlines))
-                let name = match.keyword.lowercased()
-                let transcript = text.lowercased()
-                let hasAddressPrefix = transcript.hasPrefix(name) && transcript.count > name.count
-                let separators = CharacterSet.punctuationCharacters.union(.whitespacesAndNewlines)
-                let hasExtraWords =
-                    transcript.components(separatedBy: separators).filter { !$0.isEmpty }.count
-                    > name.components(separatedBy: separators).filter { !$0.isEmpty }.count
-                if recognition.nameOnly == true && !hasAddressPrefix && !hasExtraWords {
-                    defer { if let turn = input.turn { speechEnded(turn.id) } }
-                    guard acknowledge, listening?.isSpeaking != false else { return }
-                    guard let reply = try await savedWakeReply(match.wakeProfileRevision) else { return }
-                    try submitWakeAcknowledgement(input, generation: match.generation, fileID: reply.fileID)
-                    return
-                }
-            }
-            if let match = recognition.interruptionMatch, match.utterance == input.turn?.id {
-                try await receiveSpeechKeyword(input, match)
-            }
-            if isIsolatedInterruptKeyword(input, text: recognition.text) {
-                if let turn = input.turn { speechEnded(turn.id) }
-                return
-            }
-            if recognition.text.isEmpty {
-                if let failure = recognition.failure {
-                    emit(.control("agent.error: speech recognition: \(failure)"), for: input)
-                }
-                if let turn = input.turn { speechEnded(turn.id) }
-                return
-            }
-            if !awakened, let listening, try await !allowsChat() {
-                if let turn = input.turn { speechEnded(turn.id) }
-                listening.receiveQuiet(recognition.text, input)
-                return
-            }
+            return
         }
         if !awakened, AssistantInputMessage.isUser(input), case .text(let text) = input.payload,
             let listening, try await !allowsChat()
@@ -265,6 +173,8 @@ extension AssistantChatWorker {
         let playbackAtArrival =
             inputDecision == nil || turnAtArrival == nil
             ? nil : await speechOutput?.isPlaying(sessionID: input.sessionID)
+        let arrival = InputArrival(
+            instant: arrivedAt, turn: turnAtArrival, hasReplyWork: replyAtArrival, isPlaying: playbackAtArrival)
         if case .observation(let message) = input.payload, message.contract == ContainerFailureEvent.contract {
             throw CommunicationError.unauthorized
         }
@@ -307,147 +217,24 @@ extension AssistantChatWorker {
         }
         if case .event = input.payload { throw HarnessError.unsupportedInput }
         guard !input.metadata.expired else { throw CommunicationError.expired }
-        // Host control bypasses ordinary admission, including when the queue is full or paused.
         if case .observation(let message) = input.payload, let control = try State.sessionControl(message) {
-            guard input.metadata.contract == message.contract, input.metadata.version == 1,
-                input.metadata.origin == .local, input.metadata.source == "runtime",
-                input.metadata.incarnation == nil
-            else { throw CommunicationError.unauthorized }
-            try input.validate(message)
-            switch control {
-            case .interrupt, .close:
-                let closesSession = control == .close
-                if closesSession {
-                    if decisionTurn?.sessionID == input.sessionID { decisionTurn = nil }
-                    peerNotices.removeAll { $0.input.sessionID == input.sessionID }
-                    if input.sessionID == speechSessionID {
-                        cancelInterruptionWait()
-                        clearSpeechUtterances()
-                    }
-                }
-                guard !hostCancellationInProgress else { throw HarnessError.invalidTransition }
-                hostCancellationInProgress = true
-                hostCancellationSession = input.sessionID
-                cancelledAdmissions.formUnion(
-                    admittingInputs.keys.filter {
-                        admittingInputs[$0] == input.sessionID
-                            && (!preservingInterruptionSpeechAdmissions || !admittingSpeechFinals.contains($0))
-                    })
-                defer {
-                    hostCancellationInProgress = false
-                    hostCancellationSession = nil
-                    drain()
-                }
-                reportHostCancellationFailure = false
-                let cancelledActive = activeInput.flatMap { $0.sessionID == input.sessionID ? $0 : nil }
-                let cancelledRound = cancelledActive == nil ? nil : roundID
-                if let cancelledActive {
-                    hostCancelledInput = (cancelledActive.id, cancelledRound)
-                    worker?.cancel()
-                }
-                let oldIDs = Set(
-                    pendingRounds.values.filter { $0.input.sessionID == input.sessionID }.map { $0.input.id }
-                )
-                .union(
-                    continuationRounds.keys.filter { id in
-                        queue.inputs.contains { $0.id == id && $0.sessionID == input.sessionID }
-                    }
-                )
-                .union(cancelledActive.map { [$0.id] } ?? [])
-                for key in pendingRounds.keys where pendingRounds[key]?.input.sessionID == input.sessionID {
-                    pendingRounds[key]?.cancelled = true
-                }
-                let cancelledSpeech = oldIDs.union(activeInterruption.map { [$0.replyInputID] } ?? [])
-                for id in cancelledSpeech {
-                    await speechOutput?.cancel(
-                        input: AgentInput(id: id, sessionID: input.sessionID, payload: .text("")))
-                }
-                for id in oldIDs where continuationRounds[id] != nil {
-                    continuationRounds[id] = nil
-                    if let retired = queue.inputs.first(where: { $0.id == id }) {
-                        queue.remove(id: id)
-                        try await contextRepository.update { context in
-                            if context.work[id]?.state.terminal == false {
-                                try context.transitionWork(id, to: .cancelled)
-                            }
-                        }
-                        try await conversations.finish(id, state: .cancelled, error: "Reply interrupted")
-                        try await finishBatch(retired, cancelled: true)
-                    }
-                }
-                let cancelledQueued = queue.inputs.filter { candidate in
-                    closesSession && candidate.sessionID == input.sessionID && candidate.id != cancelledActive?.id
-                        && !pendingRounds.values.contains(where: { $0.input.id == candidate.id })
-                }
-                if closesSession { await decisionQueue.remove(sessionID: input.sessionID) }
-                let cancelledInputs = cancelledQueued
-                let controlRecord = try AgentContext<State>.Record(
-                    taskID: input.id, kind: input.metadata.contract, data: message.encodedContent())
-                try await contextRepository.update { try $0.append(controlRecord, retainingLast: 4096) }
-                for pending in cancelledInputs {
-                    replyInputs.remove(pending.id)
-                    continuationRounds[pending.id] = nil
-                    if pending.id != activeInput?.id {
-                        try await contextRepository.update { context in
-                            if context.work[pending.id]?.state.terminal == false {
-                                try context.transitionWork(pending.id, to: .cancelled)
-                            }
-                        }
-                        do {
-                            try await conversations.finish(pending.id, state: .cancelled)
-                        } catch AssistantHistoryError.missingTurn {} catch { throw error }
-                    }
-                }
-                for pending in cancelledInputs {
-                    queue.remove(id: pending.id)
-                    try await finishBatch(pending, cancelled: true)
-                }
-                if closesSession { blockedSessions.remove(input.sessionID) }
-                if activeInput?.sessionID == input.sessionID {
-                    let task = worker
-                    task?.cancel()
-                    await task?.value
-                }
-                let routing = routingWorkers.filter { routingSessions[$0.key] == input.sessionID }
-                for task in routing.values { task.cancel() }
-                for task in routing.values { await task.value }
-                let views = (try await contextRepository.snapshot()).state.taskViews ?? [:]
-                for view in views.values
-                where !view.terminal && view.scope.sessionID == input.sessionID
-                    && view.scope.requester == descriptor.id && view.scope.execution != .background
-                {
-                    let signal = try AgentTaskContent(text: "Listening closed").signal(.cancel, scope: view.scope)
-                    let report = try await communicate(signal.message(), parent: input, to: view.scope.executor)
-                    guard report.failure == nil, report.rejected.isEmpty, report.delivered.contains(view.scope.executor)
-                    else { throw CommunicationError.unavailableTarget }
-                }
-                try await contextRepository.update { context in
-                    let inputs = Set(
-                        context.work.filter {
-                            $0.value.sessionID == input.sessionID && (closesSession || oldIDs.contains($0.key))
-                        }.map(\.key))
-                    if closesSession {
-                        try context.state.taskState?.interruptSession(input.sessionID, inputs: inputs)
-                    } else {
-                        try context.state.taskState?.interruptSession(input.sessionID, inputs: inputs)
-                    }
-                    context.state.reconcileTaskCompressions()
-                }
-                if let tasks = try await contextRepository.snapshot().state.taskState {
-                    await publishTaskState(tasks)
-                }
-                if let cancelledActive { finishHostCancellation(cancelledActive, force: true) }
-                for pending in cancelledQueued {
-                    guard emit(.control("agent.cancelled"), for: pending) else { throw HarnessError.queueFull }
-                }
-                try await conversations.checkpoint()
-                if closesSession {
-                    actionSessions?.close(session: input.sessionID)
-                }
-                if reportHostCancellationFailure { throw HarnessError.queueFull }
-            }
+            try await receiveHostSessionControl(control, message: message, input: input)
             return
         }
+        try await admitInput(input, semantic: semantic, awakened: awakened, arrival: arrival)
+    }
+
+    /// Reply and playback state sampled when an input arrives, before admission can suspend.
+    struct InputArrival {
+        let instant: ContinuousClock.Instant
+        let turn: DecisionTurn?
+        let hasReplyWork: Bool
+        let isPlaying: Bool?
+    }
+
+    private func admitInput(
+        _ input: AgentInput, semantic: AssistantInputMessage?, awakened: Bool, arrival: InputArrival
+    ) async throws {
         if case .observation(let observation) = input.payload {
             guard case .transcript(_, final: true)? = observation.perception else {
                 throw HarnessError.unsupportedInput
@@ -469,32 +256,7 @@ extension AssistantChatWorker {
             hostCancellationSession != input.sessionID
                 || (preservingInterruptionSpeechAdmissions && trackedSpeechFinal)
         else { throw HarnessError.invalidTransition }
-        let ordinary = queue.inputs.filter { pending in
-            !fullDuplex
-                || (continuationRounds[pending.id] == nil
-                    && !pendingRounds.values.contains { $0.input.id == pending.id })
-        }
-        let waitingMembers = ordinary.flatMap { batchMembers[$0.id] ?? [$0] }
-        guard waitingMembers.count + admitting < capacity else {
-            throw HarnessError.queueFull
-        }
-        if fullDuplex {
-            let live = try await contextRepository.snapshot().work.values.filter { !$0.state.terminal }
-            guard live.count + admitting < 64 else { throw HarnessError.queueFull }
-            let queued = waitingMembers
-            guard
-                queued.reduce(
-                    0,
-                    { total, queued in total + (Self.inputText(queued)?.utf8.count ?? 0) })
-                    + (Self.inputText(input)?.utf8.count ?? 0) <= 524_288,
-                Set(queued.map { $0.metadata.source } + [input.metadata.source]).count <= 32,
-                semantic?.senderRole != .agent
-                    || queued.filter({ semanticMessages[$0.id]?.senderRole == .agent }).count < 16
-            else { throw CommunicationError.capacityExceeded }
-        }
-        if let text = Self.inputText(input), text.utf8.count > 16_384 {
-            throw CapabilityError.invalidRequest("Agent input exceeds 16 KiB")
-        }
+        try await checkAdmissionCapacity(for: input, semantic: semantic)
         if fullDuplex {
             guard semanticMessages[input.id] == nil else { throw CommunicationError.outOfOrder }
             guard semantic != nil || isUser else { throw CommunicationError.unauthorized }
@@ -599,14 +361,14 @@ extension AssistantChatWorker {
             throw CancellationError()
         }
         // Freeze context and target before enqueue can trigger this input's own reply.
-        let occupied = replyAtArrival || playbackAtArrival == true
-        let turn = occupied ? turnAtArrival.flatMap { $0.sessionID == input.sessionID ? $0 : nil } : nil
+        let occupied = arrival.hasReplyWork || arrival.isPlaying == true
+        let turn = occupied ? arrival.turn.flatMap { $0.sessionID == input.sessionID ? $0 : nil } : nil
         let keywordInterrupted = hasKeywordInterruption(for: input)
         // Idle input skips interruption Decision and uses ordinary queue admission.
         let snapshot = (turn != nil && !keywordInterrupted && !awakened ? userText : nil).map { text in
             InputDecisionSnapshot(
                 input: input, text: text,
-                currentAssistantReply: turn?.assistant ?? "", receivedAt: arrivedAt)
+                currentAssistantReply: turn?.assistant ?? "", receivedAt: arrival.instant)
         }
         try queue.admit(input, disposition: .enqueue(priority: 0))
         admitted = true
@@ -615,33 +377,7 @@ extension AssistantChatWorker {
         if isUser, let inputDecision, let snapshot, let target = turn?.id,
             canRunInterruptDecision(target: target, sessionID: input.sessionID)
         {
-            do {
-                try await decisionQueue.submit(
-                    .init(
-                        snapshot: snapshot, target: target,
-                        interrupt: { [weak self] signal, session, route in
-                            guard let self else { throw CommunicationError.unavailableTarget }
-                            return try await self.admitInterrupt(
-                                signal, sessionID: session, source: "decision", keyword: nil,
-                                cause: .init(
-                                    inputID: input.id, source: input.metadata.source,
-                                    capturedAt: String(input.metadata.capturedAt), route: route.rawValue))
-                        },
-                        complete: { [weak self] snapshot, result, duration in
-                            await self?.completeInputDecision(snapshot, outcome: result, duration: duration)
-                        }, updated: { [weak self] in await self?.publishInputQueue() },
-                        canClassify: { [weak self] in
-                            await self?.canRunInterruptDecision(target: target, sessionID: input.sessionID) ?? false
-                        }), using: inputDecision)
-            } catch {
-                let failure = InputDecisionOutcome(
-                    route: .failed, modelResult: nil,
-                    interruptStatus: "decision_failed",
-                    reason: "Decision admission failed; input remains queued: \(error)",
-                    requests: [], failure: .model)
-                emit(.control("decision.error: \(error)"), for: input)
-                await decisionLog?(snapshot, failure, .zero)
-            }
+            await submitInterruptDecision(snapshot, target: target, input: input, using: inputDecision)
         }
         if fullDuplex { await publishInputQueue() }
         if input.sessionID == speechSessionID, case .transcript(_, final: true)? = input.payload.perception,
@@ -652,51 +388,66 @@ extension AssistantChatWorker {
         if lifecycle == .running { drain() }
     }
 
-    func receiveSpeechKeyword(_ input: AgentInput, _ match: SpeechKeywordMatch) async throws {
-        if match.wakeProfileRevision != nil {
-            _ = try await acceptWakeName(input, match: match)
-            return
+    /// Rejects an input that would exceed the queue, live-work, text or source bounds.
+    private func checkAdmissionCapacity(for input: AgentInput, semantic: AssistantInputMessage?) async throws {
+        let ordinary = queue.inputs.filter { pending in
+            !fullDuplex
+                || (continuationRounds[pending.id] == nil
+                    && !pendingRounds.values.contains { $0.input.id == pending.id })
         }
-        guard input.sessionID == speechSessionID, fullDuplex, listening?.isSpeaking != false,
-            try await allowsInterruptionKeyword(match.label, match.keyword), let reply = decisionTurn,
-            match.onset >= reply.startedAt
-        else { return }
-        _ = try await admitInterrupt(
-            .init(target: .reply(reply.id)), sessionID: input.sessionID, source: "keyword",
-            keyword: (input, match),
-            cause: .init(
-                inputID: input.id, source: input.metadata.source,
-                capturedAt: String(input.metadata.capturedAt), route: DecisionLogItem.Route.keyword.rawValue))
+        let waitingMembers = ordinary.flatMap { batchMembers[$0.id] ?? [$0] }
+        guard waitingMembers.count + admitting < capacity else {
+            throw HarnessError.queueFull
+        }
+        if fullDuplex {
+            let live = try await contextRepository.snapshot().work.values.filter { !$0.state.terminal }
+            guard live.count + admitting < 64 else { throw HarnessError.queueFull }
+            guard
+                waitingMembers.reduce(
+                    0,
+                    { total, queued in total + (Self.inputText(queued)?.utf8.count ?? 0) })
+                    + (Self.inputText(input)?.utf8.count ?? 0) <= 524_288,
+                Set(waitingMembers.map { $0.metadata.source } + [input.metadata.source]).count <= 32,
+                semantic?.senderRole != .agent
+                    || waitingMembers.filter({ semanticMessages[$0.id]?.senderRole == .agent }).count < 16
+            else { throw CommunicationError.capacityExceeded }
+        }
+        if let text = Self.inputText(input), text.utf8.count > 16_384 {
+            throw CapabilityError.invalidRequest("Agent input exceeds 16 KiB")
+        }
     }
 
-    /// A valid match returns whether its isolated call should be acknowledged. Stale matches return nil.
-    private func acceptWakeName(_ input: AgentInput, match: SpeechKeywordMatch) async throws -> Bool? {
-        let policy = try await wakeIdentity()
-        guard policy.wake || policy.interrupt, let revision = match.wakeProfileRevision,
-            input.sessionID == speechSessionID,
-            input.turn?.id == match.utterance, policy.revision == revision,
-            lifecycle == .running, speechCaptureGeneration == match.generation
-        else { return nil }
-        if let receipt = recentWakeUtterances.first(where: { $0.id == match.utterance }) { return receipt.acknowledge }
-        let reply = decisionTurn
-        let acknowledge = policy.wake && (reply == nil || policy.interrupt)
-        recentWakeUtterances.append((match.utterance, acknowledge))
-        if recentWakeUtterances.count > 128 { recentWakeUtterances.removeFirst() }
-        if policy.wake, listening?.isSpeaking == false {
-            do { try await updateSpeakingFromHost(true) } catch {
-                recentWakeUtterances.removeAll { $0.id == match.utterance }
-                throw error
-            }
+    /// A rejected submission leaves the input queued and records the failure in the Decision log.
+    private func submitInterruptDecision(
+        _ snapshot: InputDecisionSnapshot, target: UUID, input: AgentInput, using decision: AssistantInputDecision
+    ) async {
+        do {
+            try await decisionQueue.submit(
+                .init(
+                    snapshot: snapshot, target: target,
+                    interrupt: { [weak self] signal, session, route in
+                        guard let self else { throw CommunicationError.unavailableTarget }
+                        return try await self.admitInterrupt(
+                            signal, sessionID: session, source: "decision", keyword: nil,
+                            cause: .init(
+                                inputID: input.id, source: input.metadata.source,
+                                capturedAt: String(input.metadata.capturedAt), route: route.rawValue))
+                    },
+                    complete: { [weak self] snapshot, result, duration in
+                        await self?.completeInputDecision(snapshot, outcome: result, duration: duration)
+                    }, updated: { [weak self] in await self?.publishInputQueue() },
+                    canClassify: { [weak self] in
+                        await self?.canRunInterruptDecision(target: target, sessionID: input.sessionID) ?? false
+                    }), using: decision)
+        } catch {
+            let failure = InputDecisionOutcome(
+                route: .failed, modelResult: nil,
+                interruptStatus: "decision_failed",
+                reason: "Decision admission failed; input remains queued: \(error)",
+                requests: [], failure: .model)
+            emit(.control("decision.error: \(error)"), for: input)
+            await decisionLog?(snapshot, failure, .zero)
         }
-        if policy.interrupt, let reply, reply.startedAt <= match.onset {
-            _ = try await admitInterrupt(
-                .init(target: .reply(reply.id)), sessionID: input.sessionID,
-                source: "wakeName", keyword: (input, match),
-                cause: .init(
-                    inputID: input.id, source: input.metadata.source,
-                    capturedAt: String(input.metadata.capturedAt), route: DecisionLogItem.Route.keyword.rawValue))
-        }
-        return acknowledge
     }
 
     func interactionViews(sessionID: String) async throws -> [AgentTaskView] {

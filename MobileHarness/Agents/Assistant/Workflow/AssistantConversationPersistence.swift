@@ -47,8 +47,8 @@ extension AssistantChatWorker {
         -> AssistantRecord
     {
         let name = try await modelName()
-        if State.agentID == .assistant { try await inputAdmission.acquire() }
-        defer { if State.agentID == .assistant { inputAdmission.release() } }
+        try await inputAdmission.acquire()
+        defer { inputAdmission.release() }
         let history = try await conversations.readCurrent()
         if fullDuplex, history.current.turns.contains(where: { $0.id == input.id }) {
             return try await conversations.prepareAdmittedInput(

@@ -47,7 +47,7 @@ Cognition covers cognitive responsibilities. Perception includes sensory preproc
 | [AgentContracts.swift](AgentContracts.swift) | Production identities, communication schema assembly and concrete per-role request/event registrations with startup protocol validation. |
 | [AgentRepositories.swift](AgentRepositories.swift) | Explicit repository dependencies supplied at composition. |
 | [AgentFailure.swift](AgentFailure.swift) | Module-level structured failure and admission errors. |
-| [AgentActivity.swift](AgentActivity.swift) | Native role lifecycle and queue activity without private context or State metadata. |
+| [AgentRoleActivity.swift](AgentRoleActivity.swift) | Native role lifecycle and queue activity without private context or State metadata. |
 | [AgentHostBindings.swift](AgentHostBindings.swift) | App-bound host request/binding contracts spanning role coordination. |
 | [AgentGatewayPorts.swift](AgentGatewayPorts.swift) | Public cognitive Gateway configuration, capability and scoped observation contracts. |
 

@@ -2,4 +2,6 @@
 
 WriterTaskInbox authenticates each addressed message and records receipt. One admission decision may run at a time. A concurrent request receives a capacity error. The direct reply identifies the accepted delegation or the assignment updated by a follow-up. A refusal or unavailable Writer fails the same request.
 
-See [WriterTaskInbox.swift](WriterTaskInbox.swift).
+While an assignment is active, WriterInboxIntent classifies each message from its requester as a follow-up, a stop request or new work with a bounded tool-free model request. The message is data and is never executed during classification.
+
+See [WriterTaskInbox.swift](WriterTaskInbox.swift) and [WriterInboxIntent.swift](WriterInboxIntent.swift).

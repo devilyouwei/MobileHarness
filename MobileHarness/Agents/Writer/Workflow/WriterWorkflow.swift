@@ -4,11 +4,10 @@ import FunctionContracts
 import ModelKit
 import UI
 
-public enum WriterFailure: String, Error, Sendable {
-    case unsupportedModel, invalidOutput, incomplete, capacity, unavailable, cancelled
+/// Phase of Writer's draft that the owner reports as a task milestone.
+enum WriterMilestone: Sendable {
+    case draftUpdated, recovering, renderIssue
 }
-
-enum WriterInboxIntent: String { case followUp, stop, newWork }
 
 /// UTF-8 byte and message budgets for one Writer assignment.
 enum WriterBudget {
@@ -37,43 +36,6 @@ public struct WriterRequestProgress: Codable, Sendable, Equatable {
 
 /// A private native-tool loop. Source generation has no tools and bypasses every XML parser.
 public struct WriterWorkflow: Sendable {
-    static func inboxIntent(
-        _ text: String, goal: String, question: String?, model: any ChatCapability, language: String = "en"
-    ) async throws -> WriterInboxIntent {
-        let data = try JSONEncoder().encode(["goal": goal, "question": question ?? "", "message": text])
-        let instructions = try AgentPrompts.load(role: "Writer", asset: "Prompts.json", language: language)
-            .render("inboxIntent")
-        let request = try ChatRequest(
-            messages: [
-                .init(role: .system, content: instructions),
-                .init(role: .user, content: String(decoding: data, as: UTF8.self)),
-            ], maximumOutputTokens: 24, temperature: 0)
-        let session = try await model.chat(request)
-        return try await session.withCleanup {
-            try await withTaskCancellationHandler {
-                var response = ""
-                var finished = false
-                for try await event in session.events {
-                    try Task.checkCancellation()
-                    switch event {
-                    case .text(let text) where !finished:
-                        response += text
-                        guard response.utf8.count <= 96 else { throw WriterFailure.invalidOutput }
-                    case .finished(.stop) where !finished: finished = true
-                    case .usage: break
-                    default: throw WriterFailure.invalidOutput
-                    }
-                }
-                guard finished,
-                    let intent = WriterInboxIntent(rawValue: response.trimmingCharacters(in: .whitespacesAndNewlines))
-                else { throw WriterFailure.invalidOutput }
-                return intent
-            } onCancel: {
-                session.cancel()
-            }
-        }
-    }
-
     let model: any ChatCapability
     let history: WriterHistory?
     private let diagnostics: WriterDiagnosticCapture?
@@ -147,7 +109,7 @@ public struct WriterWorkflow: Sendable {
                     observation = "unavailable: " + String(describing: error)
                 }
                 requestMessages.append(
-                    .init(role: .user, content: try AgentPrompts.text("Writer/Prompts", "editorContext") + observation))
+                    .init(role: .user, content: try AgentPrompts.text("Writer/Prompts", "vimContext") + observation))
             }
             let request = try ChatRequest(
                 messages: requestMessages, context: .init(scopeID: scope), temperature: 0.2,
@@ -613,23 +575,6 @@ public struct WriterWorkflow: Sendable {
                 + String(decoding: data, as: UTF8.self))
     }
 
-}
-public struct WriterCleanupFailure: Error, Sendable {
-    public let primary: any Error
-    public let cleanup: any Error
-}
-
-public struct WriterToolFailure: Error, Sendable, CustomStringConvertible {
-    public let description: String
-    let context: [String: String]
-    public init(_ detail: String) {
-        description = String(detail.prefix(512))
-        context = [:]
-    }
-    init(_ detail: String, context: [String: String]) {
-        description = String(detail.prefix(512))
-        self.context = context
-    }
 }
 
 private actor WriterRequestCounter {

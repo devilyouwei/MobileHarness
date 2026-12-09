@@ -59,7 +59,7 @@ extension WriterAgent {
                         : status == .cancelled ? .cancelled : interactionID == nil ? .running : .waitingUser
         let eventSequence = (eventSequences[scope.id] ?? 0) + 1
         eventSequences[scope.id] = eventSequence
-        phases[scope.id] = status == .cancelled ? "cancelling" : interactionID == nil ? "running" : "waitingUser"
+        taskPhases[scope.id] = status == .cancelled ? "cancelling" : interactionID == nil ? "running" : "waitingUser"
         lastSteps[scope.id] = String(summary.prefix(1000))
         let event = AgentTaskEvent(
             sequence: eventSequence, kind: eventKind,
@@ -76,12 +76,12 @@ extension WriterAgent {
             // All model/file cleanup has joined. Release creation immediately, before awaiting
             // the independent metadata transaction or any Assistant/Gateway delivery.
             requests.removeValue(forKey: scope.id)
-            updates.removeValue(forKey: scope.id)
+            pendingRevisions.removeValue(forKey: scope.id)
             waiting.removeValue(forKey: scope.id)
             pendingReports.removeValue(forKey: scope.id)
-            models.removeValue(forKey: scope.id)
+            heldModels.removeValue(forKey: scope.id)
             inputs.removeValue(forKey: scope.id)
-            phases.removeValue(forKey: scope.id)
+            taskPhases.removeValue(forKey: scope.id)
             try await executions.completeRequest(
                 scope.id, eventID: event.eventID, result: data,
                 status: persistedStatus ?? (status == .succeeded ? "completed" : status.rawValue),

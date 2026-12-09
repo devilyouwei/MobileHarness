@@ -29,11 +29,11 @@ public actor WriterAgent: AgentReportingOnStop {
     var backgroundFailure: String?
     var previews: [String: WriterPreview] = [:]
     var sceneActive = true
-    var updates: [String: [String]] = [:]
+    var pendingRevisions: [String: [String]] = [:]
     var inputs: [String: AgentInput] = [:]
     var requests: [String: Request] = [:]
     var failures: [String: String] = [:]
-    var models: [String: ChatModel] = [:]
+    var heldModels: [String: ChatModel] = [:]
     var waiting: [String: String] = [:]
     var suspending: Set<String> = []
     var cancelling: Set<String> = []
@@ -51,7 +51,7 @@ public actor WriterAgent: AgentReportingOnStop {
     var reportedMilestones: [String: Set<AgentTaskEvent.Kind>] = [:]
     var lastSteps: [String: String] = [:]
     var windowIDs: [String: String] = [:]
-    var phases: [String: String] = [:]
+    var taskPhases: [String: String] = [:]
     var questionDelivery: (interactionID: String, task: Task<Void, Never>)?
     var admission: Task<AgentRequestReply, any Error>?
     var finalizing: Set<String> = []
@@ -68,7 +68,7 @@ public actor WriterAgent: AgentReportingOnStop {
     var completedLibraryOperations: Set<String> = []
     var searchMatches: [String: Set<String>] = [:]
     var workspaceContexts: [String: WriterWorkspaceContext] = [:]
-    var processed = 0
+    var processedInputs = 0
     var sequence: UInt64 = 0
     let actionDirectory: ActionCapabilityDirectory
     public nonisolated let editingBackend: WriterEditingBackend
@@ -208,8 +208,9 @@ public actor WriterAgent: AgentReportingOnStop {
     }
     public func status() -> AgentStatus {
         .init(
-            lifecycle: lifecycle, queuedInputs: (admission == nil ? 0 : 1) + updates.values.reduce(0) { $0 + $1.count },
-            processedInputs: processed)
+            lifecycle: lifecycle,
+            queuedInputs: (admission == nil ? 0 : 1) + pendingRevisions.values.reduce(0) { $0 + $1.count },
+            processedInputs: processedInputs)
     }
     var modelChanging = false
 

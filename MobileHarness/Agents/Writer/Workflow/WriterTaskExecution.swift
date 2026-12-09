@@ -26,10 +26,10 @@ extension WriterAgent {
             if content.operation == .update || content.operation == .answer {
                 direction = .followUp
             } else {
-                let held = models[scope.id]
+                let held = heldModels[scope.id]
                 let selected: ChatModel
                 if let held { selected = held } else { selected = try await model() }
-                direction = try await WriterWorkflow.inboxIntent(
+                direction = try await WriterInboxIntent.classify(
                     content.text, goal: request.request,
                     question: question == nil ? nil : lastSteps[scope.id], model: selected.capability,
                     language: request.language)
@@ -82,7 +82,7 @@ extension WriterAgent {
         guard !finalizing.contains(id) else { throw CommunicationError.scopeClosed }
         guard content.interactionID == waiting[id] else { throw CommunicationError.invalidPayload }
         guard requests[id] != nil, !cancelling.contains(id), cancellationAdmissions[id] == nil,
-            (updates[id]?.count ?? 0) < 8
+            (pendingRevisions[id]?.count ?? 0) < 8
         else { throw WriterFailure.capacity }
         if let interaction = waiting[id] {
             guard var request = requests[id], let original = inputs[id] else {
@@ -98,7 +98,7 @@ extension WriterAgent {
             questionDelivery?.task.cancel()
             requests[id] = request
             waiting.removeValue(forKey: id)
-            phases[id] = "running"
+            taskPhases[id] = "running"
             if lifecycle == .running, workers[id] == nil {
                 launchWorker(request, input: original, scope: scope, userInitiated: true)
             }
@@ -111,7 +111,7 @@ extension WriterAgent {
                 scope: scope, input: original, kind: .inputAccepted)
             await island.update(delegateID: id, phase: .running, step: "Got your update. Continuing the project.")
         } else {
-            let pendingBytes = updates[id, default: []].reduce(0) { $0 + $1.utf8.count + 32 }
+            let pendingBytes = pendingRevisions[id, default: []].reduce(0) { $0 + $1.utf8.count + 32 }
             guard
                 (requests[id]?.request.utf8.count ?? 0) + pendingBytes + content.text.utf8.count + 32
                     <= WriterBudget.request
@@ -121,7 +121,7 @@ extension WriterAgent {
             guard
                 try await executions.acceptWriterInput(messageID, requestID: id, questionID: nil)
             else { return }
-            updates[id, default: []].append(content.text)
+            pendingRevisions[id, default: []].append(content.text)
             await island.update(
                 delegateID: id, phase: .running, step: "Got your update. It will be used in the next editing step.")
         }
@@ -142,8 +142,8 @@ extension WriterAgent {
         guard delegation.status == "running" else { throw WriterFailure.unavailable }
         requests[id] = request
         inputs[id] = input
-        updates[id] = []
-        phases[id] = "starting"
+        pendingRevisions[id] = []
+        taskPhases[id] = "starting"
         guard lifecycle == .running, !Task.isCancelled else {
             try await report(
                 "Writer stopped during admission; no creative effects ran.", scope: scope, input: input,
@@ -151,7 +151,7 @@ extension WriterAgent {
             throw WriterFailure.unavailable
         }
         launchWorker(request, input: input, scope: scope, userInitiated: true)
-        processed += 1
+        processedInputs += 1
     }
 
     func acceptCancellation(_ messageID: String, scope: AgentTaskScope, reason: String) async throws {
@@ -177,7 +177,7 @@ extension WriterAgent {
         let id = scope.id
         cancelling.insert(id)
         questionDelivery?.task.cancel()
-        phases[id] = "cancelling"
+        taskPhases[id] = "cancelling"
         if let worker = workers[id] {
             worker.cancel()
             await streaming.revoke(editorID: AgentTaskScope.workspaceEditorID(for: id))
@@ -266,11 +266,11 @@ extension WriterAgent {
             failureStage = "Model setup"
             await island.update(delegateID: scope.id, phase: .running, step: "Preparing the writing model.")
             let acquired: ChatModel
-            if let held = models[scope.id] {
+            if let held = heldModels[scope.id] {
                 acquired = held
             } else {
                 acquired = try await model()
-                models[scope.id] = acquired
+                heldModels[scope.id] = acquired
             }
             selectedModel = acquired.modelName
             let selected = acquired.capability
@@ -462,12 +462,12 @@ extension WriterAgent {
         requests.removeValue(forKey: id)
         deliveryFailures.removeValue(forKey: id)
         inputs.removeValue(forKey: id)
-        updates.removeValue(forKey: id)
-        models.removeValue(forKey: id)
+        pendingRevisions.removeValue(forKey: id)
+        heldModels.removeValue(forKey: id)
         waiting.removeValue(forKey: id)
         pendingReports.removeValue(forKey: id)
         windowIDs.removeValue(forKey: id)
-        phases.removeValue(forKey: id)
+        taskPhases.removeValue(forKey: id)
         lastSteps.removeValue(forKey: id)
         eventSequences.removeValue(forKey: id)
         reportedMilestones.removeValue(forKey: id)
@@ -475,12 +475,12 @@ extension WriterAgent {
         cancelling.remove(id)
     }
     private func takeUpdates(_ id: String) throws -> [String] {
-        let value = updates[id] ?? []
+        let value = pendingRevisions[id] ?? []
         for text in value {
             requests[id]?.request +=
                 "\n" + (try AgentPrompts.text("Writer/Prompts", "additionalRequirement", ["text": text]))
         }
-        updates[id] = []
+        pendingRevisions[id] = []
         return value
     }
 }

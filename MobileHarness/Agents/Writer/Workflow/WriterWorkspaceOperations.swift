@@ -235,7 +235,7 @@ extension WriterAgent {
         if let admission = cancellationAdmissions[id] { _ = try? await admission.value }
         try Task.checkCancellation()
         guard !cancelling.contains(id) else { throw CancellationError() }
-        guard (updates[id] ?? []).isEmpty else {
+        guard (pendingRevisions[id] ?? []).isEmpty else {
             throw WriterToolFailure(try AgentPrompts.text("Writer/WorkspaceFeedback", "pendingRequirements"))
         }
         guard ["artifact", "explanation", "declined", "cancelled"].contains(outcome),

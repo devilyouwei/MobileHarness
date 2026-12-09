@@ -54,7 +54,7 @@ extension AssistantChatWorker {
         if case .custom(let message) = request.body, let question = message.content(as: AgentTaskQuestion.self) {
             let scope = question.scope
             guard lifecycle == .running || lifecycle == .paused else { throw HarnessError.notRunning }
-            guard State.agentID == .assistant, request.operation == .submit,
+            guard request.operation == .submit,
                 message.contract == AgentTaskQuestion.contract, input.metadata.origin == .agent,
                 input.metadata.incarnation != nil, input.metadata.source == scope.executor.rawValue,
                 scope.requester == descriptor.id, scope.sessionID == input.sessionID,
@@ -66,7 +66,7 @@ extension AssistantChatWorker {
             try await receivePeerEvent(scope: scope, content: content, event: event, input: input)
             return .init(requestID: input.id, reference: scope.id, state: "received")
         }
-        guard State.agentID == .assistant, case .custom(let message) = request.body,
+        guard case .custom(let message) = request.body,
             message.contract == NewConversationRequest.contract, request.operation == .submit,
             message.content(as: NewConversationRequest.self) != nil,
             input.metadata.origin == .agent, input.metadata.incarnation != nil,

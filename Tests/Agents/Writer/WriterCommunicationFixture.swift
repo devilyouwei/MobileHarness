@@ -482,7 +482,7 @@ func writerPromptCase(_ scenario: WriterPromptCase, env: [String: String], root:
         var waitingSeen = false
         var busyChecked = false
         while true {
-            let phase = await writer.phases[scope.id]
+            let phase = await writer.taskPhases[scope.id]
             if !busyChecked, scenario.expectCancelled == true, phase == "running" {
                 let competing = AgentTaskRequest(text: "Create a separate, independent new document")
                 _ = try await sendWriterMessage(competing, through: messaging, records: records, session: session)

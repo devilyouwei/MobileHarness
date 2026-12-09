@@ -191,7 +191,7 @@ extension AssistantChatWorker {
 
     @discardableResult
     func receiveTaskReport(_ report: AgentTaskResponse, input: AgentInput) async throws -> Bool {
-        guard lifecycle == .running || lifecycle == .paused, State.agentID == .assistant,
+        guard lifecycle == .running || lifecycle == .paused,
             input.metadata.origin == .agent, AgentTaskMessaging.isPeer(AgentID(rawValue: input.metadata.source)),
             input.metadata.incarnation != nil
         else { throw CommunicationError.unauthorized }

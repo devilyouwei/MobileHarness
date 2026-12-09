@@ -559,7 +559,7 @@ public actor AssistantChatWorker<State: AssistantChatState>: Agent {
         }
         taskRecords = usesActionTree ? conversations.tasks : nil
         self.communicationPolicy = configuration.communication
-        let labels = State.agentID == .assistant ? try InterruptionKeywordPolicy.load() : []
+        let labels = try InterruptionKeywordPolicy.load()
         self.allowsInterruptionKeyword = allowsInterruptionKeyword ?? { label, _ in labels.contains(label) }
         self.quietTimeout = quietTimeout
         self.savedWakeReply = savedWakeReply

@@ -16,6 +16,6 @@
     "repeatedCall": "Runtime observation: this exact tool call has succeeded {{count}} times consecutively. Review its results and choose a different useful step; repeated inspection alone does not complete the goal.",
     "clarification": "Additional user input:\n{{text}}",
     "outputLanguage": "Use the languages explicitly requested for replies and for the artifact. Otherwise use the language of the user’s text. Carry an established target language across clarifications. When unclear, default to {{default}}. Preserve code, identifiers, and quoted material.",
-    "editorContext": "Current editor context. It replaces every earlier view; use its reference and treeRevision in the next calls. Position the cursor with keys, then use generateInsert for new or rewritten source and keys, ex or insert for short literal edits:\n"
+    "vimContext": "Current editor context. It replaces every earlier view; use its reference and treeRevision in the next calls. Position the cursor with keys, then use generateInsert for new or rewritten source and keys, ex or insert for short literal edits:\n"
   }
 }

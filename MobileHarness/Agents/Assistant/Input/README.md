@@ -10,7 +10,11 @@ The localized input protocol shows the reply interruption marker from Assistant'
 
 | File | Responsibility |
 | --- | --- |
-| [AssistantChatInput.swift](AssistantChatInput.swift) | Authenticated speech and control intake, input admission, keyword policy, queue drain and reply-turn start. |
+| [AssistantChatInput.swift](AssistantChatInput.swift) | Authenticated entry points, `receiveSignal` routing, input admission, queue drain and reply-turn start. |
+| [AssistantPeerObservations.swift](AssistantPeerObservations.swift) | Authentication of subscribed peer publications (interruption, speech activity, keyword) before their handlers run. |
+| [AssistantSpeechFinalInput.swift](AssistantSpeechFinalInput.swift) | Final-transcript handling: wake names, interruption keywords, empty results and quiet-mode intake. |
+| [AssistantHostSessionControl.swift](AssistantHostSessionControl.swift) | Host interrupt and close control, which bypasses ordinary admission and joins cancellation cleanup. |
+| [AssistantSignalPreprocessor.swift](AssistantSignalPreprocessor.swift) and [AssistantSignalAdmission.swift](AssistantSignalAdmission.swift) | Signal classification, then recording of each admitted signal and start of its work. |
 | [AssistantInputBatch.swift](AssistantInputBatch.swift) | Trusted source timeline, batch text, source-line markers and input prompt access. |
 | [AssistantInputDecision.swift](AssistantInputDecision.swift) | Settings-selected Decision provider, bounded inference and interruption queue. |
 | [AssistantSpeakingPolicy.swift](AssistantSpeakingPolicy.swift) | Reads `Speech.speaking` and applies the typed policy to listening and conversation persistence. |
@@ -84,7 +88,7 @@ A host write entering quiet joins interruption cleanup. A model write settles in
 
 The composed Assistant validates each interruption label and phrase against the saved shared lexicon. A removed or renamed entry cannot interrupt a reply using a stale detection. Valid hits must belong to the active speech session and start after the current reply. Keyword and Decision hits use the same interruption barrier as ApplicationControl. The Assistant records the phrase, model, onset-to-match latency, model inference time and cleanup outcome in the Decision log.
 
-[AssistantSignalPreprocessor.swift](AssistantSignalPreprocessor.swift) classifies signals as control or queued input, and [AssistantSignalAdmission.swift](AssistantSignalAdmission.swift) records each admitted signal and begins its work. [AssistantChatRoundFeedback.swift](../Workflow/AssistantChatRoundFeedback.swift) verifies feedback origin, session and turn.
+[AssistantChatRoundFeedback.swift](../Workflow/AssistantChatRoundFeedback.swift) verifies feedback origin, session and turn.
 
 For a VAD utterance that triggered an interruption keyword, Assistant consumes the final transcript when it contains only the matched phrase, ignoring case, whitespace and punctuation. A longer transcript enters admission in full. The final carries the acoustic match so its processing can precede delivery of the standalone keyword event.
 

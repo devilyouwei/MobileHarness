@@ -10,13 +10,16 @@ Writer selects Actions-provided Tool contexts by querying the backend's subtree 
 | --- | --- |
 | [WriterWorkflow.swift](WriterWorkflow.swift) | Native tool control loop, request recording, model history and round settlement. |
 | [WriterContentGeneration.swift](WriterContentGeneration.swift) | Separate source-only model requests, streaming, edit retries and commit cleanup. |
-| [WriterTools.swift](WriterTools.swift) | Bound tool and edit ports and their typed outcomes. |
+| [WriterTools.swift](WriterTools.swift) | Bound tool and edit ports. |
+| [WriterToolOutcome.swift](WriterToolOutcome.swift) | Typed tool outcomes, the question-needs-input error and the tool-name groups used by the control loop. |
+| [WriterWorkspaceContext.swift](WriterWorkspaceContext.swift) | The workspace a delegation is editing and its backend-scoped history domain. |
+| [WriterFailures.swift](WriterFailures.swift) | Writer failure kinds, cleanup failure and repairable tool failure. |
 | [WriterLocalTools.swift](WriterLocalTools.swift) | Writer's local `ask`, `finish`, `enter` and `create` declarations, plus `generateInsert` for the Vim backend. |
 | [WriterEditingBackend.swift](WriterEditingBackend.swift) | The Editor or Vim backend: subtree, exposed root Actions and internal Actions. |
-| [WriterArtifactTools.swift](WriterArtifactTools.swift) | Library and workspace tool selection, aliases and provider request adaptation. |
+| [WriterControlDomain.swift](WriterControlDomain.swift) | Library and workspace tool selection, aliases and provider request adaptation. |
 | [WriterRecovery.swift](WriterRecovery.swift) | Recovery of unfinished work. |
 
-[WriterTaskExecution.swift](WriterTaskExecution.swift) advances admitted tasks and manages cancellation and background execution. [WriterWorkspaceOperations.swift](WriterWorkspaceOperations.swift) handles library selection, editing and finalization. [WriterRequestHistory.swift](WriterRequestHistory.swift) records model requests and restores eligible history. [WriterFailureRecording.swift](WriterFailureRecording.swift) records the latest failed model request.
+[WriterTaskExecution.swift](WriterTaskExecution.swift) advances admitted tasks and manages cancellation and background execution. [WriterWorkspaceOperations.swift](WriterWorkspaceOperations.swift) handles library selection, editing and finalization. [WriterHistory.swift](WriterHistory.swift) records model requests and restores eligible history. [WriterDiagnostics.swift](WriterDiagnostics.swift) records the latest failed model request.
 
 ## Vim backend
 

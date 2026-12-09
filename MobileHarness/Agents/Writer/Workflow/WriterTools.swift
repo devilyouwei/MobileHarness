@@ -1,18 +1,6 @@
 import FunctionContracts
 import ModelKit
 
-/// Tool-name groups shared by the control loop, presentation and diagnostics.
-enum WriterToolGroup {
-    static let fileMutations: Set<String> = [
-        "replace", "move", "remove", "removeTree", "restore", "applyEdits", "createFile", "keys", "ex", "insert",
-        "moveDirectory", "createDirectory", "closeBuffer", "openBuffer",
-    ]
-    /// Calls after which late user revisions must be applied before acting.
-    static let boundaries: Set<String> = ["finish", "workspace.enter", "workspace.create"]
-    /// Calls that must be the only call in their model round.
-    static let exclusive: Set<String> = boundaries.union(["ask"])
-}
-
 /// Host ports bind authenticated request identity. Writer may select its work, never its execution owner.
 public struct WriterTools: Sendable {
     public let definitions: [ChatToolDefinition]
@@ -45,30 +33,4 @@ public struct WriterTools: Sendable {
         self.library = library
         self.instructions = instructions
     }
-}
-public struct WriterWorkspaceContext: Sendable, Encodable {
-    let workspaceID: String
-    let title: String
-    let entry: String
-    let entryExists: Bool
-    let entryEmpty: Bool
-    let presentationStatus: String
-    var editingBackend = WriterEditingBackend.editor
-
-    /// History is scoped per backend so tool schemas and references never cross backends.
-    var domain: String { "workspace:" + workspaceID + (editingBackend == .editor ? "" : "#" + editingBackend.rawValue) }
-}
-
-enum WriterMilestone: Sendable {
-    case draftUpdated, recovering, renderIssue
-}
-
-public struct WriterNeedsInput: Error, Sendable { public let question: String }
-public enum WriterToolOutcome: Sendable {
-    case waiting(String)
-    case observation(String)
-    case entered(WriterWorkspaceContext, evidence: String)
-    case visual(String, ChatImage)
-    case write(ArtifactEditPreparation)
-    case finished(String)
 }
