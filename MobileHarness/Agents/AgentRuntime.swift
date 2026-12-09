@@ -299,12 +299,16 @@ import StorageFiles
             self.wakeNames = wakeNames
             self.interruptionWords = interruptionWords
             self.business = business
-            guard let streaming = business.artifactStreaming, let writerModel = business.writerModel else {
+            let editingBackend = WriterEditingBackend.configured()
+            guard
+                let streaming = editingBackend == .vim ? business.vimStreaming : business.artifactStreaming,
+                let writerModel = business.writerModel
+            else {
                 throw WriterFailure.unavailable
             }
             try writerContainer.install(
                 manager: manager, output: outputRouter, model: writerModel, streaming: streaming,
-                directory: business.capabilityDirectory, language: language)
+                directory: business.capabilityDirectory, language: language, editingBackend: editingBackend)
             runtimeLogWorkflow = activity
             let feedbackDelivery = outputRouter.feedback
             business.bindDeferredFailure { result in

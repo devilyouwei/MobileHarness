@@ -54,7 +54,9 @@ struct ListeningPolicyChange: Encodable, Sendable {
 public enum AgentContracts {
     /// Role-owned local implementations are assembled here, never discovered by shared loaders.
     public static var localTools: [AgentLocalTool] {
-        WriterLocalTools.declarations.map { AgentLocalTool(owner: .writer, declaration: $0) }
+        (WriterLocalTools.declarations + [WriterLocalTools.generateInsert]).map {
+            AgentLocalTool(owner: .writer, declaration: $0)
+        }
     }
     public static var localToolPaths: Set<String> {
         Set(localTools.map { $0.declaration.path.description })

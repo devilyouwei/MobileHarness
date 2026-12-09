@@ -37,6 +37,20 @@
           "description": "简短且真实的结果摘要。"
         }
       }
+    },
+    "generateInsert": {
+      "description": "在 Vim 插入位置生成源码。先定位光标再调用；文本另行流式写入。",
+      "parameters": {
+        "reference": {
+          "description": "Vim context 中的当前 reference。"
+        },
+        "entry": {
+          "description": "开始插入的 Normal 按键，例如 i、a、A、o、O、ciw、ci{、cit，或用 ggcG 替换整个文件。"
+        },
+        "instruction": {
+          "description": "要在光标处写入的内容，包括格式和范围。"
+        }
+      }
     }
   }
 }

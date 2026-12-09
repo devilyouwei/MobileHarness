@@ -10,6 +10,23 @@ The editing model uses source text, Vim motions and Ex commands. Text operations
 
 Today EditorActionApp owns workspace operations, ArtifactFiles declares Editor.Files, ArtifactService coordinates sessions, and ArtifactEditing owns revision-bound mutations. EditorWindow owns its native view. Writer already separates native-tool control requests from source-only generation requests. These form the Editor backend and comparison baseline. The Vim backend introduces VimActionApp, VimService and VimSession with its own editing engine and UI adapter. [Editor implementation](../../../MobileHarness/Actions/Tree/Editor/README.md) · [Files implementation](../../../MobileHarness/Actions/Tree/Editor/Files/README.md) · [Writer workflow](../../../MobileHarness/Agents/Writer/Workflow/README.md)
 
+### 1.1 Implementation decisions
+
+These decisions refine the proposal for the first implementation. Where they conflict with later sections, this subsection governs.
+
+| Topic | Decision |
+| --- | --- |
+| Interpreter | A pure Swift interpreter implements the declared profile. No third-party editor engine is embedded. Differential tests compare it with a locally installed Vim when one is available. |
+| Workspace scope | A workspace is the `writer/workspace_N` directory. Every path is workspace-relative and Vim can create, read, change, move and delete only within that directory. Files and directories under the workspace root form the complete file system visible to Vim. |
+| Workspace lifecycle | Vim forwards the workspace lifecycle tools to the shared workspace service through the [WorkspaceDraftAccess](../../../MobileHarness/Actions/Support/Contracts/WorkspaceDraftAccess.swift) contract. Editor and Vim therefore share one caller session, draft, write lease, render evidence and publication path. Vim owns buffers, windows, tabs, cursors, registers, undo, references and its native presentation. |
+| Persistence | Each committed Vim change writes the affected files into the shared workspace draft checkpoint, with the same recovery behavior as Editor edits. `writeBuffer`, `:w` and `saveWorkspace` save the whole draft through the shared save path. A buffer is dirty while its text differs from the text last loaded or saved in the Vim session. Closing a workspace keeps an unsaved draft recoverable, matching Editor. |
+| Directories | Storage reports and persists empty directories inside the workspace directory. Deleting or moving a file leaves its parent directory in place, like a POSIX file system. `deleteTree` removes the directory itself. |
+| Positions | Public lines and columns are one-based. Columns count Swift `Character` values (grapheme clusters), so combining sequences and emoji occupy one column. |
+| Literal insertion | `Vim.insert` performs `beginInsert`, `insertText` and `finishInsert` in one call for text supplied by the caller. Use it instead of `keys` for text containing `<`, such as HTML, because key notation interprets names like `<Del>`. |
+| State publication | Vim State readers resolve the caller through a Vim-owned task-local publication context. Writer samples the same projection before every control request through the internal `Vim.inspect` Action, which runs with the caller's execution identity. The shared State reader contract is unchanged. |
+| Backend selection | WriterAgent receives `WriterEditingBackend` when it is constructed. The default remains `editor`. Each execution records the backend in its request history. Switching backends requires a new Writer instance, which keeps tool schemas and references separate. |
+| Tests | Engineering tests live in [Tests/Actions/Vim](../../../Tests/Actions/Vim/README.md) and compile in the separate `VimTests` target. That target also contains the Writer business cases for the Vim backend. |
+
 ## 2. Vocabulary and identities
 
 | Name | Responsibility and identity |
@@ -44,7 +61,7 @@ System
     ├── deleteWorkspace / createSavepoint / compareWithSavepoint / restoreSavepoint
     ├── previewWorkspace / renderWorkspace / publishWorkspace
     ├── inspect / keys / ex
-    ├── beginInsert / insertText / finishInsert / cancelInsert
+    ├── insert / beginInsert / insertText / finishInsert / cancelInsert
     ├── listBuffers / openBuffer / closeBuffer / writeBuffer
     ├── listLayout / splitWindow / focusWindow / closeWindow
     ├── openTab / focusTab / closeTab
@@ -113,7 +130,8 @@ Workspace search results contain locations and counts. Opening a result supplies
 | `inspect` | none | Read active context and fresh reference, without moving the cursor. |
 | `keys` | `reference`, `keys` | Execute a complete Vim key sequence and return final cursor, selection, mode and changed ranges. |
 | `ex` | `reference`, `command` | Execute one supported Ex command. Accept an optional leading colon, omit the Enter terminator. |
-| `beginInsert` | `reference`, `entry` | Prepare an insertion using `i`, `a`, `I`, `A`, `o`, `O`, `s`, `C`, `ciw` or `c` on an active Visual selection. Return `editingID` and frozen generation context. |
+| `insert` | `reference`, `entry`, `text` | Begin an insertion with `entry`, insert the literal `text` and finish it as one undo unit. |
+| `beginInsert` | `reference`, `entry` | Prepare an insertion with a Normal-mode entry that ends in Insert or Replace mode: `i a I A o O gi gI s S C R`, `cc`, `c{motion}` or `c{text object}`, or `c` on an active Visual selection. Return `editingID` and frozen generation context. |
 | `insertText` | `editingID`, `chunkSequence`, `text` | Append literal UTF-8 text to the prepared insertion and update its provisional view. |
 | `finishInsert` | `editingID` | Commit the insertion as one undo unit, return Normal mode and the resulting viewport reference. |
 | `cancelInsert` | `editingID` | Restore pre-insert content and cursor, retire the stream and update the view. |
@@ -133,31 +151,35 @@ An empty context has a valid session reference with absent buffer/window IDs. It
 
 ## 4. Vim command grammar and tool mapping
 
-The tables define the intended supported profile. Every implemented command must have a named semantic operation and native UI effect. The implementation can ship in the stages in section 10. Unsupported commands return `unsupportedCommand` with a key offset. Bind command availability to the shipped interpreter profile in the Node instructions.
+The table defines the supported profile. Every command maps to a semantic operation and a native UI effect. Unsupported commands return `unsupportedCommand` with a key offset. The Node instructions describe the same profile.
 
-| Command family | Planned grammar | Semantic operation and visual update |
+| Command family | Grammar | Semantic operation and visual update |
 | --- | --- | --- |
-| Character and word motion | `h j k l`, `0 ^ $`, `w W b B e E`, counts, `f F t T` with a character, repeat find with semicolon or comma | `moveCursor`, move caret and scroll it into view. |
-| Line and viewport motion | `gg`, `G`, `[count]G`, `H M L`, `<C-f> <C-b> <C-d> <C-u>`, `zz zt zb` | `moveCursor` or `scrollViewport`, update visible bounds. |
-| Search | `/pattern<CR>`, `?pattern<CR>`, `n N`, `* #` | `search` or `repeatSearch`, update search status, matches and cursor. Search can span the buffer. |
-| Marks and jump history | `m{a-z}`, apostrophe/backtick plus mark, `<C-o> <C-i>` | `setMark` or `jump`, restore target view and file when appropriate. |
-| Operators | `d c y`, doubled operators, counts, motions and `iw aw iW aW ip ap i" a" i' a' i( a( i{ a{` | `deleteText`, `changeText`, `yankText`. Highlight selection or change, preserving characterwise/linewise register type. |
-| Local editing | `x X D C s`, `p P`, `J`, `r{char}`, `~`, `>> <<` | `editText`, update buffer and cursor. |
-| Literal key insertion | `i a I A o O`, inserted key text, `<CR> <Tab> <BS> <Esc>` | `insertText`, render the new text and final caret. Complete inline insertion returns to Normal. |
-| Visual editing | `v V`, motions, `d c y`, `<Esc>` | `selectText`, render characterwise or linewise selection. Visual selection may persist across calls. |
-| Undo and repeat | `u`, `<C-r>`, `.`, registers `"{a-z}` and unnamed register | `undo`, `redo`, `repeatChange`, update content and retained register metadata. |
-| Ex line address | `:42`, `:$`, `:.+5` | `jump`, move cursor and window. |
-| Ex substitution | `:[range]s/pattern/replacement/[g i I n e]` | `substitute`, report replacement count and changed ranges, show final cursor neighborhood. |
-| Buffer operations | `:edit path`, `:buffer N`, `:bnext`, `:bprevious`, `:buffers`, `:bdelete`, `:write` | Route to the same open/focus/list/close/write buffer implementation used by tools. `N` is the session's displayed buffer ordinal. |
-| Window operations | `:split [path]`, `:vsplit [path]`, `<C-w>h/j/k/l/w`, `:close` | Route to split/focus/close window operations. |
-| Tab operations | `:tabnew [path]`, `gt gT`, `:tabnext`, `:tabprevious`, `:tabclose` | Route to open/focus/close tab operations. |
-| Write and quit | `:w`, `:wa`, `:q`, `:wq` | Save active/all buffers, close active view, or save then close. Quit reports dirty-buffer conflicts. |
+| Character and word motion | `h j k l <Left> <Down> <Up> <Right> <BS> <Space>`, `0 ^ $ g_ \|`, `w W b B e E ge gE`, counts, `f F t T` with a character, repeat find with `;` or `,` | `moveCursor`, move caret and scroll it into view. |
+| Line, block and viewport motion | `gg G [count]G [count]%`, `+ - _ <CR>`, `H M L`, `%` bracket match, `{ }` paragraph, `<C-f> <C-b> <C-d> <C-u> <C-e> <C-y>`, `zz zt zb` | `moveCursor` or `scrollViewport`, update visible bounds. |
+| Search | `/pattern<CR>`, `?pattern<CR>`, `/pattern/e` and other `/` offsets, `n N`, `* # g* g#`, `:noh` | `search` or `repeatSearch`, update search status, matches and cursor. Search covers the whole buffer and wraps. |
+| Marks, jumps and changes | `m{a-z}`, `'{mark}` and `` `{mark} `` including `'<`, `'>`, `''` and `'.`, `<C-o> <C-i>`, `g; g,` | `setMark` or `jump`, restore the target position. |
+| Operators | `d c y < > gu gU g~`, doubled forms (`dd cc yy << >> guu gUU g~~`), counts, motions and text objects `iw aw iW aW ip ap`, quotes `i" a" i' a'` and the backtick pair, brackets `i( a( ib i) i{ a{ iB i} i[ a[ i] i< a< i>` and tags `it at` | `deleteText`, `changeText`, `yankText`, `shiftText`, `caseText`. Preserve characterwise/linewise register type. |
+| Local editing | `x X D C s S Y p P gp gP J gJ r{char} R ~ <C-a> <C-x> &` | `editText`, update buffer and cursor. |
+| Literal key insertion | `i a I A o O gi gI`, inserted key text, `<CR> <Tab> <BS> <Del> <C-w> <C-u> <C-r>{register} <Esc>` | `insertText`, render the new text and final caret. Complete inline insertion returns to Normal. |
+| Visual editing | `v V gv o`, motions and text objects, `d x X c s y > < ~ u U r{char} J gJ p P D C S R Y :`, `<Esc>` | `selectText`, render characterwise or linewise selection. A selection may persist across calls. |
+| Undo, repeat and registers | `u`, `<C-r>`, `.`, `"{a-z}`, `"{A-Z}` append, unnamed `""`, `"0`, `"1`–`"9`, `"-`, black hole `"_`, read-only `".`, `"/`, `":` | `undo`, `redo`, `repeatChange`, update content and register metadata. The system clipboard is not exposed. |
+| Ex addresses | `:42`, `:$`, `:.+5`, `:'a`, `:/pattern/`, `:?pattern?`, `%`, `'<,'>`, ranges with `,` and `;` | `jump`, move cursor and window. |
+| Ex editing | `:[range]s/pattern/replacement/[g i I n e &] [count]`, `:&`, `:[range]d [x]`, `:[range]y [x]`, `:[range]m {address}`, `:[range]t {address}` and `:co`, `:[range]> :[range]<`, `:[range]j`, `:[range]normal {keys}`, `:[range]g/pattern/{command}` and `:v`, `:[range]sort [i n u r]`, `:[line]r {path}`, `:[line]pu [x]` | `substitute` or `editText`, report counts and changed ranges. |
+| Buffer operations | `:e path`, `:e!`, `:enew`, `:b N`, `:bn`, `:bp`, `:ls`, `:buffers`, `:bd [N]`, `gf` | Route to the same open/list/close buffer implementation used by tools. `N` is the session's displayed buffer ordinal. |
+| Window operations | `:sp [path]`, `:vs [path]`, `:new`, `:vnew`, `<C-w>h/j/k/l/w/W/p/s/v/c/q/o`, `:close`, `:only` | Route to split/focus/close window operations. |
+| Tab operations | `:tabnew [path]`, `:tabe path`, `gt gT`, `:tabn`, `:tabp`, `:tabclose`, `:tabonly` | Route to open/focus/close tab operations. |
+| Write and quit | `:w`, `:wa`, `:q`, `:q!`, `:qa`, `:wq`, `:x`, `ZZ`, `ZQ` | Save the workspace draft, close the active view, or save then close. |
+| Undo and listing Ex commands | `:u`, `:red`, `:marks`, `:reg`, `:jumps`, `:changes` | Return bounded metadata. |
+| Find across files | `:grep {text}`, `:vimgrep /{pattern}/`, `:cn`, `:cp`, `:cc N` | Route to Files.findText and openMatch. |
 
-Counts multiply according to Vim rules. Ex ranges include a line address, `.`, `$`, `%`, marks, inclusive comma ranges and signed offsets. `%` addresses the entire buffer. The viewport bounds limit text returned to the model. Explicit command scope determines the text searched or changed, including offscreen ranges. Whole-buffer substitution therefore works from a local view, with revision checks and bounded result metadata. This supersedes the earlier proposal's observed-range mutation restriction.
+Counts multiply according to Vim rules. Ex ranges include a line address, `.`, `$`, `%`, marks, pattern addresses, inclusive comma ranges and signed offsets. `%` addresses the entire buffer. The viewport bounds limit text returned to the model. Explicit command scope determines the text searched or changed, including offscreen ranges. Whole-buffer substitution therefore works from a local view, with revision checks and bounded result metadata.
 
-Pattern syntax must have a published compatibility table before implementation. The first interpreter stage supports literal patterns with `\V`, escaped delimiters, and ordinary literal identifiers. The later search stage adds anchors, classes, repetition, grouping and backreferences with Vim semantics and timeout checks. Return explicit errors for unsupported patterns. Replacement metacharacters and case flags follow the same declared profile. Fixed options include `wrapscan`, case-sensitive matching unless explicitly overridden, and deterministic indentation/tab settings. Record these options in differential fixtures. [Vim motion grammar](https://vimhelp.org/motion.txt.html) · [Vim substitution](https://vimhelp.org/change.txt.html) · [Ex ranges](https://vimhelp.org/cmdline.txt.html)
+Fixed options match a Vim started with `-u NONE -N` plus `shiftwidth=2 expandtab tabstop=8 backspace=indent,eol,start nojoinspaces nrformats=bin,hex hidden`. Other options keep the Vim defaults: `noautoindent`, `wrapscan`, `noignorecase`, `startofline`, `selection=inclusive` and `whichwrap=b,s`. A file without a final newline keeps that property when written. Differential tests use these options.
 
-Command chains, shell escapes, external scripts, plugins, arbitrary configuration, macros and blockwise Visual mode require a future profile extension. A terminal can execute a supported instruction with `keys`; the interpreter parses that instruction once into an VimCommand. Ex aliases and named tools reach the same command execution path.
+Patterns follow Vim magic syntax with `\v`, `\m`, `\M` and `\V` modes, `\c` and `\C`, `\< \>`, `\( \) \%( \|`, `\+ \? \= \{n,m} \{-}`, character classes and escapes such as `\s \d \w \a \l \u \x`, and `\zs` and `\ze`. A pattern that must match a line break, such as `\n` or `\_s`, returns `unsupportedPattern`. Replacements support `&`, `\0`–`\9`, `~`, `\u \U \l \L \e \E`, `\t` and `\r`. As a documented deviation, `\n` in a replacement also inserts a line break. In `:normal`, the argument uses the same key notation as `keys`, and an unfinished Insert ends as if `<Esc>` followed. [Vim motion grammar](https://vimhelp.org/motion.txt.html) · [Vim substitution](https://vimhelp.org/change.txt.html) · [Ex ranges](https://vimhelp.org/cmdline.txt.html) · [Vim patterns](https://vimhelp.org/pattern.txt.html)
+
+Command chains with `|`, shell escapes, external scripts, plugins, `:set` and other configuration, macros (`q`, `@`), folds, completion, spelling, `=` and `gq` formatting, sentence motions and objects, and blockwise Visual mode are outside the profile. A terminal can execute a supported instruction with `keys`; the interpreter parses that instruction once into an VimCommand. Ex aliases and named tools reach the same command execution path.
 
 ## 5. Tool calls and generated text
 
@@ -236,7 +258,7 @@ VimSnapshot
   mode                         normal | visual | visualLine | insert
   buffer                       bufferID, path, bufferRevision, savedRevision, dirty
   buffers                      bounded IDs, paths, dirty flags and active marker
-  cursor                       line, byteColumn, preferredColumn
+  cursor                       line, column, preferredColumn
   selection                    anchor, head, kind
   viewport                     firstLine, lastLine, rows, clippedBefore, clippedAfter
   search                       pattern, direction, matchRange, wrapped, status
@@ -267,7 +289,7 @@ VimPresentationStatus
 
 VimCommand is the typed semantic request produced by key/Ex parsing or native input. Its cases use the operation names in sections 4 and 6.3 and carry validated targets and arguments. Tool handlers invoke the same cases as their Ex aliases. A command that expands into several text operations publishes one VimChange for the completed batch and its affected ranges.
 
-The model projection of Vim.context contains active IDs, buffer metadata, cursor, selection, bounded viewport and search status. Layout and tree queries return bounded metadata. The native projection may render every pane in the selected tab from the same session snapshot. Source projections remain explicit about their bounds. Public positions use one-based lines and UTF-8 byte columns at character boundaries. UIKit adapters convert to UTF-16 ranges. Test combining characters, emoji, tabs, CRLF and final newlines.
+The model projection of Vim.context contains active IDs, buffer metadata, cursor, selection, bounded viewport and search status. Layout and tree queries return bounded metadata. The native projection may render every pane in the selected tab from the same session snapshot. Source projections remain explicit about their bounds. Public positions use one-based lines and one-based `Character` columns. UIKit adapters convert to UTF-16 ranges. Test combining characters, emoji, tabs, CRLF and final newlines.
 
 `Vim.workspace` exposes project and lifecycle metadata. `Vim.Files.tree` exposes the selected directory rows. `Vim.context` owns the active source viewport. Each bound State observes the owner's committed changes through ActionStateChanges. Context reads have no mutation effects. The root exposes metadata for sessions explicitly opened by the caller. [State observation contract](../../../MobileHarness/Actions/Support/Contracts/README.md#observing-installed-state)
 
@@ -332,9 +354,9 @@ The current implementation has the following behavior.
 
 The current BoundAppState reader is a zero-argument closure bound to an application owner. The shared installed catalog supplies those bindings. A session-specific mount selects visibility, but does not automatically retarget a Vim reader to a caller's editing session. The current shared-State contract and this proposal's caller-specific view require an explicit publication extension before implementation. [Bound readers](../../../MobileHarness/Actions/Support/Contracts/ActionStateSchema.swift) · [Current State contract](../../../MobileHarness/Actions/Support/Contracts/README.md#multimodal-state-interface)
 
-Propose request-bound publication for session-owned Apps while retaining zero-argument State readers. `ActionStatePublicationContext` identifies the authenticated calling session, role and publication request. Actions supplies it to an owner-provided publication binding hook. Vim resolves the caller's active VimSession, captures one immutable VimSnapshot and binds its three readers to projections of that snapshot. Application-wide State readers retain their ordinary binding. The common publication mechanism handles declared bindings generically. Vim owns session selection and source projection.
+Vim keeps zero-argument State readers and resolves the caller through `VimStatePublication`, a Vim-owned task-local that carries the caller's editor identity. A host that samples Vim State for a caller wraps the read in `VimStatePublication.reading(editorID:)`. Vim captures one immutable snapshot for that caller and projects its three readers from it. Application-wide State readers keep their ordinary binding. Writer does not read these States directly. It calls the internal `Vim.inspect` Action, which runs with the caller's execution identity and returns the same projection as `Vim.context`.
 
-This hook is a planned capability-tree integration, with changes to ActionCapabilitySessions publication and the relevant State binding contract. The current API cannot be treated as if it already supplies this behavior. Schema and canonical paths remain owned by the App Node. The model supplies ordinary operation arguments and receives references. Caller/session binding comes from the execution host. An unscoped read of a session-owned State must report the missing publication context. Never select the most recently active caller implicitly.
+The shared capability-tree publication contract is unchanged. Schema and canonical paths remain owned by the App Node. The model supplies ordinary operation arguments and receives references. Caller/session binding comes from the execution host. An unscoped read of a session-owned State must report the missing publication context. Never select the most recently active caller implicitly.
 
 | State path | Request projection from the same captured snapshot |
 | --- | --- |
@@ -348,9 +370,9 @@ All three Vim projections carry the same `sessionID` and `sequence`. Their commo
 
 ### 6.6 Writer request cycle and real-time updates
 
-Add a proposed `WriterTools.sampleContext` asynchronous port, bound by WriterWorkspaceOperations through the selected backend adapter to its Actions publication. Its result, `WriterContextSnapshot`, contains the frozen view, rendered State observations, sampled sequence, selected tool declarations and `editingBackend`. The Vim adapter samples its three States. The Editor adapter preserves its existing tool definitions, instructions and observation path. Reuse the common State renderer, configured to render State schemas/values while Writer supplies Action schemas through native tools. Preserve the Node instructions once in stable system context.
+`WriterTools.sampleContext` is an optional asynchronous port bound by WriterWorkspaceOperations. The Vim backend binds it to the internal `Vim.inspect` Action and returns the rendered context, including its sequence. The Editor backend leaves it unset and preserves its existing tool definitions, instructions and observation path. Node instructions stay once in the stable system context.
 
-Immediately before every control ChatRequest, WriterWorkflow calls the selected backend's sampleContext. The Vim branch replaces its prior dynamic editor observation message. The Editor branch supplies its existing context without introducing Vim States. Take tools and States from the same frozen mount publication. Apply history compaction first, then add the fresh bounded observation so it cannot be dropped as old history. Count the observation against the request budget. Preserve tool-call/result pairs when replacing older source-bearing history.
+Immediately before every control ChatRequest in the editing domain, WriterWorkflow calls sampleContext when it is bound. The observation is appended to that request only and never stored in the message history, so each request carries exactly one current editor observation. The Editor branch supplies its existing context without introducing Vim States. Take tools and States from the same frozen mount publication. Apply history compaction first, then add the fresh bounded observation so it cannot be dropped as old history. Count the observation against the request budget. Preserve tool-call/result pairs when replacing older source-bearing history.
 
 ```text
 Request N
@@ -381,56 +403,46 @@ Acceptance must verify a newly added State appears in Writer messages without an
 
 ## 7. Sibling source directory layout
 
-The approved Vim directory is a sibling of Editor. The root owns Vim lifecycle, commands, state and presentation. Files owns the Vim.Files child. The following implementation filenames are a naming plan. Additional child directories shown here can be created with the App implementation under this approved layout.
+The approved Vim directory is a sibling of Editor. The root owns Vim lifecycle, commands, state and presentation. Files owns the Vim.Files child. The implemented layout is:
 
 ```text
 MobileHarness/Actions/Tree/
-  Editor/                            existing Editor backend
-    EditorActionApp.swift
-    ArtifactService.swift
-    EditorWindow.swift
-    Files/
-    Resources/
-  Vim/                               independent Vim backend
-    README.md
-    TODO.md
-    VimActionApp.swift               root Actions, States and child bindings
-    VimService.swift                 authenticated session and workspace dispatch
-    VimWorkspace.swift               workspace ports, leases, save and publication
-    VimSession.swift                 buffer registry, serialization and changes
-    VimModels.swift                  IDs, VimSnapshot, command/result values
-    VimObservation.swift             bounded model context and State projection
-    VimCommands.swift                keys and Ex parsing into VimCommand
-    VimEditing.swift                 operators, text objects, registers and undo
-    VimNavigation.swift              motion, search, marks and jump history
-    VimLayout.swift                  buffers, windows, tabs and Ex aliases
-    VimInsert.swift                  literal insertion lifecycle
-    VimRecovery.swift                backend-owned draft and insertion journal
-    VimPresentation.swift            renderer registration and preview adapter
-    VimWindow.swift                  native editor surface composition
-    VimSurfaceModel.swift            snapshot subscription and native intents
-    VimFileTreeView.swift             directory rows and selection
-    VimTabBar.swift                   tabs and split-view selection
-    VimTextView.swift                 text, caret, selection and scroll adapter
-    VimStatusBar.swift                mode, position, search and errors
-    Resources/
-      Vim.xcstrings
-      Instructions.en.md
-      Instructions.zh-Hans.md
+  Editor/                            existing Editor backend; ArtifactService implements WorkspaceDraftAccess
+  Vim/
+    README.md / TODO.md
+    VimActionApp.swift               root Actions, States and VimStatePublication
+    VimService.swift                 caller sessions, admission, sync, commits, insertion, streaming bridge
+    VimSession.swift                 session state, references, insert transaction, reconciliation
+    VimModels.swift                  editor state, windows, split layout, tabs, registers, effects
+    VimText.swift                    buffer lines with identities, marks, undo entries
+    VimKeys.swift                    key notation, error codes, limits
+    VimPattern.swift                 Vim pattern translation and replacement expansion
+    VimMachine.swift                 key loop, Normal and Visual dispatch, undo grouping, dot repeat
+    VimNavigation.swift              motions, search, text objects
+    VimEditing.swift                 operators, registers, put, undo, shifts, joins, increments
+    VimInsert.swift                  Insert and Replace mode, literal insertion
+    VimExCommands.swift              Ex parsing, ranges and commands
+    VimLayout.swift                  buffers, windows, tabs, path rules
+    VimObservation.swift             reflected State values and bounded projections
+    VimSurfaceModel.swift            surface snapshots and the sequence-following model
+    VimPresentation.swift            renderer registration and window lifecycle
+    VimWindow.swift                  iOS SwiftUI surface: tabs, tree, panes, status line, key input
+    Resources/                       Vim.xcstrings and bilingual guides
     Files/
       README.md
-      VimFiles.swift                 child Action and State declarations
-      VimFileTree.swift              metadata, expansion and paging
-      VimFileSearch.swift            search locations and match references
-      Resources/
-        Vim.Files.xcstrings
-        Instructions.en.md
-        Instructions.zh-Hans.md
+      VimFiles.swift                 child Actions and State
+      VimFileTree.swift              tree projection and structural operations
+      VimFileSearch.swift            bounded cross-file search
+      Resources/                     Vim.Files.xcstrings and bilingual guides
+MobileHarness/Actions/Support/Contracts/WorkspaceDraftAccess.swift   shared draft port
+MobileHarness/Agents/Writer/Workflow/WriterEditingBackend.swift      backend selection
+Tests/Actions/Vim/                   differential, engine and service tests (VimTests target)
+Tests/Agents/Writer/WriterVimBackendTests.swift                      Writer business cases on Vim
 ```
 
 Actions/AGENTS.md applies to the subtree. The root catalog uses `keys.doc`, `keys.parameters.reference.doc` and `context.fields.mode.doc` in Vim.xcstrings. The child uses App-relative `Files.findText.doc` in Vim.Files.xcstrings. Node summaries use `Vim.summary` and `Vim.Files.summary`. UI operation IDs and diagnostic names use the corresponding canonical paths.
 
-VimWorkspace binds Storage's existing workspace repository, source-file operations and write leases through explicit ports. Both Apps operate on the same persisted workspace format. Each owns its buffers, commands, references and recovery namespace. Reuse existing public storage and presentation contracts. When reuse requires exposing a currently private Editor mechanism, define and review a narrow port at its owner and test behavior for both callers. Keep business code in its owning App and preserve the Support target boundaries. Vim calls its own handlers for its Actions.
+VimService binds the existing workspace session, source-file operations and write leases through the WorkspaceDraftAccess port. Both Apps operate on the same persisted workspace format. Each owns its buffers, commands, references and recovery namespace. Reuse existing public storage and presentation contracts. When reuse requires exposing a currently private Editor mechanism, define and review a narrow port at its owner and test behavior for both callers. Keep business code in its owning App and preserve the Support target boundaries. Vim calls its own handlers for its Actions.
 
 Writer/Workflow adds WriterEditingBackend.swift and adapts WriterArtifactTools, WriterTools, WriterContentGeneration and WriterLocalTools to select the corresponding adapter. Writer/Output records the backend in request and result presentation. Assistant mounts either App by canonical path. Actions/Support/Contracts and CapabilityTree own the proposed request-bound State publication mechanism. Composition binds Vim's service and renderer independently. Storage's existing owners implement any required directory persistence extension. Tests reuse existing Actions and Agents/Writer directories. Register the new App, resources, documentation exclusions and Xcode navigation when implementation lands.
 

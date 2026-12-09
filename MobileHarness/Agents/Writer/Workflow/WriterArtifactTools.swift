@@ -31,22 +31,21 @@ enum WriterControlDomain: String {
     ]
 
     /// Library selection and editing share one caller identity and differ only in visible tools.
-    func projection(directory: ActionCapabilityDirectory) throws
+    func projection(directory: ActionCapabilityDirectory, backend: WriterEditingBackend = .editor) throws
         -> (registry: CapabilityRegistry, instructions: String)
     {
-        let startup = try AgentConfigurations.actionContext(named: "Writer").startup
+        let root = backend.root
+        let startup =
+            backend == .editor ? try AgentConfigurations.actionContext(named: "Writer").startup : [root]
         let libraryAliases = [
-            "Editor.searchWorkspaces": "workspace.search",
-            "Editor.openWorkspace": "workspace.open",
-            "Editor.deleteWorkspace": "workspace.delete",
+            root + ".searchWorkspaces": "workspace.search",
+            root + ".openWorkspace": "workspace.open",
+            root + ".deleteWorkspace": "workspace.delete",
         ]
-        let edits: Set<String> = [
-            "compareWithSavepoint", "createSavepoint", "restoreSavepoint", "renameWorkspace", "renderWorkspace",
-            "saveWorkspace",
-        ]
-        let selection = ActionCapabilitySelection(startup + (self == .editing ? ["Editor.Files"] : []))
+        let edits = backend.editingRootFunctions
+        let selection = ActionCapabilitySelection(startup + (self == .editing ? [backend.files] : []))
         let view = try directory.project(selection, language: AgentPrompts.language)
-        let contexts = view.toolContexts(under: "Editor").values.filter { context in
+        let contexts = view.toolContexts(under: root).values.filter { context in
             let path = context.path
             return libraryAliases[path.description] != nil
                 || (self == .editing
@@ -59,14 +58,14 @@ enum WriterControlDomain: String {
                 ?? function
             return ToolRegistration(alias: alias, context: context)
         }
-        let local = WriterLocalTools.declarations.map { declaration in
+        let local = WriterLocalTools.declarations(for: backend).map { declaration in
             let name = declaration.path.function
             return AgentConfigurations.Binding(
                 path: declaration.path.description,
                 alias: ["enter", "create"].contains(name) ? "workspace." + name : name)
         }
         tools += try AgentConfigurations.registry(local, root: .tool, owner: .writer).tools
-        return (try CapabilityRegistry(tools: tools), view.instructions(under: "Editor").joined(separator: "\n\n"))
+        return (try CapabilityRegistry(tools: tools), view.instructions(under: root).joined(separator: "\n\n"))
     }
 
     func definitions(_ registry: CapabilityRegistry) throws -> [ChatToolDefinition] {

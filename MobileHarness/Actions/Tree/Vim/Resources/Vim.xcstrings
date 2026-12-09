@@ -1,0 +1,839 @@
+{
+  "sourceLanguage": "en",
+  "version": "1.0",
+  "strings": {
+    "Vim.summary": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Edit workspace files with Vim keys, Ex commands, buffers, windows and tabs."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用 Vim 按键、Ex 命令、缓冲区、窗口和标签页编辑工作区文件。"
+          }
+        }
+      }
+    },
+    "Vim.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A Vim editor over the active workspace. Every editing call needs the current reference from context or the last receipt."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "作用于当前工作区的 Vim 编辑器。每次编辑调用都需要来自 context 或上一次回执的最新 reference。"
+          }
+        }
+      }
+    },
+    "workspace.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The caller's workspace and Vim session."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "调用方的工作区与 Vim 会话。"
+          }
+        }
+      }
+    },
+    "context.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The active window: mode, cursor, selection, numbered viewport lines and a fresh reference."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前窗口：模式、光标、选区、带行号的视口文本和最新 reference。"
+          }
+        }
+      }
+    },
+    "context.fields.viewport.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Up to 40 lines around the cursor; each line is its number, a tab, then the text."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "光标附近最多 40 行；每行为行号、制表符和文本。"
+          }
+        }
+      }
+    },
+    "context.fields.reference.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pass to the next editing call. It expires when the window or buffer content changes."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "传给下一次编辑调用；窗口或缓冲区内容变化后失效。"
+          }
+        }
+      }
+    },
+    "inspect.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Return the active context and a fresh reference without moving the cursor."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "返回当前 context 和新的 reference，不移动光标。"
+          }
+        }
+      }
+    },
+    "keys.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Run a complete Normal or Visual key sequence. Insert typed inline must end with <Esc>."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "执行完整的 Normal 或 Visual 按键序列；行内插入必须以 <Esc> 结束。"
+          }
+        }
+      }
+    },
+    "keys.parameters.keys.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vim key notation, such as 3dd, ciwnew<Esc>, /name<CR> or :1,$s/a/b/g<CR>. Write a literal < as <lt>."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vim 按键记法，例如 3dd、ciwnew<Esc>、/name<CR> 或 :1,$s/a/b/g<CR>；字面 < 写作 <lt>。"
+          }
+        }
+      }
+    },
+    "ex.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Run one Ex command, such as 1,$s/old/new/g, 12,20d, g/TODO/d or w."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "执行一条 Ex 命令，例如 1,$s/old/new/g、12,20d、g/TODO/d 或 w。"
+          }
+        }
+      }
+    },
+    "ex.parameters.command.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The command line without Enter; a leading colon is optional."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不含回车的命令行；开头冒号可省略。"
+          }
+        }
+      }
+    },
+    "insert.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Insert literal text in one undo unit. Use it for text containing < such as HTML."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "以一个撤销单元插入字面文本；包含 < 的文本（如 HTML）用它。"
+          }
+        }
+      }
+    },
+    "insert.parameters.entry.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Normal keys ending in Insert mode: i a I A o O gi gI s S C R cc ciw c{motion}."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "以插入模式结束的 Normal 按键：i a I A o O gi gI s S C R cc ciw c{motion}。"
+          }
+        }
+      }
+    },
+    "insert.parameters.text.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Literal source text; key notation is not interpreted."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "字面源码文本，不解析按键记法。"
+          }
+        }
+      }
+    },
+    "beginInsert.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prepare an insertion and return editingID with the text before and after the cursor."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "准备一次插入，返回 editingID 以及光标前后文本。"
+          }
+        }
+      }
+    },
+    "beginInsert.parameters.entry.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Normal keys ending in Insert mode, as for insert."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "以插入模式结束的 Normal 按键，同 insert。"
+          }
+        }
+      }
+    },
+    "insertText.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Append literal text to a prepared insertion."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "向已准备的插入追加字面文本。"
+          }
+        }
+      }
+    },
+    "insertText.parameters.chunkSequence.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 for the first chunk, then one more each time."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "第一块为 1，之后每次加一。"
+          }
+        }
+      }
+    },
+    "finishInsert.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Commit the insertion as one undo unit and return to Normal mode."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "以一个撤销单元提交插入并回到 Normal 模式。"
+          }
+        }
+      }
+    },
+    "cancelInsert.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Discard the insertion and restore the text before it."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "放弃插入并恢复插入前文本。"
+          }
+        }
+      }
+    },
+    "listBuffers.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "List buffers with numbers, paths, dirty flags and windows."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "列出缓冲区编号、路径、修改标记和所在窗口。"
+          }
+        }
+      }
+    },
+    "openBuffer.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show a workspace file in the active window. A new path creates an empty file."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在当前窗口显示工作区文件；新路径会创建空文件。"
+          }
+        }
+      }
+    },
+    "closeBuffer.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unload a buffer. Its text stays in the draft unless discard is true."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "卸载缓冲区；除非 discard 为 true，其文本保留在草稿中。"
+          }
+        }
+      }
+    },
+    "closeBuffer.parameters.discard.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restore the last saved text before unloading."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "卸载前恢复到上次保存的文本。"
+          }
+        }
+      }
+    },
+    "writeBuffer.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save the workspace draft, including this buffer."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保存工作区草稿，包括此缓冲区。"
+          }
+        }
+      }
+    },
+    "listLayout.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "List tabs, windows, their buffers and split layout."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "列出标签页、窗口、所显示缓冲区和分屏布局。"
+          }
+        }
+      }
+    },
+    "splitWindow.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Split the active window and focus the new one."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "拆分当前窗口并聚焦新窗口。"
+          }
+        }
+      }
+    },
+    "focusWindow.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Focus a window and its tab."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "聚焦窗口及其标签页。"
+          }
+        }
+      }
+    },
+    "closeWindow.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Close the active window; its buffer stays loaded."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关闭当前窗口；其缓冲区保持加载。"
+          }
+        }
+      }
+    },
+    "openTab.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open a tab with one window."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开含一个窗口的标签页。"
+          }
+        }
+      }
+    },
+    "focusTab.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Select a tab."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选择标签页。"
+          }
+        }
+      }
+    },
+    "closeTab.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Close the active tab and its windows."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关闭当前标签页及其窗口。"
+          }
+        }
+      }
+    },
+    "searchWorkspaces.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Search saved workspaces by title, description or ID."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按标题、描述或 ID 搜索已保存工作区。"
+          }
+        }
+      }
+    },
+    "searchWorkspaces.parameters.before.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cursor from the previous page."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上一页返回的游标。"
+          }
+        }
+      }
+    },
+    "createWorkspace.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Create a workspace with an empty entry file and open it."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "创建带空入口文件的工作区并打开。"
+          }
+        }
+      }
+    },
+    "openWorkspace.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Present a saved workspace."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "展示已保存工作区。"
+          }
+        }
+      }
+    },
+    "resumeWorkspace.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continue editing a saved workspace."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "继续编辑已保存工作区。"
+          }
+        }
+      }
+    },
+    "renameWorkspace.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rename the workspace."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重命名工作区。"
+          }
+        }
+      }
+    },
+    "describeWorkspace.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Set the window subtitle."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "设置窗口副标题。"
+          }
+        }
+      }
+    },
+    "saveWorkspace.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save all buffers of the workspace draft."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保存工作区草稿中的全部缓冲区。"
+          }
+        }
+      }
+    },
+    "closeWorkspace.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Close the workspace; an unsaved draft stays recoverable."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关闭工作区；未保存草稿可恢复。"
+          }
+        }
+      }
+    },
+    "deleteWorkspace.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete an inactive workspace."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "删除未在使用的工作区。"
+          }
+        }
+      }
+    },
+    "createSavepoint.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Capture the draft for later comparison or restore."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "记录草稿以便之后比较或恢复。"
+          }
+        }
+      }
+    },
+    "compareWithSavepoint.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show bounded changes since a savepoint."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "显示自保存点以来的有限差异。"
+          }
+        }
+      }
+    },
+    "compareWithSavepoint.parameters.offset.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Index of the first changed file to show."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要显示的第一个变更文件序号。"
+          }
+        }
+      }
+    },
+    "restoreSavepoint.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restore the draft from a savepoint."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "从保存点恢复草稿。"
+          }
+        }
+      }
+    },
+    "previewWorkspace.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show a preview of the draft."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "显示草稿预览。"
+          }
+        }
+      }
+    },
+    "renderWorkspace.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Render the entry and return page observations or errors."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "渲染入口文件并返回页面观察或错误。"
+          }
+        }
+      }
+    },
+    "publishWorkspace.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Publish the rendered draft with a summary."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "以摘要发布已渲染的草稿。"
+          }
+        }
+      }
+    }
+  }
+}

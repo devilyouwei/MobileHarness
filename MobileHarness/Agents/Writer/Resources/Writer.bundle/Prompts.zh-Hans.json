@@ -15,6 +15,7 @@
     "finishRequired": "委托仍处于执行中。完成剩余工作后另开一轮调用 finish，并提供简短且真实的摘要。",
     "repeatedCall": "完全相同的调用已连续成功 {{count}} 次。检查现有结果，选择其他能推进目标的操作。",
     "clarification": "用户补充输入：{{text}}",
-    "outputLanguage": "回复和作品优先使用用户为各自明确指定的语言，否则使用用户文本所用语言。补充说明沿用已确定的目标语言。若语言含糊，默认使用 {{default}}。保留代码、标识符和引用原文。"
+    "outputLanguage": "回复和作品优先使用用户为各自明确指定的语言，否则使用用户文本所用语言。补充说明沿用已确定的目标语言。若语言含糊，默认使用 {{default}}。保留代码、标识符和引用原文。",
+    "editorContext": "当前编辑器上下文。它取代之前所有视图；下一次调用使用其中的 reference 和 treeRevision。先用 keys 定位光标，新增或重写源码用 generateInsert，简短字面修改用 keys、ex 或 insert：\n"
   }
 }

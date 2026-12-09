@@ -171,6 +171,12 @@
                     try await artifactPresentation.present(
                         id: id, title: title, entry: entry, files: files, preview: preview)
                 })
+            let vim = VimService(workspace: artifacts)
+            let vimPresentation = VimPresentation(windows: ui.windows, service: vim)
+            #if os(iOS)
+                try vimPresentation.register()
+            #endif
+            Task { @MainActor in await vimPresentation.start() }
             let web = WebExecutionService(
                 windows: ui.windows,
                 pageForWindow: { [pages = ui.web] id in pages.sessions[id] },
@@ -203,7 +209,7 @@
                 fullHistory: HistoryFullReadService(store: request.conversations),
                 album: album, albumWindow: albumWindow, windows: windowExecution,
                 presentationInteraction: presentationInteraction,
-                web: web, artifacts: artifacts, island: island,
+                web: web, artifacts: artifacts, vim: vim, island: island,
                 modelResources: resourceAdapter,
                 resourcePreferences: preferences,
                 resourceInventory: resourceAdapter,
@@ -221,6 +227,8 @@
                 cleanup: [
                     { await mutations.shutdown() }, { await windowExecution.stop() }, { await web.stop() },
                     { presentationInteraction.stop() }, { [browser = ui.album.browser] in browser.close() },
+                    { await vimPresentation.stop() },
+                    { await vim.shutdown() },
                     { try await artifacts.shutdown() },
                     { await artifactPresentation.setSceneActive(false) },
                     { try await taskPresentation.stop() },
@@ -260,7 +268,8 @@
                 catalog: try actions.catalog(),
                 capabilityDirectory: try actions.capabilityDirectory(),
                 presentForegroundTask: { taskPresentation.submit($0) },
-                editorRequests: artifactPresentation.requests, artifactStreaming: artifacts, writerArtifacts: exports,
+                editorRequests: artifactPresentation.requests, artifactStreaming: artifacts, vimStreaming: vim,
+                writerArtifacts: exports,
                 writerModel: { [model] in
                     let selected = try await providerService.writerConfiguration()
                     if !selected.enabled {

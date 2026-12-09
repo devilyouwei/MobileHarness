@@ -1,16 +1,17 @@
 # Writer tests
 
-Agent 生命周期、角色和评测中本目录能力的测试。测试通过真实接口及显式替身验证可观察行为、失败、取消和清理；真实模型及设备用例保留显式 gate。
+Tests for the Agent lifecycle, role and evaluation capabilities of this directory. Tests verify observable behavior, failures, cancellation and cleanup through real interfaces and explicit stand-ins; real-model and device cases keep explicit gates.
 
-## 文件归属
+## File ownership
 
 - [WriterAgentTests.swift](WriterAgentTests.swift)
 
-[WriterEvaluationRunnerTests.swift](WriterEvaluationRunnerTests.swift) 拥有通信辅助机制的确定性回归及单模型、单任务、最多8次请求的 smoke（默认关闭）。多 case/模型效果对照归 experiments。
+[WriterEvaluationRunnerTests.swift](WriterEvaluationRunnerTests.swift) owns deterministic regressions of the communication helpers and a single-model, single-task smoke of at most eight requests (off by default). Multi-case and multi-model comparisons belong to experiments.
 
+[WriterWorkflowTests.swift](WriterWorkflowTests.swift) uses a scripted model to verify the control and content flows, recovery, cancellation, commit and tool pairing. It keeps the AppWorkflowTests compilation boundary and installs production declarations with that target's WorkflowCatalogFixture. Cancellation waits have deadlines and join the task's terminal state, and initialization failures cannot loop forever.
 
-[WriterWorkflowTests.swift](WriterWorkflowTests.swift) 使用脚本模型验证控制/内容流、恢复、取消、提交和工具配对；保持 AppWorkflowTests 编译边界，使用该 target 的 WorkflowCatalogFixture 安装生产声明。取消等待有截止时间并加入任务终态，初始化失败不会导致无限循环。
+[WriterCommunicationFixture.swift](WriterCommunicationFixture.swift) owns the temporary workspaces and hosts needed by the single delegate smoke and the native rendering and schema regressions; it provides no batch model evaluation entry point.
 
-[WriterCommunicationFixture.swift](WriterCommunicationFixture.swift) 拥有单次 delegate smoke、原生渲染/schema工程回归所需的临时工作区与宿主；不提供批量模型评估入口。
+[WriterVimBackendTests.swift](WriterVimBackendTests.swift) compiles in the separate `VimTests` target. It runs the Writer workflow cases from [writer-workflow-cases.json](../../../experiments/writer/datasets/writer-workflow-cases.json) — diagram, multifile, partial-resume, file-operations, markdown and javascript-repair — with WriterAgent on the Vim backend, a real ArtifactService, VimService, ActionsContainer and Gateway, and a scripted control model. The script reads the sampled Vim context of each request for fresh references and tree revisions, and fails if an editing request does not carry exactly one context observation. A further case makes twenty file switches and jumps. Render results come from a stand-in that reports `errors` for scripts containing `throw new Error`; this is not WebKit or native UI acceptance.
 
-WriterTestRequester 是仅限工程测试的请求方：只按协议发送并返回投递回包，不写消息记录、不补读结果；Writer 作为接收方记录收到的请求。报告发后即丢，丢失的报告不重发。
+WriterTestRequester is a test-only requester: it only sends by protocol and returns the delivery receipt, writes no message records and never re-reads results; Writer records the received request as the receiver. Reports are fire-and-forget, and lost reports are not resent.

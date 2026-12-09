@@ -9,12 +9,17 @@ import UI
 
 extension WriterAgent {
     func toolPorts(input: AgentInput, preview: WriterPreview, supportsImages: Bool) throws -> WriterTools {
-        let library = try WriterControlDomain.library.projection(directory: actionDirectory)
-        let editing = try WriterControlDomain.editing.projection(directory: actionDirectory)
+        let backend = editingBackend
+        let library = try WriterControlDomain.library.projection(directory: actionDirectory, backend: backend)
+        let editing = try WriterControlDomain.editing.projection(directory: actionDirectory, backend: backend)
         let editingTools = try WriterControlDomain.editing.definitions(editing.registry)
         let libraryTools = try WriterControlDomain.library.definitions(library.registry)
         guard let delegateID = input.taskScope?.id else { throw CommunicationError.unauthorized }
         let editorID = AgentTaskScope.workspaceEditorID(for: delegateID)
+        var context: (@Sendable () async throws -> String)?
+        if backend == .vim {
+            context = { try await self.execute("inspect", input: input) }
+        }
         return WriterTools(
             definitions: editingTools,
             execute: { call in
@@ -41,6 +46,9 @@ extension WriterAgent {
                 if ["searchWorkspaces", "enter", "create", "open", "delete"].contains(operation) {
                     return try await self.libraryCall(operation, args: args, input: input, preview: preview)
                 }
+                if operation == "generateInsert" {
+                    return .write(try await self.prepareInsert(args, input: input))
+                }
                 if ["render", "finish", "restore"].contains(operation) {
                     await preview.settle()
                 }
@@ -48,7 +56,8 @@ extension WriterAgent {
                     "list": "Viewing workspace", "read": "Reading files", "search": "Searching file contents",
                     "edit": "Writing file", "replace": "Editing selection", "render": "Rendering and checking page",
                     "rename": "Renaming project", "finish": "Saving project", "move": "Organizing files",
-                    "remove": "Deleting file", "restore": "Restoring draft",
+                    "remove": "Deleting file", "restore": "Restoring draft", "keys": "Editing selection",
+                    "ex": "Editing selection", "insert": "Writing file", "openBuffer": "Reading files",
                 ]
                 if let caption = captions[operation] {
                     await self.updateSubtitle(caption + (args["path"].map { " · " + $0 } ?? ""), input: input)
@@ -89,12 +98,36 @@ extension WriterAgent {
                 await preview.settle()
                 try await streaming.abort(streamID: id, editorID: editorID)
             },
-            refresh: { await preview.flush() }, library: libraryTools,
+            refresh: { await preview.flush() },
+            context: context,
+            library: libraryTools,
             instructions: [
                 WriterControlDomain.library.rawValue: library.instructions,
                 WriterControlDomain.editing.rawValue: editing.instructions,
             ])
     }
+    /// Open a Vim insertion and describe it as a source-generation target.
+    private func prepareInsert(_ args: [String: String], input: AgentInput) async throws -> ArtifactEditPreparation {
+        guard editingBackend == .vim, let instruction = args["instruction"], !instruction.isEmpty,
+            let reference = args["reference"], let entry = args["entry"], !entry.isEmpty
+        else {
+            throw WriterToolFailure(
+                try AgentPrompts.text("Writer/WorkspaceFeedback", "invalidParameters"),
+                context: ["command": "generateInsert", "validationCode": "invalidParameters", "executed": "false"])
+        }
+        let response = try await execute("beginInsert", args: ["reference": reference, "entry": entry], input: input)
+        let fields = try JSONDecoder().decode([String: String].self, from: Data(response.utf8))
+        guard let id = fields["editingID"], let path = fields["path"], let line = fields["line"].flatMap(Int.init)
+        else {
+            throw WriterFailure.invalidOutput
+        }
+        return ArtifactEditPreparation(
+            streamID: id, path: path, instruction: instruction,
+            selection: .init(
+                start: line, end: line, before: fields["before"] ?? "", selected: fields["selected"] ?? "",
+                after: fields["after"] ?? ""))
+    }
+
     private struct WorkspaceSearchResult: Decodable {
         let matches: [[String: String]]
     }
@@ -317,7 +350,7 @@ extension WriterAgent {
         let context = WriterWorkspaceContext(
             workspaceID: allocation.workspaceID, title: title, entry: entry, entryExists: entryExists,
             entryEmpty: entryEmpty,
-            presentationStatus: status)
+            presentationStatus: status, editingBackend: editingBackend)
         let previous = workspaceContexts[scope.id].flatMap { _ in requests[scope.id]?.workspaceID }
         var result = evidence
         if let previous, previous != allocation.id {

@@ -395,7 +395,8 @@ for target in package['targets']:
     name = target.get('name')
     if name not in {'StorageSQLite', 'IntegrationTests'} and 'GRDB' in deps:
         errors.append(f'GRDB leaked into {name}')
-    if name not in {'AppStorage', 'IntegrationTests'} and 'StorageSQLite' in deps:
+    # VimTests is a separately runnable integration target with its own temporary SQLite stores.
+    if name not in {'AppStorage', 'IntegrationTests', 'VimTests'} and 'StorageSQLite' in deps:
         errors.append(f'Backend dependency outside application construction: {name}')
     if name != 'AppStorage' and 'FactoryKit' in deps:
         errors.append(f'FactoryKit leaked outside App registration: {name}')

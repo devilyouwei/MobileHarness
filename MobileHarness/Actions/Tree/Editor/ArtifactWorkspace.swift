@@ -181,6 +181,10 @@ public actor ArtifactWorkspace {
             return .init(id: id, revision: token, title: title, files: draft.files, entryPath: entry)
         } catch RecordStorageError.conflict { throw ArtifactWorkspaceError.conflict }
     }
+    func directories(_ id: WorkspaceID) async throws -> [String] { try await store.directories(id) }
+    func changeDirectories(_ id: WorkspaceID, create: [String], remove: [String]) async throws {
+        try await store.changeDirectories(id, create: create, remove: remove)
+    }
     public func delete(_ id: WorkspaceID) async throws {
         try await catalog.markDeleting(id)
         try await disk.remove(id.storagePath)

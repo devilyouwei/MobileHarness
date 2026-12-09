@@ -12,7 +12,7 @@ Read the [repository rules](../../AGENTS.md), [module design](README.md) and the
 | [NexArm](Tree/NexArm/README.md) and [Bluetooth](Tree/Settings/Bluetooth/README.md) | Arm operations and feedback, peripheral discovery and connections |
 | [UI](Tree/UI/README.md) and [Web](Tree/Web/README.md) | Generic Home GUI operations, web interaction and capture |
 | [Expression](Tree/Expression/README.md), [Avatar](Tree/Avatar/README.md), [Device](Tree/Device/README.md), [Settings](Tree/Settings/README.md) | Independent expressions, conversational presentation, local host facts and native settings |
-| [History](Tree/History/README.md) and [Editor](Tree/Editor/README.md) | Record queries and updates, workspaces and files |
+| [History](Tree/History/README.md), [Editor](Tree/Editor/README.md) and [Vim](Tree/Vim/README.md) | Record queries and updates, workspaces and files; Vim reaches Editor's workspace sessions only through `WorkspaceDraftAccess` |
 | [Diagnostics](Tree/Diagnostics/README.md) | Read-only projections of operational facts supplied by their owners |
 | [App bundles](Tree/README.md#static-resources) | Resource layout and localization contract |
 

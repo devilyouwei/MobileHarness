@@ -79,6 +79,7 @@ public typealias AgentBusinessRequest = ActionAssemblyRequest<
     public let presentForegroundTask: @MainActor @Sendable (ForegroundTaskJournal) -> Void
     public let editorRequests: UIRequests<EditorWindowRequest, String>?
     public let artifactStreaming: (any ArtifactStreaming)?
+    public let vimStreaming: (any ArtifactStreaming)?
     public let writerModel: (@Sendable () async throws -> ChatModel)?
     public let inputQueueStatus: @MainActor @Sendable (Int, Int) -> Void
     public let decisionStatus: @MainActor @Sendable (String) -> Void
@@ -103,6 +104,7 @@ public typealias AgentBusinessRequest = ActionAssemblyRequest<
         presentForegroundTask: @escaping @MainActor @Sendable (ForegroundTaskJournal) -> Void = { _ in },
         editorRequests: UIRequests<EditorWindowRequest, String>? = nil,
         artifactStreaming: (any ArtifactStreaming)? = nil,
+        vimStreaming: (any ArtifactStreaming)? = nil,
         writerModel: (@Sendable () async throws -> ChatModel)? = nil,
         decisionConfiguration: (@Sendable () async throws -> (String?, (@Sendable () async throws -> ChatModel)?))? =
             nil,
@@ -125,6 +127,7 @@ public typealias AgentBusinessRequest = ActionAssemblyRequest<
         self.presentForegroundTask = presentForegroundTask
         self.editorRequests = editorRequests
         self.artifactStreaming = artifactStreaming
+        self.vimStreaming = vimStreaming
         self.writerModel = writerModel
         self.decisionConfiguration = decisionConfiguration
         self.decisionStatus = decisionStatus

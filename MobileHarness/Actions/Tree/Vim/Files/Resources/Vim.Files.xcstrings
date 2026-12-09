@@ -1,0 +1,312 @@
+{
+  "sourceLanguage": "en",
+  "version": "1.0",
+  "strings": {
+    "Vim.Files.summary": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Browse and change the workspace directory tree and search across files."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "浏览和修改工作区目录树，并跨文件搜索。"
+          }
+        }
+      }
+    },
+    "Files.tree.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Visible directory rows with the tree revision."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "可见目录行及树修订号。"
+          }
+        }
+      }
+    },
+    "Files.listFiles.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "List the direct children of a directory, directories first."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "列出目录的直接子项，目录在前。"
+          }
+        }
+      }
+    },
+    "Files.listFiles.parameters.path.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Workspace-relative directory; the root is the default."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "工作区相对目录，默认为根目录。"
+          }
+        }
+      }
+    },
+    "Files.listFiles.parameters.after.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Path of the last entry from the previous page."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上一页最后一项的路径。"
+          }
+        }
+      }
+    },
+    "Files.showTree.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Expand a directory to a depth and return visible rows."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "将目录展开到指定深度并返回可见行。"
+          }
+        }
+      }
+    },
+    "Files.showTree.parameters.depth.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Levels to show, 1 to 8; default 2."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "显示层数 1–8，默认 2。"
+          }
+        }
+      }
+    },
+    "Files.setDirectoryExpanded.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Expand or collapse a directory row."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "展开或折叠目录行。"
+          }
+        }
+      }
+    },
+    "Files.createFile.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Create an empty file; parent directories are created."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "创建空文件，并创建所需父目录。"
+          }
+        }
+      }
+    },
+    "Files.createFile.parameters.treeRevision.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Current treeRevision from context or the last tree result."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "来自 context 或上次目录结果的当前 treeRevision。"
+          }
+        }
+      }
+    },
+    "Files.createDirectory.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Create a directory, which may stay empty."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "创建目录，可保持为空。"
+          }
+        }
+      }
+    },
+    "Files.moveFile.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Move or rename a text file; open buffers follow it."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移动或重命名文本文件；打开的缓冲区随之更新。"
+          }
+        }
+      }
+    },
+    "Files.moveDirectory.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Move a directory with everything below it."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移动目录及其下全部内容。"
+          }
+        }
+      }
+    },
+    "Files.deleteFile.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete a text file. The entry file is protected."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "删除文本文件；入口文件受保护。"
+          }
+        }
+      }
+    },
+    "Files.deleteTree.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete a directory and everything below it."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "删除目录及其下全部内容。"
+          }
+        }
+      }
+    },
+    "Files.findText.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Find literal text across files and return match IDs with locations."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "跨文件查找字面文本，返回匹配 ID 和位置。"
+          }
+        }
+      }
+    },
+    "Files.findText.parameters.after.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "next value from the previous page."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上一页返回的 next 值。"
+          }
+        }
+      }
+    },
+    "Files.openMatch.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open a match from findText and move the cursor to it."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开 findText 的匹配并将光标移到该处。"
+          }
+        }
+      }
+    }
+  }
+}

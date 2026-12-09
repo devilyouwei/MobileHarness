@@ -12,7 +12,7 @@ extension WriterAgent {
         let function = WriterControlDomain.functions[operation] ?? operation
         let path =
             descriptor.capabilities.tools.first { $0.path.split(separator: ".").last == Substring(function) }?.path
-            ?? Self.workspacePath + function
+            ?? workspacePath + function
         let capabilities = descriptor.capabilities
         let call: ToolCall
         if let internalTool = capabilities.internalTools.first(where: { $0.path == path }) {

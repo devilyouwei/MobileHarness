@@ -156,6 +156,7 @@ final class ApplicationActionAssembly {
             catalog: ports.catalog, capabilityDirectory: ports.capabilityDirectory,
             presentForegroundTask: ports.presentForegroundTask,
             editorRequests: ports.editorRequests, artifactStreaming: ports.artifactStreaming,
+            vimStreaming: ports.vimStreaming,
             writerModel: ports.writerModel, decisionConfiguration: ports.decisionConfiguration,
             decisionStatus: ports.decisionStatus,
             inputQueueStatus: ports.inputQueueStatus, settings: ports.settings,

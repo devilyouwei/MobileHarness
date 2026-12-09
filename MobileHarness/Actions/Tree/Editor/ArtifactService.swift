@@ -25,7 +25,7 @@ public protocol ArtifactCapability: Sendable {
 }
 
 /// Deterministic editing scoped to the authenticated delegation. Model cognition never enters this owner.
-public actor ArtifactService: ArtifactCapability, ArtifactStreaming {
+public actor ArtifactService: ArtifactCapability, WorkspaceDraftAccess {
     public typealias Present = @Sendable (WorkspaceID, String, String, [String: String], Bool) async throws -> String
     private struct Session {
         let id: WorkspaceID
@@ -526,6 +526,110 @@ public actor ArtifactService: ArtifactCapability, ArtifactStreaming {
         default: throw ArtifactWorkspaceError.invalidPath
         }
     }
+    // MARK: Shared draft access for a second editing App
+
+    public func draft(editorID: String) async throws -> WorkspaceDraftSnapshot? {
+        try await run(editorID: editorID, lane: .observation) {
+            try await self.draftAdmitted(editorID: editorID)
+        }
+    }
+    private func draftAdmitted(editorID: String) async throws -> WorkspaceDraftSnapshot? {
+        guard var session = sessions[editorID] else { return nil }
+        if session.readOnly {
+            let latest = try await sourceSnapshot(session.id)
+            if await session.editor.snapshot().files != latest.draft.files {
+                try await session.editor.restore(latest.draft)
+                session.generation += 1
+            }
+            session.title = latest.title
+            session.entry = latest.entry
+            session.revision = latest.revision
+            sessions[editorID] = session
+        }
+        let files = await session.editor.snapshot().files
+        let binary = try await workspace.indexedFiles(session.id).filter { files[$0.path] == nil }
+        return WorkspaceDraftSnapshot(
+            workspaceID: session.id.rawValue, title: session.title, entry: session.entry, files: files,
+            binaryFiles: Dictionary(uniqueKeysWithValues: binary.map { ($0.path, $0.bytes) }),
+            directories: try await workspace.directories(session.id), generation: session.generation,
+            readOnly: session.readOnly)
+    }
+    public func commitDraft(editorID: String, expecting generation: Int, files: [String: String], entry: String)
+        async throws -> Int
+    {
+        try await run(editorID: editorID) {
+            try await self.commitAdmitted(editorID: editorID, expecting: generation, files: files, entry: entry)
+        }
+    }
+    private func commitAdmitted(editorID: String, expecting generation: Int, files: [String: String], entry: String)
+        async throws -> Int
+    {
+        var session = try await writableSession(editorID)
+        guard session.stream == nil else { throw ArtifactWorkspaceError.busy }
+        guard session.generation == generation else { throw WorkspaceDraftConflict(current: session.generation) }
+        guard ArtifactFilePath.isFile(entry), files[entry] != nil else { throw ArtifactWorkspaceError.invalidPath }
+        let candidate = try ArtifactDraft(files: files)
+        session.entry = entry
+        try await save(session, candidate)
+        try await session.editor.restore(candidate)
+        session.rendered = false
+        session.generation += 1
+        sessions[editorID] = session
+        return session.generation
+    }
+    public func saveDraft(editorID: String) async throws {
+        try await run(editorID: editorID) { try await self.saveDraftAdmitted(editorID: editorID) }
+    }
+    private func saveDraftAdmitted(editorID: String) async throws {
+        let session = try await writableSession(editorID)
+        guard session.stream == nil else { throw ArtifactWorkspaceError.busy }
+        let draft = await session.editor.snapshot()
+        let saved = try await workspace.saveSource(
+            id: session.id, expecting: session.revision, title: session.title, draft: draft, entry: session.entry)
+        sessions[editorID]?.revision = saved.revision
+        await sourceSaved(saved.id, saved.title, saved.entry, saved.files)
+    }
+    public func changeDirectories(editorID: String, create: [String], remove: [String]) async throws {
+        try await run(editorID: editorID) {
+            try await self.changeDirectoriesAdmitted(editorID: editorID, create: create, remove: remove)
+        }
+    }
+    private func changeDirectoriesAdmitted(editorID: String, create: [String], remove: [String]) async throws {
+        var session = try await writableSession(editorID)
+        guard session.stream == nil else { throw ArtifactWorkspaceError.busy }
+        for path in create + remove {
+            let valid =
+                !path.isEmpty
+                && path.split(separator: "/", omittingEmptySubsequences: false).allSatisfy { part in
+                    !part.isEmpty && !part.hasPrefix(".")
+                        && part.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || "._-".contains($0)) }
+                }
+            guard valid else { throw ArtifactWorkspaceError.invalidPath }
+        }
+        try await workspace.changeDirectories(session.id, create: create, remove: remove)
+        session.generation += 1
+        sessions[editorID] = session
+    }
+    /// The caller's session, acquiring the project write lease for a read session.
+    private func writableSession(_ editorID: String) async throws -> Session {
+        guard var session = sessions[editorID] else { throw ArtifactWorkspaceError.missingProject }
+        guard session.readOnly else { return session }
+        guard lockedProjects.insert(session.id).inserted else { throw ArtifactWorkspaceError.busy }
+        do {
+            let latest = try await sourceSnapshot(session.id)
+            try await session.editor.restore(latest.draft)
+            session.title = latest.title
+            session.entry = latest.entry
+            session.revision = latest.revision
+            session.readOnly = false
+            sessions[editorID] = session
+            return session
+        } catch {
+            lockedProjects.remove(session.id)
+            throw error
+        }
+    }
+
     public func append(streamID: String, editorID: String, text: String) async throws {
         try await run(editorID: editorID) {
             try await self.appendAdmitted(streamID: streamID, editorID: editorID, text: text)

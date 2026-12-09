@@ -86,6 +86,29 @@ public actor WorkspaceStore {
             }
         }
     }
+    /// Every directory below the workspace root, including empty ones, as sorted relative paths.
+    public func directories(_ id: WorkspaceID) async throws -> [String] {
+        try await gate.withAccess { [self] in
+            guard let info = try await index.workspace(id), !info.deleting else { return [] }
+            return try await readFiles(id).directories.sorted()
+        }
+    }
+
+    /// Create directories, then remove directory trees. Removed trees must not hold indexed files.
+    public func changeDirectories(_ id: WorkspaceID, create: [String], remove: [String]) async throws {
+        try await gate.withAccess { [self] in
+            guard let info = try await index.workspace(id), !info.deleting else {
+                throw RecordStorageError.missingRecord
+            }
+            for path in remove {
+                guard !info.files.contains(where: { $0.path.hasPrefix(path + "/") }) else {
+                    throw FileStorageError.invalidPath
+                }
+            }
+            for path in create.sorted() { _ = try await disk.directory(id.storagePath + "/" + path) }
+            for path in remove.sorted(by: >) { try await disk.remove(id.storagePath + "/" + path) }
+        }
+    }
     private func readFiles(_ id: WorkspaceID, creating: Bool = false) async throws -> DiskFileStore.DirectoryContents {
         if creating { _ = try await disk.directory(id.storagePath) }
         return try await disk.directoryContents(in: id.storagePath)

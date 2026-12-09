@@ -115,6 +115,8 @@
         public let presentForegroundTask: @MainActor @Sendable (ForegroundTaskJournal) -> Void
         public let editorRequests: UIRequests<EditorWindowRequest, String>?
         public let artifactStreaming: (any ArtifactStreaming)?
+        /// Vim's insertion stream, used when Writer runs with the Vim backend.
+        public let vimStreaming: (any ArtifactStreaming)?
         public let writerArtifacts: (any WriterArtifactsControlling)?
         public let writerModel: (@Sendable () async throws -> ChatModel)?
         public let homeModelSelections:
@@ -144,6 +146,7 @@
             presentForegroundTask: @escaping @MainActor @Sendable (ForegroundTaskJournal) -> Void = { _ in },
             editorRequests: UIRequests<EditorWindowRequest, String>? = nil,
             artifactStreaming: (any ArtifactStreaming)? = nil,
+            vimStreaming: (any ArtifactStreaming)? = nil,
             writerArtifacts: (any WriterArtifactsControlling)? = nil,
             writerModel: (@Sendable () async throws -> ChatModel)? = nil,
             homeModelSelections:
@@ -174,6 +177,7 @@
             self.presentForegroundTask = presentForegroundTask
             self.editorRequests = editorRequests
             self.artifactStreaming = artifactStreaming
+            self.vimStreaming = vimStreaming
             self.writerArtifacts = writerArtifacts
             self.writerModel = writerModel
             self.homeModelSelections = homeModelSelections

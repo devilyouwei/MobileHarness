@@ -617,7 +617,7 @@ private final class MediaStateOwner: Sendable {
 private let loadedAppBudgets: [String: Int] = [
     "Album": 1_650, "Avatar": 2_300, "Camera": 4_200, "Device": 300, "Editor": 3_350, "Expression": 2_600,
     "History": 1_750, "NexArm": 6_400, "Settings": 500, "Speech": 1_250, "Task": 950, "UI": 2_550,
-    "Web": 2_450,
+    "Vim": 6_550, "Web": 2_450,
 ]
 
 @Test(.actionCatalog, arguments: ["en", "zh-Hans"])

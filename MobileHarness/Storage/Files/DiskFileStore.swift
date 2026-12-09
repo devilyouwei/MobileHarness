@@ -280,6 +280,8 @@ public actor DiskFileStore: FileStore {
     public struct DirectoryContents: Sendable {
         public var text: [String: String] = [:]
         public var binary: [String: (bytes: Int, fingerprint: String)] = [:]
+        /// Every directory below the listed root, including empty ones.
+        public var directories: Set<String> = []
     }
     public func textFiles(in relative: String) throws -> [String: String] {
         let contents = try directoryContents(in: relative)
@@ -294,7 +296,7 @@ public actor DiskFileStore: FileStore {
         let fault = ListingFault()
         guard
             let enumerator = FileManager.default.enumerator(
-                at: directory, includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey],
+                at: directory, includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey, .isDirectoryKey],
                 errorHandler: { _, error in
                     fault.error.withLock { $0 = error }
                     return false
@@ -302,8 +304,12 @@ public actor DiskFileStore: FileStore {
         else { throw FileStorageError.invalidFile }
         var result = DirectoryContents()
         while let url = enumerator.nextObject() as? URL {
-            let values = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+            let values = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .isDirectoryKey])
             guard values.isSymbolicLink != true else { throw FileStorageError.invalidPath }
+            if values.isDirectory == true {
+                result.directories.insert(try Self.relativePath(of: url, within: directory))
+                continue
+            }
             guard values.isRegularFile == true else { continue }
             let path = try Self.relativePath(of: url, within: directory)
             _ = try location(relative + "/" + path)

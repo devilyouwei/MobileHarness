@@ -138,8 +138,19 @@ public struct WriterWorkflow: Sendable {
                 guard end < messages.count else { throw WriterFailure.capacity }
                 messages.removeSubrange(2..<end)
             }
+            // One fresh editor observation per request; it is never stored in the history.
+            var requestMessages = messages
+            if controlDomain == .editing, let sample = tools.context {
+                let observation: String
+                do { observation = try await sample() } catch {
+                    try Task.checkCancellation()
+                    observation = "unavailable: " + String(describing: error)
+                }
+                requestMessages.append(
+                    .init(role: .user, content: try AgentPrompts.text("Writer/Prompts", "editorContext") + observation))
+            }
             let request = try ChatRequest(
-                messages: messages, context: .init(scopeID: scope), temperature: 0.2,
+                messages: requestMessages, context: .init(scopeID: scope), temperature: 0.2,
                 tools: controlDomain.toolDefinitions(tools))
             let response = try await control(request, domain: domain, progress: progress)
             messages += response.recovery
@@ -367,7 +378,7 @@ public struct WriterWorkflow: Sendable {
         let args = (try? ToolCallParser.decodeArguments(Data(call.argumentsJSON.utf8)).mapValues(\.text)) ?? [:]
         let label: String
         switch call.name {
-        case "edit", "replace": label = "File updated"
+        case "edit", "replace", "generateInsert", "keys", "ex", "insert": label = "File updated"
         case "read": label = "File read"
         case "list": label = "Directory listed"
         case "workspace.search": label = "Project library searched"

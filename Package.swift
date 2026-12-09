@@ -340,6 +340,12 @@ let testSources: [String: [String]] = [
         "Tests/UI/Window/WindowStateTests.swift",
         "Tests/UI/Window/WriterRecordsUITests.swift",
     ],
+    "VimTests": [
+        "Tests/Actions/Vim/VimDifferentialTests.swift",
+        "Tests/Actions/Vim/VimEngineTests.swift",
+        "Tests/Actions/Vim/VimServiceTests.swift",
+        "Tests/Agents/Writer/WriterVimBackendTests.swift",
+    ],
     "YOLOPoseTests": [
         "Tests/ModelKit/Vision/CoreMLTensorTransferTests.swift",
         "Tests/ModelKit/Vision/PoseTests.swift",
@@ -363,6 +369,7 @@ let testNonSources = [
     "Tests/Actions/Support/README.md",
     "Tests/Actions/System/README.md",
     "Tests/Actions/UI/README.md",
+    "Tests/Actions/Vim/README.md",
     "Tests/Agents/Assistant/README.md",
     "Tests/Agents/Core/README.md",
     "Tests/Agents/Photographer/README.md",
@@ -837,6 +844,13 @@ let package = Package(
                 "ModelKit", "ModelKitOpenAI", "ModelKitRuntime", "ModelKitAppleLLM", "ModelKitD3", "ModelKitCoreAI",
                 "StorageChat", "StorageCache", "StorageTasks", "StorageMedia", "StorageDevices", "StorageSQLite",
                 "PlatformKit",
+            ]),
+        organizedTestTarget(
+            name: "VimTests",
+            dependencies: [
+                "StorageFiles", "Storage", "StorageDatabase", "StorageCore", "UI",
+                "AgentCore", "Gateway", "Agents", "Actions", "FunctionContracts", "ExecutionRuntime", "CallRuntime",
+                "ModelKit", "StorageChat", "StorageTasks", "StorageSQLite",
             ]),
         .target(
             name: "ModelKitGemma4",

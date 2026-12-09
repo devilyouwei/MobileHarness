@@ -34,8 +34,26 @@ enum WriterLocalTools {
             ]),
     ]
 
+    /// Writer generates source for a Vim insertion in a separate request without tools.
+    static let generateInsert = tool(
+        "generateInsert",
+        "Generate source text into a Vim insertion. Call after positioning the cursor; the text streams separately.",
+        [
+            .init("reference", description: "Current reference from the Vim context."),
+            .init(
+                "entry",
+                description:
+                    "Normal keys that start the insertion, such as i, a, A, o, O, ciw, ci{, cit or ggcG to replace the file."
+            ),
+            .init("instruction", description: "What to write at the cursor, with format and scope."),
+        ])
+
+    static func declarations(for backend: WriterEditingBackend) -> [ActionDeclaration] {
+        backend == .vim ? declarations + [generateInsert] : declarations
+    }
+
     static func contains(_ path: String) -> Bool {
-        declarations.contains { $0.path.description == path }
+        (declarations + [generateInsert]).contains { $0.path.description == path }
     }
 
     private static func tool(_ name: String, _ doc: String, _ parameters: [ActionParameter]) -> ActionDeclaration {

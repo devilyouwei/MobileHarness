@@ -4,7 +4,8 @@ import ModelKit
 /// Tool-name groups shared by the control loop, presentation and diagnostics.
 enum WriterToolGroup {
     static let fileMutations: Set<String> = [
-        "replace", "move", "remove", "removeTree", "restore", "applyEdits", "createFile",
+        "replace", "move", "remove", "removeTree", "restore", "applyEdits", "createFile", "keys", "ex", "insert",
+        "moveDirectory", "createDirectory", "closeBuffer", "openBuffer",
     ]
     /// Calls after which late user revisions must be applied before acting.
     static let boundaries: Set<String> = ["finish", "workspace.enter", "workspace.create"]
@@ -22,6 +23,8 @@ public struct WriterTools: Sendable {
     public let complete: @Sendable (String) async throws -> String
     public let refresh: @Sendable () async -> Void
     public let abort: @Sendable (String) async throws -> Void
+    /// The current editor observation, sampled before every editing control request when bound.
+    let context: (@Sendable () async throws -> String)?
     public init(
         definitions: [ChatToolDefinition],
         execute: @escaping @Sendable (ChatToolCall) async throws -> WriterToolOutcome,
@@ -29,6 +32,7 @@ public struct WriterTools: Sendable {
         complete: @escaping @Sendable (String) async throws -> String,
         abort: @escaping @Sendable (String) async throws -> Void,
         refresh: @escaping @Sendable () async -> Void = {},
+        context: (@Sendable () async throws -> String)? = nil,
         library: [ChatToolDefinition]? = nil, instructions: [String: String] = [:]
     ) {
         self.definitions = definitions
@@ -37,6 +41,7 @@ public struct WriterTools: Sendable {
         self.complete = complete
         self.abort = abort
         self.refresh = refresh
+        self.context = context
         self.library = library
         self.instructions = instructions
     }
@@ -48,8 +53,10 @@ public struct WriterWorkspaceContext: Sendable, Encodable {
     let entryExists: Bool
     let entryEmpty: Bool
     let presentationStatus: String
+    var editingBackend = WriterEditingBackend.editor
 
-    var domain: String { "workspace:" + workspaceID }
+    /// History is scoped per backend so tool schemas and references never cross backends.
+    var domain: String { "workspace:" + workspaceID + (editingBackend == .editor ? "" : "#" + editingBackend.rawValue) }
 }
 
 enum WriterMilestone: Sendable {

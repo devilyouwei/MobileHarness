@@ -12,6 +12,8 @@
 
 ## 当前验收入口
 
+[Vim workspace editing](Vim-Workspace-Editing.md) records Vim interpreter conformance against reference Vim, service tests, the six Writer workflow cases on the Vim backend, engineering checks and builds, and the real-model and native UI runs not yet performed.
+
 [Face and hand Core ML integration](Face-Hand-CoreML-Integration.md) records artifact integrity, engineering checks, and single-image inference evidence.
 
 [Signal 非 IPC 改造验证](Signal-Redesign-Validation.md)：外部监听、内部请求/事件、任务恢复与调用快照的工程检查、构建证据及验收限制。

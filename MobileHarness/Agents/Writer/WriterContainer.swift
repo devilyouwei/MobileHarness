@@ -69,7 +69,7 @@ public struct WriterBackgroundExecution: Sendable {
     func install(
         manager: AgentManager, output: AgentOutputRouter, model: @escaping @Sendable () async throws -> ChatModel,
         streaming: any ArtifactStreaming, directory: ActionCapabilityDirectory,
-        language: @escaping @Sendable () -> String
+        language: @escaping @Sendable () -> String, editingBackend: WriterEditingBackend = .editor
     ) throws {
         guard !closed, agent == nil, let historyStore, let executions, let communications else {
             throw WriterFailure.unavailable
@@ -77,7 +77,7 @@ public struct WriterBackgroundExecution: Sendable {
         agent = try WriterAgent(
             directory: directory, model: model, streaming: streaming, history: historyStore, executions: executions,
             communications: communications,
-            startBackground: startBackground, language: language)
+            startBackground: startBackground, language: language, editingBackend: editingBackend)
         records?.language = language
         self.manager = manager
         self.output = output

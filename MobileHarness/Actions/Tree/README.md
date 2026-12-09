@@ -20,7 +20,7 @@ System ("")
 ├── send         [scheduled action, requires a peer messaging port]
 ├── GlobalState  [session state]
 └── Album, Editor, Avatar, Camera, Device, Diagnostics, Expression,
-    History, NexArm, Settings, Speech, Task, UI, Web  [direct App nodes when bound]
+    History, NexArm, Settings, Speech, Task, UI, Vim, Web  [direct App nodes when bound]
 ```
 
 | Command | Observable effect |
@@ -247,6 +247,56 @@ System ("")
 │   ├── tap  [action]
 │   ├── window  [action]
 │   └── windows  [state]
+├── Vim
+│   ├── Files
+│   │   ├── createDirectory  [action]
+│   │   ├── createFile  [action]
+│   │   ├── deleteFile  [action]
+│   │   ├── deleteTree  [action]
+│   │   ├── findText  [action]
+│   │   ├── listFiles  [action]
+│   │   ├── moveDirectory  [action]
+│   │   ├── moveFile  [action]
+│   │   ├── openMatch  [action]
+│   │   ├── setDirectoryExpanded  [action]
+│   │   ├── showTree  [action]
+│   │   └── tree  [state]
+│   ├── beginInsert  [action]
+│   ├── cancelInsert  [action]
+│   ├── closeBuffer  [action]
+│   ├── closeTab  [action]
+│   ├── closeWindow  [action]
+│   ├── closeWorkspace  [action]
+│   ├── compareWithSavepoint  [action]
+│   ├── context  [state]
+│   ├── createSavepoint  [action]
+│   ├── createWorkspace  [action]
+│   ├── deleteWorkspace  [action]
+│   ├── describeWorkspace  [action]
+│   ├── ex  [action]
+│   ├── finishInsert  [action]
+│   ├── focusTab  [action]
+│   ├── focusWindow  [action]
+│   ├── insert  [action]
+│   ├── insertText  [action]
+│   ├── inspect  [action]
+│   ├── keys  [action]
+│   ├── listBuffers  [action]
+│   ├── listLayout  [action]
+│   ├── openBuffer  [action]
+│   ├── openTab  [action]
+│   ├── openWorkspace  [action]
+│   ├── previewWorkspace  [action]
+│   ├── publishWorkspace  [action]
+│   ├── renameWorkspace  [action]
+│   ├── renderWorkspace  [action]
+│   ├── restoreSavepoint  [action]
+│   ├── resumeWorkspace  [action]
+│   ├── saveWorkspace  [action]
+│   ├── searchWorkspaces  [action]
+│   ├── splitWindow  [action]
+│   ├── workspace  [state]
+│   └── writeBuffer  [action]
 └── Web
     ├── browse  [action]
     ├── inspect  [action]
@@ -259,11 +309,11 @@ System ("")
 
 ## Ownership and source layout
 
-The Tree root owns SystemActions.swift, SystemActionApp.swift and Resources/. Each shipped child Node has a directory matching its declared path, including [Speech.Playback](Speech/Playback/) and [Speech.Detection](Speech/Detection/). Shared App services live at the App directory root. Editor retains a Files child for file operations; Settings groups Bluetooth, Models and Provider into three independently loadable children. Album remains flat. The entry class co-locates annotated Action and State methods, their local names and injected implementation dependencies. Commands.swift files implement grouped operations. Readings.swift files read native/business observations and define reflected value structures. Other files own business lifetimes, media, resource arbitration and native adapters. Source filenames carry no runtime identity.
+The Tree root owns SystemActions.swift, SystemActionApp.swift and Resources/. Each shipped child Node has a directory matching its declared path, including [Speech.Playback](Speech/Playback/) and [Speech.Detection](Speech/Detection/). Shared App services live at the App directory root. Editor and Vim each retain a Files child for file operations; Settings groups Bluetooth, Models and Provider into three independently loadable children. Album remains flat. The entry class co-locates annotated Action and State methods, their local names and injected implementation dependencies. Commands.swift files implement grouped operations. Readings.swift files read native/business observations and define reflected value structures. Other files own business lifetimes, media, resource arbitration and native adapters. Source filenames carry no runtime identity.
 
 The App root delegates to the same implementation service instances used by native callers. Ordinary services have no @Node, @Action or member @State declarations and no duplicate function catalogs. Reflected fact structures may use @State(fields:) in their owning files. Splitting implementation never requires another model-visible path component.
 
-[Album](Album/README.md), [Camera](Camera/README.md), [Web](Web/README.md), [Editor](Editor/README.md), [History](History/README.md), [Speech](Speech/README.md), [Task](Task/README.md) and [NexArm](NexArm/README.md) own their business operations. [Expression](Expression/README.md) owns independent expression effects. [Avatar](Avatar/README.md) owns captions, gaze, voice indicators and feedback. [UI](UI/README.md) owns generic GUI operations. [Device](Device/README.md) owns native host State, [Diagnostics](Diagnostics/README.md) owns operational State, and [Settings](Settings/README.md) owns native configuration, safe observation and its [Bluetooth child](Settings/Bluetooth/README.md).
+[Album](Album/README.md), [Camera](Camera/README.md), [Web](Web/README.md), [Editor](Editor/README.md), [Vim](Vim/README.md), [History](History/README.md), [Speech](Speech/README.md), [Task](Task/README.md) and [NexArm](NexArm/README.md) own their business operations. [Expression](Expression/README.md) owns independent expression effects. [Avatar](Avatar/README.md) owns captions, gaze, voice indicators and feedback. [UI](UI/README.md) owns generic GUI operations. [Device](Device/README.md) owns native host State, [Diagnostics](Diagnostics/README.md) owns operational State, and [Settings](Settings/README.md) owns native configuration, safe observation and its [Bluetooth child](Settings/Bluetooth/README.md).
 
 ## Declaration and binding
 

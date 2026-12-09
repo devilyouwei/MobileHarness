@@ -40,6 +40,7 @@ struct ActionAppHost {
     let presentationInteraction: PresentationInteraction?
     let web: (any WebCapability)?
     let artifacts: (any ArtifactCapability)?
+    let vim: VimService?
     let foregroundTasks: (any ForegroundTaskAccess)?
     let speaking: (any SpeakingPolicyAccess)?
     let island: (any IslandControlCapability)?
@@ -93,6 +94,7 @@ public enum CapabilityModules {
         presentationInteraction: PresentationInteraction? = nil,
         web: (any WebCapability)? = nil,
         artifacts: (any ArtifactCapability)? = nil,
+        vim: VimService? = nil,
         island: (any IslandControlCapability)? = nil,
         modelResources: any ModelResourceCapability,
         resourcePreferences: any ModelResourcePreferencesCapability,
@@ -129,6 +131,7 @@ public enum CapabilityModules {
             presentationInteraction: presentationInteraction,
             web: web,
             artifacts: artifacts,
+            vim: vim,
             foregroundTasks: foregroundTasks, speaking: speaking, island: island,
             device: device,
             feedback: feedback,

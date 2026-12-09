@@ -85,6 +85,10 @@ Each of up to twelve projects retains its latest snapshot. While the scene is hi
 
 Window identity is reserved before the first presentation so backgrounding during acknowledgment preserves the binding. Hiding during rendering produces a deferred result. Screenshot requests return nil when the window is invisible. Explicit file and render requests preserve their original failures. Window lifetime is independent of Writer execution. The OS controls background execution.
 
+### Shared draft access
+
+ArtifactService implements the FunctionContracts `WorkspaceDraftAccess` port used by [Vim](../Vim/README.md). For a caller's editor identity it returns the current draft, including binary entries and every directory, with a generation that advances on each draft change. `commitDraft` replaces the text-file set and entry only at the expected generation and otherwise fails with `WorkspaceDraftConflict`. `saveDraft` saves the whole draft like saveWorkspace, and `changeDirectories` creates or removes directories through Storage. A read session acquires the workspace write lease on its first commit, as for Editor tools. These operations use the same admission lanes, stream fencing and recovery checkpoints as the Editor Actions.
+
 ### Workspace and editing identities
 
 Writer passes a workspace_N identity to library, editing and preview interfaces. ArtifactService dispatches by canonical Action path. Each open uses the selected workspace gate and reports its own window result. Library inventory includes workspaceID, title, entry and state. Storage derives the writer/workspace_N directory from the typed identity.

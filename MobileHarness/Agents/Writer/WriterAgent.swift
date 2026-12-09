@@ -71,14 +71,17 @@ public actor WriterAgent: AgentReportingOnStop {
     var processed = 0
     var sequence: UInt64 = 0
     let actionDirectory: ActionCapabilityDirectory
-    static let workspacePath = "Editor."
-    private static let internalWorkspaceTools = ["start", "resume", "describe", "preview", "publish"]
+    public nonisolated let editingBackend: WriterEditingBackend
+    var workspacePath: String { editingBackend.workspacePath }
 
-    public static func capabilities(directory: ActionCapabilityDirectory) throws -> CapabilityRegistry {
-        let editing = try WriterControlDomain.editing.projection(directory: directory).registry
+    public static func capabilities(directory: ActionCapabilityDirectory, backend: WriterEditingBackend = .editor)
+        throws
+        -> CapabilityRegistry
+    {
+        let editing = try WriterControlDomain.editing.projection(directory: directory, backend: backend).registry
         let lifecycle = try AgentConfigurations.registry(
-            internalWorkspaceTools.map {
-                .init(path: workspacePath + (WriterControlDomain.functions[$0] ?? $0), alias: $0)
+            backend.internalFunctions.map {
+                .init(path: backend.workspacePath + (WriterControlDomain.functions[$0] ?? $0), alias: $0)
             }, root: .tool)
         return try CapabilityRegistry(
             tools: editing.tools.filter { !WriterLocalTools.contains($0.path) },
@@ -94,7 +97,8 @@ public actor WriterAgent: AgentReportingOnStop {
         streaming: any ArtifactStreaming,
         history: WriterHistoryStore? = nil, executions: any WriterExecutionRepository,
         communications: any AgentMessageRepository, startBackground: WriterBackgroundExecution.Start? = nil,
-        language: @escaping @Sendable () -> String = { "en" }
+        language: @escaping @Sendable () -> String = { "en" },
+        editingBackend: WriterEditingBackend = .editor
     ) throws {
         guard executions.storageScope == communications.storageScope,
             history.map({ $0.storageScope == executions.storageScope }) ?? true
@@ -106,13 +110,15 @@ public actor WriterAgent: AgentReportingOnStop {
         island = WriterIslandPresentation(language: language)
         self.history = history
         actionDirectory = directory
+        self.editingBackend = editingBackend
         self.model = model
         self.streaming = streaming
         let config = try AgentConfigurations.load(named: "Writer")
         descriptor = AgentDescriptor(
             category: config.category, publicationChannels: config.communication.publicationChannels,
             id: .writer, name: "Writer", inputs: config.inputKinds, executionContracts: config.executionFeedback,
-            outputs: [.toolCall, .communication, .control], capabilities: try Self.capabilities(directory: directory))
+            outputs: [.toolCall, .communication, .control],
+            capabilities: try Self.capabilities(directory: directory, backend: editingBackend))
         let pair = AsyncStream<OutputEnvelope>.makeStream(bufferingPolicy: .bufferingOldest(16))
         outputs = pair.stream
         continuation = pair.continuation
