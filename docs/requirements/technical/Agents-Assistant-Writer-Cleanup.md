@@ -17,10 +17,10 @@ Hard constraints:
 
 | Finding | Evidence | Planned change |
 | --- | --- | --- |
-| Dead declarations | `AssistantContextBuilder`, `AssistantSignalPreprocessor.maximumInputBytes` and `queueWaitSeconds`, `ownsFeedback`, `requireTaskSignal`, `InputPayload.speechActivity` and `ConversationContextBuilder` have no production consumer (the last has one test). | Delete them and re-point the single test at the production message builder. |
+| Dead declarations | `AssistantContextBuilder`, `AssistantSignalPreprocessor.maximumInputBytes` and `queueWaitSeconds`, `ownsFeedback`, `requireTaskSignal`, `InputPayload.speechActivity` and `ConversationContextBuilder` have no production consumer (the last has one test). | Delete them. The single test that used `ConversationContextBuilder` builds its request from `AssistantContextState.buildChatMessages` instead. |
 | File name does not match content | `AssistantSignalSelection.swift` holds the signal preprocessor, the worker's `prepareSignal` and a dead builder. | Name the file after the preprocessor and keep `prepareSignal` with the other worker input code in `Input/`. |
 | Duplicated authentication | `receiveSignal` repeats the same source, expiry, version and validation checks for three peer contracts. | One helper authenticates a peer observation for a contract; each contract handler becomes its own function. |
-| Always-true role checks | `State.agentID == .assistant` guards in the chat worker are true for every conforming state. | Remove the guards. |
+| Always-true role checks | `State.agentID == .assistant` guards in the chat worker are true for every constructed worker; the only state with another ID is a static-only test fixture. | Remove the guards. |
 | Vestigial generic seam | `AssistantChatWorker<State>` has one production state; `usesActionTree` and `acceptsDirectedUserInput` select a synthetic native-tool mode used only by test fixtures. | Recorded as a follow-up below; the production path is not changed in this plan. |
 | Inconsistent prefixes | `ListeningControl`, `ListeningCoordinator`, `QuietExitJudge` carry no Assistant prefix. | Documented as intentional listening-mode types owned by Assistant `Input/`; no rename, to keep the public test surface stable. |
 | Legacy wording | The Input protocol prompt says "associated caption". | Keep: it describes the user-visible subtitle surface that still exists. |
@@ -33,15 +33,15 @@ Hard constraints:
 | File name does not match type | `WriterArtifactTools.swift` declares `WriterControlDomain`; `WriterRequestHistory.swift` declares `WriterHistory`; `WriterFailureRecording.swift` declares `WriterDiagnostics`. | Rename the files after their main type. |
 | Misleading prompt key | `editorContext` is used only for the Vim backend's cursor view. | Rename to `vimContext` in both languages and the single caller. |
 | Mixed identifiers | `WriterToolGroup.fileMutations` lists tool aliases and Actions function names together. | Document that the set holds model-visible tool aliases, which equal the Actions function name when no alias is defined. |
-| Generic state names | `WriterAgent` keeps per-delegation facts in dictionaries named `updates`, `inputs`, `requests`, `processed`, `sequence`. | Rename the unclear members to describe the fact they hold. |
-| Stale documentation | Empty localized anchors in `Writer/README.md`. | Remove. |
+| Generic state names | `WriterAgent` keeps per-delegation facts in dictionaries named `updates`, `inputs`, `requests`, `processed`, `sequence`. | Rename the members whose name hides the fact they hold: `updates` to `pendingRevisions`, `models` to `heldModels`, `phases` to `taskPhases`, `processed` to `processedInputs`. Other members keep their names. |
+| Stale documentation | Empty localized anchors in `Writer/README.md`. | Remove the anchors that no document links to. Two anchors remain because [Documentation History](../../history/Documentation-History.md) and [Custom WebView Actions](../Custom-WebView-Actions.md) link to them. |
 
 ### Agents root and Support
 
 | Finding | Planned change |
 | --- | --- |
 | `AgentActivity.swift` declares `AgentRoleActivity`; `AgentInputMetrics.swift` declares `ContainerInputMetrics`. | Rename files after their type and update the Support README file map and Xcode references. |
-| Support README root-file table omits several root files. | Complete the table. |
+| Support README root-file table omits `AgentSpeechSynthesis.swift`. | Complete the table. |
 | Symbols that only tests consume (for example `ActionResultInbox`, `GenerationTrace`). | Keep: they are exercised contracts for custom Agents and test seams. Tracked by TODO items 13 and 14. |
 
 ## Execution order
@@ -51,13 +51,15 @@ Hard constraints:
 3. Writer file splits and renames, then prompt key rename.
 4. Writer member renames, README anchor cleanup.
 5. Agents root/Support file renames and README file maps.
-6. Documentation reconciliation: role READMEs, [Agents TODO](../../../MobileHarness/Agents/TODO.md), Tests README links and the validation record.
+6. Documentation reconciliation: role READMEs, [Agents TODO](../../../MobileHarness/Agents/TODO.md) and the validation record.
 
-Each step is committed separately after `swift build --build-tests` and the Agents-related tests pass.
+Each step is committed after `swift build --build-tests` and the affected tests pass.
 
-## Follow-up (not in this plan)
+## Deferred work
 
-Removing the generic `AssistantChatWorker<State>` seam means migrating the test fixtures that run a synthetic native-tool role (`FixtureNativeChatState`, 90+ references) to the Action-tree path. It changes test architecture, not production behavior, and needs its own plan.
+- Removing the generic `AssistantChatWorker<State>` seam, `usesActionTree` and `acceptsDirectedUserInput` means migrating the test fixtures that run a synthetic native-tool role (`FixtureNativeChatState`, 90+ references) to the Action-tree path. It changes test architecture, not production behavior, and needs its own plan. Until then the always-true `State.agentID == .assistant` guards are removed and the seam is the only generic point.
+- Splitting the remaining long control-loop functions (`WriterWorkflow.run`, `WriterAgent.runInLanguage`, `AssistantChatWorker.generate`, `AssistantInputDecision.classifyInput`) changes ordering-sensitive code and needs focused characterization tests first.
+- Grouping `WriterAgent`'s per-delegation dictionaries into one state value touches every Writer extension file and is tracked here.
 
 ## Validation
 

@@ -1,0 +1,44 @@
+# Agents Assistant and Writer structure cleanup validation
+
+Date: 2026-12-10.
+
+## Scope
+
+The [plan](../requirements/technical/Agents-Assistant-Writer-Cleanup.md) covers dead-code removal, file naming, concern-based file splits and prompt key cleanup in Assistant, Writer, the Agents root and Support. It changes no runtime behavior. The deferred items listed in the plan were not attempted.
+
+## Static checks
+
+| Check | Result |
+| --- | --- |
+| `swift format lint --strict --recursive MobileHarness Tests Macros Package.swift` | Passed |
+| `python3 scripts/checks/check-modelkit-boundaries.py` | Passed after updating the renamed Writer and Support sources in its allowlists |
+| `python3 -m unittest discover -s scripts/checks -p 'test_*.py'` | Passed |
+| `plutil -lint MobileHarness.xcodeproj/project.pbxproj` | Passed |
+| Prompt resources: key and `{{placeholder}}` parity between English and Simplified Chinese; every key referenced by Swift | Passed; `format.*` and `control.*` keys are referenced through a computed suffix |
+
+## Builds
+
+| Build | Result |
+| --- | --- |
+| `swift build --build-tests` (full Xcode toolchain) | Passed |
+| `./scripts/build-ios.sh` | Passed (iOS Simulator) |
+
+## Automated tests
+
+`swift test --skip "LiveRuntimeTests|NativePresentationTests"` was run on the unmodified tree and after the changes. Both runs report failures in the same flaky group, and the failing set differs between runs of the same tree:
+
+| Run | Failing tests |
+| --- | --- |
+| Before changes | `agentProtocolFailureProjectsShortToastFullDetailAndCorrelation`, `cancellationPersistsReceivedTextBeforeStoppingProducer`, `executionFailureObservationIsIndependentAndBounded`, `gatewaySendTimeoutCancelsReceiverAndReleasesCapacity`, `isolatedWakeAcknowledgementDispatchesAsSoonAsInterruptionCleanupSettles`, `scheduledNodeOrdersActionsWhileDirectToolsRunConcurrently`, `specialistPauseJoinsInferenceWhenChildCancellationDeliveryFails`, `speechRecognitionSnapshotToastPreservesDetailedRecordAndInput`, `spokenStopUsesTheDecisionResult` |
+| After the Assistant input split | `cancellationPersistsReceivedTextBeforeStoppingProducer`, `isolatedWakeAcknowledgementDispatchesAsSoonAsInterruptionCleanupSettles`, `quietAndInterruptReadTheSameDecisionSelection`, `quietUsesTheSelectedCloudDecision`, `scheduledNodeOrdersActionsWhileDirectToolsRunConcurrently`, `spokenStopUsesTheDecisionResult` |
+| After all changes | `cancellationPersistsReceivedTextBeforeStoppingProducer`, `gatewaySendTimeoutCancelsReceiverAndReleasesCapacity`, `quietUsesTheSelectedCloudDecision`, `scheduledNodeOrdersActionsWhileDirectToolsRunConcurrently`, `specialistPauseJoinsInferenceWhenChildCancellationDeliveryFails`, `speechRecognitionFailureReportsAndNextUtteranceStillPublishes`, `speechRecognitionSnapshotToastPreservesDetailedRecordAndInput`, `spokenStopUsesTheDecisionResult`, `writerAllTerminalStatesEndAndCannotResurrect` |
+
+The failures are timing-sensitive expectations and timeouts under the parallel full-suite load. The failing group changes from run to run, and every failing test passed when re-run alone with `swift test --filter` on the final tree. The unmodified tree also fails nine tests, so these failures are not attributed to the changes.
+
+A serial run (`swift test --no-parallel --skip "LiveRuntimeTests|NativePresentationTests"`) on the final tree reported one failure, `assistantPhotographyForegroundTasksPersistThroughSQLite` (`agent.error: conflict` from a concurrent context update). It passed 15 of 15 runs alone and in three serial runs of its owning `AgentTaskSkillTests` suite. No serial run of the unmodified tree was made, so whether this test is also intermittent there is not established.
+
+`./scripts/check.sh` was not run end to end because its test phase exits non-zero on the same flaky group; its individual static, build and test steps are recorded above.
+
+## Not covered
+
+No real-model experiment, native UI acceptance or physical-device run was performed. Fixture-based Assistant and Writer tests exercise the changed code paths with stub models.
