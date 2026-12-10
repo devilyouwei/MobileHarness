@@ -1,9 +1,9 @@
 # Audio tests
 
-原生平台能力中本目录能力的测试。测试通过真实接口及显式替身验证可观察行为、失败、取消和清理；真实模型及设备用例保留显式 gate。
+Tests cover native audio behavior, failure, cancellation and cleanup through production interfaces and explicit fixtures. Physical-device and real-model cases have separate entry conditions.
 
-## 文件归属
+## File ownership
 
-- [AudioCaptureReadinessTests.swift](AudioCaptureReadinessTests.swift)
+- [AudioCaptureReadinessTests.swift](AudioCaptureReadinessTests.swift) covers capture lifecycle and the audible cursor used when playback moves to the output-only graph.
 - [AudioSampleBufferReaderTests.swift](AudioSampleBufferReaderTests.swift)
 - [PCMResamplerTests.swift](PCMResamplerTests.swift)

@@ -68,7 +68,7 @@ PlatformContainer injects AudioContainer's native owner reservation into VisionC
 
 Audio reports media-services reset as a native event and terminates affected PCM/playback waits with the original error. Full native stop joins work and replaces audio engines/connections; the execution owner decides whether and when to request a fresh capture. This SDK neither cancels model replies nor replays business actions. See [Audio lifecycle](Audio/README.md#playback-completion-and-failure).
 
-Voice capture and playback share the native voice-processing graph and can be cancelled independently. The mono conversation path fails explicitly if the required processing cannot be enabled.
+Voice capture and playback share the native voice-processing graph during listening. Capture stop releases the microphone and moves any continuing playback to an output-only graph. The mono conversation path fails explicitly if the required processing cannot be enabled.
 
 Audio reports the active echo-cancellation path. Full duplex requires voice processing on both input and output with bypass disabled. Route changes invalidate the affected graph. [Audio](Audio/README.md)
 

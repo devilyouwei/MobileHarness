@@ -20,6 +20,8 @@ A silent first frame counts as capture readiness. One consumer can claim the 64-
 
 Playback validates finite mono samples and format, schedules at most three buffers and waits for native completion to release capacity. Pause and resume preserve the cursor and fade player gain. Stopping invalidates the playback token, wakes waiters and joins native cleanup. A route or media-services failure reaches the affected consumer. NativeCuePlayback and NativeHapticFeedback own the finite feedback paths.
 
+Playback without capture uses the `.playback` session and an output-only engine. When capture stops during playback, AppleAudioIO joins input retirement and replaces the voice-processing engine. The replacement keeps the stream's format, pause and volume and reschedules the pending buffers from the estimated audible cursor, accounting for output latency. Old engine callbacks cannot settle replacement buffers. An idle capture stop deactivates the session. A failed transition stops the engine and surfaces the failure to the playback and capture owners.
+
 ## Direct container contract
 
 Native data/observation capabilities remain independent of business and transport modules. Capture control stays with execution owners; read-only observation never requests permission or opens a device. Current cross-module ownership is defined by the [overall design](../../README.md).

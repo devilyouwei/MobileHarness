@@ -33,6 +33,12 @@
 
     /// All output graph mutation is serialized away from MainActor. Native calls do not suspend.
     private actor NativePlaybackGraph {
+        private struct ScheduledBuffer {
+            let id: UUID
+            let pcm: AVAudioPCMBuffer
+            let start: AVAudioFramePosition
+            let completed: @Sendable () -> Void
+        }
         private lazy var engine = AVAudioEngine()
         private lazy var player = AVAudioPlayerNode()
         private var installed = false
@@ -45,6 +51,10 @@
         private var token: String?
         private var adjustment: AudioPlaybackControl.Adjustment?
         private var ramp: Task<Void, Never>?
+        private var graphID = UUID()
+        private var pending: [ScheduledBuffer] = []
+        private var nextFrame: AVAudioFramePosition = 0
+        private var pausedFrame: AVAudioFramePosition = 0
         private let telemetry: PlaybackTelemetry
         init(telemetry: PlaybackTelemetry) { self.telemetry = telemetry }
         private func install() {
@@ -64,7 +74,12 @@
             token = id
             adjustment = nil
             player.volume = 1
-            if configureSession && !engine.isRunning { try configureNativeAudioSession() }
+            if configureSession && !engine.isRunning { try activateOutputSession() }
+        }
+        private func activateOutputSession() throws {
+            let session = AVAudioSession.sharedInstance()
+            try session.setCategory(.playback, mode: .default)
+            try session.setActive(true)
         }
         private func connect(_ sampleRate: Int) throws -> AVAudioFormat {
             install()
@@ -90,7 +105,8 @@
                 (8000...192000).contains(pcm.sampleRate)
             else { throw AudioIOError.invalidFormat }
             if capturing { try validateEchoCancellation() }
-            let format = try connect(capturing ? 24000 : pcm.sampleRate)
+            // Keep the stream's render format across a duplex-to-output handoff.
+            let format = try connect(rate ?? (capturing ? 24000 : pcm.sampleRate))
             guard
                 let sourceFormat = AVAudioFormat(
                     commonFormat: .pcmFormatFloat32, sampleRate: Double(pcm.sampleRate), channels: 1, interleaved: false
@@ -129,8 +145,39 @@
                 rendered = buffer
             }
             if !engine.isRunning { try engine.start() }
-            player.scheduleBuffer(rendered, completionCallbackType: .dataPlayedBack) { @Sendable _ in completed() }
+            enqueue(rendered, completed: completed)
             return adjustPlayback(token: id, control: control, hasAudio: true, onPaused: onPaused)
+        }
+        private func renderedFrame() -> AVAudioFramePosition {
+            guard let nodeTime = player.lastRenderTime, let time = player.playerTime(forNodeTime: nodeTime) else {
+                return pausedFrame
+            }
+            return max(pausedFrame, time.sampleTime)
+        }
+        private func enqueue(_ pcm: AVAudioPCMBuffer, completed: @escaping @Sendable () -> Void) {
+            // Keep each buffer's player-time origin so a graph handoff can trim the audible prefix.
+            let start: AVAudioFramePosition
+            let frame = player.isPlaying ? renderedFrame() : 0
+            if frame > nextFrame {
+                let quantum = AVAudioSession.sharedInstance().ioBufferDuration * pcm.format.sampleRate
+                start = frame + AVAudioFramePosition(quantum.rounded(.up))
+            } else {
+                start = nextFrame
+            }
+            let id = UUID()
+            let graph = graphID
+            pending.append(.init(id: id, pcm: pcm, start: start, completed: completed))
+            nextFrame = start + AVAudioFramePosition(pcm.frameLength)
+            player.scheduleBuffer(
+                pcm, at: AVAudioTime(sampleTime: start, atRate: pcm.format.sampleRate),
+                completionCallbackType: .dataPlayedBack
+            ) { @Sendable [weak self] _ in
+                Task { await self?.completeBuffer(id, graph: graph) }
+            }
+        }
+        private func completeBuffer(_ id: UUID, graph: UUID) {
+            guard graphID == graph, let index = pending.firstIndex(where: { $0.id == id }) else { return }
+            pending.remove(at: index).completed()
         }
         func adjustPlayback(
             token id: String, control: AudioPlaybackControl?, hasAudio: Bool, onPaused: @escaping @Sendable () -> Void
@@ -163,6 +210,7 @@
                 } else if !player.isPlaying {
                     player.volume = 0
                     control?.confirmPlaying(false)
+                    if changed { onPaused() }
                 }
             }
             return player.isPlaying
@@ -172,6 +220,7 @@
             let volume = player.volume
             if volume == gain {
                 if let onPaused {
+                    pausedFrame = renderedFrame()
                     player.pause()
                     onPaused()
                 }
@@ -188,6 +237,7 @@
                         player.volume = AudioPlaybackRamp.volume(from: volume, to: gain, step: step)
                     }
                     if let onPaused {
+                        pausedFrame = renderedFrame()
                         player.pause()
                         onPaused()
                     }
@@ -295,7 +345,7 @@
                 try validateEchoCancellation()
             } catch {
                 trace("start failed \(error)")
-                await stopCapture()
+                await retireCapture()
                 throw error
             }
         }
@@ -315,7 +365,7 @@
             gate.configurationChanged(
                 engineRunning: engine.isRunning, formatMatches: matches && isEchoCancellationActive())
         }
-        func stopCapture() async {
+        private func retireCapture() async {
             configurationGate?.invalidate()
             configurationGate = nil
             if let configurationObserver { NotificationCenter.default.removeObserver(configurationObserver) }
@@ -323,10 +373,67 @@
             let observation = configurationTask
             configurationTask = nil
             observation?.cancel()
-            await observation?.value
             if capturing { engine.inputNode.removeTap(onBus: 0) }
             capturing = false
             if token == nil { engine.stop() }
+            await observation?.value
+        }
+        func stopCapture(keepPlayback: Bool, control: AudioPlaybackControl?, onPaused: @escaping @Sendable () -> Void)
+            async throws
+        {
+            await retireCapture()
+            guard keepPlayback else { return }
+            let sampleRate = rate
+            let remaining = pending
+            let frame = remaining.isEmpty ? 0 : renderedFrame()
+            let latency = remaining.isEmpty ? 0 : player.outputPresentationLatency
+            let latencyFrames = AVAudioFramePosition((max(0, latency) * Double(sampleRate ?? 0)).rounded(.up))
+            ramp?.cancel()
+            resetEngine()
+
+            guard let token else {
+                try AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+                return
+            }
+            do {
+                try activateOutputSession()
+                if let sampleRate {
+                    _ = try connect(sampleRate)
+                    for buffer in remaining {
+                        let count = Int(buffer.pcm.frameLength)
+                        let consumed = AudioPlaybackCursor.consumedFrames(
+                            start: buffer.start, count: count, renderedThrough: frame, deviceLatency: latencyFrames)
+                        guard consumed < count else {
+                            buffer.completed()
+                            continue
+                        }
+                        try enqueueRemaining(buffer, after: consumed)
+                    }
+                }
+                if !pending.isEmpty {
+                    try engine.start()
+                    _ = adjustPlayback(token: token, control: control, hasAudio: true, onPaused: onPaused)
+                }
+            } catch let primary {
+                resetEngine()
+                do {
+                    try AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+                } catch { throw AudioIOCleanupError(primary: primary, cleanup: error) }
+                throw primary
+            }
+        }
+        private func enqueueRemaining(_ buffer: ScheduledBuffer, after consumed: Int) throws {
+            if consumed == 0 {
+                enqueue(buffer.pcm, completed: buffer.completed)
+                return
+            }
+            let count = Int(buffer.pcm.frameLength) - consumed
+            guard let tail = AVAudioPCMBuffer(pcmFormat: buffer.pcm.format, frameCapacity: AVAudioFrameCount(count)),
+                let source = buffer.pcm.floatChannelData?[0], let destination = tail.floatChannelData?[0]
+            else { throw AudioIOError.invalidFormat }
+            destination.update(from: source.advanced(by: consumed), count: count)
+            tail.frameLength = AVAudioFrameCount(count)
+            enqueue(tail, completed: buffer.completed)
         }
         func finish(_ id: String) async {
             guard token == id else { return }
@@ -334,7 +441,11 @@
             let transition = ramp
             ramp = nil
             transition?.cancel()
-            if installed { player.stop() }
+            stopPlayer()
+            if !capturing {
+                engine.stop()
+                rate = nil
+            }
             await transition?.value
         }
         func stop(_ id: String?) async {
@@ -343,10 +454,8 @@
             let transition = ramp
             ramp = nil
             transition?.cancel()
-            if installed {
-                player.stop()
-                if !capturing { engine.stop() }
-            }
+            stopPlayer()
+            if !capturing { engine.stop() }
             if !capturing { rate = nil }
             await transition?.value
         }
@@ -362,12 +471,21 @@
 
         func reset() async {
             guard token == nil else { return }
-            await stopCapture()
-            if installed {
-                player.stop()
-                engine.stop()
-                engine.mainMixerNode.removeTap(onBus: 0)
-            }
+            await retireCapture()
+            resetEngine()
+        }
+        private func stopPlayer() {
+            graphID = UUID()
+            pending.removeAll()
+            nextFrame = 0
+            pausedFrame = 0
+            adjustment = nil
+            if installed { player.stop() }
+        }
+        private func resetEngine() {
+            stopPlayer()
+            engine.stop()
+            if installed { engine.mainMixerNode.removeTap(onBus: 0) }
             engine = AVAudioEngine()
             player = AVAudioPlayerNode()
             installed = false
@@ -507,6 +625,7 @@
         private let admitAvailability: @MainActor () throws -> Void
         private let playback: NativePlaybackGraph
         private var playbackCleanup: Task<Void, Never>?
+        private var captureStopOperation: Task<Void, Never>?
         private var stopOperation: Task<Void, Never>?
         private var captureToken: String?
         public private(set) var captureContext = AudioCaptureContext()
@@ -760,6 +879,8 @@
                 do {
                     await playbackCleanup?.value
                     playbackCleanup = nil
+                    await captureStopOperation?.value
+                    if let cleanupFailure { throw cleanupFailure }
                     try checkPlayback(token)
                     try await playback.begin(token, configureSession: captureToken == nil)
                     try checkPlayback(token)
@@ -841,10 +962,11 @@
                 }
             }
         }
-        private func playbackPausedCallback(token: String) -> @Sendable () -> Void {
+        private func playbackPausedCallback(token: String?) -> @Sendable () -> Void {
             { [weak self] in
                 Task { @MainActor in
-                    guard let self, self.playbackToken == token, self.playbackControl?.adjustment == .paused else {
+                    guard let self, let token, self.playbackToken == token, self.playbackControl?.adjustment == .paused
+                    else {
                         return
                     }
                     self.recordPlaybackEnded()
@@ -913,6 +1035,14 @@
             await cleanup?.value
         }
         public func stopCapture() async {
+            if let captureStopOperation { return await captureStopOperation.value }
+            guard captureToken != nil else { return }
+            let operation = Task { await self.performCaptureStop() }
+            captureStopOperation = operation
+            await operation.value
+            captureStopOperation = nil
+        }
+        private func performCaptureStop() async {
             captureToken = nil
             captureSource?.finish()
             captureSource = nil
@@ -921,7 +1051,16 @@
             let backend = spatialCapture
             spatialCapture = nil
             await backend?.stop()
-            await playback.stopCapture()
+            let token = playbackToken
+            do {
+                try await playback.stopCapture(
+                    keepPlayback: stopOperation == nil, control: playbackControl,
+                    onPaused: playbackPausedCallback(token: token))
+            } catch {
+                cleanupFailure = error
+                platformAdmission?.report("audio", "stopCapture", error)
+                if let token { failPlayback(token: token, error: error) }
+            }
         }
         public func stop() async {
             if let stopOperation { return await stopOperation.value }

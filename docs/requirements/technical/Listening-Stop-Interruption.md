@@ -20,3 +20,11 @@ A UI stop also interrupts an active model reply containing an ASR final admitted
 Extend `InputDecisionTests.swift` for a stop before and during the speech observation, late consent updates after re-enable, queue release and recovery notice behavior. Verify both consent entry points in SpeechPerception tests. Run the engineering check and simulator builds. On a physical device, close listening during an active reply and during the observation window, wait more than 10 seconds and check for zero recovery notices. Repeat through the voice Action and after a quick restart. With consent still enabled, stall capture and verify a single recovery notice.
 
 See the [validation record](../../validation/Listening-Stop-Interruption.md).
+
+## Native output after listening stops
+
+Closing listening through the Action must release microphone hardware before reporting completion. An active reply and later replies to already admitted inputs can play through an output-only session. Starting listening explicitly selects duplex capture again.
+
+`PlatformKit/Audio/AppleAudioIO.swift` owns the change. Playback with no capture uses the `.playback` audio session and an engine with no input graph. A capture stop retires the input tap and voice-processing engine, then hands pending output buffers to the output-only engine. Keep at most the existing three scheduled buffers. Resume from the estimated audible player cursor and fence completions from the retired engine. Preserve the current pause and volume controls. An idle capture stop deactivates the session. A failed handoff stops the retired engine and reports the native failure through playback and the capture cleanup result.
+
+`VoiceSessionCoordinator.swift` joins that cleanup and checks the native cleanup result before confirming an Action stop. Keep the existing Assistant admission and queue semantics. Add focused tests for the buffer handoff cursor beside the PlatformKit audio tests. Synchronize the Audio, PlatformKit, Speech and application architecture READMEs. Validate on iPhone with both pending TTS and already playing TTS and confirm the microphone indicator stays off until listening is explicitly restarted.

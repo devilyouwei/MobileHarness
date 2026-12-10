@@ -3,6 +3,14 @@ import Testing
 
 @testable import PlatformKit
 
+@Test(arguments: [0, 85, 100, 125, 160])
+func playbackHandoffRetainsFramesThatHaveNotReachedTheOutput(renderedThrough: Int) {
+    let consumed = AudioPlaybackCursor.consumedFrames(
+        start: 90, count: 30, renderedThrough: Int64(renderedThrough), deviceLatency: 10)
+    let expected = [0: 0, 85: 0, 100: 0, 125: 25, 160: 30]
+    #expect(consumed == expected[renderedThrough])
+}
+
 #if os(iOS) || os(macOS)
     import AVFoundation
     import Synchronization

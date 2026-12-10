@@ -27,3 +27,13 @@ The delayed-stop fixture captures the gesture time, submits a final transcript a
 ## Physical-device acceptance
 
 Native UI and physical-device microphone acceptance remain pending. Start listening, close it while a reply is active or during the post-interruption window, and observe the home screen for at least 11 seconds. The expected result is zero microphone recovery notices and successful dispatch of subsequent text. Repeat with the voice stop Action and a quick re-enable. With consent retained, stall capture during a post-interruption wait and verify that the recovery notice appears once. Research-tool regressions and real-model experiments were not run.
+
+## Output-only playback after Action stop (2026-12-10)
+
+| Check | Result |
+| --- | --- |
+| Playback cursor and listening consent | Passed. Five cursor cases covered a pending buffer, output latency, partial playback and a drained buffer. Eight listening consent scenarios passed with fixtures. |
+| Full engineering checks | The parallel phase of `./scripts/check.sh` failed in `gatewaySendTimeoutCancelsReceiverAndReleasesCapacity`, `speechRecognitionFailureReportsAndNextUtteranceStillPublishes`, `cancellationPersistsReceivedTextBeforeStoppingProducer` and `twoInterruptSignalsForOneReplyCancelOnlyOnceAndKeepBothInputs`. Each passed when rerun individually. The serial runtime phase passed all 223 tests. |
+| iOS builds | The signed device build, all five simulator schemes and packaged resource verification passed. |
+| Native UI and microphone acceptance | Not run. On iPhone, issue the stop Action before TTS starts and again during active TTS. Verify that the privacy indicator goes out, subsequent replies to already admitted input play without relighting it, and explicitly starting listening restores capture. |
+| Research runner and real-model experiments | Not run. |

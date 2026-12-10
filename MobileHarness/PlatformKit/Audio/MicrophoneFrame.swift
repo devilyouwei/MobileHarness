@@ -75,6 +75,13 @@ enum AudioPlaybackRamp {
     }
 }
 
+enum AudioPlaybackCursor {
+    static func consumedFrames(start: Int64, count: Int, renderedThrough: Int64, deviceLatency: Int64) -> Int {
+        let audibleThrough = max(0, renderedThrough - deviceLatency)
+        return Int(min(Int64(count), max(0, audibleThrough - start)))
+    }
+}
+
 public enum MicrophoneChannelLayout: Sendable, Equatable {
     case mono
     case firstOrderAmbisonicsACNSN3D

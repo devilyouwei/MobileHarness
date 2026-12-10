@@ -599,7 +599,10 @@ public enum VoiceReplyCancellation {
                 try Task.checkCancellation()
                 if replacement.blocked { throw SpeechActionError.listeningUnavailable }
             }
-            if !enabled { await cleanupTask?.value }
+            if !enabled {
+                await cleanupTask?.value
+                if let failure = audio.cleanupFailure { throw failure }
+            }
         }
 
         public func updateListening(
