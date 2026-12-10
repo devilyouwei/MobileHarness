@@ -240,6 +240,101 @@ extension WriterAgent {
         }
     }
 
+    /// The terminal subtitle for a delegation, chosen from how its run ended.
+    private func finalSubtitle(
+        _ id: String, failure: (any Error)?, result: String, refusal: String?, cancellation: String?,
+        backgroundExpired: Bool, copy: AppLanguage
+    ) -> String {
+        if let cancellation {
+            return cancellation
+        } else if let refusal {
+            return refusal
+        } else if let question = failure as? WriterNeedsInput {
+            return copy.format("Waiting for input · %@", question.question)
+        } else if failure == nil, !preparedWorkspaces.contains(id) {
+            return "Request completed without creating a project"
+        } else if failure == nil {
+            let verification = (try? JSONDecoder().decode([String: String].self, from: Data(result.utf8)))?[
+                "verification"]
+            return ["deferred", "unavailable", "unverified"].contains(verification ?? "unverified")
+                ? "Project saved without visual verification" : "Project saved"
+        } else if backgroundExpired {
+            return "Background work was interrupted. The draft was kept."
+        } else if suspending.contains(id) {
+            return "Writing paused. The draft was kept."
+        } else if cancelling.contains(id) {
+            return "Generation stopped. The draft was kept."
+        } else {
+            return "Writing failed. The draft was kept."
+        }
+    }
+
+    /// Runs one delegation's control loop. `trace` records the stage and model so a failure can be classified.
+    private func executeWorkflow(
+        _ request: Request, input: AgentInput, scope: AgentTaskScope, background: WriterBackgroundExecution?,
+        preview: WriterPreview, diagnostics: WriterDiagnosticCapture, trace: inout WriterRunTrace
+    ) async throws -> String {
+        let copy = AppLanguage(preferredLanguage: request.language)
+        try Task.checkCancellation()
+        let goal = request.request
+        if eventSequences[scope.id] == nil {
+            await island.begin(delegateID: scope.id, goal: goal)
+            try Task.checkCancellation()
+            try await report("Assignment received. Working on it.", scope: scope, input: input, kind: .started)
+        }
+        trace.stage = "Model setup"
+        await island.update(delegateID: scope.id, phase: .running, step: "Preparing the writing model.")
+        let acquired: ChatModel
+        if let held = heldModels[scope.id] {
+            acquired = held
+        } else {
+            acquired = try await model()
+            heldModels[scope.id] = acquired
+        }
+        trace.model = acquired.modelName
+        let selected = acquired.capability
+        guard await selected.supportsToolCalls else { throw WriterFailure.unsupportedModel }
+        if workspaceContexts[scope.id] != nil, let workspaceID = request.workspaceID {
+            let allocation = try await executions.workspace(workspaceID, agent: "writer")
+            _ = try await enterEditing(allocation, input: input, resuming: true)
+        }
+        let tools = try toolPorts(input: input, preview: preview, supportsImages: await selected.supportsImages)
+        trace.stage = "Writing"
+        return try await WriterWorkflow(
+            model: selected,
+            history: history.map {
+                WriterHistory(
+                    store: $0, delegateID: scope.id,
+                    goal: goal, modelName: acquired.modelName,
+                    toolPaths: Dictionary(
+                        uniqueKeysWithValues: descriptor.capabilities.tools.map { ($0.alias, $0.path) }))
+            }, diagnostics: diagnostics,
+            requestProgress: { fact in
+                let text =
+                    copy.format(
+                        "Round %@ · %@", String(fact.number), copy.text(fact.phase))
+                    + (fact.path.map { " · " + $0 } ?? "")
+                    + (fact.attempt > 1 ? copy.format(" · Retry %@", String(fact.attempt)) : "")
+                await self.updateSubtitle(
+                    fact.path.map { copy.format("Writing · %@", $0) } ?? copy.text("Working on the project"),
+                    input: input)
+                await self.island.update(
+                    delegateID: scope.id, phase: .running, step: text + copy.text(" · Processing"))
+            },
+            roundCompleted: { fact, summary in
+                await background?.advance()
+                await self.updateSubtitle(summary, input: input)
+                let prefix = fact.map { copy.format("Through request %@ · ", String($0.number)) } ?? ""
+                await self.updateProgress(prefix + summary, input: input, updateWindow: false)
+            },
+            milestone: { await self.reportMilestone($0, input: input) }
+        ).run(
+            goal: goal,
+            scope: scope.id, tools: tools,
+            progress: { text in await self.updateProgress(text, input: input) },
+            revisions: { try await self.takeUpdates(scope.id) }, workspace: workspaceContexts[scope.id])
+    }
+
     private func runInLanguage(_ request: Request, input: AgentInput, scope: AgentTaskScope, userInitiated: Bool) async
     {
         let background = userInitiated ? await beginBackground(for: scope.id) : nil
@@ -253,67 +348,11 @@ extension WriterAgent {
         previews[scope.id] = preview
         await preview.setSceneActive(sceneActive)
         let diagnosticCapture = WriterDiagnosticCapture()
-        var failureStage = "Workspace preparation"
-        var selectedModel: String?
+        var trace = WriterRunTrace()
         do {
-            try Task.checkCancellation()
-            let goal = request.request
-            if eventSequences[scope.id] == nil {
-                await island.begin(delegateID: scope.id, goal: goal)
-                try Task.checkCancellation()
-                try await report("Assignment received. Working on it.", scope: scope, input: input, kind: .started)
-            }
-            failureStage = "Model setup"
-            await island.update(delegateID: scope.id, phase: .running, step: "Preparing the writing model.")
-            let acquired: ChatModel
-            if let held = heldModels[scope.id] {
-                acquired = held
-            } else {
-                acquired = try await model()
-                heldModels[scope.id] = acquired
-            }
-            selectedModel = acquired.modelName
-            let selected = acquired.capability
-            guard await selected.supportsToolCalls else { throw WriterFailure.unsupportedModel }
-            if workspaceContexts[scope.id] != nil, let workspaceID = request.workspaceID {
-                let allocation = try await executions.workspace(workspaceID, agent: "writer")
-                _ = try await enterEditing(allocation, input: input, resuming: true)
-            }
-            let tools = try toolPorts(input: input, preview: preview, supportsImages: await selected.supportsImages)
-            failureStage = "Writing"
-            result = try await WriterWorkflow(
-                model: selected,
-                history: history.map {
-                    WriterHistory(
-                        store: $0, delegateID: scope.id,
-                        goal: goal, modelName: acquired.modelName,
-                        toolPaths: Dictionary(
-                            uniqueKeysWithValues: descriptor.capabilities.tools.map { ($0.alias, $0.path) }))
-                }, diagnostics: diagnosticCapture,
-                requestProgress: { fact in
-                    let text =
-                        copy.format(
-                            "Round %@ · %@", String(fact.number), copy.text(fact.phase))
-                        + (fact.path.map { " · " + $0 } ?? "")
-                        + (fact.attempt > 1 ? copy.format(" · Retry %@", String(fact.attempt)) : "")
-                    await self.updateSubtitle(
-                        fact.path.map { copy.format("Writing · %@", $0) } ?? copy.text("Working on the project"),
-                        input: input)
-                    await self.island.update(
-                        delegateID: scope.id, phase: .running, step: text + copy.text(" · Processing"))
-                },
-                roundCompleted: { fact, summary in
-                    await background?.advance()
-                    await self.updateSubtitle(summary, input: input)
-                    let prefix = fact.map { copy.format("Through request %@ · ", String($0.number)) } ?? ""
-                    await self.updateProgress(prefix + summary, input: input, updateWindow: false)
-                },
-                milestone: { await self.reportMilestone($0, input: input) }
-            ).run(
-                goal: goal,
-                scope: scope.id, tools: tools,
-                progress: { text in await self.updateProgress(text, input: input) },
-                revisions: { try await self.takeUpdates(scope.id) }, workspace: workspaceContexts[scope.id])
+            result = try await executeWorkflow(
+                request, input: input, scope: scope, background: background, preview: preview,
+                diagnostics: diagnosticCapture, trace: &trace)
         } catch { failure = error }
         if let admission = cancellationAdmissions[scope.id] { _ = try? await admission.value }
         if cancelling.contains(scope.id) {
@@ -324,30 +363,9 @@ extension WriterAgent {
         let outcome = try? JSONDecoder().decode([String: String].self, from: Data(result.utf8))
         let refusal = outcome?["completionKind"] == "declined" ? outcome?["summary"] : nil
         let cancellation = outcome?["completionKind"] == "cancelled" ? outcome?["summary"] : nil
-        let subtitle: String
-        if let cancellation {
-            subtitle = cancellation
-        } else if let refusal {
-            subtitle = refusal
-        } else if let question = failure as? WriterNeedsInput {
-            subtitle = copy.format("Waiting for input · %@", question.question)
-        } else if failure == nil, !preparedWorkspaces.contains(scope.id) {
-            subtitle = "Request completed without creating a project"
-        } else if failure == nil {
-            let verification = (try? JSONDecoder().decode([String: String].self, from: Data(result.utf8)))?[
-                "verification"]
-            subtitle =
-                ["deferred", "unavailable", "unverified"].contains(verification ?? "unverified")
-                ? "Project saved without visual verification" : "Project saved"
-        } else if backgroundExpired {
-            subtitle = "Background work was interrupted. The draft was kept."
-        } else if suspending.contains(scope.id) {
-            subtitle = "Writing paused. The draft was kept."
-        } else if cancelling.contains(scope.id) {
-            subtitle = "Generation stopped. The draft was kept."
-        } else {
-            subtitle = "Writing failed. The draft was kept."
-        }
+        let subtitle = finalSubtitle(
+            scope.id, failure: failure, result: result, refusal: refusal, cancellation: cancellation,
+            backgroundExpired: backgroundExpired, copy: copy)
         await Task { await self.updateSubtitle(self.presentationCopy.text(subtitle), input: input) }.value
         await preview.stop()
         previews.removeValue(forKey: scope.id)
@@ -356,7 +374,7 @@ extension WriterAgent {
                 try await streaming.release(editorID: AgentTaskScope.workspaceEditorID(for: scope.id))
             }.value
         } catch {
-            if failure == nil { failureStage = "Workspace cleanup" }
+            if failure == nil { trace.stage = "Workspace cleanup" }
             failure = failure.map { WriterCleanupFailure(primary: $0, cleanup: error) } ?? error
         }
         preparedWorkspaces.remove(scope.id)
@@ -399,10 +417,10 @@ extension WriterAgent {
                 : (failure == nil && !interrupted && refusal == nil ? .succeeded : .failed)
             var details = ["delegateID": scope.id]
             details["workspaceID"] = requests[scope.id]?.workspaceID ?? request.workspaceID
-            details["model"] = selectedModel
+            details["model"] = trace.model
             let requestFailure = await diagnosticCapture.latest
             let diagnostic = failure.map {
-                WriterDiagnostics.make($0, stage: failureStage, details: details, request: requestFailure)
+                WriterDiagnostics.make($0, stage: trace.stage, details: details, request: requestFailure)
             }
             if let diagnostic, status == .failed, !interrupted, let executionPort {
                 failures[scope.id] = diagnostic.message
@@ -483,4 +501,10 @@ extension WriterAgent {
         pendingRevisions[id] = []
         return value
     }
+}
+
+/// Where a delegation's run was when it ended, for failure classification.
+struct WriterRunTrace {
+    var stage = "Workspace preparation"
+    var model: String?
 }

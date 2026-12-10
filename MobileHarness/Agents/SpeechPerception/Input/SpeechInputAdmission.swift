@@ -115,9 +115,9 @@ extension SpeechPerceptionAgent {
 
     func prepareSignal(_ input: AgentInput) async throws {
         let snapshot = try await contextRepository.snapshot()
-        let disposition = try preprocessor.classify(input, state: snapshot.state)
+        _ = try preprocessor.classify(input, state: snapshot.state)
         try await contextRepository.recordSignal(
-            input, disposition: disposition, admissionSequence: snapshot.revision + 1,
+            input, admissionSequence: snapshot.revision + 1,
             consumed: true, retainingLast: SpeechPerceptionSignalPreprocessor.evidenceCapacity)
     }
 }

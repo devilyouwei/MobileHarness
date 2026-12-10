@@ -14,10 +14,7 @@ Review one numbered item at a time with the user. Each item is a proposal awaiti
 
 - **10. Gateway-named composition also owns execution bindings.** The Gateway ports and assembly expose the peer transport alongside the Actions execution engine and feedback router. Review names and placement so callers can identify the direct execution boundary. Verify peer delivery and local execution separately. [Ports](AgentGatewayPorts.swift) · [Assembly](Support/AgentGatewayAssembly.swift)
 
-- **11. A settings Signals file also settles Tool results.** Review placing `settleSettingsOrDeviceCall` with ApplicationControl execution work. Preserve pending-call correlation, error reporting and follow-up presentation. [Settlement implementation](ApplicationControl/Workflow/ApplicationSettingsSignals.swift)
-
 ## Cleanup candidates
 
 - **13. Verify consumers of the public `ActionResultInbox`.** Only tests instantiate it in this repository. Decide whether it supports external custom Agents or belongs in test support. Preserve the receipt deduplication behavior exercised by those clients. [Inbox](Support/Core/Runtime/ActionResultInbox.swift) · [Lifecycle test](../../Tests/Actions/Execution/ActionLifecycleTests.swift)
 
-- **14. `recordSignal` ignores its disposition argument.** Review removing the parameter from evidence recording and its callers. Keep classification with the role that applies admission policy. Verify evidence recording and batch consumption. [Repository method](Support/Context/AgentContextRepository.swift)

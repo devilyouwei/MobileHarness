@@ -130,7 +130,7 @@ public actor AgentContextRepository<State: AgentContextState> {
 
     /// The caller owns classification, ordering, consumption and retention policy.
     public func recordSignal(
-        _ input: AgentInput, disposition _: SignalDisposition, admissionSequence: UInt64,
+        _ input: AgentInput, admissionSequence: UInt64,
         consumed: Bool, retainingLast: Int? = nil,
         mutation: @Sendable (inout AgentContext<State>) throws -> Void = { _ in }
     ) async throws {

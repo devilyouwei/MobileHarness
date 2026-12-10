@@ -694,7 +694,7 @@ extension LiveRuntimeTests {
             payload: .text("Persist before processing"))
         await #expect(throws: CommunicationError.invalidPayload) {
             try await repository.recordSignal(
-                input, disposition: .enqueue(priority: 0), admissionSequence: 1, consumed: true
+                input, admissionSequence: 1, consumed: true
             ) { try $0.beginWork(input.id, sessionID: input.sessionID) }
         }
         let uncommitted = try await repository.snapshot()

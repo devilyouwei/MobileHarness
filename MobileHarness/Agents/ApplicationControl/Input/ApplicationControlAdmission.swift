@@ -46,7 +46,7 @@ extension ApplicationControlAgent {
         if input.payload.kind == .audio || input.payload.kind == .image { return }
         if case .replaceLatest = disposition { return }
         try await contextRepository.recordSignal(
-            input, disposition: disposition, admissionSequence: snapshot.revision + 1,
+            input, admissionSequence: snapshot.revision + 1,
             consumed: true, retainingLast: ApplicationControlSignalPreprocessor.evidenceCapacity
         ) { context in
             context.state.pendingCallIDs = callIDs

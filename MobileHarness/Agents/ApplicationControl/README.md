@@ -132,8 +132,8 @@ Business Tools run through the bound role port and return to the original caller
 
 | Workflow | Responsibility |
 | --- | --- |
-| [ApplicationControlRequests](Workflow/ApplicationControlRequests.swift) | Serializes role admission, unwraps fixed tasks, and stages outputs until the input is committed. |
+| [ApplicationControlRequests](Workflow/ApplicationControlRequests.swift) | Serializes role admission, unwraps fixed tasks, stages outputs until the input is committed, and settles Tool receipts, including settings/device results against the original request. |
 | [ApplicationDeviceWorkflow](Workflow/ApplicationDeviceWorkflow.swift) | Handles device intents, environment snapshots and Bluetooth presentation revisions. |
-| [ApplicationSettingsSignals](Workflow/ApplicationSettingsSignals.swift) | Admits provider and model resource signals and settles settings/device Tool receipts against the original request. |
+| [ApplicationSettingsSignals](Workflow/ApplicationSettingsSignals.swift) | Admits provider and model resource signals. |
 | [ApplicationDiagnosticPresentation](Workflow/ApplicationDiagnosticPresentation.swift) | Validates runtime failures and publishes diagnostic issues even when the context repository is unavailable. |
 | [ApplicationSettingsRequests](Workflow/ApplicationSettingsRequests.swift) | Coordinates typed UI transactions for settings, windows and speech diagnostics. |

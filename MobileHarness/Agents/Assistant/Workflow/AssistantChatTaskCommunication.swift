@@ -115,7 +115,7 @@ extension AssistantChatWorker {
             else { throw CommunicationError.scopeClosed }
         }
         try await contextRepository.recordSignal(
-            input, disposition: .control, admissionSequence: (try await contextRepository.snapshot()).revision + 1,
+            input, admissionSequence: (try await contextRepository.snapshot()).revision + 1,
             consumed: true, retainingLast: 4096
         ) { context in
             try context.tasks.accept(signal, input: input, agent: State.agentID)
@@ -295,7 +295,7 @@ extension AssistantChatWorker {
             text: intent.text, interactionID: intent.interactionID, artifactID: intent.artifactID)
         let signal = try content.signal(.input, scope: view.scope)
         try await contextRepository.recordSignal(
-            input, disposition: .control,
+            input,
             admissionSequence: (try await contextRepository.snapshot()).revision + 1, consumed: true,
             retainingLast: 4096)
         routingSessions[input.id] = input.sessionID

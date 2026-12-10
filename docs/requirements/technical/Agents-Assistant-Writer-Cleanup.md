@@ -55,11 +55,23 @@ Hard constraints:
 
 Each step is committed after `swift build --build-tests` and the affected tests pass.
 
+## Follow-on extractions
+
+After the file splits, the long control functions were reduced by extracting cohesive steps without changing their order:
+
+- `WriterWorkflow.run` delegates revision absorption, context trimming, the editor observation, failed-call unblocking and unsettled-call recording to private helpers.
+- `WriterAgent.runInLanguage` delegates the workflow run (`executeWorkflow`, with a `WriterRunTrace` for the failure stage and model) and the terminal subtitle choice (`finalSubtitle`).
+- `WriterDiagnostics.make` delegates provider, tool and workflow classification to helpers.
+- `AssistantChatWorker.generateInLanguage` delegates generation teardown, parked-round settlement, batch coordination, the resumed and first requests and failure bookkeeping. `executeRound` delegates the Action-tree projection, the settled request and round text collection.
+- `recordSignal` no longer takes an ignored disposition (TODO 14) and `settleSettingsOrDeviceCall` moved next to `settleToolReceipt` (TODO 11).
+
 ## Deferred work
 
 - Removing the generic `AssistantChatWorker<State>` seam, `usesActionTree` and `acceptsDirectedUserInput` means migrating the test fixtures that run a synthetic native-tool role (`FixtureNativeChatState`, 90+ references) to the Action-tree path. It changes test architecture, not production behavior, and needs its own plan. Until then the always-true `State.agentID == .assistant` guards are removed and the seam is the only generic point.
-- Splitting the remaining long control-loop functions (`WriterWorkflow.run`, `WriterAgent.runInLanguage`, `AssistantChatWorker.generate`, `AssistantInputDecision.classifyInput`) changes ordering-sensitive code and needs focused characterization tests first.
+- `AssistantInputDecision.classifyInput` stays one function: it is a sequential pipeline whose stages share the request log, selected model name and deadline, and the timing-sensitive Decision tests exercise it. Splitting it needs those tests to be deterministic first.
+- `AgentOutputRouter` (one actor, about 1,100 lines) and `IndependentOutputWorkflow` keep their size: their members share private actor state, so splitting them into extensions would widen access to that state for no ownership gain.
 - Grouping `WriterAgent`'s per-delegation dictionaries into one state value touches every Writer extension file and is tracked here.
+- Agents TODO items 07 to 10 and 13 are design proposals that need an owner decision and stay in [TODO.md](../../../MobileHarness/Agents/TODO.md).
 
 ## Validation
 

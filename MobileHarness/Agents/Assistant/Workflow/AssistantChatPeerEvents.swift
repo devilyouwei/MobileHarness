@@ -22,7 +22,7 @@ extension AssistantChatWorker {
         }
         let origin = trackedTasks[scope.id]?.originDialog
         try await contextRepository.recordSignal(
-            input, disposition: .control, admissionSequence: snapshot.revision + 1, consumed: true,
+            input, admissionSequence: snapshot.revision + 1, consumed: true,
             retainingLast: 4096
         ) { context in
             let prior = context.state.taskViews?[scope.id]
@@ -67,7 +67,7 @@ extension AssistantChatWorker {
         let evidence = AgentInput(
             id: event.eventID, sessionID: input.sessionID, payload: input.payload, metadata: input.metadata)
         try await contextRepository.recordSignal(
-            evidence, disposition: .control, admissionSequence: snapshot.revision + 1,
+            evidence, admissionSequence: snapshot.revision + 1,
             consumed: true, retainingLast: 4096
         ) { context in
             if context.state.taskViews?.count == 256,

@@ -22,7 +22,7 @@ extension AssistantChatWorker {
             consumed = disposition == .control
         }
         try await contextRepository.recordSignal(
-            input, disposition: disposition, admissionSequence: snapshot.revision + 1,
+            input, admissionSequence: snapshot.revision + 1,
             consumed: consumed, retainingLast: 4096
         ) { context in
             context.state.admissionSequence += 1

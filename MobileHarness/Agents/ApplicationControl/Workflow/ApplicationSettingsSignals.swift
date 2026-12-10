@@ -121,36 +121,4 @@ extension ApplicationControlAgent {
         try emit(.toolCall(call), for: input)
         processed += 1
     }
-    func settleSettingsOrDeviceCall(_ result: ToolResult, receipt: ExecutionReceipt) throws {
-        guard let original = pending[result.callID], original.id == receipt.causality.inputID,
-            original.sessionID == receipt.sessionID
-        else { throw CommunicationError.invalidPayload }
-        pending[result.callID] = nil
-        let preferenceFunction = preferenceCalls.remove(result.callID) != nil
-        if preferenceFunction, !result.isError {
-            let value = try ApplicationControlResourcePolicy.preferenceValue(result.value)
-            var arguments = [
-                "recognition": value.useCustomRecognition ? "true" : "false",
-                "synthesis": value.useCustomSynthesis ? "true" : "false",
-            ]
-            if let models = value.speechModels { arguments["speechModels"] = try Self.encodeSpeechModels(models) }
-            arguments["synthesisVoice"] = value.synthesisVoice
-            let call = try ApplicationControlFunctions.speechBinding.call(arguments)
-            configurationCall = call.id
-            pending[call.id] = original
-            try emit(.toolCall(call), for: original)
-            processed += 1
-            return
-        }
-        if providerSettingsRequest == original.id { providerSettingsRequest = nil }
-        if preferenceRequest == original.id { preferenceRequest = nil }
-        if configurationCall == result.callID { configurationCall = nil }
-        inputs.remove(original.id)
-        try emit(
-            .control(result.isError ? "application.control.failed" : "application.control.finished"), for: original)
-        processed += 1
-    }
-    private static func encodeSpeechModels(_ models: [String: String]) throws -> String {
-        String(decoding: try JSONEncoder().encode(models), as: UTF8.self)
-    }
 }
