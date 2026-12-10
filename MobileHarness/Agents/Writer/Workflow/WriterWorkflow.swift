@@ -81,36 +81,14 @@ public struct WriterWorkflow: Sendable {
         var previousSignature: String?
         var repetitions = 0
         func absorb(_ revisions: [String]) throws {
-            for text in revisions {
-                guard text.utf8.count <= WriterBudget.revision else { throw WriterFailure.capacity }
-                let requirement = try AgentPrompts.text("Writer/Prompts", "additionalRequirement", ["text": text])
-                currentGoal += "\n" + requirement
-                guard currentGoal.utf8.count <= WriterBudget.context else { throw WriterFailure.capacity }
-                messages[1] = try Self.controlInput(currentGoal, workspace: workspace)
-                messages.append(.init(role: .user, content: requirement))
-            }
+            try Self.absorb(revisions, goal: &currentGoal, messages: &messages, workspace: workspace)
         }
         controlLoop: while true {
             try Task.checkCancellation()
             try absorb(try await revisions())
-            while messages.count > WriterBudget.contextMessages || Self.bytes(messages) > WriterBudget.context {
-                guard messages.count > 3 else { throw WriterFailure.capacity }
-                var end = 3
-                while end < messages.count, messages[end].role == .tool { end += 1 }
-                guard end < messages.count else { throw WriterFailure.capacity }
-                messages.removeSubrange(2..<end)
-            }
-            // One fresh editor observation per request; it is never stored in the history.
-            var requestMessages = messages
-            if controlDomain == .editing, let sample = tools.context {
-                let observation: String
-                do { observation = try await sample() } catch {
-                    try Task.checkCancellation()
-                    observation = "unavailable: " + String(describing: error)
-                }
-                requestMessages.append(
-                    .init(role: .user, content: try AgentPrompts.text("Writer/Prompts", "vimContext") + observation))
-            }
+            try Self.trim(&messages)
+            let requestMessages = try await Self.withEditorObservation(
+                messages, domain: controlDomain, tools: tools)
             let request = try ChatRequest(
                 messages: requestMessages, context: .init(scopeID: scope), temperature: 0.2,
                 tools: controlDomain.toolDefinitions(tools))
@@ -259,16 +237,7 @@ public struct WriterWorkflow: Sendable {
                         recoveryFailures = 0
                     }
                     if ["render", "workspace.search"].contains(call.name) {
-                        // Rendering changes publication preconditions, even without changing source bytes.
-                        // Do not reset the recovery budget or unblock unrelated failed effects.
-                        failedCalls = failedCalls.filter { _, error in
-                            guard let failure = error as? WriterToolFailure else { return true }
-                            if call.name == "workspace.search" {
-                                return failure.context["condition"] != "workspaceSearchRequired"
-                            }
-                            return failure.context["command"] != "finish"
-                                || !failure.description.contains("renderRequired")
-                        }
+                        failedCalls = Self.failuresRemaining(failedCalls, after: call.name)
                     }
                     try await history?.toolOutcome(call.id, output: observation)
                     if generatedContent || WriterToolGroup.fileMutations.contains(call.name) {
@@ -301,19 +270,7 @@ public struct WriterWorkflow: Sendable {
                     }
                 }
             } catch {
-                var failure: any Error = error
-                for call in response.calls where pending.contains(call.id) {
-                    do {
-                        let cause: any Error =
-                            call.id == executing
-                            ? error
-                            : WriterToolFailure(
-                                try AgentPrompts.text("Writer/Prompts", "batchStopped"),
-                                context: ["executed": "false"])
-                        try await Task { try await history?.toolOutcome(call.id, output: nil, error: cause) }.value
-                    } catch { failure = WriterCleanupFailure(primary: failure, cleanup: error) }
-                }
-                throw failure
+                throw await recordUnsettledCalls(response.calls, pending: pending, executing: executing, error: error)
             }
             await completeRound(steps.joined(separator: " · "), tools: tools)
             messages += reminders.map { ChatMessage(role: .user, content: $0) }
@@ -327,6 +284,75 @@ public struct WriterWorkflow: Sendable {
                         images: [image]))
             }
         }
+    }
+    /// Adds accepted user revisions to the pinned goal and the message history, within the context budget.
+    private static func absorb(
+        _ revisions: [String], goal: inout String, messages: inout [ChatMessage], workspace: WriterWorkspaceContext?
+    ) throws {
+        for text in revisions {
+            guard text.utf8.count <= WriterBudget.revision else { throw WriterFailure.capacity }
+            let requirement = try AgentPrompts.text("Writer/Prompts", "additionalRequirement", ["text": text])
+            goal += "\n" + requirement
+            guard goal.utf8.count <= WriterBudget.context else { throw WriterFailure.capacity }
+            messages[1] = try controlInput(goal, workspace: workspace)
+            messages.append(.init(role: .user, content: requirement))
+        }
+    }
+
+    /// Drops the oldest complete assistant/tool groups until the history fits its message and byte budgets.
+    private static func trim(_ messages: inout [ChatMessage]) throws {
+        while messages.count > WriterBudget.contextMessages || bytes(messages) > WriterBudget.context {
+            guard messages.count > 3 else { throw WriterFailure.capacity }
+            var end = 3
+            while end < messages.count, messages[end].role == .tool { end += 1 }
+            guard end < messages.count else { throw WriterFailure.capacity }
+            messages.removeSubrange(2..<end)
+        }
+    }
+
+    /// One fresh editor observation per request; it is never stored in the history.
+    private static func withEditorObservation(
+        _ messages: [ChatMessage], domain: WriterControlDomain, tools: WriterTools
+    ) async throws -> [ChatMessage] {
+        guard domain == .editing, let sample = tools.context else { return messages }
+        let observation: String
+        do { observation = try await sample() } catch {
+            try Task.checkCancellation()
+            observation = "unavailable: " + String(describing: error)
+        }
+        return messages + [
+            .init(role: .user, content: try AgentPrompts.text("Writer/Prompts", "vimContext") + observation)
+        ]
+    }
+
+    /// Rendering and workspace search change publication preconditions, even without changing source bytes.
+    /// The recovery budget is not reset and unrelated failed effects stay blocked.
+    private static func failuresRemaining(_ failed: [String: any Error], after tool: String) -> [String: any Error] {
+        failed.filter { _, error in
+            guard let failure = error as? WriterToolFailure else { return true }
+            if tool == "workspace.search" {
+                return failure.context["condition"] != "workspaceSearchRequired"
+            }
+            return failure.context["command"] != "finish" || !failure.description.contains("renderRequired")
+        }
+    }
+
+    /// Records the outcome of every call that never settled; a recording failure joins the original error.
+    private func recordUnsettledCalls(
+        _ calls: [ChatToolCall], pending: Set<String>, executing: String?, error: any Error
+    ) async -> any Error {
+        var failure: any Error = error
+        for call in calls where pending.contains(call.id) {
+            do {
+                let cause: any Error =
+                    call.id == executing
+                    ? error
+                    : WriterToolFailure(
+                        try AgentPrompts.text("Writer/Prompts", "batchStopped"), context: ["executed": "false"])
+                try await Task { try await history?.toolOutcome(call.id, output: nil, error: cause) }.value
+            } catch { failure = WriterCleanupFailure(primary: failure, cleanup: error) }
+        }
+        return failure
     }
     private func completeRound(_ text: String, tools: WriterTools) async {
         guard !Task.isCancelled, let fact = await requestCounter.takeCompleted() else { return }
