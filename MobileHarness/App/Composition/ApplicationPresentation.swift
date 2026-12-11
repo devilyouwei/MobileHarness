@@ -11,7 +11,7 @@
 
     /// Adapts domain-owned feature controls to UI-owned request ports; App performs no conversions.
     @available(iOS 27, *)
-    @MainActor @Observable public final class ApplicationPresentation: ApplicationRootProviding {
+    @MainActor @Observable public final class ApplicationPresentation: ApplicationRootProviding, SettingsPageProviding {
         private let features: AgentContainer
         private let home: UIHomeContainer
         private let nativeUI: UIContainer
@@ -19,7 +19,7 @@
         private let language: @Sendable () -> AppLanguage
         private let speechDiagnostic: SpeechDiagnosticState?
         public let runtimeLog: RuntimeLogState
-        public let web: WebPageContainer
+        private let settingsPages = SettingsPages()
         public var onHomeVisibilityChanged: (@MainActor (Bool) -> Void)?
         public var onPreparationRequested: (@MainActor () -> Void)?
         public var onInteractionActivityChanged: (@MainActor () -> Void)?
@@ -43,10 +43,13 @@
             self.features = features
             self.nativeUI = nativeUI
             home = nativeUI.home
-            web = nativeUI.web
             runtimeLog = nativeUI.runtimeLog
             self.language = language
             self.speechDiagnostic = speechDiagnostic
+            do {
+                try settingsPages.install(using: self)
+                try HistoryPages.install(in: navigation) { [weak self] in self?.recordDestinations ?? [] }
+            } catch { startupFailure = error }
             updateLanguage()
             features.onModelConfigurationChanged = { [weak self] in self?.onPreparationRequested?() }
         }
@@ -79,7 +82,8 @@
         public var modelResourceControls: any ModelResourcesControlling {
             features.applicationControl.modelResourceControls
         }
-        public var album: UIAlbumContainer { nativeUI.album }
+        public func startupOverlay() -> AnyView { settingsPages.startupOverlay(using: self) }
+        public func prepareStartupOverlay() async { await settingsPages.prepareWelcome(using: self) }
         public var recordDestinations: [AgentRecordDestination] {
             let state = features.memory.historyState
             let controls = features.memory.history
@@ -105,12 +109,11 @@
         func bindWriterArtifacts(_ controls: (any WriterArtifactsControlling)?) {
             writerArtifacts = controls
         }
-        public func cameraPreview() -> AnyView {
-            AnyView(
-                CameraFrameView(state: features.visionPerception.cameraState, showsPose: false).id(
-                    features.visionPerception.cameraState.videoGeneration))
-        }
+        public var audioDetectionState: AudioDetectionState? { session?.audioDetectionState }
+        public var audioDetectionRequests: UIRequests<AudioDetectionInput, Void>? { session?.audioDetectionRequests }
+        public func settingsDidSave() { if session == nil { retry() } }
         public func navigationChanged() {
+            settingsPages.navigationChanged(navigation.path)
             onHomeVisibilityChanged?(nativeUI.navigation.state.path.isEmpty)
         }
         public func prepare(progress: @MainActor (String) -> Void) async throws {

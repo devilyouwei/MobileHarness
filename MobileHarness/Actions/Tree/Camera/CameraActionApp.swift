@@ -7,18 +7,28 @@ import UI
 @Node(path: "Camera", doc: "Camera")
 public final class CameraActionApp: CapabilityModule, CompiledActionApp {
 
-    static func modules(using host: ActionAppHost) -> [any CapabilityModule] {
-        [
-            CameraActionApp(
-                hardware: host.vision.map { CameraHardware(vision: $0) },
-                view: host.ui.flatMap { ui in host.cameraActivity.map { CameraView(ui: ui, activity: $0) } },
-                execution: host.cameraExecution.map { CameraExecution(read: $0) },
-                capture: CameraCapture(camera: host.camera),
-                perception: CameraPerception(camera: host.camera),
-                video: CameraVideo(camera: host.camera),
-                pose: PoseDisplay(pose: host.pose),
-                nativeAlbum: host.album)
-        ]
+    static func bind(
+        vision: VisionContainer?,
+        ui: UIContainer?,
+        cameraActivity: CameraActivityState?,
+        cameraExecution: (@MainActor @Sendable () -> CameraExecutionFacts)?,
+        camera: any CameraControlCapability,
+        pose: any PosePresentationCapability,
+        album: (any PhotoAlbumCapability)?
+    ) -> ActionAppBinding {
+        .init(
+            CameraActionApp.self,
+            [
+                CameraActionApp(
+                    hardware: vision.map { CameraHardware(vision: $0) },
+                    view: ui.flatMap { ui in cameraActivity.map { CameraView(ui: ui, activity: $0) } },
+                    execution: cameraExecution.map { CameraExecution(read: $0) },
+                    capture: CameraCapture(camera: camera),
+                    perception: CameraPerception(camera: camera),
+                    video: CameraVideo(camera: camera),
+                    pose: PoseDisplay(pose: pose),
+                    nativeAlbum: album)
+            ])
     }
 
     private let hardwareSource: CameraHardware?

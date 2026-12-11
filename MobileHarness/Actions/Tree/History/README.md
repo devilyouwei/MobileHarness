@@ -4,6 +4,8 @@
 
 ## Public interface and ownership
 
+[HistoryPages](HistoryPages.swift) registers the Assistant and Writer routes and Settings menu entries. [Presentation](Presentation/) owns the native Assistant and Writer record layouts. App constructs them with the authorized record and artifact query ports supplied by the corresponding Agent. HistoryPages routes to each supplied factory.
+
 HistoryActionApp is the only public Node for this App. Its annotated instance methods expose direct `History.member` addresses. Loading `History` exposes its direct Actions and States, with no intermediate module. Private implementation services receive the same injected business/native owners and retain their original resource, cancellation and cleanup responsibilities. They publish no second Node or declaration catalog.
 
 ```mermaid
@@ -35,6 +37,8 @@ States: `History.presentation`.
 
 ## Source layout
 
+[Reading](Reading/) — Read services project conversation records through injected history ports.
+
 [HistoryActionApp](HistoryActionApp.swift) declares the public members. [HistoryWorkflowBinding](HistoryWorkflowBinding.swift) configures the native workflow with the History page size, dialog identity parser and busy-error mapping. Composition supplies its request handlers.
 
 ## Business contracts
@@ -45,13 +49,13 @@ States: `History.presentation`.
 
 List queries read conversation headers. Detail queries page through indexed messages. Full reads return typed results through a request-private slot that validates the caller and session. Diagnostic images come from the selected invocation log. Clearing that log removes its images while keeping the business record.
 
-[HistoryQueryService](HistoryQueryService.swift) returns at most five conversation headers per call. A detail page holds up to two request or task entries. Header previews retain up to 40 UTF-8 bytes. Detail input and response previews retain up to 80 and 160 bytes respectively, stopping on character boundaries. The next offset advances by the number of returned items.
+[HistoryQueryService](Reading/HistoryQueryService.swift) returns at most five conversation headers per call. A detail page holds up to two request or task entries. Header previews retain up to 40 UTF-8 bytes. Detail input and response previews retain up to 80 and 160 bytes respectively, stopping on character boundaries. The next offset advances by the number of returned items.
 
 Starting a new conversation returns the ID actually archived, if any. Deletion and title updates report the committed outcome. Automatic titles and explicit retries share one worker slot. Shutdown joins that worker, and cancellation preserves any write that already committed.
 
 ### Execution ownership and lifecycle
 
-ApplicationControl submits list metadata, detail and archive paging requests through the request-private `History.readFull` Tool. [HistoryReadAdapter](HistoryReadAdapter.swift) validates the session and request, reads through the injected data port, and returns a typed reply or failure to the originating request. The metadata reply includes the current conversation header, archive headers and any unsaved checkpoint error. Model-facing list and read Actions return their bounded business projections.
+ApplicationControl submits list metadata, detail and archive paging requests through the request-private `History.readFull` Tool. [HistoryReadAdapter](Reading/HistoryReadAdapter.swift) validates the session and request, reads through the injected data port, and returns a typed reply or failure to the originating request. The metadata reply includes the current conversation header, archive headers and any unsaved checkpoint error. Model-facing list and read Actions return their bounded business projections.
 
 The native [history workflow](../../../UI/Settings/ConversationHistoryWorkflow.swift) owns the selected conversation, displayed archive, pagination, loading indicators and errors. It applies a fresh snapshot after a manual mutation. Automatic title jobs persist their result and publish a change notification. Only a subscribed page uses that notification to request updated data.
 

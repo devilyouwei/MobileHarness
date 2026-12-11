@@ -1,0 +1,36 @@
+# Action App ownership verification
+
+The [technical requirements](../requirements/technical/Action-App-Cohesion.md#delivery-milestones) define the exit criteria. The [Actions checklist](../../MobileHarness/Actions/TODO.md#action-app-ownership-and-ui-integration) tracks delivery.
+
+## Evidence on 2026-12-12
+
+| Area | Evidence | Scope |
+| --- | --- | --- |
+| Source layout | The index regression suite passed 16 cases after the initial moves. | Generated App discovery, bilingual instructions, resource ownership and canonical declarations. |
+| Assembly | The production path consumes App bindings keyed by compiled metatype. Editor, Vim and Web share the connected workspace through explicit ports. | The public compatibility constructor still supports external hosts. |
+| Collaborative input | Album exposes a selection identity checked again after window focus. The cross-input regression switches the selected photo before replaying the previous command. | The tests cover shared selection, stale identity and a window hidden during asynchronous focus. Native page navigation has a separate UI test. |
+| Simulator compilation | All five schemes passed after the final native record layouts moved to History. The app scheme verified resources and localized guides. | Debug simulator build for both supported architectures. |
+| Engineering suite | The final `./scripts/check.sh` run passed. Swift Testing reported 2,311 tests across 20 runs. All 26 Python checks passed. | Includes boundary checks, formatting, the 1,304-test integration group, the separate 223-test runtime group and project/plist validation. |
+| Signed iPhone build | The physical-device scheme compiled, linked and signed. Resource checks verified 52 Action documentation tables, 58 Agent assets, the embedded Live Activity and both languages. | Build only. The application was not installed on the paired phone. |
+| Physical devices and real models | The paired iPhone reported that a passcode was required. No live capture, physical motion or model experiment was performed. | Physical camera and microphone transitions, Bluetooth device behavior and physical touch remain open. Simulator accessibility and navigation are covered below. |
+
+A clean source copy compiled the Notes fixture, its child and two localized guides. A subsequent private method rename and guide edit rebuilt incrementally. Removing the App and rebuilding removed its metatype and guide from the generated index. The final independent simulator composition run passed and confirmed 25 Nodes, 176 Actions, 51 States and five host-only entries, the Album and record Settings rows, the active page removal guard, provider persistence and repeated shutdown.
+
+The Notes fixture installed its nested Action and State through the same document instance. The test rejected missing, repeated and unused connected bindings and accepted an explicitly disabled App. An intermediate engineering run reported 21 issues across five tests. Both language variants passed the static prompt budget after the Album guide edit. Three timing-sensitive groups passed in the focused run. The history cancellation case first passed in isolation, then passed in the full suite with the main engineering phase running serially.
+
+The simulator also exercised partial installation with an existing renderer, rollback of the new page and menu, busy retirement, successful retirement and reinstallation. The [production composition probe](../../Tests/App/Composition/ProductionCompositionAcceptance.swift) runs these assertions.
+
+On a fresh iPhone 17 Pro simulator running iOS 27.0, XCUITest tapped the Settings gear, checked menu order and accessibility labels, opened Album, verified its import control, returned to Settings, and opened Assistant and Writer records. After moving the final record layouts, the first runner terminated before establishing a test connection. The isolated repeat passed in 25.883 seconds with zero failures or skips. The final result bundle at `build/ActionAppHistoryPages-20261212.xcresult` includes screenshots and the event trace. Reproduce the test with `WRITER_UI_ONLY_TEST=testAppOwnedSettingsPages` and the [simulator runner](../../scripts/simulator/test-writer-records-simulator.sh).
+
+The research-tool regression suite and real-model experiments were not run for this change.
+
+## Device resource handoff
+
+The engineering fixtures exercise recording preparation cancellation and release of the prior audio session, scheduled speech under contention, and Bluetooth cancellation and motor-resource cleanup. See [camera handoff](../../Tests/Actions/Camera/CameraEnhancementTests.swift), [speech playback](../../Tests/Actions/Speech/SpeechPlaybackTests.swift) and [Bluetooth handoff](../../Tests/Actions/NexArm/NexArmBluetoothIntegrationTests.swift). On-device acceptance still requires an unlocked phone and the relevant peripherals. The [native camera procedure](../../Tests/UI/Camera/ManualAcceptance.md) covers permissions, capture, scene transitions and media disposition.
+
+## Reproduce the App addition check
+
+1. Use a disposable source copy with the original Package.resolved, project, resources, license files and build scripts. Copy the [Notes source](../../Tests/Actions/Contracts/NotesActionApp.swift) into `MobileHarness/Actions/Tree/Notes/NotesActionApp.swift`. Its test-target import of Actions can be removed when compiling in Actions.
+2. Add `Resources/Instructions.en.md` and `Resources/Instructions.zh-Hans.md` in Notes. Begin each with `<!-- path: Notes.Document -->` and follow it with a different localized sentence.
+3. Build MobileHarnessSimulator for the iOS simulator with an empty derived data directory. Check that the generated CompiledAppIndex.swift contains one NotesActionApp entry and both Notes.Document guides. Rename the private Swift method while preserving its annotated Action name, edit one guide and rebuild with the same derived data. Check the updated text in the generated file.
+4. Remove only the fixture App from that copy and rebuild with the same derived data. Verify that both its entry and its documentation disappear. The [runtime test](../../Tests/Actions/Contracts/ActionAuthoringTests.swift) independently exercises its bound Tool and State reader.

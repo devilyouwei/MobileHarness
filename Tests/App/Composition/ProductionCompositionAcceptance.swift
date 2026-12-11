@@ -1,5 +1,5 @@
 #if APP_COMPOSITION_ACCEPTANCE && os(iOS)
-    import Actions
+    @testable import Actions
     import AgentCore
     import Agents
     import Foundation
@@ -32,6 +32,42 @@
 
         private func require(_ condition: Bool, _ message: String) throws {
             if !condition { throw CompositionAcceptanceFailure.assertion(message) }
+        }
+
+        private func verifySurfaceLifecycle() throws {
+            let navigation = NavigationState()
+            let windows = WindowState()
+            let execution = WindowExecutionService(state: windows, lifecycles: [:])
+            let scope = AppSurfaceInstallation(navigation: navigation, windows: windows, execution: execution)
+            guard let route = AppDestination(rawValue: "appPage:Fixture.Document") else {
+                throw CompositionAcceptanceFailure.assertion("Invalid fixture route")
+            }
+            let kind = WindowContent(rawValue: "fixture")
+            let menu = SettingsPageEntry.Label(icon: "doc", accessibilityID: "fixture.document") { _ in "Document" }
+            func contribute(_ scope: AppSurfaceInstallation) throws {
+                try scope.page(route, menu: menu) { Text("Document") }
+                try scope.window(kind) { _ in AnyView(Text("Document")) }
+            }
+            try windows.register(kind) { _ in AnyView(EmptyView()) }
+            do {
+                try scope.install(contribute)
+                throw CompositionAcceptanceFailure.assertion("Accepted a duplicate window renderer")
+            } catch WindowError.busy {}
+            try require(navigation.settingsPages.isEmpty, "Partial installation left a menu entry")
+            try windows.unregister(kind)
+            try scope.install(contribute)
+            navigation.show(route)
+            try require(navigation.path == [.settings, route], "Contributed page lost its parent")
+            do {
+                try scope.retire()
+                throw CompositionAcceptanceFailure.assertion("Retired a visible page")
+            } catch WindowError.busy {}
+            try require(navigation.settingsPages.map(\.id) == [route], "Busy retirement changed the menu")
+            navigation.show(nil)
+            try scope.retire()
+            try require(navigation.settingsPages.isEmpty, "Retired menu entry remained")
+            try scope.install(contribute)
+            try scope.retire()
         }
 
         private func verifyAgentScope(_ services: ServiceFactories.Services, isolatedRoot: URL) throws {
@@ -135,6 +171,7 @@
             }
             guard let services = created else { throw CompositionAcceptanceFailure.assertion("Missing factory scope") }
             do {
+                try verifySurfaceLifecycle()
                 try verifyAgentScope(services, isolatedRoot: root.appendingPathComponent("isolated"))
                 composition.setForeground(true)
                 // The UI bootstrap must use the same production ModuleRegistration graph.
@@ -146,6 +183,17 @@
                 try require(services.registry.ui() === services.uiContainer, "UI scope mismatch")
                 try require(
                     composition.features.navigation === services.uiContainer.navigation.state, "Navigation not wired")
+                let navigation = composition.features.navigation
+                let menus = navigation.settingsPages.map(\.id)
+                try require(
+                    menus == [.album, .assistantHistory, .writerHistory], "Unexpected contributed Settings rows")
+                navigation.show(.album)
+                try require(navigation.path == [.settings, .album], "Album lost its Settings parent")
+                do {
+                    try navigation.unregisterPage(.album)
+                    throw CompositionAcceptanceFailure.assertion("Removed the active Album destination")
+                } catch PresentationCaptureError.busy {}
+                navigation.show(nil)
                 // Goes through the installed UI request consumer and actual settings persistence.
                 let tree = try inventory(services.actions)
                 try await verifyProvider(services)

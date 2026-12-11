@@ -14,14 +14,13 @@ import UI
         static let windowContent = WindowContent(rawValue: "editor")
         let requests = UIRequests<EditorWindowRequest, String>(producer: "editor.window")
         private var documents: [WorkspaceID: EditorDocument] = [:]
-        func registerEditor() throws {
-            try windows.register(Self.windowContent) { [weak self] item in
+        func registerEditor(in installation: AppSurfaceInstallation) throws {
+            try installation.window(Self.windowContent, lifecycle: self) { [weak self] item in
                 guard let self, let id = bindings.first(where: { $0.value == item.id })?.key,
                     let document = documents[id]
                 else { return AnyView(ProgressView()) }
                 return AnyView(EditorWindow(document: document, requests: requests))
             }
-            requests.setAvailable(true)
         }
     #endif
     private let indexedPaths: @Sendable (WorkspaceID) async throws -> [String]

@@ -1,5 +1,6 @@
 #if os(iOS)
     import SwiftUI
+    import UI
 
     @MainActor struct WakeNameSettings: View {
         @Environment(\.locale) private var locale
@@ -7,9 +8,9 @@
         let state: AudioDetectionState
         let detection: UIRequests<AudioDetectionInput, Void>
         let modelReady: Bool
-        @State private var name: String?
-        @State private var editing = false
-        @State private var error: String?
+        @FeatureViewState private var name: String?
+        @FeatureViewState private var editing = false
+        @FeatureViewState private var error: String?
 
         var body: some View {
             Button {
@@ -42,25 +43,25 @@
         let state: AudioDetectionState
         let detection: UIRequests<AudioDetectionInput, Void>
         let modelReady: Bool
-        @State private var id = UUID()
-        @State private var name = ""
-        @State private var hadProfile = false
-        @State private var wakeWhenCalled = true
-        @State private var interruptWhenCalled = true
-        @State private var initial: WakeNameViewValue?
+        @FeatureViewState private var id = UUID()
+        @FeatureViewState private var name = ""
+        @FeatureViewState private var hadProfile = false
+        @FeatureViewState private var wakeWhenCalled = true
+        @FeatureViewState private var interruptWhenCalled = true
+        @FeatureViewState private var initial: WakeNameViewValue?
         @FocusState private var editingName: Bool
-        @State private var progress = WakeNameProgress()
-        @State private var runID: UUID?
-        @State private var nameBeforeRun = ""
+        @FeatureViewState private var progress = WakeNameProgress()
+        @FeatureViewState private var runID: UUID?
+        @FeatureViewState private var nameBeforeRun = ""
         @Environment(\.accessibilityReduceMotion) private var reduceMotion
-        @State private var editingSamples = false
-        @State private var busy = false
-        @State private var opened = false
-        @State private var error: String?
-        @State private var capture: Task<Void, Never>?
-        @State private var replyText = ""
-        @State private var quietSeconds = 60
-        @State private var needsNewRecordings = false
+        @FeatureViewState private var editingSamples = false
+        @FeatureViewState private var busy = false
+        @FeatureViewState private var opened = false
+        @FeatureViewState private var error: String?
+        @FeatureViewState private var capture: Task<Void, Never>?
+        @FeatureViewState private var replyText = ""
+        @FeatureViewState private var quietSeconds = 60
+        @FeatureViewState private var needsNewRecordings = false
 
         var body: some View {
             NavigationStack {

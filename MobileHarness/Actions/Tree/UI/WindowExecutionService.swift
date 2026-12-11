@@ -34,7 +34,9 @@ extension WindowContentLifecycle {
     public func register(_ kind: WindowContent, lifecycle: @escaping @MainActor (UUID) -> (any WindowContentLifecycle)?)
         throws
     {
-        guard !stopped, lifecycles[kind.rawValue] == nil else { throw WindowError.busy }
+        guard !stopped, lifecycles[kind.rawValue] == nil,
+            !state.windows.contains(where: { $0.content == kind.rawValue })
+        else { throw WindowError.busy }
         lifecycles[kind.rawValue] = lifecycle
     }
     public func unregister(_ kind: WindowContent) throws {

@@ -50,7 +50,6 @@ public enum AlbumReply: Sendable {
 
 @MainActor @Observable public final class UIAlbumContainer {
 
-    public let browser = AlbumBrowser()
     public let requests = UIRequests<AlbumInput, AlbumReply>(producer: "ui.album")
     public private(set) var items: [AlbumPhoto] = []
     public private(set) var next: AlbumPageToken?
@@ -170,10 +169,17 @@ public enum AlbumReply: Sendable {
         }
     }
     func stop() async {
-        browser.close()
         mutation?.cancel()
         await mutation?.value
         requests.stop()
         generation = UUID()
+    }
+}
+
+extension WindowState {
+    public func presentAlbum() async throws -> UUID {
+        try Task.checkCancellation()
+        guard available, isHostVisible else { throw WindowError.unavailable }
+        return try await present(content: .album, title: "Album", icon: .system(name: "photo.on.rectangle"))
     }
 }

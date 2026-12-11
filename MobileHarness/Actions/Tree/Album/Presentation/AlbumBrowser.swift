@@ -2,6 +2,7 @@ import AVFoundation
 import Foundation
 import ImageIO
 import Observation
+import UI
 
 @MainActor @Observable public final class AlbumBrowser {
     public enum Media {
@@ -13,11 +14,13 @@ import Observation
     public private(set) var image: CGImage?
     public private(set) var player: AVPlayer?
     public private(set) var revision = UUID()
+    private var selectionSequence: UInt64 = 0
+    public var selectionID: String { "selection_" + String(selectionSequence) }
     private var presented: UUID?
     var scrollID: String?
-    var items: [AlbumPhoto] = []
-    var cursor: AlbumPageToken?
-    var loaded = false
+    private(set) var items: [AlbumPhoto] = []
+    private(set) var cursor: AlbumPageToken?
+    private(set) var loaded = false
     private(set) var loading = false
     private var libraryGeneration = UUID()
 
@@ -50,6 +53,11 @@ import Observation
         loaded = true
     }
 
+    func setPhotoScale(_ scale: Double) {
+        guard image != nil, scale.isFinite else { return }
+        photoScale = min(4, max(1, scale))
+    }
+
     public func zoomPhoto(to scale: Double) throws {
         guard image != nil else { throw WindowError.missing }
         guard scale.isFinite, (1...4).contains(scale) else { throw PresentationCaptureError.invalidValue }
@@ -57,6 +65,7 @@ import Observation
     }
 
     public func grid() {
+        selectionSequence += 1
         revision = UUID()
         player?.pause()
         player = nil
@@ -141,13 +150,5 @@ import Observation
             guard ContinuousClock.now < deadline else { throw WindowError.unavailable }
             try await Task.sleep(for: .milliseconds(30))
         }
-    }
-}
-
-extension WindowState {
-    public func presentAlbum() async throws -> UUID {
-        try Task.checkCancellation()
-        guard available, isHostVisible else { throw WindowError.unavailable }
-        return try await present(content: .album, title: "Album", icon: .system(name: "photo.on.rectangle"))
     }
 }

@@ -4,6 +4,8 @@
 
 ## Public interface and ownership
 
+[SpeechAssembly](SpeechAssembly.swift) constructs the voice session and diagnostic execution from the injected audio, model, storage and presentation ports. Container shutdown cancels and joins their work.
+
 SpeechActionApp owns the root speaking and listening controls and their State readers. Loading `Speech` exposes those direct members. Its Playback child owns audio playback and gain, and its Detection child owns retained diagnostic observations. Child nodes are expanded on demand. The execution endpoint shares a single voice session across the root and children.
 
 ```mermaid
@@ -36,6 +38,10 @@ The speaking policy binding supplies change notifications for Speech.speaking af
 The root, Playback and Detection each own their localization catalog in their respective Resources directory. [Instructions](Resources/Instructions.en.md) contains the combined workflows. No startup loading policy is declared by this App. State readers observe existing owners and never activate native services for reflection. Host binding omits unavailable capabilities.
 
 ## Source layout
+
+[Detection](Detection/) — Detection owns the diagnostic capture transaction, measurements and retained observations.
+
+[Playback](Playback/) — Playback owns the player commands, gain control and audio drain.
 
 SpeechActionApp.swift owns the root declaration and binds both children. Files ending in Commands.swift implement grouped business operations; files ending in Readings.swift implement observations and their reflected value types. Other source files retain the business services, native adapters, resources and algorithms named below. [Playback](Playback/) owns its Action declarations and catalog. [Detection](Detection/) owns its State declaration and catalog.
 
@@ -84,7 +90,7 @@ The native speech check uses [SpeechDiagnosticWorkflow](SpeechDiagnosticWorkflow
 
 [SpeechPlayerCommands.swift](Playback/SpeechPlayerCommands.swift) validates arguments, maps parsing errors to missingAudio and checks cancellation before and after playback. Both routes to speak claim the exclusive speech.playback resource. A direct Tool fails busy when another call owns it. A scheduled reply retains its Speech channel position until the current use releases it. setVolume can run while speak holds the resource. The endpoint retains the target gain and synchronizes it when the voice service binds.
 
-[SpeechPlayback.swift](SpeechPlayback.swift) borrows the reserved handle while Assistant continues to produce PCM. Cancellation joins producer cleanup and native playback. Each scheduled execution registers its own SpeechPlaybackControl. Pause and resume wait for the native transition. PlatformKit applies the gain and fades in place. Assistant uses gain 1 for normal volume and 0.35 for attenuation.
+[SpeechPlayback.swift](Playback/SpeechPlayback.swift) borrows the reserved handle while Assistant continues to produce PCM. Cancellation joins producer cleanup and native playback. Each scheduled execution registers its own SpeechPlaybackControl. Pause and resume wait for the native transition. PlatformKit applies the gain and fades in place. Assistant uses gain 1 for normal volume and 0.35 for attenuation.
 
 Playback registers the audio ID before submitting the first PCM block and reports native start and completion under that identity. VoiceNativeEffects observes first scheduling and drain and joins notification cleanup. The root session owns listening policy. Agents/SpeechPerception owns speech-onset decisions during full-duplex playback.
 
@@ -112,10 +118,10 @@ Actions owns the native microphone scope and presentation task. SpeechPerception
 
 | File | Responsibility |
 | --- | --- |
-| [AudioDetectionCapabilities.swift](AudioDetectionCapabilities.swift) | Execution ports and measurements produced by the role |
-| [AudioDetectionPresentation.swift](AudioDetectionPresentation.swift) | Readiness, UI generation and completion |
-| [AudioDetectionExecution.swift](AudioDetectionExecution.swift) | Preparation, capture facts and cleanup |
-| [SpeechDetectionOperation.swift](SpeechDetectionOperation.swift) | Function arguments, execution and completion values |
+| [AudioDetectionCapabilities.swift](Detection/AudioDetectionCapabilities.swift) | Execution ports and measurements produced by the role |
+| [AudioDetectionPresentation.swift](Detection/AudioDetectionPresentation.swift) | Readiness, UI generation and completion |
+| [AudioDetectionExecution.swift](Detection/AudioDetectionExecution.swift) | Preparation, capture facts and cleanup |
+| [SpeechDetectionOperation.swift](Detection/SpeechDetectionOperation.swift) | Function arguments, execution and completion values |
 
 The owning Speech app binds the standard function input. The Actions Shell schedules work and arbitrates resources; native microphone permission remains a platform concern. Peer-to-peer Agent messaging remains a Gateway concern and does not pass through Speech. [Speech app](SpeechActionApp.swift) · [Actions module](../../README.md)
 

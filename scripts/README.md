@@ -4,7 +4,7 @@ Run the commands from the repository root. The root scripts orchestrate the owni
 
 | Entry | Responsibility |
 | --- | --- |
-| [check.sh](check.sh) | Check boundaries and Swift formatting, run offline Python regressions and both Swift test phases, and validate plists. Real-model runs are separate. |
+| [check.sh](check.sh) | Check boundaries and Swift formatting, run offline Python regressions and both Swift test phases, and validate plists. The engineering phase explicitly serializes Swift Testing cases with short fixture deadlines. Real-model runs are separate. |
 | [build-ios.sh](build-ios.sh) | Build five simulator schemes with locked dependencies and verify packaged resources. Set MOBILEHARNESS_SIMULATOR_DERIVED_DATA to override DerivedData. |
 | [build-device.sh](build-device.sh) | Build the signed MobileHarness scheme for iOS into build/DeviceDerivedData (override with MOBILEHARNESS_DEVICE_DERIVED_DATA), verify the code signature and packaged resources, and with `--install <device>` install through devicectl. Requires the ignored Config/Local.xcconfig. |
 
@@ -62,7 +62,7 @@ Native reference tools require their respective models and Python SDKs and run s
 | [test-webkit-simulator.sh](simulator/test-webkit-simulator.sh) | Link the minimal WebKit host in Tests/UI/Window against the simulator UI module and bundle, install it on WEBKIT_SIMULATOR_ID (default booted) and collect the result within 55 seconds. It reuses MOBILEHARNESS_SIMULATOR_DERIVED_DATA when available. |
 | [test-writer-records-simulator.sh](simulator/test-writer-records-simulator.sh) | Run WriterRecordsUITests against synthetic SQLite and workspace fixtures and preserve xcresult screenshots. |
 
-Writer requires WRITER_SIMULATOR_ID and WRITER_SIMULATOR_SEED on an isolated simulator. It refuses to overwrite an existing database. WRITER_UI_ONLY_TEST selects a test and MOBILEHARNESS_SIMULATOR_APP selects the App.
+Writer requires WRITER_SIMULATOR_ID on an isolated simulator. Record-detail tests also require WRITER_SIMULATOR_SEED. The independent testAppOwnedSettingsPages case exercises Album and record navigation on a fresh installation. It refuses to overwrite an existing database. WRITER_UI_ONLY_TEST selects a test and MOBILEHARNESS_SIMULATOR_APP selects the App.
 
 The composition script creates a fresh supported iPhone simulator, fails after 180 seconds without a result and deletes the simulator on exit. Its ad hoc simulator build supplies an isolated application identifier for the Provider Keychain save/readback. It builds with APP_COMPOSITION_ACCEPTANCE and writes composition-acceptance.json under build/CompositionAcceptanceDerivedData by default. Override the location with MOBILEHARNESS_COMPOSITION_DERIVED_DATA. This preserves normal startup and the regular build-ios.sh product.
 

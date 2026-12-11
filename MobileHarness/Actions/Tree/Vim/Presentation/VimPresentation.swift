@@ -46,7 +46,15 @@ public final class VimWindowDirectory: Sendable {
     #if os(iOS)
         /// Install the Vim renderer with the generic window host.
         public func register() throws {
-            try windows.register(Self.windowContent) { [weak self] item in
+            try windows.register(Self.windowContent, renderer: renderer)
+        }
+
+        func register(in installation: AppSurfaceInstallation) throws {
+            try installation.window(Self.windowContent, renderer: renderer)
+        }
+
+        private var renderer: WindowState.Renderer {
+            { [weak self] item in
                 guard let self, let key = bindings.first(where: { $0.value == item.id })?.key,
                     let model = models[key]
                 else { return AnyView(ProgressView()) }

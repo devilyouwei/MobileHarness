@@ -5,8 +5,12 @@ import UI
 
 @Node(path: "Expression", doc: "Expression")
 public final class ExpressionActionApp: CapabilityModule, CompiledActionApp {
-    static func modules(using host: ActionAppHost) -> [any CapabilityModule] {
-        [ExpressionActionApp(presentation: host.presentation, loading: host.loading, ui: host.ui)]
+    static func bind(
+        presentation: any ExpressionPresentationCapability,
+        loading: (any LoadingExpressionPresentationCapability)?,
+        ui: UIContainer?
+    ) -> ActionAppBinding {
+        .init(ExpressionActionApp.self, [ExpressionActionApp(presentation: presentation, loading: loading, ui: ui)])
     }
 
     private let ui: UIContainer?

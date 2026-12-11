@@ -35,6 +35,12 @@ States: `Camera.hardware`, `Camera.presentation`, `Camera.execution`, `Camera.pr
 
 ## Source layout
 
+[Media](Media/) — Output handlers validate media and use injected storage and album interfaces.
+
+[Preview](Preview/) — Preview and pose presentation own display projections and consume native observations.
+
+[Capture](Capture/) — Photo and movie transactions validate readiness, coordinate capture and join completion.
+
 All Swift files live directly in this App directory. CameraActionApp.swift owns self-description and binding. Files ending in Commands.swift implement grouped business operations; files ending in Readings.swift implement observations and their reflected value types. Other source files retain the business services, native adapters, resources and algorithms named below. Implementation grouping does not create model-visible path components.
 
 ## Business contracts
@@ -53,20 +59,20 @@ Gateway delivers calls to registered functions. Agents chooses requests and poli
 | --- | --- |
 | [ActionNamespaces.swift](../../Support/Contracts/ActionNamespaces.swift) | Shared lens/type namespace; callable implementations belong to the ordinary services below |
 | [CameraCapabilities.swift](../../Support/Contracts/CameraCapabilities.swift) | Camera interface, capture argument ranges, lens types, receipts and failures |
-| [CameraPerceptionCommands.swift](CameraPerceptionCommands.swift) | Background vision and tracking commands openVision, closeVision, retryVision and flipVision, published directly under Camera |
+| [CameraPerceptionCommands.swift](Preview/CameraPerceptionCommands.swift) | Background vision and tracking commands openVision, closeVision, retryVision and flipVision, published directly under Camera |
 | [CameraCoordinator.swift](CameraCoordinator.swift) | Coordinator for capture, resource leases, previews, pose and public facts |
 | [CameraExecutionEndpoint.swift](CameraExecutionEndpoint.swift) | Invocation identity, session admission and typed receipts |
-| [CameraInteractionWorkflow.swift](CameraInteractionWorkflow.swift) | Single-slot UI submission, busy state and actual errors |
+| [CameraInteractionWorkflow.swift](Capture/CameraInteractionWorkflow.swift) | Single-slot UI submission, busy state and actual errors |
 | [CameraActionApp.swift](CameraActionApp.swift) | Bindings for camera and album functions |
-| [CameraRecordingSession.swift](CameraRecordingSession.swift) | Recording startup, completion and disposition, with native configuration and rollback shared with settings |
-| [CameraPhotoSession.swift](CameraPhotoSession.swift) | Photo capture and disposition tasks, preview identity, presentation acknowledgment and feedback scopes |
-| [CameraPreviewStore.swift](CameraPreviewStore.swift) | Original image catalog, latest and explicit selections, analysis image preparation and batch save |
+| [CameraRecordingSession.swift](Capture/CameraRecordingSession.swift) | Recording startup, completion and disposition, with native configuration and rollback shared with settings |
+| [CameraPhotoSession.swift](Capture/CameraPhotoSession.swift) | Photo capture and disposition tasks, preview identity, presentation acknowledgment and feedback scopes |
+| [CameraPreviewStore.swift](Preview/CameraPreviewStore.swift) | Original image catalog, latest and explicit selections, analysis image preparation and batch save |
 | [CameraRuntimePorts.swift](CameraRuntimePorts.swift) | Injected resource arbitration interface and runtime dependencies; perception connections are supplied by App composition |
-| [CameraStorageFactory.swift](CameraStorageFactory.swift) | Repository injection and photo retention policy selection |
-| [CameraCaptureWorkflow.swift](CameraCaptureWorkflow.swift) | PhotoDispositionWorkflow preserves committed saves alongside cue failures. Recording reuses the canonical open Action, stops on preparation failure and returns the actual recording receipt. |
-| [CameraCaptureCommands.swift](CameraCaptureCommands.swift) | Argument validation, capability calls and completion values |
-| [CameraVideoCommands.swift](CameraVideoCommands.swift) | Recording and video disposition commands |
-| [PhotoAlbumService.swift](PhotoAlbumService.swift) | Private album request binding and service |
+| [CameraStorageFactory.swift](Media/CameraStorageFactory.swift) | Repository injection and photo retention policy selection |
+| [CameraCaptureWorkflow.swift](Capture/CameraCaptureWorkflow.swift) | PhotoDispositionWorkflow preserves committed saves alongside cue failures. Recording reuses the canonical open Action, stops on preparation failure and returns the actual recording receipt. |
+| [CameraCaptureCommands.swift](Capture/CameraCaptureCommands.swift) | Argument validation, capability calls and completion values |
+| [CameraVideoCommands.swift](Capture/CameraVideoCommands.swift) | Recording and video disposition commands |
+| [PhotoAlbumService.swift](Media/PhotoAlbumService.swift) | Private album request binding and service |
 
 ### State, completion and cleanup
 
@@ -217,4 +223,4 @@ CameraPerception controls background visual demand. PoseDisplay sends camera-own
 
 PoseOverlay encodes each joint as three integers. Coordinates use ten-thousandths of the image dimensions and confidence uses thousandths. The action validates rotation, timestamp, payload size and the 17 joints per detected person. An empty people array clears the overlay. Timing statistics describe inference and queueing before the renderer receives the result.
 
-[PoseDisplay.showPose](PoseDisplayCommands.swift) accepts at most 3,000 UTF-8 bytes and six people. Rotation must be a quarter-turn index from 0 to 3. Each coordinate must be within −10,000 to 20,000 and each confidence within 0 to 1,000. A malformed joint or invalid timing statistic rejects the entire update before presentation.
+[PoseDisplay.showPose](Preview/PoseDisplayCommands.swift) accepts at most 3,000 UTF-8 bytes and six people. Rotation must be a quarter-turn index from 0 to 3. Each coordinate must be within −10,000 to 20,000 and each confidence within 0 to 1,000. A malformed joint or invalid timing statistic rejects the entire update before presentation.

@@ -25,7 +25,7 @@ import Foundation
     }
 
     /// Gallery rendering owns only bounded thumbnails and the current page/neighbors.
-    @MainActor struct CameraGalleryView: View {
+    @MainActor package struct CameraGalleryView: View {
         @Environment(\.locale) private var appCopyLocale
         private var appCopy: AppLanguage { AppLanguage(preferredLanguage: appCopyLocale.identifier) }
         @Bindable var camera: CameraState
@@ -38,7 +38,11 @@ import Foundation
         private var ids: [String] { camera.previews.map(\.id) }
         private var index: Int { CameraGalleryNavigation.index(selected, in: ids) }
         private var item: CameraPreviewItem? { camera.previews.indices.contains(index) ? camera.previews[index] : nil }
-        var body: some View {
+        package init(camera: CameraState, controls: any CameraControlling) {
+            self.camera = camera
+            self.controls = controls
+        }
+        package var body: some View {
             ZStack(alignment: .bottomTrailing) {
                 if !ids.isEmpty {
                     Button {
@@ -163,11 +167,12 @@ import Foundation
 
     }
 
-    @MainActor struct CapturedPhotoView: View {
+    @MainActor package struct CapturedPhotoView: View {
         @Bindable var photo: CapturedPhotoPresentation
         @State private var small = false
         @Environment(\.accessibilityReduceMotion) private var reduceMotion
-        var body: some View {
+        package init(photo: CapturedPhotoPresentation) { self.photo = photo }
+        package var body: some View {
             GeometryReader { geometry in
                 Image(uiImage: photo.image).resizable().scaledToFit()
                     .frame(width: small ? 72 : geometry.size.width, height: small ? 94 : geometry.size.height)

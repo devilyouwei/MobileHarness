@@ -26,7 +26,7 @@ flowchart TD
 
 ## Source layout and resources
 
-All Swift files live at the App root. AlbumActionApp.swift owns annotations and binding; AlbumCatalogReadings.swift observes catalog paging; AlbumLibraryCommands.swift queries the collected index; AlbumWindowCommands.swift wraps the window service and defines reflected selection fields. AlbumWindowService.swift retains native window/playback lifetime. [Resources](Resources/) holds Album.xcstrings with direct member keys; [Instructions](Resources/Instructions.en.md) teaches discovery and playback.
+[Presentation](Presentation/) owns the native Settings album page and collaborative Home window. AlbumAssembly registers both on the main actor. The page retains its own draft and detail selection. The window shares one AlbumBrowser with its semantic commands. AlbumActionApp.swift owns annotations and binding; AlbumCatalogReadings.swift observes catalog paging; AlbumLibraryCommands.swift queries the collected index; AlbumWindowCommands.swift wraps the window service and defines reflected selection fields. AlbumWindowService.swift retains native window/playback lifetime. [Resources](Resources/) holds Album.xcstrings with direct member keys; [Instructions](Resources/Instructions.en.md) teaches discovery and playback.
 
 ## Query and window contracts
 
@@ -34,6 +34,6 @@ The default tool response includes the query result and its continuation cursor.
 
 Album.open opens the singleton Home window. openPhoto/playVideo select collected media by ID, opening or focusing that window. Reading originals and resolving video URLs require MediaStore membership. Presentation and playback acknowledgments precede success. Minimize pauses playback; closing releases selection. Unloading capabilities changes visibility independently of window lifetime. The settings album keeps its internal attachment-based capability.
 
-Album.zoomPhoto accepts an absolute scale from 1 through 4 on the selected photo. Touch and semantic zoom share that scale. Grid, video, and closed selections cannot receive photo zoom.
+Album.zoomPhoto accepts an absolute scale from 1 through 4 on the selected photo. A caller can pass the observed selectionID to zoomPhoto, pause, resume or back. Replacing a selection invalidates that ID. Focus operations recheck Home visibility and the selection after suspension. A hidden Home rejects control calls. Touch and semantic zoom share that scale. Grid, video, and closed selections cannot receive photo zoom.
 
 Album.catalog projects catalog paging and operation facts. Album.selection observes the window reference, selected media ID, kind, playback status and photo magnification from the same service used by Actions; a closed window returns null. Readers never activate services. No startup loading policy is declared by this App.

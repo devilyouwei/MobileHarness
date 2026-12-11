@@ -21,7 +21,8 @@ fi
 # Both phases execute: filtering in the first phase is not a skipped acceptance result.
 runtime_suites='LiveRuntimeTests|NativePresentationTests'
 test_status=0
-swift test "${test_args[@]}" --skip "$runtime_suites" || test_status=1
+# Swift Testing otherwise schedules ungrouped fixture cases concurrently, including short deadline checks.
+swift test "${test_args[@]}" --no-parallel --skip "$runtime_suites" || test_status=1
 swift test "${test_args[@]}" --filter "$runtime_suites" || test_status=1
 plutil -lint MobileHarness.xcodeproj/project.pbxproj MobileHarness/Resources/PrivacyInfo.xcprivacy Config/MobileHarness.entitlements Config/AppInfo.plist Config/IslandInfo.plist
 

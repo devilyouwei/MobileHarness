@@ -32,6 +32,8 @@ Loading and unloading change caller visibility. The host controls service lifeti
 
 The `window` Action (command: focus, minimize, maximize, restore or close) and the `move` Action support scheduled Action and direct/returning Tool bindings. Finite transitions wait for UIKit receipts, fenced by UI revision/generation, and return Void on success. The caller still receives a typed execution completion. Invalid identity, closed root, resource/permission failure, busy domain and cleanup failures propagate.
 
+Each installed App registers its renderer and lifecycle provider for its window kind through [AppSurfaceInstallation](../../Composition/AppSurfaceInstallation.swift). Registration of either side rolls back if the other side fails. A live instance prevents retirement of its kind.
+
 WindowContentLifecycle.beginWindowTransition/endWindowTransition bracket lifecycle work and real UI completion. Domains can fence new device operations and join existing work before a presentation handoff. Default implementations are no-ops for content without such coordination. Failure/cancellation always releases a successfully acquired transition scope; minimized/restore semantics remain domain-owned.
 
 Window Action parameters use canonical window_N strings. WindowExecutionService resolves them through WindowState before native lifecycle/animation work; internal UUIDs remain private. No parsing fallback accepts UUID Action parameters.

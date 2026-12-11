@@ -109,20 +109,21 @@ public struct HistoryRequestNavigation {
 /// Page-owned read: one active read and one latest candidate, never a chain of waiting tasks.
 @MainActor
 @Observable
-final class HistoryMessageLoader {
+package final class HistoryMessageLoader {
+    package init() {}
     private struct Request {
         let id: UUID
         let read: @MainActor () async throws -> HistoryTurn
         let show: @MainActor (HistoryTurn) -> Void
     }
-    private(set) var isLoading = false
-    private(set) var error: String?
+    package private(set) var isLoading = false
+    package private(set) var error: String?
     @ObservationIgnored private var worker: Task<Void, Never>?
     @ObservationIgnored private var readTask: Task<HistoryTurn, Error>?
     @ObservationIgnored private var pending: Request?
     private var requestID: UUID?
 
-    func open(
+    package func open(
         read: @escaping @MainActor () async throws -> HistoryTurn, show: @escaping @MainActor (HistoryTurn) -> Void
     ) {
         guard !isLoading else { return }
@@ -160,7 +161,7 @@ final class HistoryMessageLoader {
             if !(failure is CancellationError) { error = "Could not load: \(failure)" }
         }
     }
-    func cancel() {
+    package func cancel() {
         requestID = nil
         pending = nil
         isLoading = false

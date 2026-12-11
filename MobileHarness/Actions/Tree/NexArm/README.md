@@ -35,6 +35,12 @@ States: `NexArm.connection`.
 
 ## Source layout
 
+[Tracking](Tracking/) — Tracking owns session policy and submits motion through the shared control owner.
+
+[Motion](Motion/) — Motion planning and execution use the control service for ownership, cancellation and completion.
+
+[Connection](Connection/) — Connection workflows retain discovery and recovery state and project connection facts.
+
 All Swift files live directly in this App directory. NexArmActionApp.swift owns self-description and binding. Files ending in Commands.swift implement grouped business operations; files ending in Readings.swift implement observations and their reflected value types. Other source files retain the business services, native adapters, resources and algorithms named below. Implementation grouping does not create model-visible path components.
 
 ## Business contracts
@@ -126,4 +132,4 @@ NexArm.setTracking enables or disables following; the initial setting is off. Th
 
 A new target replaces a pending proposal. Backpressure leaves the accepted history untouched. The worker checks freshness, connection identity and permission before writing. Closing the tracking session joins cleanup. Only measured feedback establishes the physical position.
 
-[NexArmAimCommand](NexArmAimCommand.swift) keeps the proposed target separate from accepted history. The default dead zone is three encoder counts. The first accepted packet also prepares the shoulder and elbow. Later packets address pan and tilt. A received target or accepted packet does not establish arrival.
+[NexArmAimCommand](Motion/NexArmAimCommand.swift) keeps the proposed target separate from accepted history. The default dead zone is three encoder counts. The first accepted packet also prepares the shoulder and elbow. Later packets address pan and tilt. A received target or accepted packet does not establish arrival.

@@ -640,3 +640,61 @@ func loadingEachAppStaysWithinItsStaticPromptBudget(language: String) throws {
     }
     print("Prompt size [\(language)] baseline \(baseline)\n" + report.joined(separator: "\n"))
 }
+
+@Test @MainActor func indexedLocalAppBindsOneDocumentAndRejectsInvalidConnections() async throws {
+    let disabled = TaskActionApp.bind(foregroundTasks: nil)
+    let modules = try CapabilityModules.install([disabled], apps: [NotesActionApp.self, TaskActionApp.self])
+    let owner = try #require(modules.first as? NotesActionApp)
+    #expect(modules.count == 1)
+    #expect(owner.definitions.map(\.path.description) == ["Notes.Document.append"])
+    #expect(NotesActionApp.childDefinitions.map(\.path) == ["Notes.Document"])
+    let function = try #require(owner.definitions.first)
+    let binding = ActionBinding(
+        function: function, protocols: [.action, .tool], executionPolicy: .direct, directResultPolicy: .returning)
+    let tools = try ToolExecutor(registry: ToolRegistry(modules: [UnifiedAuthoringToolModule(definitions: [binding])]))
+    let result = try #require(
+        try await tools.execute(
+            .init(id: "append", toolPath: function.path.description, arguments: [:]),
+            context: authoringInvocation([:]).context))
+    #expect(!result.isError && result.value == "1")
+    #expect(owner.document.append() == 2)
+    let state = try #require(owner.appStates.first)
+    #expect(state.declaration.path.description == "Notes.Document.length")
+    let snapshot = try await state.read()
+    #expect(try JSONDecoder().decode(Int.self, from: snapshot.facts) == 2)
+    for (bindings, apps): ([ActionAppBinding], [any CompiledActionApp.Type]) in [
+        ([], [TaskActionApp.self]), ([disabled, disabled], [TaskActionApp.self]), ([disabled], []),
+    ] {
+        #expect(throws: ActionCapabilityError.self) { try CapabilityModules.install(bindings, apps: apps) }
+    }
+}
+
+#if os(iOS)
+    import SwiftUI
+    import UI
+
+    @Test @MainActor func notesSurfacesRetireTogetherAndRollbackOnWindowConflict() throws {
+        let navigation = NavigationState()
+        let windows = WindowState()
+        let execution = WindowExecutionService(state: windows, lifecycles: [:])
+        let scope = AppSurfaceInstallation(navigation: navigation, windows: windows, execution: execution)
+        let app = NotesActionApp()
+        let route = try #require(AppDestination(rawValue: "appPage:Notes.Editor"))
+        let kind = WindowContent(rawValue: "notes")
+        try windows.register(kind) { _ in AnyView(EmptyView()) }
+        #expect(throws: WindowError.self) { try scope.install(app.installSurfaces) }
+        #expect(navigation.settingsPages.isEmpty)
+        try windows.unregister(kind)
+        try scope.install(app.installSurfaces)
+        #expect(navigation.settingsPages.map(\.id) == [route])
+        navigation.show(route)
+        #expect(navigation.path == [.settings, route])
+        #expect(throws: WindowError.busy) { try scope.retire() }
+        #expect(navigation.settingsPages.map(\.id) == [route])
+        navigation.show(nil)
+        try scope.retire()
+        #expect(navigation.settingsPages.isEmpty)
+        try scope.install(app.installSurfaces)
+        try scope.retire()
+    }
+#endif

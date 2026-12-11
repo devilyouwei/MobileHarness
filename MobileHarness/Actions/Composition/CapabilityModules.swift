@@ -6,55 +6,35 @@ import UI
 protocol CompiledActionApp: Sendable {
     static var id: String { get }
     static var summary: String { get }
-    static func modules(using host: ActionAppHost) -> [any CapabilityModule]
     static var requiredModules: Set<String> { get }
     static var nodeDefinition: ActionNodeDefinition { get }
     static var childDefinitions: [ActionNodeDefinition] { get }
 }
 
-/// The execution root supplies the same service instances to each app's module factories.
-struct ActionAppHost {
-    let presentation: any ExpressionPresentationCapability & AvatarPresentationCapability
-    let cameraActivity: CameraActivityState?
-    let cameraExecution: (@MainActor @Sendable () -> CameraExecutionFacts)?
-    let vision: VisionContainer?
-    let arm: NexArmControlService?
-    let ui: UIContainer?
-    let diagnostics: DiagnosticsSources?
-    let nativeDevice: (any NativeDeviceCapabilities)?
-    let applicationLanguage: @Sendable () -> String?
-    let modelResources: any ModelResourceCapability
-    let resourcePreferences: any ModelResourcePreferencesCapability
-    let resourceInventory: any ModelResourceInventoryCapability
-    let providerDiscovery: any ProviderDiscoveryCapability
-    let providerSettings: any ProviderSettingsCapability
-    let playback: any SpeechPlaybackCapability
-    let pose: any PosePresentationCapability
-    let camera: any CameraControlCapability
-    let history: any HistoryQueryCapability
-    let historyMutations: any HistoryMutationCapability
-    let fullHistory: (any HistoryFullReadCapability)?
-    let album: (any PhotoAlbumCapability)?
-    let albumWindow: AlbumWindowService?
-    let windows: (any WindowControlCapability)?
-    let presentationInteraction: PresentationInteraction?
-    let web: (any WebCapability)?
-    let workspaceRenderer: (any WorkspaceRendering)?
-    let artifacts: (any ArtifactCapability)?
-    let vim: VimService?
-    let foregroundTasks: (any ForegroundTaskAccess)?
-    let speaking: (any SpeakingPolicyAccess)?
-    let island: (any IslandControlCapability)?
-    let device: any DeviceControlCapability
-    let feedback: (any UIFeedbackCapability)?
-    let listening: (any SpeechListeningCapability)?
-    let listeningGesture: (any SpeechListeningGestureCapability)?
-    let detection: (any AudioDetectionCapability)?
-    let loading: (any LoadingExpressionPresentationCapability)?
-    let bluetoothStatus: (any BluetoothStatusPresentationCapability)?
-    let gesture: @Sendable (NexArmActions.GestureRequest, any FunctionInput) async throws -> Void
-    let shakeBase: @Sendable (Int, any FunctionInput) async throws -> Void
-    let aim: @Sendable (Double, Double, any FunctionInput) async throws -> Void
+/// An indexed App with no dedicated host wiring constructs its owners locally.
+protocol SelfContainedActionApp: CompiledActionApp, CapabilityModule {
+    static func modules() -> [Self]
+}
+
+/// Optional long-lived work contributed by the same instance as its Action handlers.
+struct ActionAppLifetime: Sendable {
+    let worker: (@Sendable () async -> Void)?
+    let shutdown: @MainActor @Sendable () async throws -> Void
+}
+
+protocol ActionAppLifetimeProviding: CapabilityModule {
+    var appLifetime: ActionAppLifetime? { get }
+}
+
+/// Each connected factory may bind only instances of its own compiled App.
+struct ActionAppBinding {
+    let app: any CompiledActionApp.Type
+    let modules: [any CapabilityModule]
+
+    init<App: CompiledActionApp & CapabilityModule>(_ app: App.Type, _ modules: [App]) {
+        self.app = app
+        self.modules = modules
+    }
 }
 
 /// Public catalog information for discovery and scoped instruction lookup.
@@ -113,40 +93,61 @@ public enum CapabilityModules {
         shakeBase: @escaping @Sendable (Int, any FunctionInput) async throws -> Void,
         aim: @escaping @Sendable (Double, Double, any FunctionInput) async throws -> Void
     ) -> [any CapabilityModule] {
-        let host = ActionAppHost(
-            presentation: presentation,
-            cameraActivity: cameraActivity, cameraExecution: cameraExecution, vision: vision, arm: arm, ui: ui,
-            diagnostics: diagnostics,
-            nativeDevice: nativeDevice, applicationLanguage: applicationLanguage,
-            modelResources: modelResources, resourcePreferences: resourcePreferences,
-            resourceInventory: resourceInventory,
-            providerDiscovery: providerDiscovery, providerSettings: providerSettings,
-            playback: playback,
-            pose: pose,
-            camera: camera,
-            history: history,
-            historyMutations: historyMutations,
-            fullHistory: fullHistory,
-            album: album,
-            albumWindow: albumWindow,
-            windows: windows,
-            presentationInteraction: presentationInteraction,
-            web: web,
-            workspaceRenderer: workspaceRenderer,
-            artifacts: artifacts,
-            vim: vim,
-            foregroundTasks: foregroundTasks, speaking: speaking, island: island,
-            device: device,
-            feedback: feedback,
-            listening: listening,
-            listeningGesture: listeningGesture,
-            detection: detection,
-            loading: loading,
-            bluetoothStatus: bluetoothStatus,
-            gesture: gesture,
-            shakeBase: shakeBase,
-            aim: aim)
-        return CompiledAppIndex.apps.flatMap { $0.modules(using: host) }
+        // Compatibility entry for existing hosts with the original set of connected Apps.
+        let bindings: [ActionAppBinding] = [
+            AlbumActionApp.bind(ui: ui, albumWindow: albumWindow),
+            AvatarActionApp.bind(presentation: presentation, ui: ui, feedback: feedback),
+            CameraActionApp.bind(
+                vision: vision, ui: ui, cameraActivity: cameraActivity, cameraExecution: cameraExecution,
+                camera: camera, pose: pose, album: album),
+            DeviceActionApp.bind(nativeDevice: nativeDevice, applicationLanguage: applicationLanguage),
+            DiagnosticsActionApp.bind(diagnostics: diagnostics),
+            EditorActionApp.bind(artifacts: artifacts),
+            ExpressionActionApp.bind(presentation: presentation, loading: loading, ui: ui),
+            HistoryActionApp.bind(
+                history: history, historyMutations: historyMutations, ui: ui, fullHistory: fullHistory),
+            NexArmActionApp.bind(arm: arm, gesture: gesture, device: device, shakeBase: shakeBase, aim: aim),
+            SettingsActionApp.bind(
+                ui: ui, device: device, bluetoothStatus: bluetoothStatus, modelResources: modelResources,
+                resourcePreferences: resourcePreferences, resourceInventory: resourceInventory,
+                providerDiscovery: providerDiscovery, providerSettings: providerSettings),
+            SpeechActionApp.bind(
+                speaking: speaking, ui: ui, listening: listening, playback: playback,
+                listeningGesture: listeningGesture, detection: detection),
+            TaskActionApp.bind(foregroundTasks: foregroundTasks),
+            UIActionApp.bind(
+                windows: windows, presentationInteraction: presentationInteraction, island: island, ui: ui),
+            VimActionApp.bind(vim: vim),
+            WebActionApp.bind(web: web, ui: ui, workspaceRenderer: workspaceRenderer),
+        ]
+        let connected = Dictionary(uniqueKeysWithValues: bindings.map { (ObjectIdentifier($0.app), $0.modules) })
+        return CompiledAppIndex.apps.flatMap { app -> [any CapabilityModule] in
+            if let modules = connected[ObjectIdentifier(app)] { return modules }
+            return (app as? any SelfContainedActionApp.Type)?.modules() ?? []
+        }
+    }
+
+    static func install(
+        _ bindings: [ActionAppBinding], apps: [any CompiledActionApp.Type] = CompiledAppIndex.apps
+    ) throws -> [any CapabilityModule] {
+        var prepared: [ObjectIdentifier: ActionAppBinding] = [:]
+        for binding in bindings {
+            guard prepared.updateValue(binding, forKey: ObjectIdentifier(binding.app)) == nil else {
+                throw ActionCapabilityError.invalidNode(binding.app.id)
+            }
+        }
+        var modules: [any CapabilityModule] = []
+        for app in apps {
+            if let binding = prepared.removeValue(forKey: ObjectIdentifier(app)) {
+                modules += binding.modules
+            } else if let local = app as? any SelfContainedActionApp.Type {
+                modules += local.modules()
+            } else {
+                throw ActionCapabilityError.invalidNode(app.id)
+            }
+        }
+        if let unused = prepared.values.first { throw ActionCapabilityError.invalidNode(unused.app.id) }
+        return modules
     }
 }
 

@@ -5,6 +5,12 @@ import StorageCore
 import StorageFiles
 import Synchronization
 
+/// Session-owned playback of an already decoded handle, including checkout, drain and cleanup.
+public protocol SpeechPlaybackCapability: Sendable {
+    func play(source: SpeechPlaybackSource, invocation: any FunctionInput) async throws
+    func setVolume(_ volume: Double) async
+}
+
 /// Typed audio checkout, playback and cleanup only. Synthesis belongs to Assistant.
 public actor SpeechPlayback {
     private let store: AudioCache

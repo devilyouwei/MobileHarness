@@ -17,7 +17,7 @@ This directory constructs and connects public module interfaces, installs static
 | ModuleRegistration | Public lifecycle bindings and explicit startup/rollback/stop graph. |
 | MemoryPressureRelay | Owns the single subscription to the PlatformKit memory-warning listener and calls ModelContainer.handleMemoryPressure once per delivered warning; compiled as AppStorage so it is testable. |
 | AppComposition | Services lifetime, bootstrap, retry and scope replacement. |
-| ApplicationPresentation | UI application/session interfaces, native navigation and Album presentation, Actions-backed Writer export and role-specific request ports. |
+| ApplicationPresentation | UI application/session interfaces, startup Settings and History page installation, injected record destinations, Actions-backed Writer export and role-specific request ports. |
 
 App injects the configured ActionsContainer into AgentContainer. The Agents runtime binds local execution and direct feedback, preserving the originating role incarnation. Gateway capabilities bind peer communication. Foundation aliases refer to the same owning roots. Services retains ActionsContainer, GatewayContainer and AgentContainer independently. ActionsContainer owns the lifetime of its ActionsBusinessAssembly helper. Each Actions Node declares its capability paths.
 

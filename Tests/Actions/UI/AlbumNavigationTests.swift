@@ -1,4 +1,5 @@
 import CallRuntime
+import CoreGraphics
 import Foundation
 import FunctionContracts
 import StorageCore
@@ -83,6 +84,52 @@ import Testing
     browser.grid()
     #expect(browser.photoScale == 1)
     #expect(try await call("zoomPhoto", ["scale": "2"])?.isError == true)
+    let staleID = try #require(value["selectionID"] as? String)
+    let replacement = ids[0]
+    let replacing = Task { try await browser.show(id: replacement) { try AlbumBrowser.photo(png) } }
+    defer { replacing.cancel() }
+    let replacementDeadline = ContinuousClock.now + .seconds(3)
+    while browser.selection != replacement {
+        guard ContinuousClock.now < replacementDeadline else { throw WindowError.unavailable }
+        await Task.yield()
+    }
+    browser.acknowledge(browser.revision)
+    try await replacing.value
+    #expect(try await call("zoomPhoto", ["scale": "3", "selectionID": staleID])?.isError == true)
+    #expect(browser.photoScale == 1)
+    #expect(try await call("zoomPhoto", ["scale": "3", "selectionID": browser.selectionID])?.isError != true)
+    #expect(browser.photoScale == 3)
+    windows.isHostVisible = false
+    #expect(try await call("back", ["selectionID": browser.selectionID])?.isError == true)
+    #expect(browser.selection == replacement && browser.photoScale == 3)
     await windows.stop()
     try await database.shutdown()
+}
+
+@Test @MainActor func albumPhotoWaitsForMountedSelectionAndBackInvalidatesLateRead() async throws {
+    let browser = AlbumBrowser()
+    let space = CGColorSpaceCreateDeviceRGB()
+    let context = try #require(
+        CGContext(
+            data: nil, width: 2, height: 2, bitsPerComponent: 8, bytesPerRow: 8, space: space,
+            bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+    let image = try #require(context.makeImage())
+    let open = Task { try await browser.show(id: "media_1") { .photo(image) } }
+    let deadline = ContinuousClock.now + .seconds(2)
+    while browser.selection != "media_1" {
+        guard ContinuousClock.now < deadline else { throw WindowError.unavailable }
+        await Task.yield()
+    }
+    browser.acknowledge(browser.revision)
+    try await open.value
+    #expect(browser.image != nil && browser.player == nil)
+    let stale = Task {
+        try await browser.show(id: "media_2") {
+            browser.grid()
+            return .photo(image)
+        }
+    }
+    await #expect(throws: CancellationError.self) { try await stale.value }
+    #expect(browser.selection == nil && browser.image == nil)
+    #expect(throws: WindowError.missing) { try browser.pause() }
 }

@@ -2,6 +2,8 @@
     import CoreTransferable
     import PhotosUI
     import ImageIO
+    import UI
+
     import SwiftUI
     import UniformTypeIdentifiers
 
@@ -31,9 +33,9 @@
         @Environment(\.locale) private var appCopyLocale
         private var appCopy: AppLanguage { AppLanguage(preferredLanguage: appCopyLocale.identifier) }
         @Bindable private var album: UIAlbumContainer
-        @State private var showsPicker = false
-        @State private var selection: [PhotosPickerItem] = []
-        @State private var selected: AlbumPhoto?
+        @FeatureViewState private var showsPicker = false
+        @FeatureViewState private var selection: [PhotosPickerItem] = []
+        @FeatureViewState private var selected: AlbumPhoto?
         public init(album: UIAlbumContainer) { self.album = album }
         public var body: some View {
             ScrollView {
@@ -110,8 +112,8 @@
     @MainActor struct AlbumThumbnail: View {
         let album: UIAlbumContainer
         let photo: AlbumPhoto
-        @State private var image: UIImage?
-        @State private var failed = false
+        @FeatureViewState private var image: UIImage?
+        @FeatureViewState private var failed = false
         var body: some View {
             ZStack {
                 Rectangle().fill(.quaternary)
@@ -146,10 +148,10 @@
         let album: UIAlbumContainer
         let photo: AlbumPhoto
         @Environment(\.dismiss) private var dismiss
-        @State private var video: URL?
-        @State private var data: Data?
-        @State private var error: String?
-        @State private var confirmingDelete = false
+        @FeatureViewState private var video: URL?
+        @FeatureViewState private var data: Data?
+        @FeatureViewState private var error: String?
+        @FeatureViewState private var confirmingDelete = false
         var body: some View {
             VStack(spacing: 12) {
                 if let video {

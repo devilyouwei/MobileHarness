@@ -1,28 +1,40 @@
 import FunctionContracts
+import UI
 
 @Node(path: "Settings", doc: "Settings")
 public final class SettingsActionApp: CapabilityModule, CompiledActionApp {
 
-    static func modules(using host: ActionAppHost) -> [any CapabilityModule] {
-        return [
-            SettingsActionApp(
-                view: host.ui.map { SettingsView(ui: $0) },
-                speechCheck: host.ui.map { SettingsSpeechCheck(ui: $0) },
-                children: [
-                    SettingsBluetooth(
-                        connection: BluetoothConnection(device: host.device),
-                        indicator: BluetoothIndicator(presentation: host.bluetoothStatus),
-                        view: BluetoothView(device: host.device)),
-                    SettingsModels(
-                        resources: ResourceModels(
-                            resources: host.modelResources, preferences: host.resourcePreferences,
-                            inventory: host.resourceInventory),
-                        view: host.ui.map { SettingsResourcesView(ui: $0) }),
-                    SettingsProvider(
-                        provider: ProviderConfiguration(
-                            provider: host.providerDiscovery, settings: host.providerSettings)),
-                ])
-        ]
+    static func bind(
+        ui: UIContainer?,
+        device: any DeviceControlCapability,
+        bluetoothStatus: (any BluetoothStatusPresentationCapability)?,
+        modelResources: any ModelResourceCapability,
+        resourcePreferences: any ModelResourcePreferencesCapability,
+        resourceInventory: any ModelResourceInventoryCapability,
+        providerDiscovery: any ProviderDiscoveryCapability,
+        providerSettings: any ProviderSettingsCapability
+    ) -> ActionAppBinding {
+        return .init(
+            SettingsActionApp.self,
+            [
+                SettingsActionApp(
+                    view: ui.map { SettingsView(ui: $0) },
+                    speechCheck: ui.map { SettingsSpeechCheck(ui: $0) },
+                    children: [
+                        SettingsBluetooth(
+                            connection: BluetoothConnection(device: device),
+                            indicator: BluetoothIndicator(presentation: bluetoothStatus),
+                            view: BluetoothView(device: device)),
+                        SettingsModels(
+                            resources: ResourceModels(
+                                resources: modelResources, preferences: resourcePreferences,
+                                inventory: resourceInventory),
+                            view: ui.map { SettingsResourcesView(ui: $0) }),
+                        SettingsProvider(
+                            provider: ProviderConfiguration(
+                                provider: providerDiscovery, settings: providerSettings)),
+                    ])
+            ])
     }
 
     private let viewSource: SettingsView?

@@ -11,19 +11,28 @@ Discuss the proposed change and its verification with the developer before editi
 
 ## Action App ownership and UI integration
 
-Track each phase here. The [technical requirements and design](../../docs/requirements/technical/Action-App-Cohesion.md) define the boundaries, [delivery order and acceptance criteria](../../docs/requirements/technical/Action-App-Cohesion.md#delivery-milestones).
+Track each phase here. The [verification record](../../docs/validation/Action-App-Cohesion.md) separates automated evidence, simulator builds and device acceptance. The [technical requirements and design](../../docs/requirements/technical/Action-App-Cohesion.md) define the boundaries, [delivery order and acceptance criteria](../../docs/requirements/technical/Action-App-Cohesion.md#delivery-milestones).
 
 ### M1 App ownership
 
-- [ ] **P1** Review all 15 Apps against the [Tree directory convention](../../docs/requirements/technical/Action-App-Cohesion.md#tree-directory-convention). Start with Speech and Vim. Verify unchanged Node paths, installed members, Channels and localized resources.
-- [ ] **P2** Move feature protocols and construction into each App. Pilot Expression, then Editor, Web and Vim. Verify that adding a self-contained App requires no shared host edits. [Contract placement](../../docs/requirements/technical/Action-App-Cohesion.md#contract-placement) · [Assembly design](../../docs/requirements/technical/Action-App-Cohesion.md#proposed-assembly-flow)
+- [x] **P1** Review all 15 Apps against the [Tree directory convention](../../docs/requirements/technical/Action-App-Cohesion.md#tree-directory-convention). Start with Speech and Vim. Verify unchanged Node paths, installed members, Channels and localized resources.
+- [x] **P2** Move feature protocols and construction into each App. Pilot Expression, then Editor, Web and Vim. Verify that adding a self-contained App requires no shared host edits. [Contract placement](../../docs/requirements/technical/Action-App-Cohesion.md#contract-placement) · [Assembly design](../../docs/requirements/technical/Action-App-Cohesion.md#proposed-assembly-flow)
 
 ### M2 UI SDK and collaborative windows
 
-- [ ] **P3** Support App-owned page factories, menu entries, window renderers and lifecycle bindings. Verify installation, rollback and retirement without feature branches in the UI root. [UI SDK design](../../docs/requirements/technical/Action-App-Cohesion.md#app-owned-interfaces-on-the-ui-sdk)
-- [ ] **P4** Route human and Agent commands to the same authorized business instance. Prove shared window state, private page interaction and stale-command rejection in Album. [Shared control design](../../docs/requirements/technical/Action-App-Cohesion.md#shared-state-and-concurrent-control) · [Pilot checks](../../docs/requirements/technical/Action-App-Cohesion.md#migration-pilot-and-acceptance)
+- [x] **P3** Support App-owned page factories, menu entries, window renderers and lifecycle bindings. Verify installation, rollback and retirement without feature branches in the UI root. [UI SDK design](../../docs/requirements/technical/Action-App-Cohesion.md#app-owned-interfaces-on-the-ui-sdk)
+- [x] **P4** Route human and Agent commands to the same authorized business instance. Prove shared window state, private page interaction and stale-command rejection in Album. [Shared control design](../../docs/requirements/technical/Action-App-Cohesion.md#shared-state-and-concurrent-control) · [Pilot checks](../../docs/requirements/technical/Action-App-Cohesion.md#migration-pilot-and-acceptance)
 
 ### M3 App migration and regression coverage
 
-- [ ] **P5** Migrate each [UI batch](../../docs/requirements/technical/Action-App-Cohesion.md#p5-migration-batches) and retire its previous bindings after verifying the replacement. Track each batch separately.
-- [ ] **P6** Remove remaining obsolete paths, update authoring guides and templates, and enforce the [acceptance checks](../../docs/requirements/technical/Action-App-Cohesion.md#migration-and-acceptance) with a self-contained App fixture and integrated regressions.
+- [x] **P5 implementation** Migrate each [UI batch](../../docs/requirements/technical/Action-App-Cohesion.md#p5-migration-batches) and retire its previous bindings after verifying the replacement. Track each batch separately.
+  - **5.1 Album** — Page, window, selection identity and media routes migrated. See the [cross-input tests](../../Tests/Actions/UI/AlbumNavigationTests.swift).
+  - **5.2 Editor, Vim and Web** — Typed workspace wiring and window renderers migrated. The integrated suites exercise window selection, draft generation and joined shutdown.
+  - **5.3 Settings, History and Diagnostics** — Settings owns its manual screens. History owns the record menu, routes and native record views. Speech detection owns the diagnostic controls. The production simulator probe verifies startup and provider save/readback.
+  - **5.4 Avatar, Expression and Task** — Keep the shared Home and Island surfaces. Each App binds its own presentation or task port. The engineering suites cover producer identity and completion.
+  - **5.5 Camera, Speech and NexArm** — Camera owns the capture window, Speech constructs the voice and detection sessions, and NexArm groups connection, motion and tracking. The signed iPhone build passed. Device acceptance is tracked below.
+- [x] **P6** Remove remaining obsolete paths, update authoring guides and templates, and enforce the [acceptance checks](../../docs/requirements/technical/Action-App-Cohesion.md#migration-and-acceptance) with a self-contained App fixture and integrated regressions.
+
+### Physical-device acceptance for P5.5
+
+- [ ] On an unlocked test iPhone with the required peripherals, verify Camera capture and release, microphone capture and cancellation, and NexArm connection, motion cancellation and shutdown. Record permissions, hardware and observations in the [verification record](../../docs/validation/Action-App-Cohesion.md).

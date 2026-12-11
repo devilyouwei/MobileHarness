@@ -21,10 +21,14 @@ public enum EditorStatePublication {
 
 @Node(path: "Editor", doc: "Editor")
 public final class EditorActionApp: CapabilityModule, CompiledActionApp {
-    static func modules(using host: ActionAppHost) -> [any CapabilityModule] {
-        [
-            EditorActionApp(workspace: host.artifacts)
-        ]
+    static func bind(
+        artifacts: (any ArtifactCapability)?
+    ) -> ActionAppBinding {
+        .init(
+            EditorActionApp.self,
+            [
+                EditorActionApp(workspace: artifacts)
+            ])
     }
 
     private let workspaceSource: (any ArtifactCapability)?

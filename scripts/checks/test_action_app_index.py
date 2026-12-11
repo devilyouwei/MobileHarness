@@ -65,6 +65,22 @@ class ActionAppIndexTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'duplicate app entry'):
             generate(self.tree)
 
+    def test_self_contained_document_app_add_edit_and_remove(self):
+        fixture = Path(__file__).resolve().parents[2] / 'Tests/Actions/Contracts/NotesActionApp.swift'
+        original = generate(self.tree)
+        app = self.put('Notes/NotesActionApp.swift', fixture.read_text())
+        guides = [self.put(f'Notes/Resources/Instructions.{language}.md',
+                           '<!-- path: Notes.Document -->\n' + body)
+                  for language, body in [('en', 'Append.'), ('zh-Hans', '添加。')]]
+        indexed = generate(self.tree)
+        self.assertEqual(indexed.count('NotesActionApp.self'), 1)
+        self.assertIn('"Notes.Document": ["en": "Append.", "zh-Hans": "添加。"]', indexed)
+        guides[0].write_text('<!-- path: Notes.Document -->\nRead the current length.')
+        self.assertIn('Read the current length.', generate(self.tree))
+        for source in [app, *guides]:
+            source.unlink()
+        self.assertEqual(generate(self.tree), original)
+
     def test_malformed_scope_reports_the_source(self):
         self.put('Notes/Instructions.en.md', '<!-- path: Album..Window -->\nGuide')
         with self.assertRaisesRegex(ValueError, 'Notes/Instructions.en.md'):

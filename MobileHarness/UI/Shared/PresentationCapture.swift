@@ -308,7 +308,7 @@ public enum PresentationSwipeDirection: String, Sendable { case up, down }
             }
         }
 
-        @MainActor func presentationTap(_ action: @escaping () -> Void) -> some View {
+        @MainActor package func presentationTap(_ action: @escaping () -> Void) -> some View {
             background { PresentationTapMarker(component: nil) { _, _ in action() }.allowsHitTesting(false) }
         }
     }

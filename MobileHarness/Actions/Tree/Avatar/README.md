@@ -35,6 +35,8 @@ States: `Avatar.conversation`.
 
 ## Source layout
 
+[Presentation](Presentation/) — Presentation adapters bind conversation state, feedback and microphone levels to UI.
+
 All Swift files live directly in this App directory. AvatarActionApp.swift owns self-description and binding. Files ending in Commands.swift implement grouped business operations; files ending in Readings.swift implement observations and their reflected value types. Other source files retain the business services, native adapters, resources and algorithms named below. Implementation grouping does not create model-visible path components.
 
 ## Business contracts
@@ -62,7 +64,7 @@ flowchart TD
     Adapter --> Native[Weak feedback port]
 ```
 
-[Conversation](#conversation-implementation) owns caption append/replacement, turn fences, voice indicators and trusted microphone spectrum delivery. [Gaze](GazeControlCommands.swift) validates a normalized target. [Feedback](#feedback-implementation) owns bounded cue and haptic requests. [AvatarPresentationCapabilities](AvatarPresentationCapabilities.swift) defines the update interface implemented by [AvatarPresentation](AvatarPresentation.swift). [Resources](Resources) owns localized atomic descriptions. [Instructions](Resources/Instructions.en.md) teaches combinations.
+[Conversation](#conversation-implementation) owns caption append/replacement, turn fences, voice indicators and trusted microphone spectrum delivery. [Gaze](GazeControlCommands.swift) validates a normalized target. [Feedback](#feedback-implementation) owns bounded cue and haptic requests. [AvatarPresentationCapabilities](AvatarPresentationCapabilities.swift) defines the update interface implemented by [AvatarPresentation](Presentation/AvatarPresentation.swift). [Resources](Resources) owns localized atomic descriptions. [Instructions](Resources/Instructions.en.md) teaches combinations.
 
 ### Lifecycle and failures
 
@@ -81,8 +83,8 @@ Agents authorizes calls before Gateway admission. Actions owns execution and UI 
 | File | Responsibility |
 | --- | --- |
 | [CaptionControlCommands.swift](CaptionControlCommands.swift) | Validate caption arguments and invoke the presentation port. |
-| [ConversationPresentation.swift](ConversationPresentation.swift) | Track recognition and reply identities and reject stale or cancelled updates. |
-| [ConversationPresentationController.swift](ConversationPresentationController.swift) | Deliver accepted text and voice state and join expression acknowledgments. |
+| [ConversationPresentation.swift](Presentation/ConversationPresentation.swift) | Track recognition and reply identities and reject stale or cancelled updates. |
+| [ConversationPresentationController.swift](Presentation/ConversationPresentationController.swift) | Deliver accepted text and voice state and join expression acknowledgments. |
 | [VoicePresentationHandling.swift](../../Support/Contracts/VoicePresentationHandling.swift) | Declare the session presentation interface. |
 | [VoiceIndicatorCommands.swift](VoiceIndicatorCommands.swift) | Validate voice status and submit it for display. |
 

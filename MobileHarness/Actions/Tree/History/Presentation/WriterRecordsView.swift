@@ -1,400 +1,23 @@
 import Foundation
-
-public struct WriterArtifactItem: Identifiable, Sendable {
-    public let id: String
-    public let title: String
-    public let state: String
-    public let entry: String
-    public init(id: String, title: String, state: String, entry: String) {
-        self.id = id
-        self.title = title
-        self.state = state
-        self.entry = entry
-    }
-}
-public struct WriterArtifactFile: Identifiable, Sendable {
-    public var id: String { path }
-    public let path: String
-    public let content: String
-    public init(path: String, content: String) {
-        self.path = path
-        self.content = content
-    }
-}
-public struct WriterArtifactSnapshot: Sendable {
-    public let item: WriterArtifactItem
-    public let files: [WriterArtifactFile]
-    public init(item: WriterArtifactItem, files: [WriterArtifactFile]) {
-        self.item = item
-        self.files = files
-    }
-}
-@MainActor public protocol WriterArtifactsControlling: AnyObject {
-    func read(_ id: String) async throws -> WriterArtifactSnapshot
-    func export(_ snapshot: WriterArtifactSnapshot, path: String?, pdf: Bool) async throws -> URL
-    func discardExport() async throws
-    func preview(_ snapshot: WriterArtifactSnapshot, path: String) async throws -> WriterFilePreview
-    func closePreview() async throws
-}
-public struct WriterWorkspaceActivity: Sendable {
-    public enum Phase: Sendable { case idle, selecting, working, waiting, paused }
-    public enum Outcome: Sendable { case failed, cancelled }
-    public struct OpenWorkspace: Decodable, Identifiable, Sendable {
-        public let workspaceID: String
-        public let title: String
-        public var id: String { workspaceID }
-    }
-
-    public let phase: Phase
-    public let current: OpenWorkspace?
-    public let open: [OpenWorkspace]
-    public let outcomes: [String: Outcome]
-
-    public init(phase: Phase, current: OpenWorkspace?, open: [OpenWorkspace], outcomes: [String: Outcome]) {
-        self.phase = phase
-        self.current = current
-        self.open = open
-        self.outcomes = outcomes
-    }
-}
-
-public struct WriterWorkspaceItem: Identifiable, Sendable, Codable {
-    public let workspaceID: String
-    public var id: String { workspaceID }
-    public let title: String
-    public let updatedAt: Date
-    public var isDeleted = false
-    public var startedAt: Date? = nil
-    public var requestCount: Int = 0
-    public init(workspaceID: String, title: String, updatedAt: Date) {
-        self.workspaceID = workspaceID
-        self.title = title
-        self.updatedAt = updatedAt
-    }
-}
-public struct WriterRequestItem: Identifiable, Sendable {
-    public let id: String
-    public let position: UInt64
-    public let number: Int
-    public let delegateID: String
-    public let workspaceID: String?
-    public let phase: String
-    public let path: String?
-    public let attempt: Int
-    public let date: Date
-    public let state: String
-    public let title: String
-    /// The original text of the delegation that issued this request.
-    public var delegationText: String?
-    public init(
-        id: String, position: UInt64, number: Int, delegateID: String, phase: String, path: String?, attempt: Int,
-        date: Date, state: String, title: String = "Writing step", workspaceID: String? = nil
-    ) {
-        self.id = id
-        self.position = position
-        self.number = number
-        self.delegateID = delegateID
-        self.workspaceID = workspaceID
-        self.phase = phase
-        self.path = path
-        self.attempt = attempt
-        self.date = date
-        self.state = state
-        self.title = title
-    }
-    public var displayTitle: String { title + (attempt > 1 ? " (retry)" : "") }
-    public var statusTitle: String { Self.statusTitle(state) }
-    static func statusTitle(_ state: String) -> String {
-        switch state {
-        case "generating": "Generating"
-        case "executing": "Running"
-        case "completed": "Completed"
-        case "failed": "Failed"
-        case "cancelled": "Cancelled"
-        case "interrupted": "Interrupted"
-        default: "Unknown"
-        }
-    }
-}
-/// Consecutive requests issued by one delegation, headed by the delegation's original text.
-public struct WriterRequestGroup: Identifiable, Sendable {
-    public let id: String
-    public let delegateID: String
-    public let title: String?
-    public let items: [WriterRequestItem]
-
-    /// Splits a position-ordered list wherever the issuing delegation changes.
-    public static func consecutive(_ items: [WriterRequestItem]) -> [Self] {
-        var groups: [Self] = []
-        for item in items {
-            if let last = groups.last, last.delegateID == item.delegateID {
-                groups[groups.count - 1] = .init(
-                    id: last.id, delegateID: last.delegateID, title: last.title, items: last.items + [item])
-            } else {
-                groups.append(
-                    .init(
-                        id: item.delegateID + "-" + String(item.position), delegateID: item.delegateID,
-                        title: item.delegationText, items: [item]))
-            }
-        }
-        return groups
-    }
-}
-public struct WriterRequestPage: Sendable {
-    public let items: [WriterRequestItem]
-    public let nextPosition: UInt64?
-    public init(items: [WriterRequestItem], nextPosition: UInt64?) {
-        self.items = items
-        self.nextPosition = nextPosition
-    }
-}
-public struct WriterWorkspacePage: Sendable {
-    public let items: [WriterWorkspaceItem]
-    public let nextID: String?
-    public init(items: [WriterWorkspaceItem], nextID: String?) {
-        self.items = items
-        self.nextID = nextID
-    }
-}
-
-/// Page-local snapshots survive child navigation; only a successful explicit refresh replaces them.
-struct WriterRecordPages<Item: Identifiable & Sendable, Cursor: Hashable & Sendable>: Sendable {
-    private(set) var items: [Item] = []
-    private(set) var next: Cursor?
-    private(set) var hasLoaded = false
-    var paging = HistoryPageLoading<Cursor>()
-    mutating func apply(_ incoming: [Item], next: Cursor?, reset: Bool) throws {
-        try Task.checkCancellation()
-        if reset {
-            items = incoming
-            paging = .init()
-        } else {
-            for item in incoming {
-                if let index = items.firstIndex(where: { $0.id == item.id }) {
-                    items[index] = item
-                } else {
-                    items.append(item)
-                }
-            }
-        }
-        self.next = next
-        hasLoaded = true
-    }
-    mutating func replaceHead(_ incoming: [Item], replacing count: Int) throws {
-        try Task.checkCancellation()
-        items.replaceSubrange(..<count, with: incoming)
-    }
-    mutating func update(_ item: Item) {
-        if let index = items.firstIndex(where: { $0.id == item.id }) { items[index] = item }
-    }
-}
-public struct WriterRequestFinalization: Sendable {
-    public enum State: String, Sendable { case completed, failed }
-    public let state: State
-    public let result: String?
-    public let error: String?
-    public init(state: State, result: String?, error: String?) {
-        self.state = state
-        self.result = result
-        self.error = error
-    }
-}
-public struct WriterRequestDetails: Sendable {
-    public let summary: WriterRequestItem
-    public private(set) var request: HistoryModelRequest?
-    public let fallbackInput: String
-    public private(set) var toolSources: [String: String]
-    public let finalization: WriterRequestFinalization?
-    public init(
-        summary: WriterRequestItem, request: HistoryModelRequest?, fallbackInput: String, toolSources: [String: String],
-        finalization: WriterRequestFinalization?
-    ) {
-        self.summary = summary
-        self.request = request
-        self.fallbackInput = fallbackInput
-        self.toolSources = toolSources
-        self.finalization = finalization
-    }
-    public mutating func clearLogs() {
-        if let request {
-            self.request = WriterRecordPresentation.clearingLogs(request)
-            if request.inputMessages == nil { toolSources = [:] }
-        }
-    }
-}
-public struct WriterDelegationItem: Identifiable, Sendable {
-    public let id: String
-    public let position: UInt64
-    public let goal: String
-    public let input: String
-    public let sourceAgent: String
-    public let sourceContext: String?
-    public var waiting: String? = nil
-    public let date: Date
-    public let state: String
-    public let result: String?
-    public let failure: String?
-    /// Workspaces the delegation worked in, in first-use order.
-    public let workspaces: [WriterWorkspaceItem]
-    public var stateTitle: String {
-        switch state {
-        case "waiting_input": return "Waiting for input"
-        case "cancelling": return "Finishing"
-        case "cleanup_failed": return "Cleanup failed"
-        default: return WriterRequestItem.statusTitle(state)
-        }
-    }
-    public init(
-        id: String, position: UInt64, goal: String, input: String, sourceAgent: String, sourceContext: String?,
-        date: Date, state: String, result: String?, failure: String?, workspaces: [WriterWorkspaceItem]
-    ) {
-        self.id = id
-        self.position = position
-        self.goal = goal
-        self.input = input
-        self.sourceAgent = sourceAgent
-        self.sourceContext = sourceContext
-        self.date = date
-        self.state = state
-        self.result = result
-        self.failure = failure
-        self.workspaces = workspaces
-    }
-}
-public struct WriterDelegationPage: Sendable {
-    public let items: [WriterDelegationItem]
-    public let next: UInt64?
-    public let total: Int
-    public init(items: [WriterDelegationItem], next: UInt64?, total: Int) {
-        self.items = items
-        self.next = next
-        self.total = total
-    }
-}
-@MainActor public protocol WriterRecordsControlling: AnyObject {
-    func workspaceActivity() async throws -> WriterWorkspaceActivity
-    func delegationCount() async throws -> Int
-    func delegations(before: UInt64?) async throws -> WriterDelegationPage
-    func delegation(_ id: String) async throws -> WriterDelegationItem
-    func preflight(_ id: String, after: UInt64) async throws -> WriterRequestPage
-    func workspaces(before: String?) async throws -> WriterWorkspacePage
-    func workspace(_ id: String) async throws -> WriterWorkspaceItem
-    func requests(workspaceID: String, after: UInt64) async throws -> WriterRequestPage
-    func requests(workspaceID: String, before: UInt64?) async throws -> WriterRequestPage
-    func requestDetail(_ id: String) async throws -> WriterRequestDetails
-    func shareWorkspace(_ id: String) async throws -> String
-    func clearRequestLogs(requestID: String?) async throws
-}
-public struct WriterFilePreview: Sendable {
-    public let url: URL
-    public let root: URL
-    public init(url: URL, root: URL) {
-        self.url = url
-        self.root = root
-    }
-}
-public enum WriterRecordPresentation {
-    public static func contentPath(_ request: HistoryModelRequest) -> String? {
-        guard let path = request.producerMetadata?["path"],
-            !path.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        else { return nil }
-        return path
-    }
-    public static func tools(_ request: HistoryModelRequest) throws -> [HistoryFunctionRegistration]? {
-        guard let metadata = request.decisionMetadata else { return nil }
-        return try ConversationHistoryPresentation.functionCatalog(metadata.catalogJSON).tools
-    }
-    public static func promptMessages(_ request: HistoryModelRequest) -> [HistoryMessage] {
-        guard request.logsCleared != true else { return [] }
-        for source in [request.requestParametersJSON, request.requestJSON] {
-            if let json = HistoryRecordedImages.messagesJSON(source),
-                let messages = try? JSONDecoder().decode([HistoryMessage].self, from: Data(json.utf8))
-            {
-                return messages
-            }
-        }
-        return []
-    }
-    /// The current input is the user/tool suffix after the latest model response, not earlier history.
-    public static func inputMessages(_ messages: [HistoryMessage]) -> [HistoryMessage] {
-        let start = messages.lastIndex(where: { $0.role == .assistant }).map { $0 + 1 } ?? 0
-        return messages.dropFirst(start).filter { $0.role == .user || $0.role == .tool }
-    }
-    public static func requestInputs(_ request: HistoryModelRequest) -> [HistoryMessage] {
-        request.inputMessages ?? inputMessages(promptMessages(request))
-    }
-    private struct DraftChange: Decodable {
-        let path: String
-        let firstChangedLine: String
-        let beforeBytes: String
-        let afterBytes: String
-        let status: String
-    }
-    static func inputSummary(_ content: String, isTool: Bool) -> String {
-        if isTool, content.utf8.count <= 16_384,
-            let changes = try? JSONDecoder().decode([DraftChange].self, from: Data(content.utf8)),
-            !changes.isEmpty, changes.allSatisfy({ $0.status == "draft edited; render before finish" })
-        {
-            let summary = changes.prefix(2).map {
-                "\($0.path) · Draft changed, pending render\n\($0.beforeBytes) → \($0.afterBytes) bytes · First changed line \($0.firstChangedLine)"
-            }.joined(separator: "\n")
-            return changes.count <= 2 ? summary : summary + "\n\(changes.count) files"
-        }
-        let excerpt = content.prefix(240)
-        return String(excerpt) + (excerpt.endIndex == content.endIndex ? "" : "…")
-    }
-    static func toolState(_ calls: [HistoryToolCall]) -> HistoryToolCall.State? {
-        [.failed, .cancelled, .received, .completed].first { state in calls.contains { $0.state == state } }
-    }
-    static func toolStateTitle(_ state: HistoryToolCall.State) -> String {
-        switch state {
-        case .received: "Pending"
-        case .completed: "Completed"
-        case .failed: "Failed"
-        case .cancelled: "Cancelled"
-        }
-    }
-    static func clearingLogs(_ request: HistoryModelRequest) -> HistoryModelRequest {
-        HistoryModelRequest(
-            producerMetadata: request.producerMetadata, inputMessages: request.inputMessages, logsCleared: true,
-            messageID: request.messageID, isObservation: request.isObservation,
-            historyOrder: request.historyOrder, id: request.id, date: request.date, input: request.input,
-            requestJSON: "[]", historyTaskID: request.historyTaskID, decisionMetadata: request.decisionMetadata,
-            modelRequestStartedAt: nil, firstTokenLatency: nil, firstTokenAt: nil, response: request.response,
-            toolCalls: request.toolCalls, tokenUsage: nil, state: request.state, finishReason: nil, error: nil)
-    }
-
-    public static func firstToken(_ request: HistoryModelRequest) -> String {
-        guard let latency = request.firstTokenLatency, latency.isFinite, latency >= 0 else {
-            return "Time to first token: Unknown"
-        }
-        return "Time to first token: \(String(format: "%.3f", latency)) sec"
-    }
-    public static func requestDuration(_ request: HistoryModelRequest, at now: Date) -> String {
-        let end = request.modelRequestCompletedAt ?? (request.state == .generating ? now : nil)
-        guard let end else { return "Total duration: Unknown" }
-        let elapsed = max(0, end.timeIntervalSince(request.modelRequestStartedAt ?? request.date))
-        return "Total duration: \(String(format: "%.3f", elapsed)) sec"
-    }
-}
 #if os(iOS)
     import SwiftUI
     import UIKit
+    import UI
 
     @MainActor public struct WriterRecordsView: View {
         @Environment(\.locale) private var appCopyLocale
         private var appCopy: AppLanguage { AppLanguage(preferredLanguage: appCopyLocale.identifier) }
         private let controls: any WriterRecordsControlling
         private let artifacts: any WriterArtifactsControlling
-        @State private var pages = WriterRecordPages<WriterWorkspaceItem, String>()
+        @FeatureViewState private var pages = WriterRecordPages<WriterWorkspaceItem, String>()
         private var items: [WriterWorkspaceItem] { pages.items }
-        @State private var failure: String?
-        @State private var loading = false
-        @State private var activity: WriterWorkspaceActivity?
-        @State private var activityUnavailable = false
+        @FeatureViewState private var failure: String?
+        @FeatureViewState private var loading = false
+        @FeatureViewState private var activity: WriterWorkspaceActivity?
+        @FeatureViewState private var activityUnavailable = false
         @Environment(\.accessibilityReduceMotion) private var reduceMotion
-        @State private var clearingLogs = false
-        @State private var delegationTotal = 0
+        @FeatureViewState private var clearingLogs = false
+        @FeatureViewState private var delegationTotal = 0
         public init(controls: any WriterRecordsControlling, artifacts: any WriterArtifactsControlling) {
             self.controls = controls
             self.artifacts = artifacts
@@ -650,9 +273,9 @@ public enum WriterRecordPresentation {
         private var appCopy: AppLanguage { AppLanguage(preferredLanguage: appCopyLocale.identifier) }
         let controls: any WriterRecordsControlling
         let artifacts: any WriterArtifactsControlling
-        @State private var pages = WriterRecordPages<WriterDelegationItem, UInt64>()
-        @State private var reading = false
-        @State private var failure: String?
+        @FeatureViewState private var pages = WriterRecordPages<WriterDelegationItem, UInt64>()
+        @FeatureViewState private var reading = false
+        @FeatureViewState private var failure: String?
         var body: some View {
             List {
                 if let failure { Text(failure).foregroundStyle(.red) }
@@ -694,10 +317,10 @@ public enum WriterRecordPresentation {
         let seed: WriterDelegationItem
         let controls: any WriterRecordsControlling
         let artifacts: any WriterArtifactsControlling
-        @State private var current: WriterDelegationItem?
-        @State private var pages = WriterRecordPages<WriterRequestItem, UInt64>()
-        @State private var reading = false
-        @State private var failure: String?
+        @FeatureViewState private var current: WriterDelegationItem?
+        @FeatureViewState private var pages = WriterRecordPages<WriterRequestItem, UInt64>()
+        @FeatureViewState private var reading = false
+        @FeatureViewState private var failure: String?
         private var item: WriterDelegationItem { current ?? seed }
         var body: some View {
             List {
@@ -779,14 +402,14 @@ public enum WriterRecordPresentation {
         let seed: WriterWorkspaceItem
         let controls: any WriterRecordsControlling
         let artifacts: any WriterArtifactsControlling
-        @State private var current: WriterWorkspaceItem?
-        @State private var pages = WriterRecordPages<WriterRequestItem, UInt64>()
+        @FeatureViewState private var current: WriterWorkspaceItem?
+        @FeatureViewState private var pages = WriterRecordPages<WriterRequestItem, UInt64>()
         private var items: [WriterRequestItem] { pages.items }
-        @State private var failure: String?
-        @State private var sharing: String?
-        @State private var showsShare = false
-        @State private var sharingBusy = false
-        @State private var reading = false
+        @FeatureViewState private var failure: String?
+        @FeatureViewState private var sharing: String?
+        @FeatureViewState private var showsShare = false
+        @FeatureViewState private var sharingBusy = false
+        @FeatureViewState private var reading = false
         var body: some View {
             List {
                 Section {
@@ -967,11 +590,11 @@ public enum WriterRecordPresentation {
         private var appCopy: AppLanguage { AppLanguage(preferredLanguage: appCopyLocale.identifier) }
         let requestID: String
         let controls: any WriterRecordsControlling
-        @State private var detail: WriterRequestDetails?
-        @State private var failure: String?
-        @State private var confirmsClearing = false
-        @State private var reading = false
-        @State private var clearing = false
+        @FeatureViewState private var detail: WriterRequestDetails?
+        @FeatureViewState private var failure: String?
+        @FeatureViewState private var confirmsClearing = false
+        @FeatureViewState private var reading = false
+        @FeatureViewState private var clearing = false
 
         var body: some View {
             List {
@@ -1328,11 +951,11 @@ public enum WriterRecordPresentation {
         private var appCopy: AppLanguage { AppLanguage(preferredLanguage: appCopyLocale.identifier) }
         let item: WriterArtifactItem
         let controls: any WriterArtifactsControlling
-        @State private var snapshot: WriterArtifactSnapshot?
-        @State private var failure: String?
-        @State private var busy = false
-        @State private var operation: Task<Void, Never>?
-        @State private var share: WriterShareFile?
+        @FeatureViewState private var snapshot: WriterArtifactSnapshot?
+        @FeatureViewState private var failure: String?
+        @FeatureViewState private var busy = false
+        @FeatureViewState private var operation: Task<Void, Never>?
+        @FeatureViewState private var share: WriterShareFile?
         var body: some View {
             List {
                 if let failure { Text(failure).foregroundStyle(.red).textSelection(.enabled) }
@@ -1399,14 +1022,14 @@ public enum WriterRecordPresentation {
         let snapshot: WriterArtifactSnapshot
         let file: WriterArtifactFile
         let controls: any WriterArtifactsControlling
-        @State private var preview: WriterFilePreview?
-        @State private var page = WebPageContainer()
+        @FeatureViewState private var preview: WriterFilePreview?
+        @FeatureViewState private var page = WebPageContainer()
         @Environment(\.scenePhase) private var scenePhase
-        @State private var failure: String?
-        @State private var source = false
-        @State private var busy = false
-        @State private var operation: Task<Void, Never>?
-        @State private var share: WriterShareFile?
+        @FeatureViewState private var failure: String?
+        @FeatureViewState private var source = false
+        @FeatureViewState private var busy = false
+        @FeatureViewState private var operation: Task<Void, Never>?
+        @FeatureViewState private var share: WriterShareFile?
         var body: some View {
             VStack {
                 Toggle(appCopy.text("View source"), isOn: $source).padding(.horizontal)
@@ -1474,7 +1097,3 @@ public enum WriterRecordPresentation {
         func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
     }
 #endif
-
-extension WriterRecordsControlling {
-    public func clearRequestLogs(requestID: String?) async throws { throw HistoryDetailError.unavailable }
-}

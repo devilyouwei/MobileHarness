@@ -40,7 +40,7 @@ Root composes the views. Each feature owns its state, rendering and typed input.
 
 ## Direct interfaces and data flow
 
-An app can register a Home window renderer on WindowState or a touch-operated native page on NavigationState. Model-driven input uses the mounted Home window surface. The native page owns rendering and applies its typed business reply. [Presentation components](Components/README.md) publish selected values and supported input operations. Callers using the same scene observe the same focus, geometry and navigation. Business owners choose which private values to publish.
+An App can register a Home window renderer on WindowState and a touch-operated page with an optional Settings menu entry on NavigationState. Menu entries have a stable destination, localized title, accessibility identifier and display order. Model-driven input uses the mounted Home window surface. The native page owns rendering and applies its typed business reply. [Presentation components](Components/README.md) publish selected values and supported input operations. Callers using the same scene observe the same focus, geometry and navigation. Business owners choose which private values to publish.
 
 The host supplies the application locale and a binding for the language picker on the Settings landing page. UI resolves built-in copy through its English-source String Catalog. The system island receives the locale with its presentation snapshot. The app island re-renders built-in labels when the locale changes.
 
@@ -97,7 +97,7 @@ The island receives default system status through a read-only port. Root binds s
 
 CameraPresenting exposes a bounded, cancellable fresh-frame geometry receipt for capture startup. UICameraContainer resolves it from admitted camera frames or lifecycle failure, without broadcasting frame traffic as Facts; Actions awaits the receipt before requesting device capture. See [Camera](Camera/README.md) for admission, deadlines and cleanup.
 
-[Web](Components/Web/README.md) is a stable child capability, owned by UIContainer. It creates WKWebView on demand and exposes load/observe/snapshot/navigation receipts; each web window mounts the session for its own ID. App injects this capability directly into ApplicationRootProviding. UI imports WebKit only in the owning component and never imports model, business or storage modules.
+[Web](Components/Web/README.md) is a stable child capability, owned by UIContainer. It creates WKWebView on demand and exposes load/observe/snapshot/navigation receipts; each web window mounts the session for its own ID. The Web App binds a renderer to each web window through the window registry. UI imports WebKit only in the owning component and never imports model, business or storage modules.
 
 Window validates supplied icons and measures their minimized cards. Business files remain with their owners.
 
@@ -123,7 +123,7 @@ Camera gallery renders supplied session catalog metadata and scoped read results
 
 Clearing one invocation log or all shared logs removes prompt and generation diagnostics. The selected business record still contains text and tool outcomes.
 
-Root presents WelcomeProviderView after restoring an empty provider list. The form saves through the existing settings port and opens model selection on success.
+Root mounts the injected startup overlay. Settings restores the provider list, presents its private welcome form when needed and opens model selection on a successful save.
 
 Agent Models exposes shared cloud providers and downloads, with independent Assistant, Writer and Decision settings.
 

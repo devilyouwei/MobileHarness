@@ -106,3 +106,18 @@ import UI
         }
     }
 }
+
+#if os(iOS)
+    @MainActor extension CameraCoordinator {
+        func controls(for cameraUI: UICameraContainer) -> CameraInteractionWorkflow {
+            CameraInteractionWorkflow(
+                presentation: cameraUI, activityState: activityState,
+                readPreview: { [previews = previews] id in
+                    return try previews.original(id)
+                },
+                perform: { input in
+                    _ = try await cameraUI.requests.submit(input)
+                })
+        }
+    }
+#endif

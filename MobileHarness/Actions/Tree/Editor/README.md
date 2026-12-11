@@ -39,7 +39,7 @@ Rendering belongs to [Web](../Web/README.md). Editor and Web never call each oth
 
 ## Source window and editing
 
-[EditorWindow](EditorWindow.swift) owns the native source editor, file selection, search, local editing and undo. Its content sits in UI's `LandscapeContent`, so a window taller than wide shows the editor rotated to landscape. After each change it recolors the whole text with UI's `CodeHighlighter` for the file's language and keeps bracket matching. It shows source only; the rendered page is a separate Web window. [EditorPresentation](EditorPresentation.swift) keeps one source window per open workspace, refreshes it after saves and closes it on `closeWorkspace`; on platforms without the native editor it reports `status: source` without a window. The generic UI window host registers its renderer, handles geometry and dispatches window operations. Add Editor-specific controls here. Shared window primitives and their Actions belong with UI. A user save passes through ApplicationControl and the same Actions workspaces used by Writer and Assistant. Text is private to the editor. Saving a source project persists its files independently of rendering and publication.
+[EditorWindow](Presentation/EditorWindow.swift) owns the native source editor, file selection, search, local editing and undo. Its content sits in UI's `LandscapeContent`, so a window taller than wide shows the editor rotated to landscape. After each change it recolors the whole text with UI's `CodeHighlighter` for the file's language and keeps bracket matching. It shows source only; the rendered page is a separate Web window. [EditorPresentation](Presentation/EditorPresentation.swift) keeps one source window per open workspace, refreshes it after saves and closes it on `closeWorkspace`; on platforms without the native editor it reports `status: source` without a window. The generic UI window host registers its renderer, handles geometry and dispatches window operations. Add Editor-specific controls here. Shared window primitives and their Actions belong with UI. A user save passes through ApplicationControl and the same Actions workspaces used by Writer and Assistant. Text is private to the editor. Saving a source project persists its files independently of rendering and publication.
 
 The file menu groups relative paths by directory and displays binary entries as metadata. Its workspace list reads `searchWorkspaceCatalog`, whose receipt includes the page rows for native window callers. Opening a workspace reports its identifier, entry and source window. Explicit content queries return source selections.
 
@@ -47,7 +47,11 @@ The window retains an original for each modified file. Saving checks all touched
 
 ## Source layout and resources
 
-Root files own workspace persistence, dispatch, export and source presentation. [ArtifactWorkspace.swift](ArtifactWorkspace.swift) owns workspace storage, [ArtifactService.swift](ArtifactService.swift) implements the injected capability and [WorkspaceCatalog.swift](WorkspaceCatalog.swift) owns catalog argument parsing, receipts and reflected State values. [Files](Files/README.md) owns its annotated Node, editing transaction and content parser. Root [Resources](Resources/) owns Editor.xcstrings; the child owns [Editor.Files.xcstrings](Files/Resources/Editor.Files.xcstrings) with Files-prefixed member keys. Both Resources directories own matching English and Chinese guides. Editor.summary and Editor.Files.summary describe discovery. [Root Instructions](Resources/Instructions.en.md) describe workspace lifecycle and publication; [file Instructions](Files/Resources/Instructions.en.md) describe read-before-edit and reference handling.
+[Presentation](Presentation/) — Window integration renders the current source and reports the live window reference.
+
+[Workspace](Workspace/) — Workspace services own file access, catalog reads, export and draft recovery.
+
+Root files own workspace persistence, dispatch, export and source presentation. [ArtifactWorkspace.swift](Workspace/ArtifactWorkspace.swift) owns workspace storage, [ArtifactService.swift](ArtifactService.swift) implements the injected capability and [WorkspaceCatalog.swift](Workspace/WorkspaceCatalog.swift) owns catalog argument parsing, receipts and reflected State values. [Files](Files/README.md) owns its annotated Node, editing transaction and content parser. Root [Resources](Resources/) owns Editor.xcstrings; the child owns [Editor.Files.xcstrings](Files/Resources/Editor.Files.xcstrings) with Files-prefixed member keys. Both Resources directories own matching English and Chinese guides. Editor.summary and Editor.Files.summary describe discovery. [Root Instructions](Resources/Instructions.en.md) describe workspace lifecycle and publication; [file Instructions](Files/Resources/Instructions.en.md) describe read-before-edit and reference handling.
 
 ## Business contracts
 
@@ -55,7 +59,7 @@ Root files own workspace persistence, dispatch, export and source presentation. 
 
 ### Editing lifecycle
 
-[Editing](Files/ArtifactEditing.swift) validates the path, file revision and range before opening a stream. A read reference belongs to one file and session. Editing invalidates references to that file. Literal replacement requires exactly one match within the referenced range. Removing the entry file fails. [Workspace](ArtifactWorkspace.swift) checkpoints source through Storage and maintains the SQLite file index.
+[Editing](Files/ArtifactEditing.swift) validates the path, file revision and range before opening a stream. A read reference belongs to one file and session. Editing invalidates references to that file. Literal replacement requires exactly one match within the referenced range. Removing the entry file fails. [Workspace](Workspace/ArtifactWorkspace.swift) checkpoints source through Storage and maintains the SQLite file index.
 
 ```mermaid
 flowchart LR

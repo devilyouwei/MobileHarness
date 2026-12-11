@@ -1,5 +1,6 @@
 #if os(iOS)
     import SwiftUI
+    import UI
 
     @MainActor
     public struct ModelResourcesView: View {
@@ -22,7 +23,7 @@
             self.audioDetection = audioDetection
             self.audioDetectionRequests = audioDetectionRequests
         }
-        @State private var localizationStart: Task<Void, Never>?
+        @FeatureViewState private var localizationStart: Task<Void, Never>?
         private var isSpeech: Bool { group == .recognition || group == .synthesis }
 
         public var body: some View {
@@ -88,9 +89,10 @@
             .alert(
                 appCopy.text("Install the model first"),
                 isPresented: Binding(
-                    get: { state.installationNotice != nil }, set: { if !$0 { state.installationNotice = nil } })
+                    get: { state.installationNotice != nil },
+                    set: { if !$0 { _ = state.present(.installationNotice(nil)) } })
             ) {
-                Button(appCopy.text("OK"), role: .cancel) { state.installationNotice = nil }
+                Button(appCopy.text("OK"), role: .cancel) { _ = state.present(.installationNotice(nil)) }
             } message: {
                 Text(appCopy.text(state.installationNotice ?? ""))
             }
@@ -193,7 +195,7 @@
         @Bindable var state: ModelResourcesState
         let controls: any ModelResourcesControlling
         let enabled: Bool
-        @State private var threshold = 0.25
+        @FeatureViewState private var threshold = 0.25
 
         private var copy: AppLanguage { AppLanguage(preferredLanguage: locale.identifier) }
 
@@ -226,8 +228,8 @@
         @Environment(\.locale) private var locale
         @Bindable var state: ModelResourcesState
         let controls: any ModelResourcesControlling
-        @State private var windows = 8.0
-        @State private var threshold = 0.65
+        @FeatureViewState private var windows = 8.0
+        @FeatureViewState private var threshold = 0.65
         private var copy: AppLanguage { AppLanguage(preferredLanguage: locale.identifier) }
         private func restore() {
             windows = Double(state.source.vadOnsetWindows)
@@ -278,8 +280,8 @@
         let controls: any ModelResourcesControlling
         let group: ModelResourceGroup
         var includesDecision = false
-        @State private var selectedSource = "official"
-        @State private var removal: ModelResourceItem?
+        @FeatureViewState private var selectedSource = "official"
+        @FeatureViewState private var removal: ModelResourceItem?
         private func percentage(_ progress: Double) -> String {
             progress < 0.001 ? "<0.1%" : String(format: "%.1f%%", progress * 100)
         }
@@ -293,7 +295,7 @@
                 .background(color.opacity(0.15), in: Capsule())
         }
 
-        @State private var localizationStart: Task<Void, Never>?
+        @FeatureViewState private var localizationStart: Task<Void, Never>?
         private var isSpeech: Bool { group == .recognition || group == .synthesis }
 
         var body: some View {

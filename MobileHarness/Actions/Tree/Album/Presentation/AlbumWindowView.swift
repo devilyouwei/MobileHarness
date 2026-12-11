@@ -1,20 +1,16 @@
 #if os(iOS)
     import AVKit
     import SwiftUI
-
-    extension UIAlbumContainer {
-        var windowRenderer: WindowState.Renderer { { _ in AnyView(AlbumWindowView(album: self)) } }
-    }
+    import UI
 
     @MainActor struct AlbumWindowView: View {
         let album: UIAlbumContainer
         @Environment(\.locale) private var locale
-        @State private var issue: String?
+        @FeatureViewState private var issue: String?
         private var copy: AppLanguage { AppLanguage(preferredLanguage: locale.identifier) }
-        private var browser: AlbumBrowser { album.browser }
+        let browser: AlbumBrowser
 
         var body: some View {
-            @Bindable var browser = album.browser
             let ticket = browser.revision
             VStack(spacing: 4) {
                 if browser.selection != nil {
@@ -28,7 +24,8 @@
                         if let image = browser.image {
                             PresentationZoomView(
                                 id: "album.photo." + (browser.selection ?? ""), title: copy.text("Photo"),
-                                scale: $browser.photoScale
+                                scale: Binding(
+                                    get: { browser.photoScale }, set: { scale in browser.setPhotoScale(scale) })
                             ) {
                                 Image(decorative: image, scale: 1).resizable().scaledToFit()
                                     .accessibilityLabel(copy.text("Photo"))

@@ -1,5 +1,48 @@
 #if os(iOS)
+    import UI
     import SwiftUI
+
+    @MainActor struct SettingsWelcomeOverlay: View {
+        let assembly: any SettingsPageProviding
+        @Bindable var state: SettingsPages
+        @Environment(\.locale) private var locale
+        private var appCopy: AppLanguage { AppLanguage(preferredLanguage: locale.identifier) }
+        var body: some View {
+            Color.clear.frame(width: 0, height: 0)
+                .sheet(
+                    isPresented: $state.showsWelcome,
+                    onDismiss: {
+                        if state.opensModelsAfterWelcome {
+                            state.opensModelsAfterWelcome = false
+                            assembly.navigation.show(.language)
+                        }
+                    }
+                ) {
+                    WelcomeProviderView(
+                        settings: assembly.settings,
+                        save: { url, key in
+                            let saved = await assembly.settingsControls.saveWelcomeProvider(url: url, key: key)
+                            if saved {
+                                state.opensModelsAfterWelcome = true
+                                state.showsWelcome = false
+                            }
+                            return saved
+                        }, skip: { state.showsWelcome = false })
+                }
+                .alert(
+                    appCopy.text("Could not load model settings"),
+                    isPresented: Binding(
+                        get: { state.welcomeRestoreError != nil },
+                        set: { if !$0 { state.welcomeRestoreError = nil } }
+                    )
+                ) {
+                    Button(appCopy.text("Retry")) { Task { await state.prepareWelcome(using: assembly) } }
+                    Button(appCopy.text("Later"), role: .cancel) {}
+                } message: {
+                    Text(state.welcomeRestoreError ?? appCopy.text("Try again later"))
+                }
+        }
+    }
 
     /// First-run provider entry; persistence remains behind the existing settings controller.
     @MainActor
@@ -9,9 +52,9 @@
         let settings: SettingsState
         let save: (String, String) async -> Bool
         let skip: () -> Void
-        @State private var url = ""
-        @State private var key = ""
-        @State private var error: String?
+        @FeatureViewState private var url = ""
+        @FeatureViewState private var key = ""
+        @FeatureViewState private var error: String?
 
         var body: some View {
             NavigationStack {

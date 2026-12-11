@@ -3,6 +3,7 @@ import Foundation
 #if os(iOS)
     import SwiftUI
     import UIKit
+    import UI
 
     /// Each Agent supplies its own record view and schema; no history workflow lives in the hub.
     @MainActor
@@ -41,10 +42,10 @@ import Foundation
         @Bindable var state: ConversationHistoryState
         let controls: any ConversationHistoryControlling
         @Environment(\.scenePhase) private var scenePhase
-        @State private var deleting: HistoryConversation?
-        @State private var clearingLogs = false
-        @State private var initialLoad = HistoryInitialLoad()
-        @State private var lastArchiveChange: UUID?
+        @FeatureViewState private var deleting: HistoryConversation?
+        @FeatureViewState private var clearingLogs = false
+        @FeatureViewState private var initialLoad = HistoryInitialLoad()
+        @FeatureViewState private var lastArchiveChange: UUID?
         var body: some View {
             List {
                 if let status = state.status {
@@ -257,8 +258,8 @@ import Foundation
         let state: HistoryPageLoading<Cursor>
         var enabled = true
         let load: @MainActor (Bool) async -> Void
-        @State private var retryID = UUID()
-        @State private var retryRequested = false
+        @FeatureViewState private var retryID = UUID()
+        @FeatureViewState private var retryRequested = false
         var body: some View {
             VStack(spacing: 8) {
                 if let error = state.error {
@@ -292,20 +293,20 @@ import Foundation
         @Environment(\.locale) private var appCopyLocale
         private var appCopy: AppLanguage { AppLanguage(preferredLanguage: appCopyLocale.identifier) }
         private let seed: HistoryConversation
-        @State private var loaded: HistoryConversation?
-        @State private var initialLoad = HistoryInitialLoad()
-        @State private var loadError: String?
-        @State private var isRefreshing = false
-        @State private var expandedTasks: Set<String> = []
-        @State private var taskPages: [String: HistoryConversation] = [:]
+        @FeatureViewState private var loaded: HistoryConversation?
+        @FeatureViewState private var initialLoad = HistoryInitialLoad()
+        @FeatureViewState private var loadError: String?
+        @FeatureViewState private var isRefreshing = false
+        @FeatureViewState private var expandedTasks: Set<String> = []
+        @FeatureViewState private var taskPages: [String: HistoryConversation] = [:]
         @Environment(\.scenePhase) private var scenePhase
-        @State private var messageLoader = HistoryMessageLoader()
-        @State private var items: [HistoryTimelineItem] = []
-        @State private var pageLoading = HistoryPageLoading<UInt64>()
-        @State private var taskLoading: [String: HistoryPageLoading<UInt64>] = [:]
-        @State private var pageWorker: Task<Void, Never>?
-        @State private var taskWorkers: [String: Task<Void, Never>] = [:]
-        @State private var requestNavigation = HistoryRequestNavigation()
+        @FeatureViewState private var messageLoader = HistoryMessageLoader()
+        @FeatureViewState private var items: [HistoryTimelineItem] = []
+        @FeatureViewState private var pageLoading = HistoryPageLoading<UInt64>()
+        @FeatureViewState private var taskLoading: [String: HistoryPageLoading<UInt64>] = [:]
+        @FeatureViewState private var pageWorker: Task<Void, Never>?
+        @FeatureViewState private var taskWorkers: [String: Task<Void, Never>] = [:]
+        @FeatureViewState private var requestNavigation = HistoryRequestNavigation()
         let title: String
         let controls: any ConversationHistoryControlling
         init(conversation: HistoryConversation, controls: any ConversationHistoryControlling) {
@@ -636,19 +637,19 @@ import Foundation
     private struct ConversationTurnDetail: View {
         @Environment(\.locale) private var appCopyLocale
         private var appCopy: AppLanguage { AppLanguage(preferredLanguage: appCopyLocale.identifier) }
-        @State private var turn: HistoryTurn
+        @FeatureViewState private var turn: HistoryTurn
         let controls: any ConversationHistoryControlling
-        @State private var clearingLog = false
-        @State private var clearFailure: String?
-        @State private var catalog: HistoryFunctionCatalog?
-        @State private var catalogError: String?
-        @State private var catalogSource: String?
-        @State private var isClearingLog = false
-        @State private var catalogExpanded = false
-        @State private var catalogRawExpanded = false
+        @FeatureViewState private var clearingLog = false
+        @FeatureViewState private var clearFailure: String?
+        @FeatureViewState private var catalog: HistoryFunctionCatalog?
+        @FeatureViewState private var catalogError: String?
+        @FeatureViewState private var catalogSource: String?
+        @FeatureViewState private var isClearingLog = false
+        @FeatureViewState private var catalogExpanded = false
+        @FeatureViewState private var catalogRawExpanded = false
 
         init(turn: HistoryTurn, controls: any ConversationHistoryControlling) {
-            self._turn = State(initialValue: turn)
+            self._turn = FeatureViewState(initialValue: turn)
             self.controls = controls
         }
 
@@ -935,8 +936,8 @@ import Foundation
         @Environment(\.locale) private var appCopyLocale
         private var appCopy: AppLanguage { AppLanguage(preferredLanguage: appCopyLocale.identifier) }
         let entry: HistoryFunctionRegistration
-        @State private var isExpanded = false
-        @State private var definitionExpanded = false
+        @FeatureViewState private var isExpanded = false
+        @FeatureViewState private var definitionExpanded = false
 
         var body: some View {
             Group {
@@ -1039,12 +1040,12 @@ import Foundation
         private var appCopy: AppLanguage { AppLanguage(preferredLanguage: appCopyLocale.identifier) }
         let reference: HistoryImageReference
         let requestJSON: String
-        @State private var data: Data?
-        @State private var thumbnail: UIImage?
-        @State private var failed = false
-        @State private var loading = true
-        @State private var retry = 0
-        @State private var inspecting = false
+        @FeatureViewState private var data: Data?
+        @FeatureViewState private var thumbnail: UIImage?
+        @FeatureViewState private var failed = false
+        @FeatureViewState private var loading = true
+        @FeatureViewState private var retry = 0
+        @FeatureViewState private var inspecting = false
 
         var body: some View {
             ZStack {
@@ -1101,9 +1102,9 @@ import Foundation
         @Environment(\.locale) private var appCopyLocale
         private var appCopy: AppLanguage { AppLanguage(preferredLanguage: appCopyLocale.identifier) }
         let data: Data
-        @State private var image: UIImage?
-        @State private var failed = false
-        @State private var retry = 0
+        @FeatureViewState private var image: UIImage?
+        @FeatureViewState private var failed = false
+        @FeatureViewState private var retry = 0
         var body: some View {
             Group {
                 if let image {
@@ -1144,7 +1145,7 @@ import Foundation
         private var appCopy: AppLanguage { AppLanguage(preferredLanguage: appCopyLocale.identifier) }
         let requestJSON: String?
         let attempts: [HistoryPromptAttempt]?
-        @State private var expansionOverrides: [Int64: Bool] = [:]
+        @FeatureViewState private var expansionOverrides: [Int64: Bool] = [:]
 
         var body: some View {
             if let attempts, attempts.count > 1 {
@@ -1169,7 +1170,7 @@ import Foundation
         private var appCopy: AppLanguage { AppLanguage(preferredLanguage: appCopyLocale.identifier) }
         let requestJSON: String?
         let attempt: HistoryPromptAttempt?
-        @State private var content: (messages: [HistoryMessage], tools: [String])?
+        @FeatureViewState private var content: (messages: [HistoryMessage], tools: [String])?
 
         var body: some View {
             Group {

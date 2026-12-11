@@ -5,18 +5,25 @@ import UI
 @Node(path: "UI", doc: "UI")
 public final class UIActionApp: CapabilityModule, CompiledActionApp {
 
-    static func modules(using host: ActionAppHost) -> [any CapabilityModule] {
-        [
-            UIActionApp(
-                windows: (host.windows != nil || host.presentationInteraction != nil)
-                    ? HomeWindows(controls: host.windows, presentation: host.presentationInteraction) : nil,
-                snapshots: host.presentationInteraction.map { PresentationSnapshots(source: $0) },
-                children: [
-                    host.island.map { UIIsland(activities: IslandActivities(island: $0, ui: host.ui)) },
-                    host.presentationInteraction.map { UIToast(notices: HomeNotices(source: $0)) },
-                    host.ui.map { UINavigationObservation(ui: $0) },
-                ].compactMap { $0 })
-        ]
+    static func bind(
+        windows: (any WindowControlCapability)?,
+        presentationInteraction: PresentationInteraction?,
+        island: (any IslandControlCapability)?,
+        ui: UIContainer?
+    ) -> ActionAppBinding {
+        .init(
+            UIActionApp.self,
+            [
+                UIActionApp(
+                    windows: (windows != nil || presentationInteraction != nil)
+                        ? HomeWindows(controls: windows, presentation: presentationInteraction) : nil,
+                    snapshots: presentationInteraction.map { PresentationSnapshots(source: $0) },
+                    children: [
+                        island.map { UIIsland(activities: IslandActivities(island: $0, ui: ui)) },
+                        presentationInteraction.map { UIToast(notices: HomeNotices(source: $0)) },
+                        ui.map { UINavigationObservation(ui: $0) },
+                    ].compactMap { $0 })
+            ])
     }
 
     private let windowsSource: HomeWindows?

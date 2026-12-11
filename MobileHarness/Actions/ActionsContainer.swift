@@ -92,6 +92,8 @@ import Foundation
     ) throws {
         guard state == .cold else { throw ActionsContainerError.alreadyConfigured }
         do {
+            let workers = workers + assembly.appLifetimes.compactMap(\.worker)
+            let cleanup = cleanup + assembly.appLifetimes.map(\.shutdown)
             guard workers.count <= ActionsContainerLimits.maximumWorkers,
                 cleanup.count <= ActionsContainerLimits.maximumCleanupCallbacks - self.cleanup.count
             else {
@@ -323,6 +325,12 @@ import Foundation
             throw failure("stop", error)
         }
     }
+    /// Invalidate an unpublished business configuration while retaining its cleanup callbacks for stop().
+    func failBusinessConfiguration(_ error: any Error) -> ActionsFailure {
+        state = .failed
+        return failure("configureBusiness", error)
+    }
+
     private func failure(_ operation: String, _ error: any Error) -> ActionsFailure {
         let value = (error as? ActionsFailure) ?? ActionsFailure(operation: operation, underlying: error)
         onFailure(value)

@@ -13,6 +13,8 @@ SettingsActionApp aggregates the following Nodes. Loading Settings lists its chi
 | [Settings.Models](Models/README.md) | snapshotResources, restoreSource, saveSource, configureSpeech, download, cancel, remove | inventory, resources |
 | [Settings.Provider](Provider/README.md) | discoverModels, restoreSettings, saveSettings | confirmed |
 
+[SettingsAssembly](SettingsAssembly.swift) constructs the preferences, provider and model resource services from files, model and maintenance ports. [SettingsPages](SettingsPages.swift) installs the manual routes before business startup so a user can repair configuration. The Settings menu renders contributions from other Apps and keeps its language and device controls local.
+
 Native settings commands remain installed on their owning child for the host. Each child owns its localization table in Resources. Bluetooth also supplies a localized workflow guide.
 
 ```mermaid

@@ -660,3 +660,33 @@ func actionsEngineReservesChannelCapacityBeforePreparation() async throws {
     #expect(try !directory.project(.init()).declarations.contains { $0.path == path })
     try await root.stop()
 }
+
+@Test @MainActor func appLifetimeJoinsWorkerAndClosesBeforeHostDependencies() async throws {
+    struct Owner: ActionAppLifetimeProviding {
+        let definitions: [ActionFunction] = []
+        let appLifetime: ActionAppLifetime?
+    }
+    let events = ContainerCounter()
+    let owner = Owner(
+        appLifetime: .init(
+            worker: {
+                await events.record(1)
+                do { try await Task.sleep(for: .seconds(30)) } catch {}
+                await events.record(2)
+            },
+            shutdown: { await events.record(3) }))
+    let root = ActionsContainer()
+    try root.configure(BehaviorAssembly(capabilityModules: [owner]), cleanup: [{ await events.record(4) }])
+    #expect(await events.values.isEmpty)
+    try root.start()
+    let deadline = ContinuousClock.now + .seconds(3)
+    while await events.values.isEmpty {
+        guard ContinuousClock.now < deadline else { throw ContainerTestError.first }
+        await Task.yield()
+    }
+    try await root.stop()
+    try await root.stop()
+    let values = await events.values
+    #expect(values.sorted() == [1, 2, 3, 4])
+    #expect(values.filter { $0 >= 3 } == [3, 4])
+}

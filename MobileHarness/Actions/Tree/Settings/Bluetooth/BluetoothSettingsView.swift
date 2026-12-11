@@ -2,6 +2,7 @@ import Foundation
 
 #if os(iOS)
     import SwiftUI
+    import UI
     import UIKit
 
     @MainActor
@@ -11,10 +12,10 @@ import Foundation
         @Environment(\.openURL) private var openURL
         @Bindable var state: BluetoothSettingsState
         private let controls: any BluetoothControlling
-        @State private var scanID: UUID? = UUID()
-        @State private var scanFailure: String?
-        @State private var forgetting = false
-        @State private var deviceForDetail: BluetoothDeviceRow?
+        @FeatureViewState private var scanID: UUID? = UUID()
+        @FeatureViewState private var scanFailure: String?
+        @FeatureViewState private var forgetting = false
+        @FeatureViewState private var deviceForDetail: BluetoothDeviceRow?
         public init(state: BluetoothSettingsState, controls: any BluetoothControlling) {
             self.state = state
             self.controls = controls
@@ -49,7 +50,7 @@ import Foundation
                 do {
                     let devices = try await controls.scan()
                     try Task.checkCancellation()
-                    if scanID == id && state.canScan { state.nearby = devices }
+                    if scanID == id && state.canScan { _ = state.present(.nearby(devices)) }
                 } catch {
                     if !Task.isCancelled && scanID == id { scanFailure = error.localizedDescription }
                 }
@@ -270,7 +271,7 @@ import Foundation
         let position: Int?
         let enabled: Bool
         let controls: any BluetoothControlling
-        @State private var draft = 0.0
+        @FeatureViewState private var draft = 0.0
         @GestureState private var touching = false
         var body: some View {
             VStack(alignment: .leading, spacing: 10) {

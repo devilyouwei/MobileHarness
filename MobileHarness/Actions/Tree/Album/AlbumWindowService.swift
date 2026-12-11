@@ -23,9 +23,9 @@ public struct AlbumQuery: Sendable {
 
 @MainActor public final class AlbumWindowService: WindowContentLifecycle {
     private let windows: WindowState
-    private let browser: AlbumBrowser
+    let browser: AlbumBrowser
     private let store: MediaStore
-    public init(windows: WindowState, browser: AlbumBrowser, store: MediaStore) {
+    public init(windows: WindowState, browser: AlbumBrowser = AlbumBrowser(), store: MediaStore) {
         self.windows = windows
         self.browser = browser
         self.store = store
@@ -97,7 +97,7 @@ public struct AlbumQuery: Sendable {
             status = nil
         }
         return AlbumSelection(
-            windowID: id, mediaID: browser.selection,
+            windowID: id, selectionID: browser.selectionID, mediaID: browser.selection,
             kind: browser.player != nil ? "video" : (browser.image != nil ? "photo" : nil), playback: status,
             zoom: browser.image == nil ? nil : browser.photoScale)
     }
@@ -110,6 +110,7 @@ public struct AlbumQuery: Sendable {
 
     func open() async throws -> String {
         let receipt = try await focusWindow()
+        try requireVisibleHost()
         browser.grid()
         return receipt
     }
@@ -119,6 +120,7 @@ public struct AlbumQuery: Sendable {
             throw ActionArguments.ValidationError.invalidValue("mediaID")
         }
         let receipt = try await focusWindow()
+        try requireVisibleHost()
         try await browser.show(id: id) {
             if video { return .video(try await store.videoURL(id)) }
             return try AlbumBrowser.photo(await store.readAlbum(id))
@@ -131,22 +133,37 @@ public struct AlbumQuery: Sendable {
         case zoom(Double)
     }
 
-    func control(_ command: Control) async throws {
+    private func requireVisibleHost() throws {
+        try Task.checkCancellation()
         guard windows.available, windows.isHostVisible,
             windows.windows.contains(where: { $0.content == WindowContent.album.rawValue })
         else {
             throw WindowError.unavailable
         }
+    }
+
+    func control(_ command: Control, selectionID: String? = nil) async throws {
+        try requireVisibleHost()
+        let target = browser.selectionID
+        if let selectionID, selectionID != target { throw PresentationCaptureError.staleSnapshot }
         switch command {
         case .zoom(let scale): try browser.zoomPhoto(to: scale)
         case .pause: try browser.pause()
         case .resume:
             _ = try await focusWindow()
+            try requireVisibleHost()
+            guard browser.selectionID == target else { throw PresentationCaptureError.staleSnapshot }
             try await browser.resume()
         case .back:
             _ = try await focusWindow()
+            try requireVisibleHost()
+            guard browser.selectionID == target else { throw PresentationCaptureError.staleSnapshot }
             browser.grid()
         }
+    }
+
+    func setHostVisible(_ visible: Bool) {
+        if !visible { browser.suspend() }
     }
 
     public func pauseWindow(invocation: any FunctionInput) async throws { browser.suspend() }

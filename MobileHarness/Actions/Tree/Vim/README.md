@@ -40,25 +40,29 @@ flowchart TD
 
 ## Source layout
 
+[Presentation](Presentation/) — Window bindings render committed session snapshots and release observers during shutdown.
+
+[Engine](Engine/) — The editing engine applies keys and Ex commands to buffers, registers, undo history and layout under the service-owned session.
+
 | File | Responsibility |
 | --- | --- |
 | [VimActionApp.swift](VimActionApp.swift) | Root Node, State readers and `VimStatePublication`, the task-local caller identity for State reads. |
 | [VimService.swift](VimService.swift) | Caller sessions, admission, draft synchronization, dispatch, commits, insertion transactions, the `ArtifactStreaming` bridge for Writer and native input. |
 | [VimSession.swift](VimSession.swift) | One caller's session: editor state, references, insert transaction, retained receipts and reconciliation with the shared draft. |
-| [VimModels.swift](VimModels.swift) | Editor state: buffers, windows, split layout tree, tabs, registers, search, matches and effects. |
-| [VimText.swift](VimText.swift) | Buffer text as lines with stable line identities, positions, marks, undo entries and serialization. |
-| [VimKeys.swift](VimKeys.swift) | Key notation, stable error codes and resource limits. |
-| [VimPattern.swift](VimPattern.swift) | Translation of Vim patterns to ICU regular expressions and substitute replacement expansion. |
-| [VimMachine.swift](VimMachine.swift) | Key loop, counts and registers, Normal and Visual dispatch, undo grouping, dot repeat and jumps. |
-| [VimNavigation.swift](VimNavigation.swift) | Motions, searches with offsets and text objects. |
-| [VimEditing.swift](VimEditing.swift) | Operators and exclusive/linewise rules, registers, put, undo, shifts, joins, case changes and increments. |
-| [VimInsert.swift](VimInsert.swift) | Insert and Replace mode keys and literal insertion. |
-| [VimExCommands.swift](VimExCommands.swift) | Ex parsing, addresses and ranges, substitute, global, normal, sort and file, buffer, window and tab commands. |
-| [VimLayout.swift](VimLayout.swift) | Buffers, splits, window focus by geometry, tabs and workspace path rules. |
+| [VimModels.swift](Engine/VimModels.swift) | Editor state: buffers, windows, split layout tree, tabs, registers, search, matches and effects. |
+| [VimText.swift](Engine/VimText.swift) | Buffer text as lines with stable line identities, positions, marks, undo entries and serialization. |
+| [VimKeys.swift](Engine/VimKeys.swift) | Key notation, stable error codes and resource limits. |
+| [VimPattern.swift](Engine/VimPattern.swift) | Translation of Vim patterns to ICU regular expressions and substitute replacement expansion. |
+| [VimMachine.swift](Engine/VimMachine.swift) | Key loop, counts and registers, Normal and Visual dispatch, undo grouping, dot repeat and jumps. |
+| [VimNavigation.swift](Engine/VimNavigation.swift) | Motions, searches with offsets and text objects. |
+| [VimEditing.swift](Engine/VimEditing.swift) | Operators and exclusive/linewise rules, registers, put, undo, shifts, joins, case changes and increments. |
+| [VimInsert.swift](Engine/VimInsert.swift) | Insert and Replace mode keys and literal insertion. |
+| [VimExCommands.swift](Engine/VimExCommands.swift) | Ex parsing, addresses and ranges, substitute, global, normal, sort and file, buffer, window and tab commands. |
+| [VimLayout.swift](Engine/VimLayout.swift) | Buffers, splits, window focus by geometry, tabs and workspace path rules. |
 | [VimObservation.swift](VimObservation.swift) | Reflected State values and the bounded viewport, workspace and tree projections. |
-| [VimSurfaceModel.swift](VimSurfaceModel.swift) | Surface snapshots and the model that follows a session's sequence. |
-| [VimPresentation.swift](VimPresentation.swift) | Renderer registration, one Home window per open workspace's Vim session, raising on selection and the window directory used by `Editor.openWorkspaces`. |
-| [VimWindow.swift](VimWindow.swift) | iOS SwiftUI surface: tab bar, file tree, split panes, status line and key input. |
+| [VimSurfaceModel.swift](Presentation/VimSurfaceModel.swift) | Surface snapshots and the model that follows a session's sequence. |
+| [VimPresentation.swift](Presentation/VimPresentation.swift) | Renderer registration, one Home window per open workspace's Vim session, raising on selection and the window directory used by `Editor.openWorkspaces`. |
+| [VimWindow.swift](Presentation/VimWindow.swift) | iOS SwiftUI surface: tab bar, file tree, split panes, status line and key input. |
 | [Files](Files/README.md) | The Vim.Files Node, tree projection and structural operations, and cross-file search. |
 
 [Resources](Resources/) owns Vim.xcstrings and the bilingual workflow guides.

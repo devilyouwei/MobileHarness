@@ -5,13 +5,20 @@ import UI
 
 @Node(path: "History", doc: "History")
 public final class HistoryActionApp: CapabilityModule, CompiledActionApp {
-    static func modules(using host: ActionAppHost) -> [any CapabilityModule] {
-        [
-            HistoryActionApp(
-                conversation: HistoryConversationCommands(history: host.history, mutations: host.historyMutations),
-                view: host.ui.map { HistoryView(ui: $0) },
-                nativeFullReads: host.fullHistory)
-        ]
+    static func bind(
+        history: any HistoryQueryCapability,
+        historyMutations: any HistoryMutationCapability,
+        ui: UIContainer?,
+        fullHistory: (any HistoryFullReadCapability)?
+    ) -> ActionAppBinding {
+        .init(
+            HistoryActionApp.self,
+            [
+                HistoryActionApp(
+                    conversation: HistoryConversationCommands(history: history, mutations: historyMutations),
+                    view: ui.map { HistoryView(ui: $0) },
+                    nativeFullReads: fullHistory)
+            ])
     }
 
     private let conversationSource: HistoryConversationCommands?

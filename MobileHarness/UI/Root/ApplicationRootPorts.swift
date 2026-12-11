@@ -23,20 +23,12 @@
         func retry()
         var session: (any ApplicationSessionProviding)? { get }
         var windows: WindowState { get }
-        var web: WebPageContainer { get }
         var island: IslandState { get }
         var navigation: NavigationState { get }
         var cameraState: CameraState { get }
         var cameraControls: any CameraControlling { get }
-        var bluetoothState: BluetoothSettingsState { get }
-        var bluetoothControls: any BluetoothControlling { get }
-        var settings: SettingsState { get }
-        var settingsControls: any SettingsControlling { get }
-        var modelResources: ModelResourcesState { get }
-        var modelResourceControls: any ModelResourcesControlling { get }
-        var album: UIAlbumContainer { get }
-        var recordDestinations: [AgentRecordDestination] { get }
-        func cameraPreview() -> AnyView
+        func startupOverlay() -> AnyView
+        func prepareStartupOverlay() async
         func navigationChanged()
         func prepare(progress: @MainActor (String) -> Void) async throws
     }

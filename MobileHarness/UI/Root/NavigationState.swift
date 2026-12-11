@@ -52,7 +52,7 @@ public struct AppDestination: RawRepresentable, Codable, Hashable, Sendable {
         .settings, .language, .speech, .recognition, .synthesis, .vision, .decision, .bluetooth, .assistantHistory,
         .writerHistory, .album, .assistantBrain, .writerBrain,
     ]
-    var agentBrain: AgentBrain? {
+    package var agentBrain: AgentBrain? {
         switch self {
         case .assistantBrain: .assistant
         case .writerBrain: .writer
@@ -61,28 +61,71 @@ public struct AppDestination: RawRepresentable, Codable, Hashable, Sendable {
         }
     }
 }
+public struct SettingsPageEntry: Identifiable, Sendable {
+    public struct Label: Sendable {
+        public let title: @Sendable (AppLanguage) -> String
+        public let icon: String
+        public let accessibilityID: String
+        public let order: Int
+        public init(
+            icon: String, accessibilityID: String, order: Int = 0,
+            title: @escaping @Sendable (AppLanguage) -> String
+        ) {
+            self.icon = icon
+            self.accessibilityID = accessibilityID
+            self.order = order
+            self.title = title
+        }
+    }
+    public let id: AppDestination
+    public let label: Label
+}
+
 @MainActor
 @Observable
 public final class NavigationState {
     #if os(iOS)
         @ObservationIgnored private var pageViews: [AppDestination: @MainActor () -> AnyView] = [:]
 
-        /// Register a source-built page before navigating to its returned route.
+        /// Entries visible in the user-operated Settings menu.
+        public private(set) var settingsPages: [SettingsPageEntry] = []
+
+        @discardableResult
         public func registerPage<Content: View>(
-            app: String, page: String, @ViewBuilder content: @escaping @MainActor () -> Content
+            app: String, page: String, menu: SettingsPageEntry.Label? = nil,
+            @ViewBuilder content: @escaping @MainActor () -> Content
         ) throws -> AppDestination {
-            guard presentationAdmission?.stopped != true,
-                let route = AppDestination(rawValue: "appPage:" + app + "." + page),
-                pageViews[route] == nil
-            else { throw PresentationCaptureError.unsupportedTarget }
-            pageViews[route] = { AnyView(content()) }
+            guard let route = AppDestination(rawValue: "appPage:" + app + "." + page) else {
+                throw PresentationCaptureError.unsupportedTarget
+            }
+            try registerPage(route, menu: menu, content: content)
             return route
         }
+
+        /// Install an existing stable destination together with its optional user entry.
+        public func registerPage<Content: View>(
+            _ route: AppDestination, menu: SettingsPageEntry.Label? = nil,
+            @ViewBuilder content: @escaping @MainActor () -> Content
+        ) throws {
+            guard presentationAdmission?.stopped != true, pageViews[route] == nil else {
+                throw PresentationCaptureError.unsupportedTarget
+            }
+            pageViews[route] = { AnyView(content()) }
+            if let menu {
+                settingsPages.append(.init(id: route, label: menu))
+                settingsPages.sort { ($0.label.order, $0.id.rawValue) < ($1.label.order, $1.id.rawValue) }
+            }
+        }
+
         public func unregisterPage(_ route: AppDestination) throws {
             guard !path.contains(route) else { throw PresentationCaptureError.busy }
             pageViews.removeValue(forKey: route)
+            settingsPages.removeAll { $0.id == route }
         }
-        func removePageRenderers() { pageViews.removeAll() }
+        func removePageRenderers() {
+            pageViews.removeAll()
+            settingsPages.removeAll()
+        }
         func registeredPage(_ route: AppDestination) -> AnyView? { pageViews[route]?() }
 
     #endif
@@ -167,8 +210,10 @@ public final class NavigationState {
         if destination.contributedID != nil {
             #if os(iOS)
                 guard pageViews[destination] != nil else { return }
+                path = settingsPages.contains { $0.id == destination } ? [.settings, destination] : [destination]
+            #else
+                path = [destination]
             #endif
-            path = [destination]
         } else if destination.agentBrain != nil {
             path = [.settings, .language, destination]
         } else {

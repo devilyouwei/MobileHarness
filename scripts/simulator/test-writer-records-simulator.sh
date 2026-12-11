@@ -3,10 +3,11 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
 : "${WRITER_SIMULATOR_ID:?Use an isolated simulator ID; this script seeds its app data.}"
-: "${WRITER_SIMULATOR_SEED:?Use a completed synthetic evaluate-writer model output directory.}"
 writer_ui_work="$(mktemp -d /tmp/mobileharness-writer-ui.XXXXXX)"
 writer_ui_app="${MOBILEHARNESS_SIMULATOR_APP:-build/SimulatorDerivedData/Build/Products/Debug-iphonesimulator/MobileHarnessSimulator.app}"
 xcrun simctl install "$WRITER_SIMULATOR_ID" "$writer_ui_app"
+if [[ "${WRITER_UI_ONLY_TEST:-}" != testAppOwnedSettingsPages ]]; then
+: "${WRITER_SIMULATOR_SEED:?Use a completed synthetic evaluate-writer model output directory.}"
 writer_ui_container="$(xcrun simctl get_app_container "$WRITER_SIMULATOR_ID" dev.mobileharness.app data)"
 python3 - "$writer_ui_container" "$WRITER_SIMULATOR_SEED" <<'PY'
 from pathlib import Path
@@ -24,6 +25,7 @@ with sqlite3.connect(f"file:{seed/'records.sqlite'}?mode=ro",uri=True) as source
         source.backup(target)
 shutil.copytree(seed/'workspaces',root/'ArtifactWorkspaces',dirs_exist_ok=True)
 PY
+fi
 python3 - "$writer_ui_work" "$PWD/Tests/UI/Window/WriterRecordsUITests.swift" <<'PY'
 import sys
 from pathlib import Path

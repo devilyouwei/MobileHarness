@@ -3,15 +3,19 @@ import FunctionContracts
 
 @Node(path: "Diagnostics", doc: "Diagnostics")
 public final class DiagnosticsActionApp: CapabilityModule, CompiledActionApp {
-    static func modules(using host: ActionAppHost) -> [any CapabilityModule] {
-        [
-            DiagnosticsActionApp(
-                agents: host.diagnostics?.agents.map { DiagnosticsAgents(read: $0) },
-                application: host.diagnostics?.application.map { DiagnosticsApplication(read: $0) },
-                gateway: host.diagnostics?.gateway.map { DiagnosticsGateway(read: $0) },
-                model: host.diagnostics?.model.map { DiagnosticsModel(read: $0) },
-                storage: host.diagnostics?.storage.map { DiagnosticsStorage(read: $0) })
-        ]
+    static func bind(
+        diagnostics: DiagnosticsSources?
+    ) -> ActionAppBinding {
+        .init(
+            DiagnosticsActionApp.self,
+            [
+                DiagnosticsActionApp(
+                    agents: diagnostics?.agents.map { DiagnosticsAgents(read: $0) },
+                    application: diagnostics?.application.map { DiagnosticsApplication(read: $0) },
+                    gateway: diagnostics?.gateway.map { DiagnosticsGateway(read: $0) },
+                    model: diagnostics?.model.map { DiagnosticsModel(read: $0) },
+                    storage: diagnostics?.storage.map { DiagnosticsStorage(read: $0) })
+            ])
     }
 
     private let agentsSource: DiagnosticsAgents?

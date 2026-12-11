@@ -30,8 +30,8 @@ Implemented. Engineering results are in the [validation report](../../validation
 | --- | --- |
 | [CodeHighlighting.swift](../../../MobileHarness/UI/Components/CodeHighlighting.swift) | New: the UI-owned language table, tokenizer and token colors. |
 | [LandscapeContent.swift](../../../MobileHarness/UI/Components/LandscapeContent.swift) | New: rotates content laid out at the swapped size when its area is taller than wide. |
-| [EditorWindow.swift](../../../MobileHarness/Actions/Tree/Editor/EditorWindow.swift) | Uses both; replaces the previous regex rules. |
-| [VimSurfaceModel.swift](../../../MobileHarness/Actions/Tree/Vim/VimSurfaceModel.swift), [VimWindow.swift](../../../MobileHarness/Actions/Tree/Vim/VimWindow.swift) | Pane snapshots carry per-line highlight spans; the window uses the landscape container. |
+| [EditorWindow.swift](../../../MobileHarness/Actions/Tree/Editor/Presentation/EditorWindow.swift) | Uses both; replaces the previous regex rules. |
+| [VimSurfaceModel.swift](../../../MobileHarness/Actions/Tree/Vim/Presentation/VimSurfaceModel.swift), [VimWindow.swift](../../../MobileHarness/Actions/Tree/Vim/Presentation/VimWindow.swift) | Pane snapshots carry per-line highlight spans; the window uses the landscape container. |
 
 ## Acceptance
 

@@ -231,7 +231,7 @@ public final class ModelResourcesState {
     public func localModels(for role: AgentBrain) -> [LocalModelOption] {
         languageModels.filter { $0.roles.contains(role) }
     }
-    func modelIDs(for group: ModelResourceGroup) -> Set<String> {
+    package func modelIDs(for group: ModelResourceGroup) -> Set<String> {
         switch group {
         case .language: Set(languageModels.filter { !$0.nativeDecision }.compactMap(\.artifactID))
         case .decision: Set(languageModels.filter(\.nativeDecision).compactMap(\.artifactID))

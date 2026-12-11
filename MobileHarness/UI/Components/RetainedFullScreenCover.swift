@@ -4,7 +4,7 @@
 
     extension View {
         /// Full-screen inspection must not detach the live home renderer below it.
-        func retainedFullScreenCover<Content: View>(
+        package func retainedFullScreenCover<Content: View>(
             isPresented: Binding<Bool>, onDismiss: (() -> Void)? = nil,
             @ViewBuilder content: @escaping () -> Content
         ) -> some View {

@@ -7,15 +7,24 @@ import UI
 @Node(path: "Speech", doc: "Speech")
 public final class SpeechActionApp: CapabilityModule, CompiledActionApp {
 
-    static func modules(using host: ActionAppHost) -> [any CapabilityModule] {
-        [
-            SpeechActionApp(
-                speaking: host.speaking, detection: host.ui.map { SpeechDetection(ui: $0) },
-                listener: SpeechListener(listening: host.listening),
-                player: SpeechPlayer(playback: host.playback),
-                nativeGesture: host.listeningGesture,
-                nativeDetection: host.detection)
-        ]
+    static func bind(
+        speaking: (any SpeakingPolicyAccess)?,
+        ui: UIContainer?,
+        listening: (any SpeechListeningCapability)?,
+        playback: any SpeechPlaybackCapability,
+        listeningGesture: (any SpeechListeningGestureCapability)?,
+        detection: (any AudioDetectionCapability)?
+    ) -> ActionAppBinding {
+        .init(
+            SpeechActionApp.self,
+            [
+                SpeechActionApp(
+                    speaking: speaking, detection: ui.map { SpeechDetection(ui: $0) },
+                    listener: SpeechListener(listening: listening),
+                    player: SpeechPlayer(playback: playback),
+                    nativeGesture: listeningGesture,
+                    nativeDetection: detection)
+            ])
     }
 
     private let policy: (any SpeakingPolicyAccess)?

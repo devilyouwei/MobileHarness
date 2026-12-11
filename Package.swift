@@ -165,6 +165,7 @@ let testSources: [String: [String]] = [
 
         "Tests/Actions/Camera/CameraEnhancementTests.swift",
         "Tests/Actions/Contracts/ActionAuthoringTests.swift",
+        "Tests/Actions/Contracts/NotesActionApp.swift",
         "Tests/Actions/Contracts/ActionContractTests.swift",
         "Tests/Actions/Contracts/ActionDeclarationTests.swift",
         "Tests/Actions/Contracts/UnifiedCapabilityTests.swift",

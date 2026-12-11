@@ -4,15 +4,21 @@ import UI
 
 @Node(path: "Avatar", doc: "Avatar")
 public final class AvatarActionApp: CapabilityModule, CompiledActionApp {
-    static func modules(using host: ActionAppHost) -> [any CapabilityModule] {
-        [
-            AvatarActionApp(
-                captions: CaptionControl(updates: host.presentation),
-                conversation: host.ui.map { AvatarConversation(ui: $0) },
-                feedback: FeedbackControl(feedback: host.feedback),
-                gaze: GazeControl(updates: host.presentation),
-                voice: VoiceIndicator(updates: host.presentation))
-        ]
+    static func bind(
+        presentation: any AvatarPresentationCapability,
+        ui: UIContainer?,
+        feedback: (any UIFeedbackCapability)?
+    ) -> ActionAppBinding {
+        .init(
+            AvatarActionApp.self,
+            [
+                AvatarActionApp(
+                    captions: CaptionControl(updates: presentation),
+                    conversation: ui.map { AvatarConversation(ui: $0) },
+                    feedback: FeedbackControl(feedback: feedback),
+                    gaze: GazeControl(updates: presentation),
+                    voice: VoiceIndicator(updates: presentation))
+            ])
     }
 
     private let captionsSource: CaptionControl?

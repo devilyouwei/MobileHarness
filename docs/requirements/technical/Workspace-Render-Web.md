@@ -8,7 +8,7 @@ Implemented: Web owns `openWorkspace`, `renderWorkspace`, `previewWorkspace`, `c
 
 ## Current behavior
 
-- [ArtifactPresentation](../../../MobileHarness/Actions/Tree/Editor/ArtifactPresentation.swift) presents one Editor window per workspace. On iOS, [EditorWindow](../../../MobileHarness/Actions/Tree/Editor/EditorWindow.swift) combines the source editor with an embedded WebKit preview.
+- [EditorPresentation](../../../MobileHarness/Actions/Tree/Editor/Presentation/EditorPresentation.swift) presents one Editor window per workspace. On iOS, [EditorWindow](../../../MobileHarness/Actions/Tree/Editor/Presentation/EditorWindow.swift) combines the source editor with an embedded WebKit preview.
 - Editor and Vim both declare `renderWorkspace`, `previewWorkspace` and `publishWorkspace`. Publication requires render evidence for the current draft.
 - [WriterPreview](../../../MobileHarness/Agents/Writer/Output/WriterPreview.swift) calls the internal `previewWorkspace` to show checkpoints while content streams.
 - Web already resolves Web and Writer windows through WindowState for `inspect`, `snapshot` and `navigate`, and publishes `Web.screenshot`.

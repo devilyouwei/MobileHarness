@@ -239,7 +239,7 @@ Control request with native tools
     -> one terminal result paired with the original generateInsert call
 ```
 
-Add the cursor, insertion target and visible context to the source request. Use the latest viewport even when the broader task has visited several files. Source request history retains task intent and compact operation summaries. `WriterContentGeneration` already provides separate requests and typed stream completion. Provide a Vim adapter for its prepare/append/complete/abort ports. The Vim source request uses the single-viewport contract. The Editor adapter retains its existing content-generation context for comparison. [Existing content generator](../../../MobileHarness/Agents/Writer/Workflow/WriterContentGeneration.swift) · [Streaming contract](../../../MobileHarness/Actions/Support/Contracts/ArtifactStreaming.swift)
+Add the cursor, insertion target and visible context to the source request. Use the latest viewport even when the broader task has visited several files. Source request history retains task intent and compact operation summaries. `WriterContentGeneration` already provides separate requests and typed stream completion. Provide a Vim adapter for its prepare/append/complete/abort ports. The Vim source request uses the single-viewport contract. The Editor adapter retains its existing content-generation context for comparison. [Existing content generator](../../../MobileHarness/Agents/Writer/Workflow/Editing/WriterContentGeneration.swift) · [Streaming contract](../../../MobileHarness/Actions/Support/Contracts/ArtifactStreaming.swift)
 
 `beginInsert` captures the old text for change operations but keeps it recoverable. Appended chunks update a provisional buffer overlay and its cursor, allowing the UI to show generation. `finishInsert` commits one buffer revision and undo unit. `cancelInsert`, provider failure, length exhaustion, a missing terminal event or an unexpected tool call from the content request restores the original candidate. Persist interrupted provisional content in the recovery journal when needed, labeled as uncommitted. A new process requires explicit recovery before continuing.
 
@@ -332,7 +332,7 @@ VimSurfaceModel subscribes to the session before its initial snapshot read. Noti
 
 The native editor initially follows the active model session. A manual cursor move or edit submits a typed intent with the displayed reference and advances the same view revision. An in-flight model command then fails if that reference has become stale. During an insertion stream, a user can cancel the insertion before taking control. Native inspection can also use an independent read session. The surface records which session it follows explicitly. Local rendering callbacks tagged with an already-applied sequence must not resubmit commands, preventing feedback loops.
 
-Vim file tree, text, status, tabs and search rendering belong to Actions/Tree/Vim. VimPresentation registers a separate content renderer through the generic Home window host. EditorWindow provides the existing backend surface. A native surface records its backend and session explicitly. [Editor reference view](../../../MobileHarness/Actions/Tree/Editor/EditorWindow.swift) · [UI window host](../../../MobileHarness/UI/Components/Window/README.md)
+Vim file tree, text, status, tabs and search rendering belong to Actions/Tree/Vim. VimPresentation registers a separate content renderer through the generic Home window host. EditorWindow provides the existing backend surface. A native surface records its backend and session explicitly. [Editor reference view](../../../MobileHarness/Actions/Tree/Editor/Presentation/EditorWindow.swift) · [UI window host](../../../MobileHarness/UI/Components/Window/README.md)
 
 ### 6.4 Current State delivery and the Writer integration gap
 
@@ -348,7 +348,7 @@ The current implementation has the following behavior.
 | Writer refresh | WriterTools.refresh currently flushes the artifact preview. It provides no State observation to the request builder. |
 | Editor | Current Editor and Editor.Files declare Actions and have no public States. Vim owns the three new State paths in this design. |
 
-[Assistant context builder](../../../MobileHarness/Agents/Support/Chat/AgentChatContextBuilder.swift) · [State sampler](../../../MobileHarness/Actions/Support/Contracts/CapabilityTree/ActionTreePrompt.swift) · [Writer projection](../../../MobileHarness/Agents/Writer/Workflow/WriterArtifactTools.swift) · [Writer control loop](../../../MobileHarness/Agents/Writer/Workflow/WriterWorkflow.swift) · [Writer port binding](../../../MobileHarness/Agents/Writer/Workflow/WriterWorkspaceOperations.swift)
+[Assistant context builder](../../../MobileHarness/Agents/Support/Chat/AgentChatContextBuilder.swift) · [State sampler](../../../MobileHarness/Actions/Support/Contracts/CapabilityTree/ActionTreePrompt.swift) · [Writer projection](../../../MobileHarness/Agents/Writer/Workflow/WriterToolProjection.swift) · [Writer control loop](../../../MobileHarness/Agents/Writer/Workflow/ControlLoop/WriterControlLoop.swift) · [Writer port binding](../../../MobileHarness/Agents/Writer/Workflow/Editing/WriterEditingOperations.swift)
 
 ### 6.5 State publication and session binding
 

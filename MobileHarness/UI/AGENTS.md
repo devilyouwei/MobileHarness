@@ -16,7 +16,7 @@ Read the [repository rules](../../AGENTS.md), [module design](README.md) and the
 - Keep UI independent of other project modules. Use UI-owned requests and ports. Business Signals, inference, capture acquisition, device execution and persistence belong to their owners.
 - Send typed requests to the business owner. Navigation, rendering, input and presentation facts belong here. A presentation receipt can be consumed once and describes only the work the renderer confirmed.
 - Keep long-lived capabilities at the root. View appearance and layout manage local rendering and subscriptions. The business owner controls cross-module lifecycle.
-- Put feature state beside the feature, reusable components in Components and reusable mechanisms in Shared. Keep Shared independent of concrete features. Root composes pages. Keep module-level APIs and failures at the module root.
+- Put feature state beside the feature, reusable components in Components and reusable mechanisms in Shared. Keep Shared independent of concrete features. Root resolves registered page factories. Place feature layouts, menu entries and content-specific window renderers in their owning Action App. Keep manual navigation and input out of the Agent control registry. Keep module-level APIs and failures at the module root.
 - Check session, generation and revision. Distinguish admission, presentation and completed animation. Keep English and Chinese state, errors and affordances consistent.
 
 ## Using the GUI SDK

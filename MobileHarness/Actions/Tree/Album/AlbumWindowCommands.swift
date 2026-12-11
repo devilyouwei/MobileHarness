@@ -2,7 +2,7 @@ import Foundation
 import FunctionContracts
 
 final class AlbumWindow: Sendable {
-    private let album: AlbumWindowService
+    let album: AlbumWindowService
 
     init(service: AlbumWindowService) { self.album = service }
 
@@ -32,28 +32,29 @@ final class AlbumWindow: Sendable {
     func zoomPhoto(invocation: any FunctionInput) async throws {
         try Task.checkCancellation()
         let scale = try ActionArguments(invocation.call.parameters).requiredFiniteDouble("scale", range: 1...4)
-        try await album.control(.zoom(scale))
+        try await album.control(.zoom(scale), selectionID: invocation.call.parameters["selectionID"])
     }
 
     func pause(invocation: any FunctionInput) async throws {
         try Task.checkCancellation()
-        try await album.control(.pause)
+        try await album.control(.pause, selectionID: invocation.call.parameters["selectionID"])
     }
 
     func resume(invocation: any FunctionInput) async throws {
         try Task.checkCancellation()
-        try await album.control(.resume)
+        try await album.control(.resume, selectionID: invocation.call.parameters["selectionID"])
     }
 
     func back(invocation: any FunctionInput) async throws {
         try Task.checkCancellation()
-        try await album.control(.back)
+        try await album.control(.back, selectionID: invocation.call.parameters["selectionID"])
     }
 }
 
 @State(fields: .reflected)
 struct AlbumSelection: ActionStateReflecting {
     let windowID: String
+    let selectionID: String
     let mediaID: String?
     let kind: String?
     let playback: String?

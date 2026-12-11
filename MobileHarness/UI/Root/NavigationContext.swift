@@ -29,7 +29,8 @@ public struct NavigationLocation: Encodable, Sendable, Equatable {
 
     extension EnvironmentValues {
         @Entry var navigationContext: NavigationState? = nil
-        @Entry var recordContextID: String? = nil
+        @Entry package var settingsLanguagePreference: Binding<AppLanguagePreference>? = nil
+        @Entry package var recordContextID: String? = nil
     }
     private struct NavigationContextModifier: ViewModifier {
         @Environment(\.navigationContext) private var navigation
@@ -61,7 +62,7 @@ public struct NavigationLocation: Encodable, Sendable, Equatable {
         }
     }
     extension View {
-        func navigationContext(
+        package func navigationContext(
             _ page: NavigationPage, itemID: String? = nil,
             content: PageContent = .idle, overlay: PageOverlay? = nil
         ) -> some View {

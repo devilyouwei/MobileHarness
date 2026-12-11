@@ -87,18 +87,24 @@ public struct WindowPresentation: Identifiable, Sendable {
         public typealias Renderer = @MainActor (WindowPresentation) -> AnyView
         @ObservationIgnored private var renderers: [String: Renderer] = [:]
 
+        @ObservationIgnored private var hostVisibility: [String: @MainActor (Bool) -> Void] = [:]
+
         public init(renderers: [String: Renderer]) { self.renderers = renderers }
 
         /// Install at package startup, before presenting an instance of this content kind.
-        public func register(_ content: WindowContent, renderer: @escaping Renderer) throws {
-            guard !stopped, renderers[content.rawValue] == nil,
-                ![WindowContent.camera, .web, .artifact].contains(where: { $0.rawValue == content.rawValue })
+        public func register(
+            _ content: WindowContent, hostVisibility: (@MainActor (Bool) -> Void)? = nil,
+            renderer: @escaping Renderer
+        ) throws {
+            guard !stopped, renderers[content.rawValue] == nil
             else { throw WindowError.busy }
             renderers[content.rawValue] = renderer
+            self.hostVisibility[content.rawValue] = hostVisibility
         }
         public func unregister(_ content: WindowContent) throws {
             guard !windows.contains(where: { $0.content == content.rawValue }) else { throw WindowError.busy }
             renderers.removeValue(forKey: content.rawValue)
+            hostVisibility.removeValue(forKey: content.rawValue)
         }
         func contributedView(_ item: WindowPresentation) -> AnyView? { renderers[item.content]?(item) }
 
@@ -116,7 +122,15 @@ public struct WindowPresentation: Identifiable, Sendable {
     public private(set) var generation = UUID()
     public private(set) var available = false
     /// Retained home windows may be covered by navigation without ending their lifetime.
-    public internal(set) var isHostVisible = true
+    public internal(set) var isHostVisible = true {
+        didSet {
+            #if os(iOS)
+                if oldValue != isHostVisible {
+                    for observe in hostVisibility.values { observe(isHostVisible) }
+                }
+            #endif
+        }
+    }
     public private(set) var width: Double = 0
     public private(set) var height: Double = 0
     public private(set) var maximizedFrame: WindowGeometry?
@@ -157,6 +171,7 @@ public struct WindowPresentation: Identifiable, Sendable {
         windows.removeAll()
         #if os(iOS)
             renderers.removeAll()
+            hostVisibility.removeAll()
         #endif
         focusedID = nil
     }

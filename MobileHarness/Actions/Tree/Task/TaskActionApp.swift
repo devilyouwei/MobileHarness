@@ -3,9 +3,11 @@ import FunctionContracts
 
 @Node(path: "Task", doc: "Task")
 public final class TaskActionApp: CapabilityModule, CompiledActionApp {
-    static func modules(using host: ActionAppHost) -> [any CapabilityModule] {
-        guard let tasks = host.foregroundTasks else { return [] }
-        return [TaskActionApp(tasks: tasks)]
+    static func bind(
+        foregroundTasks: (any ForegroundTaskAccess)?
+    ) -> ActionAppBinding {
+        guard let tasks = foregroundTasks else { return .init(TaskActionApp.self, []) }
+        return .init(TaskActionApp.self, [TaskActionApp(tasks: tasks)])
     }
 
     private let tasks: any ForegroundTaskAccess

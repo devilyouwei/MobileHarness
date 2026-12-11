@@ -5,12 +5,18 @@ import UI
 
 @Node(path: "Web", doc: "Web")
 public final class WebActionApp: CapabilityModule, CompiledActionApp {
-    static func modules(using host: ActionAppHost) -> [any CapabilityModule] {
-        [
-            WebActionApp(
-                page: host.web.map { BrowserPage(web: $0) },
-                view: host.ui.map { WebView(ui: $0) }, workspaces: host.workspaceRenderer)
-        ]
+    static func bind(
+        web: (any WebCapability)?,
+        ui: UIContainer?,
+        workspaceRenderer: (any WorkspaceRendering)?
+    ) -> ActionAppBinding {
+        .init(
+            WebActionApp.self,
+            [
+                WebActionApp(
+                    page: web.map { BrowserPage(web: $0) },
+                    view: ui.map { WebView(ui: $0) }, workspaces: workspaceRenderer)
+            ])
     }
 
     private let pageSource: BrowserPage?

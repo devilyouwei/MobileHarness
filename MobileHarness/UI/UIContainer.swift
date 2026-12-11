@@ -37,11 +37,7 @@ public final class UIContainer {
         configuration: UIConfiguration = .init(), systemStatus: IslandDeviceStatusReading? = nil,
         onFailure: @escaping UIFailureReporting = { _, _, _ in }
     ) {
-        #if os(iOS)
-            windows = WindowState(renderers: [WindowContent.album.rawValue: album.windowRenderer])
-        #else
-            windows = WindowState()
-        #endif
+        windows = WindowState()
         island = IslandState(systemStatus: systemStatus, onFailure: onFailure)
         self.onFailure = onFailure
         runtimeLog = RuntimeLogState()

@@ -52,10 +52,10 @@ public enum AgentBrain: String, CaseIterable, Identifiable, Sendable {
     public var title: String { rawValue.capitalized }
 }
 
-struct LocalModelBenchmark {
-    let halfStars: Int
+package struct LocalModelBenchmark {
+    package let halfStars: Int
 
-    static func recommendation(for modelID: String, role: AgentBrain) -> Self? {
+    package static func recommendation(for modelID: String, role: AgentBrain) -> Self? {
         guard role == .decision else { return nil }
         // Editorial recommendations from macOS interrupt experiments.
         return switch modelID {
@@ -77,7 +77,7 @@ public struct AgentBrainDraft: Equatable, Sendable {
     public var writerLocalModelID: String? = nil
     public var assistantLocalModelID = "gemma4-e2b"
 
-    func localModelID(for brain: AgentBrain) -> String {
+    package func localModelID(for brain: AgentBrain) -> String {
         switch brain {
         case .assistant: assistantLocalModelID
         case .writer: writerLocalModelID ?? "gemma4-e2b"

@@ -4,19 +4,24 @@ import PlatformKit
 
 @Node(path: "Device", doc: "Device")
 public final class DeviceActionApp: CapabilityModule, CompiledActionApp {
-    static func modules(using host: ActionAppHost) -> [any CapabilityModule] {
-        [
-            DeviceActionApp(
-                accessibility: host.nativeDevice.map { DeviceAccessibility(native: $0) },
-                audio: host.nativeDevice.map { DeviceAudio(native: $0) },
-                clock: host.nativeDevice.map { DeviceClock(native: $0) },
-                locale: host.nativeDevice.map {
-                    DeviceLocale(native: $0, applicationLanguage: host.applicationLanguage)
-                },
-                network: host.nativeDevice.map { DeviceNetwork(native: $0) },
-                permissions: host.nativeDevice.map { DevicePermissions(native: $0) },
-                power: host.nativeDevice.map { DevicePower(native: $0) })
-        ]
+    static func bind(
+        nativeDevice: (any NativeDeviceCapabilities)?,
+        applicationLanguage: @escaping @Sendable () -> String?
+    ) -> ActionAppBinding {
+        .init(
+            DeviceActionApp.self,
+            [
+                DeviceActionApp(
+                    accessibility: nativeDevice.map { DeviceAccessibility(native: $0) },
+                    audio: nativeDevice.map { DeviceAudio(native: $0) },
+                    clock: nativeDevice.map { DeviceClock(native: $0) },
+                    locale: nativeDevice.map {
+                        DeviceLocale(native: $0, applicationLanguage: applicationLanguage)
+                    },
+                    network: nativeDevice.map { DeviceNetwork(native: $0) },
+                    permissions: nativeDevice.map { DevicePermissions(native: $0) },
+                    power: nativeDevice.map { DevicePower(native: $0) })
+            ])
     }
 
     private let accessibilitySource: DeviceAccessibility?

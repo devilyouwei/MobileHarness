@@ -20,15 +20,19 @@ public enum VimStatePublication {
 }
 
 @Node(path: "Vim", doc: "Vim")
-public final class VimActionApp: CapabilityModule, CompiledActionApp {
-    static func modules(using host: ActionAppHost) -> [any CapabilityModule] {
-        host.vim.map { [VimActionApp(service: $0)] } ?? []
+public final class VimActionApp: ActionAppLifetimeProviding, CompiledActionApp {
+    static func bind(
+        vim: VimService?
+    ) -> ActionAppBinding {
+        .init(VimActionApp.self, vim.map { [VimActionApp(service: $0)] } ?? [])
     }
 
+    let appLifetime: ActionAppLifetime?
     private let service: VimService
     private let filesNode: VimFiles
 
-    init(service: VimService) {
+    init(service: VimService, lifetime: ActionAppLifetime? = nil) {
+        appLifetime = lifetime
         self.service = service
         filesNode = VimFiles(service: service)
     }

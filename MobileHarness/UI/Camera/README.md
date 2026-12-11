@@ -49,7 +49,7 @@ Photo rendering uses aspect-fill across the full content surface, with a separat
 
 Background vision presents status, system-permission settings and explicit retry controls inside Face. These use the typed request chain without opening a photo window.
 
-photoAspect is a retained scalar updated only when geometry changes. Root window layout observes this value rather than the per-frame video reference, so new pixels do not rebuild root window content.
+photoAspect is a retained scalar updated only when geometry changes. The Camera App window observes this value on mount and on geometry changes. New pixels do not rebuild root window content.
 
 ## Capture settings and movie presentation
 

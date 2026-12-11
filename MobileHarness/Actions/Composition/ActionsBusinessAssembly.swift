@@ -34,6 +34,7 @@
         lazy var facades = makeUIFacades()
         var stopInteractions: @MainActor () async -> Void = {}
         private let connectVision: @MainActor (String, Bool, any CameraOutputHandling) async throws -> Void
+        private(set) var appSurfaces: [String: AppSurfaceInstallation] = [:]
         private var endpoints: ActionEndpoints?
         init(
             diagnostics: DiagnosticsSources? = nil,
@@ -58,14 +59,11 @@
             self.connectVision = connectVision
         }
         lazy var camera: CameraCoordinator = {
-            let owner = CameraCoordinator(
-                camera: platform.vision.camera, presentation: ui.camera, photos: photos,
-                photoCues: platform.audio.cue(.camera), windows: ui.windows, island: ui.island,
-                makeRuntime: { [weak self] in
-                    guard let self, let engine = self.actions.executionEngine else {
-                        throw ActionsContainerError.unavailable
-                    }
-                    return CameraRuntimeDependencies(resources: CameraResourceBinding(engine: engine))
+            CameraAssembly.make(
+                vision: platform.vision, audio: platform.audio, ui: ui, photos: photos,
+                engine: { [weak actions] in
+                    guard let engine = actions?.executionEngine else { throw ActionsContainerError.unavailable }
+                    return engine
                 },
                 connectPerception: { [weak self] session, mirrored, endpoint in
                     guard let self, let endpoints = self.endpoints else { throw ActionsContainerError.unavailable }
@@ -73,41 +71,15 @@
                     defer { endpoints.presentation.unbindCamera(endpoint) }
                     try await self.connectVision(session, mirrored, endpoint)
                 })
-            return owner
         }()
 
         func prepare(_ request: ActionsBusinessRequest) throws -> ActionsBusinessBindings {
-            let files = self.files
-            let preferences = ModelResourcePreferencesService(
-                store: {
-                    try files.document(
-                        ModelResourcePreferences.self, in: files.settings, name: "download-source.json",
-                        maximumBytes: 4096)
-                }, validate: { try await SettingsModelResourcesAdapter.validatePreferences($0) },
-                installed: {
-                    let manager = try await request.maintenance.artifacts()
-                    return Set(
-                        try await manager.artifactSnapshots().filter { $0.phase == .installed }.map { $0.artifact.id })
-                }, beginModelChange: request.maintenance.beginModelChange,
-                endModelChange: request.maintenance.endModelChange)
-            let language = model.language
-            let languageModels: @Sendable () async throws -> [LocalModelFact] = {
-                try await SettingsModelResourcesAdapter.localLanguageModels(using: language)
-            }
-            let providerService = ProviderSettingsService(
-                store: ProviderSettingsStore(
-                    credentials: SettingsCredentialAdapter(),
-                    document: {
-                        try files.document(UserSettingsDocument.self, in: files.settings, name: "settings.json")
-                    }),
-                runtime: SettingsProviderAdapter.runtime(
-                    language: model.language,
-                    beginChange: request.maintenance.beginSettings, endChange: request.maintenance.endSettings),
-                legacyDecision: { try await preferences.legacyDecisionSelection() },
-                localModels: languageModels, beginModelChange: request.maintenance.beginModelChange,
-                endModelChange: request.maintenance.endModelChange)
-            let providerSettings = ProviderSettingsRequests(service: providerService)
-            let discovery = ProviderDiscoveryRequests(discover: SettingsProviderAdapter.discoverModels)
+            let settings = SettingsAssembly(files: files, model: model, maintenance: request.maintenance)
+            let preferences = settings.preferences
+            let providerService = settings.providerService
+            let providerSettings = settings.providerSettings
+            let discovery = settings.discovery
+            let resourceAdapter = settings.resources
             let endpoints = ActionEndpoints(
                 cameraControl: camera, rootSessionID: request.sessionID,
                 effects: ui.home.effects, expressions: ui.home.expressions, homeBluetooth: ui.home.conversation)
@@ -124,129 +96,79 @@
                 + NexArmRegistration.motorPolicies.map { policy in
                     ResourceDefinition(policy: policy, stop: { [bluetooth] in await bluetooth.stopAgentActions() })
                 }
-            bluetooth.service.personTrackingFailure = { [activity = request.failures] failure in
-                await activity.recordFailure(
-                    title: "Person tracking failed", source: NexArmRegistration.trackingOwner,
-                    message: failure.message, failureCode: failure.code,
-                    context: .init(
-                        workerID: failure.workerID, sessionID: failure.origin?.sessionID,
-                        inputID: failure.origin?.inputID, callID: failure.origin?.callID))
-            }
-            let robot = NexArmBehaviorAdapter(bluetooth: bluetooth, activity: request.failures)
-            let mutations = HistoryMutationService(
-                store: request.conversations, summarizeTitle: request.summarizeTitle,
-                archiveChanged: { [historyChanges] in await historyChanges.publish($0) },
-                titlePositions: request.titlePositions)
+            let history = HistoryAssembly(
+                store: request.conversations, changes: historyChanges, ui: ui,
+                summarizeTitle: request.summarizeTitle, titlePositions: request.titlePositions)
             ui.modelResources.state.didApplySnapshot = request.maintenance.resourcesPresented
-            let resourceAdapter = ModelResourceCapabilityAdapter(
-                artifacts: request.maintenance.artifacts,
-                quiesce: request.maintenance.quiesce, bindSpeech: request.maintenance.bindSpeech,
-                bindSpeechModels: request.maintenance.bindSpeechModels,
-                languageModels: languageModels)
             let album = PhotoAlbumService(
                 photos: photos, export: { [platform] data in try await platform.vision.savePhoto(data) },
                 exportVideo: { [platform] file in try await platform.vision.saveVideo(file) })
             let island = IslandPresentationService(state: ui.island)
             let taskPresentation = ForegroundTaskPresentation(island: ui.island, failures: request.failures)
-            let workspace = ArtifactWorkspace(
-                disk: try files.file(files.workspaces), catalog: try workspaces())
-            let exports = ArtifactExportService(
-                workspace: workspace, disk: try files.file(files.workspaces), language: presentationLanguage)
-            let editorPresentation = EditorPresentation(
-                windows: ui.windows, disk: try files.file(files.workspaces),
-                indexedPaths: { id in try await workspace.indexedFiles(id).map(\.path) })
-            try editorPresentation.registerEditor()
+            let workspaceDisk = try files.file(files.workspaces)
+            let editor = EditorAssembly(
+                disk: workspaceDisk, catalog: try workspaces(), windows: ui.windows,
+                language: presentationLanguage)
             let workspaceRenderer = WebWorkspaceRenderer(
-                pages: ui.web, windows: ui.windows, disk: try files.file(files.workspaces),
-                source: { id in
+                pages: ui.web, windows: ui.windows, disk: workspaceDisk,
+                source: { [workspace = editor.workspace] id in
                     try await workspace.currentSource(id).map {
                         WorkspaceRenderSource(title: $0.title, entry: $0.entry, files: $0.files)
                     }
                 }, language: presentationLanguage)
             let vimWindows = VimWindowDirectory()
-            // Editor and Web stay independent Apps; composition fans workspace lifecycle out to both windows.
-            let artifacts = ArtifactService(
-                workspace: workspace, recoveryDisk: try files.file(files.workspaces), language: presentationLanguage,
-                prepare: { id, deleting in
-                    try await editorPresentation.prepare(id: id, deleting: deleting)
-                    if deleting { try await workspaceRenderer.close(id) }
-                },
-                closeWindow: { id in try await editorPresentation.close(id) },
-                sourceWindow: { editorID, id in
-                    if let vim = vimWindows.reference(editorID: editorID, workspaceID: id.rawValue) { return vim }
-                    return await editorPresentation.windowReference(id)
-                },
-                describe: { id, title, subtitle in
-                    await editorPresentation.describe(id: id, title: title, subtitle: subtitle)
-                    await workspaceRenderer.describe(id: id, title: title, subtitle: subtitle)
-                },
-                sourceSaved: { id, title, entry, files in
-                    await editorPresentation.sourceSaved(id: id, title: title, entry: entry, files: files)
-                },
-                present: { id, title, entry, files in
-                    try await editorPresentation.present(id: id, title: title, entry: entry, files: files)
-                })
-            let vim = VimService(workspace: artifacts)
-            let vimPresentation = VimPresentation(windows: ui.windows, service: vim, directory: vimWindows)
-            #if os(iOS)
-                try vimPresentation.register()
-            #endif
-            Task { @MainActor in await vimPresentation.start() }
-            let web = WebExecutionService(
-                windows: ui.windows,
-                pageForWindow: { [pages = ui.web] id in pages.sessions[id] },
-                createPage: { [pages = ui.web] id, reference in
-                    try pages.createSession(windowID: id, reference: reference)
-                },
-                removePage: { [pages = ui.web] id in pages.removeSession(windowID: id) },
-                prepareImage: WebScreenshotImage.prepare)
-            let albumWindow = AlbumWindowService(windows: ui.windows, browser: ui.album.browser, store: photos)
+            let artifacts = editor.connect(
+                alternateWindow: { vimWindows.reference(editorID: $0, workspaceID: $1) },
+                closeRenderWindow: { try await workspaceRenderer.close($0) },
+                describeRenderWindow: { await workspaceRenderer.describe(id: $0, title: $1, subtitle: $2) })
+            let vim = VimAssembly(draft: artifacts, windows: ui.windows, directory: vimWindows)
+            let web = WebExecutionService.make(windows: ui.windows, pages: ui.web)
+            let albumWindow = AlbumWindowService(windows: ui.windows, store: photos)
             let windowExecution = WindowExecutionService(
                 state: ui.windows,
-                lifecycles: [
-                    WindowContent.album.rawValue: albumWindow,
-                    WindowContent.camera.rawValue: camera, WindowContent.web.rawValue: web,
-                    EditorPresentation.windowContent.rawValue: editorPresentation,
-                    WebWorkspaceRenderer.windowContent.rawValue: workspaceRenderer,
-                ])
+                lifecycles: [:])
             let presentationInteraction = PresentationInteraction(
                 windows: ui.windows, navigation: ui.navigation.state, windowExecution: windowExecution,
                 notices: ui.home.notices)
+            let modules = try CapabilityModules.install([
+                AlbumActionApp.bind(ui: ui, albumWindow: albumWindow),
+                AvatarActionApp.bind(presentation: presentation, ui: ui, feedback: presentation),
+                CameraActionApp.bind(
+                    vision: platform.vision, ui: ui, cameraActivity: camera.activityState,
+                    cameraExecution: { [camera] in camera.executionObservation() }, camera: endpoints.camera,
+                    pose: presentation, album: album),
+                DeviceActionApp.bind(
+                    nativeDevice: platform,
+                    applicationLanguage: { [presentationLanguage] in presentationLanguage().rawValue }),
+                DiagnosticsActionApp.bind(diagnostics: diagnostics),
+                EditorActionApp.bind(artifacts: artifacts),
+                ExpressionActionApp.bind(presentation: presentation, loading: presentation, ui: ui),
+                history.binding,
+                NexArmActionApp.bind(bluetooth: bluetooth, device: device, activity: request.failures),
+                SettingsActionApp.bind(
+                    ui: ui, device: device, bluetoothStatus: presentation, modelResources: resourceAdapter,
+                    resourcePreferences: preferences, resourceInventory: resourceAdapter,
+                    providerDiscovery: discovery, providerSettings: providerSettings),
+                SpeechActionApp.bind(
+                    speaking: request.speaking, ui: ui, listening: endpoints.speech, playback: endpoints.speech,
+                    listeningGesture: endpoints.speech, detection: endpoints.speech),
+                TaskActionApp.bind(foregroundTasks: request.foregroundTasks),
+                UIActionApp.bind(
+                    windows: windowExecution, presentationInteraction: presentationInteraction, island: island,
+                    ui: ui),
+                vim.binding,
+                WebActionApp.bind(web: web, ui: ui, workspaceRenderer: workspaceRenderer),
+            ])
             let assembly = try BehaviorAssembly(
-                foregroundTasks: request.foregroundTasks, speaking: request.speaking, messenger: request.messenger,
-                ui: ui, diagnostics: diagnostics, vision: platform.vision, arm: bluetooth.service,
-                cameraActivity: camera.activityState, cameraExecution: { [camera] in camera.executionObservation() },
-                nativeDevice: platform,
-                applicationLanguage: { [presentationLanguage] in presentationLanguage().rawValue },
-                presentation: presentation, playback: endpoints.speech, pose: presentation,
-                camera: endpoints.camera,
-                history: HistoryQueryService(store: request.conversations),
-                historyMutations: mutations,
-                fullHistory: HistoryFullReadService(store: request.conversations),
-                album: album, albumWindow: albumWindow, windows: windowExecution,
-                presentationInteraction: presentationInteraction,
-                web: web, workspaceRenderer: workspaceRenderer, artifacts: artifacts, vim: vim, island: island,
-                modelResources: resourceAdapter,
-                resourcePreferences: preferences,
-                resourceInventory: resourceAdapter,
-                providerDiscovery: discovery, providerSettings: providerSettings, device: device,
-                feedback: presentation, listening: endpoints.speech,
-                listeningGesture: endpoints.speech,
-                detection: endpoints.speech, loading: presentation,
-                bluetoothStatus: presentation,
-                gesture: { value, input in try await robot.gesture(value, input) },
-                shakeBase: { value, input in try await robot.shakeBase(value, input) },
-                aim: { base, pitch, input in try await robot.aim(base, pitch, input) })
+                capabilityModules: modules, rootFunctions: SystemActionApp.functions(messenger: request.messenger))
             device.activity = request.failures
             try actions.configure(
                 assembly,
                 cleanup: [
-                    { await mutations.shutdown() }, { await windowExecution.stop() }, { await web.stop() },
-                    { presentationInteraction.stop() }, { [browser = ui.album.browser] in browser.close() },
-                    { await vimPresentation.stop() },
-                    { await vim.shutdown() },
-                    { try await artifacts.shutdown() },
+                    { await history.mutations.shutdown() }, { await windowExecution.stop() }, { await web.stop() },
+                    { presentationInteraction.stop() }, { [browser = albumWindow.browser] in browser.close() },
                     { await workspaceRenderer.setSceneActive(false) },
+                    { try await artifacts.shutdown() },
                     { try await taskPresentation.stop() },
                     {
                         island.stop()
@@ -256,7 +178,7 @@
                     { [camera] in await camera.observe() },
                     { [bluetooth] in await bluetooth.run() },
                 ],
-                invalidateNative: { [camera, bluetooth, browser = ui.album.browser] in
+                invalidateNative: { [camera, bluetooth, browser = albumWindow.browser] in
                     browser.suspend()
                     camera.setForeground(false)
                     bluetooth.setForeground(false)
@@ -280,12 +202,59 @@
                     try await engine.resources.runInCurrentContext(resources: requested, operation: operation)
                 }
             }
+            let catalog = try actions.catalog()
+            let directory = try actions.capabilityDirectory()
+            var contributions: [(String, (AppSurfaceInstallation) throws -> Void)] = [
+                (
+                    CameraActionApp.id,
+                    { [ui, camera, facades] in
+                        try camera.installWindow(
+                            in: $0, camera: ui.camera.state, controls: facades.camera, windows: ui.windows)
+                    }
+                ),
+                (
+                    WebActionApp.id,
+                    { [pages = ui.web] in
+                        try WebAssembly.install(in: $0, pages: pages, browser: web, workspace: workspaceRenderer)
+                    }
+                ),
+                (EditorActionApp.id, editor.editorPresentation.registerEditor),
+                (VimActionApp.id, vim.presentation.register),
+            ]
+            for case let owner as any AppSurfaceProviding in modules {
+                contributions.append((type(of: owner).id, owner.installSurfaces))
+            }
+            var installed: [(String, AppSurfaceInstallation)] = []
+            do {
+                for (id, contribute) in contributions {
+                    guard !installed.contains(where: { $0.0 == id }) else {
+                        throw ActionCapabilityError.invalidNode(id)
+                    }
+                    let scope = AppSurfaceInstallation(
+                        navigation: ui.navigation.state, windows: ui.windows, execution: windowExecution)
+                    try scope.install(contribute)
+                    installed.append((id, scope))
+                }
+            } catch {
+                var failures: [any Error] = []
+                for (_, scope) in installed.reversed() {
+                    do { try scope.retire() } catch { failures.append(error) }
+                }
+                if !failures.isEmpty {
+                    throw ActionsFailure(
+                        operation: "installSurfaces", underlying: error, cleanupErrors: failures, code: .cleanupFailed)
+                }
+                throw error
+            }
+            appSurfaces = Dictionary(uniqueKeysWithValues: installed)
+            editor.editorPresentation.requests.setAvailable(true)
             return ActionsBusinessBindings(
-                catalog: try actions.catalog(),
-                capabilityDirectory: try actions.capabilityDirectory(),
+                catalog: catalog,
+                capabilityDirectory: directory,
                 presentForegroundTask: { taskPresentation.submit($0) },
-                editorRequests: editorPresentation.requests, artifactStreaming: artifacts, vimStreaming: vim,
-                writerArtifacts: exports,
+                editorRequests: editor.editorPresentation.requests, artifactStreaming: artifacts,
+                vimStreaming: vim.service,
+                writerArtifacts: editor.exports,
                 writerModel: { [model] in
                     let selected = try await providerService.writerConfiguration()
                     if !selected.enabled {
@@ -371,62 +340,11 @@
         }
         private func makeVoice(_ host: ActionsVoiceHost) throws -> ActionsVoiceExecution {
             guard let endpoints else { throw ActionsContainerError.unavailable }
-            let speech = model.speech
-            let lifecycle = VoiceSessionCoordinator(
-                runtime: VoiceSessionConnections(
-                    endpoints: endpoints,
-                    interactionSessionID: host.sessionID, cancelReply: host.cancelReply,
-                    adaptFailure: host.adaptFailure,
-                    preparePlayback: host.preparePlayback,
-                    playbackChanged: host.playbackChanged,
-                    playbackSpectrum: { [island = ui.island] values, active in
-                        do { try island.spectrum(values, active: active, generation: island.generation) } catch {
-                            island.report(error)
-                        }
-                    }
-                ),
-                state: ui.home.conversation, audio: platform.audio.io(.voice), cue: platform.audio.cue(.voice),
-                haptic: platform.audio.haptic(.voice), recognition: speech.recognition,
-                voiceActivity: speech.voiceActivity, audioFiles: try files.file(files.audioResources))
-            if camera.recordingAudioHeld { lifecycle.holdVideoAudioOnBinding() }
-            camera.acquireRecordingAudio = { [weak lifecycle] in
-                guard let lifecycle else { throw ActionsContainerError.unavailable }
-                try await lifecycle.beginVideoAudio()
-            }
-            camera.releaseRecordingAudio = { [weak lifecycle] resume in
-                try await lifecycle?.endVideoAudio(resume: resume)
-            }
-            let detectionExecution = AudioDetectionExecution(
-                audio: platform.audio.io(.detection),
-                beforeStart: { [weak lifecycle] in await lifecycle?.stopVoiceAndWait() })
-            let detection = AudioDetectionPresentation(
-                state: ui.diagnostics.audioDetection,
-                endpoint: Actions.AudioDetectionSession(connections: host.detection, execution: detectionExecution),
-                keywordEndpoint: Actions.AudioDetectionSession(
-                    connections: host.detection, execution: detectionExecution, keywordTest: true),
-                wakeEndpoint: Actions.AudioDetectionSession(
-                    connections: host.detection, execution: detectionExecution, wakeName: true))
-            let diagnostic = SpeechDiagnosticWorkflow(
-                state: ui.diagnostics.speech, player: platform.audio.io(.diagnostic),
-                provider: speech.synthesis, load: { try await speech.warmup(.synthesis) },
-                unload: { try await speech.unload(.synthesis) })
-            endpoints.speech.audioDetection = detection
-            lifecycle.beforeVoiceStart = { [weak detection] in await detection?.stopAndWait() }
-            try actions.addCleanup {
-                await lifecycle.shutdown()
-                await detection.stopAndWait()
-                try await diagnostic.stopAndWait()
-            }
-            return ActionsVoiceExecution(
-                lifecycle: lifecycle,
-                spectrum: MicrophoneSpectrumPresentation(state: ui.home.conversation), diagnostic: diagnostic,
-                stopDiagnostic: { try await diagnostic.stopAndWait() }, detection: detection,
-                validate: { [model] in
-                    try await ChatDiagnosticWorkflow.validate(chat: model.language) {
-                        try await model.speech.warmup(.recognition)
-                        try await model.language.warmup()
-                    }
-                })
+            return try SpeechAssembly.makeVoice(
+                host, endpoints: endpoints, model: model, audio: platform.audio,
+                audioFiles: files.file(files.audioResources),
+                conversation: ui.home.conversation, island: ui.island, diagnostics: ui.diagnostics,
+                camera: camera, registerCleanup: actions.addCleanup)
         }
     }
 
@@ -452,7 +370,7 @@
             guard let assembly = businessOwner as? ActionsBusinessAssembly else {
                 throw ActionsContainerError.missingBinding
             }
-            return try assembly.prepare(request)
+            do { return try assembly.prepare(request) } catch { throw failBusinessConfiguration(error) }
         }
     }
 #endif

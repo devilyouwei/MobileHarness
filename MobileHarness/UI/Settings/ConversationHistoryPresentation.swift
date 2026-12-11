@@ -2,7 +2,7 @@ import Foundation
 import SwiftUI
 
 extension HistoryTurn.State {
-    var color: Color {
+    package var color: Color {
         switch self {
         case .generating: .blue
         case .completed: .green
@@ -281,12 +281,12 @@ extension HistoryToolCall {
 }
 
 extension HistoryTurn {
-    var detailInputImages: [HistoryImageReference] {
+    package var detailInputImages: [HistoryImageReference] {
         guard logsCleared != true, requestParametersJSON != nil else { return [] }
         return request.flatMap(\.attachedImages)
     }
 
-    var detailUserRequest: String? {
+    package var detailUserRequest: String? {
         guard !(isReACT == true && legacyObservationInput == true),
             !user.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         else { return nil }
@@ -430,7 +430,8 @@ public enum HistoryRecordedImages {
         return data
     }
 
-    @concurrent static func promptContent(_ json: String) async -> (messages: [HistoryMessage], tools: [String]) {
+    @concurrent package static func promptContent(_ json: String) async -> (messages: [HistoryMessage], tools: [String])
+    {
         guard let request = try? JSONSerialization.jsonObject(with: Data(json.utf8)) else { return ([], []) }
         let messages =
             messagesJSON(request).flatMap {
@@ -443,7 +444,7 @@ public enum HistoryRecordedImages {
         return (messages, tools)
     }
 
-    @concurrent static func promptImageData(_ id: String, json: String) async -> Data? {
+    @concurrent package static func promptImageData(_ id: String, json: String) async -> Data? {
         data(id, json: json)
     }
 }

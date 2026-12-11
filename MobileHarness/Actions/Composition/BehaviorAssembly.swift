@@ -13,6 +13,7 @@ public struct BehaviorAssembly: Sendable {
     public let tools: ToolRegistry
     public let appStates: [BoundAppState]
     public let toolPaths: Set<String>
+    private(set) var appLifetimes: [ActionAppLifetime] = []
 
     public init(
         foregroundTasks: (any ForegroundTaskAccess)? = nil, speaking: (any SpeakingPolicyAccess)? = nil,
@@ -89,6 +90,8 @@ public struct BehaviorAssembly: Sendable {
                     })
             ], toolModules: [bindings.tools],
             functions: FunctionRegistry(definitions: catalog.definitions), appStates: catalog.appStates)
+        appLifetimes = capabilityModules.compactMap { ($0 as? any ActionAppLifetimeProviding)?.appLifetime }
+
     }
 
     /// Explicit catalog injection for isolated tests or other hosts; never runtime discovery.

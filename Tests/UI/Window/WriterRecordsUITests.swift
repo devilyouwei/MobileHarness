@@ -95,7 +95,7 @@
             XCTAssertFalse(app.buttons["Load more"].exists)
             capture("writer-pages-preserved-after-back", app: app)
         }
-        func testWriterRecords() throws {
+        func testAppOwnedSettingsPages() throws {
             let app = XCUIApplication(bundleIdentifier: "dev.mobileharness.app")
             app.launchArguments += ["-application.language", "en"]
             app.launch()
@@ -121,12 +121,27 @@
             }
             XCTAssertTrue(app.buttons["settings.bluetooth.open"].label.contains("Bluetooth"))
             capture("settings-separate-records", app: app)
+            app.buttons["settings.user.album"].tap()
+            XCTAssertTrue(app.navigationBars["Album"].waitForExistence(timeout: 10))
+            XCTAssertTrue(app.buttons["album.import"].exists)
+            app.navigationBars.buttons.element(boundBy: 0).tap()
+            XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 10))
             app.buttons["settings.assistant.records"].tap()
             XCTAssertTrue(app.navigationBars["My Assistant"].waitForExistence(timeout: 15), app.debugDescription)
             XCTAssertTrue(app.staticTexts["Current Conversation"].exists)
             XCTAssertTrue(app.staticTexts["Past Conversations"].exists)
             capture("assistant-conversation-list", app: app)
             app.navigationBars.buttons.element(boundBy: 0).tap()
+            app.buttons["settings.writer.records"].tap()
+            XCTAssertTrue(app.navigationBars["My Writer"].waitForExistence(timeout: 10))
+        }
+
+        func testWriterRecords() throws {
+            let app = XCUIApplication(bundleIdentifier: "dev.mobileharness.app")
+            app.launchArguments += ["-application.language", "en"]
+            app.launch()
+            defer { app.terminate() }
+            openSettings(app)
             app.buttons["settings.writer.records"].tap()
             XCTAssertTrue(app.navigationBars["My Writer"].waitForExistence(timeout: 10))
             let task = app.buttons.matching(

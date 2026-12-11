@@ -4,23 +4,31 @@ import UI
 
 @Node(path: "Album", doc: "Album")
 public final class AlbumActionApp: CapabilityModule, CompiledActionApp {
-    static func modules(using host: ActionAppHost) -> [any CapabilityModule] {
-        [
-            AlbumActionApp(
-                catalog: host.ui.map { AlbumCatalog(ui: $0) },
-                library: host.albumWindow.map { AlbumLibrary(album: $0) },
-                window: host.albumWindow.map { AlbumWindow(service: $0) })
-        ]
+    static func bind(
+        ui: UIContainer?,
+        albumWindow: AlbumWindowService?
+    ) -> ActionAppBinding {
+        .init(
+            AlbumActionApp.self,
+            [
+                AlbumActionApp(
+                    surfaceSource: { ui?.album }, catalog: ui.map { AlbumCatalog(ui: $0) },
+                    library: albumWindow.map { AlbumLibrary(album: $0) },
+                    window: albumWindow.map { AlbumWindow(service: $0) })
+            ])
     }
 
+    let surfaceSource: @MainActor @Sendable () -> UIAlbumContainer?
     private let catalogSource: AlbumCatalog?
     private let librarySource: AlbumLibrary?
-    private let windowSource: AlbumWindow?
+    let windowSource: AlbumWindow?
     init(
+        surfaceSource: @escaping @MainActor @Sendable () -> UIAlbumContainer? = { nil },
         catalog: AlbumCatalog? = nil,
         library: AlbumLibrary? = nil,
         window: AlbumWindow? = nil
     ) {
+        self.surfaceSource = surfaceSource
         self.catalogSource = catalog
         self.librarySource = library
         self.windowSource = window
@@ -79,25 +87,27 @@ public final class AlbumActionApp: CapabilityModule, CompiledActionApp {
         return try await source.playVideo(invocation: invocation)
     }
 
-    @Action(name: "zoomPhoto", parameters: [.init("scale", type: .number)])
+    @Action(
+        name: "zoomPhoto",
+        parameters: [.init("scale", type: .number), .init("selectionID", type: .string, required: false)])
     public func zoomPhoto(invocation: any FunctionInput) async throws {
         guard let source = windowSource else { throw ActionExecutionError.invalidInvocation }
         try await source.zoomPhoto(invocation: invocation)
     }
 
-    @Action(name: "pause", parameters: [], timeout: .seconds(30))
+    @Action(name: "pause", parameters: [.init("selectionID", type: .string, required: false)], timeout: .seconds(30))
     public func pause(invocation: any FunctionInput) async throws {
         guard let source = windowSource else { throw ActionExecutionError.invalidInvocation }
         try await source.pause(invocation: invocation)
     }
 
-    @Action(name: "resume", parameters: [], timeout: .seconds(30))
+    @Action(name: "resume", parameters: [.init("selectionID", type: .string, required: false)], timeout: .seconds(30))
     public func resume(invocation: any FunctionInput) async throws {
         guard let source = windowSource else { throw ActionExecutionError.invalidInvocation }
         try await source.resume(invocation: invocation)
     }
 
-    @Action(name: "back", parameters: [], timeout: .seconds(30))
+    @Action(name: "back", parameters: [.init("selectionID", type: .string, required: false)], timeout: .seconds(30))
     public func back(invocation: any FunctionInput) async throws {
         guard let source = windowSource else { throw ActionExecutionError.invalidInvocation }
         try await source.back(invocation: invocation)

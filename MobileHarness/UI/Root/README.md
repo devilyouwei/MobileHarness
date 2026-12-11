@@ -33,12 +33,12 @@ Home and the startup placeholder share a background gradient from RGB(0.08, 0.20
 
 Native controls call NavigationState.show directly to update the stack. The Home settings gear, native page controls and credential sheets accept manual input. Home windows provide the surfaces used by model-driven capture and input. NavigationState.isHomePresented confirms that Home has settled before window input can proceed.
 
-ApplicationRootProviding exposes web content. Root mounts each WebPageView by window UUID and supplies the window subtitle. The placeholder remains until the session exists. Camera sizing uses zero reserved control height because its controls overlay live video.
+WindowHost mounts the registered renderer for the window kind. Web selects its WebPageView by instance UUID and supplies the subtitle. Camera registers its own preview and controls. Camera sizing uses zero reserved control height because its controls overlay live video.
 
 Settings routes assistantHistory and writerHistory directly to the supplied records view with the matching recordContextID. Conversation and turn pages confirm their own navigation identity. The Speech, recognition and synthesis destinations open the combined speech settings page. Assistant, Writer and Decision configuration open their respective child pages under Agent Models.
 
-Home hosts windows opened by model-generated Actions during conversation. The [Album window](../Album/README.md) appears alongside Camera and accepts grid taps once open. Settings owns the separate album navigation route.
+Home hosts windows opened by model-generated Actions during conversation. The [Album window](../Album/README.md) appears alongside Camera and accepts grid taps once open. Album registers the separate native page with its Settings menu entry and stable route ID.
 
-Root injects shared settings and model resource ports. The provider draft persists while the Agent Models path is present. Each child owns its editable draft. After normal startup, SettingsControlling.restore determines whether to display WelcomeProviderView. Diagnostics skip onboarding. A restore failure allows retry or dismissal. Successful setup closes the sheet and opens model selection. Root owns sheet presentation and navigation, while the injected settings service owns credentials.
+The App installs the Settings and History page factories at startup. Root resolves registered destinations; Settings retains the provider draft while the Agent Models path is present. Each child owns its editable draft. After normal startup, SettingsControlling.restore determines whether to display WelcomeProviderView. Diagnostics skip onboarding. A restore failure allows retry or dismissal. Successful setup closes the sheet and opens model selection. The Settings App owns the form, sheet, retry and dismissal state. Root mounts the startup overlay and reports successful preparation.
 
 [UI module](../README.md) · [Shared mechanisms](../Shared/README.md) · [Components](../Components/README.md)

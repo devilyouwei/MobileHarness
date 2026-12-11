@@ -2,12 +2,6 @@ import Foundation
 import FunctionContracts
 import StorageCore
 
-/// Session-owned playback of an already decoded handle, including checkout, drain and cleanup.
-public protocol SpeechPlaybackCapability: Sendable {
-    func play(source: SpeechPlaybackSource, invocation: any FunctionInput) async throws
-    func setVolume(_ volume: Double) async
-}
-
 public protocol SpeechListeningCapability: Sendable {
     @MainActor func listeningPolicy() throws -> SpeechActions.ListeningPolicy
     func setListening(enabled: Bool, invocation: any FunctionInput) async throws

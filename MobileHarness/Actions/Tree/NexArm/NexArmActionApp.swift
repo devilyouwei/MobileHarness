@@ -5,15 +5,23 @@ import PlatformKit
 @Node(path: "NexArm", doc: "NexArm")
 public final class NexArmActionApp: CapabilityModule, CompiledActionApp {
 
-    static func modules(using host: ActionAppHost) -> [any CapabilityModule] {
-        [
-            NexArmActionApp(
-                connection: host.arm.map { ArmConnection(service: $0) },
-                gestures: ArmGestures(perform: host.gesture),
-                manual: NexArmManual(device: host.device),
-                motion: NexArmMotion(perform: host.gesture, move: host.shakeBase),
-                tracking: NexArmTracking(send: host.aim), trackingService: host.arm)
-        ]
+    static func bind(
+        arm: NexArmControlService?,
+        gesture: @escaping @Sendable (NexArmActions.GestureRequest, any FunctionInput) async throws -> Void,
+        device: any DeviceControlCapability,
+        shakeBase: @escaping @Sendable (Int, any FunctionInput) async throws -> Void,
+        aim: @escaping @Sendable (Double, Double, any FunctionInput) async throws -> Void
+    ) -> ActionAppBinding {
+        .init(
+            NexArmActionApp.self,
+            [
+                NexArmActionApp(
+                    connection: arm.map { ArmConnection(service: $0) },
+                    gestures: ArmGestures(perform: gesture),
+                    manual: NexArmManual(device: device),
+                    motion: NexArmMotion(perform: gesture, move: shakeBase),
+                    tracking: NexArmTracking(send: aim), trackingService: arm)
+            ])
     }
 
     private let connectionSource: ArmConnection?
@@ -224,3 +232,27 @@ public final class NexArmActionApp: CapabilityModule, CompiledActionApp {
     }
 
 }
+
+#if os(iOS)
+    import UI
+
+    @MainActor extension NexArmActionApp {
+        static func bind(
+            bluetooth: BluetoothWorkflow, device: any DeviceControlCapability, activity: any ExecutionFailureReporting
+        ) -> ActionAppBinding {
+            bluetooth.service.personTrackingFailure = { [activity] failure in
+                await activity.recordFailure(
+                    title: "Person tracking failed", source: NexArmRegistration.trackingOwner,
+                    message: failure.message, failureCode: failure.code,
+                    context: .init(
+                        workerID: failure.workerID, sessionID: failure.origin?.sessionID,
+                        inputID: failure.origin?.inputID, callID: failure.origin?.callID))
+            }
+            let robot = NexArmBehaviorAdapter(bluetooth: bluetooth, activity: activity)
+            return bind(
+                arm: bluetooth.service, gesture: { value, input in try await robot.gesture(value, input) },
+                device: device, shakeBase: { value, input in try await robot.shakeBase(value, input) },
+                aim: { base, pitch, input in try await robot.aim(base, pitch, input) })
+        }
+    }
+#endif

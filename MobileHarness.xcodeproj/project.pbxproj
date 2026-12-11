@@ -180,7 +180,7 @@
 		23BCF66530B44CAB842A75DF /* MobileHarness/Agents/TODO.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = MobileHarness/Agents/TODO.md; sourceTree = SOURCE_ROOT; };
 		12E2E06D9E6D8C8256DC131B /* MobileHarness/App/Lifecycle/ApplicationLifecycle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/App/Lifecycle/ApplicationLifecycle.swift; sourceTree = SOURCE_ROOT; };
 		13CB15A4639F288478FF9B71 /* Tests/Gateway/Output/NativeAttachmentTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Tests/Gateway/Output/NativeAttachmentTests.swift; sourceTree = SOURCE_ROOT; };
-		13D44AA079634316418FC4C5 /* MobileHarness/UI/Settings/WriterRecordsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/UI/Settings/WriterRecordsView.swift; sourceTree = SOURCE_ROOT; };
+		13D44AA079634316418FC4C5 /* MobileHarness/UI/Settings/WriterRecordContracts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/UI/Settings/WriterRecordContracts.swift; sourceTree = SOURCE_ROOT; };
 		13DBFFFDA9557D953DC0D2DE /* MobileHarness/Actions/Support/Contracts/ExecutionOwner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/Actions/Support/Contracts/ExecutionOwner.swift; sourceTree = SOURCE_ROOT; };
 		13F25513213968CD871F4605 /* MobileHarness/Actions/Support/Contracts/ToolRequest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/Actions/Support/Contracts/ToolRequest.swift; sourceTree = SOURCE_ROOT; };
 		152D0D54D1A3568E43C1345E /* MobileHarness/ModelKit/Vision/YOLO/PoseDecoder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/ModelKit/Vision/YOLO/PoseDecoder.swift; sourceTree = SOURCE_ROOT; };
@@ -202,6 +202,7 @@
 		1AC685541FB433191454F9E6 /* MobileHarness/UI/Settings/README.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = MobileHarness/UI/Settings/README.md; sourceTree = SOURCE_ROOT; };
 		1B41C4F2E19D2262E470D99F /* MobileHarness/Gateway/README.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = MobileHarness/Gateway/README.md; sourceTree = SOURCE_ROOT; };
 		1B535481D19F9AF9090A053A /* MobileHarness/Actions/Composition/ActionsBusinessAssembly.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/Actions/Composition/ActionsBusinessAssembly.swift; sourceTree = SOURCE_ROOT; };
+		BD98DF2544354588AACDA453 /* MobileHarness/Actions/Composition/AppSurfaceInstallation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/Actions/Composition/AppSurfaceInstallation.swift; sourceTree = SOURCE_ROOT; };
 		1B771DA85736368F8B3FA7DC /* MobileHarness/UI/Conversation/ConversationView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/UI/Conversation/ConversationView.swift; sourceTree = SOURCE_ROOT; };
 		1B9B115FAC6431CCA30D3707 /* MobileHarness/Actions/Support/Contracts/ActionUIFacades.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/Actions/Support/Contracts/ActionUIFacades.swift; sourceTree = SOURCE_ROOT; };
 		1C27CDDFE92E9F632F98F492 /* MobileHarness/ModelKit/Speech/TTS/MossNano/SentencePieceProto.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/ModelKit/Speech/TTS/MossNano/SentencePieceProto.swift; sourceTree = SOURCE_ROOT; };
@@ -217,8 +218,6 @@
 		22203036CED4F0818526F0FD /* Config/IslandInfo.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Config/IslandInfo.plist; sourceTree = SOURCE_ROOT; };
 		223861B53435C3C103593404 /* MobileHarness/UI/Conversation/ConversationState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/UI/Conversation/ConversationState.swift; sourceTree = SOURCE_ROOT; };
 		22774E19639A72C0B73C514A /* MobileHarness/ModelKit/Speech/VAD/Energy/EnergyVoiceActivity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/ModelKit/Speech/VAD/Energy/EnergyVoiceActivity.swift; sourceTree = SOURCE_ROOT; };
-		236728D28A584DE0D1F501C0 /* MobileHarness/UI/Settings/ModelResourcesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/UI/Settings/ModelResourcesView.swift; sourceTree = SOURCE_ROOT; };
-		367F56FCB0A0D4134F16AC11 /* MobileHarness/UI/Settings/WakeNameSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/UI/Settings/WakeNameSettings.swift; sourceTree = SOURCE_ROOT; };
 		237F6779025A5E36298A3CA4 /* MobileHarness/Actions/Support/Contracts/ExpressionTypes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/Actions/Support/Contracts/ExpressionTypes.swift; sourceTree = SOURCE_ROOT; };
 		239F42E1651303736663D532 /* MobileHarness/UI/Root/ApplicationRootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/UI/Root/ApplicationRootView.swift; sourceTree = SOURCE_ROOT; };
 		2445A44E55CDBF1861BE6F94 /* MobileHarness/Agents/Assistant/AssistantAgent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/Agents/Assistant/AssistantAgent.swift; sourceTree = SOURCE_ROOT; };
@@ -303,7 +302,6 @@
 		EEDAC9238B0EBA23D173A080 /* MobileHarness/UI/Settings/ModelResourceInteractionWorkflow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/UI/Settings/ModelResourceInteractionWorkflow.swift; sourceTree = SOURCE_ROOT; };
 		F957D903F23246AD7219F752 /* MobileHarness/UI/Settings/ModelResourcesClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/UI/Settings/ModelResourcesClient.swift; sourceTree = SOURCE_ROOT; };
 		0E680A9E1AE05DC59794C74D /* MobileHarness/UI/Settings/ProviderSettingsClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/UI/Settings/ProviderSettingsClient.swift; sourceTree = SOURCE_ROOT; };
-		443AB248753130A2C6BA3523 /* MobileHarness/UI/Settings/BluetoothSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/UI/Settings/BluetoothSettingsView.swift; sourceTree = SOURCE_ROOT; };
 		447430153CAE92C08F79257B /* Tests/PlatformKit/Core/PlatformStateTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Tests/PlatformKit/Core/PlatformStateTests.swift; sourceTree = SOURCE_ROOT; };
 		44CF6F1817933037A337B7E5 /* MobileHarness/ModelKit/Speech/TTS/MossNano/README.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = MobileHarness/ModelKit/Speech/TTS/MossNano/README.md; sourceTree = SOURCE_ROOT; };
 		45D0D6B72EF69E777D943E45 /* MobileHarness/ModelKit/Support/Management/ModelArtifactContracts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/ModelKit/Support/Management/ModelArtifactContracts.swift; sourceTree = SOURCE_ROOT; };
@@ -604,13 +602,11 @@
 		CD5100000000000000000002 /* MobileHarness/ModelKit/Language/LLM/OpenAI/OpenAIChatConfiguration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/ModelKit/Language/LLM/OpenAI/OpenAIChatConfiguration.swift; sourceTree = SOURCE_ROOT; };
 		CD5100000000000000000003 /* MobileHarness/ModelKit/Language/LLM/OpenAI/ChatEventDecoder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/ModelKit/Language/LLM/OpenAI/ChatEventDecoder.swift; sourceTree = SOURCE_ROOT; };
 		CD5100000000000000000004 /* MobileHarness/ModelKit/Language/LLM/OpenAI/README.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = MobileHarness/ModelKit/Language/LLM/OpenAI/README.md; sourceTree = SOURCE_ROOT; };
-		CD5300000000000000000003 /* MobileHarness/UI/Settings/SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/UI/Settings/SettingsView.swift; sourceTree = SOURCE_ROOT; };
 		CD5400000000000000000002 /* MobileHarness/Storage/Cache/Audio/AudioStream.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/Storage/Cache/Audio/AudioStream.swift; sourceTree = SOURCE_ROOT; };
 		CD5410000000000000000001 /* MobileHarness/Storage/Support/Memory/BoundedMemoryStream.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/Storage/Support/Memory/BoundedMemoryStream.swift; sourceTree = SOURCE_ROOT; };
 		CD5410000000000000000002 /* MobileHarness/Storage/Support/Memory/MemoryLeaseStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/Storage/Support/Memory/MemoryLeaseStore.swift; sourceTree = SOURCE_ROOT; };
 		CD5410000000000000000003 /* MobileHarness/Storage/Cache/Audio/README.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = MobileHarness/Storage/Cache/Audio/README.md; sourceTree = SOURCE_ROOT; };
 		CD5570000000000000000001 /* MobileHarness/Storage/Files/FileDocumentStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/Storage/Files/FileDocumentStore.swift; sourceTree = SOURCE_ROOT; };
-		CD5900000000000000000001 /* MobileHarness/UI/Settings/ConversationHistoryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/UI/Settings/ConversationHistoryView.swift; sourceTree = SOURCE_ROOT; };
 		CD6000000000000000000001 /* MobileHarness/Storage/Database/AssistantMessages/AssistantHistoryStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/Storage/Database/AssistantMessages/AssistantHistoryStore.swift; sourceTree = SOURCE_ROOT; };
 		CD6000000000000000000003 /* Tests/Agents/Assistant/ConversationHistoryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Tests/Agents/Assistant/ConversationHistoryTests.swift; sourceTree = SOURCE_ROOT; };
 		CDC7D45FB1B22DA01F12FE26 /* Tests/Agents/Assistant/AssistantChatTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Tests/Agents/Assistant/AssistantChatTests.swift; sourceTree = SOURCE_ROOT; };
@@ -1344,8 +1340,7 @@
 		FD193F8557ABA9A35F0B733B /* MobileHarness/ModelKit/Vision/MediaPipeHand/MediaPipeHandCrop.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/ModelKit/Vision/MediaPipeHand/MediaPipeHandCrop.swift; sourceTree = SOURCE_ROOT; };
 		DB794254294841AD36BE749E /* MobileHarness/ModelKit/Vision/MediaPipeHand/MediaPipePalmDecoder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/ModelKit/Vision/MediaPipeHand/MediaPipePalmDecoder.swift; sourceTree = SOURCE_ROOT; };
 		EAE60944A323F5AA46EAF961 /* MobileHarness/ModelKit/Vision/MediaPipeHand/README.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = MobileHarness/ModelKit/Vision/MediaPipeHand/README.md; sourceTree = SOURCE_ROOT; };
-		A228E71A9C7F40DA4E47A32F /* MobileHarness/UI/Album/AlbumBrowser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/UI/Album/AlbumBrowser.swift; sourceTree = SOURCE_ROOT; };
-		D35D599241F6C0E80637041B /* MobileHarness/UI/Album/AlbumWindowView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/UI/Album/AlbumWindowView.swift; sourceTree = SOURCE_ROOT; };
+		A228E71A9C7F40DA4E47A32F /* MobileHarness/UI/Album/UIAlbumContainer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/UI/Album/UIAlbumContainer.swift; sourceTree = SOURCE_ROOT; };
 		DD9373974EE18FCC8726F26B /* MobileHarness/UI/Album/README.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = MobileHarness/UI/Album/README.md; sourceTree = SOURCE_ROOT; };
 		79D8125E9602DBF43A6E7BE9 /* Tree */ = {isa = PBXFileReference; lastKnownFileType = folder; name = Tree; path = MobileHarness/Actions/Tree; sourceTree = SOURCE_ROOT; };
 		5A7E1C0D3B9F4A6281D0C1E2 /* MobileHarness/Agents/AgentRoleActivity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/Agents/AgentRoleActivity.swift; sourceTree = SOURCE_ROOT; };
@@ -1452,6 +1447,7 @@
 			isa = PBXGroup;
 			children = (
 				1B535481D19F9AF9090A053A /* MobileHarness/Actions/Composition/ActionsBusinessAssembly.swift */,
+				BD98DF2544354588AACDA453 /* MobileHarness/Actions/Composition/AppSurfaceInstallation.swift */,
 				DAE0CFFC05AEC2186AF5F5FC /* MobileHarness/Actions/Composition/RuntimePresentation.swift */,
 				286D6C229916151ABCDB1492 /* MobileHarness/Actions/Composition/ActionEndpoints.swift */,
 				4627569C170D1FCC25E3F822 /* MobileHarness/Actions/Composition/BehaviorAssembly.swift */,
@@ -2153,23 +2149,18 @@
 		B501F292B1A70325355A206E /* Settings */ = {
 			isa = PBXGroup;
 			children = (
-				13D44AA079634316418FC4C5 /* MobileHarness/UI/Settings/WriterRecordsView.swift */,
+				13D44AA079634316418FC4C5 /* MobileHarness/UI/Settings/WriterRecordContracts.swift */,
 				16B94B337FE5A46CE8737043 /* MobileHarness/UI/Settings/SettingsFormController.swift */,
 				842ACD1A0009035AAEAF3538 /* MobileHarness/UI/Settings/BluetoothInteractionWorkflow.swift */,
 				EEDAC9238B0EBA23D173A080 /* MobileHarness/UI/Settings/ModelResourceInteractionWorkflow.swift */,
 				F957D903F23246AD7219F752 /* MobileHarness/UI/Settings/ModelResourcesClient.swift */,
 				0E680A9E1AE05DC59794C74D /* MobileHarness/UI/Settings/ProviderSettingsClient.swift */,
-				443AB248753130A2C6BA3523 /* MobileHarness/UI/Settings/BluetoothSettingsView.swift */,
 				CE985697EE05A5CC6E315299 /* MobileHarness/UI/Settings/BluetoothSettingsState.swift */,
 				0131B1D5D37C6FB1BA0FE9CD /* MobileHarness/UI/Settings/ConversationHistoryState.swift */,
 				1467846FC2744D32A6B51259 /* MobileHarness/UI/Settings/ConversationHistoryWorkflow.swift */,
-				CD5900000000000000000001 /* MobileHarness/UI/Settings/ConversationHistoryView.swift */,
 				1AC685541FB433191454F9E6 /* MobileHarness/UI/Settings/README.md */,
 				1F58F76A641AB525B1F51A8F /* MobileHarness/UI/Settings/ModelResourcesState.swift */,
-				236728D28A584DE0D1F501C0 /* MobileHarness/UI/Settings/ModelResourcesView.swift */,
-				367F56FCB0A0D4134F16AC11 /* MobileHarness/UI/Settings/WakeNameSettings.swift */,
 				7EB31267FBE49272FC3BC45B /* MobileHarness/UI/Settings/SettingsState.swift */,
-				CD5300000000000000000003 /* MobileHarness/UI/Settings/SettingsView.swift */,
 			);
 			name = Settings;
 			sourceTree = "<group>";
@@ -4307,8 +4298,7 @@
 		00CA8ED16320BA679BC6C09F /* Album */ = {
 			isa = PBXGroup;
 			children = (
-				A228E71A9C7F40DA4E47A32F /* MobileHarness/UI/Album/AlbumBrowser.swift */,
-				D35D599241F6C0E80637041B /* MobileHarness/UI/Album/AlbumWindowView.swift */,
+				A228E71A9C7F40DA4E47A32F /* MobileHarness/UI/Album/UIAlbumContainer.swift */,
 				DD9373974EE18FCC8726F26B /* MobileHarness/UI/Album/README.md */,
 			);
 			name = Album;

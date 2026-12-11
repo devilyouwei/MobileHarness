@@ -1,13 +1,13 @@
 <!-- path: Album -->
-# Show a photo or play a video
-For "open the third most recent photo", list enough items and wait for the result. If there are fewer than three, say so; otherwise take the real mediaID of the third:
+# Show a photo
+For the third newest photo, list three. Wait for the result. If item three is missing, say so. Otherwise use its mediaID.
 ```xml
 <Album.list kind="photo" limit="3"/>
 ```
 ```xml
 <Album.openPhoto mediaID="{mediaID}"/>
 ```
-Use playVideo for a video. Report that something is showing only after the call succeeds; Album.selection tells grid, photo or video apart.
+Use playVideo for videos. Confirm display after success. Page with nextCursor and the same kind.
 
-# Browse and zoom
-Pass nextCursor back as cursor with the same kind to continue. Zoom the open photo with zoomPhoto (for "twice as large", scale 2); back returns to the grid. Search by meaning, keyword or date is not available, so do not promise it. A deleted item needs a fresh list.
+# Control the selection
+Read Album.selection. Pass its selectionID to zoomPhoto (scale 2 doubles size), pause, resume or back. Reread on conflict.
