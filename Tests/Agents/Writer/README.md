@@ -4,14 +4,18 @@ Tests for the Agent lifecycle, role and evaluation capabilities of this director
 
 ## File ownership
 
-- [WriterAgentTests.swift](WriterAgentTests.swift)
+- [WriterAgentTests.swift](WriterAgentTests.swift) covers live workspace activity, terminal markers, inherited selection, repeated entry, request ownership, Writer lifecycle behavior and the app runtime's backend default and overrides.
 
 [WriterEvaluationRunnerTests.swift](WriterEvaluationRunnerTests.swift) owns deterministic regressions of the communication helpers and a single-model, single-task smoke of at most eight requests (off by default). Multi-case and multi-model comparisons belong to experiments.
 
-[WriterWorkflowTests.swift](WriterWorkflowTests.swift) uses a scripted model to verify the control and content flows, recovery, cancellation, commit and tool pairing. It keeps the AppWorkflowTests compilation boundary and installs production declarations with that target's WorkflowCatalogFixture. Cancellation waits have deadlines and join the task's terminal state, and initialization failures cannot loop forever.
+[WriterWorkflowTests.swift](WriterWorkflowTests.swift) uses a scripted model to verify the control and content flows, recovery, cancellation, commit, tool pairing and isolated history across workspace switches. It keeps the AppWorkflowTests compilation boundary and installs production declarations with that target's WorkflowCatalogFixture. Cancellation waits have deadlines and join the task's terminal state, and initialization failures cannot loop forever.
 
 [WriterCommunicationFixture.swift](WriterCommunicationFixture.swift) owns the temporary workspaces and hosts needed by the single delegate smoke and the native rendering and schema regressions; it provides no batch model evaluation entry point.
 
 [WriterVimBackendTests.swift](WriterVimBackendTests.swift) compiles in the separate `VimTests` target. It runs the Writer workflow cases from [writer-workflow-cases.json](../../../experiments/writer/datasets/writer-workflow-cases.json) — diagram, multifile, partial-resume, file-operations, markdown and javascript-repair — with WriterAgent on the Vim backend, a real ArtifactService, VimService, ActionsContainer and Gateway, and a scripted control model. The script reads the sampled Vim context of each request for fresh references and tree revisions, and fails if an editing request does not carry exactly one context observation. A further case makes twenty file switches and jumps. Render results come from a stand-in that reports `errors` for scripts containing `throw new Error`; this is not WebKit or native UI acceptance.
 
 WriterTestRequester is a test-only requester: it only sends by protocol and returns the delivery receipt, writes no message records and never re-reads results; Writer records the received request as the receiver. Reports are fire-and-forget, and lost reports are not resent.
+
+Repair regressions include a scripted control loop that alternates two edits, observes a refusal before the replay can execute, and completes a different repair. Sequence tests cover explicit no-net-change and three-state loops.
+
+WriterVimBackendTests exercises rejected Ex commands through the real Vim backend, including a repeated command after reading, correction with insert and the three-failure limit for alternating errors.

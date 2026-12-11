@@ -502,3 +502,38 @@ private func webWindowInput(_ command: String, windowID: String? = nil, extra: [
     await #expect(throws: ArtifactWorkspaceError.readRequired) { try await editor.applyingEdits(edits) }
     #expect(await editor.snapshot().files == updated.files)
 }
+
+@Test func classicScriptSyntaxDiagnosticUsesLoadedWorkspaceSourceAndLine() throws {
+    let html = """
+        <!-- <script src="unused.js"></script> --><script type="module" src="unused.js"></script>
+        <script src="valid.js"></script><script src="js/config.js?q=1"></script>
+        """
+    var files = [
+        "index.html": html, "js/config.js": "var c = {\nwidth:14 // width,\nchance:0.12\n};",
+        "unused.js": "const =", "valid.js": "throw new Error('must never execute')",
+    ]
+    let diagnostic = try #require(WorkspaceScriptDiagnostic.check(entry: "index.html", files: files))
+    #expect(diagnostic.path == "js/config.js")
+    #expect(diagnostic.line == 3)
+    #expect(diagnostic.message.contains("SyntaxError"))
+    files["js/config.js"] = "var c = {\nwidth:14, // width\nchance:0.12\n};"
+    #expect(WorkspaceScriptDiagnostic.check(entry: "index.html", files: files) == nil)
+}
+
+@Test @MainActor func hiddenWorkspaceRenderRecordsSyntaxErrorWithoutShowingOldPage() async throws {
+    let root = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let files = ["index.html": "<script src='config.js'></script>", "config.js": "let c = {\na:1 // ,\nb:2\n}"]
+    let renderer = WebWorkspaceRenderer(
+        pages: WebPageContainer(), windows: WindowState(), disk: try DiskFileStore(root: root),
+        source: { _ in .init(title: "Game", entry: "index.html", files: files) })
+    await renderer.setSceneActive(false)
+    let id = try #require(WorkspaceID(rawValue: "workspace_1"))
+    let receipt = try await renderer.render(id)
+    let fields = try JSONDecoder().decode([String: String].self, from: Data(receipt.utf8))
+    #expect(fields["status"] == "errors" && fields["errorPath"] == "config.js" && fields["errorLine"] == "3")
+    #expect(fields["errorType"] == "SyntaxError")
+    let state = try #require(renderer.workspaceFacts().first)
+    #expect(state.renderStatus == "errors" && state.renderedFingerprint == fields["fingerprint"])
+    #expect(state.windowID == nil)
+}

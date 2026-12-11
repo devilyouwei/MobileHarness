@@ -283,11 +283,12 @@ struct WriterPromptCase: Decodable {
     var expectCancelled: Bool? = nil
 }
 
-/// Actual presentation/window owners; only animation completion is synthesized by this desktop host.
-@MainActor final class WriterPromptHost {
+/// Actual render windows and window owners; only animation completion is synthesized by this desktop host. Every
+/// render is logged with its page evidence before Writer sees the receipt.
+@MainActor final class WriterPromptHost: WorkspaceRendering {
     let pages = WebPageContainer()
     let windows = WindowState()
-    let presentation: ArtifactPresentation
+    let presentation: WebWorkspaceRenderer
     let root: URL
     var events: [[String: String]] = []
     var renders: [[String: String]] = []
@@ -295,13 +296,14 @@ struct WriterPromptCase: Decodable {
     var lastState = ""
     var hostEvent: String?
     var fired = false
-    init(root: URL, event: String?) throws {
+    init(root: URL, event: String?, source: @escaping WebWorkspaceRenderer.Source) throws {
         self.root = root
         hostEvent = event
         pages.setAvailable(true)
         windows.layout(width: 390, height: 844)
         windows.setAvailable(true)
-        presentation = ArtifactPresentation(pages: pages, windows: windows, disk: try DiskFileStore(root: root))
+        presentation = WebWorkspaceRenderer(
+            pages: pages, windows: windows, disk: try DiskFileStore(root: root), source: source)
         animation = Task { @MainActor [weak self] in
             while !Task.isCancelled {
                 guard let self else { return }
@@ -318,14 +320,24 @@ struct WriterPromptCase: Decodable {
             }
         }
     }
-    func present(_ id: WorkspaceID, title: String, entry: String, files: [String: String], preview: Bool) async throws
-        -> String
-    {
+    func open(_ id: WorkspaceID) async throws -> String { try await log(id, preview: true) { try await $0.open(id) } }
+    func render(_ id: WorkspaceID) async throws -> String {
+        try await log(id, preview: false) { try await $0.render(id) }
+    }
+    func preview(_ id: WorkspaceID) async throws -> String {
+        try await log(id, preview: true) { try await $0.preview(id) }
+    }
+    func close(_ id: WorkspaceID) async throws { try await presentation.close(id) }
+    func workspaceFacts() -> [WebWorkspaceFacts] { presentation.workspaceFacts() }
+
+    private func log(
+        _ id: WorkspaceID, preview: Bool, _ operation: (WebWorkspaceRenderer) async throws -> String
+    ) async throws -> String {
         events.append([
             "kind": "present", "workspace": id.rawValue, "preview": String(preview),
             "at": String(Date().timeIntervalSince1970),
         ])
-        let raw = try await presentation.present(id: id, title: title, entry: entry, files: files, preview: preview)
+        let raw = try await operation(presentation)
         var row = (try? JSONDecoder().decode([String: String].self, from: Data(raw.utf8))) ?? [:]
         row["preview"] = String(preview)
         row["workspace"] = id.rawValue
@@ -346,7 +358,7 @@ struct WriterPromptCase: Decodable {
             }
         }
         renders.append(row)
-        if preview, !fired, !(files[entry] ?? "").contains("Preparing the draft"),
+        if preview, !fired, row["status"] == "preview",
             ["closeOnPreview", "minimizeOnPreview"].contains(hostEvent ?? ""), let window = windows.windows.first?.id
         {
             fired = true
@@ -399,26 +411,34 @@ func writerPromptCase(_ scenario: WriterPromptCase, env: [String: String], root:
     let records = try SQLiteRepositories(url: root.appendingPathComponent("records.sqlite"))
     let workspace = ArtifactWorkspace(
         disk: try DiskFileStore(root: root.appendingPathComponent("workspaces")), catalog: records.workspaces)
-    let host = try await WriterPromptHost(root: root.appendingPathComponent("presentation"), event: scenario.hostEvent)
+    let host = try await WriterPromptHost(
+        root: root.appendingPathComponent("presentation"), event: scenario.hostEvent,
+        source: { id in
+            try await workspace.currentSource(id).map {
+                WorkspaceRenderSource(title: $0.title, entry: $0.entry, files: $0.files)
+            }
+        })
     let artifacts = ArtifactService(
         workspace: workspace,
-        prepare: { id, deleting in try await host.presentation.prepare(id: id, deleting: deleting) },
-        capture: { id in try await host.presentation.snapshot(id: id) },
+        prepare: { id, deleting in if deleting { try await host.close(id) } },
         describe: { id, title, subtitle in await host.presentation.describe(id: id, title: title, subtitle: subtitle) },
-        present: { id, title, entry, files, preview in
-            try await host.present(id, title: title, entry: entry, files: files, preview: preview)
-        })
+        present: { _, _, _, _ in #"{"status":"source"}"# })
     let journal = WriterHistoryStore(
         records: try WriterRecordStore(repository: records.writerMessages, logs: records.logs))
+    let island = await IslandState()
+    await island.setAvailable(true)
+    let islandService = await IslandPresentationService(state: island)
+    let assembly = try BehaviorAssembly(capabilityModules: [
+        EditorActionApp(workspace: artifacts), WebActionApp(workspaces: host),
+        UIIsland(activities: IslandActivities(island: islandService)),
+    ])
     let writer = try WriterAgent(
-        directory: writerFixtureDirectory(), model: { ChatModel(capability: model, modelName: modelID) },
+        directory: ActionCapabilityDirectory(root: CapabilityModules.tree(for: assembly)),
+        model: { ChatModel(capability: model, modelName: modelID) },
         streaming: artifacts,
         history: journal,
         executions: records.writerExecutions, communications: records.agentMessages)
     let sink = WriterEvaluationSink()
-    let island = await IslandState()
-    await island.setAvailable(true)
-    let islandService = await IslandPresentationService(state: island)
     let session = UUID().uuidString
     let manager = AgentManager()
     try await manager.register(sink, sessionID: session)
@@ -426,9 +446,6 @@ func writerPromptCase(_ scenario: WriterPromptCase, env: [String: String], root:
     let policy = try CommunicationPolicy(
         contracts: AgentContracts.communication, configurations: AgentConfigurations.all())
     let input = AgentPeerTransport(manager: manager, policy: policy)
-    let assembly = try BehaviorAssembly(capabilityModules: [
-        EditorActionApp(workspace: artifacts), UIIsland(activities: IslandActivities(island: islandService)),
-    ])
     let output = await AgentOutputRouter(
         manager: manager, requests: input, tools: assembly.tools, policy: policy, sink: { _ in })
     try await output.bindCommunications(records.agentMessages)
@@ -456,7 +473,7 @@ func writerPromptCase(_ scenario: WriterPromptCase, env: [String: String], root:
             seeds[seed.name] = task.workspace
         }
         if scenario.hostEvent == "precloseSeed", let seed = before.values.first {
-            _ = try await host.present(seed.id, title: seed.title, entry: seed.entry, files: seed.files, preview: false)
+            _ = try await host.render(seed.id)
             if let window = await host.windows.windows.first?.id { try await host.close(window) }
         }
         if scenario.hostEvent == "hidden" {
@@ -714,4 +731,52 @@ func writerPromptContains(_ text: String, expected: String) -> Bool {
     if text.contains(expected) { return true }
     guard !expected.isEmpty, expected.allSatisfy({ $0.isNumber }) else { return false }
     return text.replacingOccurrences(of: ",", with: "").contains(expected)
+}
+
+/// Web render windows for Writer tests. `hook(id, title, entry, files, preview)` supplies the receipt; a receipt that is
+/// not JSON counts as observed. A full render records its content fingerprint as render evidence.
+@MainActor final class WriterRenderFake: WorkspaceRendering {
+    typealias Hook = @Sendable (WorkspaceID, String, String, [String: String], Bool) async throws -> String
+    private let workspace: ArtifactWorkspace
+    private let hook: Hook
+    private var windows: [String: WebWorkspaceFacts] = [:]
+    private(set) var renders: [[String: String]] = []
+    init(workspace: ArtifactWorkspace, hook: @escaping Hook = { _, _, _, _, _ in #"{"status":"observed"}"# }) {
+        self.workspace = workspace
+        self.hook = hook
+    }
+    private func source(_ id: WorkspaceID) async throws -> WorkspaceRenderSource {
+        guard let value = try await workspace.currentSource(id) else { throw WebPageError.unavailable }
+        return .init(title: value.title, entry: value.entry, files: value.files)
+    }
+    private func window(_ id: WorkspaceID) -> String { "window_" + id.rawValue.dropFirst("workspace_".count) }
+    private static func status(_ raw: String) -> String {
+        (try? JSONDecoder().decode([String: String].self, from: Data(raw.utf8)))?["status"] ?? "observed"
+    }
+    func open(_ id: WorkspaceID) async throws -> String {
+        let current = try await source(id)
+        let raw = try await hook(id, current.title, current.entry, current.files, true)
+        if windows[id.rawValue] == nil {
+            windows[id.rawValue] = .init(
+                workspaceID: id.rawValue, windowID: window(id), title: current.title, renderStatus: "notRendered",
+                renderedFingerprint: nil, diagnostics: nil)
+        }
+        return raw
+    }
+    func render(_ id: WorkspaceID) async throws -> String {
+        let current = try await source(id)
+        let raw = try await hook(id, current.title, current.entry, current.files, false)
+        renders.append(current.files)
+        windows[id.rawValue] = .init(
+            workspaceID: id.rawValue, windowID: window(id), title: current.title, renderStatus: Self.status(raw),
+            renderedFingerprint: ContentFingerprint.workspace(current.files), diagnostics: nil)
+        return raw
+    }
+    func preview(_ id: WorkspaceID) async throws -> String {
+        guard windows[id.rawValue] != nil else { return #"{"status":"unavailable","reason":"closed"}"# }
+        let current = try await source(id)
+        return try await hook(id, current.title, current.entry, current.files, true)
+    }
+    func close(_ id: WorkspaceID) async throws { windows[id.rawValue] = nil }
+    func workspaceFacts() -> [WebWorkspaceFacts] { windows.values.sorted { $0.workspaceID < $1.workspaceID } }
 }

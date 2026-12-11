@@ -262,13 +262,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Find literal text in active workspace files. Returns up to 16 matching lines per page and nextOffset when more remain."
+            "value": "Find literal text in active workspace files (up to 16 matching lines per page), or file names by glob with type filename. Returns nextOffset when more remain."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "搜索当前工作区的文件内容。"
+            "value": "搜索当前工作区的文件内容，或用 type filename 按通配符查找文件名。"
           }
         }
       }
@@ -387,6 +387,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "包含 reference、start、end 和 text 的 JSON 数组，偏移按字符计算。"
+          }
+        }
+      }
+    },
+    "Files.findText.parameters.type.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "content (default) searches file text; filename treats query as a case-insensitive glob with * and ?."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "content（默认）搜索文件文本；filename 将 query 视为不区分大小写的 * 和 ? 通配符。"
           }
         }
       }

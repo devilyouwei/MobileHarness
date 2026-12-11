@@ -19,7 +19,7 @@ func workspaceFixtureRepositories(url: URL? = nil, count: Int = 1) async throws 
     return records
 }
 
-@Test func workspaceSearchFiltersAndPagesMetadataInSQLite() async throws {
+@Test func workspaceCatalogFiltersOrdersAndPagesMetadataInSQLite() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
     let records = try await workspaceFixtureRepositories(count: 16)
@@ -30,17 +30,73 @@ func workspaceFixtureRepositories(url: URL? = nil, count: Int = 1) async throws 
         let title = number == 14 ? "Unrelated" : "神经流程图 \(number)"
         _ = try await workspace.publish(id: id, expecting: nil, title: title, draft: draft)
     }
-    let first = try await records.workspaces.search("流程图", before: nil)
-    #expect(first.matches.count == 12 && first.matches.allSatisfy { $0.title.contains("流程图") && $0.files.isEmpty })
-    let cursor = try #require(first.nextBefore)
-    let next = try await records.workspaces.search("流程图", before: cursor)
-    #expect(next.matches.map(\.id.rawValue) == ["workspace_2", "workspace_1"] && next.nextBefore == nil)
-    let exact = try await records.workspaces.search("workspace_14", before: nil)
-    #expect(exact.matches.map(\.title) == ["Unrelated"])
-    #expect(try await records.workspaces.search("Fixture 14", before: nil).matches.map(\.title) == ["Unrelated"])
-    #expect(try await records.workspaces.search("private source", before: nil).matches.isEmpty)
-    #expect(try await records.workspaces.search("%", before: nil).matches.isEmpty)
-    #expect(try await records.workspaces.search("", before: nil).matches.count == 12)
+    let catalog = records.workspaces
+    let first = try await catalog.catalogPage(.init(text: "流程图"))
+    #expect(first.entries.count == 12 && first.hasNext && first.entries.allSatisfy { $0.title.contains("流程图") })
+    #expect(first.entries.first?.id.rawValue == "workspace_15")
+    // Counts come from the same read: 14 matches fill two pages of the 15 ready workspaces.
+    #expect(first.totalItems == 14 && first.totalPages == 2 && first.totalWorkspaces == 15 && first.page == 1)
+    let second = try await catalog.catalogPage(.init(text: "流程图", page: 2))
+    #expect(second.entries.map(\.id.rawValue) == ["workspace_2", "workspace_1"] && !second.hasNext)
+    #expect(second.totalItems == 14 && second.totalWorkspaces == 15)
+    #expect(try await catalog.catalogPage(.init(text: "流程图", page: 3)).entries.isEmpty)
+    #expect(try await catalog.catalogPage(.init(text: "workspace_14")).entries.map(\.title) == ["Unrelated"])
+    #expect(try await catalog.catalogPage(.init(text: "private source")).entries.isEmpty)
+    #expect(try await catalog.catalogPage(.init(text: "%")).entries.isEmpty)
+    let ascending = try await catalog.catalogPage(.init(order: .createdAtAsc))
+    #expect(ascending.entries.first?.id.rawValue == "workspace_1" && ascending.entries.count == 12)
+    // A description is searchable and never advances content time.
+    let target = try #require(WorkspaceID(rawValue: "workspace_3"))
+    let before = try #require(try await catalog.catalogEntry(target))
+    try await catalog.updateDescription(target, description: "Blue arcade game with swipe controls")
+    let described = try #require(try await catalog.catalogEntry(target))
+    #expect(described.contentUpdatedAt == before.contentUpdatedAt)
+    #expect(try await catalog.catalogPage(.init(text: "swipe")).entries.map(\.id) == [target])
+    // Date bounds are inclusive-exclusive on the ordered timestamp.
+    let now = Date()
+    #expect(
+        try await catalog.catalogPage(.init(from: now.addingTimeInterval(-3600), to: now.addingTimeInterval(3600)))
+            .entries.count == 12)
+    #expect(try await catalog.catalogPage(.init(from: now.addingTimeInterval(3600))).entries.isEmpty)
+    await #expect(throws: RecordStorageError.invalidRecord) { try await catalog.catalogPage(.init(page: 0)) }
+    await #expect(throws: RecordStorageError.invalidRecord) {
+        try await catalog.catalogPage(.init(from: now, to: now))
+    }
+    try await records.shutdown()
+}
+
+@Test func workspaceContentTimeIgnoresTitleOnlyCommitsAndOpenTimeIsRecorded() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let records = try await workspaceFixtureRepositories(count: 2)
+    let workspace = ArtifactWorkspace(disk: try DiskFileStore(root: root), catalog: records.workspaces)
+    let first = try #require(WorkspaceID(rawValue: "workspace_1"))
+    let second = try #require(WorkspaceID(rawValue: "workspace_2"))
+    let project = try await workspace.publish(
+        id: first, expecting: nil, title: "First", draft: ArtifactDraft(files: ["index.html": "<p>1</p>"]))
+    _ = try await workspace.publish(
+        id: second, expecting: nil, title: "Second", draft: ArtifactDraft(files: ["index.html": "<p>2</p>"]))
+    let edited = try #require(try await records.workspaces.catalogEntry(second)).contentUpdatedAt
+    try await Task.sleep(for: .milliseconds(1100))
+    _ = try await workspace.publish(
+        id: first, expecting: project.revision, title: "Renamed", draft: ArtifactDraft(files: project.files))
+    #expect(try await records.workspaces.latestEdited()?.id == second)
+    #expect(try #require(try await records.workspaces.catalogEntry(second)).contentUpdatedAt == edited)
+    #expect(try await records.workspaces.latestOpened() == nil)
+    try await records.workspaces.markOpened(first, at: Date())
+    #expect(try await records.workspaces.latestOpened()?.id == first)
+    let byContent = try await records.workspaces.catalogPage(.init(order: .updatedAtDesc))
+    #expect(byContent.entries.map(\.id) == [second, first])
+    let beforeEdit = try await records.writerExecutions.workspaces(agent: "writer", before: nil, limit: 2)
+    #expect(beforeEdit.map(\.workspaceID) == [second.rawValue, first.rawValue])
+    #expect(beforeEdit.map(\.contentUpdatedAt) == byContent.entries.map(\.contentUpdatedAt))
+    let renamed = try await workspace.project(first)
+    _ = try await workspace.publish(
+        id: first, expecting: renamed.revision, title: "Renamed", draft: ArtifactDraft(files: ["index.html": "new"]))
+    let latest = try await records.writerExecutions.workspaces(agent: "writer", before: nil, limit: 1)
+    let older = try await records.writerExecutions.workspaces(agent: "writer", before: 1, limit: 1)
+    #expect(latest.map(\.workspaceID) == [first.rawValue])
+    #expect(older.map(\.workspaceID) == [second.rawValue])
     try await records.shutdown()
 }
 
@@ -266,7 +322,7 @@ extension SQLiteRepositories {
     let old = try await records.seedDelegation(
         workspaceID: nil, goal: "Existing", input: "seed", sourceDialog: nil, agent: "writer")
     let target = try #require(WorkspaceID(rawValue: old.workspaceID))
-    let project = try await workspace.publish(
+    _ = try await workspace.publish(
         id: target, expecting: nil, title: "Existing", draft: ArtifactDraft(files: ["index.html": "KEEP"]))
     try await records.endSeedDelegation(old.delegateID, status: "completed")
     let current = try await records.seedDelegation(
@@ -276,13 +332,12 @@ extension SQLiteRepositories {
             requestID: current.delegateID, workspaceID: "workspace_999999")
     }
     #expect(try await records.writerExecutions.request(current.delegateID, agent: "writer").workspaceID == current.id)
-    let lease = UUID()
-    try await records.workspaces.claim(target, expecting: project.revision, lease: lease)
-    await #expect(throws: (any Error).self) {
-        try await records.writerExecutions.selectWorkspace(requestID: current.delegateID, workspaceID: old.id)
-    }
-    #expect(try await records.writerExecutions.request(current.delegateID, agent: "writer").workspaceID == current.id)
-    try await records.workspaces.release(target, lease: lease)
+    // A running delegation may move between workspaces; its messages follow the latest one, and every one is listed.
+    _ = try await records.writerExecutions.selectWorkspace(requestID: current.delegateID, workspaceID: old.id)
+    #expect(try await records.writerExecutions.request(current.delegateID, agent: "writer").workspaceID == old.id)
+    #expect(try await records.writerExecutions.workspaceIDs(requestID: current.delegateID) == [old.id])
+    try await records.writerExecutions.releaseWorkspace(requestID: current.delegateID)
+    #expect(try await records.writerExecutions.request(current.delegateID, agent: "writer").workspaceID.isEmpty)
     let messageID = UUID().uuidString
     try await records.agentMessages.enqueueAgentMessage(
         .init(
@@ -298,7 +353,7 @@ extension SQLiteRepositories {
     await #expect(throws: (any Error).self) {
         try await records.writerExecutions.selectWorkspace(requestID: current.delegateID, workspaceID: old.id)
     }
-    #expect(try await records.writerExecutions.request(current.delegateID, agent: "writer").workspaceID == current.id)
+    #expect(try await records.writerExecutions.request(current.delegateID, agent: "writer").workspaceID.isEmpty)
     #expect(try await records.writerExecutions.request(old.delegateID, agent: "writer").workspaceID == old.id)
     #expect(try await workspace.project(target).files == ["index.html": "KEEP"])
     try await records.shutdown()
@@ -313,4 +368,48 @@ struct SeededWriterWorkspace {
     var workspaceReady: Bool { workspace.workspaceReady }
     var title: String { workspace.title }
     var updatedAt: Date { workspace.updatedAt }
+}
+
+@Test func catalogFiltersByEntryTypeAndOrdersByOpenTimeWithConsistentCounts() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let records = try await workspaceFixtureRepositories(count: 18)
+    let workspace = ArtifactWorkspace(disk: try DiskFileStore(root: root), catalog: records.workspaces)
+    let entries = ["index.html", "notes.md", "a.txt", "main.swift", "Makefile"]
+    for number in 1...17 {
+        let id = try #require(WorkspaceID(rawValue: "workspace_\(number)"))
+        let entry = number <= 13 ? "index.html" : entries[number - 13]
+        _ = try await workspace.publish(
+            id: id, expecting: nil, title: "Item \(number)", draft: ArtifactDraft(files: [entry: "x"]), entry: entry)
+    }
+    let catalog = records.workspaces
+    // 13 HTML works fill two pages; the other types and the workspace total are counted in the same read.
+    let html = try await catalog.catalogPage(.init(type: .html))
+    #expect(html.totalItems == 13 && html.totalPages == 2 && html.entries.count == 12 && html.totalWorkspaces == 17)
+    #expect(
+        try await catalog.catalogPage(.init(type: .html, page: 2)).entries.map(\.id.rawValue) == ["workspace_1"])
+    #expect(try await catalog.catalogPage(.init(type: .markdown)).entries.map(\.id.rawValue) == ["workspace_14"])
+    #expect(try await catalog.catalogPage(.init(type: .text)).entries.map(\.id.rawValue) == ["workspace_15"])
+    #expect(try await catalog.catalogPage(.init(type: .source)).entries.map(\.id.rawValue) == ["workspace_16"])
+    #expect(try await catalog.catalogPage(.init(type: .other)).entries.map(\.id.rawValue) == ["workspace_17"])
+    let filtered = try await catalog.catalogPage(.init(text: "Item 1", type: .html))
+    #expect(filtered.totalItems == 5 && filtered.totalWorkspaces == 17)
+    let none = try await catalog.catalogPage(.init(type: .markdown, page: 2))
+    #expect(none.entries.isEmpty && none.totalItems == 1 && none.totalPages == 1)
+    // Open time orders both ways, unknown times last, and date bounds exclude unknown times.
+    let start = Date()
+    for (offset, number) in [5, 9, 2].enumerated() {
+        try await catalog.markOpened(
+            try #require(WorkspaceID(rawValue: "workspace_\(number)")), at: start.addingTimeInterval(Double(offset)))
+    }
+    let recent = try await catalog.catalogPage(.init(order: .openedAtDesc))
+    #expect(recent.entries.prefix(3).map(\.id.rawValue) == ["workspace_2", "workspace_9", "workspace_5"])
+    #expect(recent.entries.dropFirst(3).allSatisfy { $0.openedAt == nil })
+    #expect(
+        try await catalog.catalogPage(.init(order: .openedAtAsc)).entries.prefix(3).map(\.id.rawValue) == [
+            "workspace_5", "workspace_9", "workspace_2",
+        ])
+    let opened = try await catalog.catalogPage(.init(order: .openedAtDesc, from: start.addingTimeInterval(-1)))
+    #expect(opened.totalItems == 3 && opened.entries.count == 3 && opened.totalWorkspaces == 17)
+    try await records.shutdown()
 }

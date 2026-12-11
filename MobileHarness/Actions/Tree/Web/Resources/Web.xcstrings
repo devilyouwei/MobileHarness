@@ -1,6 +1,40 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Could not restore the project preview (%@)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not restore the project preview (%@)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "作品预览恢复失败（%@）"
+          }
+        }
+      }
+    },
+    "Preparing the draft…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preparing the draft…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在准备创作…"
+          }
+        }
+      }
+    },
     "Web.doc": {
       "extractionState": "manual",
       "localizations": {
@@ -99,6 +133,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "浏览"
+          }
+        }
+      }
+    },
+    "closeWorkspace.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Close the render window of a workspace."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关闭工作区的渲染窗口。"
+          }
+        }
+      }
+    },
+    "closeWorkspace.parameters.workspaceID.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exact workspace_N."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "确切的 workspace_N。"
           }
         }
       }
@@ -222,6 +290,40 @@
         }
       }
     },
+    "openWorkspace.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open or focus the render window of a workspace without changing content."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开或聚焦工作区的渲染窗口，不改动内容。"
+          }
+        }
+      }
+    },
+    "openWorkspace.parameters.workspaceID.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exact workspace_N."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "确切的 workspace_N。"
+          }
+        }
+      }
+    },
     "pages.doc": {
       "extractionState": "manual",
       "localizations": {
@@ -269,6 +371,74 @@
           "stringUnit": {
             "state": "translated",
             "value": "独立浏览器窗口观测。"
+          }
+        }
+      }
+    },
+    "previewWorkspace.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Refresh an open render window with a script-free view of the current source."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用不执行脚本的方式刷新已打开的渲染窗口。"
+          }
+        }
+      }
+    },
+    "previewWorkspace.parameters.workspaceID.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exact workspace_N."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "确切的 workspace_N。"
+          }
+        }
+      }
+    },
+    "renderWorkspace.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Run the current workspace source in its render window and return page evidence or diagnostics."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在渲染窗口运行工作区当前源码，返回页面证据或诊断。"
+          }
+        }
+      }
+    },
+    "renderWorkspace.parameters.workspaceID.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exact workspace_N."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "确切的 workspace_N。"
           }
         }
       }
@@ -388,6 +558,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "点击"
+          }
+        }
+      }
+    },
+    "workspaces.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open workspace render windows and the content of their last full render."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已打开的工作区渲染窗口及其最近一次完整渲染的内容。"
           }
         }
       }

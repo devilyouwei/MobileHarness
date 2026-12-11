@@ -161,23 +161,12 @@ public final class VimActionApp: CapabilityModule, CompiledActionApp {
     // MARK: Workspace lifecycle
 
     @Action(
-        name: "searchWorkspaces", parameters: [.init("query"), .init("before", required: false)], timeout: .seconds(60))
-    public func searchWorkspaces(invocation: any FunctionInput) async throws -> String {
-        try await service.handle(invocation)
-    }
-
-    @Action(
         name: "createWorkspace",
         parameters: [
             .init("workspaceID", required: false), .init("createWorkspace", required: false),
             .init("title", required: false), .init("entry", required: false), .init("subtitle", required: false),
         ], timeout: .seconds(60))
     public func createWorkspace(invocation: any FunctionInput) async throws -> String {
-        try await service.handle(invocation)
-    }
-
-    @Action(name: "openWorkspace", parameters: [.init("workspaceID")], timeout: .seconds(60))
-    public func openWorkspace(invocation: any FunctionInput) async throws -> String {
         try await service.handle(invocation)
     }
 
@@ -201,18 +190,18 @@ public final class VimActionApp: CapabilityModule, CompiledActionApp {
         try await service.handle(invocation)
     }
 
-    @Action(name: "saveWorkspace", parameters: [], timeout: .seconds(60))
+    @Action(name: "saveWorkspace", parameters: [.init("description", required: false)], timeout: .seconds(60))
     public func saveWorkspace(invocation: any FunctionInput) async throws -> String {
         try await service.handle(invocation)
     }
 
-    @Action(name: "closeWorkspace", parameters: [], timeout: .seconds(60))
-    public func closeWorkspace(invocation: any FunctionInput) async throws -> String {
+    @Action(name: "deselectWorkspace", parameters: [], timeout: .seconds(60))
+    public func deselectWorkspace(invocation: any FunctionInput) async throws -> String {
         try await service.handle(invocation)
     }
 
-    @Action(name: "deleteWorkspace", parameters: [.init("workspaceID")], timeout: .seconds(60))
-    public func deleteWorkspace(invocation: any FunctionInput) async throws -> String {
+    @Action(name: "closeWorkspace", parameters: [.init("workspaceID", required: false)], timeout: .seconds(60))
+    public func closeWorkspace(invocation: any FunctionInput) async throws -> String {
         try await service.handle(invocation)
     }
 
@@ -236,17 +225,9 @@ public final class VimActionApp: CapabilityModule, CompiledActionApp {
         try await service.handle(invocation)
     }
 
-    @Action(name: "previewWorkspace", parameters: [], timeout: .seconds(60))
-    public func previewWorkspace(invocation: any FunctionInput) async throws -> String {
-        try await service.handle(invocation)
-    }
-
-    @Action(name: "renderWorkspace", parameters: [], timeout: .seconds(60))
-    public func renderWorkspace(invocation: any FunctionInput) async throws -> String {
-        try await service.handle(invocation)
-    }
-
-    @Action(name: "publishWorkspace", parameters: [.init("summary")], timeout: .seconds(60))
+    @Action(
+        name: "publishWorkspace", parameters: [.init("summary"), .init("description", required: false)],
+        timeout: .seconds(60))
     public func publishWorkspace(invocation: any FunctionInput) async throws -> String {
         try await service.handle(invocation)
     }

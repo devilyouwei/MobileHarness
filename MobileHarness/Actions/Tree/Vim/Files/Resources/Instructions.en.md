@@ -21,3 +21,13 @@ Search, wait for the matches, then open one to place the cursor on it:
 ```xml
 <Vim.Files.openMatch matchID="{matchID}"/>
 ```
+To find a file by name, search with a glob:
+```xml
+<Vim.Files.findText query="game*.js" type="filename"/>
+```
+
+# Read code
+Read larger ranges instead of paging the cursor view. Results stay valid while the file's revision is unchanged, so read each region once and edit:
+```xml
+<Vim.Files.viewLines path="game.js" line="1" count="200"/>
+```

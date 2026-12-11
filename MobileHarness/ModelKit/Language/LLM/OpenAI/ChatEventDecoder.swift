@@ -110,7 +110,7 @@ struct ChatEventDecoder {
                 guard let name = item["name"] as? String, !name.isEmpty else {
                     throw failure(.invalidToolIdentity, stage: .toolStart, field: "name", index: index)
                 }
-                guard toolNames[name] != nil else {
+                guard declared(name) != nil else {
                     throw failure(.undeclaredTool, stage: .toolStart, field: "name", index: index, name: name)
                 }
                 calls[index] = Pending(itemID: id, callID: callID, name: name)
@@ -302,6 +302,15 @@ struct ChatEventDecoder {
         return (index, item)
     }
 
+    /// The tool a call names. Requests declare each tool as `name_N`; models sometimes answer with the plain tool name
+    /// they see in instructions and history. A plain name that is exactly one declared tool is accepted, because
+    /// the arguments are validated against that tool afterwards. Any other name stays undeclared.
+    private func declared(_ wireName: String) -> String? {
+        if let name = toolNames[wireName] { return name }
+        let matches = toolNames.values.filter { $0 == wireName }
+        return matches.count == 1 ? matches[0] : nil
+    }
+
     private func functionCall(_ item: [String: Any], index: Int) throws -> ChatToolCall {
         guard let id = item["call_id"] as? String, !id.isEmpty, id.utf8.count <= 512 else {
             throw failure(.invalidToolIdentity, stage: .completion, field: "call_id", index: index)
@@ -309,7 +318,7 @@ struct ChatEventDecoder {
         guard let wireName = item["name"] as? String, !wireName.isEmpty else {
             throw failure(.invalidToolIdentity, stage: .completion, field: "name", index: index)
         }
-        guard let name = toolNames[wireName] else {
+        guard let name = declared(wireName) else {
             throw failure(.undeclaredTool, stage: .completion, field: "name", index: index, name: wireName)
         }
         guard let raw = item["arguments"] as? String,

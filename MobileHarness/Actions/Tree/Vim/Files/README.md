@@ -21,8 +21,9 @@ Each session keeps a tree root, expanded directories, a selected path and `treeR
 | moveDirectory | Move a directory, its files and its empty subdirectories in one draft commit followed by one directory change. |
 | deleteFile | Delete a text file and unload its buffer. The entry file is protected. |
 | deleteTree | Delete a directory and everything below it, then remove the directory itself. Fails if it contains the entry. |
-| findText | Literal search across text files, optionally below a path and case-insensitive. Returns match IDs, locations and 120-character excerpts; `after` is the offset of the next page. |
+| findText | With `type: filename`, a case-insensitive glob (`*`, `?`) over file names (full paths when the glob holds `/`), optionally below a path, returning `files`, `total` and `next`. Otherwise literal search across text files, optionally below a path and case-insensitive. Returns match IDs, locations and 120-character excerpts; `after` is the offset of the next page. |
 | openMatch | Open the match's file in the active window and move the cursor to it. |
+| viewLines | Read up to 200 numbered lines (default 120; a larger `count` reads 200; at most 12 KiB, lines over 400 characters cut) of a text file, including unsaved buffer text, without moving the cursor or needing a reference. Returns `path`, `firstLine`, `lastLine`, `lineCount`, the file's `revision`, `next` and `text`. |
 
 Deleting or moving a file leaves its parent directory in place, as in a POSIX file system. Binary files are listed but cannot be moved or deleted through Vim. Directories that contain them cannot be moved or deleted either.
 

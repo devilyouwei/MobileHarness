@@ -136,12 +136,12 @@ func promptRenderingRejectsMalformedExpressions(body: String) throws {
     ("notes.txt", "plain text preserving"), ("LICENSE", "plain text preserving"),
 ])
 func writerContentResourcesPreserveFormatAndRetryRules(path: String, rule: String) throws {
-    let prompt = try WriterWorkflow.contentInstructions(path)
+    let prompt = try WriterControlLoop.contentInstructions(path)
     #expect(prompt.contains("Output ONLY the requested file content or replacement fragment"))
     #expect(prompt.contains("No explanation, outer Markdown wrapping, XML commands or tool calls"))
     #expect(prompt.contains(rule))
     #expect(!prompt.contains("Previous attempt failed"))
-    let retry = try WriterWorkflow.contentInstructions(path, retry: true)
+    let retry = try WriterControlLoop.contentInstructions(path, retry: true)
     #expect(retry.hasPrefix(prompt) && retry.contains("Previous attempt failed"))
 }
 

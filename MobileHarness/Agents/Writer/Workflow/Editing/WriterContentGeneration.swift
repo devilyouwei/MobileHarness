@@ -3,7 +3,7 @@ import FunctionContracts
 import ModelKit
 import UI
 
-extension WriterWorkflow {
+extension WriterControlLoop {
     func write(
         _ call: ChatToolCall, initial: ArtifactEditPreparation, goal: String, scope: String, tools: WriterTools,
         progress: @escaping @Sendable (String) async -> Void
@@ -25,7 +25,7 @@ extension WriterWorkflow {
                 guard attempt < WriterRecovery.attempts else {
                     throw WriterRecoveryFailure(phase: "File content request", attempts: attempt, underlying: error)
                 }
-                previousFailure = try WriterRecovery.requestFeedback(error, attempt: attempt, content: true)
+                previousFailure = try WriterRecovery.retryNotice(error, attempt: attempt, content: true)
                 await milestone(.recovering)
                 await progress(
                     AppLanguage(preferredLanguage: AgentPrompts.language).format(
@@ -49,6 +49,14 @@ extension WriterWorkflow {
         throw WriterFailure.incomplete
     }
 
+    /// A failed attempt reaches the retry only as a `retry` runtime notice, never as a conversation message.
+    private static func retryMessage(_ notice: String?) throws -> ChatMessage? {
+        guard let notice else { return nil }
+        var runtime = WriterRuntimeState()
+        runtime.set(.retry, notice)
+        return try runtime.section().map { .init(role: .system, content: $0) }
+    }
+
     private func content(
         goal: String, edit: ArtifactEditPreparation, scope: String,
         tools: WriterTools, attempt: Int, previousFailure: String?
@@ -68,7 +76,7 @@ extension WriterWorkflow {
                             "goal": goal, "path": edit.path, "instruction": edit.instruction,
                             "context": Self.contentContext(edit),
                         ])),
-            ] + (previousFailure.map { [.init(role: .assistant, content: $0)] } ?? []), context: .init(scopeID: scope),
+            ] + (try Self.retryMessage(previousFailure).map { [$0] } ?? []), context: .init(scopeID: scope),
             temperature: 0.3)
         try await recorded(request, phase: "File content request", attempt: attempt, path: edit.path) {
             record, request, evidence in

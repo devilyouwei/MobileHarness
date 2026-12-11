@@ -1,25 +1,25 @@
 # Writer delegation and workspace editing
 
-Writer accepts authenticated delegations, owns their execution records and drives a private chat loop. The library scope exposes search, creation, entry and read-only presentation. Selecting a workspace binds its identity to the delegation and changes the tool catalog for subsequent requests.
+Writer accepts authenticated delegations, owns their execution records and drives a private chat loop. Actions owns the workspace State: the catalog page, the workspaces open for Writer's editor, the one it has selected and render evidence. Writer samples it before every request. Each new delegation starts in the workspace-entry layer, where it can search, open, create, close or delete workspaces. Opening or creating a workspace binds this delegation to it. The editing layer requires a matching live selection. A delegation may edit several workspaces in turn; every open workspace keeps its own editing session and windows.
 
 [Resources/Writer.bundle](Resources/Writer.bundle/) owns the role configuration, public descriptions, content and recovery prompts, and local tool translations.
 
 ```mermaid
 flowchart TB
-    Request["Admit delegation"] --> Library["Search or select workspace"]
-    Library --> Control["Run workspace control request"]
+    Request["Admit delegation"] --> Library["Entry layer: search, open or create"]
+    Library --> Control["Editing layer control request"]
     Control --> Edit["Open validated edit stream"]
     Edit --> Content["Generate raw source without tools"]
     Content --> File["Checkpoint and complete file"]
     File --> Control
     Control --> Ask["Persist question and wait for matching input"]
     Ask --> Control
-    Control --> Finish["Render and validate publication"]
+    Control --> Finish["Check Web render evidence, publish and clear the selection"]
     Finish --> End["Persist terminal outcome"]
     End --> Report["Publish task event and retire permission"]
 ```
 
-[Input](Input/README.md) checks the caller and admits messages. [Workflow](Workflow/README.md) owns library and workspace scopes, request recording, recovery and completion. [Output](Output/README.md) sends authorized tools, previews, progress and task reports. private role context projects current facts.
+[Input](Input/README.md) checks the caller and admits messages. [Workflow](Workflow/README.md) owns the two layers, request recording, recovery and completion. [Output](Output/README.md) sends authorized tools, previews, progress and task reports. private role context projects current facts.
 
 <a id="作品库与工作区分域"></a>
 
@@ -39,7 +39,7 @@ Asking a question persists the waiting state and releases the editor. Writer sen
 
 Writer progress uses the delegation's prompt language. New request phases are recorded in English. The history adapter recognizes legacy phase labels when rebuilding control context and localizes the visible phase and tool summary for the application language when loading a record. Error stages and evidence remain in English for new records.
 
-WriterRecovery permits at most three attempts for a model request, with cancellable backoff of 500 ms and 1,000 ms. Transient transport/HTTP and recoverable response failures retry; authentication/configuration, TLS, cancellation, storage and cleanup failures do not blindly retry. Natural terminal responses enter the shared publication check; missing publication prerequisites receive runtime correction; failed tools and invalid batches have a bounded correction episode. Repeated successful calls receive advisory context after 3, 5 and 8 repetitions without imposing a total creative-step budget.
+WriterRecovery permits at most three attempts for a model request, with cancellable backoff of 500 ms and 1,000 ms. Transient transport/HTTP and recoverable response failures retry; authentication/configuration, TLS, cancellation, storage and cleanup failures do not blindly retry. Natural terminal responses enter the shared publication check; missing publication prerequisites receive runtime correction; failed tools and invalid batches have a bounded correction episode. Repeated successful calls, compared without their fresh `reference` and `treeRevision`, receive advisory context after 3, 5 and 8 repetitions. There is no total creative-step budget, but editing rounds must make progress: after 6 and 12 consecutive rounds that reach no editing state (selected workspace, content and render evidence) not already seen in the delegation, Writer adds an advisory, so switching back and forth between workspaces counts as no progress, and after 20 the delegation fails with `writer.stalled`, keeping the draft unpublished.
 
 Failed content generation joins abort before a fresh stream starts; no prefix is appended twice. Uncertain commit and abort failure stop without replay, preserving original and cleanup causes. Every actual attempt and paired tool outcome remains in SQLite. WriterRecoveryFailure retains phase, attempt count and last classified cause. Writer presents detailed recovery progress and sends one concise exception notice per delegation. Assistant never redelegates to implement retries.
 
@@ -57,7 +57,9 @@ Code-format content streams (HTML/CSS/JS/JSON/SVG) validate the initial prefix a
 
 Each workspace tool has its own parameter schema projected from the registered function. The Writer runtime exposes its own control tools and authorizes internal preview and publication separately. Character ranges are decimal offsets inside a fresh read reference. Omitting offsets replaces that read range. A positive read count selects the requested number of lines or characters. Edit instructions and related reads pass through to the content request without Writer-specific length or item quotas. Pre-dispatch invalidParameters becomes a repairable WriterToolFailure with validationCode and executed=false; undeclared fields are rejected rather than ignored. Writer calls Actions directly for available artifact operations. Instructions require the smallest goal-complete artifact and finish after successful checks, without unsolicited cosmetic rewriting.
 
-Writer history is request-scoped. Workspace selection changes only the target for newly admitted messages; the existing journal and invocation IDs remain unchanged. Workspace files remain owned by Storage Files and WorkspaceStore.
+WriterContainer connects the records view to the installed WriterAgent. Each visible refresh samples Editor.openWorkspaces and checks the selection against the delegation binding. Writer keeps the most recent error or cancellation per workspace in memory until a successful completion or the end of the agent lifetime.
+
+Writer history is request-scoped. Opening a workspace changes only the attribution of later messages; the existing journal and invocation IDs remain unchanged. The records view lists every workspace a delegation worked in, and each workspace's messages are grouped by delegation under its original text. Workspace files remain owned by Storage Files and WorkspaceStore.
 
 ## Model request recording
 
@@ -67,6 +69,6 @@ Writer history uses the shared full recorder; screenshot files are not separatel
 
 ## Local tool declaration boundary
 
-WriterLocalTools owns the native ask/finish/enter/create declarations and the Vim-only generateInsert, and WriterControlDomain selects the installed declarations of the configured editing backend, Editor or Vim, for its library or workspace context. Root AgentContracts passes these declarations with owner=writer to AgentConfigurations during immutable catalog installation. Shared loading and registry projection require the matching owner and tool protocol; external/local declaration conflicts are rejected. CapabilityCoverage receives exact local-tool paths explicitly from composition and does not reference Writer implementation types. Writer executes its own tools and invokes installed Editor tools through its bound AgentExecutionPort. It receives a separate peer port for delegated-task admission and retirement, and AgentMessaging for replies and events.
+WriterLocalTools owns the native ask, finish, open, create, close and render declarations and the Vim-only generateInsert, and WriterToolProjection projects them with the installed Editor, backend and Web Actions for each layer. Root AgentContracts passes these declarations with owner=writer to AgentConfigurations during immutable catalog installation. Shared loading and registry projection require the matching owner and tool protocol; external/local declaration conflicts are rejected. CapabilityCoverage receives exact local-tool paths explicitly from composition and does not reference Writer implementation types. Writer executes its own tools and invokes installed tools from the selected backend through its bound AgentExecutionPort. It receives a separate peer port for delegated-task admission and retirement, and AgentMessaging for replies and events.
 
 Task admission authenticates the original requester rather than an Assistant/Writer sender pair. Follow-up and cancellation must match the original sender and task association; the live role additionally verifies session ownership. Admission failures return on the original send. Progress and terminal reports are published once for the requester. Assistant is the current user-facing caller, not protocol-level authority.

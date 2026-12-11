@@ -348,6 +348,7 @@ func qwenExpressionIssues(_ expected: QwenTurn, calls: [QwenCall]) -> [String] {
         "sad": ["难过", "伤心", "悲伤", "sad"], "love": ["喜爱", "爱心", "喜欢", "爱意", "love"],
         "angry": ["生气", "愤怒", "angry"], "scared": ["害怕", "恐惧", "惊恐", "scared"],
         "playful": ["调皮", "俏皮", "顽皮", "playful"],
+        "confused": ["疑惑", "困惑", "confused"],
     ]
     if speech.count != sequence.count { issues.append("expressionSpeechCount:\(speech.count)") }
     if expressions.contains(where: { $0.waitPath.isEmpty })

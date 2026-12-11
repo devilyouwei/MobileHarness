@@ -615,9 +615,9 @@ private final class MediaStateOwner: Sendable {
 /// Static prompt budgets (UTF-8 bytes added by loading one App) for the production declarations.
 /// State samples are excluded because the fixture binds no production State readers.
 private let loadedAppBudgets: [String: Int] = [
-    "Album": 1_650, "Avatar": 2_300, "Camera": 4_200, "Device": 300, "Editor": 3_350, "Expression": 2_600,
+    "Album": 1_650, "Avatar": 2_300, "Camera": 4_200, "Device": 300, "Editor": 5_200, "Expression": 2_600,
     "History": 1_750, "NexArm": 6_400, "Settings": 500, "Speech": 1_250, "Task": 950, "UI": 2_550,
-    "Vim": 6_550, "Web": 2_450,
+    "Vim": 6_900, "Web": 3_250,
 ]
 
 @Test(.actionCatalog, arguments: ["en", "zh-Hans"])

@@ -1,17 +1,12 @@
 # Writer experiments
 
-[evaluate_writer.py](evaluate_writer.py) 通过 Python 直接评估写作与文件操作 case。模型每轮返回一个 JSON command；[workspace.py](workspace.py) 执行内存工作区的 search/create/read/edit/replace/render/ask/finish 等合成工具并评分，不启动 App、Gateway、SQLite 或原生窗口。
+[evaluate_writer.py](evaluate_writer.py) runs model cases against synthetic workspace tools in [workspace.py](workspace.py). It does not launch the App, Gateway or SQLite. [writer-evaluation.json](writer-evaluation.json) owns the default prompt. [Datasets](datasets/README.md) owns goals, seeds and private scoring assertions. [Results](results/README.md) owns the raw requests, responses and per-case outcomes.
 
-- [writer-evaluation.json](writer-evaluation.json)：独立实验提示词与默认矩阵配置。
-- [datasets](datasets/README.md)：目标、初始工作区、标签和断言。模型只看到目标和初始事实，不看到预期命令或答案。
-- [results](results/README.md)：原始模型响应、工具反馈、文件内容与逐 case 结果。
-- [render_review.py](render_review.py)：Python Playwright/Chromium 检查 DOM、脚本错误、图形及计数器。缺少浏览器依赖时相关 case 明确失败；不是 App WebKit/UI 验收。
+Run a single case with a model configuration and a new output file. Each case defaults to 24 requests and 300 seconds. For a paired Qwen repair comparison, run R01-start-button-repair twice with the same configuration, input and budget, changing only --qwen-thinking off/on and the output path. The runner records the setting in provenance. Set WRITER_CHROMIUM_CHANNEL=chrome to use installed Chrome with Playwright. Keep each timeout or provider failure in the report.
 
 ```bash
 python3 experiments/writer/evaluate_writer.py --config /path/to/model-config.json \
-  --cases C03-text-notice --output experiments/writer/results/text-new.json
+  --cases R01-start-button-repair --qwen-thinking off --output experiments/writer/results/repair-off.json
 ```
 
-默认每 case 最多24次请求、300秒。所有文件仅存于实验内存或渲染临时目录，不读写真实用户工作区。窗口/取消类场景使用合成反馈，不能证明原生窗口生命周期。App 链路、渲染、单次 delegate smoke 归 [Tests/Agents/Writer](../../Tests/Agents/writer/README.md)。
-
-本任务运行器的离线回归由 test_writer_evaluation.py 拥有，使用 `python3 -m unittest discover -s experiments/writer -p "test_*.py"` 独立执行，不依赖工程 Tests。
+[render_review.py](render_review.py) checks actual DOM output and clicks the fixture button using Chromium. Missing browser dependencies fail the affected case explicitly. Synthetic tools and browser checks do not establish App WebKit or device acceptance. [Writer tests](../../Tests/Agents/Writer/README.md) cover native App interfaces. Run offline regressions independently with `python3 -m unittest discover -s experiments/writer -p "test_*.py"`.

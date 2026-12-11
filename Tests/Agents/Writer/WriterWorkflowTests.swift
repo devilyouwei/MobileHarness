@@ -48,7 +48,6 @@ private func writerDefinitions() throws -> [ChatToolDefinition] {
 }
 
 @Test(.actionCatalog) func writerReadSchemaExposesIntegerAndStringRangeParameters() throws {
-    let editing = WriterControlDomain.editing
     let app = try ActionCapabilityNode(
         path: "Editor", summary: "Workspaces",
         children: ActionCapabilityNode.modules(
@@ -56,8 +55,8 @@ private func writerDefinitions() throws -> [ChatToolDefinition] {
             actions: CapabilityModules.declarations.filter { $0.path.domain == "Editor" },
             states: []))
     let root = try ActionCapabilityNode(path: "", summary: "System", children: [app])
-    let definitions = try editing.definitions(
-        editing.projection(directory: ActionCapabilityDirectory(root: root)).registry)
+    let definitions = try WriterToolProjection.editing(ActionCapabilityDirectory(root: root), backend: .editor)
+        .definitions()
     let read = try #require(definitions.first { $0.name == "read" })
     let definition = try JSONDecoder().decode(NativeToolDefinition.self, from: read.declaration)
     for key in ["line", "offset", "limit"] {
@@ -98,7 +97,7 @@ private func writerDefinitions() throws -> [ChatToolDefinition] {
             await probe.append(chunk)
         },
         complete: { _ in await probe.complete() }, abort: { _ in await probe.abort() })
-    #expect(try await WriterWorkflow(model: model).run(goal: "画图", scope: "task", tools: tools) == "完成")
+    #expect(try await WriterControlLoop(model: model).run(goal: "画图", scope: "task", tools: tools) == "完成")
     #expect(await probe.chunks.joined() == source)
     #expect(await probe.completed)
     #expect(await !probe.aborted)
@@ -126,7 +125,7 @@ private func writerDefinitions() throws -> [ChatToolDefinition] {
         append: { _, text in await probe.append(text) }, complete: { _ in await probe.complete() },
         abort: { _ in await probe.abort() })
     await #expect(throws: WriterRecoveryFailure.self) {
-        try await WriterWorkflow(model: model).run(goal: "Write", scope: "t", tools: tools)
+        try await WriterControlLoop(model: model).run(goal: "Write", scope: "t", tools: tools)
     }
     #expect(await probe.aborted)
     #expect(await !probe.completed)
@@ -170,7 +169,7 @@ private func writerDefinitions() throws -> [ChatToolDefinition] {
         definitions: try writerDefinitions(),
         execute: { $0.id == "finish" ? .finished("完成") : .observation("Files checked") },
         append: { _, _ in }, complete: { _ in "" }, abort: { _ in })
-    #expect(try await WriterWorkflow(model: model).run(goal: "检查多文件后完成", scope: "task", tools: tools) == "完成")
+    #expect(try await WriterControlLoop(model: model).run(goal: "检查多文件后完成", scope: "task", tools: tools) == "完成")
     #expect(await model.requests.count == 31)
     #expect(await model.requests.allSatisfy { $0.messages[1].content == "检查多文件后完成" })
 }
@@ -292,7 +291,7 @@ private func writerDefinitions() throws -> [ChatToolDefinition] {
             #expect(!Task.isCancelled)
             await probe.abort()
         })
-    let task = Task { try await WriterWorkflow(model: model).run(goal: "Write", scope: "task", tools: tools) }
+    let task = Task { try await WriterControlLoop(model: model).run(goal: "Write", scope: "task", tools: tools) }
     await #expect(throws: CancellationError.self) { try await task.value }
     #expect(await probe.aborted)
     #expect(await !probe.completed)
@@ -364,7 +363,7 @@ private func writerDefinitions() throws -> [ChatToolDefinition] {
         }, append: { _, text in await probe.append(text) }, complete: { _ in await probe.complete() },
         abort: { _ in await probe.abort() })
     let updates = WriterOneShotRevision()
-    _ = try await WriterWorkflow(model: model).run(
+    _ = try await WriterControlLoop(model: model).run(
         goal: "draw", scope: "task", tools: tools, revisions: { await updates.take() })
     let request = try #require(await model.requests.dropFirst().first)
     let user = try #require(request.messages.first { $0.role == .user }).content
@@ -411,11 +410,11 @@ private actor WriterFailureProbe {
             return .finished("Done")
         }, append: { _, _ in }, complete: { _ in "Draft changed" }, abort: { _ in })
     if repair {
-        #expect(try await WriterWorkflow(model: model).run(goal: "Draw", scope: "t", tools: tools) == "Done")
+        #expect(try await WriterControlLoop(model: model).run(goal: "Draw", scope: "t", tools: tools) == "Done")
         #expect(await probe.renders == 2)
     } else {
         await #expect(throws: WriterRecoveryFailure.self) {
-            try await WriterWorkflow(model: model).run(goal: "Draw", scope: "t", tools: tools)
+            try await WriterControlLoop(model: model).run(goal: "Draw", scope: "t", tools: tools)
         }
         #expect(await probe.renders == 1)
         #expect(await model.requests.count == 3)
@@ -482,11 +481,12 @@ func writerRetriesTransientHTTPButNotPermanentRejections(status: Int)
     ])
     if transient {
         #expect(
-            try await WriterWorkflow(model: model).run(goal: "Demo", scope: "run", tools: writerFinishTools()) == "Done"
+            try await WriterControlLoop(model: model).run(goal: "Demo", scope: "run", tools: writerFinishTools())
+                == "Done"
         )
     } else {
         await #expect(throws: WriterRetryModelError.self) {
-            try await WriterWorkflow(model: model).run(goal: "Demo", scope: "run", tools: writerFinishTools())
+            try await WriterControlLoop(model: model).run(goal: "Demo", scope: "run", tools: writerFinishTools())
         }
     }
     #expect(await model.requests.count == (transient ? 2 : 1))
@@ -499,7 +499,7 @@ func writerRetriesTransientHTTPButNotPermanentRejections(status: Int)
             repeating: .failure(.init(.transport, stage: .stream, networkReason: .timeout, networkCode: -1001)),
             count: 3))
     do {
-        _ = try await WriterWorkflow(model: model).run(goal: "Demo", scope: "run", tools: writerFinishTools())
+        _ = try await WriterControlLoop(model: model).run(goal: "Demo", scope: "run", tools: writerFinishTools())
         Issue.record("Expected exhausted recovery")
     } catch let failure as WriterRecoveryFailure {
         #expect(failure.attempts == 3 && failure.phase == "Control request")
@@ -519,7 +519,7 @@ func writerRetriesTransientHTTPButNotPermanentRejections(status: Int)
         writerControl("finish", "finish"),
     ])
     #expect(
-        try await WriterWorkflow(model: model).run(goal: "Demo", scope: "run", tools: writerFinishTools()) == "Done")
+        try await WriterControlLoop(model: model).run(goal: "Demo", scope: "run", tools: writerFinishTools()) == "Done")
     let requests = await model.requests
     #expect(requests.count == 3)
     #expect(requests[1].messages.contains { $0.content.contains("the delegation is still active") })
@@ -575,11 +575,11 @@ private actor WriterRetryEditor {
             call.id == "edit" ? try await probe.begin() : .finished("Done")
         }, append: { try await probe.append($0, $1) }, complete: { try await probe.complete($0) },
         abort: { try await probe.abort($0) })
-    #expect(try await WriterWorkflow(model: model).run(goal: "Demo", scope: "run", tools: tools) == "Done")
+    #expect(try await WriterControlLoop(model: model).run(goal: "Demo", scope: "run", tools: tools) == "Done")
     let requests = await model.requests
     #expect(
         requests[2].messages.contains {
-            $0.role == .assistant && $0.content.contains("writer.incomplete")
+            $0.role == .system && $0.content.contains("Writer.runtime:") && $0.content.contains("writer.incomplete")
                 && $0.content.contains("Failed source stream aborted")
         })
     let streams = await probe.streams
@@ -597,7 +597,7 @@ private actor WriterRetryEditor {
         append: { try await probe.append($0, $1) }, complete: { try await probe.complete($0) },
         abort: { try await probe.abort($0) })
     await #expect(throws: WriterToolFailure.self) {
-        try await WriterWorkflow(model: model).run(goal: "Demo", scope: "run", tools: tools)
+        try await WriterControlLoop(model: model).run(goal: "Demo", scope: "run", tools: tools)
     }
     #expect(await probe.streams.count == 1)
     #expect(await probe.commits == 1)
@@ -608,7 +608,7 @@ private actor WriterRetryEditor {
 @Test(.actionCatalog) func writerCancellationDuringBackoffDoesNotStartAnotherRequest() async throws {
     let model = WriterRetryModel([.failure(.init(.transport, stage: .http, networkReason: .connection))])
     let tools = try writerFinishTools()
-    let task = Task { try await WriterWorkflow(model: model).run(goal: "Demo", scope: "run", tools: tools) }
+    let task = Task { try await WriterControlLoop(model: model).run(goal: "Demo", scope: "run", tools: tools) }
     let deadline = ContinuousClock.now + .seconds(10)
     do {
         while await model.requests.isEmpty {
@@ -638,7 +638,7 @@ private actor WriterRetryEditor {
         append: { _, _ in }, complete: { _ in "not committed" }, abort: { _ in throw WriterToolFailure("abort failed") }
     )
     do {
-        _ = try await WriterWorkflow(model: model).run(goal: "Demo", scope: "run", tools: tools)
+        _ = try await WriterControlLoop(model: model).run(goal: "Demo", scope: "run", tools: tools)
         Issue.record("Expected cleanup failure")
     } catch let failure as WriterCleanupFailure {
         #expect(failure.primary as? WriterFailure == .incomplete)
@@ -680,7 +680,7 @@ func writerRejectsSplitOuterCodeFencesBeforeCommit(format: String) throws {
             call.id == "edit" ? try await probe.begin() : .finished("Done")
         }, append: { try await probe.append($0, $1) }, complete: { try await probe.complete($0) },
         abort: { try await probe.abort($0) })
-    #expect(try await WriterWorkflow(model: model).run(goal: "Demo", scope: "run", tools: tools) == "Done")
+    #expect(try await WriterControlLoop(model: model).run(goal: "Demo", scope: "run", tools: tools) == "Done")
     #expect(await probe.aborted == 1)
     #expect(await probe.commits == 1)
     #expect(await probe.editor.snapshot().files["index.html"] == "<h1>你好 🌍</h1>")
@@ -696,7 +696,7 @@ func writerRejectsSplitOuterCodeFencesBeforeCommit(format: String) throws {
         append: { try await probe.append($0, $1) }, complete: { try await probe.complete($0) },
         abort: { try await probe.abort($0) })
     do {
-        _ = try await WriterWorkflow(model: model).run(goal: "Demo", scope: "run", tools: tools)
+        _ = try await WriterControlLoop(model: model).run(goal: "Demo", scope: "run", tools: tools)
         Issue.record("Expected format recovery exhaustion")
     } catch let error as WriterRecoveryFailure {
         #expect(error.attempts == 3)
@@ -768,7 +768,7 @@ private actor WriterNaturalFinishProbe {
             return .finished(await probe.commit())
         }, append: { _, _ in }, complete: { _ in "unused" }, abort: { _ in })
     #expect(
-        try await WriterWorkflow(model: model, requestProgress: { await probe.report($0) }).run(
+        try await WriterControlLoop(model: model, requestProgress: { await probe.report($0) }).run(
             goal: "Done", scope: "run", tools: tools) == "Published")
     #expect(await model.requests.count == 2)
     #expect(await probe.commits == 1)
@@ -813,7 +813,7 @@ private actor WriterRoundBoundaryProbe {
         },
         abort: { _ in },
         refresh: { await probe.add("refresh") })
-    _ = try await WriterWorkflow(
+    _ = try await WriterControlLoop(
         model: model,
         requestProgress: { fact in await probe.add("start" + String(fact.number)) },
         roundCompleted: { fact, summary in
@@ -830,7 +830,7 @@ private actor WriterRoundBoundaryProbe {
         ])
 }
 
-@Test(.actionCatalog) func writerRequestRecoveryFeedsActualCauseAndRetainsItAfterSuccess() async throws {
+@Test(.actionCatalog) func writerRequestRecoveryFeedsActualCauseOnlyToTheRetry() async throws {
     let model = WriterRetryModel([
         .failure(.init(.invalidToolArguments, stage: .toolArguments, field: "arguments")),
         .events(writerControl("read", "read")), .events(writerControl("finish", "finish")),
@@ -839,16 +839,18 @@ private actor WriterRoundBoundaryProbe {
         definitions: try writerDefinitions(),
         execute: { $0.id == "finish" ? .finished("Done") : .observation("File is ready") },
         append: { _, _ in }, complete: { _ in "" }, abort: { _ in })
-    #expect(try await WriterWorkflow(model: model).run(goal: "Demo", scope: "run", tools: tools) == "Done")
+    #expect(try await WriterControlLoop(model: model).run(goal: "Demo", scope: "run", tools: tools) == "Done")
     let requests = await model.requests
     #expect(requests.count == 3)
-    for index in [1, 2] {
-        #expect(
-            requests[index].messages.contains {
-                $0.role == .assistant && $0.content.contains("tool.invalidArguments")
-                    && $0.content.contains("No workspace tool") && $0.content.contains("arguments")
-            })
-    }
+    // The failed attempt reaches only its retry, as a runtime notice; it never enters or stays in the conversation.
+    #expect(
+        requests[1].messages.last.map {
+            $0.role == .system && $0.content.contains("Writer.runtime:") && $0.content.contains("retry:")
+                && $0.content.contains("tool.invalidArguments") && $0.content.contains("No workspace tool")
+        } == true)
+    #expect(!requests[0].messages.contains { $0.content.contains("Writer.runtime:") })
+    #expect(!requests[1].messages.contains { $0.role == .assistant })
+    #expect(!requests[2].messages.contains { $0.content.contains("tool.invalidArguments") })
     #expect(requests[2].messages.contains { $0.role == .tool && $0.toolCallID == "read" })
 }
 
@@ -862,7 +864,7 @@ private actor WriterRoundBoundaryProbe {
         definitions: try writerDefinitions(),
         execute: { $0.id == "finish" ? .finished("Done") : .observation("Patch saved") },
         append: { _, _ in }, complete: { _ in "" }, abort: { _ in })
-    #expect(try await WriterWorkflow(model: model).run(goal: "Patch", scope: "run", tools: tools) == "Done")
+    #expect(try await WriterControlLoop(model: model).run(goal: "Patch", scope: "run", tools: tools) == "Done")
     let request = try #require(await model.requests.last)
     #expect(request.messages.flatMap(\.toolCalls).contains { $0.argumentsJSON == arguments })
 }
@@ -874,10 +876,208 @@ private actor WriterRoundBoundaryProbe {
         definitions: try writerDefinitions(),
         execute: { $0.id == "finish" ? .finished("Done") : .observation(result) },
         append: { _, _ in }, complete: { _ in "" }, abort: { _ in })
-    #expect(try await WriterWorkflow(model: model).run(goal: "Inspect", scope: "run", tools: tools) == "Done")
+    #expect(try await WriterControlLoop(model: model).run(goal: "Inspect", scope: "run", tools: tools) == "Done")
     let request = try #require(await model.requests.last)
     let observation = try #require(request.messages.last { $0.role == .tool })
     #expect(observation.content.contains("Runtime context excerpt"))
     #expect(observation.content.contains("complete tool result is recorded"))
     #expect(observation.toolCallID == "read")
+}
+
+private actor WriterLayerProbe {
+    var selected: String?
+    func select(_ id: String?) { selected = id }
+}
+
+@Test(.actionCatalog) func switchingBackAndForthBetweenWorkspacesIsRememberedAndEndsAsStalled() async throws {
+    // Each workspace sees its own previous calls. Repeated switches still count toward the stall limit.
+    let rounds = (0..<40).map { index -> [ChatEvent] in
+        let id = index % 2 == 0 ? "workspace_1" : "workspace_2"
+        return [
+            .toolCall(.init(id: "open\(index)", name: "workspace.open", argumentsJSON: #"{"id":"\#(id)"}"#)),
+            .finished(.toolCalls),
+        ]
+    }
+    let model = WriterScriptModel(rounds)
+    let probe = WriterLayerProbe()
+    let open = try ChatToolDefinition(
+        declaration: JSONSerialization.data(withJSONObject: [
+            "type": "function",
+            "function": ["name": "workspace.open", "parameters": ["type": "object", "properties": [:]]],
+        ]))
+    let tools = WriterTools(
+        definitions: try writerDefinitions() + [open], entryDefinitions: [open], editingInstructions: "",
+        execute: { call in
+            let id = call.argumentsJSON.contains("workspace_1") ? "workspace_1" : "workspace_2"
+            await probe.select(id)
+            return .transitioned(#"{"status":"opened","workspaceID":"\#(id)"}"#)
+        },
+        append: { _, _ in }, complete: { _ in "" }, abort: { _ in }, refresh: {}, editingObservation: nil,
+        observe: {
+            let selected = await probe.selected
+            return .init(
+                layer: selected.map { .editing(workspaceID: $0) } ?? .workspaceEntry,
+                domain: selected.map { "editing:" + $0 } ?? "workspaceEntry", message: "STATE",
+                progress: selected.map { $0 + "|same content" })
+        })
+    await #expect(throws: WriterRecoveryFailure.self) {
+        try await WriterControlLoop(model: model).run(goal: "Open both", followUps: [], scope: "run", tools: tools)
+    }
+    let requests = await model.requests
+    // The first visit to each workspace is progress; every later visit counts toward the configured stall limit.
+    #expect(requests.count == WriterBudget.stalledRounds + 2)
+    #expect(requests[2].messages.allSatisfy { $0.role != .tool })
+    #expect(requests[3].messages.filter { $0.role == .tool }.map(\.toolCallID) == ["open1"])
+    #expect(requests[4].messages.filter { $0.role == .tool }.map(\.toolCallID) == ["open2"])
+    let third = requests[2].messages.filter { $0.role == .system }.map(\.content)
+    #expect(third.contains { $0.contains("workspace_1 opened; workspace_2 opened") })
+    #expect(requests.contains { $0.messages.contains { $0.role == .system && $0.content.contains("  stalled:") } })
+}
+
+@Test(.actionCatalog) func writerAssemblesEachRequestForTheLayerActionsReport() async throws {
+    let model = WriterScriptModel([
+        [.toolCall(.init(id: "open", name: "workspace.open", argumentsJSON: "{}")), .finished(.toolCalls)],
+        [.toolCall(.init(id: "read", name: "read", argumentsJSON: "{}")), .finished(.toolCalls)],
+        [.toolCall(.init(id: "close", name: "workspace.close", argumentsJSON: "{}")), .finished(.toolCalls)],
+        [.toolCall(.init(id: "finish", name: "finish", argumentsJSON: "{}")), .finished(.toolCalls)],
+    ])
+    let probe = WriterLayerProbe()
+    let entry = try ["workspace.open", "workspace.search", "finish"].map { name in
+        try ChatToolDefinition(
+            declaration: JSONSerialization.data(withJSONObject: [
+                "type": "function", "function": ["name": name, "parameters": ["type": "object", "properties": [:]]],
+            ]))
+    }
+    let tools = WriterTools(
+        definitions: try writerDefinitions() + entry.filter { $0.name == "workspace.open" }
+            + [
+                try ChatToolDefinition(
+                    declaration: JSONSerialization.data(withJSONObject: [
+                        "type": "function",
+                        "function": ["name": "workspace.close", "parameters": ["type": "object", "properties": [:]]],
+                    ]))
+            ],
+        entryDefinitions: entry, editingInstructions: "",
+        execute: { call in
+            switch call.name {
+            case "workspace.open":
+                await probe.select("workspace_7")
+                return .transitioned(#"{"status":"opened","workspaceID":"workspace_7"}"#)
+            case "workspace.close":
+                await probe.select(nil)
+                return .transitioned(#"{"status":"closed","workspaceID":"workspace_7"}"#)
+            case "finish": return .finished("Done")
+            default: return .observation("contents")
+            }
+        },
+        append: { _, _ in }, complete: { _ in "" }, abort: { _ in }, refresh: {}, editingObservation: nil,
+        observe: {
+            let selected = await probe.selected
+            return .init(
+                layer: selected.map { .editing(workspaceID: $0) } ?? .workspaceEntry,
+                domain: selected.map { "editing:" + $0 } ?? "workspaceEntry",
+                message: "STATE selected=" + (selected ?? "none"))
+        })
+    #expect(
+        try await WriterControlLoop(model: model).run(
+            goal: "Open workspace_7 and close it", followUps: ["Additional user input:\nYes"], scope: "run",
+            tools: tools) == "Done")
+    let requests = await model.requests
+    #expect(requests.count == 4)
+    // Every request ends with the State sampled for it; the tools and prompt follow the reported layer.
+    #expect(
+        requests.map { $0.messages.last?.content.components(separatedBy: "\n\n").first } == [
+            "STATE selected=none", "STATE selected=workspace_7", "STATE selected=workspace_7", "STATE selected=none",
+        ])
+    #expect(requests.map { Set($0.tools.map(\.name)).contains("read") } == [false, true, true, false])
+    #expect(requests[0].messages.first?.content.contains("Quickly select one workspace") == true)
+    #expect(requests[1].messages.first?.content.contains("Active workspace: workspace_7") == true)
+    // The entry layer keeps the delegation and each follow-up as their own user messages.
+    #expect(
+        requests[0].messages.filter { $0.role == .user }.map(\.content) == [
+            "Open workspace_7 and close it", "Additional user input:\nYes",
+        ])
+    // Each layer retains only its own native calls and results.
+    #expect(!requests[1].messages.contains { $0.role == .tool })
+    #expect(requests[3].messages.filter { $0.role == .tool }.map(\.toolCallID) == ["open"])
+    #expect(!requests[3].messages.contains { $0.content == "contents" })
+}
+
+@Test func runtimeNoticesAreOneBoundedSectionInPriorityOrder() throws {
+    var runtime = WriterRuntimeState()
+    #expect(try runtime.section() == nil)
+    runtime.set(.repeatedCall, "same call")
+    runtime.set(.retry, "attempt 2")
+    runtime.set(.stalled, String(repeating: "x", count: 5000))
+    runtime.set(.retry, "attempt 3")
+    let text = try #require(try runtime.section())
+    #expect(text.utf8.count <= WriterRuntimeState.budget)
+    #expect(text.contains("Writer.runtime:") && !text.contains("attempt 2"))
+    let retry = try #require(text.range(of: "retry: attempt 3"))
+    let stalled = try #require(text.range(of: "stalled:"))
+    #expect(retry.lowerBound < stalled.lowerBound)
+    runtime.clearLayerScoped()
+    #expect(try runtime.section() == nil)
+    runtime.set(.transitions, "a opened")
+    runtime.consume()
+    #expect(runtime.isEmpty)
+}
+
+@Test(arguments: [1, 2, 3]) func writerRejectsOnlyPreviouslyObservedEditCycles(period: Int) {
+    var cycles = WriterEditCycles()
+    for n in 0..<(period * 2) {
+        let state = String(n % period)
+        let attempt = WriterEditCycles.Attempt(
+            before: state, key: "edit" + state, label: "keys game.js:36-38", noChange: period == 1)
+        let evidence = cycles.record(attempt, after: String((n + 1) % period))
+        #expect((evidence != nil) == (n + 1 == period * 2))
+    }
+    #expect(cycles.blocked(before: "0", key: "edit0")?.contains("game.js:36-38") == true)
+    #expect(cycles.blocked(before: "different", key: "edit0") == nil)
+    #expect(cycles.blocked(before: "0", key: "different target") == nil)
+    #expect(!WriterToolGroup.changed("keys", receipt: #"{"outcome":"completed","changedRanges":[]}"#))
+}
+
+@Test(.actionCatalog) func writerRefusesOscillatingEditBeforeDispatchAndAcceptsDifferentRepair() async throws {
+    let probe = WriterLayerProbe()
+    await probe.select("A")
+    let commands = ["B", "A", "B", "A", "B", "fixed", "finish"]
+    let model = WriterScriptModel(
+        commands.enumerated().map { index, value -> [ChatEvent] in
+            let reads: [ChatEvent] =
+                index == 4 ? [.toolCall(.init(id: "inspect-file", name: "read", argumentsJSON: "{}"))] : []
+            return reads + [
+                .toolCall(
+                    .init(
+                        id: "c\(index)", name: value == "finish" ? value : "replace",
+                        argumentsJSON: #"{"newText":"\#(value)","path":"game.js"}"#)), .finished(.toolCalls),
+            ]
+        })
+    let tools = WriterTools(
+        definitions: try writerDefinitions(), entryDefinitions: nil, editingInstructions: "",
+        execute: { call in
+            if call.name == "read" { return .observation("config.js") }
+            if call.name == "finish" { return .finished("done") }
+            #expect(call.id != "c4")
+            let target = try JSONDecoder().decode([String: String].self, from: Data(call.argumentsJSON.utf8))
+            await probe.select(target["newText"])
+            return .observation(
+                #"{"path":"game.js","changedRanges":[{"path":"game.js","firstLine":"36","lastLine":"38"}]}"#)
+        }, append: { _, _ in }, complete: { _ in "" }, abort: { _ in }, refresh: {}, editingObservation: nil,
+        observe: {
+            .init(
+                layer: .editing(workspaceID: "workspace_3"), domain: "editing:workspace_3", message: "STATE",
+                fingerprint: await probe.selected)
+        })
+    let result = try await WriterControlLoop(model: model).run(goal: "Repair the button", scope: "case", tools: tools)
+    #expect(result == "done")
+    let requests = await model.requests
+    #expect(requests[4].messages.last?.content.contains("editCycle") == true)
+    #expect(
+        requests[5].messages.contains { $0.role == .tool && $0.toolCallID == "c4" && $0.content.contains("editCycle") })
+    #expect(
+        requests[5].messages.contains {
+            $0.role == .tool && $0.toolCallID == "inspect-file" && $0.content == "config.js"
+        })
+    #expect(await probe.selected == "fixed")
 }

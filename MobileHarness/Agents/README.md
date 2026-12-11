@@ -65,7 +65,7 @@ Support owns reusable adapters and mechanisms, including Gateway assembly and ob
 | [SpeechPerception](SpeechPerception/README.md) | Listening requests, native PCM, VAD/ASR and sound-source computation; owns consent/half-duplex policy and transcript messages. |
 | [Support](Support/README.md) | Cognitive Gateway adapters, policy, routing, coverage, Chat, Context and common lifecycle mechanisms. |
 
-Assistant alone interprets model-generated XML Action calls. Writer selects Actions-reflected Editor and Editor.Files tools and adapts them to provider definitions for its control requests and streams raw content in a separate stage. Each role owns its model selection, inference stages and output contract. The authoring template covers role integration and asset ownership.
+Assistant alone interprets model-generated XML Action calls. Writer selects Actions-reflected tools from its selected editing backend and adapts them to provider definitions for its control requests and streams raw content in a separate stage. Each role owns its model selection, inference stages and output contract. The authoring template covers role integration and asset ownership.
 
 AgentActionSessions provides complete text/media context and observations from Actions. Agents keeps private workflow data for execution and persistence. See [Actions context consumption](Support/Context/README.md).
 
@@ -113,9 +113,9 @@ AgentPeerOutputPort sends role messages and AgentPeerTransport binds peer endpoi
 
 Assistant calls the root Action `<send agent_id="…" text="…"/>` to deliver a persisted, authenticated peer message. The receiver decides whether to start, update or stop work and owns execution, cleanup and outcomes. Delivery only acknowledges the message. See [the cross-module sequence](../README.md#assistant-agent-delegation).
 
-Writer is the current public creative executor. It owns its control/content model workflow, local task/workspace selection, input checkpoints, Island feedback and one-shot completion reports. Ordinary progress stays in Writer presentation; Direct calls to Actions.Editor perform deterministic file work. WriterContainer exposes records to UI and joins role-owned workers. Recovery, progress/reply policy, persistent terminal notifications and task-specific limits belong to [Writer](Writer/README.md), with conversational feedback consumption in [Assistant](Assistant/README.md#delegation-and-peer-facts). They are not implicit capabilities of every Agent or Gateway transport.
+Writer is the current public creative executor. It owns its control/content model workflow, the prompt and tools of its workspace-entry and editing layers, input checkpoints, Island feedback and one-shot completion reports. Ordinary progress stays in Writer presentation. Direct calls to the selected Actions backend perform deterministic file work. WriterContainer exposes records to UI and joins role-owned workers. Recovery, progress/reply policy, persistent terminal notifications and task-specific limits belong to [Writer](Writer/README.md), with conversational feedback consumption in [Assistant](Assistant/README.md#delegation-and-peer-facts). They are not implicit capabilities of every Agent or Gateway transport.
 
-Writer's admitted edits continue through an injected ArtifactStreaming port for streamed source chunks. Cancel/pause/stop revoke that continuation and join model, preview and Actions release before finishing or resuming the run. A tool result acknowledges its finite operation; it does not end the creative task. The detailed contract belongs to [Writer](Writer/README.md) and its direct execution counterpart [Editor](../Actions/Tree/Editor/README.md#editing-lifecycle).
+Writer's admitted edits continue through an injected ArtifactStreaming port for streamed source chunks. Cancel/pause/stop revoke that continuation and join model, preview and Actions release before finishing or resuming the run. A tool result acknowledges its finite operation; it does not end the creative task. The detailed contract belongs to [Writer](Writer/README.md) and the [Vim](../Actions/Tree/Vim/README.md) and [Editor](../Actions/Tree/Editor/README.md#editing-lifecycle) backends.
 
 Writer declares its [workspace read compatibility](Writer/Workflow/README.md) through the neutral Chat tool definition. The Responses adapter handles wire conversion before tool dispatch.
 
@@ -165,7 +165,7 @@ Shared output execution carries private resource-scope bindings outside model me
 
 Agent startup binds the shared communication repository to its output router before any role accepts work. Assistant owns foreground scopes and its conversation messages; Writer owns workspace tasks and its own messages. Cross-role control and completion travel through authenticated communication records, while HTTP transport evidence uses the shared deletable log. History presentation never reads another role's private task state to decide execution.
 
-Assistant manages its foreground goal with Task.begin and Task.finish, observes Task.current, and sends agent.task.v1 to Writer through the System send Action. Writer manages delegated work and reports agent.task.events.v1. Fixed-task executors use the same reporting contract and process terminal events by envelope kind. Writer pages through keyword matches in its library, enters an isolated workspace after explicit creation or entry, and uses a read-only presentation scope for viewing. [Writer workspaces](Writer/README.md#requests-and-editing)
+Assistant manages its foreground goal with Task.begin and Task.finish, observes Task.current, and sends agent.task.v1 to Writer through the System send Action. Writer manages delegated work and reports agent.task.events.v1. Fixed-task executors use the same reporting contract and process terminal events by envelope kind. Writer reads the workspace catalog, its open workspaces and its selection from Actions States, searches and pages the catalog, and edits the one workspace it selects by creating or opening it; opening alone changes no content. [Writer workspaces](Writer/README.md#requests-and-editing)
 
 ## Prompt ownership and discovery
 
@@ -173,7 +173,7 @@ The App supplies the default prompt language through the existing Agent root. Th
 
 Each role owns its descriptor, public description, localized prompts and related assets under `<Role>/Resources/<Role>.bundle`. AgentConfigurations discovers each direct role bundle copied by the Agents target. AgentPrompts loads localized assets by role. Assistant owns its XML grammar, delegation formatter and State media templates. Writer owns its content and recovery prompts.
 
-A delegation identifies a Writer run. Its workspace is an optional edit target. Preliminary and workspace messages share a request chain, and the UI queries them separately.
+A delegation identifies a Writer run and may work in several workspaces in turn. Entry-layer and workspace messages share a request chain; the UI lists a delegation's workspaces and groups each workspace's messages by delegation.
 
 Generation resolves Action and text-mapped output to registration-owned Channels. Each complete action token goes to Actions in order, including the start and end of catalog-authorized pairs. The Agent correlates a pair with a single terminal. The admission receipt lets the sender advance while the Shell owns timers, queued calls and dispatch. Camera UI inputs expose capture, saving and window controls; closing releases the photo session.
 

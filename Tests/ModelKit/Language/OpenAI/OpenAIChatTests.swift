@@ -739,6 +739,20 @@ private final class UsageProtocol: URLProtocol, @unchecked Sendable {
     }
 }
 
+@Test func cloudRequestsAcceptEveryTranscriptTheChatRequestAcceptsAndNoMore() throws {
+    // Writer keeps long histories; the provider must not apply a smaller ceiling than ChatRequest.
+    var messages: [ChatMessage] = [.init(role: .system, content: "Instructions")]
+    for index in 0..<150 {
+        messages.append(.init(role: .user, content: "Message \(index) " + String(repeating: "x", count: 600)))
+    }
+    let chat = try ChatRequest(messages: messages)
+    let data = try #require(try config().request(chat).httpBody)
+    let body = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+    #expect((body["input"] as? [Any])?.count == 151)
+    let many = (0...ChatRequest.maximumMessages).map { ChatMessage(role: .user, content: "m\($0)") }
+    #expect(throws: (any Error).self) { try ChatRequest(messages: many) }
+}
+
 @Test func consecutiveUsersRetainOriginalMessageAndImageBoundaries() throws {
     let image = try ChatImage(id: UUID().uuidString, mimeType: "image/png", data: Data([1, 2]))
     let messages: [ChatMessage] = [
@@ -1062,6 +1076,25 @@ func qwenUndeclaredNativeNamesFailBeforePublishingCalls(_ name: String) throws {
         for byte in wire.utf8 { delivered += try decoder.consume(byte) }
     }
     #expect(delivered.isEmpty && !decoder.finished)
+}
+
+@Test func aPlainToolNameThatMatchesOneDeclaredToolIsAccepted() throws {
+    // Requests declare `keys_21`; a model may answer with the plain `keys`. Other names stay undeclared.
+    let names = ["keys_21": "keys", "ex_17": "ex"]
+    func decode(_ name: String) throws -> [ChatEvent] {
+        let wire = try eventWire([
+            "type": "response.output_item.added", "output_index": 0,
+            "item": ["type": "function_call", "id": "item-1", "call_id": "call-1", "name": name],
+        ])
+        var decoder = ChatEventDecoder(toolNames: names)
+        var events: [ChatEvent] = []
+        for byte in wire.utf8 { events += try decoder.consume(byte) }
+        return events
+    }
+    _ = try decode("keys_21")
+    _ = try decode("keys")
+    expectResponseFailure(.undeclaredTool) { _ = try decode("loadSkills") }
+    expectResponseFailure(.undeclaredTool) { _ = try decode("key") }
 }
 
 @Test func malformedReasoningMetadataIsRejected() throws {

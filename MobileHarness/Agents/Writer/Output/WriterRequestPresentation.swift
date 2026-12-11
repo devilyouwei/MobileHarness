@@ -27,9 +27,14 @@ enum WriterRequestNaming {
             let title: String
             switch call.name {
             case "workspace.search": title = language.text("Search the project library")
+            case "workspace.page": title = language.text("Turn the project library page")
             case "workspace.create": title = language.text("Create and open workspace")
-            case "workspace.enter": title = language.text("Open existing workspace")
-            case "workspace.open": title = language.text("Open existing project")
+            case "workspace.open":
+                title =
+                    call.state == "completed"
+                    ? language.text("Existing workspace opened") + (args["workspaceID"].map { " · " + $0 } ?? "")
+                    : language.text("Open existing workspace")
+            case "workspace.close": title = language.text("Close workspace")
             case "workspace.delete": title = language.text("Delete project")
             case "list": title = language.text("List workspace")
             case "read": title = language.text("Read ") + file(args["path"])
@@ -48,7 +53,8 @@ enum WriterRequestNaming {
             case "remove", "removeTree": title = language.text("Delete ") + file(args["path"])
             case "render": title = language.text("Render and check the page")
             case "finish":
-                title = domain == "library" ? language.text("Report library results") : language.text("Save project")
+                title =
+                    domain == "workspaceEntry" ? language.text("Report library results") : language.text("Save project")
             case "ask": title = language.text("Wait for more information")
             case "rename": title = language.text("Rename project")
             case "savepoint": title = language.text("Save draft checkpoint")

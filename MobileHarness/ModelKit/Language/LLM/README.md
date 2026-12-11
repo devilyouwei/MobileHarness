@@ -40,7 +40,7 @@ Cloud serialization preserves every original message boundary. For no-tool text,
 
 | Field | Validation |
 | --- | --- |
-| Messages | One to 64 messages, with up to 65,536 UTF-8 bytes of content and native names and IDs. The provider checks its token budget. |
+| Messages | One to 256 messages (`maximumMessages`), with up to 262,144 UTF-8 bytes of content and native names and IDs (`maximumTranscriptBytes`). The provider checks its token budget. |
 | Native history | Assistant calls have unique IDs and paired results. Call IDs and names allow 512 and 64 bytes respectively. |
 | Images | User JPEG or PNG attachments, at most 4 MiB each and five images totaling at most 16 MiB. |
 | Audio | User audio attachments, at most sixteen clips totaling at most 16 MiB. |

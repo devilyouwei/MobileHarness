@@ -80,12 +80,19 @@ private func behaviorInvocation(_ function: String, parameters: [String: String]
 
 @Test(.actionCatalog) func builtInBehaviorAssemblyCoversAllAgentCatalogsAndPreservesTypedValidation() async throws {
     let endpoint = BehaviorEndpoint()
+    // The app host always binds presentation interaction, which installs UI.Toast for SpeechPerception notices.
+    let interaction = await MainActor.run {
+        let windows = WindowState()
+        return PresentationInteraction(
+            windows: windows, navigation: NavigationState(),
+            windowExecution: WindowExecutionService(state: windows, lifecycles: [:]))
+    }
     let assembly = try BehaviorAssembly(
         presentation: endpoint, playback: endpoint, pose: endpoint, camera: endpoint,
         history: HistoryQueryService(store: AssistantHistoryStore()),
         historyMutations: HistoryMutationService(
             store: AssistantHistoryStore(), summarizeTitle: { _ in "Unused fixture title" }),
-        windows: endpoint, web: endpoint, artifacts: endpoint, island: endpoint,
+        windows: endpoint, presentationInteraction: interaction, web: endpoint, artifacts: endpoint, island: endpoint,
         modelResources: UnusedModelResourceCapability(),
         resourcePreferences: UnusedModelResourcePreferencesCapability(), resourceInventory: UnusedResourceInventory(),
         providerDiscovery: UnusedProviderDiscovery(),

@@ -1,0 +1,102 @@
+import Actions
+import AgentCore
+import Foundation
+import FunctionContracts
+
+/// The workspace Actions report as selected for Writer's editor identity.
+struct WriterSelectedWorkspace: Decodable, Sendable {
+    let workspaceID: String
+    let title: String
+    let entry: String
+    let entryExists: Bool
+    let entryEmpty: Bool
+    let fingerprint: String
+    let hasDraft: Bool
+    let streaming: Bool
+}
+
+/// A Web render window and the content of its last full render.
+struct WriterRenderWindow: Decodable, Sendable {
+    let workspaceID: String
+    let windowID: String?
+    let title: String
+    let renderStatus: String
+    let renderedFingerprint: String?
+    let diagnostics: String?
+}
+
+/// One read of every workspace State Writer uses. Actions owns the values; Writer only decodes this sample.
+struct WriterWorkspaceSample: Sendable {
+    let facts: [(path: String, facts: Data?)]
+    let selected: WriterSelectedWorkspace?
+    /// Workspaces holding an editing session for Writer's editor identity, selected or not.
+    let openWorkspaceIDs: Set<String>
+    let renders: [WriterRenderWindow]
+    /// Workspace IDs on the currently selected catalog page.
+    let catalogWorkspaceIDs: Set<String>
+
+    func layer(enteredWorkspaceID: String?) -> WriterLayer {
+        guard let enteredWorkspaceID, selected?.workspaceID == enteredWorkspaceID else { return .workspaceEntry }
+        return .editing(workspaceID: enteredWorkspaceID)
+    }
+
+    /// True when the selected workspace was fully rendered at its current content without reported errors.
+    var selectedRenderIsCurrent: Bool {
+        guard let selected, let window = renders.first(where: { $0.workspaceID == selected.workspaceID }) else {
+            return false
+        }
+        return window.renderedFingerprint == selected.fingerprint
+            && ["observed", "deferred"].contains(window.renderStatus)
+    }
+}
+
+extension WriterAgent {
+    /// Samples the workspace States through Writer's editor identity. A failed State renders as unavailable.
+    func sampleWorkspaces() async -> WriterWorkspaceSample {
+        let directory = actionDirectory
+        var facts: [(path: String, facts: Data?)] = []
+        for path in WriterWorkspaceActions.states {
+            let value = try? await EditorStatePublication.reading(editorID: AgentTaskScope.writerEditorID) {
+                try await directory.readState(path: path).facts
+            }
+            facts.append((path, value))
+        }
+        func decode<T: Decodable>(_ type: T.Type, _ path: String) -> T? {
+            facts.first { $0.path == path }?.facts.flatMap { try? JSONDecoder().decode(type, from: $0) }
+        }
+        struct Workspaces: Decodable {
+            struct Item: Decodable { let workspaceID: String }
+            let items: [Item]
+        }
+        return WriterWorkspaceSample(
+            facts: facts, selected: decode(WriterSelectedWorkspace.self, "Editor.selectedWorkspace"),
+            openWorkspaceIDs: Set(decode(Workspaces.self, "Editor.openWorkspaces")?.items.map(\.workspaceID) ?? []),
+            renders: decode([WriterRenderWindow].self, "Web.workspaces") ?? [],
+            catalogWorkspaceIDs: Set(decode(Workspaces.self, "Editor.workspaceCatalog")?.items.map(\.workspaceID) ?? [])
+        )
+    }
+
+    /// The control loop's view of a sample: the layer, its history domain and the rendered State message.
+    func observeLayer(input: AgentInput) async throws -> WriterStateObservation {
+        let sample = await sampleWorkspaces()
+        guard let id = input.taskScope?.id else { throw CommunicationError.unauthorized }
+        try await reconcileSelection(sample, input: input)
+        let layer = sample.layer(enteredWorkspaceID: delegations[id]?.enteredWorkspaceID)
+        let domain: String
+        switch layer {
+        case .workspaceEntry: domain = "workspaceEntry"
+        case .editing(let id):
+            domain = "editing:" + (id ?? "") + (editingBackend == .editor ? "" : "#" + editingBackend.rawValue)
+        }
+        let progress = sample.selected.map { selected in
+            let render = sample.renders.first { $0.workspaceID == selected.workspaceID }
+            return [
+                selected.workspaceID, selected.fingerprint, render?.renderedFingerprint ?? "",
+                render?.renderStatus ?? "",
+            ].joined(separator: "|")
+        }
+        return .init(
+            layer: layer, domain: domain, message: try WriterWorkspaceEntryPrompt.stateMessage(sample.facts),
+            progress: progress, fingerprint: sample.selected?.fingerprint)
+    }
+}

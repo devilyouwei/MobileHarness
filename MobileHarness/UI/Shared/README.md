@@ -39,7 +39,7 @@ A request owns one cancellation callback bound to its Agent-owned processing tas
 
 ExecutionIssue supplies a common value for logs and home notices. App injects the failure reporting port. Each producer supplies correlation identity and a structured failure code. The catalog covers Agent and execution log status, completion and formatted issues. Agents supplies AppLanguage during projection. Format strings preserve item numbers, motor identity and target and observed values as arguments. Raw diagnostics remain in the log and toast messages use localized user-facing copy.
 
-Model settings share the translated role names Assistant, Writer and Decision. Settings section names include Cloud Providers & Models, Agent Models and Local Models. Chat and Decision are separate use labels. Model selection, download notices and typed Decision failures have English and Simplified Chinese copy. Download prompts use the current localized page name. Gemma 4 E2B and D3 Edge retain their model names in both languages.
+The UI catalog provides the workspace activity, last outcome and modification labels for My Writer. Model settings share the translated role names Assistant, Writer and Decision. Settings section names include Cloud Providers & Models, Agent Models and Local Models. Chat and Decision are separate use labels. Model selection, download notices and typed Decision failures have English and Simplified Chinese copy. Download prompts use the current localized page name. Gemma 4 E2B and D3 Edge retain their model names in both languages.
 
 ## UI-owned SignalListener
 

@@ -179,8 +179,15 @@ extension VimService {
                 "removed": .init(Array(removed.sorted().prefix(VimLimits.resultEntries))),
                 "removedCount": .init(removed.count),
             ])
+        case "viewLines":
+            return try viewLines(args, session: session)
         case "findText":
             let query = try required(args, "query", limit: 1024)
+            switch args["type"] {
+            case nil, "content": break
+            case "filename": return try findFiles(query, args: args, session: session)
+            default: throw VimError.invalidArgument("type must be content or filename")
+            }
             let prefix = try args["path"].map { value -> String in
                 let path = VimPaths.normalize(value) ?? ""
                 guard path.isEmpty || path == "." || exists(path, in: session.state) else { throw VimError.missingFile }
@@ -237,6 +244,88 @@ extension VimService {
         default:
             throw VimError.unsupportedCommand(function, offset: nil)
         }
+    }
+
+    /// Files whose name (or whole path, when the query holds `/`) matches a case-insensitive glob.
+    private func findFiles(_ query: String, args: [String: String], session: VimSession) throws -> String {
+        let scope = try args["path"].map { value -> String in
+            let path = VimPaths.normalize(value) ?? "."
+            guard path == "." || exists(path, in: session.state) else { throw VimError.missingFile }
+            return path
+        }
+        let offset =
+            try args["after"].map { value -> Int in
+                guard let offset = Int(value), offset >= 0 else {
+                    throw VimError.invalidArgument("after must be an offset")
+                }
+                return offset
+            } ?? 0
+        let state = session.state
+        let paths = Set(state.textFiles.keys).union(state.binaryFiles.keys).sorted().filter { path in
+            (scope == nil || scope == "." || VimPaths.contains(scope!, path))
+                && VimFileSearch.globMatches(query, path: path)
+        }
+        let page = Array(paths.dropFirst(offset).prefix(VimLimits.resultEntries))
+        var result: [String: AnyEncodable] = [
+            "files": .init(
+                page.map { path -> [String: String] in
+                    let binary = state.binaryFiles[path]
+                    var row = ["path": path, "kind": binary == nil ? "file" : "binary"]
+                    if let bytes = binary ?? state.textFiles[path]?.utf8.count { row["bytes"] = String(bytes) }
+                    return row
+                }),
+            "total": .init(paths.count),
+        ]
+        if offset + page.count < paths.count { result["next"] = .init(String(offset + page.count)) }
+        return try encode(result)
+    }
+
+    /// Numbered lines of one text file, including unsaved buffer text. Reading moves no cursor and needs no reference.
+    private func viewLines(_ args: [String: String], session: VimSession) throws -> String {
+        let state = session.machineState
+        let path: String
+        if let raw = args["path"] {
+            path = try VimMachine.path(raw)
+        } else if let active = state.tabs.indices.contains(state.activeTab)
+            ? state.tabs[state.activeTab].activeWindowID.flatMap({ state.windows[$0]?.bufferID })
+                .flatMap({ state.buffers[$0]?.path }) : nil
+        {
+            path = active
+        } else {
+            throw VimError.missingBuffer
+        }
+        guard let text = state.textFiles[path] else { throw VimError.missingFile }
+        func integer(_ key: String, _ fallback: Int, _ range: ClosedRange<Int>) throws -> Int {
+            guard let raw = args[key] else { return fallback }
+            guard let value = Int(raw), range.contains(value) else {
+                throw VimError.invalidArgument("\(key) must be between \(range.lowerBound) and \(range.upperBound)")
+            }
+            return value
+        }
+        var lines = text.components(separatedBy: "\n")
+        if lines.count > 1, lines.last == "" { lines.removeLast() }
+        let first = try integer("line", 1, 1...max(1, lines.count))
+        // A larger count reads the ceiling; `next` tells the caller where to continue.
+        let count = min(try integer("count", VimLimits.readLines, 1...Int.max), VimLimits.maximumReadLines)
+        var rows: [String] = []
+        var bytes = 0
+        var last = first - 1
+        for index in (first - 1)..<min(lines.count, first - 1 + count) {
+            let line = lines[index]
+            let limit = 400
+            let body = line.count > limit ? String(line.prefix(limit)) + "…(+\(line.count - limit) characters)" : line
+            let row = "\(index + 1)\t" + body
+            guard rows.isEmpty || bytes + row.utf8.count + 1 <= VimLimits.readBytes else { break }
+            rows.append(row)
+            bytes += row.utf8.count + 1
+            last = index + 1
+        }
+        var result: [String: AnyEncodable] = [
+            "path": .init(path), "firstLine": .init(first), "lastLine": .init(last), "lineCount": .init(lines.count),
+            "revision": .init(session.machine().revisionToken(for: path)), "text": .init(rows.joined(separator: "\n")),
+        ]
+        if last < lines.count { result["next"] = .init(last + 1) }
+        return try encode(result)
     }
 
     private func checkTree(_ args: [String: String], _ session: VimSession) throws {

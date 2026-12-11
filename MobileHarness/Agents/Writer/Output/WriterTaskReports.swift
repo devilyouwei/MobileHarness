@@ -1,3 +1,4 @@
+import Actions
 import AgentCore
 import Foundation
 import FunctionContracts
@@ -8,9 +9,21 @@ import StorageTasks
 import UI
 
 extension WriterAgent {
+    /// Shows progress on the selected workspace's windows. Without a selected workspace there is nothing to label.
     func updateSubtitle(_ text: String, input: AgentInput) async {
-        guard let run = input.taskScope?.id, preparedWorkspaces.contains(run) else { return }
-        do { _ = try await execute("describe", args: ["subtitle": String(text.prefix(160))], input: input) } catch {
+        guard let run = input.taskScope?.id, delegations[run]?.lastWorkspaceID != nil else { return }
+        // After `finish` or a close there is no selection, and a describe call would only fail.
+        let directory = actionDirectory
+        let selected = try? await EditorStatePublication.reading(editorID: AgentTaskScope.writerEditorID) {
+            try await directory.readState(path: "Editor.selectedWorkspace").facts
+        }
+        guard let selected, String(decoding: selected, as: UTF8.self) != "null" else { return }
+        do {
+            _ = try await callAction(
+                editingBackend.path("describeWorkspace"), args: ["subtitle": String(text.prefix(160))],
+                command: "describe", input: input)
+        } catch {
+            guard !String(describing: error).contains("missingProject") else { return }
             deliveryFailures[run] = "Window state update pending: " + String(String(describing: error).prefix(256))
         }
     }
@@ -30,8 +43,10 @@ extension WriterAgent {
     )
         async throws
     {
+        // The workspace the delegation worked in last, even after `finish` cleared its selection.
         let execution = try await executions.request(scope.id, agent: "writer")
-        let workspaceID = execution.workspaceID.isEmpty ? nil : execution.workspaceID
+        let workspaceID =
+            delegations[scope.id]?.lastWorkspaceID ?? (execution.workspaceID.isEmpty ? nil : execution.workspaceID)
         let artifact =
             status == .succeeded ? try? JSONDecoder().decode([String: String].self, from: Data(text.utf8)) : nil
         let savedSummary = artifact?["summary"] ?? presentationCopy.text(text)
@@ -63,8 +78,8 @@ extension WriterAgent {
         lastSteps[scope.id] = String(summary.prefix(1000))
         let event = AgentTaskEvent(
             sequence: eventSequence, kind: eventKind,
-            goal: requests[scope.id].map { String($0.request.prefix(240)) },
-            windowID: windowIDs[scope.id], failure: failure)
+            goal: requests[scope.id].map { String($0.goal.prefix(240)) },
+            windowID: await renderWindowID(scope.id), failure: failure)
         let content = try AgentTaskContent(
             text: String(summary.prefix(1000)),
             stage: status == nil ? (interactionID == nil ? .running : .waitingUser) : .completed,
@@ -87,6 +102,13 @@ extension WriterAgent {
                 status: persistedStatus ?? (status == .succeeded ? "completed" : status.rawValue),
                 failure: status == .failed ? failure.map(WriterDiagnostics.describe) ?? summary : nil,
                 cancellationReason: cancellationReason)
+            if let workspaceID, eventKind != .declined {
+                switch status {
+                case .succeeded: workspaceOutcomes.removeValue(forKey: workspaceID)
+                case .cancelled: workspaceOutcomes[workspaceID] = .cancelled
+                case .failed: workspaceOutcomes[workspaceID] = .failed
+                }
+            }
             await island.update(delegateID: scope.id, phase: displayPhase, step: summary)
             forget(scope.id)
             // Published once; a missed report is not resent.
@@ -152,7 +174,10 @@ extension WriterAgent {
         }
     }
 
-    func reportMilestone(_ milestone: WriterMilestone, input: AgentInput) {
+    func reportMilestone(_ milestone: WriterMilestone, input: AgentInput) async {
+        // Read the window first so the event sequence below advances without suspension.
+        var window: String?
+        if let id = input.taskScope?.id { window = await renderWindowID(id) }
         guard let scope = input.taskScope, let request = requests[scope.id],
             waiting[scope.id] == nil, !cancelling.contains(scope.id), !suspending.contains(scope.id)
         else { return }
@@ -173,11 +198,11 @@ extension WriterAgent {
         let sequence = (eventSequences[scope.id] ?? 0) + 1
         eventSequences[scope.id] = sequence
         let event = AgentTaskEvent(
-            sequence: sequence, kind: kind, goal: String(request.request.prefix(240)), windowID: windowIDs[scope.id])
+            sequence: sequence, kind: kind, goal: String(request.goal.prefix(240)), windowID: window)
         do {
             enqueueReport(
                 try AgentTaskContent(
-                    text: presentationCopy.text(text), artifactID: workspaceContexts[scope.id]?.workspaceID,
+                    text: presentationCopy.text(text), artifactID: delegations[scope.id]?.lastWorkspaceID,
                     event: event),
                 scope: scope, input: input, kind: kind)
         } catch {
@@ -250,5 +275,24 @@ extension WriterAgent {
             id: report.signal.scope.id, sessionID: report.signal.scope.sessionID,
             payload: .observation(report.message))
         try await messaging.publish(report.publication(scope: reference), parent: parent)
+    }
+
+    /// The render window of the workspace the delegation opened last, read from the Web State.
+    func renderWindowID(_ delegateID: String) async -> String? {
+        guard let workspaceID = delegations[delegateID]?.lastWorkspaceID else { return nil }
+        let directory = actionDirectory
+        guard let facts = try? await directory.readState(path: "Web.workspaces").facts,
+            let windows = try? JSONDecoder().decode([WriterRenderWindow].self, from: facts)
+        else { return nil }
+        return windows.first { $0.workspaceID == workspaceID }?.windowID
+    }
+
+    /// Refreshes the render window with a script-free view while content streams.
+    func previewSelectedWorkspace(input: AgentInput) async throws -> String {
+        guard let id = input.taskScope?.id, let workspaceID = delegations[id]?.lastWorkspaceID else {
+            return #"{"status":"unavailable","reason":"closed"}"#
+        }
+        return try await callAction(
+            WriterWorkspaceActions.preview, args: ["workspaceID": workspaceID], command: "preview", input: input)
     }
 }

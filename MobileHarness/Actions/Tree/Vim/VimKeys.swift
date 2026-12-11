@@ -88,7 +88,7 @@ enum VimError: Error, Sendable, CustomStringConvertible, Equatable {
     case missingBuffer, missingWorkspace, staleReference, staleTree, staleMatch, vimBusy, editingBusy, closedEditing
     case invalidChunkSequence, incompleteCommand, invalidRange, dirtyBuffer, vimCapacity, commandLimit
     case recoveryCapacity, cancelled, persistenceFailed, invalidPath, missingFile, existingFile, protectedEntry
-    case readOnly
+    case readOnly, notSelected
     case invalidArgument(String)
     case unsupportedCommand(String, offset: Int?)
     case unsupportedPattern(String)
@@ -123,6 +123,7 @@ enum VimError: Error, Sendable, CustomStringConvertible, Equatable {
         case .existingFile: "existingFile"
         case .protectedEntry: "protectedEntry"
         case .readOnly: "readOnly"
+        case .notSelected: "notSelected"
         case .invalidArgument: "invalidArgument"
         case .unsupportedCommand: "unsupportedCommand"
         case .unsupportedPattern: "unsupportedPattern"
@@ -137,6 +138,48 @@ enum VimError: Error, Sendable, CustomStringConvertible, Equatable {
         }
     }
 
+    /// Failures that Vim itself reports on its message line. They leave the text unchanged and are results of the
+    /// command, not failures of the Action. Protocol problems such as stale references, busy callers, capacity,
+    /// invalid arguments or a missing workspace stay Action failures.
+    var isEditorError: Bool {
+        switch self {
+        case .patternNotFound, .unsupportedPattern, .unsupportedCommand, .motionFailed, .missingMark, .emptyRegister,
+            .invalidRange, .dirtyBuffer, .missingFile, .existingFile, .unknownBuffer, .mixedEffects, .missingWindow,
+            .missingTab, .incompleteCommand, .protectedEntry, .invalidPath, .missingBuffer, .readOnly:
+            true
+        default: false
+        }
+    }
+
+    /// The message line text, worded and numbered as Vim words it where Vim has an equivalent.
+    var editorMessage: String {
+        switch self {
+        case .patternNotFound(let pattern):
+            "E486: Pattern not found: " + pattern
+                + (pattern.contains("\\b") ? " (Vim has no \\b; use \\< and \\> for word boundaries)" : "")
+        case .unsupportedCommand(let command, _):
+            "E492: Not an editor command: " + command + " (outside this Vim profile)"
+        case .unsupportedPattern(let detail): "E486: Unsupported pattern: " + detail
+        case .motionFailed(let detail): detail
+        case .missingMark(let mark): "E20: Mark not set: " + mark
+        case .emptyRegister(let name): "E353: Nothing in register " + name
+        case .invalidRange: "E16: Invalid range"
+        case .dirtyBuffer: "E37: No write since last change (add ! to override)"
+        case .missingFile: "E484: Can't open file"
+        case .existingFile: "E13: File exists (add ! to override)"
+        case .unknownBuffer(let value): "E86: Buffer " + value + " does not exist"
+        case .mixedEffects: "E492: Run write, quit and file-switch commands in their own call"
+        case .missingWindow: "E366: No such window"
+        case .missingTab: "E474: No such tab page"
+        case .incompleteCommand: "E471: The key sequence ended inside a command; end Insert mode with <Esc>"
+        case .protectedEntry: "E212: The workspace entry file cannot be deleted"
+        case .invalidPath: "E212: Invalid file name"
+        case .missingBuffer: "E32: No file name; open a file with openBuffer first"
+        case .readOnly: "E45: 'readonly' option is set"
+        default: description
+        }
+    }
+
     var description: String {
         switch self {
         case .staleReference: "staleReference: inspect again and use the fresh reference."
@@ -148,6 +191,7 @@ enum VimError: Error, Sendable, CustomStringConvertible, Equatable {
             "incompleteCommand: the key sequence ended inside a command or Insert mode; end Insert with <Esc>."
         case .missingBuffer: "missingBuffer: open a file with openBuffer first."
         case .missingWorkspace: "missingWorkspace: create, open or resume a workspace first."
+        case .notSelected: "notSelected: this workspace's window is open but another workspace is selected for editing."
         case .mixedEffects: "mixedEffects: run write, quit and file-switch commands in their own call."
         case .protectedEntry: "protectedEntry: the workspace entry file cannot be deleted."
         case .invalidArgument(let detail): "invalidArgument: " + detail
@@ -155,7 +199,9 @@ enum VimError: Error, Sendable, CustomStringConvertible, Equatable {
             "unsupportedCommand: \(command)" + (offset.map { " at key offset \($0)" } ?? "")
                 + " is outside the Vim profile."
         case .unsupportedPattern(let detail): "unsupportedPattern: " + detail
-        case .patternNotFound(let pattern): "patternNotFound: " + pattern
+        case .patternNotFound(let pattern):
+            "patternNotFound: " + pattern
+                + (pattern.contains("\\b") ? " (Vim has no \\b; use \\< and \\> for word boundaries)" : "")
         case .motionFailed(let detail): "motionFailed: " + detail
         case .missingMark(let mark): "missingMark: " + mark
         case .emptyRegister(let name): "emptyRegister: " + name
@@ -171,6 +217,9 @@ enum VimLimits {
     static let viewportBytes = 8 * 1024
     static let resultEntries = 100
     static let resultBytes = 8 * 1024
+    /// Row and byte budget of the Explorer overview in `Vim.context`.
+    static let overviewRows = 20
+    static let overviewBytes = 1024
     static let tabs = 8
     static let windows = 16
     static let buffers = 32
@@ -183,6 +232,11 @@ enum VimLimits {
     static let registerBytes = 1024 * 1024
     static let jumps = 100
     static let receipts = 64
-    static let sessions = 8
+    /// One session per open workspace across callers, matching the editing service's total.
+    static let sessions = 12
     static let references = 64
+    /// `viewLines` defaults, ceiling and byte budget.
+    static let readLines = 120
+    static let maximumReadLines = 200
+    static let readBytes = 12 * 1024
 }

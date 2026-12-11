@@ -33,6 +33,12 @@ struct EyePose: Equatable, Sendable {
                 Self(slant: -0.15, openness: 0.62, tilt: -7, x: 0.018, y: -0.02),
                 Self(openness: 0.95, tilt: 4, x: 0.018, y: -0.03)
             )
+        case .confused:
+            // One eye narrowed with a lowered outer corner, the other widened: a puzzled, uneven look.
+            return (
+                Self(slant: -0.4, openness: 0.58, tilt: -10, x: -0.01, y: 0.012),
+                Self(openness: 1.12, width: 0.94, tilt: 6, x: -0.01, y: -0.018)
+            )
         case .surprised:
             let eye = Self(openness: 1.2, width: 0.9, y: -0.015)
             return (eye, eye)

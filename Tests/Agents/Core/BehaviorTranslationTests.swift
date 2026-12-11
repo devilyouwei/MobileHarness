@@ -25,7 +25,7 @@ import Testing
         return
     }
     #expect(
-        Set([inputKey, taskKey, batchKey, task.replyGroupID, AgentTaskScope.workspaceEditorID(for: id), id]).count == 6)
+        Set([inputKey, taskKey, batchKey, task.replyGroupID, AgentTaskScope.writerEditorID, id]).count == 6)
     #expect(output(task: task).schedulingScope == .group(taskKey))
     #expect(output(round: id).schedulingEnvelope.schedulingScope == .batch(batchKey))
 }

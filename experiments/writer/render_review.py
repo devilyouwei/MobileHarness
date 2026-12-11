@@ -2,6 +2,7 @@
 import argparse
 import asyncio
 import json
+import os
 from pathlib import Path
 import tempfile
 from workspace import safe_path
@@ -14,7 +15,7 @@ async def review(files, entry, counter=False):
         for name,content in files.items():
             target=root/safe_path(name);target.parent.mkdir(parents=True,exist_ok=True);target.write_text(content)
         async with async_playwright() as pw:
-            browser=await pw.chromium.launch()
+            browser=await pw.chromium.launch(channel=os.environ.get("WRITER_CHROMIUM_CHANNEL") or None)
             try:
                 page=await browser.new_page(viewport={'width':390,'height':844})
                 await page.route('http://**/*',lambda route:route.abort())

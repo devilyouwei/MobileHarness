@@ -2,16 +2,16 @@ import Foundation
 
 /// A host-bound continuation of an admitted artifact edit, not a model-callable filesystem interface.
 public protocol ArtifactStreaming: Sendable {
-    /// Close ordinary admission and request cancellation; release is the joined cleanup barrier.
+    /// Close ordinary admission and request cancellation; `settle` or `release` is the joined cleanup barrier.
     func revoke(editorID: String) async
     func append(streamID: String, editorID: String, text: String) async throws
     func complete(streamID: String, editorID: String) async throws -> String
     func abort(streamID: String, editorID: String) async throws
-    func snapshot(editorID: String) async throws -> Data?
+    /// Join revoked work and abort an open stream, keeping the caller's focused workspace session.
+    func settle(editorID: String) async throws
+    /// Join work and close the caller's session.
     func release(editorID: String) async throws
 }
-
-extension ArtifactStreaming { public func snapshot(editorID: String) async throws -> Data? { nil } }
 
 /// Facts returned when an edit stream has been admitted.
 public struct ArtifactEditPreparation: Codable, Sendable {

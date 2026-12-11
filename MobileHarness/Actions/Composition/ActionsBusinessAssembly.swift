@@ -152,27 +152,42 @@
                 disk: try files.file(files.workspaces), catalog: try workspaces())
             let exports = ArtifactExportService(
                 workspace: workspace, disk: try files.file(files.workspaces), language: presentationLanguage)
-            let artifactPresentation = ArtifactPresentation(
+            let editorPresentation = EditorPresentation(
+                windows: ui.windows, disk: try files.file(files.workspaces),
+                indexedPaths: { id in try await workspace.indexedFiles(id).map(\.path) })
+            try editorPresentation.registerEditor()
+            let workspaceRenderer = WebWorkspaceRenderer(
                 pages: ui.web, windows: ui.windows, disk: try files.file(files.workspaces),
-                indexedPaths: { id in try await workspace.indexedFiles(id).map(\.path) },
-                language: presentationLanguage)
-            try artifactPresentation.registerEditor()
+                source: { id in
+                    try await workspace.currentSource(id).map {
+                        WorkspaceRenderSource(title: $0.title, entry: $0.entry, files: $0.files)
+                    }
+                }, language: presentationLanguage)
+            let vimWindows = VimWindowDirectory()
+            // Editor and Web stay independent Apps; composition fans workspace lifecycle out to both windows.
             let artifacts = ArtifactService(
                 workspace: workspace, recoveryDisk: try files.file(files.workspaces), language: presentationLanguage,
-                prepare: { id, deleting in try await artifactPresentation.prepare(id: id, deleting: deleting) },
-                capture: { id in try await artifactPresentation.snapshot(id: id) },
+                prepare: { id, deleting in
+                    try await editorPresentation.prepare(id: id, deleting: deleting)
+                    if deleting { try await workspaceRenderer.close(id) }
+                },
+                closeWindow: { id in try await editorPresentation.close(id) },
+                sourceWindow: { editorID, id in
+                    if let vim = vimWindows.reference(editorID: editorID, workspaceID: id.rawValue) { return vim }
+                    return await editorPresentation.windowReference(id)
+                },
                 describe: { id, title, subtitle in
-                    await artifactPresentation.describe(id: id, title: title, subtitle: subtitle)
+                    await editorPresentation.describe(id: id, title: title, subtitle: subtitle)
+                    await workspaceRenderer.describe(id: id, title: title, subtitle: subtitle)
                 },
                 sourceSaved: { id, title, entry, files in
-                    await artifactPresentation.sourceSaved(id: id, title: title, entry: entry, files: files)
+                    await editorPresentation.sourceSaved(id: id, title: title, entry: entry, files: files)
                 },
-                present: { id, title, entry, files, preview in
-                    try await artifactPresentation.present(
-                        id: id, title: title, entry: entry, files: files, preview: preview)
+                present: { id, title, entry, files in
+                    try await editorPresentation.present(id: id, title: title, entry: entry, files: files)
                 })
             let vim = VimService(workspace: artifacts)
-            let vimPresentation = VimPresentation(windows: ui.windows, service: vim)
+            let vimPresentation = VimPresentation(windows: ui.windows, service: vim, directory: vimWindows)
             #if os(iOS)
                 try vimPresentation.register()
             #endif
@@ -191,7 +206,8 @@
                 lifecycles: [
                     WindowContent.album.rawValue: albumWindow,
                     WindowContent.camera.rawValue: camera, WindowContent.web.rawValue: web,
-                    ArtifactPresentation.windowContent.rawValue: artifactPresentation,
+                    EditorPresentation.windowContent.rawValue: editorPresentation,
+                    WebWorkspaceRenderer.windowContent.rawValue: workspaceRenderer,
                 ])
             let presentationInteraction = PresentationInteraction(
                 windows: ui.windows, navigation: ui.navigation.state, windowExecution: windowExecution,
@@ -209,7 +225,7 @@
                 fullHistory: HistoryFullReadService(store: request.conversations),
                 album: album, albumWindow: albumWindow, windows: windowExecution,
                 presentationInteraction: presentationInteraction,
-                web: web, artifacts: artifacts, vim: vim, island: island,
+                web: web, workspaceRenderer: workspaceRenderer, artifacts: artifacts, vim: vim, island: island,
                 modelResources: resourceAdapter,
                 resourcePreferences: preferences,
                 resourceInventory: resourceAdapter,
@@ -230,7 +246,7 @@
                     { await vimPresentation.stop() },
                     { await vim.shutdown() },
                     { try await artifacts.shutdown() },
-                    { await artifactPresentation.setSceneActive(false) },
+                    { await workspaceRenderer.setSceneActive(false) },
                     { try await taskPresentation.stop() },
                     {
                         island.stop()
@@ -245,13 +261,13 @@
                     camera.setForeground(false)
                     bluetooth.setForeground(false)
                 },
-                nativeForeground: { [camera, bluetooth, artifactPresentation] active in
+                nativeForeground: { [camera, bluetooth, workspaceRenderer] active in
                     if active {
                         camera.setForeground(true)
                         bluetooth.setForeground(true)
-                        await artifactPresentation.setSceneActive(true)
+                        await workspaceRenderer.setSceneActive(true)
                     } else {
-                        await artifactPresentation.setSceneActive(false)
+                        await workspaceRenderer.setSceneActive(false)
                         var failure: (any Error)?
                         do { try await camera.shutdown() } catch { failure = error }
                         await bluetooth.waitUntilIdle()
@@ -268,7 +284,7 @@
                 catalog: try actions.catalog(),
                 capabilityDirectory: try actions.capabilityDirectory(),
                 presentForegroundTask: { taskPresentation.submit($0) },
-                editorRequests: artifactPresentation.requests, artifactStreaming: artifacts, vimStreaming: vim,
+                editorRequests: editorPresentation.requests, artifactStreaming: artifacts, vimStreaming: vim,
                 writerArtifacts: exports,
                 writerModel: { [model] in
                     let selected = try await providerService.writerConfiguration()

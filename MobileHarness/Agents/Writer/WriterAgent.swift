@@ -50,41 +50,44 @@ public actor WriterAgent: AgentReportingOnStop {
     var eventSequences: [String: UInt64] = [:]
     var reportedMilestones: [String: Set<AgentTaskEvent.Kind>] = [:]
     var lastSteps: [String: String] = [:]
-    var windowIDs: [String: String] = [:]
     var taskPhases: [String: String] = [:]
     var questionDelivery: (interactionID: String, task: Task<Void, Never>)?
     var admission: Task<AgentRequestReply, any Error>?
     var finalizing: Set<String> = []
-    var preparedWorkspaces: Set<String> = []
-    struct CreationKey: Hashable {
-        let title: String
-        let entry: String
-    }
-    struct CreationReservation {
-        let workspaceID: String
-        var entered = false
-    }
-    var creations: [String: [CreationKey: CreationReservation]] = [:]
-    var completedLibraryOperations: Set<String> = []
-    var searchMatches: [String: Set<String>] = [:]
-    var workspaceContexts: [String: WriterWorkspaceContext] = [:]
+    /// Writer-owned facts of each delegation. Workspace and window state stays in Actions.
+    var delegations: [String: WriterDelegationState] = [:]
+    var workspaceOutcomes: [String: WriterWorkspaceActivity.Outcome] = [:]
     var processedInputs = 0
     var sequence: UInt64 = 0
     let actionDirectory: ActionCapabilityDirectory
     public nonisolated let editingBackend: WriterEditingBackend
-    var workspacePath: String { editingBackend.workspacePath }
 
+    /// Every installed Action Writer may call: both layers' model tools and the lifecycle Actions it calls itself.
     public static func capabilities(directory: ActionCapabilityDirectory, backend: WriterEditingBackend = .editor)
         throws
         -> CapabilityRegistry
     {
-        let editing = try WriterControlDomain.editing.projection(directory: directory, backend: backend).registry
+        let projected =
+            try WriterToolProjection.workspaceEntry(directory).registry.tools
+            + WriterToolProjection.editing(directory, backend: backend).registry.tools
+        var tools: [ToolRegistration] = []
+        for tool in projected
+        where !WriterLocalTools.contains(tool.path) && !tools.contains(where: { $0.path == tool.path }) {
+            tools.append(tool)
+        }
+        let installed = Set(
+            [backend.root, "Editor", "Web"].flatMap { root in
+                (try? directory.project(ActionCapabilitySelection([root])))?.toolContexts().keys.map { $0 } ?? []
+            })
+        var internalPaths: [String] = []
+        for path in backend.lifecyclePaths + WriterWorkspaceActions.internalPaths
+        where installed.contains(path) && !internalPaths.contains(path) && !tools.contains(where: { $0.path == path }) {
+            internalPaths.append(path)
+        }
         let lifecycle = try AgentConfigurations.registry(
-            backend.internalFunctions.map {
-                .init(path: backend.workspacePath + (WriterControlDomain.functions[$0] ?? $0), alias: $0)
-            }, root: .tool)
+            internalPaths.map { .init(path: $0, alias: $0) }, root: .tool)
         return try CapabilityRegistry(
-            tools: editing.tools.filter { !WriterLocalTools.contains($0.path) },
+            tools: tools,
             internalTools: lifecycle.tools.map {
                 .init(path: $0.path, required: $0.requiredParameters, optional: $0.optionalParameters)
             } + [
@@ -151,7 +154,7 @@ public actor WriterAgent: AgentReportingOnStop {
         let selected = workers
         suspending.formUnion(selected.keys)
         for worker in selected.values { worker.cancel() }
-        for id in selected.keys { await streaming.revoke(editorID: AgentTaskScope.workspaceEditorID(for: id)) }
+        if !selected.isEmpty { await streaming.revoke(editorID: AgentTaskScope.writerEditorID) }
         for worker in selected.values { await worker.value }
         reportWorker?.cancel()
         await reportWorker?.value
@@ -181,7 +184,7 @@ public actor WriterAgent: AgentReportingOnStop {
         for admission in Array(cancellationAdmissions.values) { _ = await admission.result }
         let selected = workers
         for worker in selected.values { worker.cancel() }
-        for id in selected.keys { await streaming.revoke(editorID: AgentTaskScope.workspaceEditorID(for: id)) }
+        if !selected.isEmpty { await streaming.revoke(editorID: AgentTaskScope.writerEditorID) }
         for worker in selected.values { await worker.value }
         for (id, input) in inputs {
             if let scope = input.taskScope {
@@ -232,8 +235,11 @@ public actor WriterAgent: AgentReportingOnStop {
     var presentationCopy: AppLanguage { AppLanguage(preferredLanguage: language()) }
 
     struct Request {
-        var request: String
-        var workspaceID: String? = nil
+        /// The accepted delegation text as received.
+        var goal: String
+        /// Accepted revisions and answers, formatted as requirement messages, in arrival order.
+        var followUps: [String] = []
         var language = "en"
+        var text: String { ([goal] + followUps).joined(separator: "\n") }
     }
 }

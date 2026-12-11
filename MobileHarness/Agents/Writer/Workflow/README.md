@@ -1,32 +1,110 @@
 # Writer workflow
 
-WriterWorkflow drives library and workspace requests for one delegation. Writer starts new work after obtaining execution authority for an accepted root request. Writer launches its owned worker outside the admission request chain. While a question is pending, a newly authenticated instance of the same requester in the same session may answer or cancel, including after a missed Ask. An explicit question reference must match the pending interaction. Writer selects the tools for the current scope and records control requests separately from streamed file-content requests.
+[Development guide](../../AGENTS.md) · [Writer](../README.md)
 
-Writer mounts its editing backend for library operations and the backend's Files child for workspace editing. [WriterEditingBackend](WriterEditingBackend.swift) selects `editor` (Editor and Editor.Files, the default) or `vim` (Vim and Vim.Files) when the WriterAgent is constructed; the runtime reads `MH_WRITER_EDITING_BACKEND`. The backend fixes the tool projection, internal lifecycle tools and streaming port for that Writer instance, and the workspace history scope gains a `#vim` suffix so histories never mix backends. The current grant and workflow phase determine the native tool set. The system message includes their workflow instructions. Each control request supplies native function definitions through `ChatRequest.tools` and correlates results by call ID. Separate file-content requests omit tools.
+WriterControlLoop drives one delegation through native tool requests. Actions owns every workspace State: the catalog page, the workspaces open for Writer's editor, the one it has selected and the render evidence. Writer keeps no copy of it. Before every control request Writer samples those States, derives the layer and assembles that layer's prompt and tools. Writer owns the lifecycle: it sequences the editing backend, Editor catalog and Web render Actions and records history.
 
-Writer selects Actions-provided Tool contexts by querying the backend's subtree and ordering the selected definitions by canonical path, assigns provider names and dispatches authorized scalar arguments. File read ranges accept integers or their string representations. Actions validates ranges and paths.
+```mermaid
+flowchart TD
+    Sample["Sample Editor and Web States"] --> Layer{"Entry matches selection?"}
+    Layer -->|"No"| Entry["Workspace-entry layer: fixed prompt, search/open/create/close/delete, ask, finish"]
+    Layer -->|"Yes"| Editing["Editing layer: backend editing and render tools, transitions, ask, finish"]
+    Entry --> Request["Control request ending with the State message"]
+    Editing --> Request
+    Request --> Calls["Execute native calls"]
+    Calls -->|"Transition or external change"| Sample
+    Calls -->|"Write"| Content["Source-only content request"]
+    Content --> Sample
+    Calls -->|"ask"| Wait["Persist question and suspend"]
+    Calls -->|"finish"| Done["Publish or save, clear the selection, report"]
+```
 
-| File | Responsibility |
+## Layers
+
+| Layer | System prompt | Tools |
+| --- | --- | --- |
+| Workspace entry, awaiting a matching binding | The fixed `control.workspaceEntry` prompt. The delegation and each accepted follow-up stay separate user messages. | `workspace.search` (Editor.searchWorkspaceCatalog), `workspace.page` (Editor.pageWorkspaceCatalog), `workspace.open`, `workspace.create`, `workspace.close`, `workspace.delete` (Editor.deleteWorkspace), `ask`, `finish` |
+| Editing, verified workspace binding | Writer identity, output language, `control.editing`, Writer's own editing guide for the backend (`editingGuide.vim` or `editingGuide.editor` in Prompts, written for the native tool names; Writer never injects the Actions-level Instructions, which are XML-call examples for Assistant) and the selected workspace ID. Follow-ups are pinned into the goal message. | The backend's editing Actions and Files child with their aliases, `web.inspect` and `web.navigate` for the render window, `render`, `workspace.open`, `workspace.create`, `workspace.close`, `ask`, `finish`, and `generateInsert` with Vim |
+
+Every control request ends with one System message holding `Editor.workspaceContext`, `Editor.workspaceCatalog`, `Editor.openWorkspaces`, `Web.workspaces` and `Editor.selectedWorkspace` as JSON under the `stateHeading` text. The Vim backend also appends one current editor view before it while editing. Neither is stored in the history.
+
+Every new delegation starts in `workspaceEntry`, including when the editor retains a selection. A successful open or create establishes this delegation's entry. The layer becomes `editing:workspace_N` (with a `#vim` suffix for Vim) while Actions selects that target. The same check governs tool routing and finalization. Reopening the selected workspace raises its windows and keeps the active context.
+
+The delegation retains parked contexts across questions and pauses. The control loop parks Entry and up to six recent editing contexts. It restores a workspace's own history when its content fingerprint matches, refreshes the pinned goal and samples fresh State. Changed content or eviction starts a fresh editing context. Each native call and result stays in the originating domain. Only recent transition summaries and a short switch failure can cross domains. A resumed worker recovers its current domain from the delegation journal.
+
+Every request is the fixed System prompt, the conversation (goal and follow-ups as `user` messages, native calls and results) and exactly one trailing dynamic System message, never stored in the history, made of sections separated by blank lines: the Vim context (editing only: cursor view, buffers, layout and the file tree overview), the workspace State and, only when there is something to report, `Writer.runtime`. [WriterRuntimeState](ControlLoop/WriterRuntimeState.swift) holds Writer's own notices (`retry`, `recovery`, `recoveredEvidence`, `finishRequired`, `transitionFailure`, `stalled`, `repeatedCall`, `transitions`): one notice per kind, rendered in that priority order within 2 KiB, consumed after the request they were meant for and dropped on a layer change. A failed model request is retried with a `retry` notice rather than extra conversation messages. Resuming a delegation restores whole call/result groups and passes the previous failure and unavailable-tool evidence as notices. Results of a specific tool call stay `tool` messages, and the screenshot stays a `user` message because ModelKit requires that role for images. See [Writer-Runtime-Messages.md](../../../../docs/requirements/technical/Writer-Runtime-Messages.md). The editing System prompt tells the model to finish once the goal and every additional requirement are met.
+
+A fresh editing context for a workspace starts with the earlier delegations that edited it, projected by [WriterWorkspaceHistory.swift](Delegation/WriterWorkspaceHistory.swift): the persisted goal as a user message and the persisted terminal result as a labelled assistant message (completed summary, or failed, cancelled or interrupted with the host failure reason). Each projection states how many completed edit calls that workspace received, so a failed multi-workspace delegation does not read as a failure in a workspace that was edited. At most five delegations and 6 KiB are projected, oldest dropped first, and they sit before the current goal and are never trimmed. No extra model call is made. See [Writer-Context-History.md](../../../../docs/requirements/technical/Writer-Context-History.md).
+
+The history of a layer holds at most 160 messages and 120,000 UTF-8 bytes, within ModelKit's per-request ceiling, so code read with `read` stays available across many rounds. Compaction removes the oldest assistant/tool groups and runtime notes whole and never removes the delegation, a follow-up or an answer. The Vim backend's current view is the cursor's 40-line viewport; larger ranges come from `read` (`Vim.Files.viewLines`), whose results stay valid while the file's `revision` is unchanged. An `ask` settles with `{"status":"waitingForInput","questionID"}`; the question text is persisted and the answer arrives as the next user message.
+
+## Selection, sessions and windows
+
+Writer's single editor identity can hold up to 6 open workspaces in the backend. Each keeps its own editing session (Vim buffers, layout, cursors and undo history, or Editor tabs and savepoints) and its own source window; Web keeps one render window per workspace. Writer edits only the selected workspace. Window focus belongs to UI and never changes the selection: the user may look at another workspace's window while Writer edits the selected one.
+
+```mermaid
+flowchart TB
+    Writer["Writer"] --> Selected["Editor.selectedWorkspace = B"]
+    subgraph Backend["Editor / Vim sessions"]
+        A["A: open"]
+        B["B: open, selected"]
+        C["C: open"]
+    end
+    Selected --> B
+    subgraph Windows["UI WindowState"]
+        AE["A source"]
+        AP["A render"]
+        BE["B source"]
+        BP["B render"]
+        CE["C source"]
+        CP["C render"]
+    end
+    A --> AE
+    A -.-> AP
+    B --> BE
+    B -.-> BP
+    C --> CE
+    C -.-> CP
+    User["User"] --> AE
+```
+
+| Event | Selection | Windows |
+| --- | --- | --- |
+| `workspace.open(A)` | A, resuming its session when open | A's source window, then its render window, are restored and raised |
+| `workspace.open(B)` while B is selected | B | B's window group is raised again; the receipt says `selected` |
+| `workspace.create(B)` | B | B's windows are created and raised |
+| Writer edits | Unchanged | Content updates without raising windows |
+| The user raises, minimizes or closes a window | Unchanged | A closed source window reopens when its workspace is selected again |
+| `workspace.close(B)` | Cleared when B was selected | B's session and both windows close |
+| `finish` | Cleared | All sessions and windows stay open |
+
+## Transitions and completion
+
+`workspace.open` calls the backend's `resumeWorkspace`, and its receipt lists `openWorkspaces` with a note when the workspace was already open, which parks the selected session and resumes or opens the target, then binds the delegation's message attribution and opens the Web render window; it changes no content. `workspace.create` allocates a workspace, initializes its entry file (default `index.html`) and selects it; a retried creation reuses its reservation for the same title and entry. On a failed switch Writer checks the previous binding against Actions and releases a mismatched attribution before returning to Entry. At the open limit the backend fails with `openLimit`, and the prompts tell the model to close a workspace it no longer needs. `workspace.close` closes an open workspace's session through the backend and its render window through Web; closing the selected one returns to the entry layer. `workspace.delete` refuses an open workspace. A render-window failure is reported in the receipt but does not undo a selection.
+
+`finish` ends the delegation. With a selected workspace it publishes changed renderable work, or saves other work, only when `Web.workspaces` reports a full render of exactly the selected content without errors; otherwise it returns `renderRequired`. Opening without changes needs no publication. After the result is final, Writer clears the selection through the backend's `deselectWorkspace`; a failure appears in the receipt as `selectionRelease`. The optional `description` is stored with the confirmed save.
+
+## Directories and files
+
+| Path | Responsibility |
 | --- | --- |
-| [WriterWorkflow.swift](WriterWorkflow.swift) | Native tool control loop, request recording, model history and round settlement. |
-| [WriterContentGeneration.swift](WriterContentGeneration.swift) | Separate source-only model requests, streaming, edit retries and commit cleanup. |
-| [WriterTools.swift](WriterTools.swift) | Bound tool and edit ports. |
-| [WriterToolOutcome.swift](WriterToolOutcome.swift) | Typed tool outcomes, the question-needs-input error and the tool-name groups used by the control loop. |
-| [WriterWorkspaceContext.swift](WriterWorkspaceContext.swift) | The workspace a delegation is editing and its backend-scoped history domain. |
-| [WriterFailures.swift](WriterFailures.swift) | Writer failure kinds, cleanup failure and repairable tool failure. |
-| [WriterLocalTools.swift](WriterLocalTools.swift) | Writer's local `ask`, `finish`, `enter` and `create` declarations, plus `generateInsert` for the Vim backend. |
-| [WriterEditingBackend.swift](WriterEditingBackend.swift) | The Editor or Vim backend: subtree, exposed root Actions and internal Actions. |
-| [WriterControlDomain.swift](WriterControlDomain.swift) | Library and workspace tool selection, aliases and provider request adaptation. |
-| [WriterRecovery.swift](WriterRecovery.swift) | Recovery of unfinished work. |
+| [ControlLoop/](ControlLoop/) | The native tool loop shared by both layers: [WriterLayer](ControlLoop/WriterLayer.swift) (layers, the State observation and tool ports), [WriterControlLoop](ControlLoop/WriterControlLoop.swift) (layer selection, rounds and settlement), [WriterModelRequest](ControlLoop/WriterModelRequest.swift) (dispatch, bounded retry and request recording), [WriterContextWindow](ControlLoop/WriterContextWindow.swift) (budgets, pinned requirements, compaction and excerpts), and the history, recovery, diagnostics, failure and outcome types. |
+| [Delegation/](Delegation/) | One delegation's run lifetime: [WriterDelegationRun](Delegation/WriterDelegationRun.swift) runs the loop and reports the outcome, [WriterDelegationCancellation](Delegation/WriterDelegationCancellation.swift) handles cancellation and background expiry, and [WriterDelegationState](Delegation/WriterDelegationState.swift) holds Writer-owned facts: creation reservations, edited workspaces and the last opened workspace. |
+| [WorkspaceEntry/](WorkspaceEntry/) | The entry layer: [prompt and State message](WorkspaceEntry/WriterWorkspaceEntryPrompt.swift), [search and deletion](WorkspaceEntry/WriterWorkspaceEntryOperations.swift), and [open, create, close and deselect](WorkspaceEntry/WriterWorkspaceTransitions.swift). |
+| [Editing/](Editing/) | The editing layer: [backend and shared Action paths](Editing/WriterEditingBackend.swift), [the editing prompt](Editing/WriterEditingTools.swift), [editing, render, insertion and finish](Editing/WriterEditingOperations.swift), and [source content generation](Editing/WriterContentGeneration.swift). |
+| [WriterLocalTools.swift](WriterLocalTools.swift) | Declarations of `ask`, `finish`, `open`, `create`, `close`, `render` and `generateInsert`. |
+| [WriterToolProjection.swift](WriterToolProjection.swift) | Each layer's tool registry from installed Actions and local declarations. |
+| [WriterToolRouting.swift](WriterToolRouting.swift) | Builds the layers' ports for one delegation and routes each call by canonical path. |
+| [WriterWorkspaceState.swift](WriterWorkspaceState.swift) | Samples the workspace States through Writer's editor identity and derives the layer, the open workspace IDs and whether the selected content has current render evidence. |
 
-[WriterTaskExecution.swift](WriterTaskExecution.swift) advances admitted tasks and manages cancellation and background execution. [WriterWorkspaceOperations.swift](WriterWorkspaceOperations.swift) handles library selection, editing and finalization. [WriterHistory.swift](WriterHistory.swift) records model requests and restores eligible history. [WriterDiagnostics.swift](WriterDiagnostics.swift) records the latest failed model request.
+## Editing backends
 
-## Vim backend
+[WriterEditingBackend](Editing/WriterEditingBackend.swift) selects `vim` (Vim and Vim.Files) by default for the app runtime. Set `MH_WRITER_EDITING_BACKEND=editor` to select Editor and Editor.Files when the WriterAgent is constructed. The backend fixes the editing tools, the lifecycle Actions Writer calls itself and the streaming port. Both backends use Editor's catalog, open-workspace and selection States and Web's render windows. Writer edits through one fixed editor identity, `AgentTaskScope.writerEditorID`, so open sessions outlive a delegation.
 
-With the Vim backend, editing tools are Vim's keys, ex, insert, buffer, window and tab Actions and all Vim.Files Actions, with the usual aliases (`list`, `search`, `move`, `remove`, `removeTree`, `render`, `rename`, `savepoint`, `diff`, `restore`). `generateInsert(reference, entry, instruction)` calls the internal `Vim.beginInsert`, describes the cursor position with the text before and after it and the replaced selection, and returns a `.write` outcome. The existing content generation then streams source through VimService's `ArtifactStreaming` bridge into insertText, finishInsert and cancelInsert, with the same retry and cleanup as Editor edits.
+With the Vim backend, editing tools are Vim's keys, ex, insert, buffer, window and tab Actions and all Vim.Files Actions, with the usual aliases. `generateInsert(reference, entry, instruction)` calls the internal `Vim.beginInsert`, describes the cursor position with the text before and after it and the replaced selection, and returns a `.write` outcome. Content generation then streams source through VimService's `ArtifactStreaming` bridge with the same retry and cleanup as Editor edits. `Vim.inspect` supplies the current editor view before every editing request.
 
-`WriterTools.context` samples the current Vim context through the internal `Vim.inspect` Action before every control request in the editing domain. The observation is appended to that request only, after history compaction, and is never stored, so each request carries exactly one current source view. A failed sample is reported in place of the view. The Editor backend leaves the port unset.
+For image-capable models, `render` takes a snapshot of the render window and attaches the `Web.screenshot` image after shared Chat image preparation. Recovered native tool evidence retains its call/result pairing. When a tool is unavailable in the current layer, Writer summarizes earlier execution as assistant history.
 
-For image-capable models, a render snapshot passes through shared Chat image preparation before it becomes a visual tool outcome. A preparation error follows the tool failure path.
+During repairs the loop compares observed content fingerprints across edit rounds. Twelve recent rounds suffice to recognize repeated no-net-change receipts and cycles of two or three states repeated twice. At the same starting fingerprint and editor focus it rejects replay of the implicated operation before dispatch and pairs the refusal with the original call ID. A different repair or a diagnostic action remains available. Reads and renders preserve the evidence. Scope changes, fresh runs and new requirements clear it. Earlier failed delegations may carry their recorded cycle refusal or most recent render failure as historical evidence.
 
-Recovered native Tool evidence retains its call/result pairing. When a Tool is unavailable in the current domain, Writer summarizes earlier execution as assistant history.
+A Vim receipt with outcome error enters tool correction. The executed call retains its raw receipt, error code and editor reference. Writer remembers rejected commands at the sampled workspace fingerprint and editor focus, ignoring the changing reference when comparing commands. A matching retry with a current reference receives a failed tool result before dispatch. Successful state-changing calls, a new requirement or a workspace change invalidate the remembered errors. Three failed correction attempts stop the delegation.

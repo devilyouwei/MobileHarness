@@ -71,6 +71,7 @@ struct VimSession: Sendable {
     func machine() -> VimMachine {
         var machine = VimMachine(state: state)
         machine.state.message = nil
+        machine.state.messageIsError = false
         machine.state.effects = []
         machine.state.changedPaths = []
         return machine

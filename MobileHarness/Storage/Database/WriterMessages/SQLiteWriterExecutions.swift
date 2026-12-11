@@ -22,6 +22,9 @@ extension SQLiteWriterExecutionRepository {
         var result = WriterWorkspaceRecord(
             workspaceID: "workspace_\(key)", title: row["title"],
             status: row["workspace_state"], updatedAt: Date(timeIntervalSince1970: row["updated_at"]))
+        result.createdAt = Date(timeIntervalSince1970: row["created_at"])
+        result.contentUpdatedAt = (row["content_updated_at"] as Double?).map(Date.init(timeIntervalSince1970:))
+        if row.hasColumn("request_count") { result.requestCount = row["request_count"] }
         result.workspaceReady = row["workspace_state"] as String == "ready"
         return result
     }
@@ -92,14 +95,13 @@ extension SQLiteWriterExecutionRepository {
                     "SELECT * FROM writer_workspaces WHERE id=? AND workspace_state NOT IN ('deleting','deleted')",
                 arguments: [target])
         else { throw RecordStorageError.conflict }
-        if let selected: Int64 = root["selected_workspace_id"] {
-            guard selected == target else { throw RecordStorageError.conflict }
-            return try Self.workspace(row)
+        // Subsequent messages of the delegation are attributed to the workspace it focused last.
+        if root["selected_workspace_id"] as Int64? != target {
+            try db.execute(
+                sql:
+                    "UPDATE writer_executions SET selected_workspace_id=?,request_revision=request_revision+1 WHERE id=?",
+                arguments: [target, root["id"] as Int64])
         }
-        guard row["write_lease"] as String? == nil else { throw RecordStorageError.conflict }
-        try db.execute(
-            sql: "UPDATE writer_executions SET selected_workspace_id=?,request_revision=request_revision+1 WHERE id=?",
-            arguments: [target, root["id"] as Int64])
         return try Self.workspace(row)
     }
     public func selectWorkspace(requestID: String, workspaceID: String) async throws -> WriterWorkspaceRecord {
@@ -112,62 +114,50 @@ extension SQLiteWriterExecutionRepository {
             return try Self.bind(requestID, target: key, db: db)
         }
     }
+    /// Allocates a new workspace for a running delegation. A delegation may create several.
     public func createWorkspace(requestID: String, title: String) async throws -> WriterWorkspaceRecord {
         try database.write { db in
             let root = try Self.entry(requestID, db: db)
-            if let existing: Int64 = root["selected_workspace_id"] {
-                return try Self.bind(requestID, target: existing, db: db)
-            }
             guard Self.isRunning(root) else { throw RecordStorageError.conflict }
-            return try Self.allocateWorkspace(title: title, root: root, db: db)
+            return try Self.allocateWorkspace(title: title, db: db)
         }
     }
 
-    public func createWorkspace(requestID: String, title: String, replacing previousWorkspaceID: String) async throws
-        -> WriterWorkspaceRecord
-    {
+    /// Every workspace a delegation recorded messages in, in first-use order, then its current attribution.
+    public func workspaceIDs(requestID: String) async throws -> [String] {
+        try database.read { db in
+            let root = try Self.entry(requestID, db: db)
+            var keys = try Int64.fetchAll(
+                db,
+                sql: """
+                    SELECT workspace_id FROM writer_messages WHERE delegation_id=? AND workspace_id IS NOT NULL
+                    GROUP BY workspace_id ORDER BY MIN(id)
+                    """, arguments: [root["id"] as Int64])
+            if let selected: Int64 = root["selected_workspace_id"], !keys.contains(selected) { keys.append(selected) }
+            return keys.map { "workspace_\($0)" }
+        }
+    }
+
+    /// Ends attribution to a workspace after the delegation closed or released it.
+    public func releaseWorkspace(requestID: String) async throws {
         try database.write { db in
             let root = try Self.entry(requestID, db: db)
-            let previous = try BusinessRecordID.number(previousWorkspaceID, kind: .workspace)
-            guard Self.isRunning(root), root["selected_workspace_id"] as Int64? == previous else {
-                throw RecordStorageError.conflict
-            }
-            return try Self.allocateWorkspace(title: title, root: root, db: db)
+            guard root["selected_workspace_id"] as Int64? != nil else { return }
+            try db.execute(
+                sql:
+                    "UPDATE writer_executions SET selected_workspace_id=NULL,request_revision=request_revision+1 WHERE id=?",
+                arguments: [root["id"] as Int64])
         }
     }
 
-    private static func allocateWorkspace(title: String, root: Row, db: Database) throws -> WriterWorkspaceRecord {
+    private static func allocateWorkspace(title: String, db: Database) throws -> WriterWorkspaceRecord {
         let now = Date().timeIntervalSince1970
-        let goal: String? = root["request_goal"]
-        var row = WriterWorkspaceRow(description: goal ?? title, title: title, createdAt: now, updatedAt: now)
+        var row = WriterWorkspaceRow(title: title, createdAt: now)
         try row.insert(db)
         guard let key = row.id,
             let stored = try Row.fetchOne(db, sql: "SELECT * FROM writer_workspaces WHERE id=?", arguments: [key])
         else { throw RecordStorageError.missingRecord }
         return try Self.workspace(stored)
-    }
-
-    public func switchWorkspace(requestID: String, from previousWorkspaceID: String, to workspaceID: String)
-        async throws
-    {
-        try database.write { db in
-            let root = try Self.entry(requestID, db: db)
-            let previous = try BusinessRecordID.number(previousWorkspaceID, kind: .workspace)
-            let target = try BusinessRecordID.number(workspaceID, kind: .workspace)
-            guard previous != target, Self.isRunning(root),
-                root["selected_workspace_id"] as Int64? == previous
-            else { throw RecordStorageError.conflict }
-            try db.execute(
-                sql: """
-                    UPDATE writer_workspaces SET workspace_state='ready',revision=revision+1
-                    WHERE id=? AND workspace_state NOT IN ('deleting','deleted') AND write_lease IS NULL
-                    """, arguments: [target])
-            guard db.changesCount == 1 else { throw RecordStorageError.conflict }
-            try db.execute(
-                sql:
-                    "UPDATE writer_executions SET selected_workspace_id=?,request_revision=request_revision+1 WHERE id=?",
-                arguments: [target, root["id"] as Int64])
-        }
     }
 
     public func acceptWriterInput(_ id: String, requestID: String, questionID: String?) async throws
@@ -227,10 +217,25 @@ extension SQLiteWriterExecutionRepository {
     public func workspaces(agent: String, before: Int64?, limit: Int) async throws -> [WriterWorkspaceRecord] {
         guard agent == "writer", (1...50).contains(limit) else { throw RecordStorageError.invalidRecord }
         return try database.read { db in
-            try Row.fetchAll(
+            let boundary =
+                before == nil
+                ? ""
+                : """
+                AND (COALESCE(w.content_updated_at,w.created_at),w.id) <
+                    (SELECT COALESCE(content_updated_at,created_at),id FROM writer_workspaces WHERE id=?)
+                """
+            var arguments = StatementArguments()
+            if let before { arguments += [before] }
+            arguments += [limit]
+            return try Row.fetchAll(
                 db,
-                sql: "SELECT * FROM writer_workspaces WHERE id<? AND workspace_state='ready' ORDER BY id DESC LIMIT ?",
-                arguments: [before ?? Int64.max, limit]
+                sql: """
+                    SELECT w.*, (SELECT COUNT(*) FROM writer_messages m
+                        WHERE m.workspace_id=w.id AND m.position>0
+                        AND json_extract(m.assistant_response_json,'$.id') IS NOT NULL) AS request_count
+                    FROM writer_workspaces w WHERE w.workspace_state='ready' \(boundary)
+                    ORDER BY COALESCE(w.content_updated_at,w.created_at) DESC,w.id DESC LIMIT ?
+                    """, arguments: arguments
             ).map(Self.workspace)
         }
     }

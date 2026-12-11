@@ -1294,6 +1294,7 @@ private actor FailOnceRecognition: SpeechRecognitionCapability {
 
 @Test(.actionCatalog, .timeLimit(.minutes(1)), arguments: [false, true])
 func speechRecognitionFailureReportsAndNextUtteranceStillPublishes(failsAtFinish: Bool) async throws {
+    // A capability failure is an error; a rejected utterance (failsAtFinish) is a "say it again" notice.
     let session = UUID().uuidString
     let context = try AgentContextRepository(
         agent: AgentID(rawValue: "speechPerception"), scope: UUID().uuidString,
@@ -1302,11 +1303,17 @@ func speechRecognitionFailureReportsAndNextUtteranceStillPublishes(failsAtFinish
         recognition: FailOnceRecognition(failsAtFinish: failsAtFinish), vad: EndpointVAD(), sessionID: session,
         speechDetection: { (3, 0.5) },
         context: context)
-    let observed = Mutex((displays: [String](), sealed: 0))
+    let observed = Mutex((displays: [String](), sealed: 0, notices: [String](), expressions: [String](), finals: 0))
     let events = AsyncStream<String>.makeStream(bufferingPolicy: .bufferingOldest(16))
     try await agent.bind(
         AgentMessaging { message, _, _ in
             if case .transcript(let text, true)? = message.perception { events.continuation.yield(text) }
+            if let recognition = message.content(as: SpeechRecognition.self), recognition.kind == .final,
+                recognition.text.isEmpty
+            {
+                observed.withLock { $0.finals += 1 }
+                if recognition.failure != nil { events.continuation.yield("failedFinal") }
+            }
             return DeliveryReport()
         })
     try await agent.start()
@@ -1319,6 +1326,14 @@ func speechRecognitionFailureReportsAndNextUtteranceStillPublishes(failsAtFinish
             }
             if case .toolCall(let call) = envelope.output {
                 if call.toolPath == "Avatar.finishTranscript" { observed.withLock { $0.sealed += 1 } }
+                if call.toolPath == "UI.Toast.show", let text = call.arguments["text"] {
+                    observed.withLock { $0.notices.append(text) }
+                    failed = true
+                    events.continuation.yield("notice")
+                }
+                if call.toolPath == "Expression.express", let emotion = call.arguments["emotion"] {
+                    observed.withLock { $0.expressions.append(emotion) }
+                }
                 if call.toolPath == "Avatar.setVoiceState", let state = call.arguments["state"] {
                     observed.withLock { $0.displays.append(state) }
                     if failed && state == "listening" {
@@ -1344,8 +1359,17 @@ func speechRecognitionFailureReportsAndNextUtteranceStillPublishes(failsAtFinish
     }
     try await processMicrophoneFixture(frame(true), using: agent)
     try await processMicrophoneFixture(frame(false), using: agent)
-    #expect(await values.next() == "error")
+    if failsAtFinish {
+        #expect(await values.next() == "notice")
+        #expect(observed.withLock { $0.notices } == [try AgentPrompts.text("SpeechPerception/Notices", "unclear")])
+        #expect(observed.withLock { $0.expressions } == ["confused"])
+    } else {
+        #expect(await values.next() == "failedFinal")
+        #expect(await values.next() == "error")
+        #expect(observed.withLock { $0.notices.isEmpty && $0.expressions.isEmpty })
+    }
     #expect(await values.next() == "listening")
+    #expect(observed.withLock { $0.finals } == 1)
     #expect(try await context.snapshot().state.phase == "listening")
     #expect(observed.withLock { $0.sealed } == 1)
     #expect(observed.withLock { $0.displays.last } == "listening")
@@ -2663,4 +2687,21 @@ func wakeNameMicrophoneMatchesBeforeEndpointAndCarriesIdentityInFinal() async th
     try await restored.recoverReplyFiles()
     #expect(try await restored.handle(.read).quietTimeoutSeconds == 120)
     #expect(try await restored.profile() == nil)
+}
+
+@Test func speechRecognitionNoticesClassifyRejectedUtterancesAndKeepFaultsAsErrors() {
+    func notice(_ domain: String, _ code: Int) -> SpeechRecognitionNotice? {
+        SpeechRecognitionNotice(NSError(domain: domain, code: code))
+    }
+    #expect(notice("SFSpeechErrorDomain", 1) == .unclear)
+    #expect(notice("SFSpeechErrorDomain", 2) == .unclearAudio)
+    #expect(notice("SFSpeechErrorDomain", 12) == .timeout)
+    #expect(notice("kAFAssistantErrorDomain", 1110) == .unclear && notice("kAFAssistantErrorDomain", 203) == .unclear)
+    for (domain, code) in [("SFSpeechErrorDomain", 7), ("SFSpeechErrorDomain", 13), ("kLSRErrorDomain", 301)] {
+        #expect(notice(domain, code) == nil)
+    }
+    #expect(SpeechRecognitionNotice(CapabilityError.unavailable("locale")) == nil)
+    let wrapped = NSError(
+        domain: "Wrapper", code: 9, userInfo: [NSUnderlyingErrorKey: NSError(domain: "SFSpeechErrorDomain", code: 1)])
+    #expect(SpeechRecognitionNotice(wrapped) == .unclear)
 }

@@ -39,6 +39,7 @@ struct ActionAppHost {
     let windows: (any WindowControlCapability)?
     let presentationInteraction: PresentationInteraction?
     let web: (any WebCapability)?
+    let workspaceRenderer: (any WorkspaceRendering)?
     let artifacts: (any ArtifactCapability)?
     let vim: VimService?
     let foregroundTasks: (any ForegroundTaskAccess)?
@@ -93,6 +94,7 @@ public enum CapabilityModules {
         windows: (any WindowControlCapability)? = nil,
         presentationInteraction: PresentationInteraction? = nil,
         web: (any WebCapability)? = nil,
+        workspaceRenderer: (any WorkspaceRendering)? = nil,
         artifacts: (any ArtifactCapability)? = nil,
         vim: VimService? = nil,
         island: (any IslandControlCapability)? = nil,
@@ -130,6 +132,7 @@ public enum CapabilityModules {
             windows: windows,
             presentationInteraction: presentationInteraction,
             web: web,
+            workspaceRenderer: workspaceRenderer,
             artifacts: artifacts,
             vim: vim,
             foregroundTasks: foregroundTasks, speaking: speaking, island: island,

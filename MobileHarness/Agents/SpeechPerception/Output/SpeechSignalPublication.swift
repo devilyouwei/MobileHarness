@@ -41,6 +41,16 @@ extension SpeechPerceptionAgent {
         try emit(.toolCall(call), input: input)
         try emit(.control("agent.finished"), input: input)
     }
+    /// Tells the user to repeat an utterance: a toast with the notice and a transient confused face.
+    func presentNotice(_ notice: SpeechRecognitionNotice, input: AgentInput) {
+        do {
+            try emit(.toolCall(try Self.toast.call(["text": try notice.text()])), input: input)
+            try emit(.toolCall(try Self.expression.call(["emotion": "confused"])), input: input)
+            try emit(.control("agent.finished"), input: input)
+        } catch {
+            reportError(error, input: input)
+        }
+    }
     /// Owns recognition phase and its local presentation.
 
     // MARK: - Output

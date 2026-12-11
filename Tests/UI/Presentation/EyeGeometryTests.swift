@@ -185,3 +185,10 @@ func replySpectrumSpansFullWidthWithOnlyDownwardColumns(width: CGFloat) {
     }
     #expect(tips.first?.y == 2 && tips.last?.y == 32)
 }
+
+@Test func confusedEyesAreUnevenAndDistinctFromThinking() {
+    let (left, right) = EyePose.pair(for: .confused)
+    #expect(left.openness < 1 && right.openness > 1)
+    #expect(left.tilt < 0 && right.tilt > 0 && left.slant < 0)
+    #expect(EyePose.pair(for: .confused) != EyePose.pair(for: .thinking))
+}

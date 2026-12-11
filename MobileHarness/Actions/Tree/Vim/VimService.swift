@@ -1,29 +1,40 @@
 import Foundation
 import FunctionContracts
 
+/// One Vim surface: the session an editor identity keeps for one open workspace.
+public struct VimSurfaceKey: Hashable, Sendable {
+    public let editorID: String
+    public let workspaceID: String
+}
+
+/// How a surface changed: content only, selected by its caller (raise its window) or closed.
+public enum VimSurfaceChange: Sendable { case changed, selected, closed }
+
 /// Caller-scoped Vim sessions over the shared workspace draft. Model cognition never enters this owner.
+/// Each open workspace keeps its own session; the selected workspace's session is the caller's active one.
 public actor VimService: ArtifactStreaming {
     let workspace: any WorkspaceDraftAccess
+    /// The active session of each editor identity, for its selected workspace.
     var sessions: [String: VimSession] = [:]
+    /// Sessions of open but unselected workspaces, keeping buffers, layout, cursors and undo history.
+    private var parked: [String: [String: VimSession]] = [:]
     private var busy: Set<String> = []
     private var admitted = 0
     private var closed = false
     private var sessionCounter = 0
     private var editingCounter = 0
-    private var observers: [UUID: @Sendable (String) -> Void] = [:]
+    private var observers: [UUID: @Sendable (VimSurfaceKey, VimSurfaceChange) -> Void] = [:]
 
     public init(workspace: any WorkspaceDraftAccess) {
         self.workspace = workspace
     }
 
     static let lifecycle: Set<String> = [
-        "searchWorkspaces", "createWorkspace", "openWorkspace", "resumeWorkspace", "renameWorkspace",
-        "describeWorkspace", "saveWorkspace", "closeWorkspace", "deleteWorkspace", "createSavepoint",
-        "compareWithSavepoint", "restoreSavepoint", "previewWorkspace", "renderWorkspace", "publishWorkspace",
+        "createWorkspace", "resumeWorkspace", "renameWorkspace", "describeWorkspace", "saveWorkspace",
+        "deselectWorkspace", "closeWorkspace", "createSavepoint", "compareWithSavepoint", "restoreSavepoint",
+        "publishWorkspace",
     ]
-    private static let readOnlyLifecycle: Set<String> = [
-        "searchWorkspaces", "openWorkspace", "compareWithSavepoint", "previewWorkspace", "describeWorkspace",
-    ]
+    private static let readOnlyLifecycle: Set<String> = ["compareWithSavepoint", "describeWorkspace"]
 
     // MARK: Admission
 
@@ -59,8 +70,8 @@ public actor VimService: ArtifactStreaming {
 
     // MARK: Observation
 
-    /// Register a change observer. It receives the editor identity whose snapshot changed.
-    public func observe(_ observer: @escaping @Sendable (String) -> Void) -> UUID {
+    /// Register a change observer. It receives the surface whose snapshot changed and how.
+    public func observe(_ observer: @escaping @Sendable (VimSurfaceKey, VimSurfaceChange) -> Void) -> UUID {
         let id = UUID()
         observers[id] = observer
         return id
@@ -68,8 +79,18 @@ public actor VimService: ArtifactStreaming {
 
     public func stopObserving(_ id: UUID) { observers[id] = nil }
 
-    func publish(_ editorID: String) {
-        for observer in observers.values { observer(editorID) }
+    /// Publishes the caller's active surface.
+    func publish(_ editorID: String, change: VimSurfaceChange = .changed) {
+        guard let session = sessions[editorID] else { return }
+        notify(Self.key(session), change)
+    }
+
+    private func notify(_ key: VimSurfaceKey, _ change: VimSurfaceChange) {
+        for observer in observers.values { observer(key, change) }
+    }
+
+    static func key(_ session: VimSession) -> VimSurfaceKey {
+        .init(editorID: session.editorID, workspaceID: session.workspaceID)
     }
 
     func context(editorID: String) -> VimContext? {
@@ -89,7 +110,17 @@ public actor VimService: ArtifactStreaming {
 
     func surface(editorID: String) -> VimSession? { sessions[editorID] }
 
-    public var editorIDs: [String] { Array(sessions.keys) }
+    /// The session of one surface, active or parked.
+    func session(_ key: VimSurfaceKey) -> VimSession? {
+        if let active = sessions[key.editorID], active.workspaceID == key.workspaceID { return active }
+        return parked[key.editorID]?[key.workspaceID]
+    }
+
+    public var surfaceKeys: [VimSurfaceKey] {
+        sessions.values.map(Self.key) + parked.values.flatMap { $0.values.map(Self.key) }
+    }
+
+    private var sessionCount: Int { sessions.count + parked.values.reduce(0) { $0 + $1.count } }
 
     // MARK: Dispatch
 
@@ -103,11 +134,22 @@ public actor VimService: ArtifactStreaming {
         if session.insert != nil,
             ![
                 "inspect", "insertText", "finishInsert", "cancelInsert", "listBuffers", "listLayout", "listFiles",
-                "showTree",
+                "showTree", "viewLines",
             ].contains(function)
         {
             throw VimError.editingBusy
         }
+        let original = session
+        do {
+            return try await execute(function, args: args, session: &session)
+        } catch let error as VimError where error.isEditorError {
+            return try recordEditorError(error, in: original, operation: function)
+        }
+    }
+
+    /// Runs one Vim Action against the caller's session.
+    private func execute(_ function: String, args: [String: String], session: inout VimSession) async throws -> String {
+        let editorID = session.editorID
         switch function {
         case "inspect":
             let reference = session.reference()
@@ -241,17 +283,51 @@ public actor VimService: ArtifactStreaming {
         }
     }
 
+    /// A command that failed the way it does in Vim, such as a missing pattern or an unknown command, is an editor
+    /// message and not an Action failure: the text stays as it was, the message line shows the error and the model
+    /// receives it as the result.
+    func recordEditorError(_ error: VimError, in original: VimSession, operation: String) throws -> String {
+        var session = original
+        session.state.message = error.editorMessage
+        session.state.messageIsError = true
+        session.sequence += 1
+        session.lastOperation = operation
+        let reference = session.reference()
+        sessions[session.editorID] = session
+        publish(session.editorID)
+        let state = session.machineState
+        let window = state.activeWindowID.flatMap { state.windows[$0] }
+        let buffer = window?.bufferID.flatMap { state.buffers[$0] }
+        return try encode(
+            Receipt(
+                operation: operation, sequence: session.sequence, outcome: "error", reference: reference,
+                mode: state.mode.rawValue, path: buffer?.path,
+                cursor: buffer != nil
+                    ? window.map { .init(line: $0.cursor.line + 1, column: $0.cursor.column + 1) } : nil,
+                changedRanges: [], saved: nil, message: error.editorMessage,
+                note: "Nothing was changed. This is an editor message, as in Vim; choose another command.",
+                errorCode: error.code))
+    }
+
     // MARK: Workspace lifecycle
 
     private func lifecycle(_ function: String, editorID: String, invocation: any FunctionInput) async throws -> String {
         if let session = sessions[editorID], session.insert != nil, !Self.readOnlyLifecycle.contains(function) {
             throw VimError.editingBusy
         }
+        let target = invocation.call.parameters["workspaceID"]
         let result = try await workspace.perform(invocation: invocation)
         switch function {
-        case "closeWorkspace", "createWorkspace", "resumeWorkspace":
-            sessions[editorID] = nil
-            publish(editorID)
+        case "createWorkspace", "resumeWorkspace":
+            park(editorID)
+            await prune(editorID)
+            _ = try? await sync(editorID)
+            publish(editorID, change: .selected)
+        case "deselectWorkspace":
+            park(editorID)
+        case "closeWorkspace":
+            if let id = target ?? sessions[editorID]?.workspaceID { close(.init(editorID: editorID, workspaceID: id)) }
+            await prune(editorID)
         case "saveWorkspace":
             if var session = sessions[editorID] {
                 markSaved(&session)
@@ -271,21 +347,54 @@ public actor VimService: ArtifactStreaming {
         }
     }
 
-    /// Read the caller's draft and bring the session up to date with it.
+    /// Moves the caller's active session aside when its workspace is no longer selected.
+    private func park(_ editorID: String) {
+        guard let session = sessions.removeValue(forKey: editorID) else { return }
+        parked[editorID, default: [:]][session.workspaceID] = session
+        notify(Self.key(session), .changed)
+    }
+
+    private func close(_ key: VimSurfaceKey) {
+        if sessions[key.editorID]?.workspaceID == key.workspaceID {
+            sessions[key.editorID] = nil
+        } else if parked[key.editorID]?.removeValue(forKey: key.workspaceID) == nil {
+            return
+        }
+        if parked[key.editorID]?.isEmpty == true { parked[key.editorID] = nil }
+        notify(key, .closed)
+    }
+
+    /// Drops sessions of workspaces the shared editing service no longer holds open for the caller.
+    private func prune(_ editorID: String) async {
+        let open = await workspace.openWorkspaceIDs(editorID: editorID)
+        for id in parked[editorID].map({ Array($0.keys) }) ?? [] where !open.contains(id) {
+            close(.init(editorID: editorID, workspaceID: id))
+        }
+        if let active = sessions[editorID], !open.contains(active.workspaceID) { close(Self.key(active)) }
+    }
+
+    /// Read the caller's draft and bring the session for the selected workspace up to date with it.
     private func sync(_ editorID: String) async throws -> VimSession {
         guard let draft = try await workspace.draft(editorID: editorID) else {
-            if sessions.removeValue(forKey: editorID) != nil { publish(editorID) }
+            park(editorID)
             throw VimError.missingWorkspace
         }
-        if var session = sessions[editorID], session.workspaceID == draft.workspaceID {
-            if session.generation != draft.generation {
+        if sessions[editorID]?.workspaceID != draft.workspaceID {
+            park(editorID)
+            if let resumed = parked[editorID]?.removeValue(forKey: draft.workspaceID) {
+                if parked[editorID]?.isEmpty == true { parked[editorID] = nil }
+                sessions[editorID] = resumed
+            }
+        }
+        if var session = sessions[editorID] {
+            if session.generation != draft.generation || session.readOnly != draft.readOnly {
                 session.reconcile(with: draft)
                 sessions[editorID] = session
                 publish(editorID)
             }
             return session
         }
-        guard sessions[editorID] != nil || sessions.count < VimLimits.sessions else { throw VimError.vimCapacity }
+        guard sessionCount < VimLimits.sessions else { throw VimError.vimCapacity }
         sessionCounter += 1
         let session = VimSession(id: "vim_session_\(sessionCounter)", editorID: editorID, draft: draft)
         sessions[editorID] = session
@@ -303,7 +412,8 @@ public actor VimService: ArtifactStreaming {
         let files = state.textFiles
         var saved = false
         let entry = state.entry
-        if files != session.committedFiles || entry != session.state.entry {
+        let textChanged = files != session.committedFiles || entry != session.state.entry
+        if textChanged {
             do {
                 session.generation = try await workspace.commitDraft(
                     editorID: session.editorID, expecting: session.generation, files: files, entry: entry)
@@ -321,7 +431,8 @@ public actor VimService: ArtifactStreaming {
         }
         session.sequence += 1
         session.lastOperation = operation
-        let receipt = receipt(&session, operation: operation, changes: machine.changedRanges, saved: saved)
+        let receipt = receipt(
+            &session, operation: operation, changes: machine.changedRanges, saved: saved, textChanged: textChanged)
         sessions[session.editorID] = session
         publish(session.editorID)
         return try encode(receipt)
@@ -338,10 +449,15 @@ public actor VimService: ArtifactStreaming {
         let changedRanges: [[String: String]]
         let saved: Bool?
         let message: String?
+        /// Present when a command touched lines but the text ended up identical to before.
+        let note: String?
+        /// Stable code of an editor error; the outcome is then `error`.
+        var errorCode: String? = nil
     }
 
     private func receipt(
-        _ session: inout VimSession, operation: String, changes: [String: ClosedRange<Int>], saved: Bool
+        _ session: inout VimSession, operation: String, changes: [String: ClosedRange<Int>], saved: Bool,
+        textChanged: Bool
     )
         -> Receipt
     {
@@ -353,10 +469,14 @@ public actor VimService: ArtifactStreaming {
             operation: operation, sequence: session.sequence, outcome: "completed", reference: reference,
             mode: state.mode.rawValue, path: buffer?.path,
             cursor: buffer != nil ? window.map { .init(line: $0.cursor.line + 1, column: $0.cursor.column + 1) } : nil,
-            changedRanges: changes.sorted { $0.key < $1.key }.map {
-                ["path": $0.key, "firstLine": String($0.value.lowerBound), "lastLine": String($0.value.upperBound)]
-            },
-            saved: saved ? true : nil, message: state.message)
+            changedRanges: !textChanged
+                ? []
+                : changes.sorted { $0.key < $1.key }.map {
+                    ["path": $0.key, "firstLine": String($0.value.lowerBound), "lastLine": String($0.value.upperBound)]
+                },
+            saved: saved ? true : nil, message: state.message,
+            note: !textChanged && !changes.isEmpty
+                ? "No net change: the text is identical to before. Read the line and choose a different edit." : nil)
     }
 
     // MARK: Insertion
@@ -501,36 +621,48 @@ public actor VimService: ArtifactStreaming {
         await workspace.revoke(editorID: editorID)
     }
 
+    public func settle(editorID: String) async throws {
+        if var session = sessions[editorID], let insert = session.insert {
+            _ = try? cancelInsert(&session, id: insert.id)
+            sessions[editorID] = session
+            publish(editorID)
+        }
+        try await workspace.settle(editorID: editorID)
+    }
+
     public func release(editorID: String) async throws {
         if var session = sessions[editorID], let insert = session.insert {
             _ = try? cancelInsert(&session, id: insert.id)
         }
-        sessions[editorID] = nil
-        publish(editorID)
+        for key in surfaceKeys where key.editorID == editorID { close(key) }
         try await workspace.release(editorID: editorID)
-    }
-
-    public func snapshot(editorID: String) async throws -> Data? {
-        try await workspace.snapshot(editorID: editorID)
     }
 
     public func shutdown() {
         closed = true
         sessions.removeAll()
+        parked.removeAll()
         observers.removeAll()
     }
 
     // MARK: Native input
 
-    /// Run keys typed on the native surface against the displayed sequence.
-    public func nativeKeys(editorID: String, keys: String, sequence: Int) async throws {
+    /// Run keys typed on the native surface against the displayed sequence. Only the selected workspace accepts input.
+    public func nativeKeys(_ key: VimSurfaceKey, keys: String, sequence: Int) async throws {
+        let editorID = key.editorID
         try await admit(editorID) {
             var session = try await self.sync(editorID)
+            guard session.workspaceID == key.workspaceID else { throw VimError.notSelected }
             guard session.insert == nil else { throw VimError.editingBusy }
             guard session.sequence == sequence else { throw VimError.staleReference }
-            var machine = session.machine()
-            try machine.run(try VimKeyNotation.parse(keys))
-            _ = try await self.commit(&session, machine, operation: "nativeInput")
+            let original = session
+            do {
+                var machine = session.machine()
+                try machine.run(try VimKeyNotation.parse(keys))
+                _ = try await self.commit(&session, machine, operation: "nativeInput")
+            } catch let error as VimError where error.isEditorError {
+                _ = try self.recordEditorError(error, in: original, operation: "nativeInput")
+            }
         }
     }
 

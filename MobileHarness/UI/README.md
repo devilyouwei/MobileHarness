@@ -57,7 +57,7 @@ A view submits a typed request. Its consumer executes the operation and returns 
 
 The root retains native lifecycle and presentation objects without exporting a model State tree. Actions Apps own read-only State projection. RuntimeLog retains its native display reader. Credential drafts never enter public App State.
 
-WriterRecordsControlling returns records and explicit page cursors. Settings retains loaded pages across navigation. [Writer records](Settings/README.md#writer-records-and-workspaces)
+WriterRecordsControlling supplies a live workspace activity snapshot, record pages and explicit cursors. Settings retains loaded pages across navigation. [Writer records](Settings/README.md#writer-records-and-workspaces)
 
 ## Internal flow
 

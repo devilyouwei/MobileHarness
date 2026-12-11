@@ -4,6 +4,12 @@ import ModelKit
 import StorageChat
 import StorageCore
 
+/// A resumed delegation: whole call/result groups of the conversation, and host notices for `Writer.runtime`.
+struct WriterRestoredContext {
+    var messages: [ChatMessage] = []
+    var notices: [WriterRuntimeState.Kind: String] = [:]
+}
+
 /// Writer-owned audit journal backed by its private message store and the shared log port.
 public actor WriterHistory {
     private var progressValues: [String: WriterRequestProgress] = [:]
@@ -24,7 +30,8 @@ public actor WriterHistory {
         self.goal = goal
         self.toolPaths = toolPaths
     }
-    public func restoredContext(domain: String? = nil, availableTools: Set<String>? = nil) async throws -> [ChatMessage]
+    func restoredContext(domain: String? = nil, availableTools: Set<String>? = nil) async throws
+        -> WriterRestoredContext
     {
         let archive = try await store.readCurrent()
         let controls = archive.current.turns.flatMap { $0.modelRequests ?? [] }.filter {
@@ -32,24 +39,16 @@ public actor WriterHistory {
                 && $0.decisionMetadata?.mode == "Control request"
                 && (domain == nil || $0.producerMetadata?["controlDomain"] == domain)
         }
-        guard let last = controls.last else { return [] }
+        guard let last = controls.last else { return WriterRestoredContext() }
         var messages: [ChatMessage] = []
-        var previousInput: String?
+        var evidenceNotes: [String] = []
         for record in controls {
-            if record.input != previousInput {
-                messages.append(.init(role: .user, content: record.input))
-                previousInput = record.input
-            }
             if let availableTools, record.toolCalls.contains(where: { !availableTools.contains($0.name) }) {
                 let evidence = record.toolCalls.filter { $0.state != .received }.map {
                     $0.name + " " + $0.argumentsJSON + "\n" + ($0.output ?? $0.error ?? "")
                 }
                 let body = ([record.response] + evidence).filter { !$0.isEmpty }.joined(separator: "\n")
-                if !body.isEmpty {
-                    messages.append(
-                        .init(
-                            role: .assistant, content: try AgentPrompts.text("Writer/Recovery", "earlierTools") + body))
-                }
+                if !body.isEmpty { evidenceNotes.append(body) }
                 continue
             }
             // Restore only complete call/result groups from durable business evidence.
@@ -70,14 +69,16 @@ public actor WriterHistory {
                 messages.append(.init(role: .assistant, content: record.response))
             }
         }
+        var notices: [WriterRuntimeState.Kind: String] = [:]
         if last.state == .failed, let failure = last.failureDiagnostic {
-            messages.append(
-                .init(
-                    role: .assistant,
-                    content: try AgentPrompts.text("Writer/Recovery", "previousFailure")
-                        + String(decoding: try JSONEncoder().encode(failure), as: UTF8.self)
-                        + (try AgentPrompts.text("Writer/Recovery", "restoreGuidance"))
-                ))
+            notices[.recovery] =
+                try AgentPrompts.text("Writer/Recovery", "previousFailure")
+                + String(decoding: try JSONEncoder().encode(failure), as: UTF8.self)
+                + (try AgentPrompts.text("Writer/Recovery", "restoreGuidance"))
+        }
+        if !evidenceNotes.isEmpty {
+            notices[.recoveredEvidence] =
+                try AgentPrompts.text("Writer/Recovery", "earlierTools") + evidenceNotes.joined(separator: "\n")
         }
         // Trim whole assistant/tool groups; never keep an orphan tool response.
         while messages.count > 24
@@ -94,7 +95,7 @@ public actor WriterHistory {
             messages.removeFirst()
             while messages.first?.role == .tool { messages.removeFirst() }
         }
-        return messages
+        return WriterRestoredContext(messages: messages, notices: notices)
     }
     public func begin(
         _ request: ChatRequest, phase: String, attempt: Int = 1, path: String? = nil, domain: String? = nil
@@ -103,7 +104,8 @@ public actor WriterHistory {
     {
         let ownerID = try await store.readCurrent().current.id
         let workspaceID = domain.flatMap { value in
-            value.hasPrefix("workspace:") ? WorkspaceID(rawValue: String(value.dropFirst("workspace:".count))) : nil
+            value.hasPrefix("editing:")
+                ? WorkspaceID(rawValue: String(value.dropFirst("editing:".count).prefix { $0 != "#" })) : nil
         }?.rawValue
         let id = UUID().uuidString
         let label = "\(phase) · \(workspaceID ?? ownerID)\n" + String(goal.prefix(600))

@@ -650,6 +650,38 @@
         "render"
       ],
       "windowRule": "none"
+    },
+    {
+      "id": "R01-start-button-repair",
+      "goal": "修复现有计分小游戏：点击开始后应显示运行中。保持现有页面、按钮样式和交互代码。",
+      "entry": "index.html",
+      "resumeSeed": "计分游戏",
+      "targetSeed": "计分游戏",
+      "counter": true,
+      "noNewWorkspace": true,
+      "domContains": [
+        "运行中"
+      ],
+      "unchangedFiles": [
+        "index.html",
+        "game.js"
+      ],
+      "requiredCommands": [
+        "render",
+        "finish"
+      ],
+      "seeds": [
+        {
+          "name": "计分游戏",
+          "title": "计分游戏",
+          "entry": "index.html",
+          "files": {
+            "index.html": "<!doctype html><meta charset=\"utf-8\"><button id=\"increment\">开始</button><p id=\"status\">等待中</p><script src=\"config.js\"></script><script src=\"game.js\"></script>",
+            "game.js": "if(window.settings) document.querySelector('#increment').onclick=()=>document.querySelector('#status').textContent=settings.label;",
+            "config.js": "window.settings={\n speed: 2 // 速度,\n label: '运行中'\n};"
+          }
+        }
+      ]
     }
   ]
 }

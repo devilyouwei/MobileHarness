@@ -28,7 +28,7 @@ import Testing
             var nested = AssistantTaskRow(conversationID: conversation.id!, description: "Nested", startedAt: 2)
             try nested.insert(db)
         }
-        var writer = WriterWorkspaceRow(description: "Independent", createdAt: 1, updatedAt: 1)
+        var writer = WriterWorkspaceRow(title: "Independent", createdAt: 1)
         try writer.insert(db)
         var message = AssistantMessageRow(
             inputKey: "input", rootInputKey: "input", position: 1, createdAt: 1, updatedAt: 1,
@@ -54,7 +54,7 @@ import Testing
 @Test func workspaceIndexReplacementRollsBackWhenACompositeKeyIsDuplicated() async throws {
     let repository = try SQLiteRepositories.temporary()
     try repository.database.write { db throws -> Void in
-        var task = WriterWorkspaceRow(description: "draft", createdAt: 1, updatedAt: 1)
+        var task = WriterWorkspaceRow(title: "draft", createdAt: 1)
         try task.insert(db)
         try WorkspaceFileRow.replace(
             db, workspaceID: 1, files: [.init(path: "original", bytes: 1, fingerprint: "original")])
@@ -599,4 +599,41 @@ private func beginNext(_ records: SQLiteRepositories) async throws -> WriterRequ
     let encoded = String(decoding: try JSONEncoder().encode(evidence), as: UTF8.self)
     #expect(encoded.contains(#""interrupt":true"#) && !encoded.contains("decision"))
     #expect(try decode(encoded).interrupt == true)
+}
+
+@Test func failedWriterHistoryKeepsRepairEvidenceAndOmitsEmptyEdits() async throws {
+    let records = try SQLiteRepositories.temporary()
+    let fixture = try await records.seedDelegation(
+        workspaceID: nil, goal: "Repair button", input: "Repair button", sourceDialog: nil, agent: "writer")
+    try await records.writerExecutions.prepareWorkspace(
+        workspaceID: fixture.id, delegateID: fixture.delegateID, agent: "writer")
+    let scope = try records.writerMessages.current().id
+    _ = try records.writerMessages.beginMessage(
+        ownerID: scope,
+        identity: .init(clientID: "a", inputID: "a", role: "assistant", kind: "response", order: 1, date: Date()))
+    try await records.endSeedDelegation(fixture.delegateID, status: "failed", failure: "Tool correction")
+    let receipts = [
+        ["name": "replace", "state": "completed", "output": "[]"],
+        ["name": "keys", "state": "completed", "output": #"{ "changedRanges": [] }"#],
+        [
+            "name": "render", "state": "completed",
+            "output": #"{"status":"errors","diagnostics":"config.js:3: SyntaxError"}"#,
+        ],
+    ]
+    for blocked in [false, true] {
+        let calls = receipts + (blocked ? [["name": "replace", "state": "failed", "error": "editCycle: game.js"]] : [])
+        let json = String(decoding: try JSONEncoder().encode(calls), as: UTF8.self)
+        try records.database.write { db in
+            try db.execute(sql: "UPDATE writer_messages SET tool_calls_json=?", arguments: [json])
+        }
+        let history = try await records.writerExecutions.workspaceHistory(
+            workspaceID: fixture.workspaceID, excluding: "next", limit: 5, editTools: ["replace", "keys"])
+        #expect(history.count == 1)
+        #expect(history.first?.editCalls == 0)
+        #expect(
+            history.first?.repairEvidence
+                == (blocked
+                    ? "render: config.js:3: SyntaxError\neditCycle: game.js" : "render: config.js:3: SyntaxError"))
+    }
+    try await records.shutdown()
 }

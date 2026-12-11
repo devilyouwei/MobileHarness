@@ -1,5 +1,6 @@
 import Foundation
 import FunctionContracts
+import StorageCore
 import UI
 
 @Node(path: "Web", doc: "Web")
@@ -8,24 +9,29 @@ public final class WebActionApp: CapabilityModule, CompiledActionApp {
         [
             WebActionApp(
                 page: host.web.map { BrowserPage(web: $0) },
-                view: host.ui.map { WebView(ui: $0) })
+                view: host.ui.map { WebView(ui: $0) }, workspaces: host.workspaceRenderer)
         ]
     }
 
     private let pageSource: BrowserPage?
     private let viewSource: WebView?
+    private let workspaceSource: (any WorkspaceRendering)?
     init(
         page: BrowserPage? = nil,
-        view: WebView? = nil
+        view: WebView? = nil,
+        workspaces: (any WorkspaceRendering)? = nil
     ) {
         self.pageSource = page
         self.viewSource = view
+        self.workspaceSource = workspaces
     }
 
     public var definitions: [ActionFunction] {
         nodeFunctions.filter { function in
             switch function.path.function {
             case "tap", "browse", "snapshot", "inspect", "navigate": return pageSource != nil
+            case "openWorkspace", "renderWorkspace", "previewWorkspace", "closeWorkspace":
+                return workspaceSource != nil
             default: return false
             }
         }
@@ -36,6 +42,7 @@ public final class WebActionApp: CapabilityModule, CompiledActionApp {
             switch state.declaration.path.function {
             case "screenshot": return pageSource != nil
             case "pages": return viewSource != nil
+            case "workspaces": return workspaceSource != nil
             default: return false
             }
         }
@@ -99,4 +106,46 @@ public final class WebActionApp: CapabilityModule, CompiledActionApp {
         return try await source.navigate(invocation: invocation)
     }
 
+    // MARK: Workspace render windows
+
+    @State(name: "workspaces", type: [WebWorkspaceFacts].stateSchema)
+    public func workspaces() async throws -> MultimodalContextSnapshot {
+        guard let source = workspaceSource else { throw ActionExecutionError.invalidInvocation }
+        return try ActionStateProjection.snapshot(await source.workspaceFacts())
+    }
+
+    @Action(name: "openWorkspace", parameters: [.init("workspaceID")], timeout: .seconds(60))
+    public func openWorkspace(invocation: any FunctionInput) async throws -> String {
+        try await renderer().open(try Self.workspace(invocation))
+    }
+
+    @Action(name: "renderWorkspace", parameters: [.init("workspaceID")], timeout: .seconds(60))
+    public func renderWorkspace(invocation: any FunctionInput) async throws -> String {
+        try await renderer().render(try Self.workspace(invocation))
+    }
+
+    @Action(name: "previewWorkspace", parameters: [.init("workspaceID")], timeout: .seconds(60))
+    public func previewWorkspace(invocation: any FunctionInput) async throws -> String {
+        try await renderer().preview(try Self.workspace(invocation))
+    }
+
+    @Action(name: "closeWorkspace", parameters: [.init("workspaceID")], timeout: .seconds(60))
+    public func closeWorkspace(invocation: any FunctionInput) async throws -> String {
+        let id = try Self.workspace(invocation)
+        try await renderer().close(id)
+        return String(
+            decoding: try JSONEncoder().encode(["workspaceID": id.rawValue, "status": "closed"]), as: UTF8.self)
+    }
+
+    private func renderer() throws -> any WorkspaceRendering {
+        guard let workspaceSource else { throw ActionExecutionError.invalidInvocation }
+        return workspaceSource
+    }
+
+    private static func workspace(_ invocation: any FunctionInput) throws -> WorkspaceID {
+        guard let raw = invocation.call.parameters["workspaceID"], let id = WorkspaceID(rawValue: raw) else {
+            throw ActionExecutionFailure(code: .invalidArguments, message: "workspaceID must be workspace_N.")
+        }
+        return id
+    }
 }

@@ -7,7 +7,9 @@ import Foundation
 public protocol WorkspaceDraftAccess: ArtifactStreaming {
     /// Run a workspace lifecycle Action, such as create, open, save, render or publish, for its caller.
     func perform(invocation: any FunctionInput) async throws -> String
-    /// The caller's current draft, or nil when it has no open workspace.
+    /// The workspaces open for the caller, selected or not.
+    func openWorkspaceIDs(editorID: String) async -> Set<String>
+    /// The caller's selected draft, or nil when no workspace is selected.
     func draft(editorID: String) async throws -> WorkspaceDraftSnapshot?
     /// Replace the caller's text files when the draft is still at `generation`. Returns the new generation.
     func commitDraft(editorID: String, expecting generation: Int, files: [String: String], entry: String)

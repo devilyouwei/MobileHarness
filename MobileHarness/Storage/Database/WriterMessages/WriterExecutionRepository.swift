@@ -4,9 +4,8 @@ import StorageCore
 public protocol WriterExecutionRepository: Sendable {
     var storageScope: UUID { get }
     func createWorkspace(requestID: String, title: String) async throws -> WriterWorkspaceRecord
-    func createWorkspace(requestID: String, title: String, replacing previousWorkspaceID: String) async throws
-        -> WriterWorkspaceRecord
-    func switchWorkspace(requestID: String, from previousWorkspaceID: String, to workspaceID: String) async throws
+    func releaseWorkspace(requestID: String) async throws
+    func workspaceIDs(requestID: String) async throws -> [String]
     func delegations(before: UInt64?, limit: Int) async throws -> [WriterRequestRecord]
     func delegationCount() async throws -> Int
     func selectWorkspace(requestID: String, workspaceID: String) async throws -> WriterWorkspaceRecord
@@ -17,6 +16,9 @@ public protocol WriterExecutionRepository: Sendable {
     func workspaces(agent: String, before: Int64?, limit: Int) async throws -> [WriterWorkspaceRecord]
     func workspace(_ id: String, agent: String) async throws -> WriterWorkspaceRecord
     func requests(_ id: String, agent: String) async throws -> [WriterRequestRecord]
+    /// Finished delegations that recorded messages in a workspace, oldest first, excluding one delegation.
+    func workspaceHistory(workspaceID: String, excluding delegateID: String, limit: Int, editTools: [String])
+        async throws -> [WriterWorkspaceHistoryRecord]
     func requestStatus(_ delegateID: String, agent: String) async throws -> String?
     func request(_ delegateID: String, agent: String) async throws -> WriterRequestRecord
     func completeRequest(
@@ -31,7 +33,23 @@ public protocol WriterExecutionRepository: Sendable {
     func acceptWriterCancellation(_ id: String, requestID: String, reason: String) async throws -> Bool
 }
 
+/// A finished delegation as one workspace saw it. `editCalls` counts that delegation's completed edit-tool calls
+/// attributed to the workspace, which can be nonzero even when the delegation as a whole failed.
+public struct WriterWorkspaceHistoryRecord: Sendable {
+    public let request: WriterRequestRecord
+    public let editCalls: Int
+    public let repairEvidence: String?
+    public init(request: WriterRequestRecord, editCalls: Int, repairEvidence: String? = nil) {
+        self.repairEvidence = repairEvidence
+        self.request = request
+        self.editCalls = editCalls
+    }
+}
+
 extension WriterExecutionRepository {
+    public func workspaceHistory(workspaceID: String, excluding delegateID: String, limit: Int, editTools: [String])
+        async throws -> [WriterWorkspaceHistoryRecord]
+    { [] }
     public func delegations(before: UInt64?, limit: Int) async throws -> [WriterRequestRecord] {
         throw RecordStorageError.invalidRecord
     }
@@ -39,16 +57,8 @@ extension WriterExecutionRepository {
     public func createWorkspace(requestID: String, title: String) async throws -> WriterWorkspaceRecord {
         throw RecordStorageError.invalidRecord
     }
-    public func createWorkspace(requestID: String, title: String, replacing previousWorkspaceID: String) async throws
-        -> WriterWorkspaceRecord
-    {
-        throw RecordStorageError.invalidRecord
-    }
-    public func switchWorkspace(requestID: String, from previousWorkspaceID: String, to workspaceID: String)
-        async throws
-    {
-        throw RecordStorageError.invalidRecord
-    }
+    public func releaseWorkspace(requestID: String) async throws { throw RecordStorageError.invalidRecord }
+    public func workspaceIDs(requestID: String) async throws -> [String] { [] }
     public func selectWorkspace(requestID: String, workspaceID: String) async throws -> WriterWorkspaceRecord {
         throw RecordStorageError.invalidRecord
     }

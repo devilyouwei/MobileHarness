@@ -196,6 +196,8 @@ enum WriterDiagnostics {
         case .invalidOutput: message = "Model output violated the Writer protocol."
         case .unavailable: message = "A capability required by Writer is unavailable."
         case .cancelled: message = "The Writer task was cancelled."
+        case .stalled:
+            message = "Writer stopped after many editing rounds without changes. The draft was kept unpublished."
         }
         return .init(
             category: value == .unsupportedModel ? "configuration" : "workflow",

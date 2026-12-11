@@ -79,6 +79,7 @@ public struct WriterBackgroundExecution: Sendable {
             communications: communications,
             startBackground: startBackground, language: language, editingBackend: editingBackend)
         records?.language = language
+        records?.agent = agent
         self.manager = manager
         self.output = output
     }

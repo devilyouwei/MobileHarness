@@ -71,10 +71,15 @@ async def run(args):
         if not selected.issubset({c['id'] for c in cases}):raise ValueError('Unknown case')
         cases = [c for c in cases if c['id'] in selected]
     config = json.loads(args.prompt.read_text())
-    model = await chat_model(json.loads(args.config.read_text()), args.timeout)
+    model_config = json.loads(args.config.read_text())
+    if args.qwen_thinking is not None:
+        if model_config.get('backend') != 'cloud' or not model_config.get('model', '').startswith('qwen'):
+            raise ValueError('--qwen-thinking requires a Qwen cloud model')
+        model_config.setdefault('options', {})['enable_thinking'] = args.qwen_thinking == 'on'
+    model = await chat_model(model_config, args.timeout)
     return await run_cases(cases, lambda c: evaluate_case(c, model, config['system'], args.request_limit),
         args.output, timeout=args.timeout, provenance=dict(inputSHA256=digest(args.input),
-            promptSHA256=digest(args.prompt), configSHA256=digest(args.config), runnerSHA256=digest(__file__)))
+            promptSHA256=digest(args.prompt), configSHA256=digest(args.config), qwenThinking=args.qwen_thinking, runnerSHA256=digest(__file__)))
 
 
 def main():
@@ -84,6 +89,7 @@ def main():
     p.add_argument('--config',type=Path,required=True);p.add_argument('--output',type=Path,required=True)
     p.add_argument('--cases');p.add_argument('--request-limit',type=positive,default=24)
     p.add_argument('--timeout',type=positive,default=300)
+    p.add_argument('--qwen-thinking', choices=('off','on'), help='Override enable_thinking for a paired Qwen experiment')
     args=p.parse_args()
     if args.output.exists():p.error('Output must be new')
     return asyncio.run(run(args))

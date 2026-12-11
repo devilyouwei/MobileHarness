@@ -2,6 +2,17 @@
   "sourceLanguage": "en",
   "version": "1.0",
   "strings": {
+    "%@ workspaces": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 个工作区"
+          }
+        }
+      }
+    },
     "%d seconds": {
       "extractionState": "manual",
       "localizations": {
@@ -13,6 +24,17 @@
         }
       }
     },
+    "1 workspace": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 个工作区"
+          }
+        }
+      }
+    },
     "Enter quiet mode after silence": {
       "extractionState": "manual",
       "localizations": {
@@ -20,6 +42,94 @@
           "stringUnit": {
             "state": "translated",
             "value": "无有效语音后进入安静状态"
+          }
+        }
+      }
+    },
+    "Opened": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已打开"
+          }
+        }
+      }
+    },
+    "Last modified": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最近修改"
+          }
+        }
+      }
+    },
+    "Not open": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未打开"
+          }
+        }
+      }
+    },
+    "Last run failed": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上次出错"
+          }
+        }
+      }
+    },
+    "Last run cancelled": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上次取消"
+          }
+        }
+      }
+    },
+    "No active workspace": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂无进行中的工作区"
+          }
+        }
+      }
+    },
+    "Idle": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "空闲"
+          }
+        }
+      }
+    },
+    "Last modified %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最近修改 %@"
           }
         }
       }
@@ -42,6 +152,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "我在"
+          }
+        }
+      }
+    },
+    "Selecting a workspace…": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在选择工作区…"
+          }
+        }
+      }
+    },
+    "Status unavailable": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "状态不可用"
           }
         }
       }
@@ -4633,13 +4765,24 @@
         }
       }
     },
-    "Messages before entering the workspace": {
+    "Working": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "进行中"
+          }
+        }
+      }
+    },
+    "Workspace entry": {
       "extractionState": "extracted",
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "进入工作区前的消息"
+            "value": "工作区入口"
           }
         }
       }
@@ -5216,17 +5359,6 @@
         }
       }
     },
-    "Open existing project": {
-      "extractionState": "manual",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "打开已有作品"
-          }
-        }
-      }
-    },
     "Open existing workspace": {
       "extractionState": "manual",
       "localizations": {
@@ -5799,17 +5931,6 @@
         }
       }
     },
-    "Project presentation handled": {
-      "extractionState": "manual",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已处理作品呈现请求"
-          }
-        }
-      }
-    },
     "Project renamed": {
       "extractionState": "manual",
       "localizations": {
@@ -5839,17 +5960,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "作品已保存，未进行视觉验证"
-          }
-        }
-      }
-    },
-    "Project window opened.": {
-      "extractionState": "extracted",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已打开作品窗口。"
           }
         }
       }
@@ -11838,6 +11948,61 @@
           "stringUnit": {
             "state": "translated",
             "value": "背景噪音太大，请稍作停顿，再说一遍名字。"
+          }
+        }
+      }
+    },
+    "Workspace opened.": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "工作区已打开。"
+          }
+        }
+      }
+    },
+    "Close workspace": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关闭工作区"
+          }
+        }
+      }
+    },
+    "Project library page changed": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "作品库已翻页"
+          }
+        }
+      }
+    },
+    "Turn the project library page": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "翻到作品库的另一页"
+          }
+        }
+      }
+    },
+    "Workspace closed": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "工作区已关闭"
           }
         }
       }

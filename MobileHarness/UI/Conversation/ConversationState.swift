@@ -22,7 +22,7 @@ public enum VoicePhase: String, CaseIterable, Sendable, Equatable {
 }
 
 public enum EyeExpression: String, CaseIterable, Sendable {
-    case clear, closed, loading, smile, happy, laugh, thinking, surprised, sad, love, angry, scared, playful
+    case clear, closed, loading, smile, happy, laugh, thinking, confused, surprised, sad, love, angry, scared, playful
 }
 
 /// MainActor presentation values and public rendering ports; module services own business sessions.

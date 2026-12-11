@@ -5,6 +5,12 @@
 
 - [Writer 文件读取参数兼容](Writer-Read-Integer-Arguments.md)：处理模型将文件读取范围输出为 JSON 整数后反复重试的问题。
 
+- [Writer context history](Writer-Context-History.md): earlier delegations as labelled projections of their persisted results, per-workspace conversations in a delegation, and the dynamic State kept separate from tool history.
+- [Speech recognition notices](Speech-Recognition-Notices.md): show a "did not catch that" toast and a confused face instead of errors when the recognizer rejects an utterance.
+- [Writer Vim reading loop](Writer-Vim-Reading-Loop.md): give the Vim backend a line-range read, keep longer history and stop editing rounds that make no progress.
+- [Writer workspace tree and search](Writer-Workspace-Tree-Search.md): show a bounded Explorer overview in the Vim State and add filename search to both editing backends.
+- [Writer runtime messages](Writer-Runtime-Messages.md): move Writer's own runtime notices out of the conversation into a per-request `Writer.runtime` System block.
+- [Landscape code windows and syntax highlighting](Code-Window-Landscape-Highlighting.md): rotate Editor and Vim content to landscape on portrait windows and highlight every supported code file type.
 - [Assistant prompt structure](Assistant-Prompt-Layout.md): current system-prompt sections and their single owners; removal of redundant and outdated Assistant prompt text.
 - [Action call prompt ownership](Action-Call-Prompt-Ownership.md): move the call-scheduling description from the Assistant to Actions, with the Shell algorithm, boundary examples, and separate interfaces for the Shell guide and the capability tree.
 - [Shell Channel Tree scheduling](Shell-Channel-Tree-Scheduling.md): route every phase through the Channel Tree in emission order, evaluate pair readiness with an explicit frame stack at the destination, and split the Shell scheduler by responsibility.
@@ -108,6 +114,8 @@ Completed scope: [可读预览编号与合并图片输入](../../completed/Reada
 已完成并归档：[Writer 记录分页](../../completed/Writer-Record-Pagination.md)，包含准确末页、详情返回保留与回归验证。
 
 - [Writer 委托与 Workspace 解耦](Writer-Workspace-Separation.md)：统一消息、独立 workspace、开发重置及验收。
+- [Writer Workspace Entry](Writer-Workspace-Entry.md): the outer layer that selects, creates, opens or enters workspaces, the reflected catalog and context States, the Writer restructuring and grouping records by delegation.
+- [Workspace Rendering in Web](Workspace-Render-Web.md): move rendering from Editor and Vim into Web, and open separate source and render windows during editing.
 
 - [Writer 消息倒序与底部自动加载](Writer-Records-Descending-Scroll.md)。分页实现和定向测试已完成，模拟器原生交互待验证。
 

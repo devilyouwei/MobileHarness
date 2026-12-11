@@ -24,13 +24,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Delete one saved work; only on explicit user request."
+            "value": "Delete one saved work that is not open; only on explicit user request."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "删除一个已保存作品;仅在用户明确要求时使用。"
+            "value": "删除一个未打开的已保存作品；仅在用户明确要求时使用。"
           }
         }
       }
@@ -120,36 +120,19 @@
         }
       }
     },
-    "previewWorkspace.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Refresh the current work's preview."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "刷新当前作品预览。"
-          }
-        }
-      }
-    },
     "publishWorkspace.doc": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Publish the latest validated Writer draft."
+            "value": "Publish the current draft. The caller checks render evidence first."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "发布最近一次验证通过的 Writer 草稿。"
+            "value": "发布当前草稿。调用方需先确认渲染证据。"
           }
         }
       }
@@ -167,23 +150,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "更新当前工作区的显示标题。"
-          }
-        }
-      }
-    },
-    "renderWorkspace.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Render the latest draft and return diagnostics and visible-page evidence."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "渲染当前草稿并返回实际呈现或诊断结果。"
           }
         }
       }
@@ -211,13 +177,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Resume a Writer editing session."
+            "value": "Select a workspace, resuming its open session or opening one, and raise its source window."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "恢复 Writer 编辑会话。"
+            "value": "选定工作区：恢复其已打开的会话或新开会话，并将源码窗口置前。"
           }
         }
       }
@@ -239,70 +205,19 @@
         }
       }
     },
-    "searchWorkspaces.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Find saved works. Use an empty query to browse the catalog."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "按标题或关键词分页搜索已保存作品。空查询用于浏览。"
-          }
-        }
-      }
-    },
-    "searchWorkspaces.parameters.before.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "nextBefore from the previous page of the same query. Omit for the first page."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "上页返回的 nextBefore。首页省略。"
-          }
-        }
-      }
-    },
-    "searchWorkspaces.parameters.query.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Title or description keyword, or exact workspace_N. Use an empty string to browse."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "标题、说明关键词或确切 workspace_N。空查询用于浏览。"
-          }
-        }
-      }
-    },
     "createWorkspace.doc": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Prepare a Writer editing session."
+            "value": "Create a workspace session and select it. The previously selected session stays open."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "准备 Writer 编辑会话。"
+            "value": "创建工作区会话并选定它。原先选定的会话保持打开。"
           }
         }
       }
@@ -324,23 +239,6 @@
         }
       }
     },
-    "Preparing the draft…": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Preparing the draft…"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "正在准备创作…"
-          }
-        }
-      }
-    },
     "Project saved": {
       "extractionState": "manual",
       "localizations": {
@@ -354,23 +252,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "作品已保存"
-          }
-        }
-      }
-    },
-    "Could not restore the project preview (%@)": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Could not restore the project preview (%@)"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "作品预览恢复失败（%@）"
           }
         }
       }
@@ -398,13 +279,302 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Release the current editing session."
+            "value": "Close the selected workspace, or the given open one, releasing its session and source window without changing content."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "释放当前编辑会话。"
+            "value": "关闭选定的工作区或指定的已打开工作区，释放其会话和源码窗口，不改动内容。"
+          }
+        }
+      }
+    },
+    "selectedWorkspace.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The workspace selected for editing, with its entry and content fingerprint, or null."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前选定编辑的工作区及其入口和内容指纹，没有时为 null。"
+          }
+        }
+      }
+    },
+    "deselectWorkspace.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear the workspace selection. The session, its editor state and windows stay open."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清除工作区选定。会话、编辑器状态和窗口保持打开。"
+          }
+        }
+      }
+    },
+    "publishWorkspace.parameters.description.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Short searchable sentence about the work's current purpose and features."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "描述作品当前用途和特点的一句简短可检索文字。"
+          }
+        }
+      }
+    },
+    "saveWorkspace.parameters.description.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Short searchable sentence about the work's current purpose and features."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "描述作品当前用途和特点的一句简短可检索文字。"
+          }
+        }
+      }
+    },
+    "searchWorkspaceCatalog.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Search the work catalog and select its first or a given page. All arguments are optional; omit them to list the newest works. The workspaceCatalog State shows the filter, the page numbers and the rows. Use pageWorkspaceCatalog to move between pages."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "搜索作品目录并选择第一页或指定页。参数均可省略，省略时列出最新作品。筛选、页码信息和行内容见 workspaceCatalog 状态。换页用 pageWorkspaceCatalog。"
+          }
+        }
+      }
+    },
+    "searchWorkspaceCatalog.parameters.from.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inclusive local date, yyyy-MM-dd, on the sorted time."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "排序时间的起始本地日期（含），yyyy-MM-dd。"
+          }
+        }
+      }
+    },
+    "searchWorkspaceCatalog.parameters.order.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sort by creation, content update or last open time, newest or oldest first."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按创建、内容更新或最近打开时间排序，可选从新到旧或从旧到新。"
+          }
+        }
+      }
+    },
+    "searchWorkspaceCatalog.parameters.page.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "One-based page number; defaults to 1."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "从 1 开始的页码，默认 1。"
+          }
+        }
+      }
+    },
+    "searchWorkspaceCatalog.parameters.query.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Title or description keyword, or an exact workspace_N."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "标题或说明关键词，或确切的 workspace_N。"
+          }
+        }
+      }
+    },
+    "searchWorkspaceCatalog.parameters.to.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exclusive local date, yyyy-MM-dd, on the sorted time."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "排序时间的截止本地日期（不含），yyyy-MM-dd。"
+          }
+        }
+      }
+    },
+    "workspaceCatalog.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The current catalog page of saved works, sampled live: totalWorkspaces, page (current, size, totalPages, totalItems), the active filter and the rows with type, times and availability."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前作品目录页，实时读取：作品总数 totalWorkspaces、页码信息 page（current、size、totalPages、totalItems）、当前筛选 filter，以及带类型、时间和可用性的行。"
+          }
+        }
+      }
+    },
+    "workspaceContext.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Local time and the last opened and last edited works."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "本地时间，以及最近打开和最近编辑的作品。"
+          }
+        }
+      }
+    },
+    "closeWorkspace.parameters.workspaceID.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Close this open workspace instead of the selected one."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关闭这个已打开的工作区，而不是选定的工作区。"
+          }
+        }
+      }
+    },
+    "openWorkspaces.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Every workspace open for this editor with its source window, and the selected one. Each keeps its own editing session."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此编辑器打开的全部工作区及其源码窗口，以及选定的工作区。每个工作区保留自己的编辑会话。"
+          }
+        }
+      }
+    },
+    "searchWorkspaceCatalog.parameters.type.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Only works of this kind: html, markdown, text, source or other, from the entry file."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "只显示该类型的作品：html、markdown、text、source 或 other，由入口文件决定。"
+          }
+        }
+      }
+    },
+    "pageWorkspaceCatalog.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Go to another page of the current search, keeping its query, order, type and dates. A page past the last one is rejected and the view stays."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在当前搜索结果中换页，沿用其关键词、排序、类型和日期。超出最后一页时被拒绝，视图不变。"
+          }
+        }
+      }
+    },
+    "pageWorkspaceCatalog.parameters.number.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "One-based page number."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "从 1 开始的页码。"
           }
         }
       }

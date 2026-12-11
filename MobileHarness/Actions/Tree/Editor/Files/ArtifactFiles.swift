@@ -28,7 +28,8 @@ public final class ArtifactFiles: CapabilityModule {
     @Action(
         name: "findText",
         parameters: [
-            .init("query"), .init("path", required: false), .init("offset", type: .integer, required: false),
+            .init("query"), .init("type", required: false, values: ["content", "filename"]),
+            .init("path", required: false), .init("offset", type: .integer, required: false),
             .init("caseSensitive", required: false),
         ],
         timeout: .seconds(60))

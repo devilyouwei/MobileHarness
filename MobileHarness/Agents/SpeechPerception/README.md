@@ -23,6 +23,10 @@ flowchart LR
 
 <a id="聆听模式-listening"></a>
 
+## Recognition notices
+
+A failure of one utterance's recognition is classified by [SpeechRecognitionNotice](Workflow/SpeechRecognitionNotice.swift), following wrapped underlying errors. `SFSpeechErrorDomain` 1 (internal service error, reported as `RecogRejected` for an unusable utterance) and the legacy `kAFAssistantErrorDomain` 1110 (no speech) and 203 (retry) mean "did not catch that"; `SFSpeechErrorDomain` 2 means the audio could not be read, which the notice presents as unclear audio or background noise; `SFSpeechErrorDomain` 12 is a timeout. For a notice the role publishes the empty final without `failure`, so Assistant ends the turn without an error, then shows the localized text from `Notices.json` with `UI.Toast.show` and a transient `confused` face with `Expression.express`. It emits no `agent.error`, and listening continues. Every other failure keeps the error path: the final carries `failure` and the role reports `agent.error`.
+
 ## Capture admission and playback
 
 One capture consumer owns ordered samples. A replacement capture invalidates the previous generation. Speech onset uses measured voice activity and the configured onset window. During playback the role uses native playback intervals and capture timestamps to select the applicable onset policy. The short endpoint uses actual playback state. A final utterance passes the level gate before recognition. Clearing captions and publishing final text are separate presentation and communication operations.
@@ -44,6 +48,7 @@ The live keyword detector uses the saved interruption lexicon and threshold. A h
 | sound.source | Native direction/quality/RMS and active/inactive/uncertain/unavailable; ≤10 Hz and 500 ms freshness |
 | UI.Caption.setTranscript / finishTranscript | Internal completion-only calls; final text precedes sealing, including explicit empty result |
 | UI.VoiceState.setVoiceState | Internal hearing/processing/listening display, no device control |
+| UI.Toast.show / Expression.express | Internal calls for a recognition notice: the localized "say it again" text and the transient `confused` emotion |
 | Speech.update | Independent internal Tool that applies the resident producer's listening policy to the root recording session |
 
 Consent applies to the current interaction session. Revocation or pause advances the admission epoch. The role revalidates the UI generation after asynchronous admission. The native host revokes consent through `stopListening(sessionID:)`. The public listening Actions update the same policy through `setListening(enabled:sessionID:)` and receive its monotonic revision. SpeechPerception submits the committed snapshot for best-effort publication before emitting or returning the native policy. The snapshot includes its commit time and whether the host stop intends to cancel the current reply. The execution owner applies the policy and joins native completion.

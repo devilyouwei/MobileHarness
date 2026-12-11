@@ -206,6 +206,9 @@ public enum ChatToolChoice: Sendable, Equatable {
 }
 
 public struct ChatRequest: Sendable {
+    /// Protocol ceilings of one transcript; the provider still enforces its own token window.
+    public static let maximumMessages = 256
+    public static let maximumTranscriptBytes = 256 * 1024
     public static let maximumImageCount = 5
     public static let maximumAudioCount = 16
     public static let maximumBytesPerMediaKind = 16 * 1024 * 1024
@@ -238,7 +241,9 @@ public struct ChatRequest: Sendable {
         var audioCount = 0
         var audioBytes = 0
         var imageBytes = 0
-        guard messages.count <= 64 else { throw CapabilityError.invalidRequest("Chat transcript exceeds bounds") }
+        guard messages.count <= Self.maximumMessages else {
+            throw CapabilityError.invalidRequest("Chat transcript exceeds bounds")
+        }
         for message in messages {
             bytes += message.content.utf8.count
             if let audio = message.audio {
@@ -284,7 +289,7 @@ public struct ChatRequest: Sendable {
                 }
             }
         }
-        guard pending.isEmpty, bytes <= 65_536, imageCount <= Self.maximumImageCount,
+        guard pending.isEmpty, bytes <= Self.maximumTranscriptBytes, imageCount <= Self.maximumImageCount,
             imageBytes <= Self.maximumBytesPerMediaKind
         else {
             throw CapabilityError.invalidRequest("Incomplete or oversized tool transcript")

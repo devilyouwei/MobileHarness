@@ -41,8 +41,6 @@
             push(current, into: &undoSteps[path, default: []])
             files[path] = text
         }
-        let supportsPreview: Bool
-        var showingPreview: Bool
         var query = ""
         var replacement = ""
         var caseSensitive = true
@@ -74,8 +72,6 @@
             self.workspace = workspace
             self.files = files
             originals = files
-            supportsPreview = ArtifactFilePath.isEntry(entry)
-            showingPreview = supportsPreview
             active = entry
             tabs = [entry]
         }
@@ -153,12 +149,9 @@
     struct EditorWindow: View {
         @Bindable var document: EditorDocument
         let requests: UIRequests<EditorWindowRequest, String>
-        let preview: WebPageContainer?
-        init(document: EditorDocument, requests: UIRequests<EditorWindowRequest, String>, preview: WebPageContainer?) {
+        init(document: EditorDocument, requests: UIRequests<EditorWindowRequest, String>) {
             self.document = document
             self.requests = requests
-            self.preview = preview
-
         }
 
         private var matchingFiles: [String] {
@@ -217,6 +210,10 @@
             if range.location != NSNotFound { navigate(range) }
         }
         var body: some View {
+            LandscapeContent { content }
+        }
+
+        private var content: some View {
             VStack(spacing: 4) {
                 HStack {
                     Menu {
@@ -225,22 +222,21 @@
                             Task {
                                 do {
                                     let result = try await requests.submit(.search(""))
-                                    struct Page: Decodable { let matches: [[String: String]] }
-                                    document.workspaceList = try JSONDecoder().decode(
-                                        Page.self, from: Data(result.utf8)
-                                    ).matches
+                                    struct Item: Decodable {
+                                        let workspaceID: String
+                                        let title: String
+                                    }
+                                    struct Page: Decodable { let items: [Item]? }
+                                    document.workspaceList =
+                                        try JSONDecoder().decode(Page.self, from: Data(result.utf8)).items?.map {
+                                            ["workspaceID": $0.workspaceID, "title": $0.title]
+                                        } ?? []
                                     document.choosingWorkspace = true
                                 } catch { document.message = String(describing: error) }
                             }
                         }
                     } label: {
                         Image(systemName: "folder.badge.gearshape")
-                    }
-                    if document.supportsPreview {
-                        Picker("Mode", selection: $document.showingPreview) {
-                            Text("Source").tag(false)
-                            Text("Preview").tag(true)
-                        }.pickerStyle(.segmented)
                     }
                     Button {
                         Task { await document.save(using: requests) }
@@ -249,7 +245,7 @@
                     }.accessibilityLabel("Save workspace").keyboardShortcut("s").disabled(
                         !document.dirty || document.saving)
                 }
-                if !document.showingPreview {
+                Group {
                     HStack {
                         Button("Undo") { document.undo(document.active) }.keyboardShortcut("z")
                         Button("Redo") { document.redo(document.active) }.keyboardShortcut(
@@ -263,9 +259,7 @@
                         }
                     }.font(.caption)
                 }
-                if document.showingPreview, let preview {
-                    WebPageView(page: preview)
-                } else {
+                Group {
                     HStack {
                         TextField("Find file or text", text: $document.query).autocorrectionDisabled()
                         Menu {
@@ -578,35 +572,18 @@
                     index += direction
                 }
             }
+            /// Colors the whole text with the shared highlighter for the file's language.
             func highlight(_ view: UITextView) {
-                let text = view.text as NSString? ?? ""
-                guard text.length <= 120_000 else { return }
-                let ext = (owner.path as NSString).pathExtension.lowercased()
-                guard ["swift", "js", "json", "html", "css", "md"].contains(ext) else { return }
-                let range = NSRange(location: 0, length: text.length)
                 let storage = view.textStorage
+                let full = NSRange(location: 0, length: storage.length)
                 storage.beginEditing()
                 defer { storage.endEditing() }
-                storage.addAttribute(.foregroundColor, value: UIColor.label, range: range)
-                for (regex, color) in Self.rules {
-                    for match in regex.matches(in: text as String, range: range) {
-                        storage.addAttribute(.foregroundColor, value: color, range: match.range)
-                    }
+                storage.addAttribute(.foregroundColor, value: UIColor.label, range: full)
+                guard let language = CodeHighlighter.language(forPath: owner.path) else { return }
+                for token in CodeHighlighter.tokens(in: storage.string, language: language)
+                where NSMaxRange(token.range) <= storage.length {
+                    storage.addAttribute(.foregroundColor, value: token.kind.uiColor, range: token.range)
                 }
-            }
-            private static let rules: [(NSRegularExpression, UIColor)] = [
-                (
-                    #"\b(let|var|func|struct|class|actor|import|return|if|else|guard|throw|async|await|const|function|true|false|null)\b"#,
-                    .systemPurple
-                ),
-                (#"</?[a-zA-Z][\w-]*|^#{1,6}\s.+|[.#][a-zA-Z][\w-]*(?=\s*\{)"#, .systemBlue),
-                (#""(?:\\.|[^"\\])*""#, .systemRed),
-                (#"//[^\n]*|/\*[\s\S]*?\*/|<!--[\s\S]*?-->"#, .systemGreen),
-            ].compactMap { (pattern: String, color: UIColor) in
-                guard let regex = try? NSRegularExpression(pattern: pattern, options: [.anchorsMatchLines]) else {
-                    return nil
-                }
-                return (regex, color)
             }
         }
     }

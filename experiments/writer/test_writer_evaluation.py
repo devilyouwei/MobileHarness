@@ -14,3 +14,10 @@ class WriterEvaluationConfigurationTests(unittest.TestCase):
         matrix = json.loads(path.read_text())
         self.assertTrue(matrix["cases"])
         self.assertEqual(len(matrix["cases"]), len({item["id"] for item in matrix["cases"]}))
+
+    def test_repair_comparison_seed_keeps_consumer_and_requires_click(self):
+        data = json.loads((ROOT / "experiments/writer/datasets/writer-workflows.json").read_text())
+        case = next(row for row in data["cases"] if row["id"] == "R01-start-button-repair")
+        self.assertTrue(case["counter"])
+        self.assertIn("game.js", case["unchangedFiles"])
+        self.assertIn("运行中", case["domContains"])

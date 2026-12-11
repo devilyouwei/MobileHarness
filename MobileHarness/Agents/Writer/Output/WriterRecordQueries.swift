@@ -1,3 +1,4 @@
+import Actions
 import AgentCore
 import Foundation
 import FunctionContracts
@@ -8,11 +9,42 @@ import StorageCore
 import StorageTasks
 import UI
 
+extension WriterAgent {
+    func workspaceActivity() async throws -> WriterWorkspaceActivity {
+        struct OpenState: Decodable {
+            let selectedWorkspaceID: String?
+            let items: [WriterWorkspaceActivity.OpenWorkspace]
+        }
+        let directory = actionDirectory
+        let facts = try await EditorStatePublication.reading(editorID: AgentTaskScope.writerEditorID) {
+            try await directory.readState(path: "Editor.openWorkspaces").facts
+        }
+        let state = try JSONDecoder().decode(OpenState.self, from: facts)
+        let id = requests.keys.first
+        let entered = id.flatMap { delegations[$0]?.enteredWorkspaceID }
+        let current = state.items.first { $0.id == entered && $0.id == state.selectedWorkspaceID }
+        let phase: WriterWorkspaceActivity.Phase
+        if let id {
+            if waiting[id] != nil {
+                phase = .waiting
+            } else if lifecycle == .paused || suspending.contains(id) {
+                phase = .paused
+            } else {
+                phase = current == nil ? .selecting : .working
+            }
+        } else {
+            phase = .idle
+        }
+        return .init(phase: phase, current: current, open: state.items, outcomes: workspaceOutcomes)
+    }
+}
+
 /// Read model for the Writer records UI: delegations, workspaces, request history and export.
 @MainActor public final class WriterRecords: WriterRecordsControlling {
     private let executions: any WriterExecutionRepository
     private let historyStore: WriterHistoryStore
     private var closed = false
+    weak var agent: WriterAgent?
     var language: @Sendable () -> String = { "en" }
     private var copy: AppLanguage { AppLanguage(preferredLanguage: language()) }
 
@@ -23,13 +55,25 @@ import UI
 
     func close() { closed = true }
 
+    public func workspaceActivity() async throws -> WriterWorkspaceActivity {
+        guard !closed, let agent else { throw WriterFailure.unavailable }
+        return try await agent.workspaceActivity()
+    }
+
+    public func delegationCount() async throws -> Int {
+        guard !closed else { throw WriterFailure.unavailable }
+        return try await executions.delegationCount()
+    }
+
     public func clearRequestLogs(requestID: String?) async throws {
         guard !closed else { throw WriterFailure.unavailable }
         try await historyStore.clearRequestLogs(requestID: requestID)
     }
     private func delegationItem(_ row: WriterRequestRecord) async throws -> WriterDelegationItem {
-        var linkedWorkspace: WriterWorkspaceItem?
-        if !row.workspaceID.isEmpty { linkedWorkspace = try await workspace(row.workspaceID) }
+        var linked: [WriterWorkspaceItem] = []
+        for workspaceID in try await executions.workspaceIDs(requestID: row.id) {
+            linked.append(try await workspace(workspaceID))
+        }
         var result: String?
         if let raw = row.result,
             let completion = try? JSONDecoder().decode(AgentTaskResponse.self, from: Data(raw.utf8))
@@ -47,7 +91,7 @@ import UI
                 : row.taskState == "cancelling"
                     ? "cancelling" : row.status == "running" && row.waiting != nil ? "waiting_input" : row.status,
             result: result,
-            failure: failure, workspace: linkedWorkspace)
+            failure: failure, workspaces: linked)
         if let raw = row.waiting {
             item.waiting = try JSONDecoder().decode(AgentTaskContent.self, from: Data(raw.utf8)).text
         }
@@ -71,15 +115,19 @@ import UI
         let request = try await executions.request(id, agent: "writer")
         let rows = try await historyStore.preflightPreviews(
             requestMessageID: request.messageID, after: after, limit: 21)
-        return messagePage(rows)
+        return try await messagePage(rows)
     }
-    private func messagePage(_ rows: [WriterMessagePreview]) -> WriterRequestPage {
+    private func messagePage(_ rows: [WriterMessagePreview]) async throws -> WriterRequestPage {
         let copy = copy
+        var texts: [String: String] = [:]
+        for delegateID in Set(rows.prefix(20).compactMap { $0.metadata["delegateID"] }) {
+            texts[delegateID] = try? await executions.request(delegateID, agent: "writer").input
+        }
         let items = rows.prefix(20).map { row in
             let label = WriterRequestNaming.summary(
                 phase: row.metadata["phase"] ?? "Follow-up input", path: row.metadata["path"], calls: row.toolCalls,
                 domain: row.metadata["controlDomain"], language: copy)
-            return WriterRequestItem(
+            var item = WriterRequestItem(
                 id: row.id, position: row.position, number: row.ordinal, delegateID: row.metadata["delegateID"] ?? "",
                 phase: copy.text(row.metadata["phase"] ?? "Follow-up input"),
                 path: row.metadata["path"],
@@ -87,6 +135,8 @@ import UI
                 state: WriterRequestNaming.state(
                     request: row.state, calls: row.toolCalls, pending: row.metadata["toolsPending"] == "true"),
                 title: label)
+            item.delegationText = row.metadata["delegateID"].flatMap { texts[$0] }.map { String($0.prefix(160)) }
+            return item
         }
         return .init(items: items, nextPosition: rows.count > 20 ? items.last?.position : nil)
     }
@@ -103,13 +153,18 @@ import UI
     private static func item(_ record: WriterWorkspaceRecord) -> WriterWorkspaceItem {
         WriterWorkspaceItem(
             workspaceID: record.workspaceID, title: record.title,
-            updatedAt: record.updatedAt)
+            updatedAt: record.contentUpdatedAt ?? record.updatedAt)
     }
     private func enrichedItem(_ record: WriterWorkspaceRecord) async throws -> WriterWorkspaceItem {
         var item = Self.item(record)
         item.isDeleted = record.status == "deleted"
-        item.startedAt = try await historyStore.ownerMetadata(record.workspaceID).createdAt
-        item.requestCount = try await historyStore.requestCount(record.workspaceID)
+        if let count = record.requestCount {
+            item.startedAt = record.createdAt
+            item.requestCount = count
+        } else {
+            item.startedAt = try await historyStore.ownerMetadata(record.workspaceID).createdAt
+            item.requestCount = try await historyStore.requestCount(record.workspaceID)
+        }
         return item
     }
     public func workspace(_ id: String) async throws -> WriterWorkspaceItem {
@@ -121,13 +176,13 @@ import UI
         guard !closed else { throw WriterFailure.unavailable }
         let record = try await executions.workspace(workspaceID, agent: "writer")
         let rows = try await historyStore.requestPreviews(record.workspaceID, after: after, limit: 21)
-        return messagePage(rows)
+        return try await messagePage(rows)
     }
     public func requests(workspaceID: String, before: UInt64?) async throws -> WriterRequestPage {
         guard !closed else { throw WriterFailure.unavailable }
         guard WorkspaceID(rawValue: workspaceID) != nil else { throw RecordStorageError.invalidID }
         let rows = try await historyStore.requestPreviews(workspaceID, before: before, limit: 21)
-        return messagePage(rows)
+        return try await messagePage(rows)
     }
     public func requestDetail(_ id: String) async throws -> WriterRequestDetails {
         guard !closed else { throw WriterFailure.unavailable }

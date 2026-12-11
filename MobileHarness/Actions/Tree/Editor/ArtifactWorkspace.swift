@@ -132,19 +132,28 @@ public actor ArtifactWorkspace {
     public func inventory() async throws -> [[String: String]] {
         try await catalog.directory().filter { !$0.deleting }.map(Self.metadata)
     }
-    func search(_ query: String, before: String?) async throws -> WorkspaceMatches {
-        let page = try await catalog.search(query, before: before)
-        return WorkspaceMatches(matches: page.matches.map(Self.metadata), nextBefore: page.nextBefore)
+    func catalogPage(_ query: WorkspaceCatalogQuery) async throws -> WorkspaceCatalogPage {
+        try await catalog.catalogPage(query)
     }
-    struct WorkspaceMatches: Encodable, Sendable {
-        let matches: [[String: String]]
-        let nextBefore: String?
+    func catalogEntry(_ id: WorkspaceID) async throws -> WorkspaceCatalogEntry? { try await catalog.catalogEntry(id) }
+    func latestOpened() async throws -> WorkspaceCatalogEntry? { try await catalog.latestOpened() }
+    func latestEdited() async throws -> WorkspaceCatalogEntry? { try await catalog.latestEdited() }
+    func updateDescription(_ id: WorkspaceID, description: String) async throws {
+        try await catalog.updateDescription(id, description: description)
     }
+    func markOpened(_ id: WorkspaceID) async throws { try await catalog.markOpened(id, at: Date()) }
     private static func metadata(_ item: WorkspaceSummary) -> [String: String] {
         [
             "workspaceID": item.id.rawValue, "title": item.title,
             "entry": item.entry, "state": item.hasDraft ? "draft" : "saved",
         ]
+    }
+    /// The current source: the recoverable draft when one exists, otherwise the saved project.
+    public func currentSource(_ id: WorkspaceID) async throws -> (
+        title: String, entry: String, files: [String: String]
+    )? {
+        guard let (info, files) = try await store.read(id) else { return nil }
+        return (info.title, info.entry, files)
     }
     public func published(_ id: WorkspaceID) async throws -> ArtifactProject? {
         guard let (info, files) = try await store.read(id), let token = info.revision else { return nil }

@@ -137,7 +137,8 @@ public actor ApplicationControlAgent: Agent {
                     ApplicationControlFunctions.deviceControl, ApplicationControlFunctions.armControl,
                     InternalTool(path: "History.readFull"), InternalTool(path: "Editor.saveWorkspace"),
                     InternalTool(path: "Editor.createWorkspace", required: ["title", "entry"]),
-                    InternalTool(path: "Editor.searchWorkspaces", required: ["query"]),
+                    InternalTool(
+                        path: "Editor.searchWorkspaceCatalog", optional: ["query", "page", "order", "from", "to"]),
                     InternalTool(path: "Editor.openWorkspace", required: ["workspaceID"]),
                 ] + ApplicationControlFunctions.windows + AgentIslandPublication.permissions))
         taskCoordinator = AgentFixedTaskCoordinator(context: self.contextRepository)

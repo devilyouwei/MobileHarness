@@ -45,22 +45,13 @@ enum WriterRecovery {
         try Task.checkCancellation()
         try await Task.sleep(for: .milliseconds(attempt == 1 ? 500 : 1000))
     }
-    static func requestFeedback(_ error: any Error, attempt: Int, content: Bool = false) throws -> String {
+    /// The `retry` runtime notice: the classified cause and the next step, never the raw error or its details.
+    static func retryNotice(_ error: any Error, attempt: Int, content: Bool = false) throws -> String {
         let failure = WriterDiagnostics.make(error, stage: content ? "File content request" : "Control request")
-        let value: [String: String] = [
-            "origin": "writer.runtime", "status": "failed", "code": failure.code,
-            "message": failure.message, "category": failure.category, "stage": failure.stage,
-            "details": String(decoding: try JSONEncoder().encode(failure.details), as: UTF8.self),
-            "attempt": String(attempt), "maximumAttempts": String(attempts),
-            "effect": content
-                ? try AgentPrompts.text("Writer/Recovery", "contentEffect")
-                : try AgentPrompts.text("Writer/Recovery", "controlEffect"),
-            "recovery": content
-                ? try AgentPrompts.text("Writer/Recovery", "contentRecovery")
-                : try AgentPrompts.text("Writer/Recovery", "controlRecovery"),
-        ]
-        return try AgentPrompts.text("Writer/Recovery", "observation")
-            + String(decoding: try JSONEncoder().encode(value), as: UTF8.self)
+        let effect = try AgentPrompts.text("Writer/Recovery", content ? "contentEffect" : "controlEffect")
+        let recovery = try AgentPrompts.text("Writer/Recovery", content ? "contentRecovery" : "controlRecovery")
+        return "attempt \(attempt + 1) of \(attempts) after \(failure.code): \(failure.message.prefix(300)). "
+            + effect + " " + recovery
     }
     static func feedback(_ error: any Error, attempt: Int, repeated: Bool = false) throws -> String {
         let failure = WriterDiagnostics.make(error, stage: "Tool recovery")
@@ -73,7 +64,9 @@ enum WriterRecovery {
                 ? try AgentPrompts.text("Writer/Recovery", "repeatedEffect")
                 : try AgentPrompts.text("Writer/Recovery", "originalEffect"),
             "recovery":
-                try AgentPrompts.text("Writer/Recovery", "toolRecovery"),
+                try AgentPrompts.text(
+                    "Writer/Recovery",
+                    failure.details["condition"] == "vimCommandRejected" ? "vimRecovery" : "toolRecovery"),
         ]
         return String(decoding: try JSONEncoder().encode(value), as: UTF8.self)
     }

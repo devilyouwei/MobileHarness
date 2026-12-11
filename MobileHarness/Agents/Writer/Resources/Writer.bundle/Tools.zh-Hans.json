@@ -8,33 +8,36 @@
         }
       }
     },
+    "close": {
+      "description": "关闭已打开工作区的编辑会话和窗口，不改动内容。关闭选定的工作区即结束编辑。",
+      "parameters": {
+        "workspaceID": {
+          "description": "已打开工作区的准确 workspace_N。"
+        }
+      }
+    },
     "create": {
-      "description": "创建工作区、初始化空入口并进入编辑。独立回合调用。",
+      "description": "创建带空入口文件的工作区，打开并选定以便编辑。单独调用。",
       "parameters": {
         "entry": {
-          "description": "相对工作区的文件路径，扩展名为 .html、.md 或 .txt，例如 flowchart.html 或 docs/flowchart.md。只传路径，文件内容用 edit 写入。"
+          "description": "相对工作区的入口路径，扩展名为 .html、.md 或 .txt，例如 docs/flowchart.md。默认 index.html。只传路径。"
         },
         "title": {
           "description": "使用用户语言的非空显示标题。"
         }
       }
     },
-    "enter": {
-      "description": "进入已保存的工作区进行编辑，或切换到另一个已保存的工作区。单独调用。",
-      "parameters": {
-        "workspaceID": {
-          "description": "用户、当前上下文或 workspace.search 提供的准确 workspace_N。"
-        }
-      }
-    },
     "finish": {
-      "description": "独立回合结束当前委托并报告真实结果。",
+      "description": "独立回合结束当前委托并报告真实结果。选定的工作区会先发布或保存，再取消选定，工作区保持打开。",
       "parameters": {
         "outcome": {
-          "description": "发布作品或完成作品库操作用 artifact，完成答复用 explanation，工作不可行用 declined，用户要求停止用 cancelled。cancelled 保留草稿且不发布。"
+          "description": "发布作品或完成工作区操作用 artifact，未编辑的完成答复用 explanation，工作不可行用 declined，用户要求停止用 cancelled。cancelled 保留草稿且不发布。"
         },
         "summary": {
           "description": "简短且真实的结果摘要。"
+        },
+        "description": {
+          "description": "一句简短可检索的话，说明作品当前用途和区别特征。"
         }
       }
     },
@@ -51,6 +54,18 @@
           "description": "要在光标处写入的内容，包括格式和范围。"
         }
       }
+    },
+    "open": {
+      "description": "选定已保存的工作区以便编辑，并将其源码与渲染窗口置前，不改动内容。已打开的工作区恢复原编辑状态。单独调用。",
+      "parameters": {
+        "workspaceID": {
+          "description": "用户、状态或 workspace.search 提供的准确 workspace_N。"
+        }
+      }
+    },
+    "render": {
+      "description": "在 Web 渲染窗口运行选定的工作区，返回页面证据或诊断。修改后 finish 前必须调用。",
+      "parameters": {}
     }
   }
 }

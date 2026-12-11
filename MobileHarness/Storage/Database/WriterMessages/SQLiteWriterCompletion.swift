@@ -98,6 +98,79 @@ extension SQLiteWriterExecutionRepository {
             ).map { try Self.requestView($0, db: db) }.sorted { $0.createdAt < $1.createdAt }
         }
     }
+    public func workspaceHistory(workspaceID: String, excluding delegateID: String, limit: Int, editTools: [String])
+        async throws -> [WriterWorkspaceHistoryRecord]
+    {
+        guard (1...50).contains(limit), editTools.count <= 64 else { throw RecordStorageError.invalidRecord }
+        let workspace = try BusinessRecordID.number(workspaceID, kind: .workspace)
+        return try database.read { db in
+            let ids = try String.fetchAll(
+                db,
+                sql: """
+                    SELECT request_message_id FROM writer_executions
+                    WHERE request_message_id != ?
+                      AND id IN (SELECT delegation_id FROM writer_messages WHERE workspace_id=?)
+                    ORDER BY id DESC LIMIT ?
+                    """, arguments: [delegateID, workspace, limit * 2])
+            var records: [WriterWorkspaceHistoryRecord] = []
+            for id in ids {
+                let request = try Self.requestView(id, db: db)
+                guard ["completed", "failed", "cancelled", "interrupted"].contains(request.status) else { continue }
+                let key: Int64 = try Self.entry(id, db: db)["id"]
+                let marks = editTools.map { _ in "?" }.joined(separator: ",")
+                let edits =
+                    try Int.fetchOne(
+                        db,
+                        sql: """
+                            SELECT COUNT(*) FROM writer_messages m, json_each(m.tool_calls_json) j
+                            WHERE m.delegation_id=? AND m.workspace_id=?
+                              AND json_extract(j.value,'$.state')='completed'
+                              AND json_extract(j.value,'$.name') IN (\(marks))
+                              AND NOT (json_extract(j.value,'$.name')='replace' AND trim(COALESCE(json_extract(j.value,'$.output'),''))='[]')
+                              AND CASE WHEN json_valid(json_extract(j.value,'$.output')) THEN
+                                COALESCE(json_array_length(json_extract(j.value,'$.output'),'$.changedRanges'),-1) != 0
+                                ELSE 1 END
+                            """, arguments: StatementArguments([key, workspace] + editTools)) ?? 0
+                let evidence =
+                    request.status == "failed" ? try Self.lastRepairEvidence(db, key: key, workspace: workspace) : nil
+                records.append(.init(request: request, editCalls: edits, repairEvidence: evidence))
+                if records.count == limit { break }
+            }
+            return records.reversed()
+        }
+    }
+    /// Only host refusal messages or observed render errors in the same workspace qualify.
+    private static func lastRepairEvidence(_ db: Database, key: Int64, workspace: Int64) throws -> String? {
+        let rows = try Row.fetchAll(
+            db,
+            sql: """
+                SELECT json_extract(j.value,'$.name') AS name, json_extract(j.value,'$.error') AS error,
+                       substr(json_extract(j.value,'$.output'),1,8192) AS output
+                FROM writer_messages m, json_each(m.tool_calls_json) j
+                WHERE m.delegation_id=? AND m.workspace_id=? AND
+                  (json_extract(j.value,'$.error') LIKE 'editCycle:%' OR json_extract(j.value,'$.name')='render')
+                ORDER BY m.id DESC, CAST(j.key AS INTEGER) DESC LIMIT 8
+                """, arguments: [key, workspace])
+        var diagnostics: String?
+        var refusal: String?
+        var sawRender = false
+        for row in rows {
+            if refusal == nil, let error: String = row["error"], error.hasPrefix("editCycle:") {
+                refusal = String(error.prefix(300))
+            }
+            guard !sawRender, row["name"] as String == "render" else { continue }
+            sawRender = true
+            guard let output: String = row["output"],
+                let end = output.lastIndex(of: "}"),
+                let facts = (try? JSONSerialization.jsonObject(with: Data(output[...end].utf8))) as? [String: String],
+                facts["status"] == "errors", let error = facts["diagnostics"], !error.isEmpty
+            else { continue }
+            diagnostics = "render: " + String(error.prefix(240))
+        }
+        let evidence = [diagnostics, refusal].compactMap { $0 }
+        return evidence.isEmpty ? nil : evidence.joined(separator: "\n")
+    }
+
     public func completeRequest(
         _ delegateID: String, eventID: String, result: Data, status: String, failure: String?,
         cancellationReason: String?

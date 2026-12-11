@@ -326,6 +326,7 @@ let testSources: [String: [String]] = [
         "Tests/UI/Navigation/NavigationContextTests.swift",
         "Tests/UI/Navigation/PersistentHomeNavigationTests.swift",
         "Tests/UI/Navigation/UIRequestsTests.swift",
+        "Tests/UI/Presentation/CodeHighlightingTests.swift",
         "Tests/UI/Presentation/ExecutionLogTests.swift",
         "Tests/UI/Presentation/EyeGeometryTests.swift",
         "Tests/UI/Presentation/IslandStateTests.swift",

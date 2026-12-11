@@ -263,13 +263,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Find literal text across files and return match IDs with locations."
+            "value": "Find literal text across files (match IDs with locations), or file names by glob."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "跨文件查找字面文本，返回匹配 ID 和位置。"
+            "value": "跨文件查找字面文本（返回匹配 ID 和位置），或按通配符查找文件名。"
           }
         }
       }
@@ -304,6 +304,91 @@
           "stringUnit": {
             "state": "translated",
             "value": "打开 findText 的匹配并将光标移到该处。"
+          }
+        }
+      }
+    },
+    "Files.viewLines.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Read numbered lines of a text file, including unsaved buffer text, without moving the cursor. The result stays valid while its revision is unchanged."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "读取文本文件带行号的若干行（含未保存的缓冲区内容），不移动光标。在 revision 不变时结果一直有效。"
+          }
+        }
+      }
+    },
+    "Files.viewLines.parameters.path.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Workspace-relative file; defaults to the active buffer."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "工作区相对文件路径，默认为当前缓冲区。"
+          }
+        }
+      }
+    },
+    "Files.viewLines.parameters.line.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "First line, 1-based; defaults to 1."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "起始行号，从 1 开始，默认为 1。"
+          }
+        }
+      }
+    },
+    "Files.viewLines.parameters.count.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lines to read, up to 200; defaults to 120."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "读取行数，最多 200，默认 120。"
+          }
+        }
+      }
+    },
+    "Files.findText.parameters.type.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "content (default) searches file text; filename treats query as a case-insensitive glob with * and ?."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "content（默认）搜索文件文本；filename 将 query 视为不区分大小写的 * 和 ? 通配符。"
           }
         }
       }

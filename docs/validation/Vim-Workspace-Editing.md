@@ -66,3 +66,15 @@ A seventh case switches files and jumps twenty times. Every editing request in a
 - **Real-model runs:** no model credentials were configured (`MH_SMOKE_*` and `MH_WRITER_EVAL_*` were unset), so no Writer run with a real model used either backend. The paired Editor/Vim comparison remains open in the [Vim TODO](../../MobileHarness/Actions/Tree/Vim/TODO.md).
 - **Native UI acceptance:** the Vim window was built for the simulator but not run on a simulator or a physical device.
 - **Python experiment runner:** the 30 prompt scenarios in `experiments/writer` use a synthetic JSON tool interface and were not run.
+
+## Physical-device trial build (2026-12-10)
+
+The app runtime defaults to Vim for the [physical-device trial](../requirements/technical/Vim-Workspace-Editing.md#physical-device-trial). The build uses `d7ebd234` with the local runtime default change.
+
+| Check | Result |
+| --- | --- |
+| Writer runtime selection and Vim integration | Passed. The new selection test covered the default, both explicit overrides and an invalid value. The Vim target passed all 24 tests. |
+| Full engineering checks | `./scripts/check.sh` failed in `spokenStopUsesTheDecisionResult`, `isolatedWakeAcknowledgementDispatchesAsSoonAsInterruptionCleanupSettles` and `cancellationPersistsReceivedTextBeforeStoppingProducer`. All three passed when rerun individually. The serial runtime phase passed. |
+| iOS builds | All five simulator schemes passed. The signed device build and packaged resource checks passed. |
+| Device installation | `devicectl` confirmed installation on an iPhone 17 Pro. In-app Writer behavior awaits hands-on validation. |
+| Research runner and real-model experiments | Not run. |

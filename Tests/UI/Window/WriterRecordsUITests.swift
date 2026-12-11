@@ -34,6 +34,8 @@
             openSettings(app)
             app.buttons["settings.writer.records"].tap()
             XCTAssertTrue(app.buttons["writer.delegations"].waitForExistence(timeout: 15))
+            XCTAssertTrue(app.staticTexts["No active workspace"].waitForExistence(timeout: 10))
+            XCTAssertTrue(app.staticTexts["0 workspaces"].exists)
             capture("writer-separated-overview", app: app)
             app.buttons["writer.delegations"].tap()
             XCTAssertTrue(app.navigationBars["Assignments"].waitForExistence(timeout: 10))
@@ -51,7 +53,7 @@
             XCTAssertFalse(app.buttons["Load more"].exists)
             delegation.tap()
             XCTAssertTrue(app.staticTexts["Original input"].waitForExistence(timeout: 10))
-            XCTAssertTrue(app.staticTexts["Messages before entering the workspace"].exists)
+            XCTAssertTrue(app.staticTexts["Workspace entry"].exists)
             capture("writer-delegation-detail", app: app)
             let preflight = app.buttons.matching(
                 NSPredicate(format: "identifier BEGINSWITH %@", "writer.preflight.request.")

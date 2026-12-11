@@ -4,6 +4,7 @@
 
 ## 文件归属
 
+- [CodeHighlightingTests.swift](CodeHighlightingTests.swift)
 - [ExecutionLogTests.swift](ExecutionLogTests.swift)
 - [EyeGeometryTests.swift](EyeGeometryTests.swift)
 - [IslandStateTests.swift](IslandStateTests.swift)

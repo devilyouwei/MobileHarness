@@ -2,7 +2,7 @@ import Foundation
 internal import GRDB
 
 enum SQLiteSchema {
-    static let currentVersion = 20_261_201
+    static let currentVersion = 20_261_210
     private static let interruptionMarkerLegacyVersion = 20_261_123
     static let statements = [
         AgentMessageRow.schemaSQL, AgentMessageRow.evidenceSchemaSQL, AssistantConversationRow.schemaSQL,

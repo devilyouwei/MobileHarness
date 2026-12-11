@@ -301,17 +301,20 @@ extension SpeechPerceptionAgent {
         await closeWakeStream()
         resetKeywordProbe()
         let failedInput = activeInput?.assigning(turn: currentTurn)
+        // A rejected or unclear utterance is a notice for the user, not a failure of the conversation.
+        let notice = SpeechRecognitionNotice(error)
         if acceptsRecognition(captureGeneration), let failedInput, failedInput.turn != nil, !publishedRecognitionFinal {
             let detail = String(decoding: String(describing: error).utf8.prefix(496), as: UTF8.self)
             do {
                 try await communicate(
                     SpeechRecognition(
-                        .final, text: "", generation: captureGeneration, failure: detail,
+                        .final, text: "", generation: captureGeneration, failure: notice == nil ? detail : nil,
                         oldestWindowBeforeOnset: oldestWindowBeforeOnset, wakeMatch: nameMatch, nameOnly: nameOnly,
                         interruptionMatch: keywordMatch
                     ).message(),
                     parent: failedInput)
             } catch { reportError(error, input: failedInput) }
+            if let notice { presentNotice(notice, input: failedInput) }
         }
         guard acceptsRecognition(captureGeneration) else { return }
         let failedSession = sessionID
@@ -322,7 +325,7 @@ extension SpeechPerceptionAgent {
         guard vadGeneration == nil, sessionID == failedSession, nativeCaptureGeneration == failedGeneration else {
             return
         }
-        if let failedInput { reportError(error, input: failedInput) }
+        if let failedInput, notice == nil { reportError(error, input: failedInput) }
         await failedRecognition?.cancel()
         await failedSegmenter?.cancel()
         guard lifecycle == .running, sessionID == failedSession, nativeCaptureGeneration == failedGeneration else {

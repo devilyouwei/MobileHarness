@@ -12,6 +12,7 @@ extension EyeExpression {
         case .happy: self = .happy
         case .laugh: self = .laugh
         case .thinking: self = .thinking
+        case .confused: self = .confused
         case .surprised: self = .surprised
         case .sad: self = .sad
         case .love: self = .love

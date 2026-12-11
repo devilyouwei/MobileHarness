@@ -98,6 +98,7 @@ struct VimContext: ActionStateReflecting, Codable, Equatable {
     let registers: [VimRegisterFacts]
     let undo: VimUndoFacts?
     let message: String?
+    let tree: VimTreeOverview
 }
 
 @State(fields: .reflected)
@@ -118,6 +119,14 @@ struct VimTreeRow: ActionStateReflecting, Codable, Equatable {
     let depth: Int
     let bytes: Int?
     let expanded: Bool?
+}
+
+/// A bounded Explorer overview carried by `Vim.context`: indented rows, directories ending in `/`.
+@State(fields: .reflected)
+struct VimTreeOverview: ActionStateReflecting, Codable, Equatable {
+    let treeRevision: Int
+    let rows: [String]
+    let truncated: Bool
 }
 
 @State(fields: .reflected)
@@ -204,7 +213,25 @@ enum VimObservation {
                 .init(name: String($0.key), kind: $0.value.kind.rawValue, bytes: $0.value.text.utf8.count)
             },
             undo: buffer.map { .init(undoDepth: $0.undo.count, redoDepth: $0.redo.count) },
-            message: state.message)
+            message: state.message, tree: treeOverview(session))
+    }
+
+    /// The Explorer rows within a row and byte budget, so every request shows the project structure cheaply.
+    static func treeOverview(_ session: VimSession) -> VimTreeOverview {
+        let all = tree(session, limited: false)
+        var rows: [String] = []
+        var bytes = 0
+        for row in all.rows {
+            let text =
+                String(repeating: "  ", count: row.depth) + row.path.split(separator: "/").last!
+                + (row.kind == "directory" ? "/" : "")
+            bytes += text.utf8.count + 1
+            guard rows.count < VimLimits.overviewRows, bytes <= VimLimits.overviewBytes else {
+                return .init(treeRevision: session.treeRevision, rows: rows, truncated: true)
+            }
+            rows.append(text)
+        }
+        return .init(treeRevision: session.treeRevision, rows: rows, truncated: false)
     }
 
     static func workspace(_ session: VimSession) -> VimWorkspaceFacts {
@@ -216,7 +243,7 @@ enum VimObservation {
     }
 
     /// Visible tree rows under `root`, expanding the session's expanded directories.
-    static func tree(_ session: VimSession, after: String? = nil) -> VimTreeFacts {
+    static func tree(_ session: VimSession, after: String? = nil, limited: Bool = true) -> VimTreeFacts {
         let state = session.state
         let root = session.treeRoot
         var rows: [VimTreeRow] = []
@@ -237,7 +264,7 @@ enum VimObservation {
         var bytes = 0
         for row in rows {
             bytes += row.path.utf8.count + 40
-            guard page.count < VimLimits.resultEntries, bytes <= VimLimits.resultBytes else { break }
+            guard !limited || (page.count < VimLimits.resultEntries && bytes <= VimLimits.resultBytes) else { break }
             page.append(row)
         }
         return .init(

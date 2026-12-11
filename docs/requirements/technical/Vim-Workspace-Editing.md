@@ -24,7 +24,7 @@ These decisions refine the proposal for the first implementation. Where they con
 | Positions | Public lines and columns are one-based. Columns count Swift `Character` values (grapheme clusters), so combining sequences and emoji occupy one column. |
 | Literal insertion | `Vim.insert` performs `beginInsert`, `insertText` and `finishInsert` in one call for text supplied by the caller. Use it instead of `keys` for text containing `<`, such as HTML, because key notation interprets names like `<Del>`. |
 | State publication | Vim State readers resolve the caller through a Vim-owned task-local publication context. Writer samples the same projection before every control request through the internal `Vim.inspect` Action, which runs with the caller's execution identity. The shared State reader contract is unchanged. |
-| Backend selection | WriterAgent receives `WriterEditingBackend` when it is constructed. The default remains `editor`. Each execution records the backend in its request history. Switching backends requires a new Writer instance, which keeps tool schemas and references separate. |
+| Backend selection | WriterAgent receives `WriterEditingBackend` when it is constructed. The initial default was `editor`. The [physical-device trial](#physical-device-trial) uses `vim`. Each execution records the backend in its request history. Switching backends requires a new Writer instance, which keeps tool schemas and references separate. |
 | Tests | Engineering tests live in [Tests/Actions/Vim](../../../Tests/Actions/Vim/README.md) and compile in the separate `VimTests` target. That target also contains the Writer business cases for the Vim backend. |
 
 ## 2. Vocabulary and identities
@@ -479,7 +479,7 @@ Failures use stable names `missingBuffer`, `staleReference`, `staleTree`, `stale
 
 ### 9.1 Backend selection
 
-Introduce `WriterEditingBackend` with values `editor` and `vim`. A Writer execution records `editingBackend` when it starts. The proposed initial default is `editor`, preserving the established route while Vim develops. A configured task or experiment can explicitly select `vim`. Both routes use the same Writer model and control loop through backend-specific tool/context/stream adapters.
+`WriterEditingBackend` supports `editor` and `vim`. A Writer execution records `editingBackend` when it starts. The initial implementation used `editor` by default while Vim developed. A configured task or experiment can explicitly select either backend. Both routes use the same Writer model and control loop through backend-specific tool, context and streaming adapters.
 
 | Adapter concern | Editor backend | Vim backend |
 | --- | --- | --- |
@@ -493,6 +493,10 @@ Introduce `WriterEditingBackend` with values `editor` and `vim`. A Writer execut
 Select tools, instructions, observation policy, streaming ports and renderer from the same backend binding. Include `editingBackend` in every request record, tool receipt presentation and experiment result. Preserve canonical call names when reading history. Rebuild provider context when changing backends so old tool schemas, references and source observations cannot be dispatched through the new adapter. A Vim failure is reported with its backend and actual effect. Any deliberate fallback is recorded as a separate backend run.
 
 The initial design fixes one backend per Writer execution. Users can run Writer with either backend. To continue a workspace through the other backend, settle the current execution, save or explicitly discard its dirty draft, close its session and release its lease, then start an execution with the other backend and reopen saved files. In-flight insertions must finish or cancel before handoff. A failed save or cleanup blocks the handoff with its actual error. This explicit boundary keeps comparison runs attributable.
+
+#### Physical-device trial
+
+Set the app runtime fallback to `vim` for the physical-device trial so a normal Home Screen launch selects Vim without an Xcode launch environment. Change `WriterEditingBackend.configured` in `MobileHarness/Agents/Writer/Workflow/WriterEditingBackend.swift` and preserve explicit `editor` and `vim` overrides through `MH_WRITER_EDITING_BACKEND`. `AgentRuntime` passes the selected backend and its matching streaming port to `WriterContainer`, which constructs the Writer instance with the matching tool catalog. Update the workflow and architecture READMEs and cover the runtime selection in the Writer tests. Build and install the signed app for hands-on validation. The long-term default and Editor retirement remain part of the maturity review.
 
 ### 9.2 Shared workspace and independent lifetimes
 

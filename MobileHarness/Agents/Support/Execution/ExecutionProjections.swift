@@ -15,7 +15,8 @@ extension ExecutionScope {
 }
 
 extension AgentTaskScope {
-    public static func workspaceEditorID(for id: String) -> String { ExecutionScope.token("editor", id) }
+    /// Writer edits through one editor identity for its whole lifetime; open workspaces outlive delegations.
+    public static let writerEditorID = ExecutionScope.token("editor", "writer")
     public var replyGroupID: String { ExecutionScope.token("reply", id) }
 }
 
@@ -146,7 +147,7 @@ extension OutputEnvelope {
             correlationID: turn?.id, ordinal: turn?.ordinal, replyRequestID: roundID,
             replyGroupID: taskScope?.replyGroupID,
             workspaceEditorID: source == .writer && taskScope?.executor == .writer
-                ? taskScope.map { AgentTaskScope.workspaceEditorID(for: $0.id) }
+                ? AgentTaskScope.writerEditorID
                 : (source == .assistant ? "assistant/" + sessionID : nil))
     }
 

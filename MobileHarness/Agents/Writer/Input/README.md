@@ -4,4 +4,6 @@ WriterTaskInbox authenticates each addressed message and records receipt. One ad
 
 While an assignment is active, WriterInboxIntent classifies each message from its requester as a follow-up, a stop request or new work with a bounded tool-free model request. The message is data and is never executed during classification.
 
+[WriterTaskAdmission.swift](WriterTaskAdmission.swift) initializes independent Entry and editing history for each accepted delegation and applies follow-ups: an answer to the open question is stored as its own requirement and relaunches the run; a revision waits for the next control round; a stop request enters cancellation.
+
 See [WriterTaskInbox.swift](WriterTaskInbox.swift) and [WriterInboxIntent.swift](WriterInboxIntent.swift).

@@ -1,11 +1,16 @@
 #if os(iOS)
     import SwiftUI
+    import UI
 
     /// Native Vim surface: tabs, file tree, split panes, status line and key input.
     struct VimWindow: View {
         @Bindable var model: VimSurfaceModel
 
         var body: some View {
+            LandscapeContent { content }
+        }
+
+        private var content: some View {
             VStack(spacing: 0) {
                 if let snapshot = model.snapshot {
                     tabBar(snapshot)
@@ -61,7 +66,11 @@
             VStack(alignment: .leading, spacing: 0) {
                 Text(snapshot.status).lineLimit(1).accessibilityIdentifier("Vim.status")
                 if let message = model.diagnostic ?? snapshot.message {
-                    Text(message).foregroundStyle(model.diagnostic == nil ? Color.secondary : Color.red).lineLimit(2)
+                    Text(message)
+                        .foregroundStyle(
+                            model.diagnostic != nil || snapshot.messageIsError ? Color.red : Color.secondary
+                        )
+                        .lineLimit(2)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -125,7 +134,7 @@
                             HStack(alignment: .top, spacing: 6) {
                                 Text(String(number + 1)).foregroundStyle(.secondary).frame(
                                     minWidth: 28, alignment: .trailing)
-                                Text(attributed(line, line: number))
+                                Text(attributed(line, line: number, highlights: highlights(offset)))
                             }
                             .background(pane.cursor?.line == number ? Color.accentColor.opacity(0.06) : Color.clear)
                         }
@@ -139,12 +148,21 @@
             .accessibilityIdentifier("Vim.pane." + pane.id)
         }
 
-        private func attributed(_ text: String, line: Int) -> AttributedString {
+        private func highlights(_ offset: Int) -> [VimHighlight] {
+            pane.highlights.indices.contains(offset) ? pane.highlights[offset] : []
+        }
+
+        private func attributed(_ text: String, line: Int, highlights: [VimHighlight]) -> AttributedString {
             var characters = Array(text)
             if characters.isEmpty { characters = [" "] }
+            var kinds = [CodeTokenKind?](repeating: nil, count: characters.count)
+            for highlight in highlights {
+                for column in highlight.columns where kinds.indices.contains(column) { kinds[column] = highlight.kind }
+            }
             var result = AttributedString()
             for (column, character) in characters.enumerated() {
                 var piece = AttributedString(String(character == "\t" ? " " : character))
+                if let kind = kinds[column] { piece.foregroundColor = kind.color }
                 let position = VimPosition(line: line, column: column)
                 if let selection = pane.selection,
                     pane.selectionLinewise

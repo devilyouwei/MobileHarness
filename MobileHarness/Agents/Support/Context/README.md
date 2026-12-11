@@ -43,7 +43,7 @@ A role counts a call when it parses the call from native model output and the ma
 
 ## Request flow
 
-The Assistant prepares a publication for each model round, builds its `CapabilityRegistry` from `publication.view`, and passes the publication to `AgentChatContextBuilder.actionTreeProjection`. That call renders the snapshot, converts State media into provider inputs and returns the manifest, which the worker keeps with the publication for counting during emission. Writer projects `Editor` plus `Editor.Files` directly through the directory for its Tool definitions.
+The Assistant prepares a publication for each model round, builds its `CapabilityRegistry` from `publication.view`, and passes the publication to `AgentChatContextBuilder.actionTreeProjection`. That call renders the snapshot, converts State media into provider inputs and returns the manifest, which the worker keeps with the publication for counting during emission. Writer projects declarations from Editor, its editing backend and Web directly through the directory for its Tool definitions and reads their workspace States with `readState(path:)`.
 
 ## Private evidence
 

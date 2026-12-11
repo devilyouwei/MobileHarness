@@ -8,8 +8,8 @@ Vim edits the active workspace with Vim keys, Ex commands, buffers, windows and 
 
 | Node | Actions | States |
 | --- | --- | --- |
-| Vim | inspect, keys, ex, insert, beginInsert, insertText, finishInsert, cancelInsert, listBuffers, openBuffer, closeBuffer, writeBuffer, listLayout, splitWindow, focusWindow, closeWindow, openTab, focusTab, closeTab, and the workspace lifecycle: searchWorkspaces, createWorkspace, openWorkspace, resumeWorkspace, renameWorkspace, describeWorkspace, saveWorkspace, closeWorkspace, deleteWorkspace, createSavepoint, compareWithSavepoint, restoreSavepoint, previewWorkspace, renderWorkspace, publishWorkspace | workspace, context |
-| [Vim.Files](Files/README.md) | listFiles, showTree, setDirectoryExpanded, createFile, createDirectory, moveFile, moveDirectory, deleteFile, deleteTree, findText, openMatch | tree |
+| Vim | inspect, keys, ex, insert, beginInsert, insertText, finishInsert, cancelInsert, listBuffers, openBuffer, closeBuffer, writeBuffer, listLayout, splitWindow, focusWindow, closeWindow, openTab, focusTab, closeTab, and the workspace lifecycle: createWorkspace, resumeWorkspace, renameWorkspace, describeWorkspace, saveWorkspace, leaveWorkspace, closeWorkspace, createSavepoint, compareWithSavepoint, restoreSavepoint, publishWorkspace | workspace, context |
+| [Vim.Files](Files/README.md) | listFiles, showTree, setDirectoryExpanded, createFile, createDirectory, moveFile, moveDirectory, deleteFile, deleteTree, findText, openMatch, viewLines | tree |
 
 VimActionApp declares both Nodes and forwards every Action to one VimService. Composition creates the service over the same ArtifactService instance that Editor uses and installs Vim only when that service exists.
 
@@ -57,7 +57,7 @@ flowchart TD
 | [VimLayout.swift](VimLayout.swift) | Buffers, splits, window focus by geometry, tabs and workspace path rules. |
 | [VimObservation.swift](VimObservation.swift) | Reflected State values and the bounded viewport, workspace and tree projections. |
 | [VimSurfaceModel.swift](VimSurfaceModel.swift) | Surface snapshots and the model that follows a session's sequence. |
-| [VimPresentation.swift](VimPresentation.swift) | Renderer registration and one Home window per Vim session. |
+| [VimPresentation.swift](VimPresentation.swift) | Renderer registration, one Home window per open workspace's Vim session, raising on selection and the window directory used by `Editor.openWorkspaces`. |
 | [VimWindow.swift](VimWindow.swift) | iOS SwiftUI surface: tab bar, file tree, split panes, status line and key input. |
 | [Files](Files/README.md) | The Vim.Files Node, tree projection and structural operations, and cross-file search. |
 
@@ -65,9 +65,23 @@ flowchart TD
 
 ## Sessions and the shared draft
 
-VimService keys sessions by the caller's editor identity, the same identity ArtifactService uses. Workspace lifecycle Actions are forwarded unchanged to ArtifactService, so creating, opening, rendering, saving and publishing behave exactly as in Editor. A session is created on the first Vim operation after a workspace opens. It starts with the entry file in one window.
+VimService keeps one session per open workspace of each editor identity, the same identity ArtifactService uses. The session of the selected workspace is the caller's active session; the others are parked with their buffers, layout, cursors, registers and undo history. Workspace lifecycle Actions are forwarded unchanged to ArtifactService, so creating, resuming, saving, publishing, deselecting and closing behave exactly as in Editor, and `Editor.selectedWorkspace` and `Editor.openWorkspaces` report the selection for both Apps. After `createWorkspace` or `resumeWorkspace` the service parks the previous session and activates the selected workspace's session, creating one with the entry file in one window when none exists. `deselectWorkspace` parks the active session. `closeWorkspace(workspaceID?)` drops the selected or named session, and lifecycle calls drop sessions whose workspace ArtifactService no longer lists in `openWorkspaceIDs`. A Vim lifecycle call does not open an Editor source window; the Vim window shows the session instead. Searching the catalog and deleting works use Editor, and rendering uses [Web](../Web/README.md).
 
-Before each operation, the service reads the caller's draft. When the draft generation has advanced because another client changed it, for example Editor tools, a native save or a savepoint restore, the session reloads changed buffers, unloads buffers of deleted files and keeps windows and cursors within bounds. Reloaded buffers lose their undo history.
+```mermaid
+flowchart LR
+    Select["resumeWorkspace(B)"] --> Park["Park A's session"]
+    Park --> Resume{"B parked?"}
+    Resume -->|"Yes"| Active["Activate B's session"]
+    Resume -->|"No"| New["New session at the entry file"]
+    Active --> Raise["Publish selected: raise B's window"]
+    New --> Raise
+```
+
+### Windows
+
+VimPresentation keeps one Home window per open workspace, keyed by editor identity and workspace. A content change updates the window's title and subtitle without raising it. Selecting the workspace restores a minimized window and raises it; when the user closed it, selection opens it again, while ordinary changes keep it closed. Closing the workspace closes its window. Native key input applies only to the selected workspace; a parked workspace's window shows its session and rejects input with `notSelected`. `VimWindowDirectory` records each window's reference so `Editor.openWorkspaces` can report `sourceWindowID`.
+
+Before each operation, the service reads the caller's draft. When the draft generation has advanced because another client changed it, for example Editor tools, a native save or a savepoint restore, the session reloads changed buffers, unloads buffers of deleted files and keeps windows and cursors within bounds. Reloaded buffers lose their undo history; a resumed session whose files did not change keeps it.
 
 A command runs on a copy of the session state. If it changes text files, the service commits the complete text-file set with the generation it read. A conflict maps to `staleReference`. `:w`, `writeBuffer` and `saveWorkspace` save the whole draft. A buffer is dirty while its text differs from the text last loaded or saved in the session. Closing a workspace keeps an unsaved draft recoverable.
 
@@ -89,24 +103,24 @@ Patterns are translated to ICU syntax. `\zs` becomes a bounded lookbehind and `\
 
 `insert` and the begin/insertText/finish transaction insert text exactly as supplied; key notation is never interpreted. When an insertion starts on an empty line, a single trailing line break of the text completes that line instead of opening another one. A streamed transaction holds back a trailing line break until more text arrives, then drops it at finish. One insertion can be open per session; other mutations fail with `editingBusy`. Chunk sequences start at 1. Repeating the last chunk with the same text is accepted once; other sequences fail with `invalidChunkSequence`. Finish commits one undo unit, and repeating finish returns the retained receipt. Cancel restores the text before the insertion.
 
-VimService conforms to `ArtifactStreaming`, mapping `append`, `complete` and `abort` to insertText, finishInsert and cancelInsert. Writer uses this bridge for source generation with the Vim backend.
+VimService conforms to `ArtifactStreaming`, mapping `append`, `complete` and `abort` to insertText, finishInsert and cancelInsert. `settle` cancels an open insertion and settles ArtifactService while keeping the session's workspace focused. Writer uses this bridge for source generation with the Vim backend.
 
 ## State publication
 
-The `workspace`, `context` and `Files.tree` readers project the caller's session. They read the caller from `VimStatePublication.editorID`; a read without it fails, so a reader never projects another caller's session. Writer does not read these States; it calls the internal `inspect` Action before each control request.
+`context` includes a `tree` overview: the Explorer rows (root entries plus expanded directories, indented, directories ending in `/`) capped at 20 rows and 1 KiB with `truncated`, so each request shows the project structure; `Files.tree` and `showTree` give the detailed view. The `workspace`, `context` and `Files.tree` readers project the caller's session. They read the caller from `VimStatePublication.editorID`; a read without it fails, so a reader never projects another caller's session. Writer does not read these States; it calls the internal `inspect` Action before each control request.
 
 ## Native surface
 
 VimPresentation observes the service. For each session it keeps a VimSurfaceModel and presents one Home window titled after the workspace. The model coalesces wakes, rereads the latest snapshot and records `appliedSequence`; a hidden window catches up when shown. A window the user closes stays closed for that session.
 
-The surface renders the active tab's split layout, each pane's lines around its cursor, the cursor, Visual selection and search highlights, the file tree and a status line. Keys typed in the input field run through the same command path as the Actions, against the displayed sequence. If the session advanced after the display, the input fails with `staleReference` and the surface rereads. Tapping a file runs `:e path`.
+The surface renders the active tab's split layout, each pane's lines around its cursor with syntax colors, the cursor, Visual selection and search highlights, the file tree and a status line. Its content sits in UI's `LandscapeContent`, so a window taller than wide shows the surface rotated to landscape. Each pane snapshot carries per-line highlight spans in character columns from UI's `CodeHighlighter`; the buffer is tokenized from its first line, or from the first visible line above the highlighter's limit, so comments and strings opened above the viewport keep their color. Highlighting never affects text, references or sequences. Keys typed in the input field run through the same command path as the Actions, against the displayed sequence. If the session advanced after the display, the input fails with `staleReference` and the surface rereads. Tapping a file runs `:e path`.
 
 ## Limits and failures
 
 | Resource | Limit | Overflow |
 | --- | --- | --- |
 | Operations | One per caller, eight overall | `vimBusy` |
-| Sessions | Eight | `vimCapacity` |
+| Sessions, one per open workspace across callers | Twelve | `vimCapacity` |
 | Layout | 8 tabs, 16 windows, 32 buffers | `vimCapacity` |
 | Key or Ex input | 16 KiB | `vimCapacity` |
 | Command work | 100,000 steps and 2 seconds | `commandLimit` |
@@ -117,5 +131,9 @@ The surface renders the active tab's split layout, each pane's lines around its 
 | Results | 100 entries and 8 KiB | `next` cursor and truncation flag |
 
 Errors use stable codes such as `missingWorkspace`, `missingBuffer`, `staleReference`, `staleTree`, `staleMatch`, `editingBusy`, `closedEditing`, `invalidChunkSequence`, `incompleteCommand`, `unsupportedCommand`, `unsupportedPattern`, `patternNotFound`, `motionFailed`, `invalidPath`, `existingFile` and `protectedEntry`.
+
+### Editor errors
+
+A command that fails the way it does in Vim is an editor message, not an Action failure: the pattern was not found (`E486: Pattern not found: x`), the ex command does not exist or is outside the profile (`E492: Not an editor command: :x`), a mark or register is empty (`E20`, `E353`), a range is invalid (`E16`), a buffer or file is missing or exists (`E86`, `E484`, `E13`), the buffer is unsaved (`E37`) or the protected entry file is targeted. The command leaves the text unchanged. The receipt has `outcome: "error"`, the message, its stable `errorCode`, a fresh `reference` and a note, so the model continues without an error toast or execution-log entry. The same text is the session's message, shown in red on the Vim surface's message line and in the `message` field of `inspect` until the next command. Errors from native key input appear on the message line and not as a diagnostic. Protocol problems remain Action failures: stale references and trees, busy callers, capacity, invalid arguments, a missing workspace and an unselected workspace.
 
 Tests: [Tests/Actions/Vim](../../../../Tests/Actions/Vim/README.md) and the Vim backend cases in [Tests/Agents/Writer](../../../../Tests/Agents/Writer/README.md).

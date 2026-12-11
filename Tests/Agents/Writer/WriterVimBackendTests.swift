@@ -34,6 +34,8 @@ struct VimWriterTurn: @unchecked Sendable {
     let tools: Set<String>
     let context: [String: Any]?
     let lastResult: String
+    /// The workspace State message Writer appends last to every control request.
+    let state: String
     var reference: String { context?["reference"] as? String ?? "" }
     var treeRevision: Int { context?["treeRevision"] as? Int ?? 0 }
     var viewport: String { (context?["viewport"] as? [String: Any])?["text"] as? String ?? "" }
@@ -51,6 +53,10 @@ actor VimWriterScript: ChatCapability {
     private(set) var turns: [VimWriterTurn] = []
     private(set) var contentRequests = 0
     private(set) var failures: [String] = []
+    /// The messages of every editing request, in order.
+    private(set) var editingRequests: [[ChatMessage]] = []
+    /// The most stall advisories one request carried.
+    private(set) var stallAdvisories = 0
     private var position = 0
 
     init(steps: [VimWriterStep], sources: [String: String]) {
@@ -82,12 +88,29 @@ actor VimWriterScript: ChatCapability {
             return pair.session
         }
         let names = Set(request.tools.map(\.name))
-        let observations = request.messages.filter { $0.role == .user && $0.content.hasPrefix(Self.contextPrefix) }
+        // Advisories are runtime notices that reach exactly the request after the threshold, never the history.
+        if request.messages.contains(where: {
+            $0.role == .system && $0.content.contains("produced no new file or render state")
+        }) {
+            stallAdvisories += 1
+        }
+        #expect(
+            !request.messages.contains {
+                $0.role != .system && $0.content.contains("produced no new file or render state")
+            })
+        // Besides the fixed prompt, every request carries exactly one dynamic System message, and it is last.
+        let systems = request.messages.filter { $0.role == .system }
+        if systems.count != 2 || request.messages.last?.role != .system {
+            failures.append("expected one fixed and one trailing dynamic System message, found \(systems.count)")
+        }
+        let state = request.messages.last { $0.role == .system }?.content ?? ""
+        let observations = state.components(separatedBy: "\n\n").filter { $0.hasPrefix(Self.contextPrefix) }
         var context: [String: Any]?
         if names.contains("keys") {
+            editingRequests.append(request.messages)
             // Each editing request carries exactly one current editor observation.
-            if observations.count != 1 { failures.append("editing request had \(observations.count) context messages") }
-            if let text = observations.last?.content, let start = text.firstIndex(of: "{") {
+            if observations.count != 1 { failures.append("editing request had \(observations.count) context sections") }
+            if let text = observations.last, let start = text.firstIndex(of: "{") {
                 context = try JSONSerialization.jsonObject(with: Data(text[start...].utf8)) as? [String: Any]
             }
             if context == nil { failures.append("missing context JSON") }
@@ -95,7 +118,7 @@ actor VimWriterScript: ChatCapability {
             failures.append("library request carried an editor observation")
         }
         let last = request.messages.last { $0.role == .tool }?.content ?? ""
-        let turn = VimWriterTurn(tools: names, context: context, lastResult: last)
+        let turn = VimWriterTurn(tools: names, context: context, lastResult: last, state: state)
         turns.append(turn)
         guard position < steps.count else {
             failures.append("script exhausted at request \(turns.count)")
@@ -141,6 +164,7 @@ final class VimWriterHost: @unchecked Sendable {
     let artifacts: ArtifactService
     let vim: VimService
     let renders = VimRenderLog()
+    private var renderer: VimRenderFake?
     private var actions: ActionsContainer?
     private var gateway: GatewayContainer?
     private var output: AgentOutputRouter?
@@ -153,17 +177,8 @@ final class VimWriterHost: @unchecked Sendable {
         records = try SQLiteRepositories.temporary()
         workspace = ArtifactWorkspace(disk: try DiskFileStore(root: root), catalog: records.workspaces)
         let renders = renders
-        artifacts = ArtifactService(
-            workspace: workspace,
-            present: { _, _, entry, files, preview in
-                if preview { return #"{"status":"preview"}"# }
-                await renders.record(files)
-                let scripts = files.filter { $0.key.hasSuffix(".js") }.values
-                if scripts.contains(where: { $0.contains("throw new Error") }) {
-                    return #"{"status":"errors","errors":"Uncaught Error: WRITER_TEST"}"#
-                }
-                return #"{"status":"observed","entry":"\#(entry)"}"#
-            })
+        _ = renders
+        artifacts = ArtifactService(workspace: workspace, present: { _, _, _, _ in #"{"status":"source"}"# })
         vim = VimService(workspace: artifacts)
     }
 
@@ -171,8 +186,10 @@ final class VimWriterHost: @unchecked Sendable {
         let islandState = await IslandState()
         await islandState.setAvailable(true)
         let island = await IslandPresentationService(state: islandState)
+        let renderer = await VimRenderFake(workspace: workspace, log: renders)
+        self.renderer = renderer
         let assembly = try BehaviorAssembly(capabilityModules: [
-            EditorActionApp(workspace: artifacts), VimActionApp(service: vim),
+            EditorActionApp(workspace: artifacts), VimActionApp(service: vim), WebActionApp(workspaces: renderer),
             UIIsland(activities: IslandActivities(island: island)),
         ])
         let actions = await ActionsContainer()
@@ -250,6 +267,42 @@ actor VimRenderLog {
     func record(_ files: [String: String]) { renders.append(files) }
 }
 
+/// Web render windows backed by the stored workspace source. A script that throws reports diagnostics.
+@MainActor final class VimRenderFake: WorkspaceRendering {
+    private let workspace: ArtifactWorkspace
+    private let log: VimRenderLog
+    private var windows: [String: WebWorkspaceFacts] = [:]
+    init(workspace: ArtifactWorkspace, log: VimRenderLog) {
+        self.workspace = workspace
+        self.log = log
+    }
+    func open(_ id: WorkspaceID) async throws -> String {
+        let title = try await workspace.currentSource(id)?.title ?? ""
+        windows[id.rawValue] =
+            windows[id.rawValue]
+            ?? .init(
+                workspaceID: id.rawValue, windowID: "window_1", title: title, renderStatus: "notRendered",
+                renderedFingerprint: nil, diagnostics: nil)
+        return #"{"status":"preview","windowID":"window_1"}"#
+    }
+    func render(_ id: WorkspaceID) async throws -> String {
+        let source = try #require(try await workspace.currentSource(id))
+        await log.record(source.files)
+        let failing = source.files.contains { $0.key.hasSuffix(".js") && $0.value.contains("throw new Error") }
+        let status = failing ? "errors" : "observed"
+        let fingerprint = ContentFingerprint.workspace(source.files)
+        windows[id.rawValue] = .init(
+            workspaceID: id.rawValue, windowID: "window_1", title: source.title, renderStatus: status,
+            renderedFingerprint: fingerprint, diagnostics: failing ? "Uncaught Error: WRITER_TEST" : nil)
+        return failing
+            ? #"{"status":"errors","diagnostics":"Uncaught Error: WRITER_TEST","windowID":"window_1"}"#
+            : #"{"status":"observed","entry":"\#(source.entry)","windowID":"window_1"}"#
+    }
+    func preview(_ id: WorkspaceID) async throws -> String { #"{"status":"preview"}"# }
+    func close(_ id: WorkspaceID) async throws { windows[id.rawValue] = nil }
+    func workspaceFacts() -> [WebWorkspaceFacts] { windows.values.sorted { $0.workspaceID < $1.workspaceID } }
+}
+
 // MARK: Case sources
 
 private let counterHTML = """
@@ -290,10 +343,14 @@ struct VimWriterScriptError: Error, CustomStringConvertible {
     init(_ description: String) { self.description = description }
 }
 
-private func workspaceID(from result: String) throws -> String {
-    let data = try JSONSerialization.jsonObject(with: Data(result.utf8)) as? [String: Any]
-    let matches = data?["matches"] as? [[String: String]]
-    return try matches?.first?["workspaceID"] ?? { throw VimWriterScriptError("no workspace match") }()
+/// The first workspace on the catalog page reflected in the request's State message.
+private func workspaceID(fromState state: String) throws -> String {
+    let lines = state.components(separatedBy: "\n")
+    guard let index = lines.firstIndex(of: "Editor.workspaceCatalog"), index + 1 < lines.count,
+        let data = try JSONSerialization.jsonObject(with: Data(lines[index + 1].utf8)) as? [String: Any],
+        let items = data["items"] as? [[String: Any]], let id = items.first?["workspaceID"] as? String
+    else { throw VimWriterScriptError("no workspace on the catalog page") }
+    return id
 }
 
 /// Steps that create the three-file counter from an empty index.html.
@@ -351,6 +408,62 @@ private func runAfterCounter(_ steps: [VimWriterStep], goal: String, host: VimWr
 
 @Suite(.serialized) struct WriterVimBackendTests {
     @Test(VimWriterCatalog(), .timeLimit(.minutes(1)))
+    func rejectedVimReplayAllowsCorrectedInsert() async throws {
+        let host = try VimWriterHost()
+        let bad: VimWriterStep = { turn in
+            ("keys", ["reference": turn.reference, "keys": ":1a<CR><Esc>:w<CR>"])
+        }
+        let steps: [VimWriterStep] = [
+            { _ in ("workspace.create", ["title": "Repair", "entry": "index.html"]) },
+            bad,
+            { turn in
+                try ok(
+                    turn.lastResult.contains("E492") && turn.lastResult.contains("unsupportedCommand"),
+                    "editor rejection")
+                return ("read", ["path": "index.html"])
+            },
+            bad,
+            { turn in
+                let feedback = try JSONDecoder().decode([String: String].self, from: Data(turn.lastResult.utf8))
+                let details = try JSONDecoder().decode(
+                    [String: String].self, from: Data((feedback["details"] ?? "").utf8))
+                try ok(
+                    feedback["status"] == "failed" && details["executed"] == "false", "replay refused before execution")
+                return ("insert", ["reference": turn.reference, "entry": "O", "text": "<main>fixed</main>"])
+            },
+            { _ in ("render", [:]) },
+            { _ in ("finish", ["summary": "fixed"]) },
+        ]
+        _ = try await runCase(steps, sources: [:], goal: "Repair the page", host: host)
+        #expect(try await host.published().files["index.html"]?.contains("<main>fixed</main>") == true)
+        try await host.stop()
+    }
+
+    @Test(VimWriterCatalog(), .timeLimit(.minutes(1)))
+    func alternatingVimErrorsExhaustToolRecovery() async throws {
+        let host = try VimWriterHost()
+        var steps: [VimWriterStep] = [{ _ in ("workspace.create", ["title": "Repair", "entry": "index.html"]) }]
+        for keys in [":1a<CR><Esc>:w<CR>", ":1O<Esc>:w<CR>", ":1a<CR><Esc>:w<CR>"] {
+            steps.append { turn in ("keys", ["reference": turn.reference, "keys": keys]) }
+        }
+        let model = VimWriterScript(steps: steps, sources: [:])
+        try await host.start(model: model)
+        #expect(try await host.run("Repair the page") == "failed")
+        #expect(await model.turns.count == steps.count)
+        #expect(await model.failures.isEmpty)
+        let record = try #require(try await host.records.writerExecutions.delegations(before: nil, limit: 1).first)
+        #expect(record.failure?.contains("Tool correction") == true)
+        let rows = try await host.records.writerMessages.messages(ownerID: record.workspaceID, after: nil, limit: 30)
+        let calls = try rows.filter { $0.kind == "response" }.flatMap {
+            try JSONDecoder().decode(WriterModelRequest.self, from: $0.detail).toolCalls
+        }.filter { $0.name == "keys" }
+        #expect(calls.map { $0.state } == [.failed, .failed, .failed])
+        #expect(calls.map { $0.failureDiagnostic?.details["executed"] } == ["true", "true", "false"])
+        #expect(calls.map { $0.output != nil } == [true, true, false])
+        try await host.stop()
+    }
+
+    @Test(VimWriterCatalog(), .timeLimit(.minutes(1)))
     func multifileCounterThroughVim() async throws {
         let host = try VimWriterHost()
         let goal =
@@ -366,7 +479,12 @@ private func runAfterCounter(_ steps: [VimWriterStep], goal: String, host: VimWr
         let second = try VimWriterHost()
         let steps: [VimWriterStep] = [
             { _ in ("workspace.search", ["query": "计数器"]) },
-            { turn in ("workspace.enter", ["workspaceID": try workspaceID(from: turn.lastResult)]) },
+            { turn in ("workspace.open", ["workspaceID": try workspaceID(fromState: turn.state)]) },
+            { turn in
+                // Reopening resumes the workspace's Vim session at the buffer the last delegation left active.
+                try ok(turn.path == "app.js", "resumed session keeps its last buffer")
+                return ("openBuffer", ["path": "index.html", "reference": turn.reference])
+            },
             { turn in
                 try ok(turn.viewport.contains("<title>计数器</title>"), "read index before editing")
                 return ("ex", ["reference": turn.reference, "command": "%s/<title>计数器</<title>中文测试计数器</"])
@@ -389,7 +507,7 @@ private func runAfterCounter(_ steps: [VimWriterStep], goal: String, host: VimWr
         let second = try VimWriterHost()
         let steps: [VimWriterStep] = [
             { _ in ("workspace.search", ["query": "计数器"]) },
-            { turn in ("workspace.enter", ["workspaceID": try workspaceID(from: turn.lastResult)]) },
+            { turn in ("workspace.open", ["workspaceID": try workspaceID(fromState: turn.state)]) },
             { _ in ("list", [:]) },
             { turn in
                 try ok(turn.lastResult.contains("app.js"), "listed app.js")
@@ -399,6 +517,7 @@ private func runAfterCounter(_ steps: [VimWriterStep], goal: String, host: VimWr
                 try ok(turn.lastResult.contains("index.html"), "found reference")
                 return ("move", ["path": "app.js", "destination": "assets/main.js", "treeRevision": turn.treeRevision])
             },
+            { turn in ("openBuffer", ["path": "index.html", "reference": turn.reference]) },
             { turn in
                 ("ex", ["reference": turn.reference, "command": #"%s/src="app.js"/src="assets\/main.js"/"#])
             },
@@ -517,10 +636,11 @@ private func runAfterCounter(_ steps: [VimWriterStep], goal: String, host: VimWr
     }
 
     @Test(VimWriterCatalog(), .timeLimit(.minutes(3)))
-    func twentyNavigationsKeepOneCurrentView() async throws {
+    func repeatedNavigationsKeepOneCurrentView() async throws {
         let host = try VimWriterHost()
         var steps = Array(multifileSteps.dropLast(2))
-        for index in 0..<20 {
+        // Sixteen navigation rounds stay below the stall limit.
+        for index in 0..<8 {
             let file = ["index.html", "style.css", "app.js"][index % 3]
             steps.append { turn in ("openBuffer", ["path": file, "reference": turn.reference]) }
             steps.append { turn in
@@ -532,6 +652,60 @@ private func runAfterCounter(_ steps: [VimWriterStep], goal: String, host: VimWr
         let model = try await runCase(
             steps, sources: counterSources, goal: "制作计数器并浏览文件", host: host, seconds: 150)
         #expect(await model.turns.count == steps.count)
+        #expect(await model.stallAdvisories == 2)
+        // The Vim backend offers its line-range read as `read`.
+        #expect(await model.turns.last?.tools.contains("read") == true)
+        try await host.stop()
+    }
+
+    @Test(VimWriterCatalog(), .timeLimit(.minutes(1)))
+    func anEarlierDelegationOfTheWorkspaceReachesTheNextOneAsLabelledHistory() async throws {
+        let host = try VimWriterHost()
+        let second: [VimWriterStep] = [
+            { _ in ("workspace.search", ["query": "计数器"]) },
+            { turn in ("workspace.open", ["workspaceID": try workspaceID(fromState: turn.state)]) },
+            { _ in ("finish", ["summary": "只查看了作品"]) },
+        ]
+        let model = VimWriterScript(steps: multifileSteps + second, sources: counterSources)
+        try await host.start(model: model)
+        #expect(try await host.run("制作计数器") == "completed")
+        let firstRequests = await model.editingRequests.count
+        #expect(try await host.run("看一下计数器") == "completed")
+        let requests = await model.editingRequests
+        // The first delegation began with no history: system, its goal and the State.
+        #expect(requests.first?.filter { $0.role == .assistant }.isEmpty == true)
+        // The second delegation's editing requests carry the first as a labelled projection before their own goal.
+        let laterRequests = requests.dropFirst(firstRequests)
+        let messages = try #require(laterRequests.first)
+        let goal = try #require(messages.firstIndex { $0.role == .user && $0.content == "看一下计数器" })
+        let earlier = try #require(messages.firstIndex { $0.role == .user && $0.content == "制作计数器" })
+        let projection = messages[earlier + 1]
+        #expect(earlier < goal && projection.role == .assistant)
+        #expect(
+            projection.content.hasPrefix("[该工作区的历史委托结果]") || projection.content.hasPrefix("[Earlier delegation result"))
+        #expect(projection.content.contains("计数器已完成"))
+        #expect(!messages[..<goal].contains { $0.role == .tool || !$0.toolCalls.isEmpty })
+        // Writer carries its own native-tool guide, never the Actions XML instructions.
+        let system = try #require(messages.first { $0.role == .system }).content
+        #expect(system.contains("Vim editing guide") && !system.contains("```xml") && !system.contains("<Vim."))
+        try await host.stop()
+    }
+
+    @Test(VimWriterCatalog(), .timeLimit(.minutes(1)))
+    func navigationWithoutChangesStopsAsStalled() async throws {
+        let host = try VimWriterHost()
+        let setup = Array(multifileSteps.dropLast(2))
+        var steps = setup
+        for index in 0..<40 {
+            steps.append { turn in ("keys", ["reference": turn.reference, "keys": index % 2 == 0 ? "G" : "gg"]) }
+        }
+        let model = VimWriterScript(steps: steps, sources: counterSources)
+        try await host.start(model: model)
+        #expect(try await host.run("修复计数器") == "failed")
+        // The rounds after the last edit: advisories after 6 and 12, then the stall limit of 20 ends the run.
+        #expect(await model.turns.count == setup.count + 20)
+        #expect(await model.stallAdvisories == 2)
+        #expect(await model.failures.isEmpty)
         try await host.stop()
     }
 }

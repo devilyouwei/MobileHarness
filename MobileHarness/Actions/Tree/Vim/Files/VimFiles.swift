@@ -82,10 +82,21 @@ public final class VimFiles: CapabilityModule {
     @Action(
         name: "findText",
         parameters: [
-            .init("query"), .init("path", required: false), .init("caseSensitive", type: .boolean, required: false),
+            .init("query"), .init("type", required: false, values: ["content", "filename"]),
+            .init("path", required: false), .init("caseSensitive", type: .boolean, required: false),
             .init("after", required: false),
         ], timeout: .seconds(30))
     public func findText(invocation: any FunctionInput) async throws -> String {
+        try await service.handle(invocation)
+    }
+
+    @Action(
+        name: "viewLines",
+        parameters: [
+            .init("path", required: false), .init("line", type: .integer, required: false),
+            .init("count", type: .integer, required: false),
+        ], timeout: .seconds(30))
+    public func viewLines(invocation: any FunctionInput) async throws -> String {
         try await service.handle(invocation)
     }
 

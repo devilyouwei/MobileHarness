@@ -126,13 +126,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Exactly one of: closed, smile, happy, laugh, thinking, surprised, sad, love, angry, scared, playful. clear is invalid; use setExpression for persistent state or clearing."
+            "value": "Exactly one of: closed, smile, happy, laugh, thinking, confused, surprised, sad, love, angry, scared, playful. clear is invalid; use setExpression for persistent state or clearing."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "可选 closed、smile、happy、laugh、thinking、surprised、sad、love、angry、scared、playful。设置或清除持久表情请使用 setExpression。"
+            "value": "可选 closed、smile、happy、laugh、thinking、confused、surprised、sad、love、angry、scared、playful。设置或清除持久表情请使用 setExpression。"
           }
         }
       }
@@ -211,13 +211,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Exactly one of: clear, closed, smile, happy, laugh, thinking, surprised, sad, love, angry, scared, playful. clear resets the base to neutral."
+            "value": "Exactly one of: clear, closed, smile, happy, laugh, thinking, confused, surprised, sad, love, angry, scared, playful. clear resets the base to neutral."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "可选 clear、closed、smile、happy、laugh、thinking、surprised、sad、love、angry、scared、playful。clear 将基础表情恢复为中性。"
+            "value": "可选 clear、closed、smile、happy、laugh、thinking、confused、surprised、sad、love、angry、scared、playful。clear 将基础表情恢复为中性。"
           }
         }
       }

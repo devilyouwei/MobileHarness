@@ -8,7 +8,7 @@ WebPagePolicy accepts HTTP and HTTPS remote URLs and validates confined local en
 
 One native load can run at a time, with a 25-second deadline. Delegate completion, failure, cancellation, process termination and root deactivation end the wait. JavaScript reads and snapshots have 10-second deadlines and reject stale callbacks. A timeout releases the current native page. Closing clears navigation, delegates and the surface. The next use can recreate the view. Minimizing a window cancels its Action and unmounts its surface. Saved artifacts have their own lifetime.
 
-Observation returns a bounded title, up to 8,000 UTF-8 bytes of body text and up to eight JavaScript errors totaling 2,048 bytes. Snapshot requires an available, loaded, visible and mounted view with valid dimensions. It produces a 1024-pixel-wide JPEG of up to 4 MiB. A page can continue updating after loading. Callers may request a fresh observation or snapshot.
+Observation returns a bounded title, up to 8,000 UTF-8 bytes of body text and up to eight JavaScript errors totaling 2,048 bytes. Each error carries its message and, when the engine reports them, file, line, column and the first stack lines; an error from a `file:` script is opaque ("Script error."), so the recorder names the script via `document.currentScript` instead. Snapshot requires an available, loaded, visible and mounted view with valid dimensions. It produces a 1024-pixel-wide JPEG of up to 4 MiB. A page can continue updating after loading. Callers may request a fresh observation or snapshot.
 
 ## Viewport scrolling
 

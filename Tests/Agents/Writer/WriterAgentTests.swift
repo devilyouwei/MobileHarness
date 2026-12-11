@@ -18,6 +18,13 @@ import UI
 @testable import Actions
 @testable import Agents
 
+@Test func writerRuntimeDefaultsToVimAndHonorsBackendOverride() {
+    #expect(WriterEditingBackend.configured([:]) == .vim)
+    #expect(WriterEditingBackend.configured(["MH_WRITER_EDITING_BACKEND": "editor"]) == .editor)
+    #expect(WriterEditingBackend.configured(["MH_WRITER_EDITING_BACKEND": "vim"]) == .vim)
+    #expect(WriterEditingBackend.configured(["MH_WRITER_EDITING_BACKEND": "unknown"]) == .vim)
+}
+
 private actor WriterNativeFixture: ChatCapability {
     nonisolated var availability: CapabilityAvailability { .available }
     nonisolated let supportsToolCalls = true
@@ -99,26 +106,34 @@ private actor WriterNativeFixture: ChatCapability {
                 return pair.session
             }
             let policy = request.messages.first(where: { $0.role == .system })?.content ?? ""
-            #expect(policy.contains("Own the creative loop through truthful completion"))
-            #expect(!policy.contains("Assistant delegates"))
-            #expect(policy.contains("Your private workflow uses tools, never XML scheduling"))
-            #expect(policy.contains("Do not invent extra features"))
             let names = Set(request.tools.map(\.name))
             let library = !names.contains("edit")
             #expect(!names.contains("workspace") && !names.contains("publish") && names.contains("finish"))
+            // Every control request ends with the sampled workspace State.
+            let state = request.messages.last
+            #expect(state?.role == .system)
+            #expect(state?.content.contains("Editor.workspaceCatalog") == true)
             if library {
-                #expect(policy.contains("Workspace library domain"))
-                #expect(!names.contains("edit"))
+                #expect(policy.contains("Quickly select one workspace"))
+                #expect(
+                    names == [
+                        "workspace.search", "workspace.page", "workspace.open", "workspace.create", "workspace.close",
+                        "workspace.delete",
+                        "ask", "finish",
+                    ])
             } else {
-                #expect(policy.contains("Workspace editing domain") && policy.contains("Active workspace: "))
-                #expect(names.contains("move") && names.contains("workspace.open") && names.contains("workspace.enter"))
+                #expect(policy.contains("Own the creative loop through truthful completion"))
+                #expect(policy.contains("Your private workflow uses tools, never XML scheduling"))
+                #expect(policy.contains("Do not invent extra features"))
+                #expect(policy.contains("Workspace editing layer") && policy.contains("Active workspace: "))
+                #expect(names.contains("move") && names.contains("workspace.open") && names.contains("render"))
                 let edit = try #require(request.tools.first { $0.name == "edit" })
                 let schema = String(decoding: edit.declaration, as: UTF8.self)
                 #expect(schema.contains("decimal") && !schema.contains("workspaceID"))
             }
             let step = requests - (asks || invalidArguments ? 1 : 0)
             let command: [String: String]
-            if request.messages.last?.content.contains("我们改天再写这份稿子") == true {
+            if request.messages.last(where: { $0.role == .user })?.content.contains("我们改天再写这份稿子") == true {
                 command = ["command": "finish", "outcome": "cancelled", "summary": "用户改天再写，当前创作已停止。"]
             } else if libraryOnly, requests == 2 {
                 command = ["command": "finish", "summary": "作品库为空"]
@@ -145,11 +160,12 @@ private actor WriterNativeFixture: ChatCapability {
                 case 2:
                     command =
                         existing
-                        ? ["command": "workspace.enter", "workspaceID": "workspace_1"]
+                        ? ["command": "workspace.open", "workspaceID": "workspace_1"]
                         : ["command": "workspace.create", "title": "测试问候", "entry": "document.md"]
                 case 3:
                     if !library {
-                        #expect(request.messages.count == 2 && !request.messages.contains { $0.role == .tool })
+                        // The editing layer starts from its own prompt and the State sample only.
+                        #expect(request.messages.count == 3 && !request.messages.contains { $0.role == .tool })
                     }
                     command = ["command": "edit", "path": "document.md", "instruction": editInstruction]
                 case 5: command = ["command": "render"]
@@ -178,10 +194,16 @@ private func writerFixtureToolArgs(_ input: [String: String]) -> [String: String
     return args
 }
 
+/// Editor Actions by the short operation names these fixtures use.
 private func artifactFixturePath(_ operation: String) -> ActionIdentifier {
-    .init(
+    let lifecycle = [
+        "start": "createWorkspace", "resume": "resumeWorkspace", "describe": "describeWorkspace",
+        "publish": "publishWorkspace", "finish": "publishWorkspace", "open": "openWorkspace",
+        "delete": "deleteWorkspace", "deselect": "deselectWorkspace", "close": "closeWorkspace",
+    ]
+    return .init(
         domain: "Editor", module: "Workspace",
-        function: WriterControlDomain.functions[operation == "finish" ? "publish" : operation] ?? operation)
+        function: lifecycle[operation] ?? WriterEditingBackend.editingAliases[operation] ?? operation)
 }
 
 private struct WriterNetworkFixtureFailure: Error, ChatFailureProviding {
@@ -282,9 +304,10 @@ func writerBackgroundRoleUsesDirectGatewayAndPublishesActualArtifact(mode: Int)
         disk: try DiskFileStore(root: root), catalog: records.workspaces)
     let startup = WriterStartupProbe()
     let expectedSource = mode == 9 ? "# Hello 修订\n流式创作" : "# Hello\n流式创作"
-    let artifacts = ArtifactService(
+    let artifacts = ArtifactService(workspace: workspace, present: { _, _, _, _ in #"{"status":"source"}"# })
+    let renderer = await WriterRenderFake(
         workspace: workspace,
-        present: { _, _, _, files, preview in
+        hook: { _, _, _, files, preview in
             let previous = await startup.shown
             await startup.mark()
             if mode == 5 && !previous { throw WriterFailure.unavailable }
@@ -341,8 +364,12 @@ func writerBackgroundRoleUsesDirectGatewayAndPublishesActualArtifact(mode: Int)
     }
     let journal = WriterHistoryStore(
         records: try WriterRecordStore(repository: records.writerMessages, logs: records.logs))
+    let assembly = try BehaviorAssembly(capabilityModules: [
+        EditorActionApp(workspace: artifacts), WebActionApp(workspaces: renderer),
+        UIIsland(activities: IslandActivities(island: islandService)),
+    ])
     let writer = try WriterAgent(
-        directory: writerFixtureDirectory(),
+        directory: ActionCapabilityDirectory(root: CapabilityModules.tree(for: assembly)),
         model: {
             // Model acquisition and questions must not create an empty artifact.
             if !(await startup.shown) { #expect(try await workspace.inventory().isEmpty) }
@@ -361,9 +388,6 @@ func writerBackgroundRoleUsesDirectGatewayAndPublishesActualArtifact(mode: Int)
     let transport = try await gateway.configure()
     let input = AgentPeerTransport(
         manager: manager, policy: policy, signals: transport.signals, admission: transport.admission)
-    let assembly = try BehaviorAssembly(capabilityModules: [
-        EditorActionApp(workspace: artifacts), UIIsland(activities: IslandActivities(island: islandService)),
-    ])
     let actions = await ActionsContainer()
     try await actions.configure(assembly)
     let engine = try await actions.configureExecution(resources: [])
@@ -438,6 +462,8 @@ func writerBackgroundRoleUsesDirectGatewayAndPublishesActualArtifact(mode: Int)
     // Mode 7 keeps polling after the result so the independent-delivery checks cannot be skipped by a fast finish.
     while !(await sink.signals.contains { $0.kind == .result }) || (mode == 7 && !verifiedIndependent) {
         if mode == 15, !answered, await model.requests == 1 {
+            let live = try await writer.workspaceActivity()
+            #expect(live.phase == .selecting && live.current == nil)
             let followUp = AgentTaskRequest(text: "把语气改得轻松一些")
             let independent = AgentTaskRequest(text: "另写一封邮件")
             let updated = try await sendWriterMessage(followUp, through: messaging, records: records, session: session)
@@ -462,6 +488,8 @@ func writerBackgroundRoleUsesDirectGatewayAndPublishesActualArtifact(mode: Int)
             sceneHidden = true
         }
         if mode == 14, !sceneHidden, await model.requests == 5 {
+            let live = try await writer.workspaceActivity()
+            #expect(live.phase == .working && live.current?.id == "workspace_1")
             await writer.setSceneActive(false)
             sceneHidden = true
             await background.expireFirstSegment()
@@ -568,6 +596,8 @@ func writerBackgroundRoleUsesDirectGatewayAndPublishesActualArtifact(mode: Int)
         #expect(resultText.contains("The system ended Writer’s background execution"))
         let saved = try await records.writerExecutions.request(scope.id, agent: "writer")
         #expect(saved.status == "interrupted")
+        let activity = try await writer.workspaceActivity()
+        #expect(activity.phase == .idle && activity.outcomes[saved.workspaceID] == .failed)
         let project = try await records.writerExecutions.workspace(saved.workspaceID, agent: "writer")
         let id = try #require(WorkspaceID(rawValue: project.workspaceID))
         let checkpoint = try #require(try await workspace.checkpoint(for: id))
@@ -587,26 +617,11 @@ func writerBackgroundRoleUsesDirectGatewayAndPublishesActualArtifact(mode: Int)
         return
     }
     if mode == 5 {
-        #expect(result.status == .failed)
-        let pending = try #require(
-            try await records.writerExecutions.workspaces(agent: "writer", before: nil, limit: 5).first)
-        let project = pending.workspaceID
-        // Files/index are prepared before UI presentation; a failed window does not erase the workspace.
-        #expect(pending.workspaceReady)
-        await model.restart()
-        let retry = AgentTaskRequest(text: "继续原任务 " + project)
-        let receipt = try await sendWriterMessage(retry, through: messaging, records: records, session: session)
-        #expect(receipt.rejected.isEmpty)
-        let until = ContinuousClock.now.advanced(by: .seconds(10))
-        while !(await sink.signals.contains { $0.kind == .result && $0.scope.id == retry.id }) {
-            guard ContinuousClock.now < until else { throw WriterFailure.incomplete }
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        let completed = try await records.writerExecutions.workspace(project, agent: "writer")
-        #expect(completed.workspaceID == project && completed.workspaceReady)
-        #expect(try await records.writerExecutions.request(retry.id, agent: "writer").status == "completed")
-        let roots = try FileManager.default.contentsOfDirectory(atPath: root.appendingPathComponent("writer").path)
-        #expect(roots == [project])
+        // A render window that fails to open is reported to the model but never undoes the workspace entry.
+        #expect(result.status == .succeeded)
+        let artifact = try #require(try AgentTaskContent.decode(result).artifactID)
+        #expect(try await records.writerExecutions.workspace(artifact, agent: "writer").workspaceReady)
+        #expect(try await workspace.list().first?.files["document.md"] == expectedSource)
         try await stopFixture()
         return
     }
@@ -653,9 +668,11 @@ func writerBackgroundRoleUsesDirectGatewayAndPublishesActualArtifact(mode: Int)
         await writer.setSceneActive(true)
     }
     if mode == 7 { #expect(verifiedIndependent) }
-    let execution = try await records.writerExecutions.request(scope.id, agent: "writer")
-    let saved = try await records.writerExecutions.workspace(execution.workspaceID, agent: "writer")
+    // `finish` clears the selection; the result names the workspace the delegation worked in.
+    let artifact = try #require(try AgentTaskContent.decode(result).artifactID)
+    let saved = try await records.writerExecutions.workspace(artifact, agent: "writer")
     #expect(saved.workspaceReady && saved.workspaceID == saved.id)
+    #expect(try await records.writerExecutions.request(scope.id, agent: "writer").workspaceID.isEmpty)
     if !asks { #expect(pausedDelivery) }
     let evidence = await sink.signals.filter {
         $0.kind == .result && (try? AgentTaskContent.decode($0).event?.kind) == .completed
@@ -706,7 +723,7 @@ func writerBackgroundRoleUsesDirectGatewayAndPublishesActualArtifact(mode: Int)
     defer { try? FileManager.default.removeItem(at: root) }
     let workspace = ArtifactWorkspace(
         disk: try DiskFileStore(root: root), catalog: try await workspaceFixtureRepositories().workspaces)
-    let service = ArtifactService(workspace: workspace, present: { _, _, _, _, _ in "Rendered fixture" })
+    let service = ArtifactService(workspace: workspace, present: { _, _, _, _ in "Rendered fixture" })
     func invocation(_ task: String, _ parameters: [String: String]) throws -> FunctionInvocation {
         .init(
             call: .init(
@@ -782,7 +799,7 @@ private func writerLifetimeInvocation(_ parameters: [String: String], session: S
     defer { try? FileManager.default.removeItem(at: root) }
     let records = try await workspaceFixtureRepositories()
     let workspace = ArtifactWorkspace(disk: try DiskFileStore(root: root), catalog: records.workspaces)
-    let service = ArtifactService(workspace: workspace, present: { _, _, _, _, _ in "fixture" })
+    let service = ArtifactService(workspace: workspace, present: { _, _, _, _ in "fixture" })
     func call(_ parameters: [String: String]) async throws -> String {
         try await service.perform(invocation: writerLifetimeInvocation(parameters))
     }
@@ -852,7 +869,6 @@ private func writerLifetimeInvocation(_ parameters: [String: String], session: S
         let savepoint = try await decode(call(["command": "savepoint"]))
         #expect(savepoint["savepoint"] == "savepoint_\(number)")
     }
-    _ = try await call(["command": "render"])
     _ = try await call(["command": "finish"])
     let project = try await workspace.project(#require(WorkspaceID(rawValue: "workspace_1")))
     #expect(project.title == title)
@@ -860,16 +876,16 @@ private func writerLifetimeInvocation(_ parameters: [String: String], session: S
     try await service.release(editorID: "delegate")
 }
 
-@Test(.actionCatalog) func writerStreamingRevocationRejectsLateAndCrossSessionWork() async throws {
+@Test(.actionCatalog) func writerStreamingRevocationRejectsLateWorkAndKeepsSelectionAcrossSessions() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
     let records = try await workspaceFixtureRepositories()
     let workspace = ArtifactWorkspace(disk: try DiskFileStore(root: root), catalog: records.workspaces)
-    let service = ArtifactService(workspace: workspace, present: { _, _, _, _, _ in "fixture" })
+    let service = ArtifactService(workspace: workspace, present: { _, _, _, _ in "fixture" })
     _ = try await service.perform(invocation: writerLifetimeInvocation(["command": "start"]))
-    await #expect(throws: ActionExecutionError.invalidInvocation) {
-        try await service.perform(invocation: writerLifetimeInvocation(["command": "list"], session: "other"))
-    }
+    // Writer's one editor keeps its selected workspace when a delegation from another session continues it.
+    _ = try await service.perform(invocation: writerLifetimeInvocation(["command": "list"], session: "other"))
+    _ = try await service.perform(invocation: writerLifetimeInvocation(["command": "list"]))
     let response = try await service.perform(
         invocation: writerLifetimeInvocation(["command": "edit", "path": "index.html", "instruction": "Create"]))
     let stream = try JSONDecoder().decode(ArtifactEditPreparation.self, from: Data(response.utf8)).streamID
@@ -922,8 +938,8 @@ private func writerLifetimeInvocation(_ parameters: [String: String], session: S
     let finished = WriterLifetimeLatch()
     let service = ArtifactService(
         workspace: workspace,
-        present: { _, _, _, files, _ in
-            if files["index.html"] == "<p>first</p>" {
+        describe: { _, _, subtitle in
+            if subtitle == "slow" {
                 await entered.open()
                 // Deliberately noncooperative effect: cancellation must still join actual exit.
                 await withTaskCancellationHandler {
@@ -932,8 +948,8 @@ private func writerLifetimeInvocation(_ parameters: [String: String], session: S
                     Task { await cancelled.open() }
                 }
             }
-            return "fixture"
-        })
+        },
+        present: { _, _, _, _ in "fixture" })
     let actions = ActionsContainer()
     try actions.configure(
         BehaviorAssembly(capabilityModules: [EditorActionApp(workspace: service)]),
@@ -944,9 +960,11 @@ private func writerLifetimeInvocation(_ parameters: [String: String], session: S
         invocation: writerLifetimeInvocation(["command": "edit", "path": "index.html", "instruction": "Create"]))
     let stream = try JSONDecoder().decode(ArtifactEditPreparation.self, from: Data(response.utf8)).streamID
     try await service.append(streamID: stream, editorID: "delegate", text: "<p>first</p>")
-    let preview = Task { try await service.perform(invocation: writerLifetimeInvocation(["command": "preview"])) }
+    let preview = Task {
+        try await service.perform(invocation: writerLifetimeInvocation(["command": "describe", "subtitle": "slow"]))
+    }
     await entered.wait()
-    // A slow renderer must not back up model content intake or overwrite its latest session.
+    // A slow window label update must not back up model content intake or overwrite its latest session.
     try await service.append(streamID: stream, editorID: "delegate", text: "<p>second</p>")
     let cleanup = Task {
         if shutdown { try await actions.stop() } else { try await service.release(editorID: "delegate") }
@@ -985,7 +1003,7 @@ private func writerLifetimeInvocation(_ parameters: [String: String], session: S
     let finished = WriterLifetimeLatch()
     let service = ArtifactService(
         workspace: workspace,
-        present: { _, _, _, _, _ in
+        present: { _, _, _, _ in
             await entered.open()
             await withTaskCancellationHandler {
                 await unblock.wait()
@@ -1019,7 +1037,7 @@ private func writerLifetimeInvocation(_ parameters: [String: String], session: S
     defer { try? FileManager.default.removeItem(at: root) }
     let records = try await workspaceFixtureRepositories()
     let workspace = ArtifactWorkspace(disk: try DiskFileStore(root: root), catalog: records.workspaces)
-    let service = ArtifactService(workspace: workspace, present: { _, _, _, _, _ in "fixture" })
+    let service = ArtifactService(workspace: workspace, present: { _, _, _, _ in "fixture" })
     _ = try await service.perform(invocation: writerLifetimeInvocation(["command": "start"]))
     let response = try await service.perform(
         invocation: writerLifetimeInvocation(["command": "edit", "path": "index.html", "instruction": "Create"]))
@@ -1048,7 +1066,7 @@ private func writerLifetimeInvocation(_ parameters: [String: String], session: S
     let unblock = WriterLifetimeLatch()
     let service = ArtifactService(
         workspace: workspace,
-        present: { _, _, _, _, _ in
+        present: { _, _, _, _ in
             if await !entered.opened {
                 await entered.open()
                 await unblock.wait()
@@ -1078,9 +1096,16 @@ private actor WriterCheckpointProbe: WorkspaceRepository {
     func arm() { armed = true }
     func allocateWorkspace(title: String) async throws -> WorkspaceID { try await base.allocateWorkspace(title: title) }
     func directory() async throws -> [WorkspaceSummary] { try await base.directory() }
-    func search(_ query: String, before: String?) async throws -> (matches: [WorkspaceSummary], nextBefore: String?) {
-        try await base.search(query, before: before)
+    func catalogPage(_ query: WorkspaceCatalogQuery) async throws -> WorkspaceCatalogPage {
+        try await base.catalogPage(query)
     }
+    func catalogEntry(_ id: WorkspaceID) async throws -> WorkspaceCatalogEntry? { try await base.catalogEntry(id) }
+    func latestOpened() async throws -> WorkspaceCatalogEntry? { try await base.latestOpened() }
+    func latestEdited() async throws -> WorkspaceCatalogEntry? { try await base.latestEdited() }
+    func updateDescription(_ id: WorkspaceID, description: String) async throws {
+        try await base.updateDescription(id, description: description)
+    }
+    func markOpened(_ id: WorkspaceID, at date: Date) async throws { try await base.markOpened(id, at: date) }
     func workspace(_ id: WorkspaceID) async throws -> WorkspaceSummary? { try await base.workspace(id) }
     func claim(_ id: WorkspaceID, expecting: UUID?, lease: UUID) async throws {
         try await base.claim(id, expecting: expecting, lease: lease)
@@ -1106,7 +1131,7 @@ func writerCheckpointRevocationDistinguishesCommitFromCleanup(aborting: Bool) as
     let records = try await workspaceFixtureRepositories()
     let probe = WriterCheckpointProbe(base: records.workspaces)
     let workspace = ArtifactWorkspace(disk: try DiskFileStore(root: root), catalog: probe)
-    let service = ArtifactService(workspace: workspace, present: { _, _, _, _, _ in "fixture" })
+    let service = ArtifactService(workspace: workspace, present: { _, _, _, _ in "fixture" })
     _ = try await service.perform(invocation: writerLifetimeInvocation(["command": "start"]))
     let response = try await service.perform(
         invocation: writerLifetimeInvocation(["command": "edit", "path": "index.html", "instruction": "Create"]))
@@ -1154,10 +1179,9 @@ private actor WriterRenderProbe {
         frames.append((files, preview))
         return "{\"status\":\"\(status)\"}"
     }
-    func fail() { status = "errors" }
 }
 
-@Test(.actionCatalog) func writerControlsPreviewAndSearchPaginationAndDraftRecovery() async throws {
+@Test(.actionCatalog) func writerControlsSearchPaginationAndDraftRecovery() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
     let workspace = ArtifactWorkspace(
@@ -1165,7 +1189,7 @@ private actor WriterRenderProbe {
     let probe = WriterRenderProbe()
     let service = ArtifactService(
         workspace: workspace, prepare: { _, _ in await probe.prepare() },
-        present: { _, _, _, files, preview in await probe.present(files, preview) })
+        present: { _, _, _, files in await probe.present(files, false) })
     func call(_ parameters: [String: String]) async throws -> String {
         try await service.perform(
             invocation: FunctionInvocation(
@@ -1196,7 +1220,7 @@ private actor WriterRenderProbe {
     try await Task.sleep(for: .milliseconds(210))
     try await service.append(streamID: stream, editorID: "t", text: "<h1 class=diagram>Hello</h1>")
     _ = try await service.complete(streamID: stream, editorID: "t")
-    #expect(await probe.frames.count == 1)  // Only the startup placeholder, no edit-driven render.
+    #expect(await probe.frames.count == 1)  // Only the source window at startup; edits present nothing.
     #expect(try await workspace.checkpoint(for: namingProject)?.title == "Simple flowchart")
     _ = try await call(["command": "rename", "title": "Project flowchart"])
     #expect(try await workspace.checkpoint(for: namingProject)?.title == "Project flowchart")
@@ -1218,10 +1242,6 @@ private actor WriterRenderProbe {
     let css = (0..<40).map { ".diagram { --value: \($0); }" }.joined(separator: "\n")
     try await service.append(streamID: live, editorID: "t", text: css)
     _ = try await service.complete(streamID: live, editorID: "t")
-    _ = try await call(["command": "preview"])
-    #expect(await probe.frames.last?.0["styles/a.css"] == css)
-    #expect(await probe.frames.last?.1 == true)
-    // Opt-in belongs to one edit, not the next one or another project.
     let count = await probe.frames.count
     let next = try await call(["command": "edit", "path": "note.txt", "instruction": "Write"])
     let nextID = try JSONDecoder().decode(ArtifactEditPreparation.self, from: Data(next.utf8)).streamID
@@ -1255,16 +1275,11 @@ private actor WriterRenderProbe {
         try JSONDecoder().decode([[String: String]].self, from: Data(await call(["command": "list"]).utf8)).contains {
             $0["path"] == "styles/a.css"
         })
-    await #expect(throws: ArtifactWorkspaceError.renderRequired) { try await call(["command": "finish"]) }
-    _ = try await call(["command": "render"])
-    let result = try strings(await call(["command": "finish"]))
-    #expect(Set(result.keys) == ["workspaceID", "summary", "verification"])
-    #expect(result["verification"] == "observed")
+    // Render evidence belongs to Web and is checked by Writer; Editor publishes the draft it holds.
+    let result = try strings(await call(["command": "finish", "description": "Diagram with a styled heading"]))
+    #expect(Set(result.keys) == ["workspaceID", "summary"])
     #expect(try await workspace.project(namingProject).title == "Project flowchart")
-
-    await probe.fail()
-    _ = try await call(["command": "render"])
-    await #expect(throws: ArtifactWorkspaceError.renderRequired) { try await call(["command": "finish"]) }
+    #expect(try await workspace.catalogEntry(namingProject)?.description == "Diagram with a styled heading")
     try await service.release(editorID: "t")
     let resumed = try strings(await call(["command": "resume", "workspaceID": workspaceID]))
     #expect(resumed["entryExists"] == "true" && resumed["entryEmpty"] == "false")
@@ -1415,13 +1430,15 @@ private actor WriterRenderProbe {
     let sameRound = try reopened.writerMessages.detailContext(firstID, toolCallIDs: ["call"])
     #expect(sameRound.toolSources.isEmpty)
     let completedTask = try await controller.workspace(task.id)
-    #expect(
-        completedTask.updatedAt == (try await reopened.writerExecutions.workspace(task.id, agent: "writer")).updatedAt)
+    let stored = try await reopened.writerExecutions.workspace(task.id, agent: "writer")
+    #expect(completedTask.updatedAt == stored.contentUpdatedAt)
+    let listed = try #require(try await controller.workspaces(before: nil).items.first)
+    #expect(listed.updatedAt == completedTask.updatedAt && listed.requestCount == completedTask.requestCount)
     #expect(completedTask.startedAt != nil && completedTask.requestCount > 0)
     let continuation = try await reopened.seedDelegation(
         workspaceID: task.id, goal: "revise", input: "revise", sourceDialog: nil, agent: "writer")
     let activeTask = try await controller.workspace(task.id)
-    #expect(activeTask.startedAt == completedTask.startedAt && activeTask.updatedAt >= completedTask.updatedAt)
+    #expect(activeTask.startedAt == completedTask.startedAt && activeTask.updatedAt == completedTask.updatedAt)
     #expect(activeTask.requestCount == completedTask.requestCount)
     try await reopened.endSeedDelegation(continuation.delegateID, status: "completed", failure: nil)
 
@@ -1430,7 +1447,7 @@ private actor WriterRenderProbe {
     #expect(failure == diagnostic.storageValue && failure.details["networkCode"] == "-1001")
     let resumedContext = try await WriterHistory(
         store: restored, delegateID: continuation.delegateID, goal: "Continue"
-    ).restoredContext()
+    ).restoredContext().messages
     #expect(resumedContext.isEmpty)
 
     let projection = try JSONDecoder().decode(HistoryConversation.self, from: JSONEncoder().encode(value))
@@ -1502,9 +1519,9 @@ private actor WriterRenderProbe {
     #expect(HistoryRecordedImages.data("screenshot", json: payload) == bytes)
     #expect(try await photos.albumPage().items.isEmpty)
     #expect(try await files.listObjects(cursor: nil, limit: 128).keys.isEmpty)
-    let before = try await history.restoredContext()
+    let before = try await history.restoredContext().messages
     try await store.clearRequestLogs(requestID: nil)
-    let after = try await history.restoredContext()
+    let after = try await history.restoredContext().messages
     #expect(before.map(\.content) == after.map(\.content))
     #expect(after.contains { $0.role == .assistant && $0.content == "Observed screenshot" })
     #expect(
@@ -1547,8 +1564,9 @@ private actor WriterStartupProbe {
     try await history.finish(input)
     try await history.toolOutcome("read-1", output: "node A")
     let migrated = try await history.restoredContext(availableTools: ["replace"])
-    #expect(migrated.allSatisfy { $0.role != .tool && $0.toolCalls.isEmpty })
-    #expect(migrated.contains { $0.content.contains("Earlier tool evidence") && $0.content.contains("node A") })
+    #expect(migrated.messages.allSatisfy { $0.role != .tool && $0.toolCalls.isEmpty })
+    let evidence = try #require(migrated.notices[.recoveredEvidence])
+    #expect(evidence.contains("Earlier tool evidence") && evidence.contains("node A"))
     try await database.endSeedDelegation(first.delegateID, status: "completed")
     let second = try await database.seedDelegation(
         workspaceID: first.id, goal: "改为蓝色", input: "继续改成蓝色", sourceDialog: source.id, agent: "writer")
@@ -1557,13 +1575,13 @@ private actor WriterStartupProbe {
     let restored = try await WriterHistory(
         store: journal, delegateID: second.delegateID, goal: "改为蓝色"
     )
-    .restoredContext()
+    .restoredContext().messages
     #expect(restored.isEmpty)
     #expect(try await journal.ownerHistory(first.workspaceID).turns.count == 1)
     try await journal.clearRequestLogs(requestID: nil)
     let afterClear = try await WriterHistory(
         store: journal, delegateID: second.delegateID, goal: "改为蓝色"
-    ).restoredContext()
+    ).restoredContext().messages
     #expect(afterClear.map(\.content) == restored.map(\.content))
     #expect(afterClear.isEmpty)
     await #expect(throws: (any Error).self) {
@@ -1583,7 +1601,7 @@ private actor WriterStartupProbe {
     #expect(resumedAgain.workspaceID == project && resumedAgain.workspaceID == first.workspaceID)
     let earlierContext = try await WriterHistory(
         store: journal, delegateID: resumedAgain.delegateID, goal: "再次修改"
-    ).restoredContext()
+    ).restoredContext().messages
     #expect(earlierContext.isEmpty)
     try await database.endSeedDelegation(resumedAgain.delegateID, status: "completed")
     // Writer histories have no cascading ownership by the requesting Assistant dialog.
@@ -1678,13 +1696,19 @@ func writerCompletesTwentyTasksWhileProgressReportsAreDropped() async throws {
     let workspace = ArtifactWorkspace(
         disk: try DiskFileStore(root: root.appendingPathComponent("files")),
         catalog: records.workspaces)
-    let artifacts = ArtifactService(workspace: workspace, present: { _, _, _, _, _ in "Rendered fixture" })
+    let artifacts = ArtifactService(workspace: workspace, present: { _, _, _, _ in "Rendered fixture" })
+    let renderer = await WriterRenderFake(workspace: workspace)
     let islandState = await IslandState()
     await islandState.setAvailable(true)
     let islandService = await IslandPresentationService(state: islandState)
     let models = WriterModelCount()
+    let assembly = try BehaviorAssembly(capabilityModules: [
+        EditorActionApp(workspace: artifacts), WebActionApp(workspaces: renderer),
+        UIIsland(activities: IslandActivities(island: islandService)),
+    ])
     let writer = try WriterAgent(
-        directory: writerFixtureDirectory(), model: { await models.acquire() }, streaming: artifacts,
+        directory: ActionCapabilityDirectory(root: CapabilityModules.tree(for: assembly)),
+        model: { await models.acquire() }, streaming: artifacts,
         history: WriterHistoryStore(
             records: try WriterRecordStore(repository: records.writerMessages, logs: records.logs)),
         executions: records.writerExecutions, communications: records.agentMessages)
@@ -1696,9 +1720,6 @@ func writerCompletesTwentyTasksWhileProgressReportsAreDropped() async throws {
     try await manager.register(sink, sessionID: session)
     try await manager.register(writer)
     let input = AgentPeerTransport(manager: manager, policy: policy)
-    let assembly = try BehaviorAssembly(capabilityModules: [
-        EditorActionApp(workspace: artifacts), UIIsland(activities: IslandActivities(island: islandService)),
-    ])
     let output = await AgentOutputRouter(
         manager: manager, requests: input, tools: assembly.tools, policy: policy, sink: { _ in })
     let writerOutput = try await output.bindOutput(for: writer)
@@ -1726,6 +1747,18 @@ func writerCompletesTwentyTasksWhileProgressReportsAreDropped() async throws {
             try await manager.taskExecutions(scope)
         }
         runs.append(message.id)
+        // `finish` keeps each workspace open; close it so the next delegation stays under the open limit.
+        for id in await artifacts.openWorkspaceIDs(editorID: AgentTaskScope.writerEditorID) {
+            _ = try await artifacts.perform(
+                invocation: FunctionInvocation(
+                    call: .init(
+                        actionPath: .init(domain: "Editor", module: "", function: "closeWorkspace"),
+                        parameters: ["workspaceID": id]),
+                    context: .init(
+                        source: "writer", sessionID: session, inputID: UUID().uuidString,
+                        workspaceEditorID: AgentTaskScope.writerEditorID),
+                    executionID: UUID().uuidString, results: ActionReportStore()))
+        }
     }
     let presentationDeadline = ContinuousClock.now.advanced(by: .seconds(3))
     let latest = try #require(runs.last) + ":completed"
@@ -1805,7 +1838,7 @@ private actor WriterBatchEffectProbe {
         definitions: definitions, execute: { await probe.execute($0) }, append: { _, _ in },
         complete: { _ in "not committed" }, abort: { _ in await probe.abort() })
     await #expect(throws: WriterPermanentFixtureFailure.self) {
-        try await WriterWorkflow(
+        try await WriterControlLoop(
             model: model,
             history: WriterHistory(store: store, delegateID: task.delegateID, goal: "Demo")
         )
@@ -1924,6 +1957,41 @@ private actor WriterPreviewProbe {
     import AppKit
     import WebKit
 
+    private actor WorkspaceRenderSources {
+        private var values: [WorkspaceID: WorkspaceRenderSource] = [:]
+        func set(_ id: WorkspaceID, _ value: WorkspaceRenderSource) { values[id] = value }
+        func value(_ id: WorkspaceID) -> WorkspaceRenderSource? { values[id] }
+    }
+
+    /// Drives the Web workspace renderer with explicit sources: a first preview opens the window, later previews
+    /// refresh it and a non-preview call runs a full render.
+    @MainActor private final class WorkspaceRenderHarness {
+        let renderer: WebWorkspaceRenderer
+        private let sources = WorkspaceRenderSources()
+        init(pages: WebPageContainer, windows: WindowState, disk: DiskFileStore) {
+            let sources = sources
+            renderer = WebWorkspaceRenderer(
+                pages: pages, windows: windows, disk: disk, source: { id in await sources.value(id) })
+        }
+        func present(id: WorkspaceID, title: String, entry: String, files: [String: String], preview: Bool)
+            async throws -> String
+        {
+            await sources.set(id, .init(title: title, entry: entry, files: files))
+            if !preview { return try await renderer.render(id) }
+            let open = renderer.workspaceFacts().contains { $0.workspaceID == id.rawValue }
+            return open ? try await renderer.preview(id) : try await renderer.open(id)
+        }
+        func describe(id: WorkspaceID, title: String?, subtitle: String?) {
+            renderer.describe(id: id, title: title, subtitle: subtitle)
+        }
+        func setSceneActive(_ active: Bool) async { await renderer.setSceneActive(active) }
+        func waitForSceneRestoration() async { await renderer.waitForSceneRestoration() }
+        func snapshot(id: WorkspaceID) async throws -> Data? { try await renderer.snapshot(id: id) }
+        func prepare(id: WorkspaceID, deleting: Bool) async throws {
+            if deleting { try await renderer.close(id) } else { _ = try await renderer.open(id) }
+        }
+    }
+
     extension LiveRuntimeTests {
         @Test @MainActor func artifactMarkdownWindowDisplaysOfflineDiagramsInPreviewAndSavedWork() async throws {
             _ = NSApplication.shared
@@ -1933,7 +2001,8 @@ private actor WriterPreviewProbe {
             let windows = WindowState()
             windows.layout(width: 390, height: 750)
             windows.setAvailable(true)
-            let presentation = ArtifactPresentation(pages: pages, windows: windows, disk: try DiskFileStore(root: root))
+            let presentation = WorkspaceRenderHarness(
+                pages: pages, windows: windows, disk: try DiskFileStore(root: root))
             defer {
                 pages.closeSessions()
                 try? FileManager.default.removeItem(at: root)
@@ -1985,7 +2054,8 @@ private actor WriterPreviewProbe {
             let windows = WindowState()
             windows.layout(width: 390, height: 750)
             windows.setAvailable(true)
-            let presentation = ArtifactPresentation(pages: pages, windows: windows, disk: try DiskFileStore(root: root))
+            let presentation = WorkspaceRenderHarness(
+                pages: pages, windows: windows, disk: try DiskFileStore(root: root))
             defer {
                 pages.closeSessions()
                 try? FileManager.default.removeItem(at: root)
@@ -2151,7 +2221,8 @@ private actor WriterPreviewProbe {
             windows.layout(width: 390, height: 750)
             windows.setAvailable(true)
             pages.setAvailable(true)
-            let presentation = ArtifactPresentation(pages: pages, windows: windows, disk: try DiskFileStore(root: root))
+            let presentation = WorkspaceRenderHarness(
+                pages: pages, windows: windows, disk: try DiskFileStore(root: root))
             defer {
                 pages.closeSessions()
                 try? FileManager.default.removeItem(at: root)
@@ -2188,7 +2259,8 @@ private actor WriterPreviewProbe {
             windows.layout(width: 390, height: 750)
             windows.setAvailable(true)
             pages.setAvailable(true)
-            let presentation = ArtifactPresentation(pages: pages, windows: windows, disk: try DiskFileStore(root: root))
+            let presentation = WorkspaceRenderHarness(
+                pages: pages, windows: windows, disk: try DiskFileStore(root: root))
             defer {
                 pages.closeSessions()
                 try? FileManager.default.removeItem(at: root)
@@ -2316,6 +2388,92 @@ private actor WriterPreviewProbe {
     #expect(HistoryRecordedImages.data("http_image_1", json: nil) == nil)
 }
 
+@Test(.actionCatalog) func editorCatalogKeepsEachCallersViewAndReflectsSelectionAndActivity() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let records = try await workspaceFixtureRepositories(count: 14)
+    let workspace = ArtifactWorkspace(disk: try DiskFileStore(root: root), catalog: records.workspaces)
+    for number in 1...14 {
+        let id = try #require(WorkspaceID(rawValue: "workspace_\(number)"))
+        _ = try await workspace.publish(
+            id: id, expecting: nil, title: "Flow \(number)",
+            draft: ArtifactDraft(files: ["index.html": "<p>\(number)</p>"]))
+    }
+    let zone = try #require(TimeZone(identifier: "Asia/Shanghai"))
+    let service = ArtifactService(workspace: workspace, timeZone: { zone }, present: { _, _, _, _ in "{}" })
+    func search(
+        _ args: [String: String], editor: String = "writer-a", action: String = "searchWorkspaceCatalog"
+    ) async throws -> [String: Any] {
+        let reply = try await service.perform(
+            invocation: FunctionInvocation(
+                call: .init(
+                    actionPath: .init(domain: "Editor", module: "", function: action),
+                    parameters: args),
+                context: .init(source: "writer", sessionID: "s", inputID: UUID().uuidString, workspaceEditorID: editor),
+                executionID: UUID().uuidString, results: ActionReportStore()))
+        return try #require(JSONSerialization.jsonObject(with: Data(reply.utf8)) as? [String: Any])
+    }
+    // Every caller starts on the newest first page without searching.
+    let initial = await service.catalogFacts(owner: "writer-a")
+    #expect(initial.status == "ready" && initial.totalWorkspaces == 14)
+    #expect(initial.page == .init(current: 1, size: 12, totalPages: 2, totalItems: 14))
+    #expect(initial.filter == .init(query: nil, order: "createdAtDesc", type: nil, from: nil, to: nil))
+    #expect(initial.items.count == 12 && initial.items.first?.workspaceID == "workspace_14")
+    #expect(initial.items.first?.createdAt.hasSuffix("+08:00") == true && initial.items.first?.type == "html")
+    #expect(initial.items.allSatisfy { $0.openedAt == nil && $0.availability == nil })
+    let second = try await search(["page": "2"])
+    #expect(second["status"] as? String == "ready" && second["resultCount"] as? Int == 2 && second["items"] == nil)
+    #expect(second["totalPages"] as? Int == 2 && second["totalItems"] as? Int == 14)
+    #expect(await service.catalogFacts(owner: "writer-a").items.map(\.workspaceID) == ["workspace_2", "workspace_1"])
+    // Paging keeps the filter; a search then pages through its own results.
+    let searched = try await search(["query": "Flow 1", "type": "html", "order": "createdAtAsc"])
+    #expect(searched["totalItems"] as? Int == 6 && searched["totalPages"] as? Int == 1)
+    #expect(try await search(["number": "1"], action: "pageWorkspaceCatalog")["totalItems"] as? Int == 6)
+    #expect(try await search(["number": "2"], action: "pageWorkspaceCatalog")["status"] as? String == "pageOutOfRange")
+    await #expect(throws: (any Error).self) { try await search(["number": "0"], action: "pageWorkspaceCatalog") }
+    let kept = await service.catalogFacts(owner: "writer-a")
+    #expect(kept.page?.current == 1 && kept.filter.query == "Flow 1" && kept.filter.type == "html")
+    #expect(kept.filter.order == "createdAtAsc" && kept.totalWorkspaces == 14)
+    #expect(try await search(["type": "markdown"])["status"] as? String == "noMatches")
+    #expect(try await search(["page": "2"])["status"] as? String == "ready")
+    // Invalid arguments and an empty later page leave the selected view in place.
+    await #expect(throws: (any Error).self) { try await search(["order": "titleAsc"]) }
+    #expect(try await search(["query": "Flow", "page": "9"])["status"] as? String == "pageOutOfRange")
+    #expect(await service.catalogFacts(owner: "writer-a").page?.current == 2)
+    #expect(try await search(["query": "missing"])["status"] as? String == "noMatches")
+    #expect(await service.catalogFacts(owner: "writer-a").filter.query == "missing")
+    let today = ISO8601DateFormatter.string(
+        from: Date(), timeZone: zone, formatOptions: [.withFullDate, .withDashSeparatorInDate])
+    let dated = try await search(["order": "createdAtAsc", "from": today])
+    #expect(dated["resultCount"] as? Int == 12 && dated["totalItems"] as? Int == 14)
+    // Another caller's view is independent.
+    #expect(await service.catalogFacts(owner: "writer-b").filter.query == nil)
+    // Selection and activity come from the editing session and persisted timestamps.
+    #expect(await service.selectedFacts(editorID: "writer-a") == nil)
+    let resumed = try await service.perform(
+        invocation: FunctionInvocation(
+            call: .init(
+                actionPath: .init(domain: "Editor", module: "", function: "resumeWorkspace"),
+                parameters: ["workspaceID": "workspace_3"]),
+            context: .init(source: "writer", sessionID: "s", inputID: UUID().uuidString, workspaceEditorID: "writer-a"),
+            executionID: UUID().uuidString, results: ActionReportStore()))
+    #expect(resumed.contains("workspace_3"))
+    let selected = try #require(await service.selectedFacts(editorID: "writer-a"))
+    #expect(
+        selected.workspaceID == "workspace_3"
+            && selected.fingerprint == ContentFingerprint.workspace(["index.html": "<p>3</p>"]))
+    // The opened workspace carries its open time; another caller sees it busy, its owner does not.
+    let own = await service.catalogFacts(owner: "writer-a").items.first { $0.workspaceID == "workspace_3" }
+    #expect(own?.openedAt?.hasSuffix("+08:00") == true && own?.availability == nil)
+    let other = await service.catalogFacts(owner: "writer-b").items.first { $0.workspaceID == "workspace_3" }
+    #expect(other?.availability == "busy")
+    let context = await service.contextFacts()
+    #expect(context.lastOpened?.workspaceID == "workspace_3" && context.lastEdited?.workspaceID == "workspace_14")
+    #expect(context.timeZone == "Asia/Shanghai" && context.error == nil)
+    try await service.release(editorID: "writer-a")
+    try await records.shutdown()
+}
+
 @Test(.actionCatalog) func libraryOpensSavedWorksForWriterAndAssistant() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
@@ -2324,8 +2482,8 @@ private actor WriterPreviewProbe {
     let id = try #require(WorkspaceID(rawValue: "workspace_1"))
     let original = try await workspace.publish(
         id: id, expecting: nil, title: "流程图", draft: ArtifactDraft(files: ["index.html": "<p>original</p>"]))
-    let service = ArtifactService(workspace: workspace) { target, title, _, files, preview in
-        #expect(target == id && title == "流程图" && files == original.files && !preview)
+    let service = ArtifactService(workspace: workspace) { target, title, _, files in
+        #expect(target == id && title == "流程图" && files == original.files)
         return #"{"windowID":"window_1"}"#
     }
     func call(_ command: String, source: String = "writer", task: String = "workspace_1") -> FunctionInvocation {
@@ -2341,9 +2499,10 @@ private actor WriterPreviewProbe {
             ).executionContext,
             executionID: UUID().uuidString, results: ActionReportStore())
     }
-    #expect(try await service.perform(invocation: call("searchWorkspaces", source: "assistant")).contains("流程图"))
+    #expect(
+        try await service.perform(invocation: call("searchWorkspaceCatalog", source: "assistant")).contains("ready"))
     #expect(try await service.perform(invocation: call("open", source: "assistant")).contains("window_1"))
-    #expect(try await service.perform(invocation: call("searchWorkspaces")).contains("流程图"))
+    #expect(try await service.perform(invocation: call("searchWorkspaceCatalog")).contains("ready"))
     #expect(try await service.perform(invocation: call("open")).contains("window_1"))
     #expect(try await workspace.project(id) == original)
     #expect(try await workspace.checkpoint(for: id) == nil)
@@ -2359,6 +2518,17 @@ private actor WriterPreviewProbe {
     try await service.release(editorID: "delegate")
 }
 
+/// Workspace IDs on the catalog page of the request's State message.
+private func catalogWorkspaceIDs(_ request: ChatRequest) throws -> [String] {
+    let state = request.messages.last { $0.role == .system }?.content ?? ""
+    let lines = state.components(separatedBy: "\n")
+    guard let index = lines.firstIndex(of: "Editor.workspaceCatalog"), index + 1 < lines.count,
+        let object = try JSONSerialization.jsonObject(with: Data(lines[index + 1].utf8)) as? [String: Any],
+        let items = object["items"] as? [[String: Any]]
+    else { return [] }
+    return items.compactMap { $0["workspaceID"] as? String }
+}
+
 private actor WriterCohesionModel: ChatCapability {
     nonisolated let availability: CapabilityAvailability = .available
     nonisolated let supportsToolCalls = true
@@ -2372,214 +2542,180 @@ private actor WriterCohesionModel: ChatCapability {
         self.target = target
         self.verifyInvalidEntry = verifyInvalidEntry
     }
+    static let entryTools: Set<String> = [
+        "workspace.search", "workspace.page", "workspace.open", "workspace.create", "workspace.close",
+        "workspace.delete", "ask",
+        "finish",
+    ]
     func chat(_ request: ChatRequest) async throws -> InferenceSession<ChatEvent> {
         let pair = InferenceSession<ChatEvent>.make(limits: try .init(), estimatedBytes: { $0.estimatedBytes })
         if request.messages.first?.content.contains("Classify an incoming user message") == true {
             try pair.emitter.yield(.text("followUp"))
             try pair.emitter.yield(.finished(.stop))
-        } else if request.tools.isEmpty {
-            #expect(request.messages.first?.content.contains("# LOADED SKILL INSTRUCTIONS") == false)
+            pair.emitter.finish()
+            return pair.session
+        }
+        if request.tools.isEmpty {
             try pair.emitter.yield(.text("# Draft\nKEEP"))
             try pair.emitter.yield(.finished(.stop))
+            pair.emitter.finish()
+            return pair.session
+        }
+        round += 1
+        guard round < 14 else { throw WriterFailure.incomplete }
+        let prompt = try #require(request.messages.first?.content)
+        let state = try #require(
+            request.messages.last { $0.role == .system && $0.content.contains("Editor.workspaceContext") })
+        let names = Set(request.tools.map(\.name))
+        let lastTool = request.messages.last { $0.role == .tool }?.content ?? ""
+        // Both layers end every request with one State message; the tool set follows the selected workspace.
+        #expect(state.role == .system && state.content.contains("Editor.workspaceContext"))
+        #expect(state.content.contains("Editor.workspaceCatalog") && state.content.contains("Editor.selectedWorkspace"))
+        let editing = names.contains("edit")
+        if editing {
+            #expect(prompt.contains("Workspace editing layer"))
+            // Writer's own guide replaces the Actions-level instructions, which are written as XML calls.
+            #expect(prompt.contains("Editor editing guide") && !prompt.contains("```xml"))
+            #expect(!prompt.contains(try #require(CapabilityModules.instructions(for: "Editor"))))
+            #expect(names.isSuperset(of: ["render", "workspace.open", "workspace.create", "workspace.close"]))
         } else {
-            round += 1
+            #expect(prompt.contains("Quickly select one workspace") && names == Self.entryTools)
+        }
+        let sequence: [String]
+        switch mode {
+        case "explanation": sequence = ["explanation"]
+        case "declined": sequence = ["declined"]
+        case "open-only": sequence = ["workspace.open", "finish"]
+        case "cancel-open": sequence = ["workspace.open", "cancel"]
+        case "close": sequence = ["workspace.open", "workspace.close", "finish"]
+        case "direct-open": sequence = ["workspace.open", "read", "replace", "render", "finish"]
+        case "inherited-open": sequence = ["workspace.open", "workspace.open", "read", "replace", "render", "finish"]
+        case "clarify-open":
+            sequence = ["workspace.search", "ask", "workspace.open", "read", "replace", "render", "finish"]
+        case "clarify-editing":
+            sequence = ["workspace.search", "workspace.open", "ask", "read", "replace", "render", "finish"]
+        case "render-retry": sequence = ["workspace.create", "edit", "finish", "render", "finish"]
+        case "explanation-after-edit": sequence = ["workspace.create", "edit", "explanation", "render", "finish"]
+        case "switch-after-edit":
+            sequence = ["workspace.create", "edit", "workspace.open", "read", "replace", "render", "finish"]
+        case "switch-failure": sequence = ["workspace.create", "edit", "workspace.open", "reopen", "render", "finish"]
+        case "duplicate-create":
+            sequence = ["workspace.create", "workspace.create", "workspace.create", "edit", "render", "finish"]
+        case "legacy-missing-entry":
+            sequence = ["workspace.search", "workspace.open", "read", "edit", "render", "finish"]
+        case "unavailable-workspace": sequence = ["workspace.open", "workspace.open", "explanation"]
+        default:
+            sequence = ["workspace.search", "workspace.page", "workspace.open", "read", "replace", "render", "finish"]
+        }
+        let command = sequence[min(round - 1, sequence.count - 1)]
+        if mode == "inherited-open" {
             if round == 1 {
-                let prompt = try #require(request.messages.first?.content)
-                #expect(prompt.contains(try #require(CapabilityModules.instructions(for: "Editor"))))
-                #expect(!prompt.contains(try #require(CapabilityModules.instructions(for: "Editor.Files"))))
-                #expect(request.tools.contains { $0.name == "workspace.search" })
-                #expect(!request.tools.contains { $0.name == "edit" })
-                #expect(
-                    !request.messages.contains {
-                        $0.role == .user && $0.content.contains("Workspace: " + target + "\n")
-                    })
+                #expect(!editing && state.content.contains(target))
+            } else {
+                #expect(editing)
+                if round == 3 { #expect(lastTool.contains("selected")) }
             }
-            guard round < 14 else { throw WriterFailure.incomplete }
-            let sequence: [String]
-            switch mode {
-            case "explanation": sequence = ["explanation"]
-            case "declined": sequence = ["declined"]
-            case "render-retry": sequence = ["workspace.create", "edit", "finish", "render", "finish"]
-            case "explanation-after-edit":
-                sequence = ["workspace.create", "edit", "explanation", "render", "finish"]
-            case "read-before-enter":
-                sequence = ["read", "workspace.search", "workspace.enter", "read", "replace", "render", "finish"]
-            case "clarify-enter":
-                sequence = ["workspace.search", "ask", "workspace.enter", "read", "replace", "render", "finish"]
-            case "clarify-workspace":
-                sequence = ["workspace.search", "workspace.enter", "ask", "read", "replace", "render", "finish"]
-            case "switch-after-edit":
-                sequence = [
-                    "workspace.create", "edit", "workspace.open", "workspace.enter", "read", "replace", "render",
-                    "finish",
-                ]
-            case "switch-failure":
-                sequence = ["workspace.create", "edit", "workspace.search", "workspace.enter", "render", "finish"]
-            case "duplicate-create":
-                sequence = [
-                    "workspace.create", "workspace.create", "workspace.create", "edit", "render", "finish",
-                ]
-            case "legacy-missing-entry":
-                sequence = ["workspace.search", "workspace.enter", "read", "edit", "render", "finish"]
-            case "open": sequence = ["workspace.open", "finish"]
-            case "direct-enter": sequence = ["workspace.enter", "read", "replace", "render", "finish"]
-            case "unavailable-workspace":
-                sequence = ["workspace.open", "workspace.enter", "workspace.open", "explanation"]
-            case "open-multiple": sequence = ["workspace.search", "openBatch", "finish"]
-            case "open-multiple-partial": sequence = ["workspace.search", "openBatch", "summaryOnly", "finish"]
-            default: sequence = ["workspace.search", "workspace.enter", "read", "replace", "render", "finish"]
-            }
-            let command = sequence[min(round - 1, sequence.count - 1)]
-            if round > 1, ["workspace.enter", "workspace.create"].contains(commands.last ?? ""),
-                !mode.hasPrefix("switch-") || commands.last == "workspace.create",
-                mode != "duplicate-create" || round == 3,
-                mode != "unavailable-workspace"
-            {
-                let prompt = try #require(request.messages.first?.content)
-                #expect(prompt.contains("Workspace editing domain"))
-                #expect(request.messages.count == 2 && !prompt.contains("Workspace library domain"))
-                #expect(prompt.contains(try #require(CapabilityModules.instructions(for: "Editor"))))
-                #expect(prompt.contains(try #require(CapabilityModules.instructions(for: "Editor.Files"))))
-                #expect(request.tools.contains { $0.name == "workspace.search" })
-                #expect(request.tools.contains { $0.name == "edit" })
-            }
-            if mode == "clarify-workspace", commands.last == "ask" {
-                let prompt = try #require(request.messages.first?.content)
-                #expect(prompt.contains("Workspace editing domain"))
-                #expect(prompt.contains(try #require(CapabilityModules.instructions(for: "Editor.Files"))))
-                let tools = request.messages.flatMap(\.toolCalls)
-                #expect(!tools.contains { $0.name == "workspace.search" })
-                #expect(tools.contains { $0.name == "ask" })
-            }
-            if ["clarify-enter", "clarify-workspace"].contains(mode), commands.last == "ask" {
-                #expect(
-                    request.messages.contains {
-                        $0.role == .user && $0.content.contains("Additional user input:\n选择 " + target)
-                    })
-            }
-            if mode == "switch-after-edit", commands.last == "workspace.open" {
-                #expect(request.messages.first?.content.contains("Active workspace: workspace_2") == true)
-                #expect(request.messages.last(where: { $0.role == .tool })?.content.contains("window_1") == true)
-            }
-            if mode == "switch-after-edit", commands.last == "workspace.enter" {
-                #expect(request.messages.first?.content.contains("Active workspace: " + target) == true)
-                #expect(request.messages.contains { $0.content.contains("Previous draft retained") })
-            }
-            if mode == "switch-failure", commands.last == "workspace.enter" {
-                #expect(request.messages.first?.content.contains("Active workspace: workspace_2") == true)
-                #expect(
-                    request.messages.contains { $0.role == .tool && $0.content.contains("Previous workspace restored") }
-                )
-            }
-            if mode == "duplicate-create" {
-                switch round {
-                case 2:
-                    #expect(request.messages.last?.content.contains("invalidEntry") == true)
-                    #expect(request.messages.last?.content.contains("flowchart.html") == true)
-                    try await verifyInvalidEntry()
-                case 3:
-                    #expect(request.messages[1].content.contains("\"entryExists\":true"))
-                    #expect(request.messages[1].content.contains("\"entryEmpty\":true"))
-                case 4:
-                    #expect(request.messages.first?.content.contains("Active workspace: workspace_2") == true)
-                    #expect(request.messages.last?.content.contains("workspaceAlreadyCreated") == true)
-                    #expect(request.messages.last?.content.contains("workspace_2") == true)
-                default: break
-                }
-            }
-            if mode == "legacy-missing-entry", round == 4 {
-                #expect(request.messages[1].content.contains("\"entryExists\":false"))
-                #expect(request.messages.last?.content.contains("workspaceEntryMissing") == true)
-                #expect(request.messages.last?.content.contains("edit(path: document.md") == true)
-            }
-            if mode == "unavailable-workspace", round > 1 {
-                #expect(request.messages.last?.content.contains("workspaceUnavailable") == true)
-            }
-            commands.append(command)
-            if command == "summaryOnly" {
-                try pair.emitter.yield(.text("我已经尝试打开选中的作品。"))
-                try pair.emitter.yield(.finished(.stop))
-                pair.emitter.finish()
-                return pair.session
-            }
-            if command == "openBatch" {
-                let text = try #require(request.messages.last(where: { $0.role == .tool })?.content)
-                let catalog = try #require(JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any])
-                let matches = try #require(catalog["matches"] as? [[String: String]])
-                #expect(matches.count == 5)
-                for item in matches {
-                    let id = try #require(item["workspaceID"])
-                    if mode == "open-multiple-partial", id == "workspace_5" { continue }
-                    let args = ["workspaceID": id]
-                    try pair.emitter.yield(
-                        .toolCall(
-                            .init(
-                                id: "open-" + id, name: "workspace.open",
-                                argumentsJSON: String(decoding: try JSONEncoder().encode(args), as: UTF8.self))))
-                }
-                try pair.emitter.yield(.finished(.toolCalls))
-                pair.emitter.finish()
-                return pair.session
-            }
-            var args = ["command": command]
-            switch command {
-            case "workspace.enter", "workspace.open":
-                args["workspaceID"] =
-                    mode == "unavailable-workspace" ? (round == 3 ? "workspace_999" : "workspace_2") : target
-            case "workspace.search":
-                args["query"] = mode.hasPrefix("open-multiple") ? "" : target
-            case "workspace.create":
-                args["title"] = mode == "duplicate-create" && round == 3 ? "  New work  " : "New work"
-                args["entry"] = mode == "duplicate-create" && round == 1 ? "<html>source</html>" : "document.md"
-            case "ask": args["summary"] = "请选择要修改的作品。"
-            case "read": args["path"] = "document.md"
-            case "edit":
-                args.merge(
-                    ["path": "document.md", "instruction": "Write exactly # Draft followed by KEEP"],
-                    uniquingKeysWith: { _, b in b })
-            case "replace":
-                let text = try #require(request.messages.last(where: { $0.role == .tool })?.content)
-                let object = try #require(JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any])
-                args.merge(
-                    [
-                        "path": "document.md",
-                        "reference": try #require(object["reference"] as? String, "read response: \(text)"),
-                        "oldText": "Draft", "newText": "Final",
-                    ], uniquingKeysWith: { _, b in b })
-            case "finish":
-                if mode.hasPrefix("open-multiple") {
-                    let prompt = try #require(request.messages.first?.content)
-                    #expect(prompt.contains("Workspace library domain"))
-                    let results = try request.messages.filter {
-                        $0.role == .tool && $0.toolCallID?.hasPrefix("open-") == true
-                    }.map { try JSONDecoder().decode([String: String].self, from: Data($0.content.utf8)) }
-                    let opened = results.filter { $0["presentationStatus"] == "observed" && $0["windowID"] != nil }
-                    #expect(opened.count == (mode == "open-multiple" ? 5 : 1))
-                    if mode == "open-multiple-partial" {
-                        #expect(results.count == 4)
-                        #expect(results.filter { $0["status"] == "failed" }.count == 3)
-                        #expect(opened.first?["workspaceID"] == "workspace_1")
-                        #expect(request.messages.contains { $0.content.contains("the delegation is still active") })
-                    }
-                    args["summary"] = "已打开 \(opened.count) 件作品"
-                } else {
-                    args["summary"] = "已完成"
-                }
-            case "explanation": args = ["command": "finish", "outcome": "explanation", "summary": "当前不支持外部下载，未创建文件。"]
-            case "declined": args = ["command": "finish", "outcome": "declined", "summary": "我无法执行外部下载。"]
+        }
+        if ["workspace.open", "workspace.create"].contains(commands.last ?? ""), editing,
+            mode != "inherited-open" || round == 2,
+            !mode.hasPrefix("switch-") || commands.last == "workspace.create",
+            mode != "duplicate-create" || round == 3
+        {
+            // Entering editing starts from the editing prompt, the pinned goal and the State message.
+            #expect(request.messages.count == 3 && !request.messages.contains { $0.role == .tool })
+        }
+        if mode.hasPrefix("clarify-"), commands.last == "ask" {
+            let receipt = try #require(request.messages.lastIndex { $0.role == .tool })
+            #expect(request.messages[receipt].content.contains("waitingForInput"))
+            let answer = try #require(
+                request.messages.lastIndex {
+                    $0.role == .user && $0.content.contains("Additional user input:\n选择 " + target)
+                })
+            // The answer follows the question it resolves.
+            #expect(answer > receipt)
+        }
+        if mode == "switch-after-edit", commands.last == "workspace.open" {
+            #expect(prompt.contains("Active workspace: " + target))
+            #expect(lastTool.isEmpty)
+        }
+        if mode == "switch-failure", commands.last == "workspace.open" {
+            #expect(!editing)
+            #expect(request.messages.contains { $0.role == .system && $0.content.contains("window limit") })
+        }
+        if mode == "duplicate-create" {
+            switch round {
+            case 2:
+                #expect(lastTool.contains("invalidEntry") && lastTool.contains("index.html"))
+                try await verifyInvalidEntry()
+            case 3:
+                #expect(state.content.contains(#""entryExists":true"#) && state.content.contains(#""entryEmpty":true"#))
+            case 4: #expect(lastTool.contains("workspaceAlreadyCreated") && lastTool.contains("workspace_2"))
             default: break
             }
-            var name = try #require(args["command"])
-            if mode == "read-before-enter", round == 1 { name = "workspace.open" }
-            try pair.emitter.yield(
-                .toolCall(
-                    .init(
-                        id: UUID().uuidString, name: name,
-                        argumentsJSON: String(
-                            decoding: try JSONEncoder().encode(
-                                writerFixtureToolArgs(args)), as: UTF8.self))))
-            try pair.emitter.yield(.finished(.toolCalls))
         }
+        if mode == "legacy-missing-entry", round == 4 {
+            #expect(state.content.contains(#""entryExists":false"#))
+            #expect(lastTool.contains("workspaceEntryMissing") && lastTool.contains("edit(path: document.md"))
+        }
+        if mode == "unavailable-workspace", round > 1 { #expect(lastTool.contains("workspaceUnavailable")) }
+        if mode == "close", commands.last == "workspace.close" {
+            #expect(!editing && lastTool.contains("opened"))
+            #expect(request.messages.contains { $0.role == .system && $0.content.contains(target + " closed") })
+        }
+        commands.append(command)
+        var args = ["command": command]
+        switch command {
+        case "workspace.open":
+            if mode == "unavailable-workspace" {
+                args["workspaceID"] = round == 1 ? "workspace_2" : "workspace_999"
+            } else if ["open-edit", "clarify-open", "clarify-editing", "legacy-missing-entry"].contains(mode) {
+                args["workspaceID"] = try #require(catalogWorkspaceIDs(request).first { $0 == target })
+            } else {
+                args["workspaceID"] = target
+            }
+        case "reopen": args = ["command": "workspace.open", "workspaceID": "workspace_2"]
+        case "workspace.close": args["workspaceID"] = target
+        case "workspace.search": args["query"] = "Saved"
+        case "workspace.page": args["number"] = "1"
+        case "workspace.create":
+            args["title"] = mode == "duplicate-create" && round == 3 ? "  New work  " : "New work"
+            if mode == "duplicate-create" && round == 1 {
+                args["entry"] = "<html>source</html>"
+            } else if mode != "duplicate-create" {
+                args["entry"] = "document.md"
+            }
+        case "ask": args["summary"] = "请选择要修改的作品。"
+        case "read": args["path"] = mode == "duplicate-create" ? "index.html" : "document.md"
+        case "edit":
+            args.merge(
+                [
+                    "path": mode == "duplicate-create" ? "index.html" : "document.md",
+                    "instruction": "Write exactly # Draft followed by KEEP",
+                ],
+                uniquingKeysWith: { _, b in b })
+        case "replace":
+            let object = try #require(JSONSerialization.jsonObject(with: Data(lastTool.utf8)) as? [String: Any])
+            args.merge(
+                [
+                    "path": "document.md",
+                    "reference": try #require(object["reference"] as? String, "read response: \(lastTool)"),
+                    "oldText": "Draft", "newText": "Final",
+                ], uniquingKeysWith: { _, b in b })
+        case "finish":
+            args["summary"] = "已完成"
+            args["description"] = "Draft document with a final heading"
+        case "cancel": args = ["command": "finish", "outcome": "cancelled", "summary": "Cancelled"]
+        case "explanation": args = ["command": "finish", "outcome": "explanation", "summary": "当前不支持外部下载，未创建文件。"]
+        case "declined": args = ["command": "finish", "outcome": "declined", "summary": "我无法执行外部下载。"]
+        default: break
+        }
+        try pair.emitter.yield(
+            .toolCall(
+                .init(
+                    id: UUID().uuidString, name: try #require(args["command"]),
+                    argumentsJSON: String(
+                        decoding: try JSONEncoder().encode(writerFixtureToolArgs(args)), as: UTF8.self))))
+        try pair.emitter.yield(.finished(.toolCalls))
         pair.emitter.finish()
         return pair.session
     }
@@ -2588,13 +2724,9 @@ private actor WriterCohesionModel: ChatCapability {
 @Test(
     .actionCatalog, .timeLimit(.minutes(1)),
     arguments: [
-        "enter", "clarify-enter", "clarify-workspace", "read-before-enter", "open", "open-multiple",
-        "open-multiple-partial",
-        "direct-enter", "unavailable-workspace",
-        "explanation", "declined",
-        "render-retry",
-        "explanation-after-edit",
-        "switch-after-edit", "switch-failure", "duplicate-create", "legacy-missing-entry",
+        "open-edit", "clarify-open", "clarify-editing", "open-only", "close", "direct-open", "unavailable-workspace",
+        "explanation", "declined", "render-retry", "explanation-after-edit", "switch-after-edit", "switch-failure",
+        "duplicate-create", "legacy-missing-entry", "inherited-open", "cancel-open",
     ])
 func writerOwnsTargetSelectionAndCompletion(mode: String) async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -2623,17 +2755,6 @@ func writerOwnsTargetSelectionAndCompletion(mode: String) async throws {
         #expect(unavailable.id == "workspace_2")
         try await records.endSeedDelegation(unavailable.delegateID, status: "failed")
     }
-    if mode.hasPrefix("open-multiple") {
-        for index in 2...5 {
-            let work = try await records.seedDelegation(
-                workspaceID: nil, goal: "Work \(index)", input: "seed", sourceDialog: nil, agent: "writer")
-            let id = try #require(WorkspaceID(rawValue: work.workspaceID))
-            _ = try await workspace.publish(
-                id: id, expecting: nil, title: "Work \(index)",
-                draft: ArtifactDraft(files: ["document.md": "# Work"]), entry: "document.md")
-            try await records.endSeedDelegation(work.delegateID, status: "completed")
-        }
-    }
     let journal = WriterHistoryStore(
         records: try WriterRecordStore(repository: records.writerMessages, logs: records.logs))
     let startup = WriterStartupProbe()
@@ -2645,17 +2766,38 @@ func writerOwnsTargetSelectionAndCompletion(mode: String) async throws {
     }
     let artifacts = ArtifactService(
         workspace: workspace,
-        present: { id, _, entry, files, preview in
-            await startup.mark()
-            if preview, files[entry]?.isEmpty == true {
-                await startup.markEmptyDraft()
-            }
-            if mode == "open-multiple-partial", id.rawValue != "workspace_1" { throw WindowError.capacity }
+        present: { id, _, _, _ in
             if mode == "switch-failure", id == workspaceID { throw WindowError.capacity }
-            return #"{"status":"observed","windowID":"window_\#(id.rawValue.dropFirst("workspace_".count))"}"#
+            return #"{"status":"source"}"#
         })
+    if mode == "inherited-open" {
+        _ = try await artifacts.perform(
+            invocation: FunctionInvocation(
+                call: .init(
+                    actionPath: .init(domain: "Editor", module: "", function: "resumeWorkspace"),
+                    parameters: ["workspaceID": old.id]),
+                context: .init(
+                    source: "writer", sessionID: "previous", inputID: UUID().uuidString,
+                    workspaceEditorID: AgentTaskScope.writerEditorID),
+                executionID: UUID().uuidString, results: ActionReportStore()))
+    }
+    let renderer = await WriterRenderFake(
+        workspace: workspace,
+        hook: { id, _, entry, files, preview in
+            await startup.mark()
+            if preview, files[entry]?.isEmpty == true { await startup.markEmptyDraft() }
+            return
+                #"{"status":"\#(preview ? "preview" : "observed")","windowID":"window_\#(id.rawValue.dropFirst("workspace_".count))"}"#
+        })
+    let island = await IslandState()
+    await island.setAvailable(true)
+    let assembly = try BehaviorAssembly(capabilityModules: [
+        EditorActionApp(workspace: artifacts), WebActionApp(workspaces: renderer),
+        UIIsland(activities: IslandActivities(island: await IslandPresentationService(state: island))),
+    ])
     let writer = try WriterAgent(
-        directory: writerFixtureDirectory(), model: { ChatModel(capability: model, modelName: "cohesion-fixture") },
+        directory: ActionCapabilityDirectory(root: CapabilityModules.tree(for: assembly)),
+        model: { ChatModel(capability: model, modelName: "cohesion-fixture") },
         streaming: artifacts, history: journal,
         executions: records.writerExecutions, communications: records.agentMessages)
     let sink = WriterResultSink()
@@ -2663,12 +2805,6 @@ func writerOwnsTargetSelectionAndCompletion(mode: String) async throws {
     let session = UUID().uuidString
     try await manager.register(sink, sessionID: session)
     try await manager.register(writer)
-    let island = await IslandState()
-    await island.setAvailable(true)
-    let assembly = try BehaviorAssembly(capabilityModules: [
-        EditorActionApp(workspace: artifacts),
-        UIIsland(activities: IslandActivities(island: await IslandPresentationService(state: island))),
-    ])
     let policy = try CommunicationPolicy(
         contracts: AgentContracts.communication, configurations: AgentConfigurations.all())
     let output = await AgentOutputRouter(
@@ -2682,7 +2818,7 @@ func writerOwnsTargetSelectionAndCompletion(mode: String) async throws {
     _ = try await output.bindOutput(for: sink)
     let messaging = WriterTestRequester(
         port: try await output.messaging(for: .assistant), receiver: sink, records: records)
-    if mode == "enter" {
+    if mode == "open-edit" {
         for field in ["taskID", "workspaceID"] {
             let forbiddenScope = AgentTaskScope(
                 id: UUID().uuidString, requester: .assistant, executor: .writer, sessionID: session,
@@ -2702,30 +2838,32 @@ func writerOwnsTargetSelectionAndCompletion(mode: String) async throws {
     let requestID = UUID().uuidString
     let scope = AgentTaskScope(
         id: requestID, requester: .assistant, executor: .writer, sessionID: session, execution: .background)
+    if mode == "inherited-open" {
+        let snapshot = try await writer.workspaceActivity()
+        #expect(snapshot.phase == .idle && snapshot.current == nil && snapshot.open.map(\.id) == [old.id])
+        #expect(snapshot.outcomes.isEmpty)
+    }
     let userRequest: String
     switch mode {
     case "duplicate-create": userRequest = "重新创建一份新的软件工程流程图"
-    case "open-multiple", "open-multiple-partial": userRequest = "打开所有已保存作品"
     case "declined": userRequest = "Download an external file"
-    case "open": userRequest = "Open \(old.id)"
-    case "direct-enter": userRequest = "Update Draft to Final in \(old.id)"
-    case "unavailable-workspace": userRequest = "Open and edit workspace_2, then open workspace_999"
+    case "open-only": userRequest = "Open \(old.id)"
+    case "close": userRequest = "Open \(old.id), then close it"
+    case "direct-open": userRequest = "Update Draft to Final in \(old.id)"
+    case "unavailable-workspace": userRequest = "Open workspace_2, then open workspace_999"
     default: userRequest = "Find Saved work and update Draft to Final"
     }
     let receipt = try await sendWriterMessage(
         AgentTaskRequest(id: requestID, text: userRequest), through: messaging, records: records, session: session)
     #expect(receipt.rejected.isEmpty)
-    let admissionDeadline = ContinuousClock.now + .seconds(5)
-    while try await records.writerExecutions.requestStatus(requestID, agent: "writer") == "requested" {
-        guard ContinuousClock.now < admissionDeadline else { throw WriterFailure.incomplete }
-        try await Task.sleep(for: .milliseconds(10))
-    }
-    let admitted = try await records.writerExecutions.request(requestID, agent: "writer")
     var answered = false
     let deadline = ContinuousClock.now + .seconds(15)
     while !(await sink.signals.contains { $0.kind == .result && $0.scope.id == requestID }) {
         guard ContinuousClock.now < deadline else { throw WriterFailure.incomplete }
         if !answered, let question = await sink.questions.last?.content {
+            let waiting = try await writer.workspaceActivity()
+            #expect(waiting.phase == .waiting)
+            #expect(waiting.current?.id == (mode == "clarify-editing" ? old.id : nil))
             let reply = AgentTaskRequest(text: "选择 " + old.id, replyTo: scope.id, interactionID: question.interactionID)
             let result = try await sendWriterMessage(reply, through: messaging, records: records, session: session)
             #expect(result.rejected.isEmpty)
@@ -2734,50 +2872,55 @@ func writerOwnsTargetSelectionAndCompletion(mode: String) async throws {
         try await Task.sleep(for: .milliseconds(10))
     }
     let completion = try #require(await sink.signals.last { $0.kind == .result && $0.scope.id == requestID })
-    #expect(completion.status == (mode == "declined" ? .failed : .succeeded))
+    let activity = try await writer.workspaceActivity()
+    #expect(activity.phase == .idle && activity.current == nil)
+    if mode == "cancel-open" {
+        #expect(completion.status == .cancelled && activity.outcomes[old.id] == .cancelled)
+    } else {
+        #expect(completion.status == (mode == "declined" ? .failed : .succeeded))
+        #expect(activity.outcomes.isEmpty)
+    }
+    if mode == "switch-after-edit" { #expect(Set(activity.open.map(\.id)) == [old.id, "workspace_2"]) }
     let content = try AgentTaskContent.decode(completion)
     let current = try await records.writerExecutions.request(requestID, agent: "writer")
-    let selected = ["enter", "direct-enter", "read-before-enter", "clarify-enter", "clarify-workspace"].contains(mode)
+    // `finish` clears the selection, so Actions reports no selected workspace afterwards.
+    #expect(current.workspaceID.isEmpty)
+    #expect(await artifacts.selectedFacts(editorID: AgentTaskScope.writerEditorID) == nil)
+    let selected = ["open-edit", "direct-open", "inherited-open", "clarify-open", "clarify-editing"].contains(mode)
     if selected {
-        #expect(current.workspaceID == old.id && content.artifactID == old.id)
+        #expect(content.artifactID == old.id)
         #expect(try await workspace.inventory().count == 1)
         #expect(
             try await workspace.project(workspaceID).files == [
                 "document.md": "# Final\nKEEP", "style.css": "KEEP_STYLE",
             ])
-        if admitted.workspaceID != old.id {
-            await #expect(throws: (any Error).self) {
-                try await records.writerExecutions.workspace(admitted.workspaceID, agent: "writer")
-            }
-        }
+        #expect(try await workspace.catalogEntry(workspaceID)?.description == "Draft document with a final heading")
         #expect(try await records.writerExecutions.workspaces(agent: "writer", before: nil, limit: 50).count == 1)
-        #expect(try await records.writerExecutions.request(old.delegateID, agent: "writer").status == "completed")
     } else if mode == "legacy-missing-entry" {
-        #expect(current.workspaceID == old.id)
+        #expect(content.artifactID == old.id)
         #expect(
             try await workspace.project(workspaceID).files == [
                 "document.md": "# Draft\nKEEP", "style.css": "KEEP_STYLE",
             ])
     } else if mode == "switch-after-edit" {
-        #expect(current.workspaceID == old.id && content.artifactID == workspaceID.rawValue)
+        #expect(content.artifactID == old.id)
         #expect(try await workspace.project(workspaceID).files["document.md"] == "# Final\nKEEP")
         let earlier = try #require(WorkspaceID(rawValue: "workspace_2"))
         #expect(try await workspace.checkpoint(for: earlier)?.draft.files["document.md"] == "# Draft\nKEEP")
-    } else if mode == "open" {
-        #expect(current.workspaceID.isEmpty && content.artifactID == nil)
+        // The delegation lists every workspace it worked in.
+        #expect(try await records.writerExecutions.workspaceIDs(requestID: requestID) == ["workspace_2", old.id])
+    } else if ["open-only", "close", "cancel-open"].contains(mode) {
+        #expect(content.artifactID == old.id)
         #expect(await startup.shown)
         #expect(try await workspace.project(workspaceID).files["document.md"] == "# Draft\nKEEP")
         #expect(try await workspace.checkpoint(for: workspaceID) == nil)
         #expect(!content.text.contains("作品已保存"))
-    } else if mode.hasPrefix("open-multiple") {
-        #expect(current.workspaceID.isEmpty && content.artifactID == nil)
-        #expect(content.text == (mode == "open-multiple" ? "已打开 5 件作品" : "已打开 1 件作品"))
-        #expect(try await workspace.inventory().count == 5)
+        let windows = await renderer.workspaceFacts().map(\.workspaceID)
+        #expect(windows == (mode == "close" ? [] : [old.id]))
     } else if ["explanation", "declined", "unavailable-workspace"].contains(mode) {
         if mode == "declined" {
             #expect(content.event?.kind == .declined)
             #expect(content.text == "我无法执行外部下载。")
-            #expect(current.workspaceID.isEmpty)
             #expect(try await workspace.project(workspaceID).files["document.md"] == "# Draft\nKEEP")
             let deadline = ContinuousClock.now + .seconds(5)
             while try await records.writerExecutions.request(requestID, agent: "writer").retirement == "pending" {
@@ -2795,51 +2938,47 @@ func writerOwnsTargetSelectionAndCompletion(mode: String) async throws {
         #expect(content.artifactID == nil)
         #expect(!content.text.contains("作品已保存"))
     } else {
-        #expect(current.workspaceID != old.id)
+        let createdID = try #require(content.artifactID)
+        let created = try #require(WorkspaceID(rawValue: createdID))
+        #expect(created != workspaceID)
         #expect(try await workspace.project(workspaceID).files["document.md"] == "# Draft\nKEEP")
-        let created = try #require(WorkspaceID(rawValue: current.workspaceID))
-        #expect(try await workspace.project(created).files["document.md"] == "# Draft\nKEEP")
+        let path = mode == "duplicate-create" ? "index.html" : "document.md"
+        #expect(try await workspace.project(created).files[path] == "# Draft\nKEEP")
     }
     if mode == "duplicate-create" {
         #expect(await startup.emptyDraftPresentations == 1)
         #expect(try await records.writerExecutions.workspaces(agent: "writer", before: nil, limit: 50).count == 2)
         #expect(try await workspace.inventory().count == 2)
     }
-    #expect(answered == ["clarify-enter", "clarify-workspace"].contains(mode))
-    let finalTask = current.workspaceID
+    #expect(answered == mode.hasPrefix("clarify-"))
     let requestHistoryID = "writer/request_\(current.messageID)"
     let history = try await journal.ownerHistory(requestHistoryID)
     let requests = history.turns.flatMap { $0.modelRequests ?? [] }
     let calls = requests.flatMap(\.toolCalls)
     #expect(!calls.isEmpty && !calls.contains { $0.state == .received })
-    if ["open", "direct-enter", "switch-after-edit", "unavailable-workspace"].contains(mode) {
+    if ["open-only", "direct-open", "switch-after-edit", "unavailable-workspace", "close"].contains(mode) {
         #expect(!calls.contains { $0.name == "workspace.search" })
     }
     if mode == "unavailable-workspace" {
-        #expect(calls.filter { $0.state == .failed }.count == 3)
-        #expect(current.workspaceID.isEmpty)
+        #expect(calls.filter { $0.state == .failed }.count == 2)
         #expect(try await records.writerExecutions.workspace("workspace_2", agent: "writer").workspaceReady == false)
     }
-    let libraryRequests = requests.filter { $0.producerMetadata?["controlDomain"] == "library" }
-    #expect(!libraryRequests.isEmpty && libraryRequests.allSatisfy { $0.decisionMetadata?.workspaceID == nil })
-    if !["explanation", "declined", "open", "open-multiple", "open-multiple-partial", "unavailable-workspace"].contains(
-        mode)
-    {
-        let expectedDomain = "workspace:" + current.workspaceID
-        let scopedRequests = requests.filter { $0.producerMetadata?["controlDomain"] == expectedDomain }
-        #expect(
-            !scopedRequests.isEmpty
-                && scopedRequests.allSatisfy { $0.decisionMetadata?.workspaceID == current.workspaceID })
+    let entryRequests = requests.filter { $0.producerMetadata?["controlDomain"] == "workspaceEntry" }
+    if mode == "inherited-open" {
+        #expect(entryRequests.flatMap(\.toolCalls).map(\.name) == ["workspace.open"])
+        let entry = try await journal.preflightPreviews(requestMessageID: current.messageID, after: 0, limit: 21)
+        #expect(entry.count == 1)
+        let call = try #require(entry.first?.toolCalls.first)
+        #expect(call.state == "completed" && call.argumentsJSON.contains(old.id))
+        #expect(requests.dropFirst().allSatisfy { $0.decisionMetadata?.workspaceID == old.id })
     }
-    if mode == "switch-after-edit" {
-        let prior = requests.filter { $0.producerMetadata?["controlDomain"] == "workspace:workspace_2" }
-        #expect(!prior.isEmpty && prior.allSatisfy { $0.decisionMetadata?.workspaceID == "workspace_2" })
+    #expect(entryRequests.allSatisfy { $0.decisionMetadata?.workspaceID == nil })
+    if let edited = content.artifactID, !["open-only", "close"].contains(mode) {
+        let scoped = requests.filter { $0.producerMetadata?["controlDomain"] == "editing:" + edited }
+        #expect(!scoped.isEmpty && scoped.allSatisfy { $0.decisionMetadata?.workspaceID == edited })
     }
-    if [
-        "render-retry", "explanation-after-edit", "read-before-enter", "switch-failure", "duplicate-create",
-        "legacy-missing-entry",
-    ].contains(
-        mode)
+    if ["render-retry", "explanation-after-edit", "switch-failure", "duplicate-create", "legacy-missing-entry"]
+        .contains(mode)
     {
         #expect(calls.contains { $0.state == .failed })
     }
@@ -2855,7 +2994,6 @@ func writerOwnsTargetSelectionAndCompletion(mode: String) async throws {
     let persisted = try await restored.ownerHistory(requestHistoryID)
     #expect(
         Set(persisted.turns.flatMap { $0.modelRequests ?? [] }.flatMap(\.toolCalls).map(\.providerID)) == identities)
-    #expect(try await reopened.writerExecutions.request(requestID, agent: "writer").workspaceID == finalTask)
     try await reopened.shutdown()
 }
 
@@ -2981,9 +3119,14 @@ func writerOwnsTargetSelectionAndCompletion(mode: String) async throws {
     #expect(preflight.items.count == 1 && inside.items.count == 1)
     #expect(preflight.items.first?.position ?? 0 < inside.items.first?.position ?? 0)
     #expect(preflight.items.first?.delegateID == requestID && inside.items.first?.delegateID == requestID)
+    // Workspace messages are grouped by the delegation that sent them, headed by its original text.
+    #expect(inside.items.first?.delegationText == "Original input")
+    let groups = WriterRequestGroup.consecutive(inside.items)
+    #expect(groups.count == 1 && groups.first?.title == "Original input" && groups.first?.delegateID == requestID)
     let detail = try await controller.delegation(requestID)
     #expect(
-        detail.input == "Original input" && detail.sourceAgent == "assistant" && detail.workspace?.id == workspace.id)
+        detail.input == "Original input" && detail.sourceAgent == "assistant"
+            && detail.workspaces.first?.id == workspace.id)
     try await records.endSeedDelegation(requestID, status: "completed")
     let secondRequest = UUID().uuidString
     try await records.agentMessages.seedAgentRequest(
@@ -3073,7 +3216,7 @@ func sendWriterMessage(
     defer { try? FileManager.default.removeItem(at: root) }
     let cache = try DiskFileStore(root: root)
     let workspace = ArtifactWorkspace(disk: cache, catalog: try await workspaceFixtureRepositories().workspaces)
-    let service = ArtifactService(workspace: workspace, recoveryDisk: cache) { _, _, _, _, _ in "{}" }
+    let service = ArtifactService(workspace: workspace, recoveryDisk: cache) { _, _, _, _ in "{}" }
     func call(
         _ path: String, _ args: [String: String] = [:], source: String = "assistant",
         attachment: EditorSaveRequest? = nil

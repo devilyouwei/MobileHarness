@@ -6,6 +6,10 @@ Root and feature views compose these components from UI-owned values. [Window](W
 
 VoiceBars draws measured spectrum bands using a fixed native layer hierarchy. FadingCaption retains up to 320 complete characters. Appending text preserves the visible prefix's fade progress. A revision resets only the changed suffix, and finalized text or reduced motion appears immediately.
 
+[CodeHighlighting](CodeHighlighting.swift) maps a workspace path to a grammar and tokenizes text in one pass into UTF-16 ranges of keywords, types, strings, numbers, comments, tags, attributes, headings and emphasis, with an iOS color for each kind. Grammars cover markup (HTML, XML, SVG and plist, with `<script>` as JavaScript and `<style>` as CSS), CSS, C-like and hash-comment script languages, SQL, Lua, JSON, YAML, TOML, INI and properties, and Markdown with fenced code highlighted by its info string. Plain text, CSV, README and LICENSE have no grammar, and texts above 200,000 UTF-16 units return no tokens. Editor and Vim apply the tokens; the highlighter never edits text.
+
+[LandscapeContent](LandscapeContent.swift) lays its content out in landscape. When the offered area is taller than wide, the content receives the swapped size and is rotated 90° clockwise, to be read with the device turned left; a wider area is used unrotated. One view tree serves both shapes, so content state survives resizing, and keyboard insets do not change its size. The window chrome stays with WindowHost.
+
 RetainedFullScreenCover keeps the underlying view mounted during presentation. LocalVideoPlayer plays a supplied local URL. Feature-specific camera frames, eyes and halo rendering live with their owning views.
 
 LocalVideoPlayer uses AVKit VideoPlayer only for an already-owned local file URL. It owns one AVPlayer, pauses/replaces it on URL change, pauses on scene inactivity, and releases it on disappearance. It never requests camera/microphone/Photos permission or decides file disposition. Playback is manual. AVKit is permitted only for this rendering file by the import boundary checker.

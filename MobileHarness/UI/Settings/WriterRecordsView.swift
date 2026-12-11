@@ -36,6 +36,28 @@ public struct WriterArtifactSnapshot: Sendable {
     func preview(_ snapshot: WriterArtifactSnapshot, path: String) async throws -> WriterFilePreview
     func closePreview() async throws
 }
+public struct WriterWorkspaceActivity: Sendable {
+    public enum Phase: Sendable { case idle, selecting, working, waiting, paused }
+    public enum Outcome: Sendable { case failed, cancelled }
+    public struct OpenWorkspace: Decodable, Identifiable, Sendable {
+        public let workspaceID: String
+        public let title: String
+        public var id: String { workspaceID }
+    }
+
+    public let phase: Phase
+    public let current: OpenWorkspace?
+    public let open: [OpenWorkspace]
+    public let outcomes: [String: Outcome]
+
+    public init(phase: Phase, current: OpenWorkspace?, open: [OpenWorkspace], outcomes: [String: Outcome]) {
+        self.phase = phase
+        self.current = current
+        self.open = open
+        self.outcomes = outcomes
+    }
+}
+
 public struct WriterWorkspaceItem: Identifiable, Sendable, Codable {
     public let workspaceID: String
     public var id: String { workspaceID }
@@ -62,6 +84,8 @@ public struct WriterRequestItem: Identifiable, Sendable {
     public let date: Date
     public let state: String
     public let title: String
+    /// The original text of the delegation that issued this request.
+    public var delegationText: String?
     public init(
         id: String, position: UInt64, number: Int, delegateID: String, phase: String, path: String?, attempt: Int,
         date: Date, state: String, title: String = "Writing step", workspaceID: String? = nil
@@ -90,6 +114,30 @@ public struct WriterRequestItem: Identifiable, Sendable {
         case "interrupted": "Interrupted"
         default: "Unknown"
         }
+    }
+}
+/// Consecutive requests issued by one delegation, headed by the delegation's original text.
+public struct WriterRequestGroup: Identifiable, Sendable {
+    public let id: String
+    public let delegateID: String
+    public let title: String?
+    public let items: [WriterRequestItem]
+
+    /// Splits a position-ordered list wherever the issuing delegation changes.
+    public static func consecutive(_ items: [WriterRequestItem]) -> [Self] {
+        var groups: [Self] = []
+        for item in items {
+            if let last = groups.last, last.delegateID == item.delegateID {
+                groups[groups.count - 1] = .init(
+                    id: last.id, delegateID: last.delegateID, title: last.title, items: last.items + [item])
+            } else {
+                groups.append(
+                    .init(
+                        id: item.delegateID + "-" + String(item.position), delegateID: item.delegateID,
+                        title: item.delegationText, items: [item]))
+            }
+        }
+        return groups
     }
 }
 public struct WriterRequestPage: Sendable {
@@ -186,7 +234,8 @@ public struct WriterDelegationItem: Identifiable, Sendable {
     public let state: String
     public let result: String?
     public let failure: String?
-    public let workspace: WriterWorkspaceItem?
+    /// Workspaces the delegation worked in, in first-use order.
+    public let workspaces: [WriterWorkspaceItem]
     public var stateTitle: String {
         switch state {
         case "waiting_input": return "Waiting for input"
@@ -197,7 +246,7 @@ public struct WriterDelegationItem: Identifiable, Sendable {
     }
     public init(
         id: String, position: UInt64, goal: String, input: String, sourceAgent: String, sourceContext: String?,
-        date: Date, state: String, result: String?, failure: String?, workspace: WriterWorkspaceItem?
+        date: Date, state: String, result: String?, failure: String?, workspaces: [WriterWorkspaceItem]
     ) {
         self.id = id
         self.position = position
@@ -209,7 +258,7 @@ public struct WriterDelegationItem: Identifiable, Sendable {
         self.state = state
         self.result = result
         self.failure = failure
-        self.workspace = workspace
+        self.workspaces = workspaces
     }
 }
 public struct WriterDelegationPage: Sendable {
@@ -223,6 +272,8 @@ public struct WriterDelegationPage: Sendable {
     }
 }
 @MainActor public protocol WriterRecordsControlling: AnyObject {
+    func workspaceActivity() async throws -> WriterWorkspaceActivity
+    func delegationCount() async throws -> Int
     func delegations(before: UInt64?) async throws -> WriterDelegationPage
     func delegation(_ id: String) async throws -> WriterDelegationItem
     func preflight(_ id: String, after: UInt64) async throws -> WriterRequestPage
@@ -339,7 +390,9 @@ public enum WriterRecordPresentation {
         private var items: [WriterWorkspaceItem] { pages.items }
         @State private var failure: String?
         @State private var loading = false
-        @State private var refreshOffset = 0
+        @State private var activity: WriterWorkspaceActivity?
+        @State private var activityUnavailable = false
+        @Environment(\.accessibilityReduceMotion) private var reduceMotion
         @State private var clearingLogs = false
         @State private var delegationTotal = 0
         public init(controls: any WriterRecordsControlling, artifacts: any WriterArtifactsControlling) {
@@ -349,6 +402,14 @@ public enum WriterRecordPresentation {
         public var body: some View {
             List {
                 if let failure { Text(failure).foregroundStyle(.red) }
+                Section(appCopy.text("Current status")) {
+                    if let activity {
+                        activityPanel(activity)
+                    } else {
+                        Text(appCopy.text(activityUnavailable ? "Status unavailable" : "Loading…")).foregroundStyle(
+                            .secondary)
+                    }
+                }
                 Section {
                     NavigationLink {
                         WriterDelegationsView(controls: controls, artifacts: artifacts)
@@ -356,20 +417,12 @@ public enum WriterRecordPresentation {
                         LabeledContent(appCopy.text("Assignments"), value: String(delegationTotal))
                     }.accessibilityIdentifier("writer.delegations")
                 }
-                Section(appCopy.text("Workspace")) {
+                Section {
                     ForEach(items) { item in
                         NavigationLink {
                             WriterWorkspaceDetail(seed: item, controls: controls, artifacts: artifacts).id(item.id)
                         } label: {
-                            HistoryRecordRow(
-                                title: item.title, icon: "pencil.and.outline",
-                                tint: Color(red: 0.65, green: 0.5, blue: 0.82)
-                            ) {
-                                ViewThatFits(in: .horizontal) {
-                                    metadata(item, stacked: false)
-                                    metadata(item, stacked: true)
-                                }
-                            }
+                            workspaceRow(item)
                         }
                         .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
                         .accessibilityIdentifier("writer.workspace." + item.id)
@@ -379,17 +432,17 @@ public enum WriterRecordPresentation {
                         Button(loading ? appCopy.text("Loading…") : "Load More") { Task { await load(reset: false) } }
                             .disabled(loading)
                     }
+                } header: {
+                    HStack {
+                        Text(appCopy.text("Workspace"))
+                        Spacer()
+                        Text(appCopy.text("Last modified")).font(.caption).padding(.trailing, 18)
+                    }
                 }
             }.navigationTitle(appCopy.text("My Writer")).navigationBarTitleDisplayMode(.inline).task {
-                if !pages.hasLoaded { await load(reset: true) }
                 while !Task.isCancelled {
-                    do {
-                        try await Task.sleep(for: .seconds(2))
-                        try await refreshWorkspaces()
-                    } catch is CancellationError { return } catch {
-                        failure = "Could not update records: \(error)"
-                        return
-                    }
+                    await load(reset: true)
+                    do { try await Task.sleep(for: .seconds(2)) } catch { return }
                 }
             }.refreshable { await load(reset: true) }
                 .toolbar {
@@ -414,6 +467,102 @@ public enum WriterRecordPresentation {
                         ))
                 }
         }
+        private func activityPanel(_ snapshot: WriterWorkspaceActivity) -> some View {
+            let appearance: (label: String, icon: String, color: Color) =
+                switch snapshot.phase {
+                case .working: ("Working", "waveform", .green)
+                case .selecting: ("Workspace entry", "magnifyingglass", .blue)
+                case .waiting: ("Waiting for input", "ellipsis.bubble", .orange)
+                case .paused: ("Paused", "pause.circle", .secondary)
+                case .idle: ("Idle", "circle.dashed", .secondary)
+                }
+            let fallback = snapshot.phase == .selecting ? "Selecting a workspace…" : "No active workspace"
+            return VStack(alignment: .leading, spacing: 13) {
+                HStack(spacing: 13) {
+                    Image(systemName: appearance.icon)
+                        .font(.title2)
+                        .symbolEffect(.variableColor.iterative, isActive: snapshot.phase == .working && !reduceMotion)
+                        .foregroundStyle(appearance.color)
+                        .frame(width: 44, height: 44)
+                        .background(appearance.color.opacity(0.14), in: Circle())
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(appCopy.text(appearance.label)).font(.subheadline).foregroundStyle(appearance.color)
+                        Text(verbatim: snapshot.current?.title ?? appCopy.text(fallback)).font(.headline)
+                    }
+                }
+                Divider()
+                HStack {
+                    Text(appCopy.text("Opened"))
+                    Spacer()
+                    Text(
+                        snapshot.open.count == 1
+                            ? appCopy.text("1 workspace") : appCopy.format("%@ workspaces", String(snapshot.open.count))
+                    )
+                }.font(.subheadline).foregroundStyle(.secondary)
+                if !snapshot.open.isEmpty {
+                    HistoryStateFlowLayout(spacing: 7) {
+                        ForEach(snapshot.open) { workspace in
+                            HStack(spacing: 6) {
+                                Circle()
+                                    .fill(
+                                        snapshot.phase == .working && workspace.id == snapshot.current?.id
+                                            ? Color.green : Color.blue
+                                    )
+                                    .frame(width: 7, height: 7)
+                                Text(verbatim: workspace.title).font(.footnote)
+                            }
+                            .padding(.horizontal, 10).padding(.vertical, 5)
+                            .background(.quaternary, in: RoundedRectangle(cornerRadius: 13))
+                        }
+                    }
+                }
+            }.padding(.vertical, 6)
+        }
+
+        private func workspaceRow(_ item: WriterWorkspaceItem) -> some View {
+            let working = activity?.phase == .working && activity?.current?.id == item.id
+            let opened = activity?.open.contains { $0.id == item.id } == true
+            let tint: Color = working ? .green : opened ? .blue : Color(red: 0.65, green: 0.5, blue: 0.82)
+            let label = appCopy.text(working ? "Working" : opened ? "Opened" : "Not open")
+            return HStack(spacing: 10) {
+                VStack(spacing: 4) {
+                    Image(
+                        systemName: activity == nil
+                            ? "questionmark.circle"
+                            : working ? "waveform" : opened ? "folder.fill" : "pencil.and.outline"
+                    )
+                    .font(.system(size: 21))
+                    .symbolEffect(.variableColor.iterative, isActive: working && !reduceMotion)
+                    if opened { Text(label).font(.caption2).fixedSize(horizontal: false, vertical: true) }
+                }
+                .foregroundStyle(tint).frame(width: 46)
+                .accessibilityElement(children: .ignore).accessibilityLabel(
+                    activity == nil ? appCopy.text("Status unavailable") : label)
+                VStack(alignment: .leading, spacing: 6) {
+                    HistoryStateFlowLayout(spacing: 6) {
+                        Text(verbatim: item.title).font(.body).lineLimit(2)
+                        if let outcome = activity?.outcomes[item.id] {
+                            let failed = outcome == .failed
+                            let color: Color = failed ? .red : .orange
+                            Label(
+                                appCopy.text(failed ? "Last run failed" : "Last run cancelled"),
+                                systemImage: failed ? "exclamationmark.circle.fill" : "xmark.circle.fill"
+                            )
+                            .labelStyle(.titleAndIcon).font(.caption2).foregroundStyle(color)
+                            .padding(.horizontal, 6).padding(.vertical, 3)
+                            .background(color.opacity(0.12), in: RoundedRectangle(cornerRadius: 7))
+                        }
+                    }
+                    ViewThatFits(in: .horizontal) {
+                        metadata(item, stacked: false)
+                        metadata(item, stacked: true)
+                    }.font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            .padding(.vertical, 12)
+            .alignmentGuide(.listRowSeparatorLeading) { _ in 56 }
+        }
         @ViewBuilder private func metadata(_ item: WriterWorkspaceItem, stacked: Bool) -> some View {
             if stacked {
                 VStack(alignment: .leading, spacing: 4) {
@@ -432,38 +581,39 @@ public enum WriterRecordPresentation {
             HStack(spacing: 5) {
                 Text(item.id)
                 Text("·")
-                Text("\(item.requestCount) messages")
-
+                Text(appCopy.format("%@ messages", String(item.requestCount)))
             }
         }
         private func workspaceDate(_ item: WriterWorkspaceItem) -> some View {
             Text(HistoryListPresentation.date(item.updatedAt))
                 .fixedSize()
-                .accessibilityLabel("Last updated " + item.updatedAt.formatted(date: .complete, time: .shortened))
-        }
-        private func refreshWorkspaces() async throws {
-            guard !loading else { return }
-            delegationTotal = try await controls.delegations(before: nil).total
-            guard !items.isEmpty else { return }
-            let targets = Array(items.dropFirst(refreshOffset).prefix(20))
-            for item in targets {
-                try Task.checkCancellation()
-                let updated = try await controls.workspace(item.id)
-                try Task.checkCancellation()
-                pages.update(updated)
-            }
-            refreshOffset = items.isEmpty ? 0 : (refreshOffset + 20) % items.count
+                .accessibilityLabel(appCopy.format("Last modified %@", item.updatedAt.formatted()))
         }
         private func load(reset: Bool) async {
             guard !loading else { return }
             loading = true
             defer { loading = false }
             do {
-                delegationTotal = try await controls.delegations(before: nil).total
-                let page = try await controls.workspaces(before: reset ? nil : pages.next)
+                let snapshot = try await controls.workspaceActivity()
                 try Task.checkCancellation()
-                try pages.apply(page.items, next: page.nextID, reset: reset)
-                if reset { refreshOffset = 0 }
+                activity = snapshot
+                activityUnavailable = false
+            } catch is CancellationError { return } catch {
+                activity = nil
+                activityUnavailable = true
+            }
+            do {
+                let total = try await controls.delegationCount()
+                var refreshed = reset ? WriterRecordPages<WriterWorkspaceItem, String>() : pages
+                let pageCount = reset ? max(1, (items.count + 19) / 20) : 1
+                for _ in 0..<pageCount {
+                    try Task.checkCancellation()
+                    let page = try await controls.workspaces(before: refreshed.next)
+                    try refreshed.apply(page.items, next: page.nextID, reset: false)
+                    if refreshed.next == nil { break }
+                }
+                delegationTotal = total
+                pages = refreshed
                 failure = nil
             } catch is CancellationError {} catch { failure = "Could not load: \(error)" }
         }
@@ -568,17 +718,19 @@ public enum WriterRecordPresentation {
                 if let error = item.failure {
                     Section(appCopy.text("Failed")) { Text(verbatim: error).foregroundStyle(.red) }
                 }
-                if let workspace = item.workspace {
+                if !item.workspaces.isEmpty {
                     Section(appCopy.text("Workspace")) {
-                        NavigationLink {
-                            WriterWorkspaceDetail(seed: workspace, controls: controls, artifacts: artifacts)
-                        } label: {
-                            Text(workspace.title + (workspace.isDeleted ? appCopy.text(" (deleted)") : ""))
+                        ForEach(item.workspaces) { workspace in
+                            NavigationLink {
+                                WriterWorkspaceDetail(seed: workspace, controls: controls, artifacts: artifacts)
+                            } label: {
+                                Text(workspace.title + (workspace.isDeleted ? appCopy.text(" (deleted)") : ""))
+                            }
                         }
                     }
                 }
                 if let failure { Text(failure).foregroundStyle(.red) }
-                Section(appCopy.text("Messages before entering the workspace")) {
+                Section(appCopy.text("Workspace entry")) {
                     ForEach(pages.items) { row in
                         NavigationLink {
                             WriterRequestDetail(requestID: row.id, controls: controls)
@@ -679,36 +831,44 @@ public enum WriterRecordPresentation {
 
                 }
                 if let failure { Text(failure).foregroundStyle(.red) }
-                Section(appCopy.text("Workspace messages")) {
-                    ForEach(items) { item in
-                        NavigationLink {
-                            WriterRequestDetail(requestID: item.id, controls: controls)
-                        } label: {
-                            HStack(alignment: .center, spacing: 12) {
-                                Text(String(item.number)).font(
-                                    .system(.subheadline, design: .rounded).weight(.semibold).monospacedDigit()
-                                )
-                                .frame(minWidth: 34, minHeight: 36).padding(.horizontal, 3)
-                                .foregroundStyle(numberTint(item))
-                                .background(numberTint(item).opacity(0.14), in: RoundedRectangle(cornerRadius: 10))
-                                .accessibilityLabel("Round \(item.number)")
-                                VStack(alignment: .leading, spacing: 7) {
-                                    Text(verbatim: item.displayTitle).font(.body).foregroundStyle(.primary)
-                                        .lineLimit(2).truncationMode(.tail)
-                                    HStack(spacing: 8) {
-                                        Text(item.date, format: .dateTime.month().day().hour().minute().second())
-                                            .foregroundStyle(.secondary).lineLimit(1)
-                                        Spacer(minLength: 0)
-                                        Text(appCopy.text(item.statusTitle)).padding(.horizontal, 6).padding(
-                                            .vertical, 2
-                                        )
-                                        .foregroundStyle(stateTint(item.state))
-                                        .background(stateTint(item.state).opacity(0.12), in: Capsule()).fixedSize()
-                                    }.font(.caption2)
-                                }
-                            }.padding(.vertical, 3)
-                        }.accessibilityIdentifier("writer.request." + item.id)
+                ForEach(WriterRequestGroup.consecutive(items)) { group in
+                    Section {
+                        ForEach(group.items) { item in
+                            NavigationLink {
+                                WriterRequestDetail(requestID: item.id, controls: controls)
+                            } label: {
+                                HStack(alignment: .center, spacing: 12) {
+                                    Text(String(item.number)).font(
+                                        .system(.subheadline, design: .rounded).weight(.semibold).monospacedDigit()
+                                    )
+                                    .frame(minWidth: 34, minHeight: 36).padding(.horizontal, 3)
+                                    .foregroundStyle(numberTint(item))
+                                    .background(numberTint(item).opacity(0.14), in: RoundedRectangle(cornerRadius: 10))
+                                    .accessibilityLabel("Round \(item.number)")
+                                    VStack(alignment: .leading, spacing: 7) {
+                                        Text(verbatim: item.displayTitle).font(.body).foregroundStyle(.primary)
+                                            .lineLimit(2).truncationMode(.tail)
+                                        HStack(spacing: 8) {
+                                            Text(item.date, format: .dateTime.month().day().hour().minute().second())
+                                                .foregroundStyle(.secondary).lineLimit(1)
+                                            Spacer(minLength: 0)
+                                            Text(appCopy.text(item.statusTitle)).padding(.horizontal, 6).padding(
+                                                .vertical, 2
+                                            )
+                                            .foregroundStyle(stateTint(item.state))
+                                            .background(stateTint(item.state).opacity(0.12), in: Capsule()).fixedSize()
+                                        }.font(.caption2)
+                                    }
+                                }.padding(.vertical, 3)
+                            }.accessibilityIdentifier("writer.request." + item.id)
+                        }
+                    } header: {
+                        Text(verbatim: group.title ?? appCopy.text("Workspace messages")).lineLimit(2)
+                            .textCase(nil)
+                            .accessibilityIdentifier("writer.workspace.delegation." + group.id)
                     }
+                }
+                Section {
                     if let cursor = pages.next {
                         WriterRecordPagingFooter(cursor: cursor, pages: $pages, reading: $reading) { before in
                             let page = try await controls.requests(workspaceID: seed.id, before: before)

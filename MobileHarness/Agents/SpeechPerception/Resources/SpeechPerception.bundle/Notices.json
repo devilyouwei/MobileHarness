@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "templates": {
+    "unclear": "I didn't catch that. Please say it again.",
+    "unclearAudio": "The audio wasn't clear, maybe too much background noise. Please say it again.",
+    "timeout": "That took too long to recognize. Please say it again."
+  }
+}

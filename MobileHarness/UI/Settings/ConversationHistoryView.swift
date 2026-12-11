@@ -975,7 +975,7 @@ import Foundation
         }
     }
 
-    private struct HistoryStateFlowLayout: Layout {
+    struct HistoryStateFlowLayout: Layout {
         let spacing: CGFloat
 
         func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {

@@ -614,7 +614,9 @@ for name, allowed in expected_business.items():
     if deps != allowed:
         errors.append(f'Unexpected {name} dependencies: {deps}')
     for source in module_sources[name]:
-        unexpected = imported_modules(source.read_text()) - allowed - system_imports
+        # Only the workspace renderer parses local HTML and checks classic JavaScript syntax.
+        native = {'JavaScriptCore', 'libxml2'} if source == ROOT / 'MobileHarness/Actions/Tree/Web/WorkspaceRenderCommands.swift' else set()
+        unexpected = imported_modules(source.read_text()) - allowed - system_imports - native
         if unexpected:
             errors.append(f'Forbidden {name} imports {unexpected}: {source.relative_to(ROOT)}')
 for retired in ('AgentBindings', 'ActionBindings'):
@@ -1745,7 +1747,10 @@ for owner, names in {
     'VisionPerception/Workflow': ('CameraRequestContext.swift', 'PoseInferenceContext.swift'),
     'SpeechPerception/Input': ('SpeechListeningInputs.swift',),
     'SpeechPerception': ('VoiceInteractionSession.swift', 'VoiceInteractionBindings.swift'),
-    'Writer/Workflow': ('WriterControlDomain.swift', 'WriterContentGeneration.swift', 'WriterLocalTools.swift'),
+    'Writer/Workflow': ('WriterToolProjection.swift', 'WriterToolRouting.swift', 'WriterLocalTools.swift'),
+    'Writer/Workflow/ControlLoop': ('WriterControlLoop.swift', 'WriterLayer.swift'),
+    'Writer/Workflow/Editing': ('WriterContentGeneration.swift', 'WriterEditingOperations.swift'),
+    'Writer/Workflow/WorkspaceEntry': ('WriterWorkspaceTransitions.swift',),
     'Support/Context': ('AgentActionSessions.swift', 'AgentPromptSelection.swift'),
     'Support/Communication': ('AgentPeerOutput.swift', 'AgentPeerTransport.swift'),
     'Support/Execution': (

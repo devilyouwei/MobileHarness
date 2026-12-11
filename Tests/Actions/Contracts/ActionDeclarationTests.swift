@@ -222,12 +222,12 @@ import Testing
 
 @Test func artifactPresentationLoadsItsDomainTableForTheChosenLanguage() {
     #expect(ArtifactText.project.localized(in: .simplifiedChinese) == "作品")
-    #expect(ArtifactText.preparing.localized(in: .simplifiedChinese) == "正在准备创作…")
+    #expect(WebWorkspaceText.preparing.localized(in: .simplifiedChinese) == "正在准备创作…")
     #expect(ArtifactText.saved.localized(in: .simplifiedChinese) == "作品已保存")
-    #expect(ArtifactText.previewRestoreFailure("A%/B", language: .simplifiedChinese) == "作品预览恢复失败（A%/B）")
+    #expect(WebWorkspaceText.previewRestoreFailure("A%/B", language: .simplifiedChinese) == "作品预览恢复失败（A%/B）")
     #expect(
-        ArtifactText.previewRestoreFailure("A%/B", language: .english) == "Could not restore the project preview (A%/B)"
-    )
+        WebWorkspaceText.previewRestoreFailure("A%/B", language: .english)
+            == "Could not restore the project preview (A%/B)")
     #expect(ArtifactText.project.localized(in: .english) == "Project")
 }
 

@@ -21,3 +21,13 @@
 ```xml
 <Vim.Files.openMatch matchID="{matchID}"/>
 ```
+按文件名查找时使用通配符：
+```xml
+<Vim.Files.findText query="game*.js" type="filename"/>
+```
+
+# 阅读代码
+需要看较大范围时直接读取，不要靠移动光标逐页翻看。文件 revision 不变时结果一直有效，每个区域读一次即可开始修改：
+```xml
+<Vim.Files.viewLines path="game.js" line="1" count="200"/>
+```

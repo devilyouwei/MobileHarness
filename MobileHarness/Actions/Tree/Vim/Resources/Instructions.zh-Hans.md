@@ -1,16 +1,13 @@
 <!-- path: Vim -->
 # 打开工作区
-创建前先搜索，以便继续已有作品。新建或继续后读取当前视图：
-```xml
-<Vim.searchWorkspaces query="{关键词}"/>
-```
+新建工作区，或继续 Editor 目录中找到的作品，然后读取当前视图：
 ```xml
 <Vim.createWorkspace title="示例" entry="index.html"/>
 ```
 ```xml
 <Vim.inspect/>
 ```
-context 给出模式、光标、带行号的视口文本、treeRevision 和 reference。下一次编辑调用传入该 reference；每个回执都会返回新的 reference。报告 staleReference 时重新 inspect。
+context 给出模式、光标、带行号的视口文本、简短的文件树概览（tree）、treeRevision 和 reference。下一次编辑调用传入该 reference；每个回执都会返回新的 reference。报告 staleReference 时重新 inspect。
 
 # 移动与编辑
 先用搜索或行号移动，再用 keys 修改文本。每次 keys 调用必须以 Normal 或 Visual 模式结束：
@@ -27,14 +24,13 @@ context 给出模式、光标、带行号的视口文本、treeRevision 和 refe
 ```
 `u` 撤销，`.` 重复上一次修改。用 `"_d` 删除而不覆盖无名寄存器。
 
+像 Vim 一样失败的命令（例如搜索不到模式）会返回 `outcome="error"` 和 Vim 的提示，且不改动任何内容。这是结果而不是执行失败：读提示，调整模式或命令后继续。
+
 # 文件、缓冲区与窗口
 用 openBuffer 在当前窗口打开其他文件，或在 ex 中使用 `:e path`、`:sp path`、`:tabnew path`。不存在的路径会成为空文件。加载 Vim.Files 以创建、移动、删除或搜索文件。
 
 # 检查与交付
-有风险的编辑前先创建 savepoint。用 `:w` 或 saveWorkspace 写入。可渲染的作品先渲染，读取诊断，修复问题后用简短摘要发布：
-```xml
-<Vim.renderWorkspace/>
-```
+有风险的编辑前先创建 savepoint。用 `:w` 或 saveWorkspace 写入。可渲染的作品先在 Web 窗口渲染，修复报告的问题后用简短摘要发布：
 ```xml
 <Vim.publishWorkspace summary="{摘要}"/>
 ```

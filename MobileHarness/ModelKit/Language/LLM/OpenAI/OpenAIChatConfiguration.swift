@@ -130,8 +130,9 @@ public struct OpenAIChatConfiguration: Sendable, Equatable, CustomStringConverti
     }
 
     func request(_ chat: ChatRequest) throws -> URLRequest {
-        guard chat.messages.count <= 64,
-            chat.messages.reduce(0, { $0 + $1.content.utf8.count }) <= 65536
+        // The transcript ceilings are ChatRequest's; the provider checks its own token window.
+        guard chat.messages.count <= ChatRequest.maximumMessages,
+            chat.messages.reduce(0, { $0 + $1.content.utf8.count }) <= ChatRequest.maximumTranscriptBytes
         else { throw CapabilityError.invalidRequest("Cloud chat exceeds message limits") }
         var request = URLRequest(url: baseURL.appendingPathComponent("responses"))
         request.httpMethod = "POST"

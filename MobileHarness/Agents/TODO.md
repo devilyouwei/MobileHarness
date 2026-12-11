@@ -18,3 +18,6 @@ Review one numbered item at a time with the user. Each item is a proposal awaiti
 
 - **13. Verify consumers of the public `ActionResultInbox`.** Only tests instantiate it in this repository. Decide whether it supports external custom Agents or belongs in test support. Preserve the receipt deduplication behavior exercised by those clients. [Inbox](Support/Core/Runtime/ActionResultInbox.swift) · [Lifecycle test](../../Tests/Actions/Execution/ActionLifecycleTests.swift)
 
+## Writer editing context
+
+- **14. Separate Writer editing prompts, live State and delegation history.** Work through E01–E08 first, including the D11 catalog decision and tests for switching, terminal outcomes and paired tool receipts. Track presentation and content generation separately in E09–E11. [Writer workspace editing prompts](../../docs/requirements/technical/Writer-Workspace-Editing-Prompts.md)

@@ -35,7 +35,8 @@ extension ApplicationControlAgent {
                             attachment = nil
                         case .search(let query):
                             call = .init(
-                                id: context.requestID, toolPath: "Editor.searchWorkspaces", arguments: ["query": query])
+                                id: context.requestID, toolPath: "Editor.searchWorkspaceCatalog",
+                                arguments: ["query": query])
                             attachment = nil
                         }
                         let envelope = OutputEnvelope(

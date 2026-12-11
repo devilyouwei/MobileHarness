@@ -12,6 +12,16 @@
 
 ## 当前验收入口
 
+[Workspace catalog](Writer-Workspace-Catalog.md) records the reorganized catalog State, open-time ordering, the type filter and `workspace.page`, and the real-model check not yet run.
+
+[Speech recognition notices](Speech-Recognition-Notices.md) records the tests for showing "say it again" toasts and a confused face instead of recognition errors, and the on-device check not yet performed.
+
+[Writer Vim reading loop](Writer-Vim-Reading-Loop.md) records the on-device diagnosis of a 191-round navigation loop, the line-range read, history and stall-limit tests, and the real-model rerun not yet performed.
+
+[Landscape code windows and syntax highlighting](Code-Window-Landscape-Highlighting.md) records tokenizer and Vim highlighting tests, engineering checks and builds, and the native rotation and color checks not yet run.
+
+[Writer workspace entry](Writer-Workspace-Entry.md) records the engineering checks, builds and test coverage for the Actions-driven Writer layers and Web rendering, and the real-model, native UI and device runs not yet performed.
+
 [Vim workspace editing](Vim-Workspace-Editing.md) records Vim interpreter conformance against reference Vim, service tests, the six Writer workflow cases on the Vim backend, engineering checks and builds, and the real-model and native UI runs not yet performed.
 
 [Face and hand Core ML integration](Face-Hand-CoreML-Integration.md) records artifact integrity, engineering checks, and single-image inference evidence.
@@ -277,3 +287,5 @@ refactor, Agent-only model recording, current-file recovery and automated/build/
 - [State 泛化后的控制提示词评估](State-Controls-Prompt-Evaluation.md)：state/skill/send 控制库的 qwen3.8-flash 实验结果与对照。
 
 [Assistant Action 树提示词评估](Assistant-Action-Tree-Prompt-Evaluation.md)：真实模型、模拟宿主的 43 个 case 前后对比、已采纳提示词变更及限制。
+- [Writer workspace tree and search](Writer-Workspace-Tree-Search.md): Explorer overview in the Vim State and filename search.
+- [Writer runtime messages](Writer-Runtime-Messages.md): runtime notices moved out of the conversation into `Writer.runtime`.

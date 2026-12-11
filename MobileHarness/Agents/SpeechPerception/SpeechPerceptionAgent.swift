@@ -40,6 +40,8 @@ public actor SpeechPerceptionAgent: Agent, VoicePerceptionHandling {
     static let transcript = InternalTool(path: "Avatar.setTranscript", required: ["text"])
     static let voiceState = InternalTool(path: "Avatar.setVoiceState", required: ["state"])
     static let finishTranscript = InternalTool(path: "Avatar.finishTranscript")
+    static let toast = InternalTool(path: "UI.Toast.show", required: ["text"])
+    static let expression = InternalTool(path: "Expression.express", required: ["emotion"])
     private let island = AgentIslandPublication()
     private var islandListeningStart: Date?
     public var presentationFailure: String? { get async { await island.lastFailure } }
@@ -228,7 +230,7 @@ public actor SpeechPerceptionAgent: Agent, VoicePerceptionHandling {
     public nonisolated static func runtimeCapabilities() throws -> CapabilityRegistry {
         try CapabilityRegistry(
             internalTools: [
-                transcript, voiceState, finishTranscript, listeningUpdate,
+                transcript, voiceState, finishTranscript, listeningUpdate, toast, expression,
                 InternalTool(path: "Speech.prepare", required: ["pressed"]),
             ] + AgentIslandPublication.permissions)
     }

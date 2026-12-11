@@ -128,6 +128,8 @@ struct VimEditorState: Sendable {
     var matches: [VimMatchItem] = []
     var matchIndex = 0
     var message: String?
+    /// True when `message` reports an error, so the surface shows it as one.
+    var messageIsError = false
     var effects: [VimEffect] = []
     var changedPaths: Set<String> = []
 

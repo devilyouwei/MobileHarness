@@ -546,70 +546,19 @@
         }
       }
     },
-    "searchWorkspaces.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Search saved workspaces by title, description or ID."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "按标题、描述或 ID 搜索已保存工作区。"
-          }
-        }
-      }
-    },
-    "searchWorkspaces.parameters.before.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cursor from the previous page."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "上一页返回的游标。"
-          }
-        }
-      }
-    },
     "createWorkspace.doc": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Create a workspace with an empty entry file and open it."
+            "value": "Create a workspace with an empty entry file and select it. Other open workspaces keep their sessions."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "创建带空入口文件的工作区并打开。"
-          }
-        }
-      }
-    },
-    "openWorkspace.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Present a saved workspace."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "展示已保存工作区。"
+            "value": "创建带空入口文件的工作区并选定它。其他已打开工作区保留各自会话。"
           }
         }
       }
@@ -620,13 +569,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Continue editing a saved workspace."
+            "value": "Select a saved workspace, resuming its open Vim session if any, and raise its window."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "继续编辑已保存工作区。"
+            "value": "选定已保存的工作区，若已打开则恢复其 Vim 会话，并将窗口置前。"
           }
         }
       }
@@ -688,30 +637,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Close the workspace; an unsaved draft stays recoverable."
+            "value": "Close the selected workspace, or the given open one, with its Vim session and window; an unsaved draft stays recoverable."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "关闭工作区；未保存草稿可恢复。"
-          }
-        }
-      }
-    },
-    "deleteWorkspace.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Delete an inactive workspace."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "删除未在使用的工作区。"
+            "value": "关闭选定的工作区或指定的已打开工作区及其 Vim 会话和窗口；未保存草稿可恢复。"
           }
         }
       }
@@ -784,53 +716,87 @@
         }
       }
     },
-    "previewWorkspace.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Show a preview of the draft."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "显示草稿预览。"
-          }
-        }
-      }
-    },
-    "renderWorkspace.doc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Render the entry and return page observations or errors."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "渲染入口文件并返回页面观察或错误。"
-          }
-        }
-      }
-    },
     "publishWorkspace.doc": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Publish the rendered draft with a summary."
+            "value": "Publish the draft with a summary. The caller checks render evidence first."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "以摘要发布已渲染的草稿。"
+            "value": "用摘要发布草稿。调用方需先确认渲染证据。"
+          }
+        }
+      }
+    },
+    "deselectWorkspace.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear the workspace selection. Its Vim session and windows stay open."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清除工作区选定。其 Vim 会话和窗口保持打开。"
+          }
+        }
+      }
+    },
+    "publishWorkspace.parameters.description.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Short searchable sentence about the work's current purpose and features."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "描述作品当前用途和特点的一句简短可检索文字。"
+          }
+        }
+      }
+    },
+    "saveWorkspace.parameters.description.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Short searchable sentence about the work's current purpose and features."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "描述作品当前用途和特点的一句简短可检索文字。"
+          }
+        }
+      }
+    },
+    "closeWorkspace.parameters.workspaceID.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Close this open workspace instead of the selected one."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关闭这个已打开的工作区，而不是选定的工作区。"
           }
         }
       }

@@ -27,9 +27,9 @@ flowchart TD
 
 ## Published members
 
-Actions: `Web.tap`, `Web.browse`, `Web.snapshot`, `Web.inspect`, `Web.navigate`.
+Actions: `Web.tap`, `Web.browse`, `Web.snapshot`, `Web.inspect`, `Web.navigate`, `Web.openWorkspace`, `Web.renderWorkspace`, `Web.previewWorkspace`, `Web.closeWorkspace`.
 
-States: `Web.pages`, `Web.screenshot`.
+States: `Web.pages`, `Web.screenshot`, `Web.workspaces`.
 
 [Resources](Resources/) contains the single Web.xcstrings catalog with root member keys. [Instructions](Resources/Instructions.en.md) contains the combined workflows. No startup loading policy is declared by this App. State readers observe existing owners and never activate native services for reflection. Host binding omits unavailable capabilities.
 
@@ -41,7 +41,7 @@ All Swift files live directly in this App directory. WebActionApp.swift owns sel
 
 Web.screenshot reads the executing Web service’s current capture. The State publishes its canonical Web.screenshot path. Each request samples the service again.
 
-[WebActionApp](WebActionApp.swift) declares the public Actions and States. [BrowserPage](BrowserPageCommands.swift) forwards page commands and screenshot reads through the injected WebCapability. [WebExecutionService](WebExecutionService.swift) resolves the target window, admits one operation at a time, rejects overlap with busy and joins cancelled work. The UI renderer implements [WebPagePresenting](../../../UI/Components/Web/README.md).
+[WebActionApp](WebActionApp.swift) declares the public Actions and States. [WorkspaceRenderCommands](WorkspaceRenderCommands.swift) owns workspace render windows behind the `WorkspaceRendering` port. [BrowserPage](BrowserPageCommands.swift) forwards page commands and screenshot reads through the injected WebCapability. [WebExecutionService](WebExecutionService.swift) resolves the target window, admits one operation at a time, rejects overlap with busy and joins cancelled work. The UI renderer implements [WebPagePresenting](../../../UI/Components/Web/README.md).
 
 Browse opens a Web window or loads a URL into an explicitly targeted Web window. Each window keeps its own WebKit page and history. Inspect, snapshot and navigate resolve an existing Web or Writer window through the shared WindowState. Omitting the target selects the most recently focused Web window. Explicit snapshot and navigation targets must be expanded. Receipts identify the actual window_N and conceal local filesystem paths. Web content is untrusted evidence. Closing a window releases its session. Minimizing it cancels matching work. Stopping the service joins outstanding work and releases the remote sessions.
 
@@ -62,3 +62,18 @@ WebExecutionService assigns web_snapshot_N when capturing the viewport. The rece
 ### Public State observations
 
 Web.pages lists retained explicit page observations for each window. Reads do not evaluate JavaScript. Native local file URLs are omitted. Web.screenshot continues to expose raw images. State metadata, descriptions and serialization belong to this app; the GUI/native SDK supplies ordinary typed values only.
+
+### Workspace render windows
+
+`WebWorkspaceRenderer` renders a workspace's current source, which composition reads from Storage (the recoverable draft, otherwise the saved project), so Web never reaches into Editor or Vim. Each workspace has at most one render window of the built-in `artifact` content, so Web.inspect, Web.snapshot and Web.navigate target it by its `windowID`.
+
+| Action | Effect |
+| --- | --- |
+| `openWorkspace(workspaceID)` | Opens the render window, or restores and raises an open one, with a script-free view of the current source. A window the user closed opens again. |
+| `renderWorkspace(workspaceID)` | Runs the source with scripts for HTML, or converts Markdown and text, and returns `status` (`observed`, `errors` or `deferred`), page text, diagnostics, `windowID` and the rendered `fingerprint`. |
+| `previewWorkspace(workspaceID)` | Refreshes an open window with a script-free view when the source changed, without raising it; a closed window stays closed. |
+| `closeWorkspace(workspaceID)` | Closes the window and deletes its render directories. |
+
+`Web.workspaces` lists the open render windows with `workspaceID`, `windowID`, `title`, `renderStatus` and `renderedFingerprint` of the last full render. A caller treats a render as current when that fingerprint equals the editing App's fingerprint of the selected workspace and the status is `observed` or `deferred`. Render directories rotate between two slots per workspace, and a preview keeps its document origin so the native surface is retained. While the scene is hidden, rendering records a `deferred` result and the latest source; restoration reopens visible windows in the foreground and reports a restore failure on the affected window. Closed and minimized windows are not restored. The [domain table](Resources/Web.xcstrings) localizes the draft placeholder and the restore failure.
+
+Explicit HTML renders check the frozen document's local external classic scripts using the system HTML parser and JavaScriptCore before page execution. The parse operation never evaluates source or fetches resources. A syntax error produces an errors receipt for that fingerprint with errorType, errorPath, errorMessage and the parser's errorLine when available. Preview skips validation. WebKit supplies runtime, module and inline script diagnostics.

@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "templates": {
+    "unclear": "没听清，请再说一遍。",
+    "unclearAudio": "声音不清楚，可能背景太嘈杂，请再说一遍。",
+    "timeout": "识别超时，请再说一遍。"
+  }
+}

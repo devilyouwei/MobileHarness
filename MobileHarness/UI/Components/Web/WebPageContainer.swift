@@ -337,8 +337,18 @@ public enum WebPagePolicy {
                 WKUserScript(
                     source: """
                         window.__mobileHarnessErrors = [];
-                        const record = e => { if(window.__mobileHarnessErrors.length < 8)
-                          window.__mobileHarnessErrors.push(String(e.message || e.reason || e).slice(0,512)); };
+                        const record = e => {
+                          if(window.__mobileHarnessErrors.length >= 8) return;
+                          let text = String(e.message || (e.reason && e.reason.message) || e.reason || e);
+                          if (e.filename) text += ' (' + e.filename.split('/').pop() + ':' + e.lineno + ':' + e.colno + ')';
+                          else {
+                            // A file: script reports only "Script error." and hides its location; name the script.
+                            const src = document.currentScript && document.currentScript.getAttribute('src');
+                            if (src) text += ' (thrown by script ' + src + ', line hidden by the browser)';
+                          }
+                          const error = e.error || e.reason;
+                          if (error && error.stack) text += ' ' + String(error.stack).split('\\n').slice(0, 3).join(' | ');
+                          window.__mobileHarnessErrors.push(text.slice(0,512)); };
                         window.addEventListener('error',record);
                         window.addEventListener('unhandledrejection',record);
                         """, injectionTime: .atDocumentStart, forMainFrameOnly: true))
