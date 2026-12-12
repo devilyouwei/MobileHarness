@@ -1,5 +1,6 @@
 <!-- path: Vim -->
 # 打开工作区
+用 splitWindow(path?, line?) 对照。当前 tab 全部分屏可见，光标编辑作用于活动窗口。
 新建工作区，或继续 Editor 目录中找到的作品，然后读取当前视图：
 ```xml
 <Vim.createWorkspace title="示例" entry="index.html"/>
@@ -7,7 +8,7 @@
 ```xml
 <Vim.inspect/>
 ```
-context 给出模式、光标、带行号的视口文本、简短的文件树概览（tree）、treeRevision 和 reference。下一次编辑调用传入该 reference；每个回执都会返回新的 reference。报告 staleReference 时重新 inspect。
+context 给出模式、光标、带行号的正文、tree、treeRevision 和 reference。编辑使用最新 reference，遇到 staleReference 时重新 inspect。
 
 # 移动与编辑
 先用搜索或行号移动，再用 keys 修改文本。每次 keys 调用必须以 Normal 或 Visual 模式结束：

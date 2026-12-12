@@ -12,7 +12,12 @@ import UI
 
     var binding: ActionAppBinding {
         let lifetime = ActionAppLifetime(worker: { await presentation.start() }, shutdown: stop)
-        return ActionAppBinding(VimActionApp.self, [VimActionApp(service: service, lifetime: lifetime)])
+        let binding = ActionAppBinding(VimActionApp.self, [VimActionApp(service: service, lifetime: lifetime)])
+        #if os(iOS)
+            return binding.installingSurfaces(presentation.register)
+        #else
+            return binding
+        #endif
     }
 
     private func stop() async {

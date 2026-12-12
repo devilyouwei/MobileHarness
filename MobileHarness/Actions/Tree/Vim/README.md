@@ -1,8 +1,10 @@
 # Vim App
 
+VimAssembly contributes its presentation worker, shutdown and iOS window registration with the same Vim service.
+
 [Development guide](../../AGENTS.md) · [Technical design](../../../../docs/requirements/technical/Vim-Workspace-Editing.md) · [TODO](TODO.md)
 
-Vim edits the active workspace with Vim keys, Ex commands, buffers, windows and tabs. It is a sibling of [Editor](../Editor/README.md) and shares Editor's workspace session through the [WorkspaceDraftAccess](../../Support/Contracts/WorkspaceDraftAccess.swift) contract. The workspace directory `writer/workspace_N` is the whole file system Vim can see. Every path is relative to its root.
+Vim edits the active workspace with Vim keys, Ex commands, buffers, windows and tabs. It is a sibling of [Editor](../Editor/README.md) and shares Editor's workspace session through the [WorkspaceDraftAccess](../Editor/WorkspaceDraftAccess.swift) contract. The workspace directory `writer/workspace_N` is the whole file system Vim can see. Every path is relative to its root.
 
 ## Public interface and ownership
 
@@ -91,7 +93,7 @@ A command runs on a copy of the session state. If it changes text files, the ser
 
 ## References, receipts and context
 
-Every successful operation returns a receipt with the operation, sequence, mode, path, cursor, changed line ranges and a fresh `vim_ref_N`. Receipts carry no source text. `inspect` and the `context` State return the bounded viewport: up to 40 lines and 8 KiB around the cursor, each line as its number, a tab and the text. Lines over 400 characters are cut with a marker.
+Every successful operation returns a receipt with the operation, sequence, mode, path, cursor, changed line ranges and a fresh `vim_ref_N`. Receipts carry no source text. `inspect` and the `context` State return the visible tab: the active viewport and optional `otherViewports` in layout order, up to 40 lines per pane and 8 KiB of numbered text in total. Each populated pane retains its cursor line. Further lines receive double weight in the active pane. Use `splitWindow(reference, orientation, path?, line?)` to open and position a pane atomically at a 1-based line. Text is sampled around each cursor, each line as its number, a tab and the text. Lines over 400 characters are cut with a marker.
 
 A reference records the active window, its buffer and that buffer's content revision. It stays valid for cursor movement and becomes stale when the window or the buffer content changes. Sixty-four references are retained per session. Structural Files operations use `treeRevision` instead, which advances when the set of files or directories changes.
 
@@ -141,3 +143,5 @@ Errors use stable codes such as `missingWorkspace`, `missingBuffer`, `staleRefer
 A command that fails the way it does in Vim is an editor message, not an Action failure: the pattern was not found (`E486: Pattern not found: x`), the ex command does not exist or is outside the profile (`E492: Not an editor command: :x`), a mark or register is empty (`E20`, `E353`), a range is invalid (`E16`), a buffer or file is missing or exists (`E86`, `E484`, `E13`), the buffer is unsaved (`E37`) or the protected entry file is targeted. The command leaves the text unchanged. The receipt has `outcome: "error"`, the message, its stable `errorCode`, a fresh `reference` and a note, so the model continues without an error toast or execution-log entry. The same text is the session's message, shown in red on the Vim surface's message line and in the `message` field of `inspect` until the next command. Errors from native key input appear on the message line and not as a diagnostic. Protocol problems remain Action failures: stale references and trees, busy callers, capacity, invalid arguments, a missing workspace and an unselected workspace.
 
 Tests: [Tests/Actions/Vim](../../../../Tests/Actions/Vim/README.md) and the Vim backend cases in [Tests/Agents/Writer](../../../../Tests/Agents/Writer/README.md).
+
+Vim.Files.viewLines issues bounded read references for Vim.Files.replaceText. The buffer edit is atomic and preserves the selected window. See the [Files contract](Files/README.md).

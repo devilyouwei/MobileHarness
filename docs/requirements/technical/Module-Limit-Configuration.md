@@ -27,7 +27,7 @@ Preserve current limits, error precedence, callback order, worker cancellation a
 
 ## Camera capability boundaries
 
-Within the Camera business capability, maintain the argument ranges beside `CameraCaptureSettings` in `Actions/Support/Contracts/CameraCapabilities.swift`: a 0–30 second photo countdown, a 1–600 second recording duration and 1–6× zoom. The complete settings validator, Capture and Video declarations and argument decoders, coordinator override, countdown and recording session all use those ranges. Complete settings keep a separate 600-second business default. Generate model-facing parameter constraints from the same ranges, including the recording constraint that survives localized descriptions.
+Within the Camera business capability, maintain the argument ranges beside `CameraCaptureSettings` in `Actions/Tree/Camera/CameraCapabilities.swift`: a 0–30 second photo countdown, a 1–600 second recording duration and 1–6× zoom. The complete settings validator, Capture and Video declarations and argument decoders, coordinator override, countdown and recording session all use those ranges. Complete settings keep a separate 600-second business default. Generate model-facing parameter constraints from the same ranges, including the recording constraint that survives localized descriptions.
 
 Preserve runtime error types, omission and immediate-capture behavior, timeouts, media policy and lifecycle. PlatformKit owns its native recording guard and device-specific zoom limits. UI owns its choices and defaults. Photography Skill guidance and foundation defaults require a separate review if numeric policy changes. Update the Actions Camera and FunctionContracts READMEs. Extend existing Camera tests to cover accepted endpoints, rejection before effects and model-facing range metadata. Run focused Camera coverage, repository checks and the iOS simulator build script.
 
@@ -52,7 +52,7 @@ Restore separate ownership for three existing rules. Retain all numeric values, 
 | Owner | Definition and enforcement |
 | --- | --- |
 | Gateway | Define the 8 MiB single-envelope limit in `Gateway/Config.swift` under Envelope and use it from shared envelope validation in `Input/SignalTransport.swift`. Addressed admission continues to use the existing 8 MiB aggregate delivery budget and derives the ordinary allowance from the cleanup and control reserve. |
-| Camera | Restore the standalone 600-second default in the `CameraCaptureSettings` initializer in `Actions/Support/Contracts/CameraCapabilities.swift`. The argument range and native recording capability retain their existing limits. |
+| Camera | Restore the standalone 600-second default in the `CameraCaptureSettings` initializer in `Actions/Tree/Camera/CameraCapabilities.swift`. The argument range and native recording capability retain their existing limits. |
 | ExecutionRuntime | Define the existing eight-resource standalone lease request limit under Resources in `Actions/Support/Shell/Config.swift` and use it for `ResourceCoordinator.acquire`. Invocation declaration, composition and resource admission continue to use the existing FunctionContracts invocation limit. |
 
 Update the Gateway transport, Camera contracts and Shell resource documentation. Verify the envelope byte boundary, reserved addressed capacity, Camera default and accepted ranges, and lease acquisition at and above capacity. Run the repository check and iOS simulator build scripts.

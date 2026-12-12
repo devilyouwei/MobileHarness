@@ -392,6 +392,40 @@
           }
         }
       }
+    },
+    "Files.replaceText.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Replace one unique literal in a fresh read range. Empty newText deletes it."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "替换新读取范围内唯一的字面原文。newText 为空则删除。"
+          }
+        }
+      }
+    },
+    "Files.replaceText.parameters.reference.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reference returned by viewLines for this path."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此路径的 viewLines 回执中的引用。"
+          }
+        }
+      }
     }
   }
 }

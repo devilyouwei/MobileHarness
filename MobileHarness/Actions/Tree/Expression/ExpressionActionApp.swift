@@ -5,6 +5,8 @@ import UI
 
 @Node(path: "Expression", doc: "Expression")
 public final class ExpressionActionApp: CapabilityModule, CompiledActionApp {
+    static let returningTools: ReturningTools = .only(["setLoading"])
+
     static func bind(
         presentation: any ExpressionPresentationCapability,
         loading: (any LoadingExpressionPresentationCapability)?,

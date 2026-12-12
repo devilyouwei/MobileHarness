@@ -6,6 +6,7 @@ import UI
 protocol CompiledActionApp: Sendable {
     static var id: String { get }
     static var summary: String { get }
+    static var returningTools: ReturningTools { get }
     static var requiredModules: Set<String> { get }
     static var nodeDefinition: ActionNodeDefinition { get }
     static var childDefinitions: [ActionNodeDefinition] { get }
@@ -30,6 +31,16 @@ protocol ActionAppLifetimeProviding: CapabilityModule {
 struct ActionAppBinding {
     let app: any CompiledActionApp.Type
     let modules: [any CapabilityModule]
+    #if os(iOS)
+        private(set) var surfaceInstaller: (@MainActor (AppSurfaceInstallation) throws -> Void)?
+
+        func installingSurfaces(_ install: @escaping @MainActor (AppSurfaceInstallation) throws -> Void) -> Self {
+            guard !modules.isEmpty else { return self }
+            var binding = self
+            binding.surfaceInstaller = install
+            return binding
+        }
+    #endif
 
     init<App: CompiledActionApp & CapabilityModule>(_ app: App.Type, _ modules: [App]) {
         self.app = app
@@ -152,6 +163,7 @@ public enum CapabilityModules {
 }
 
 extension CompiledActionApp {
+    static var returningTools: ReturningTools { .only([]) }
     static var id: String { nodeDefinition.path }
     static var summary: String { nodeDefinition.summaries["en"] ?? id }
     static var actions: [ActionDeclaration] { ([nodeDefinition] + childDefinitions).flatMap { $0.declarations() } }

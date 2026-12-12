@@ -1,6 +1,10 @@
 # Editor workspaces
 
+EditorAssembly binds its connected workspace service and attaches the editor window installer to that binding.
+
 [Development guide](../../AGENTS.md)
+
+This directory owns [ArtifactStreaming](ArtifactStreaming.swift), [WorkspaceDraftAccess](WorkspaceDraftAccess.swift). These public contracts compile in FunctionContracts.
 
 ## Public interface and ownership
 

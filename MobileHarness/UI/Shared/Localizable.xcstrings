@@ -3643,6 +3643,17 @@
         }
       }
     },
+    "File unchanged": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文件内容无变化"
+          }
+        }
+      }
+    },
     "File updated": {
       "extractionState": "manual",
       "localizations": {

@@ -4,6 +4,7 @@ import PlatformKit
 
 @Node(path: "NexArm", doc: "NexArm")
 public final class NexArmActionApp: CapabilityModule, CompiledActionApp {
+    static let returningTools: ReturningTools = .only(["control"])
 
     static func bind(
         arm: NexArmControlService?,

@@ -420,3 +420,139 @@ private struct VimServiceFixture {
     }
     try await fixture.close()
 }
+
+@Test func vimLiteralReplacementScopesReadsAndPreservesFocusAndUndo() async throws {
+    let fixture = try VimServiceFixture()
+    try await fixture.start()
+    let path = "game.js"
+    try await fixture.call("Vim.openBuffer", ["path": path, "reference": try await fixture.reference()])
+    let special = #"const re = /\n/; const label = "$1 & <Esc> 中文";"#
+    let long = String(repeating: "b", count: 410) + "hidden"
+    let initial = "duplicate\nduplicate\n" + special + "\nnext\n" + long
+    try await fixture.call("Vim.insert", ["entry": "i", "reference": try await fixture.reference(), "text": initial])
+    try await fixture.call("Vim.openBuffer", ["path": "index.html", "reference": try await fixture.reference()])
+    let before = try #require(try await fixture.artifacts.draft(editorID: "delegate")).files[path]
+    let read = try #require(try await fixture.call("Vim.Files.viewLines", ["path": path])["reference"] as? String)
+    func patch(_ reference: String, _ old: String, _ new: String) async throws -> [String: Any] {
+        try await fixture.call(
+            "Vim.Files.replaceText", ["path": path, "reference": reference, "oldText": old, "newText": new])
+    }
+    await #expect(throws: VimError.ambiguousMatch) { try await patch(read, "duplicate", "x") }
+    await #expect(throws: VimError.notFound) { try await patch(read, "hidden", "") }
+    await #expect(throws: VimError.staleReadReference) { try await patch(try await fixture.reference(), special, "x") }
+    let narrow = try #require(
+        try await fixture.call("Vim.Files.viewLines", ["path": path, "line": "2", "count": "1"])["reference"] as? String
+    )
+    await #expect(throws: VimError.notFound) { try await patch(narrow, special, "x") }
+    let onlySecondLine = try await patch(narrow, "duplicate", "duplicate")
+    #expect((onlySecondLine["changedRanges"] as? [[String: String]])?.isEmpty == true)
+    let noop = try await patch(read, special, special)
+    #expect((noop["changedRanges"] as? [[String: String]])?.isEmpty == true)
+    let changed = try await patch(read, special + "\nnext", "")
+    #expect(changed["path"] as? String == path && changed["revision"] != nil)
+    #expect((try await fixture.context()["buffer"] as? [String: Any])?["path"] as? String == "index.html")
+    await #expect(throws: VimError.staleReadReference) { try await patch(read, "duplicate", "x") }
+    let after = try #require(try await fixture.artifacts.draft(editorID: "delegate")).files[path]
+    #expect(after == before?.replacingOccurrences(of: special + "\nnext", with: ""))
+    try await fixture.call("Vim.openBuffer", ["path": path, "reference": try await fixture.reference()])
+    try await fixture.call("Vim.keys", ["keys": "u", "reference": try await fixture.reference()])
+    #expect(try await fixture.artifacts.draft(editorID: "delegate")?.files[path] == before)
+    let first = try #require(
+        try await fixture.call("Vim.Files.viewLines", ["line": "1", "count": "1"])["reference"] as? String)
+    for _ in 0..<64 { _ = try await fixture.call("Vim.Files.viewLines", ["count": "1"]) }
+    await #expect(throws: VimError.staleReadReference) { try await patch(first, "duplicate", "x") }
+    try await fixture.close()
+}
+
+@Test func vimLiteralUndoPreservesUnicodeSpelling() async throws {
+    let fixture = try VimServiceFixture()
+    try await fixture.start()
+    let composed = "caf\u{00E9}"
+    let decomposed = "cafe\u{0301}"
+    try await fixture.call("Vim.insert", ["reference": try await fixture.reference(), "entry": "i", "text": composed])
+    let reference = try #require(try await fixture.call("Vim.Files.viewLines")["reference"] as? String)
+    try await fixture.call(
+        "Vim.Files.replaceText",
+        ["path": "index.html", "reference": reference, "oldText": composed, "newText": decomposed])
+    let replaced = try #require(try await fixture.artifacts.draft(editorID: "delegate")?.files["index.html"])
+    #expect(replaced.utf8.elementsEqual((decomposed + "\n").utf8))
+    try await fixture.call("Vim.keys", ["reference": try await fixture.reference(), "keys": "u"])
+    let restored = try #require(try await fixture.artifacts.draft(editorID: "delegate")?.files["index.html"])
+    #expect(restored.utf8.elementsEqual((composed + "\n").utf8))
+    try await fixture.close()
+}
+
+@Test func vimVisiblePanesShareBudgetAndSplitAtomically() async throws {
+    let fixture = try VimServiceFixture()
+    try await fixture.start()
+    let source = (1...48).map { "line\($0)-" + String(repeating: "👩🏽‍💻", count: 46) }.joined(separator: "\n")
+    func command(_ name: String, _ args: [String: String]) async throws -> [String: Any] {
+        var args = args
+        args["reference"] = try await fixture.reference()
+        return try await fixture.call("Vim." + name, args)
+    }
+    _ = try await command("insert", ["entry": "i", "text": source])
+    let original = try await fixture.context()
+    #expect(original["otherViewports"] == nil)
+    let originalWindow = try #require((original["layout"] as? [String: Any])?["activeWindowID"] as? String)
+    await #expect(throws: (any Error).self) {
+        try await command("splitWindow", ["orientation": "horizontal", "line": "49"])
+    }
+    #expect(try await fixture.context()["sequence"] as? Int == original["sequence"] as? Int)
+    _ = try await command("splitWindow", ["orientation": "horizontal", "line": "1"])
+    let pair = try await fixture.context()
+    let primary = try #require(pair["viewport"] as? [String: Any])
+    let peer = try #require((pair["otherViewports"] as? [[String: Any]])?.first)
+    let secondary = try #require(peer["viewport"] as? [String: Any])
+    let primaryLines = try #require(primary["lastLine"] as? Int) - (try #require(primary["firstLine"] as? Int)) + 1
+    let secondaryLines =
+        try #require(secondary["lastLine"] as? Int) - (try #require(secondary["firstLine"] as? Int)) + 1
+    #expect(primaryLines > secondaryLines && secondaryLines >= 2)
+    for line in 2...15 {
+        _ = try await command("splitWindow", ["orientation": "vertical", "line": String(line)])
+    }
+    let view = try await fixture.context()
+    await #expect(throws: VimError.vimCapacity) {
+        try await command("splitWindow", ["orientation": "horizontal"])
+    }
+    let stale = try #require(original["reference"] as? String)
+    await #expect(throws: VimError.staleReference) {
+        try await fixture.call("Vim.splitWindow", ["orientation": "vertical", "reference": stale])
+    }
+    let others = try #require(view["otherViewports"] as? [[String: Any]])
+    #expect(others.count == 15)
+    let active = try #require(view["viewport"] as? [String: Any])
+    let activeText = try #require(active["text"] as? String)
+    #expect(activeText.contains("15\tline15-"))
+    var bytes = activeText.utf8.count
+    for pane in others {
+        let row = try #require((pane["cursor"] as? [String: Int])?["line"])
+        let text = try #require((pane["viewport"] as? [String: Any])?["text"] as? String)
+        #expect(text.contains("\(row)\tline\(row)-"))
+        bytes += text.utf8.count
+    }
+    #expect(bytes <= 8192)
+    _ = try await command("ex", ["command": "%s/line/updated/"])
+    let updated = try await fixture.context()
+    let panes = try #require(updated["otherViewports"] as? [[String: Any]])
+    let revision = try #require((updated["buffer"] as? [String: Any])?["revision"] as? Int)
+    for pane in panes {
+        #expect(pane["revision"] as? Int == revision)
+        #expect(((pane["viewport"] as? [String: Any])?["text"] as? String)?.contains("updated") == true)
+    }
+    _ = try await command("focusWindow", ["windowID": originalWindow])
+    _ = try await command("closeWindow", [:])
+    #expect((try await fixture.context()["otherViewports"] as? [[String: Any]])?.count == 14)
+    _ = try await command("ex", ["command": "new"])
+    let empty = try await fixture.context()
+    let emptyID = try #require((empty["layout"] as? [String: Any])?["activeWindowID"] as? String)
+    let previous = try #require((empty["otherViewports"] as? [[String: Any]])?.first?["windowID"] as? String)
+    _ = try await command("focusWindow", ["windowID": previous])
+    let visible = try #require(try await fixture.context()["otherViewports"] as? [[String: Any]])
+    let emptyPane = try #require(visible.first { $0["windowID"] as? String == emptyID })
+    #expect(emptyPane["viewport"] == nil && emptyPane["bufferID"] == nil)
+    _ = try await command("closeWindow", [:])
+    _ = try await command("openTab", ["path": "other.js"])
+    #expect(try await fixture.context()["otherViewports"] == nil)
+    try await fixture.close()
+}

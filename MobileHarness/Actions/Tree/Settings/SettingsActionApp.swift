@@ -3,6 +3,7 @@ import UI
 
 @Node(path: "Settings", doc: "Settings")
 public final class SettingsActionApp: CapabilityModule, CompiledActionApp {
+    static let returningTools: ReturningTools = .all
 
     static func bind(
         ui: UIContainer?,

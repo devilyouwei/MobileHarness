@@ -142,7 +142,7 @@ The module root owns the [Node, Action and State macros](ActionMacros.swift), Ac
 | --- | --- |
 | ActionsContainer / ActionsFailure | Unique root, admission state, preparation credentials, execution workers, execution Shell and structured lifecycle errors. |
 | Composition: ActionsBusinessAssembly / ActionsBusinessBindings / ActionsUIFacades | Actions-owned service construction, makeBusiness factory and App State input binding; narrow public binding ports; helper objects retained by the root, not peer containers. |
-| Composition: CapabilityModules / Composition: BehaviorProtocolBindings / BehaviorAssembly | Generated app index, app-owned declarations, canonical function assembly, dual call projections and Tool feedback policy. |
+| Composition: CapabilityModules / Composition: BehaviorProtocolBindings / BehaviorAssembly | Generated app index, app-owned declarations, canonical function assembly, dual call projections and Tool receipt rules obtained from each generated App metatype. Connected surface installation travels with the binding created by the owning App assembly. |
 | [ActionLocalization](Support/Localization/ActionLocalization.swift) | Loads and validates per-language translations of declared function prose from the app-owned [string catalogs](Tree/README.md#static-resources). The build plugin packages native strings tables in the Actions target. State schemas and presentation text select the caller’s language from the same package. |
 | Composition: ActionEndpoints | Instance-level composition of presentation, speech, camera and Task ports; no capability lookup/downcast. |
 | [Album](Tree/Album/README.md) | Collected media lookup, photo presentation and video playback in a Home window. |
@@ -162,7 +162,7 @@ The module root owns the [Node, Action and State macros](ActionMacros.swift), Ac
 | [Settings](Tree/Settings/README.md) | Configuration Actions and read-only draft and diagnostic observations. |
 | [Support](Support/README.md) | FunctionContracts plus explicitly compiled ExecutionRuntime and CallRuntime mechanisms. |
 
-FunctionContracts has no project dependencies. ExecutionRuntime and CallRuntime retain existing target identities with explicit source lists under Support. Actions imports them and selected foundation SDKs; directory placement alone grants no dependency.
+FunctionContracts compiles the shared execution interfaces in Support/Contracts and the Node-owned contract files selected from Tree in Package.swift. This preserves the public import used by host and execution clients. The target has no project dependencies. ExecutionRuntime and CallRuntime retain existing target identities with explicit source lists under Support. Actions imports them and selected foundation SDKs; directory placement alone grants no dependency.
 
 ## Internal flow
 

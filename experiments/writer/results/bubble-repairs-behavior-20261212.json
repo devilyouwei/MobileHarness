@@ -1,0 +1,101 @@
+{
+  "version": 1,
+  "scope": "Python model-case evaluation; no App execution",
+  "provenance": {
+    "source": "bubble-repairs-paired-20261212.json",
+    "sourceSHA256": "0c296d35a9583705239c3f6b92fb570ea21f807c2df8aababefec5a52007e804",
+    "scorerSHA256": "3e0d4c2b12464d56be98b27e6d54eb0c0373dfd4583bfca532f17d2becae73ce"
+  },
+  "rows": [
+    {
+      "id": "difficulty-prompt",
+      "passed": true,
+      "behavior": {
+        "passed": true,
+        "facts": {
+          "earlySpeed": 2.015625,
+          "lateSpeed": 5.359375,
+          "earlyCount": 4,
+          "lateCount": 15,
+          "movingAtTen": true,
+          "movingAtEleven": false,
+          "atTen": "运行中 · 漏掉 10/10",
+          "atEleven": "游戏结束"
+        },
+        "errors": []
+      },
+      "requests": 10,
+      "firstEditSucceeded": true,
+      "failedCalls": 1,
+      "milliseconds": 1202.68000010401
+    },
+    {
+      "id": "difficulty-replace",
+      "passed": true,
+      "behavior": {
+        "passed": true,
+        "facts": {
+          "earlySpeed": 2,
+          "lateSpeed": 5,
+          "earlyCount": 4,
+          "lateCount": 36,
+          "movingAtTen": true,
+          "movingAtEleven": false,
+          "atTen": "运行中（已漏 10 个，再漏 1 个结束）",
+          "atEleven": "游戏结束"
+        },
+        "errors": []
+      },
+      "requests": 10,
+      "firstEditSucceeded": true,
+      "failedCalls": 1,
+      "milliseconds": 578.3631247468293
+    },
+    {
+      "id": "layout-prompt",
+      "passed": true,
+      "behavior": {
+        "passed": true,
+        "facts": {
+          "bottom": 480,
+          "rises": true,
+          "spread": 286.890625,
+          "clickRemoves": true
+        },
+        "errors": []
+      },
+      "requests": 10,
+      "firstEditSucceeded": true,
+      "failedCalls": 0,
+      "milliseconds": 620.1542499475181
+    },
+    {
+      "id": "layout-replace",
+      "passed": true,
+      "behavior": {
+        "passed": true,
+        "facts": {
+          "bottom": 480,
+          "rises": true,
+          "spread": 287,
+          "clickRemoves": true
+        },
+        "errors": []
+      },
+      "requests": 7,
+      "firstEditSucceeded": true,
+      "failedCalls": 0,
+      "milliseconds": 589.1498746350408
+    }
+  ],
+  "complete": true,
+  "summary": {
+    "count": 4,
+    "scored": 4,
+    "excluded": 0,
+    "passed": 4,
+    "errors": 0,
+    "p50MS": 589.1498746350408,
+    "p95MS": 1202.68000010401
+  }
+}

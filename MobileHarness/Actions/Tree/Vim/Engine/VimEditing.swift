@@ -784,3 +784,42 @@ extension VimMachine {
         clampCursor()
     }
 }
+
+extension VimMachine {
+    /// Apply a file edit directly to its buffer, including when it is hidden. Keep unaffected line identities.
+    mutating func replaceBufferText(path: String, source: String, updated: String, line: Int) throws {
+        let id = try state.buffer(for: path)?.id ?? createBuffer(path: path, text: source)
+        guard var target = state.buffers[id] else { throw VimError.missingBuffer }
+        var before = target.undoState
+        before.cursor = state.windows.values.first { $0.bufferID == id }?.cursor ?? .init(line: line - 1, column: 0)
+        let rewritten = VimBufferState(id: id, path: path, text: updated)
+        var lines = rewritten.lines
+        var finalNewline = rewritten.finalNewline
+        if lines == [""] && !updated.isEmpty {
+            lines.append("")
+            finalNewline = false
+        }
+        var first = 0
+        while first < min(lines.count, target.lines.count), lines[first].utf8.elementsEqual(target.lines[first].utf8) {
+            first += 1
+        }
+        var commonEnd = 0
+        while commonEnd < min(lines.count, target.lines.count) - first,
+            lines[lines.count - 1 - commonEnd].utf8.elementsEqual(target.lines[target.lines.count - 1 - commonEnd].utf8)
+        { commonEnd += 1 }
+        pendingUndo = (id, before, target.revision)
+        target.replaceLines(
+            first..<(target.lineCount - commonEnd), with: Array(lines[first..<(lines.count - commonEnd)]))
+        target.crlf = rewritten.crlf
+        target.finalNewline = finalNewline
+        target.recordChange(at: .init(line: min(line - 1, target.lineCount - 1), column: 0))
+        state.buffers[id] = target
+        state.changedPaths.insert(path)
+        for (windowID, var window) in state.windows where window.bufferID == id {
+            window.cursor.line = min(window.cursor.line, target.lineCount - 1)
+            window.cursor.column = min(window.cursor.column, max(0, target.length(window.cursor.line) - 1))
+            state.windows[windowID] = window
+        }
+        try finishCommand()
+    }
+}

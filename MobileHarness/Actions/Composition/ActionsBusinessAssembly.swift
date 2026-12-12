@@ -4,7 +4,6 @@
     import StorageDatabase
     import FunctionContracts
     import ModelKit
-    import ModelKitOpenAI
     import ModelKitDefaults
     import ModelKitRuntime
     import PlatformKit
@@ -76,7 +75,6 @@
         func prepare(_ request: ActionsBusinessRequest) throws -> ActionsBusinessBindings {
             let settings = SettingsAssembly(files: files, model: model, maintenance: request.maintenance)
             let preferences = settings.preferences
-            let providerService = settings.providerService
             let providerSettings = settings.providerSettings
             let discovery = settings.discovery
             let resourceAdapter = settings.resources
@@ -88,41 +86,32 @@
             let resources =
                 [
                     SpeechPlayer.resourceDefinition,
-                    ResourceDefinition(
-                        id: CameraCoordinator.captureResource, allowedOwners: [CameraCoordinator.resourceOwnerID],
-                        requiresLease: true,
-                        stop: { [platform] in await platform.vision.camera.stop() }),
+                    CameraAssembly.captureResource(vision: platform.vision),
                 ]
-                + NexArmRegistration.motorPolicies.map { policy in
-                    ResourceDefinition(policy: policy, stop: { [bluetooth] in await bluetooth.stopAgentActions() })
-                }
+                + bluetooth.motorResources
             let history = HistoryAssembly(
                 store: request.conversations, changes: historyChanges, ui: ui,
                 summarizeTitle: request.summarizeTitle, titlePositions: request.titlePositions)
             ui.modelResources.state.didApplySnapshot = request.maintenance.resourcesPresented
-            let album = PhotoAlbumService(
-                photos: photos, export: { [platform] data in try await platform.vision.savePhoto(data) },
-                exportVideo: { [platform] file in try await platform.vision.saveVideo(file) })
             let island = IslandPresentationService(state: ui.island)
             let taskPresentation = ForegroundTaskPresentation(island: ui.island, failures: request.failures)
             let workspaceDisk = try files.file(files.workspaces)
             let editor = EditorAssembly(
                 disk: workspaceDisk, catalog: try workspaces(), windows: ui.windows,
                 language: presentationLanguage)
-            let workspaceRenderer = WebWorkspaceRenderer(
-                pages: ui.web, windows: ui.windows, disk: workspaceDisk,
-                source: { [workspace = editor.workspace] id in
-                    try await workspace.currentSource(id).map {
-                        WorkspaceRenderSource(title: $0.title, entry: $0.entry, files: $0.files)
-                    }
-                }, language: presentationLanguage)
+            let web = WebAssembly(ui: ui, disk: workspaceDisk, language: presentationLanguage) {
+                [workspace = editor.workspace] id in
+                try await workspace.currentSource(id).map {
+                    WorkspaceRenderSource(title: $0.title, entry: $0.entry, files: $0.files)
+                }
+            }
+            let workspaceRenderer = web.workspace
             let vimWindows = VimWindowDirectory()
             let artifacts = editor.connect(
                 alternateWindow: { vimWindows.reference(editorID: $0, workspaceID: $1) },
                 closeRenderWindow: { try await workspaceRenderer.close($0) },
                 describeRenderWindow: { await workspaceRenderer.describe(id: $0, title: $1, subtitle: $2) })
             let vim = VimAssembly(draft: artifacts, windows: ui.windows, directory: vimWindows)
-            let web = WebExecutionService.make(windows: ui.windows, pages: ui.web)
             let albumWindow = AlbumWindowService(windows: ui.windows, store: photos)
             let windowExecution = WindowExecutionService(
                 state: ui.windows,
@@ -130,18 +119,17 @@
             let presentationInteraction = PresentationInteraction(
                 windows: ui.windows, navigation: ui.navigation.state, windowExecution: windowExecution,
                 notices: ui.home.notices)
-            let modules = try CapabilityModules.install([
+            let bindings: [ActionAppBinding] = [
                 AlbumActionApp.bind(ui: ui, albumWindow: albumWindow),
                 AvatarActionApp.bind(presentation: presentation, ui: ui, feedback: presentation),
-                CameraActionApp.bind(
-                    vision: platform.vision, ui: ui, cameraActivity: camera.activityState,
-                    cameraExecution: { [camera] in camera.executionObservation() }, camera: endpoints.camera,
-                    pose: presentation, album: album),
+                CameraAssembly.binding(
+                    coordinator: camera, vision: platform.vision, ui: ui, controls: facades.camera,
+                    camera: endpoints.camera, pose: presentation, photos: photos),
                 DeviceActionApp.bind(
                     nativeDevice: platform,
                     applicationLanguage: { [presentationLanguage] in presentationLanguage().rawValue }),
                 DiagnosticsActionApp.bind(diagnostics: diagnostics),
-                EditorActionApp.bind(artifacts: artifacts),
+                editor.binding(artifacts: artifacts),
                 ExpressionActionApp.bind(presentation: presentation, loading: presentation, ui: ui),
                 history.binding,
                 NexArmActionApp.bind(bluetooth: bluetooth, device: device, activity: request.failures),
@@ -157,15 +145,17 @@
                     windows: windowExecution, presentationInteraction: presentationInteraction, island: island,
                     ui: ui),
                 vim.binding,
-                WebActionApp.bind(web: web, ui: ui, workspaceRenderer: workspaceRenderer),
-            ])
+                web.binding,
+            ]
+            let modules = try CapabilityModules.install(bindings)
             let assembly = try BehaviorAssembly(
                 capabilityModules: modules, rootFunctions: SystemActionApp.functions(messenger: request.messenger))
             device.activity = request.failures
             try actions.configure(
                 assembly,
                 cleanup: [
-                    { await history.mutations.shutdown() }, { await windowExecution.stop() }, { await web.stop() },
+                    { await history.mutations.shutdown() }, { await windowExecution.stop() },
+                    { await web.browser.stop() },
                     { presentationInteraction.stop() }, { [browser = albumWindow.browser] in browser.close() },
                     { await workspaceRenderer.setSceneActive(false) },
                     { try await artifacts.shutdown() },
@@ -196,31 +186,12 @@
                         if let failure { throw failure }
                     }
                 })
-            try actions.addExecutionBinding { [bluetooth] engine in
-                bluetooth.withMotorResources = { motors, operation in
-                    let requested = Set(motors.map { ResourceID(rawValue: "nexarm.motor.\($0)") })
-                    try await engine.resources.runInCurrentContext(resources: requested, operation: operation)
-                }
-            }
+            try actions.addExecutionBinding(bluetooth.bindMotorResources)
             let catalog = try actions.catalog()
             let directory = try actions.capabilityDirectory()
-            var contributions: [(String, (AppSurfaceInstallation) throws -> Void)] = [
-                (
-                    CameraActionApp.id,
-                    { [ui, camera, facades] in
-                        try camera.installWindow(
-                            in: $0, camera: ui.camera.state, controls: facades.camera, windows: ui.windows)
-                    }
-                ),
-                (
-                    WebActionApp.id,
-                    { [pages = ui.web] in
-                        try WebAssembly.install(in: $0, pages: pages, browser: web, workspace: workspaceRenderer)
-                    }
-                ),
-                (EditorActionApp.id, editor.editorPresentation.registerEditor),
-                (VimActionApp.id, vim.presentation.register),
-            ]
+            var contributions = bindings.compactMap { binding in
+                binding.surfaceInstaller.map { (binding.app.id, $0) }
+            }
             for case let owner as any AppSurfaceProviding in modules {
                 contributions.append((type(of: owner).id, owner.installSurfaces))
             }
@@ -255,66 +226,9 @@
                 editorRequests: editor.editorPresentation.requests, artifactStreaming: artifacts,
                 vimStreaming: vim.service,
                 writerArtifacts: editor.exports,
-                writerModel: { [model] in
-                    let selected = try await providerService.writerConfiguration()
-                    if !selected.enabled {
-                        return try await model.language.localChatModel(selected.resolvedWriterLocalModelID)
-                    }
-                    let configuration = try OpenAIChatConfiguration(
-                        baseURL: OpenAIChatConfiguration.endpoint(selected.url), apiKey: selected.key,
-                        model: selected.model, thinking: selected.writerThinking ? .enabled : .minimum)
-                    return try await model.language.chatModel(configuration: configuration)
-                },
-                homeModelSelections: { [model] in
-                    let voice = try await preferences.configuredSource()
-                    try Task.checkCancellation()
-                    if let choices = voice.speechModels {
-                        try await model.speech.configureSpeechModels(choices, synthesisVoice: voice.synthesisVoice)
-                    }
-                    let value = try await providerService.decisionSnapshot()
-                    try Task.checkCancellation()
-                    func cloud(_ selected: ProviderSettings, thinking: Bool = false) async throws
-                        -> ManagedModelResource
-                    {
-                        let configuration = try OpenAIChatConfiguration(
-                            baseURL: OpenAIChatConfiguration.endpoint(selected.url), apiKey: selected.key,
-                            model: selected.model, thinking: thinking ? .enabled : .minimum)
-                        return try await model.cloudResource(configuration)
-                    }
-                    let writer: ManagedModelResource?
-                    if value.writerUsesLocal {
-                        writer = try await model.resource(value.resolvedWriterLocalModelID)
-                    } else if value.writerProviderID != nil {
-                        writer = try await cloud(
-                            ProviderSettingsService.writerConfiguration(value), thinking: value.writerThinking)
-                    } else {
-                        writer = nil
-                    }
-                    let decision: ManagedModelResource?
-                    if value.decisionUsesLocal == true {
-                        decision = try await model.resource(value.resolvedDecisionLocalModelID)
-                    } else if value.decisionProviderID != nil {
-                        decision = try await cloud(ProviderSettingsService.decisionConfiguration(value))
-                    } else {
-                        decision = nil
-                    }
-                    return (writer, decision)
-                },
-                decisionConfiguration: { [model] in
-                    let saved = try await providerService.decisionSnapshot()
-                    let localID = saved.decisionUsesLocal == true ? saved.resolvedDecisionLocalModelID : nil
-                    guard localID == nil, saved.decisionProviderID != nil else { return (localID, nil) }
-                    return (
-                        localID,
-                        {
-                            let selected = try await ProviderSettingsService.decisionConfiguration(saved)
-                            let configuration = try OpenAIChatConfiguration(
-                                baseURL: OpenAIChatConfiguration.endpoint(selected.url), apiKey: selected.key,
-                                model: selected.model, thinking: .minimum)
-                            return try await model.language.chatModel(configuration: configuration)
-                        }
-                    )
-                },
+                writerModel: { try await settings.writerModel() },
+                homeModelSelections: { try await settings.homeModelSelections() },
+                decisionConfiguration: { try await settings.decisionConfiguration() },
                 decisionStatus: { [ui] value in ui.modelResources.presentation.present(.decisionStatus(value)) },
                 inputQueueStatus: { [ui] ready, classifying in
                     ui.home.conversationPresentation.present(.inputQueue(ready: ready, classifying: classifying))
@@ -327,14 +241,8 @@
                 observeTranscript: { text, session in try presentation.observeTranscript(text, sessionID: session) },
                 output: { await presentation.output($0) },
                 speechEnhancementEnabled: { try await preferences.restoreSource().useSpeechEnhancement },
-                keywordDetection: {
-                    let value = try await preferences.restoreSource()
-                    return (value.useKeywordInterrupt, value.keywordThreshold)
-                },
-                speechDetection: {
-                    let value = try await preferences.restoreSource()
-                    return (value.vadOnsetWindows, value.vadThreshold)
-                },
+                keywordDetection: { try await preferences.restoreSource().keywordDetection },
+                speechDetection: { try await preferences.restoreSource().speechDetection },
                 decodeResources: { try SettingsModelResourcesAdapter.items($0) },
                 makeVoice: { [self] in try makeVoice($0) })
         }
@@ -346,18 +254,6 @@
                 conversation: ui.home.conversation, island: ui.island, diagnostics: ui.diagnostics,
                 camera: camera, registerCleanup: actions.addCleanup)
         }
-    }
-
-    @MainActor @available(iOS 27, *)
-    final class ActionsCameraHost: ActionsCameraAccess {
-        let camera: CameraCoordinator
-        init(_ camera: CameraCoordinator) { self.camera = camera }
-        func pauseVisionForModelMaintenance() async { await camera.pauseVisionForModelMaintenance() }
-    }
-    @MainActor final class ActionsDeviceHost: ActionsDeviceAccess {
-        let bluetooth: BluetoothWorkflow
-        init(bluetooth: BluetoothWorkflow) { self.bluetooth = bluetooth }
-        var snapshot: BluetoothViewSnapshot { bluetooth.snapshot }
     }
 
 #endif
@@ -404,8 +300,8 @@
             return (
                 root,
                 ActionsHostCapabilities(
-                    camera: ActionsCameraHost(assembly.camera),
-                    device: ActionsDeviceHost(bluetooth: bluetooth), facades: assembly.facades)
+                    camera: assembly.camera,
+                    device: bluetooth, facades: assembly.facades)
             )
         }
     }

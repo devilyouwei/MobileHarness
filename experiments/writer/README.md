@@ -10,3 +10,5 @@ python3 experiments/writer/evaluate_writer.py --config /path/to/model-config.jso
 ```
 
 [render_review.py](render_review.py) checks actual DOM output and clicks the fixture button using Chromium. Missing browser dependencies fail the affected case explicitly. Synthetic tools and browser checks do not establish App WebKit or device acceptance. [Writer tests](../../Tests/Agents/Writer/README.md) cover native App interfaces. Run offline regressions independently with `python3 -m unittest discover -s experiments/writer -p "test_*.py"`.
+
+Run evaluate_bubble_repairs.py with --config and a fresh --output to compare prompt-only and literal replacement for the two synthetic bubble games. Both arms use the same model, budget and gameplay assertions. The harness uses a sandboxed macOS reference Vim, a synthetic JSON tool protocol and Chromium via Playwright (WRITER_CHROMIUM_CHANNEL defaults to chrome). The final score requires a render of the final files, finish and passing gameplay checks.

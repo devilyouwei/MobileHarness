@@ -18,6 +18,14 @@ struct VimInsertTransaction: Sendable {
     var lastChunk: String?
 }
 
+/// UTF-16 ranges cover source text, excluding the displayed labels and hidden suffixes.
+struct VimReadReference: Sendable {
+    let id: String
+    let path: String
+    let digest: UInt64
+    let spans: [NSRange]
+}
+
 /// One caller's editing lifetime in a workspace.
 struct VimSession: Sendable {
     let id: String
@@ -37,6 +45,21 @@ struct VimSession: Sendable {
     private var references: [String: VimReferenceTarget] = [:]
     private var referenceOrder: [String] = []
     private var referenceCounter = 0
+    var reads: [VimReadReference] = []
+    mutating func rememberRead(path: String, digest: UInt64, spans: [NSRange]) -> String {
+        let id = "vim_read_" + UUID().uuidString
+        if reads.count == VimLimits.references { reads.removeFirst() }
+        reads.append(.init(id: id, path: path, digest: digest, spans: spans))
+        return id
+    }
+
+    mutating func invalidateReads(changedFrom previous: [String: String], to files: [String: String]) {
+        let paths = Set(reads.map(\.path)).filter { path in
+            guard let old = previous[path], let new = files[path] else { return true }
+            return !old.utf8.elementsEqual(new.utf8)
+        }
+        reads.removeAll { paths.contains($0.path) }
+    }
     var insert: VimInsertTransaction?
     var receipts: [String: String] = [:]
     var receiptOrder: [String] = []
@@ -114,6 +137,7 @@ struct VimSession: Sendable {
 
     /// Apply a draft written by another client, such as Editor tools, a native save or a savepoint restore.
     mutating func reconcile(with draft: WorkspaceDraftSnapshot) {
+        invalidateReads(changedFrom: committedFiles, to: draft.files)
         let previousPaths = Set(state.textFiles.keys).union(state.binaryFiles.keys).union(state.directories)
         title = draft.title
         readOnly = draft.readOnly

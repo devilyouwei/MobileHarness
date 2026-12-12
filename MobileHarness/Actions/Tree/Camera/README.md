@@ -1,6 +1,10 @@
 # Camera — Capture and media execution
 
+CameraAssembly constructs the native album handler and attaches the capture window to the binding for the same coordinator.
+
 [Development guide](../../AGENTS.md)
+
+This directory owns [CameraCapabilities](CameraCapabilities.swift). These public contracts compile in FunctionContracts. CameraAssembly supplies the capture lease definition and native stop callback.
 
 ## Public interface and ownership
 
@@ -57,8 +61,8 @@ Gateway delivers calls to registered functions. Agents chooses requests and poli
 
 | File | Responsibility |
 | --- | --- |
-| [ActionNamespaces.swift](../../Support/Contracts/ActionNamespaces.swift) | Shared lens/type namespace; callable implementations belong to the ordinary services below |
-| [CameraCapabilities.swift](../../Support/Contracts/CameraCapabilities.swift) | Camera interface, capture argument ranges, lens types, receipts and failures |
+| [CameraCapabilities.swift](CameraCapabilities.swift) | Shared lens/type namespace; callable implementations belong to the ordinary services below |
+| [CameraCapabilities.swift](CameraCapabilities.swift) | Camera interface, capture argument ranges, lens types, receipts and failures |
 | [CameraPerceptionCommands.swift](Preview/CameraPerceptionCommands.swift) | Background vision and tracking commands openVision, closeVision, retryVision and flipVision, published directly under Camera |
 | [CameraCoordinator.swift](CameraCoordinator.swift) | Coordinator for capture, resource leases, previews, pose and public facts |
 | [CameraExecutionEndpoint.swift](CameraExecutionEndpoint.swift) | Invocation identity, session admission and typed receipts |
@@ -175,7 +179,7 @@ flowchart TB
 
 ### Capture settings and recording
 
-[CameraCaptureLimits](../../Support/Contracts/CameraCapabilities.swift) defines the Actions ranges for photo countdown (0–30 whole seconds), recording duration (1–600 whole seconds) and zoom (1–6×). Action declarations format their numeric constraints from those ranges. Argument decoding, complete settings validation, the capture override and countdown, and recording startup each validate at their own entry point. PlatformKit enforces native recording and device-specific zoom limits. UI owns the presented choices.
+[CameraCaptureLimits](CameraCapabilities.swift) defines the Actions ranges for photo countdown (0–30 whole seconds), recording duration (1–600 whole seconds) and zoom (1–6×). Action declarations format their numeric constraints from those ranges. Argument decoding, complete settings validation, the capture override and countdown, and recording startup each validate at their own entry point. PlatformKit enforces native recording and device-specific zoom limits. UI owns the presented choices.
 
 Camera.configure applies supplied mode, countdown, flash, zoom and recording duration updates. Validation is pure; native capability checks remain in CameraCapturing. Failed mode/settings changes join rollback before reporting failure. Settings and supportedFlash/maximumZoom are exposed by Camera.presentation. CameraCountdown uses monotonic absolute deadlines inside photoTask; cancellation/background prevents the subsequent shutter and clears the display.
 

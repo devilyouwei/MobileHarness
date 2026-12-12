@@ -451,6 +451,32 @@ let actionTree = URL(fileURLWithPath: #filePath).deletingLastPathComponent().app
 let treeNonSources = try FileManager.default.subpathsOfDirectory(atPath: actionTree.path)
     .filter { $0.hasSuffix(".md") || $0.hasSuffix(".xcstrings") }.sorted().map { "Tree/" + $0 }
 
+// Domain contracts are authored with their Nodes and remain importable from FunctionContracts.
+let nodeContractSources = [
+    "Tree/Avatar/UIFeedbackTypes.swift",
+    "Tree/Avatar/UIPresentationTypes.swift",
+    "Tree/Camera/CameraCapabilities.swift",
+    "Tree/Editor/ArtifactStreaming.swift",
+    "Tree/Editor/WorkspaceDraftAccess.swift",
+    "Tree/Expression/ExpressionTypes.swift",
+    "Tree/NexArm/Connection/DeviceConnectionFacts.swift",
+    "Tree/NexArm/Tracking/PoseObservation.swift",
+    "Tree/PeerMessageSending.swift",
+    "Tree/Settings/ModelMaintenancePorts.swift",
+    "Tree/Settings/Provider/ProviderHostPorts.swift",
+    "Tree/Speech/Detection/AudioDetectionError.swift",
+    "Tree/Speech/Detection/AudioDetectionReadiness.swift",
+    "Tree/Speech/Detection/DetectionConnections.swift",
+    "Tree/Speech/SpeechTypes.swift",
+    "Tree/Speech/VoiceOutputHandling.swift",
+    "Tree/Speech/VoicePerceptionHandling.swift",
+    "Tree/Speech/VoicePresentationHandling.swift",
+    "Tree/Task/ForegroundTaskAccess.swift",
+    "Tree/UI/WindowCapabilities.swift",
+]
+let otherTreeSources = try FileManager.default.subpathsOfDirectory(atPath: actionTree.path)
+    .filter { $0.hasSuffix(".swift") }.map { "Tree/" + $0 }.filter { !nodeContractSources.contains($0) }
+
 // Shell prompt guides are also plugin inputs, compiled into the Actions index.
 let actionShell = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent(
     "MobileHarness/Actions/Support/Shell")
@@ -570,8 +596,13 @@ let package = Package(
                 "Runtime/README.md",
             ]),
         .target(
-            name: "FunctionContracts", dependencies: [], path: "MobileHarness/Actions/Support/Contracts",
-            exclude: ["README.md", "CapabilityTree/README.md"]),
+            name: "FunctionContracts", dependencies: [], path: "MobileHarness/Actions",
+            exclude: treeNonSources + otherTreeSources + [
+                "AGENTS.md", "README.md", "TODO.md", "Composition", "ActionMacros.swift", "ActionsContainer.swift",
+                "ActionsFailure.swift", "Config.swift", "Support/README.md", "Support/Call", "Support/Function",
+                "Support/Localization", "Support/Shell", "Support/Contracts/README.md",
+                "Support/Contracts/CapabilityTree/README.md",
+            ], sources: ["Support/Contracts"] + nodeContractSources),
         .target(
             name: "ExecutionRuntime", dependencies: ["FunctionContracts"],
             path: "MobileHarness/Actions/Support",
@@ -598,7 +629,7 @@ let package = Package(
                 "StorageChat", "StorageCore", "StorageDevices", "StorageFiles", "StorageDatabase", "StorageMedia", "UI",
             ],
             path: "MobileHarness/Actions",
-            exclude: treeNonSources + [
+            exclude: treeNonSources + nodeContractSources + [
                 "AGENTS.md", "README.md", "TODO.md", "Support/README.md",
                 "Support/Contracts",
                 "Support/Function",

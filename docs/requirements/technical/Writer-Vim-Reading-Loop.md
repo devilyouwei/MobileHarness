@@ -17,7 +17,7 @@ On 2026-12-11 a Writer delegation asked to fix bubble positions in a 360-line `g
 | Area | Change |
 | --- | --- |
 | Vim.Files | New `viewLines(path?, line?, count?)`: up to 200 numbered lines (default 120; a larger count is clamped) of a text file, including unsaved buffer text, capped at 12 KiB, with lines over 400 characters cut. It returns `path`, `firstLine`, `lastLine`, `lineCount`, `revision`, `next` and `text`, and moves no cursor. Writer exposes it as `read` for both backends. |
-| Writer prompts | The Vim context describes the viewport as the cursor's current view. Earlier `read` results stay valid while the file's `revision` is unchanged. |
+| Writer prompts | The Vim context describes the active cursor view and the other visible panes in the same tab. Earlier `read` results stay valid while the file's `revision` is unchanged. |
 | Writer history | The control history is bounded by 120,000 UTF-8 bytes and 160 messages instead of 48,000 bytes and 32 messages. |
 | Repetition advice | Call signatures ignore `reference` and `treeRevision`. |
 | Stall limit | In the editing layer a round makes progress when the selected workspace's content fingerprint, its render evidence, the selection or the layer changes, or when the round asks or finishes. After 6 and 12 consecutive rounds without progress Writer adds an advisory; after 20 the delegation fails with `stalled`, keeping the draft. |

@@ -31,3 +31,5 @@
 ```xml
 <Vim.Files.viewLines path="game.js" line="1" count="200"/>
 ```
+
+字面替换时，将本次读取的 reference 和唯一原文传给 replaceText。原文不含显示用的行号。

@@ -2,6 +2,8 @@
 
 [Development guide](../../AGENTS.md)
 
+This directory owns [DeviceConnectionFacts](Connection/DeviceConnectionFacts.swift), [PoseObservation](Tracking/PoseObservation.swift). These public contracts compile in FunctionContracts.
+
 ## Public interface and ownership
 
 NexArmActionApp is the only public Node for this App. Its annotated instance methods expose direct `NexArm.member` addresses. Loading `NexArm` exposes its direct Actions and States, with no intermediate module. Private implementation services receive the same injected business/native owners and retain their original resource, cancellation and cleanup responsibilities. They publish no second Node or declaration catalog.

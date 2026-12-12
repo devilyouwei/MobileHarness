@@ -189,9 +189,6 @@ public struct ActionTreePrompt: Sendable {
                 try append(prose(node.summary), depth: 0)
                 if let description = node.description { try append(prose(description), depth: 0) }
             }
-            if node.path.isEmpty, node.actions.contains(where: { $0.path.description == "load" }) {
-                try append("Use load with the node path to expand an unexpanded node.", depth: 0)
-            }
             if !node.expanded {
                 let counts = options.subtreeCounts ? " Actions: \(node.actionCount), States: \(node.stateCount)." : ""
                 try append("Unexpanded." + counts, depth: 0)

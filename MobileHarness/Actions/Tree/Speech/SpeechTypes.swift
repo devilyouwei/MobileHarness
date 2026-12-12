@@ -1,5 +1,7 @@
 import Foundation
 
+public enum SpeechActions {}
+
 extension SpeechActions {
 
     public struct ListeningPolicy: Encodable, Sendable {

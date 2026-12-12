@@ -11,18 +11,24 @@ public struct BehaviorProtocolBindings {
         return binding
     }
 
+    private static let returningTools = CompiledAppIndex.apps.map { (domain: $0.id, policy: $0.returningTools) }
+
     private static func toolResultPolicy(for path: ActionIdentifier) -> ActionBinding.DirectResultPolicy {
-        switch (path.domain, path.function) {
-        case ("Album", "list"), ("Editor", _), ("Web", _), ("UI", _), ("Settings", _),
-            ("NexArm", "control"), ("Expression", "setLoading"):
-            return .returning
-        case ("History", let name)
-        where ["clearLogs", "startNew", "summarize", "delete", "list", "read"].contains(name):
-            return .returning
-        case ("Camera", let name) where name != "performAlbum":
-            return .returning
-        default:
-            return .completionOnly
+        returningTools.first { $0.domain == path.domain }?.policy.contains(path.function) == true
+            ? .returning : .completionOnly
+    }
+}
+
+enum ReturningTools {
+    case all
+    case only(Set<String>)
+    case except(Set<String>)
+
+    func contains(_ member: String) -> Bool {
+        switch self {
+        case .all: true
+        case .only(let members): members.contains(member)
+        case .except(let members): !members.contains(member)
         }
     }
 }

@@ -24,6 +24,8 @@ struct VimRegister: Equatable, Sendable {
 }
 
 struct VimUndoState: Sendable {
+    var finalNewline: Bool
+    var crlf: Bool
     var lines: [String]
     var lineIDs: [Int]
     var cursor: VimPosition
@@ -103,9 +105,13 @@ struct VimBufferState: Sendable {
         return .init(line: line, column: max(0, min(mark.column, max(0, length(line) - 1))))
     }
 
-    var undoState: VimUndoState { .init(lines: lines, lineIDs: lineIDs, cursor: .init(line: 0, column: 0)) }
+    var undoState: VimUndoState {
+        .init(finalNewline: finalNewline, crlf: crlf, lines: lines, lineIDs: lineIDs, cursor: .init(line: 0, column: 0))
+    }
 
     mutating func restore(_ state: VimUndoState) {
+        finalNewline = state.finalNewline
+        crlf = state.crlf
         lines = state.lines
         lineIDs = state.lineIDs
         nextLineID = max(nextLineID, (state.lineIDs.max() ?? -1) + 1)

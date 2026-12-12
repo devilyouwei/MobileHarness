@@ -1,0 +1,930 @@
+{
+  "version": 1,
+  "scope": "Python model-case evaluation; no App execution",
+  "provenance": {
+    "dataset": "a59d72ce181b3475150f8d5417258e7e235d34cc552eb64b645fef2b60a624bf",
+    "runner": "6f503165e00538d3e370e011b55f83f52715cd3732b4bcc44316cc1ab103feeb",
+    "config": "0ebda771e81460dc1ecf14dfc4cc5b573cc6aed4bd9fc60a5e8593efded9ddb3",
+    "model": "qwen4-max",
+    "budget": 14,
+    "scope": "Synthetic tool protocol, restricted reference Vim, Chromium"
+  },
+  "rows": [
+    {
+      "id": "difficulty-prompt",
+      "passed": false,
+      "firstEditSucceeded": true,
+      "failedCalls": 1,
+      "changedEdits": 2,
+      "requests": 10,
+      "finished": true,
+      "behavior": {
+        "passed": false,
+        "facts": {
+          "earlySpeed": 2.015625,
+          "lateSpeed": 5.359375,
+          "earlyCount": 4,
+          "lateCount": 15,
+          "atTen": "运行中 · 漏掉 10/10",
+          "atEleven": "游戏结束"
+        },
+        "errors": []
+      },
+      "trace": [
+        {
+          "response": {
+            "text": "{\"tool\":\"read\",\"path\":\"game.js\"}",
+            "usage": {
+              "prompt_tokens": 219,
+              "total_tokens": 238,
+              "completion_tokens": 19,
+              "prompt_tokens_details": {
+                "cached_tokens": 0,
+                "text_tokens": 219
+              },
+              "completion_tokens_details": {
+                "reasoning_tokens": 7
+              }
+            },
+            "finishReason": "stop"
+          },
+          "result": {
+            "reference": "read_0",
+            "text": "1\tconst stage = document.querySelector('#stage');\n2\tconst statusText = document.querySelector('#status');\n3\tlet elapsed = 0, missed = 0, active = false, spawned = 0;\n4\tfunction spawn() {\n5\t  const b = document.createElement('button');\n6\t  b.className = 'bubble';\n7\t  b.style.left = (Math.random() * 290) + 'px';\n8\t  b.style.top = '450px';\n9\t  b.onclick = () => b.remove();\n10\t  stage.append(b);\n11\t  spawned++;\n12\t}\n13\tfunction tick() {\n14\t  if (!active) return;\n15\t  elapsed++;\n16\t  const speed = 2;\n17\t  const interval = 20;\n18\t  if (elapsed % interval === 0) spawn();\n19\t  for (const b of stage.querySelectorAll('.bubble')) {\n20\t    const top = parseFloat(b.style.top) - speed;\n21\t    b.style.top = top + 'px';\n22\t    if (top < -24) { b.remove(); missed++; }\n23\t  }\n24\t}\n25\tdocument.querySelector('#start').onclick = () => { stage.replaceChildren(); elapsed = missed = spawned = 0; active = true; statusText.textContent = '运行中'; spawn(); };\n26\tsetInterval(tick, 100);\n"
+          }
+        },
+        {
+          "response": {
+            "text": "{\"tool\":\"read\",\"path\":\"index.html\"}",
+            "usage": {
+              "prompt_tokens": 609,
+              "total_tokens": 680,
+              "completion_tokens": 71,
+              "prompt_tokens_details": {
+                "cached_tokens": 0,
+                "text_tokens": 609
+              },
+              "completion_tokens_details": {
+                "reasoning_tokens": 59
+              }
+            },
+            "finishReason": "stop"
+          },
+          "result": {
+            "reference": "read_1",
+            "text": "1\t<!doctype html><meta charset=utf-8><button id=start>开始</button><output id=status>等待</output><div id=stage></div><link rel=stylesheet href=style.css><script src=game.js></script>"
+          }
+        },
+        {
+          "response": {
+            "text": "{\"tool\":\"read\",\"path\":\"style.css\"}",
+            "usage": {
+              "prompt_tokens": 696,
+              "total_tokens": 718,
+              "completion_tokens": 22,
+              "prompt_tokens_details": {
+                "cached_tokens": 512,
+                "text_tokens": 696
+              },
+              "completion_tokens_details": {
+                "reasoning_tokens": 10
+              }
+            },
+            "finishReason": "stop"
+          },
+          "result": {
+            "reference": "read_2",
+            "text": "1\t#stage { position: relative; width: 320px; height: 480px; overflow: hidden } .bubble { position:absolute; width:24px; height:24px; border-radius:50%; background:skyblue; }"
+          }
+        },
+        {
+          "response": {
+            "text": "{\"tool\":\"keys\",\"keys\":\"13G12dd\"}",
+            "usage": {
+              "prompt_tokens": 790,
+              "total_tokens": 1482,
+              "completion_tokens": 692,
+              "prompt_tokens_details": {
+                "cached_tokens": 512,
+                "text_tokens": 790
+              },
+              "completion_tokens_details": {
+                "reasoning_tokens": 676
+              }
+            },
+            "finishReason": "stop"
+          },
+          "result": {
+            "changed": true
+          }
+        },
+        {
+          "response": {
+            "text": "{\"tool\":\"insert\",\"line\":13,\"text\":[\"function tick() {\",\"  if (!active) return;\",\"  elapsed++;\",\"  const speed = 2 + elapsed / 200;\",\"  const interval = Math.max(4, 20 - Math.floor(elapsed / 100));\",\"  const batch = 1 + Math.floor(elapsed / 300);\",\"  if (elapsed % interval === 0) { for (let i = 0; i < batch; i++) spawn(); }\",\"  for (const b of stage.querySelectorAll('.bubble')) {\",\"    const top = parseFloat(b.style.top) - speed;\",\"    b.style.top = top + 'px';\",\"    if (top < -24) {\",\"      b.remove();\",\"      missed++;\",\"      if (missed > 10) { active = false; statusText.textContent = '游戏结束'; return; }\",\"      statusText.textContent = '运行中 · 漏掉 ' + missed + '/10';\",\"    }\",\"  }\",\"}\"]}",
+            "usage": {
+              "prompt_tokens": 821,
+              "total_tokens": 1543,
+              "completion_tokens": 722,
+              "prompt_tokens_details": {
+                "cached_tokens": 768,
+                "text_tokens": 821
+              },
+              "completion_tokens_details": {
+                "reasoning_tokens": 492
+              }
+            },
+            "finishReason": "stop"
+          },
+          "result": {
+            "error": "can only concatenate list (not \"str\") to list"
+          }
+        },
+        {
+          "response": {
+            "text": "{\"tool\":\"read\",\"path\":\"game.js\"}",
+            "usage": {
+              "prompt_tokens": 1077,
+              "total_tokens": 1294,
+              "completion_tokens": 217,
+              "prompt_tokens_details": {
+                "cached_tokens": 768,
+                "text_tokens": 1077
+              },
+              "completion_tokens_details": {
+                "reasoning_tokens": 205
+              }
+            },
+            "finishReason": "stop"
+          },
+          "result": {
+            "reference": "read_5",
+            "text": "1\tconst stage = document.querySelector('#stage');\n2\tconst statusText = document.querySelector('#status');\n3\tlet elapsed = 0, missed = 0, active = false, spawned = 0;\n4\tfunction spawn() {\n5\t  const b = document.createElement('button');\n6\t  b.className = 'bubble';\n7\t  b.style.left = (Math.random() * 290) + 'px';\n8\t  b.style.top = '450px';\n9\t  b.onclick = () => b.remove();\n10\t  stage.append(b);\n11\t  spawned++;\n12\t}\n13\tdocument.querySelector('#start').onclick = () => { stage.replaceChildren(); elapsed = missed = spawned = 0; active = true; statusText.textContent = '运行中'; spawn(); };\n14\tsetInterval(tick, 100);\n"
+          }
+        },
+        {
+          "response": {
+            "text": "{\"tool\":\"insert\",\"line\":13,\"text\":\"function tick() {\\n  if (!active) return;\\n  elapsed++;\\n  const speed = 2 + elapsed / 200;\\n  const interval = Math.max(4, 20 - Math.floor(elapsed / 100));\\n  const batch = 1 + Math.floor(elapsed / 300);\\n  if (elapsed % interval === 0) { for (let i = 0; i < batch; i++) spawn(); }\\n  for (const b of stage.querySelectorAll('.bubble')) {\\n    const top = parseFloat(b.style.top) - speed;\\n    b.style.top = top + 'px';\\n    if (top < -24) {\\n      b.remove();\\n      missed++;\\n      if (missed > 10) { active = false; statusText.textContent = '游戏结束'; return; }\\n      statusText.textContent = '运行中 · 漏掉 ' + missed + '/10';\\n    }\\n  }\\n}\"}",
+            "usage": {
+              "prompt_tokens": 1322,
+              "total_tokens": 1583,
+              "completion_tokens": 261,
+              "prompt_tokens_details": {
+                "cached_tokens": 1024,
+                "text_tokens": 1322
+              },
+              "completion_tokens_details": {
+                "reasoning_tokens": 25
+              }
+            },
+            "finishReason": "stop"
+          },
+          "result": {
+            "changed": true
+          }
+        },
+        {
+          "response": {
+            "text": "{\"tool\":\"read\",\"path\":\"game.js\"}",
+            "usage": {
+              "prompt_tokens": 1573,
+              "total_tokens": 1613,
+              "completion_tokens": 40,
+              "prompt_tokens_details": {
+                "cached_tokens": 1280,
+                "text_tokens": 1573
+              },
+              "completion_tokens_details": {
+                "reasoning_tokens": 28
+              }
+            },
+            "finishReason": "stop"
+          },
+          "result": {
+            "reference": "read_7",
+            "text": "1\tconst stage = document.querySelector('#stage');\n2\tconst statusText = document.querySelector('#status');\n3\tlet elapsed = 0, missed = 0, active = false, spawned = 0;\n4\tfunction spawn() {\n5\t  const b = document.createElement('button');\n6\t  b.className = 'bubble';\n7\t  b.style.left = (Math.random() * 290) + 'px';\n8\t  b.style.top = '450px';\n9\t  b.onclick = () => b.remove();\n10\t  stage.append(b);\n11\t  spawned++;\n12\t}\n13\tfunction tick() {\n14\t  if (!active) return;\n15\t  elapsed++;\n16\t  const speed = 2 + elapsed / 200;\n17\t  const interval = Math.max(4, 20 - Math.floor(elapsed / 100));\n18\t  const batch = 1 + Math.floor(elapsed / 300);\n19\t  if (elapsed % interval === 0) { for (let i = 0; i < batch; i++) spawn(); }\n20\t  for (const b of stage.querySelectorAll('.bubble')) {\n21\t    const top = parseFloat(b.style.top) - speed;\n22\t    b.style.top = top + 'px';\n23\t    if (top < -24) {\n24\t      b.remove();\n25\t      missed++;\n26\t      if (missed > 10) { active = false; statusText.textContent = '游戏结束'; return; }\n27\t      statusText.textContent = '运行中 · 漏掉 ' + missed + '/10';\n28\t    }\n29\t  }\n30\t}\n31\tdocument.querySelector('#start').onclick = () => { stage.replaceChildren(); elapsed = missed = spawned = 0; active = true; statusText.textContent = '运行中'; spawn(); };\n32\tsetInterval(tick, 100);\n"
+          }
+        },
+        {
+          "response": {
+            "text": "{\"tool\":\"render\"}",
+            "usage": {
+              "prompt_tokens": 2094,
+              "total_tokens": 2134,
+              "completion_tokens": 40,
+              "prompt_tokens_details": {
+                "cached_tokens": 1536,
+                "text_tokens": 2094
+              },
+              "completion_tokens_details": {
+                "reasoning_tokens": 33
+              }
+            },
+            "finishReason": "stop"
+          },
+          "result": {
+            "errors": []
+          }
+        },
+        {
+          "response": {
+            "text": "{\"tool\":\"finish\"}",
+            "usage": {
+              "prompt_tokens": 2116,
+              "total_tokens": 2173,
+              "completion_tokens": 57,
+              "prompt_tokens_details": {
+                "cached_tokens": 2048,
+                "text_tokens": 2116
+              },
+              "completion_tokens_details": {
+                "reasoning_tokens": 50
+              }
+            },
+            "finishReason": "stop"
+          },
+          "result": {
+            "finished": true
+          }
+        }
+      ],
+      "files": {
+        "index.html": "<!doctype html><meta charset=utf-8><button id=start>开始</button><output id=status>等待</output><div id=stage></div><link rel=stylesheet href=style.css><script src=game.js></script>",
+        "style.css": "#stage { position: relative; width: 320px; height: 480px; overflow: hidden } .bubble { position:absolute; width:24px; height:24px; border-radius:50%; background:skyblue; }",
+        "game.js": "const stage = document.querySelector('#stage');\nconst statusText = document.querySelector('#status');\nlet elapsed = 0, missed = 0, active = false, spawned = 0;\nfunction spawn() {\n  const b = document.createElement('button');\n  b.className = 'bubble';\n  b.style.left = (Math.random() * 290) + 'px';\n  b.style.top = '450px';\n  b.onclick = () => b.remove();\n  stage.append(b);\n  spawned++;\n}\nfunction tick() {\n  if (!active) return;\n  elapsed++;\n  const speed = 2 + elapsed / 200;\n  const interval = Math.max(4, 20 - Math.floor(elapsed / 100));\n  const batch = 1 + Math.floor(elapsed / 300);\n  if (elapsed % interval === 0) { for (let i = 0; i < batch; i++) spawn(); }\n  for (const b of stage.querySelectorAll('.bubble')) {\n    const top = parseFloat(b.style.top) - speed;\n    b.style.top = top + 'px';\n    if (top < -24) {\n      b.remove();\n      missed++;\n      if (missed > 10) { active = false; statusText.textContent = '游戏结束'; return; }\n      statusText.textContent = '运行中 · 漏掉 ' + missed + '/10';\n    }\n  }\n}\ndocument.querySelector('#start').onclick = () => { stage.replaceChildren(); elapsed = missed = spawned = 0; active = true; statusText.textContent = '运行中'; spawn(); };\nsetInterval(tick, 100);\n"
+      },
+      "milliseconds": 37733.791291713715
+    },
+    {
+      "id": "difficulty-replace",
+      "passed": false,
+      "firstEditSucceeded": true,
+      "failedCalls": 1,
+      "changedEdits": 2,
+      "requests": 10,
+      "finished": true,
+      "behavior": {
+        "passed": false,
+        "facts": {
+          "earlySpeed": 2,
+          "lateSpeed": 5,
+          "earlyCount": 4,
+          "lateCount": 36,
+          "atTen": "运行中（已漏 10 个，再漏 1 个结束）",
+          "atEleven": "游戏结束"
+        },
+        "errors": []
+      },
+      "trace": [
+        {
+          "response": {
+            "text": "{\"tool\":\"read\",\"path\":\"game.js\"}",
+            "usage": {
+              "prompt_tokens": 255,
+              "total_tokens": 274,
+              "completion_tokens": 19,
+              "prompt_tokens_details": {
+                "cached_tokens": 0,
+                "text_tokens": 255
+              },
+              "completion_tokens_details": {
+                "reasoning_tokens": 7
+              }
+            },
+            "finishReason": "stop"
+          },
+          "result": {
+            "reference": "read_0",
+            "text": "1\tconst stage = document.querySelector('#stage');\n2\tconst statusText = document.querySelector('#status');\n3\tlet elapsed = 0, missed = 0, active = false, spawned = 0;\n4\tfunction spawn() {\n5\t  const b = document.createElement('button');\n6\t  b.className = 'bubble';\n7\t  b.style.left = (Math.random() * 290) + 'px';\n8\t  b.style.top = '450px';\n9\t  b.onclick = () => b.remove();\n10\t  stage.append(b);\n11\t  spawned++;\n12\t}\n13\tfunction tick() {\n14\t  if (!active) return;\n15\t  elapsed++;\n16\t  const speed = 2;\n17\t  const interval = 20;\n18\t  if (elapsed % interval === 0) spawn();\n19\t  for (const b of stage.querySelectorAll('.bubble')) {\n20\t    const top = parseFloat(b.style.top) - speed;\n21\t    b.style.top = top + 'px';\n22\t    if (top < -24) { b.remove(); missed++; }\n23\t  }\n24\t}\n25\tdocument.querySelector('#start').onclick = () => { stage.replaceChildren(); elapsed = missed = spawned = 0; active = true; statusText.textContent = '运行中'; spawn(); };\n26\tsetInterval(tick, 100);\n"
+          }
+        },
+        {
+          "response": {
+            "text": "{\"tool\":\"read\",\"path\":\"index.html\"}",
+            "usage": {
+              "prompt_tokens": 645,
+              "total_tokens": 732,
+              "completion_tokens": 87,
+              "prompt_tokens_details": {
+                "cached_tokens": 0,
+                "text_tokens": 645
+              },
+              "completion_tokens_details": {
+                "reasoning_tokens": 75
+              }
+            },
+            "finishReason": "stop"
+          },
+          "result": {
+            "reference": "read_1",
+            "text": "1\t<!doctype html><meta charset=utf-8><button id=start>开始</button><output id=status>等待</output><div id=stage></div><link rel=stylesheet href=style.css><script src=game.js></script>"
+          }
+        },
+        {
+          "response": {
+            "text": "{\"tool\":\"read\",\"path\":\"style.css\"}",
+            "usage": {
+              "prompt_tokens": 732,
+              "total_tokens": 846,
+              "completion_tokens": 114,
+              "prompt_tokens_details": {
+                "cached_tokens": 512,
+                "text_tokens": 732
+              },
+              "completion_tokens_details": {
+                "reasoning_tokens": 102
+              }
+            },
+            "finishReason": "stop"
+          },
+          "result": {
+            "reference": "read_2",
+            "text": "1\t#stage { position: relative; width: 320px; height: 480px; overflow: hidden } .bubble { position:absolute; width:24px; height:24px; border-radius:50%; background:skyblue; }"
+          }
+        },
+        {
+          "response": {
+            "text": "{\"tool\":\"replace\",\"path\":\"game.js\",\"reference\":\"read_0\",\"oldText\":\"  const speed = 2;\\n  const interval = 20;\\n  if (elapsed % interval === 0) spawn();\",\"newText\":\"  const level = Math.floor(elapsed / 100);\\n  const speed = 2 + level * 0.5;\\n  const interval = Math.max(4, 20 - level * 2);\\n  const count = 1 + Math.floor(level / 2);\\n  if (elapsed % interval === 0) for (let i = 0; i < count; i++) spawn();\"}",
+            "usage": {
+              "prompt_tokens": 826,
+              "total_tokens": 1678,
+              "completion_tokens": 852,
+              "prompt_tokens_details": {
+                "cached_tokens": 512,
+                "text_tokens": 826
+              },
+              "completion_tokens_details": {
+                "reasoning_tokens": 707
+              }
+            },
+            "finishReason": "stop"
+          },
+          "result": {
+            "changed": true
+          }
+        },
+        {
+          "response": {
+            "text": "{\"tool\":\"replace\",\"path\":\"game.js\",\"reference\":\"read_0\",\"oldText\":\"    if (top < -24) { b.remove(); missed++; }\",\"newText\":\"    if (top < -24) {\\n      b.remove();\\n      missed++;\\n      if (missed >= 11) { active = false; statusText.textContent = '游戏结束'; return; }\\n      if (missed === 10) statusText.textContent = '运行中（已漏 10 个，再漏 1 个结束）';\\n    }\"}",
+            "usage": {
+              "prompt_tokens": 986,
+              "total_tokens": 1389,
+              "completion_tokens": 403,
+              "prompt_tokens_details": {
+                "cached_tokens": 768,
+                "text_tokens": 986
+              },
+              "completion_tokens_details": {
+                "reasoning_tokens": 273
+              }
+            },
+            "finishReason": "stop"
+          },
+          "result": {
+            "error": "staleReference"
+          }
+        },
+        {
+          "response": {
+            "text": "{\"tool\":\"read\",\"path\":\"game.js\"}",
+            "usage": {
+              "prompt_tokens": 1134,
+              "total_tokens": 1156,
+              "completion_tokens": 22,
+              "prompt_tokens_details": {
+                "cached_tokens": 768,
+                "text_tokens": 1134
+              },
+              "completion_tokens_details": {
+                "reasoning_tokens": 10
+              }
+            },
+            "finishReason": "stop"
+          },
+          "result": {
+            "reference": "read_5",
+            "text": "1\tconst stage = document.querySelector('#stage');\n2\tconst statusText = document.querySelector('#status');\n3\tlet elapsed = 0, missed = 0, active = false, spawned = 0;\n4\tfunction spawn() {\n5\t  const b = document.createElement('button');\n6\t  b.className = 'bubble';\n7\t  b.style.left = (Math.random() * 290) + 'px';\n8\t  b.style.top = '450px';\n9\t  b.onclick = () => b.remove();\n10\t  stage.append(b);\n11\t  spawned++;\n12\t}\n13\tfunction tick() {\n14\t  if (!active) return;\n15\t  elapsed++;\n16\t  const level = Math.floor(elapsed / 100);\n17\t  const speed = 2 + level * 0.5;\n18\t  const interval = Math.max(4, 20 - level * 2);\n19\t  const count = 1 + Math.floor(level / 2);\n20\t  if (elapsed % interval === 0) for (let i = 0; i < count; i++) spawn();\n21\t  for (const b of stage.querySelectorAll('.bubble')) {\n22\t    const top = parseFloat(b.style.top) - speed;\n23\t    b.style.top = top + 'px';\n24\t    if (top < -24) { b.remove(); missed++; }\n25\t  }\n26\t}\n27\tdocument.querySelector('#start').onclick = () => { stage.replaceChildren(); elapsed = missed = spawned = 0; active = true; statusText.textContent = '运行中'; spawn(); };\n28\tsetInterval(tick, 100);\n"
+          }
+        },
+        {
+          "response": {
+            "text": "{\"tool\":\"replace\",\"path\":\"game.js\",\"reference\":\"read_5\",\"oldText\":\"    if (top < -24) { b.remove(); missed++; }\",\"newText\":\"    if (top < -24) {\\n      b.remove();\\n      missed++;\\n      if (missed >= 11) { active = false; statusText.textContent = '游戏结束'; return; }\\n      if (missed === 10) statusText.textContent = '运行中（已漏 10 个，再漏 1 个结束）';\\n    }\"}",
+            "usage": {
+              "prompt_tokens": 1591,
+              "total_tokens": 1721,
+              "completion_tokens": 130,
+              "prompt_tokens_details": {
+                "cached_tokens": 1024,
+                "text_tokens": 1591
+              },
+              "completion_tokens_details": {}
+            },
+            "finishReason": "stop"
+          },
+          "result": {
+            "changed": true
+          }
+        },
+        {
+          "response": {
+            "text": "{\"tool\":\"render\"}",
+            "usage": {
+              "prompt_tokens": 1736,
+              "total_tokens": 1764,
+              "completion_tokens": 28,
+              "prompt_tokens_details": {
+                "cached_tokens": 1536,
+                "text_tokens": 1736
+              },
+              "completion_tokens_details": {
+                "reasoning_tokens": 21
+              }
+            },
+            "finishReason": "stop"
+          },
+          "result": {
+            "errors": []
+          }
+        },
+        {
+          "response": {
+            "text": "{\"tool\":\"read\",\"path\":\"game.js\"}",
+            "usage": {
+              "prompt_tokens": 1758,
+              "total_tokens": 1836,
+              "completion_tokens": 78,
+              "prompt_tokens_details": {
+                "cached_tokens": 1536,
+                "text_tokens": 1758
+              },
+              "completion_tokens_details": {
+                "reasoning_tokens": 66
+              }
+            },
+            "finishReason": "stop"
+          },
+          "result": {
+            "reference": "read_8",
+            "text": "1\tconst stage = document.querySelector('#stage');\n2\tconst statusText = document.querySelector('#status');\n3\tlet elapsed = 0, missed = 0, active = false, spawned = 0;\n4\tfunction spawn() {\n5\t  const b = document.createElement('button');\n6\t  b.className = 'bubble';\n7\t  b.style.left = (Math.random() * 290) + 'px';\n8\t  b.style.top = '450px';\n9\t  b.onclick = () => b.remove();\n10\t  stage.append(b);\n11\t  spawned++;\n12\t}\n13\tfunction tick() {\n14\t  if (!active) return;\n15\t  elapsed++;\n16\t  const level = Math.floor(elapsed / 100);\n17\t  const speed = 2 + level * 0.5;\n18\t  const interval = Math.max(4, 20 - level * 2);\n19\t  const count = 1 + Math.floor(level / 2);\n20\t  if (elapsed % interval === 0) for (let i = 0; i < count; i++) spawn();\n21\t  for (const b of stage.querySelectorAll('.bubble')) {\n22\t    const top = parseFloat(b.style.top) - speed;\n23\t    b.style.top = top + 'px';\n24\t    if (top < -24) {\n25\t      b.remove();\n26\t      missed++;\n27\t      if (missed >= 11) { active = false; statusText.textContent = '游戏结束'; return; }\n28\t      if (missed === 10) statusText.textContent = '运行中（已漏 10 个，再漏 1 个结束）';\n29\t    }\n30\t  }\n31\t}\n32\tdocument.querySelector('#start').onclick = () => { stage.replaceChildren(); elapsed = missed = spawned = 0; active = true; statusText.textContent = '运行中'; spawn(); };\n33\tsetInterval(tick, 100);\n"
+          }
+        },
+        {
+          "response": {
+            "text": "{\"tool\":\"finish\"}",
+            "usage": {
+              "prompt_tokens": 2302,
+              "total_tokens": 2330,
+              "completion_tokens": 28,
+              "prompt_tokens_details": {
+                "cached_tokens": 1536,
+                "text_tokens": 2302
+              },
+              "completion_tokens_details": {
+                "reasoning_tokens": 21
+              }
+            },
+            "finishReason": "stop"
+          },
+          "result": {
+            "finished": true
+          }
+        }
+      ],
+      "files": {
+        "index.html": "<!doctype html><meta charset=utf-8><button id=start>开始</button><output id=status>等待</output><div id=stage></div><link rel=stylesheet href=style.css><script src=game.js></script>",
+        "style.css": "#stage { position: relative; width: 320px; height: 480px; overflow: hidden } .bubble { position:absolute; width:24px; height:24px; border-radius:50%; background:skyblue; }",
+        "game.js": "const stage = document.querySelector('#stage');\nconst statusText = document.querySelector('#status');\nlet elapsed = 0, missed = 0, active = false, spawned = 0;\nfunction spawn() {\n  const b = document.createElement('button');\n  b.className = 'bubble';\n  b.style.left = (Math.random() * 290) + 'px';\n  b.style.top = '450px';\n  b.onclick = () => b.remove();\n  stage.append(b);\n  spawned++;\n}\nfunction tick() {\n  if (!active) return;\n  elapsed++;\n  const level = Math.floor(elapsed / 100);\n  const speed = 2 + level * 0.5;\n  const interval = Math.max(4, 20 - level * 2);\n  const count = 1 + Math.floor(level / 2);\n  if (elapsed % interval === 0) for (let i = 0; i < count; i++) spawn();\n  for (const b of stage.querySelectorAll('.bubble')) {\n    const top = parseFloat(b.style.top) - speed;\n    b.style.top = top + 'px';\n    if (top < -24) {\n      b.remove();\n      missed++;\n      if (missed >= 11) { active = false; statusText.textContent = '游戏结束'; return; }\n      if (missed === 10) statusText.textContent = '运行中（已漏 10 个，再漏 1 个结束）';\n    }\n  }\n}\ndocument.querySelector('#start').onclick = () => { stage.replaceChildren(); elapsed = missed = spawned = 0; active = true; statusText.textContent = '运行中'; spawn(); };\nsetInterval(tick, 100);\n"
+      },
+      "milliseconds": 30682.894499972463
+    },
+    {
+      "id": "layout-prompt",
+      "passed": true,
+      "firstEditSucceeded": true,
+      "failedCalls": 0,
+      "changedEdits": 2,
+      "requests": 10,
+      "finished": true,
+      "behavior": {
+        "passed": true,
+        "facts": {
+          "bottom": 480,
+          "rises": true,
+          "spread": 286.890625,
+          "clickRemoves": true
+        },
+        "errors": []
+      },
+      "trace": [
+        {
+          "response": {
+            "text": "{\"tool\":\"read\",\"path\":\"game.js\"}",
+            "usage": {
+              "prompt_tokens": 207,
+              "total_tokens": 225,
+              "completion_tokens": 18,
+              "prompt_tokens_details": {
+                "cached_tokens": 0,
+                "text_tokens": 207
+              },
+              "completion_tokens_details": {
+                "reasoning_tokens": 6
+              }
+            },
+            "finishReason": "stop"
+          },
+          "result": {
+            "reference": "read_0",
+            "text": "1\tconst stage = document.querySelector('#stage');\n2\tconst statusText = document.querySelector('#status');\n3\tlet elapsed = 0, missed = 0, active = false, spawned = 0;\n4\tfunction spawn() {\n5\t  const b = document.createElement('button');\n6\t  b.className = 'bubble';\n7\t  b.style.left = '0px';\n8\t  b.style.top = '0px';\n9\t  b.onclick = () => b.remove();\n10\t  stage.append(b);\n11\t  spawned++;\n12\t}\n13\tfunction tick() {\n14\t  if (!active) return;\n15\t  elapsed++;\n16\t  const speed = 2;\n17\t  const interval = 20;\n18\t  if (elapsed % interval === 0) spawn();\n19\t  for (const b of stage.querySelectorAll('.bubble')) {\n20\t    const top = parseFloat(b.style.top) - speed;\n21\t    b.style.top = top + 'px';\n22\t    if (top < -24) { b.remove(); missed++; }\n23\t  }\n24\t}\n25\tdocument.querySelector('#start').onclick = () => { stage.replaceChildren(); elapsed = missed = spawned = 0; active = true; statusText.textContent = '运行中'; spawn(); };\n26\tsetInterval(tick, 100);\n"
+          }
+        },
+        {
+          "response": {
+            "text": "{\"tool\":\"read\",\"path\":\"index.html\"}",
+            "usage": {
+              "prompt_tokens": 585,
+              "total_tokens": 614,
+              "completion_tokens": 29,
+              "prompt_tokens_details": {
+                "cached_tokens": 0,
+                "text_tokens": 585
+              },
+              "completion_tokens_details": {
+                "reasoning_tokens": 17
+              }
+            },
+            "finishReason": "stop"
+          },
+          "result": {
+            "reference": "read_1",
+            "text": "1\t<!doctype html><meta charset=utf-8><button id=start>开始</button><output id=status>等待</output><div id=stage></div><link rel=stylesheet href=style.css><script src=game.js></script>"
+          }
+        },
+        {
+          "response": {
+            "text": "{\"tool\":\"read\",\"path\":\"style.css\"}",
+            "usage": {
+              "prompt_tokens": 672,
+              "total_tokens": 697,
+              "completion_tokens": 25,
+              "prompt_tokens_details": {
+                "cached_tokens": 512,
+                "text_tokens": 672
+              },
+              "completion_tokens_details": {
+                "reasoning_tokens": 13
+              }
+            },
+            "finishReason": "stop"
+          },
+          "result": {
+            "reference": "read_2",
+            "text": "1\t#stage { position: relative; width: 320px; height: 480px; overflow: hidden } .bubble { position:absolute; width:24px; height:24px; border-radius:50%; background:skyblue; }"
+          }
+        },
+        {
+          "response": {
+            "text": "{\"tool\":\"keys\",\"keys\":\"7G0C  const size = 24;<Esc>j0C  b.style.left = Math.random() * (stage.clientWidth - size) + 'px';<Esc>j0C  b.style.top = stage.clientHeight + 'px';<Esc>\"}",
+            "usage": {
+              "prompt_tokens": 766,
+              "total_tokens": 1260,
+              "completion_tokens": 494,
+              "prompt_tokens_details": {
+                "cached_tokens": 512,
+                "text_tokens": 766
+              },
+              "completion_tokens_details": {
+                "reasoning_tokens": 430
+              }
+            },
+            "finishReason": "stop"
+          },
+          "result": {
+            "changed": true
+          }
+        },
+        {
+          "response": {
+            "text": "{\"tool\":\"read\",\"path\":\"game.js\"}",
+            "usage": {
+              "prompt_tokens": 845,
+              "total_tokens": 891,
+              "completion_tokens": 46,
+              "prompt_tokens_details": {
+                "cached_tokens": 512,
+                "text_tokens": 845
+              },
+              "completion_tokens_details": {
+                "reasoning_tokens": 34
+              }
+            },
+            "finishReason": "stop"
+          },
+          "result": {
+            "reference": "read_4",
+            "text": "1\tconst stage = document.querySelector('#stage');\n2\tconst statusText = document.querySelector('#status');\n3\tlet elapsed = 0, missed = 0, active = false, spawned = 0;\n4\tfunction spawn() {\n5\t  const b = document.createElement('button');\n6\t  b.className = 'bubble';\n7\t  const size = 24;\n8\t  b.style.left = Math.random() * (stage.clientWidth - size) + 'px';\n9\t  b.style.top = stage.clientHeight + 'px';\n10\t  stage.append(b);\n11\t  spawned++;\n12\t}\n13\tfunction tick() {\n14\t  if (!active) return;\n15\t  elapsed++;\n16\t  const speed = 2;\n17\t  const interval = 20;\n18\t  if (elapsed % interval === 0) spawn();\n19\t  for (const b of stage.querySelectorAll('.bubble')) {\n20\t    const top = parseFloat(b.style.top) - speed;\n21\t    b.style.top = top + 'px';\n22\t    if (top < -24) { b.remove(); missed++; }\n23\t  }\n24\t}\n25\tdocument.querySelector('#start').onclick = () => { stage.replaceChildren(); elapsed = missed = spawned = 0; active = true; statusText.textContent = '运行中'; spawn(); };\n26\tsetInterval(tick, 100);\n"
+          }
+        },
+        {
+          "response": {
+            "text": "{\"tool\":\"render\"}",
+            "usage": {
+              "prompt_tokens": 1233,
+              "total_tokens": 1354,
+              "completion_tokens": 121,
+              "prompt_tokens_details": {
+                "cached_tokens": 768,
+                "text_tokens": 1233
+              },
+              "completion_tokens_details": {
+                "reasoning_tokens": 114
+              }
+            },
+            "finishReason": "stop"
+          },
+          "result": {
+            "errors": []
+          }
+        },
+        {
+          "response": {
+            "text": "{\"tool\":\"insert\",\"line\":10,\"text\":\"  b.onclick = () => b.remove();\"}",
+            "usage": {
+              "prompt_tokens": 1255,
+              "total_tokens": 1423,
+              "completion_tokens": 168,
+              "prompt_tokens_details": {
+                "cached_tokens": 1024,
+                "text_tokens": 1255
+              },
+              "completion_tokens_details": {
+                "reasoning_tokens": 144
+              }
+            },
+            "finishReason": "stop"
+          },
+          "result": {
+            "changed": true
+          }
+        },
+        {
+          "response": {
+            "text": "{\"tool\":\"read\",\"path\":\"game.js\"}",
+            "usage": {
+              "prompt_tokens": 1294,
+              "total_tokens": 1334,
+              "completion_tokens": 40,
+              "prompt_tokens_details": {
+                "cached_tokens": 1024,
+                "text_tokens": 1294
+              },
+              "completion_tokens_details": {
+                "reasoning_tokens": 28
+              }
+            },
+            "finishReason": "stop"
+          },
+          "result": {
+            "reference": "read_7",
+            "text": "1\tconst stage = document.querySelector('#stage');\n2\tconst statusText = document.querySelector('#status');\n3\tlet elapsed = 0, missed = 0, active = false, spawned = 0;\n4\tfunction spawn() {\n5\t  const b = document.createElement('button');\n6\t  b.className = 'bubble';\n7\t  const size = 24;\n8\t  b.style.left = Math.random() * (stage.clientWidth - size) + 'px';\n9\t  b.style.top = stage.clientHeight + 'px';\n10\t  b.onclick = () => b.remove();\n11\t  stage.append(b);\n12\t  spawned++;\n13\t}\n14\tfunction tick() {\n15\t  if (!active) return;\n16\t  elapsed++;\n17\t  const speed = 2;\n18\t  const interval = 20;\n19\t  if (elapsed % interval === 0) spawn();\n20\t  for (const b of stage.querySelectorAll('.bubble')) {\n21\t    const top = parseFloat(b.style.top) - speed;\n22\t    b.style.top = top + 'px';\n23\t    if (top < -24) { b.remove(); missed++; }\n24\t  }\n25\t}\n26\tdocument.querySelector('#start').onclick = () => { stage.replaceChildren(); elapsed = missed = spawned = 0; active = true; statusText.textContent = '运行中'; spawn(); };\n27\tsetInterval(tick, 100);\n"
+          }
+        },
+        {
+          "response": {
+            "text": "{\"tool\":\"render\"}",
+            "usage": {
+              "prompt_tokens": 1696,
+              "total_tokens": 1716,
+              "completion_tokens": 20,
+              "prompt_tokens_details": {
+                "cached_tokens": 1280,
+                "text_tokens": 1696
+              },
+              "completion_tokens_details": {
+                "reasoning_tokens": 13
+              }
+            },
+            "finishReason": "stop"
+          },
+          "result": {
+            "errors": []
+          }
+        },
+        {
+          "response": {
+            "text": "{\"tool\":\"finish\"}",
+            "usage": {
+              "prompt_tokens": 1718,
+              "total_tokens": 1745,
+              "completion_tokens": 27,
+              "prompt_tokens_details": {
+                "cached_tokens": 1536,
+                "text_tokens": 1718
+              },
+              "completion_tokens_details": {
+                "reasoning_tokens": 20
+              }
+            },
+            "finishReason": "stop"
+          },
+          "result": {
+            "finished": true
+          }
+        }
+      ],
+      "files": {
+        "index.html": "<!doctype html><meta charset=utf-8><button id=start>开始</button><output id=status>等待</output><div id=stage></div><link rel=stylesheet href=style.css><script src=game.js></script>",
+        "style.css": "#stage { position: relative; width: 320px; height: 480px; overflow: hidden } .bubble { position:absolute; width:24px; height:24px; border-radius:50%; background:skyblue; }",
+        "game.js": "const stage = document.querySelector('#stage');\nconst statusText = document.querySelector('#status');\nlet elapsed = 0, missed = 0, active = false, spawned = 0;\nfunction spawn() {\n  const b = document.createElement('button');\n  b.className = 'bubble';\n  const size = 24;\n  b.style.left = Math.random() * (stage.clientWidth - size) + 'px';\n  b.style.top = stage.clientHeight + 'px';\n  b.onclick = () => b.remove();\n  stage.append(b);\n  spawned++;\n}\nfunction tick() {\n  if (!active) return;\n  elapsed++;\n  const speed = 2;\n  const interval = 20;\n  if (elapsed % interval === 0) spawn();\n  for (const b of stage.querySelectorAll('.bubble')) {\n    const top = parseFloat(b.style.top) - speed;\n    b.style.top = top + 'px';\n    if (top < -24) { b.remove(); missed++; }\n  }\n}\ndocument.querySelector('#start').onclick = () => { stage.replaceChildren(); elapsed = missed = spawned = 0; active = true; statusText.textContent = '运行中'; spawn(); };\nsetInterval(tick, 100);\n"
+      },
+      "milliseconds": 24647.40733290091
+    },
+    {
+      "id": "layout-replace",
+      "passed": true,
+      "firstEditSucceeded": true,
+      "failedCalls": 0,
+      "changedEdits": 1,
+      "requests": 7,
+      "finished": true,
+      "behavior": {
+        "passed": true,
+        "facts": {
+          "bottom": 480,
+          "rises": true,
+          "spread": 287,
+          "clickRemoves": true
+        },
+        "errors": []
+      },
+      "trace": [
+        {
+          "response": {
+            "text": "{\"tool\":\"read\",\"path\":\"game.js\"}",
+            "usage": {
+              "prompt_tokens": 243,
+              "total_tokens": 261,
+              "completion_tokens": 18,
+              "prompt_tokens_details": {
+                "cached_tokens": 0,
+                "text_tokens": 243
+              },
+              "completion_tokens_details": {
+                "reasoning_tokens": 6
+              }
+            },
+            "finishReason": "stop"
+          },
+          "result": {
+            "reference": "read_0",
+            "text": "1\tconst stage = document.querySelector('#stage');\n2\tconst statusText = document.querySelector('#status');\n3\tlet elapsed = 0, missed = 0, active = false, spawned = 0;\n4\tfunction spawn() {\n5\t  const b = document.createElement('button');\n6\t  b.className = 'bubble';\n7\t  b.style.left = '0px';\n8\t  b.style.top = '0px';\n9\t  b.onclick = () => b.remove();\n10\t  stage.append(b);\n11\t  spawned++;\n12\t}\n13\tfunction tick() {\n14\t  if (!active) return;\n15\t  elapsed++;\n16\t  const speed = 2;\n17\t  const interval = 20;\n18\t  if (elapsed % interval === 0) spawn();\n19\t  for (const b of stage.querySelectorAll('.bubble')) {\n20\t    const top = parseFloat(b.style.top) - speed;\n21\t    b.style.top = top + 'px';\n22\t    if (top < -24) { b.remove(); missed++; }\n23\t  }\n24\t}\n25\tdocument.querySelector('#start').onclick = () => { stage.replaceChildren(); elapsed = missed = spawned = 0; active = true; statusText.textContent = '运行中'; spawn(); };\n26\tsetInterval(tick, 100);\n"
+          }
+        },
+        {
+          "response": {
+            "text": "{\"tool\":\"read\",\"path\":\"style.css\"}",
+            "usage": {
+              "prompt_tokens": 621,
+              "total_tokens": 650,
+              "completion_tokens": 29,
+              "prompt_tokens_details": {
+                "cached_tokens": 0,
+                "text_tokens": 621
+              },
+              "completion_tokens_details": {
+                "reasoning_tokens": 17
+              }
+            },
+            "finishReason": "stop"
+          },
+          "result": {
+            "reference": "read_1",
+            "text": "1\t#stage { position: relative; width: 320px; height: 480px; overflow: hidden } .bubble { position:absolute; width:24px; height:24px; border-radius:50%; background:skyblue; }"
+          }
+        },
+        {
+          "response": {
+            "text": "{\"tool\":\"read\",\"path\":\"index.html\"}",
+            "usage": {
+              "prompt_tokens": 715,
+              "total_tokens": 838,
+              "completion_tokens": 123,
+              "prompt_tokens_details": {
+                "cached_tokens": 512,
+                "text_tokens": 715
+              },
+              "completion_tokens_details": {
+                "reasoning_tokens": 111
+              }
+            },
+            "finishReason": "stop"
+          },
+          "result": {
+            "reference": "read_2",
+            "text": "1\t<!doctype html><meta charset=utf-8><button id=start>开始</button><output id=status>等待</output><div id=stage></div><link rel=stylesheet href=style.css><script src=game.js></script>"
+          }
+        },
+        {
+          "response": {
+            "text": "{\"tool\":\"replace\",\"path\":\"game.js\",\"reference\":\"read_0\",\"oldText\":\"  b.style.left = '0px';\\n  b.style.top = '0px';\",\"newText\":\"  const size = 24;\\n  const maxX = Math.max(0, stage.clientWidth - size);\\n  b.style.left = Math.round(Math.random() * maxX) + 'px';\\n  b.style.top = stage.clientHeight + 'px';\"}",
+            "usage": {
+              "prompt_tokens": 802,
+              "total_tokens": 1069,
+              "completion_tokens": 267,
+              "prompt_tokens_details": {
+                "cached_tokens": 512,
+                "text_tokens": 802
+              },
+              "completion_tokens_details": {
+                "reasoning_tokens": 167
+              }
+            },
+            "finishReason": "stop"
+          },
+          "result": {
+            "changed": true
+          }
+        },
+        {
+          "response": {
+            "text": "{\"tool\":\"read\",\"path\":\"game.js\"}",
+            "usage": {
+              "prompt_tokens": 917,
+              "total_tokens": 965,
+              "completion_tokens": 48,
+              "prompt_tokens_details": {
+                "cached_tokens": 768,
+                "text_tokens": 917
+              },
+              "completion_tokens_details": {
+                "reasoning_tokens": 36
+              }
+            },
+            "finishReason": "stop"
+          },
+          "result": {
+            "reference": "read_4",
+            "text": "1\tconst stage = document.querySelector('#stage');\n2\tconst statusText = document.querySelector('#status');\n3\tlet elapsed = 0, missed = 0, active = false, spawned = 0;\n4\tfunction spawn() {\n5\t  const b = document.createElement('button');\n6\t  b.className = 'bubble';\n7\t  const size = 24;\n8\t  const maxX = Math.max(0, stage.clientWidth - size);\n9\t  b.style.left = Math.round(Math.random() * maxX) + 'px';\n10\t  b.style.top = stage.clientHeight + 'px';\n11\t  b.onclick = () => b.remove();\n12\t  stage.append(b);\n13\t  spawned++;\n14\t}\n15\tfunction tick() {\n16\t  if (!active) return;\n17\t  elapsed++;\n18\t  const speed = 2;\n19\t  const interval = 20;\n20\t  if (elapsed % interval === 0) spawn();\n21\t  for (const b of stage.querySelectorAll('.bubble')) {\n22\t    const top = parseFloat(b.style.top) - speed;\n23\t    b.style.top = top + 'px';\n24\t    if (top < -24) { b.remove(); missed++; }\n25\t  }\n26\t}\n27\tdocument.querySelector('#start').onclick = () => { stage.replaceChildren(); elapsed = missed = spawned = 0; active = true; statusText.textContent = '运行中'; spawn(); };\n28\tsetInterval(tick, 100);\n"
+          }
+        },
+        {
+          "response": {
+            "text": "{\"tool\":\"render\"}",
+            "usage": {
+              "prompt_tokens": 1335,
+              "total_tokens": 1433,
+              "completion_tokens": 98,
+              "prompt_tokens_details": {
+                "cached_tokens": 768,
+                "text_tokens": 1335
+              },
+              "completion_tokens_details": {
+                "reasoning_tokens": 91
+              }
+            },
+            "finishReason": "stop"
+          },
+          "result": {
+            "errors": []
+          }
+        },
+        {
+          "response": {
+            "text": "{\"tool\":\"finish\"}",
+            "usage": {
+              "prompt_tokens": 1357,
+              "total_tokens": 1426,
+              "completion_tokens": 69,
+              "prompt_tokens_details": {
+                "cached_tokens": 1280,
+                "text_tokens": 1357
+              },
+              "completion_tokens_details": {
+                "reasoning_tokens": 62
+              }
+            },
+            "finishReason": "stop"
+          },
+          "result": {
+            "finished": true
+          }
+        }
+      ],
+      "files": {
+        "index.html": "<!doctype html><meta charset=utf-8><button id=start>开始</button><output id=status>等待</output><div id=stage></div><link rel=stylesheet href=style.css><script src=game.js></script>",
+        "style.css": "#stage { position: relative; width: 320px; height: 480px; overflow: hidden } .bubble { position:absolute; width:24px; height:24px; border-radius:50%; background:skyblue; }",
+        "game.js": "const stage = document.querySelector('#stage');\nconst statusText = document.querySelector('#status');\nlet elapsed = 0, missed = 0, active = false, spawned = 0;\nfunction spawn() {\n  const b = document.createElement('button');\n  b.className = 'bubble';\n  const size = 24;\n  const maxX = Math.max(0, stage.clientWidth - size);\n  b.style.left = Math.round(Math.random() * maxX) + 'px';\n  b.style.top = stage.clientHeight + 'px';\n  b.onclick = () => b.remove();\n  stage.append(b);\n  spawned++;\n}\nfunction tick() {\n  if (!active) return;\n  elapsed++;\n  const speed = 2;\n  const interval = 20;\n  if (elapsed % interval === 0) spawn();\n  for (const b of stage.querySelectorAll('.bubble')) {\n    const top = parseFloat(b.style.top) - speed;\n    b.style.top = top + 'px';\n    if (top < -24) { b.remove(); missed++; }\n  }\n}\ndocument.querySelector('#start').onclick = () => { stage.replaceChildren(); elapsed = missed = spawned = 0; active = true; statusText.textContent = '运行中'; spawn(); };\nsetInterval(tick, 100);\n"
+      },
+      "milliseconds": 18734.66791631654
+    }
+  ],
+  "complete": true,
+  "summary": {
+    "count": 4,
+    "scored": 4,
+    "excluded": 0,
+    "passed": 2,
+    "errors": 0,
+    "p50MS": 24647.40733290091,
+    "p95MS": 37733.791291713715
+  }
+}

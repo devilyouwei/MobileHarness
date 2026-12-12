@@ -19,6 +19,9 @@ public struct ModelResourcePreferences: Codable, Sendable, Equatable {
     public var useLocalDecision: Bool
     public var speechModels: [String: String]?
     public var synthesisVoice: String?
+    public var keywordDetection: (enabled: Bool, threshold: Double) { (useKeywordInterrupt, keywordThreshold) }
+    public var speechDetection: (windows: Int, threshold: Double) { (vadOnsetWindows, vadThreshold) }
+
     private enum CodingKeys: String, CodingKey {
         case endpoint, allowsCellular, useCustomRecognition, useCustomSynthesis, useLocalDecision, vadOnsetWindows,
             vadThreshold, useSpeechEnhancement, useKeywordInterrupt, speechModels, synthesisVoice, keywordThreshold

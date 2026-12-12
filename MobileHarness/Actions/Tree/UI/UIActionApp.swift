@@ -4,6 +4,7 @@ import UI
 
 @Node(path: "UI", doc: "UI")
 public final class UIActionApp: CapabilityModule, CompiledActionApp {
+    static let returningTools: ReturningTools = .all
 
     static func bind(
         windows: (any WindowControlCapability)?,
@@ -21,7 +22,7 @@ public final class UIActionApp: CapabilityModule, CompiledActionApp {
                     children: [
                         island.map { UIIsland(activities: IslandActivities(island: $0, ui: ui)) },
                         presentationInteraction.map { UIToast(notices: HomeNotices(source: $0)) },
-                        ui.map { UINavigationObservation(ui: $0) },
+                        ui.map { ui in UINavigationObservation { NavigationFacts(reading: ui.navigation.state) } },
                     ].compactMap { $0 })
             ])
     }

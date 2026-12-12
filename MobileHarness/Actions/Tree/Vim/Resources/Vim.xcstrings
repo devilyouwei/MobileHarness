@@ -59,13 +59,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The active window: mode, cursor, selection, numbered viewport lines and a fresh reference."
+            "value": "All visible panes of the active tab, with cursor editing state and a fresh reference for the active window."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "当前窗口：模式、光标、选区、带行号的视口文本和最新 reference。"
+            "value": "当前标签页的全部可见分屏，以及活动窗口的光标编辑状态和最新 reference。"
           }
         }
       }
@@ -450,13 +450,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Split the active window and focus the new one."
+            "value": "Split and focus the new window, optionally opening path at a 1-based line."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "拆分当前窗口并聚焦新窗口。"
+            "value": "分屏并聚焦新窗口，可指定 path 和从 1 开始的行号 line。"
           }
         }
       }

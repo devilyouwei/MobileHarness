@@ -391,8 +391,10 @@ struct WriterPromptCase: Decodable {
     }
 }
 
-func writerPromptCase(_ scenario: WriterPromptCase, env: [String: String], root: URL, requestLimit: Int? = nil)
-    async throws -> [String:
+func writerPromptCase(
+    _ scenario: WriterPromptCase, env: [String: String], root: URL, requestLimit: Int? = nil,
+    editingBackend: WriterEditingBackend = .editor
+) async throws -> [String:
     Any]
 {
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -428,16 +430,18 @@ func writerPromptCase(_ scenario: WriterPromptCase, env: [String: String], root:
     let island = await IslandState()
     await island.setAvailable(true)
     let islandService = await IslandPresentationService(state: island)
-    let assembly = try BehaviorAssembly(capabilityModules: [
+    let vim = editingBackend == .vim ? VimService(workspace: artifacts) : nil
+    var modules: [any CapabilityModule] = [
         EditorActionApp(workspace: artifacts), WebActionApp(workspaces: host),
         UIIsland(activities: IslandActivities(island: islandService)),
-    ])
+    ]
+    if let vim { modules.append(VimActionApp(service: vim)) }
+    let assembly = try BehaviorAssembly(capabilityModules: modules)
+    let streaming: any ArtifactStreaming = if let vim { vim } else { artifacts }
     let writer = try WriterAgent(
         directory: ActionCapabilityDirectory(root: CapabilityModules.tree(for: assembly)),
-        model: { ChatModel(capability: model, modelName: modelID) },
-        streaming: artifacts,
-        history: journal,
-        executions: records.writerExecutions, communications: records.agentMessages)
+        model: { ChatModel(capability: model, modelName: modelID) }, streaming: streaming, history: journal,
+        executions: records.writerExecutions, communications: records.agentMessages, editingBackend: editingBackend)
     let sink = WriterEvaluationSink()
     let session = UUID().uuidString
     let manager = AgentManager()
@@ -714,6 +718,7 @@ func writerPromptCase(_ scenario: WriterPromptCase, env: [String: String], root:
         }
     } catch { issues.append(String(describing: error)) }
     await writer.stop()
+    await vim?.shutdown()
     try await artifacts.shutdown()
     await host.stop()
     try await records.shutdown()

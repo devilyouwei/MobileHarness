@@ -5,6 +5,8 @@ import UI
 
 @Node(path: "History", doc: "History")
 public final class HistoryActionApp: CapabilityModule, CompiledActionApp {
+    static let returningTools: ReturningTools = .only(["clearLogs", "startNew", "summarize", "delete", "list", "read"])
+
     static func bind(
         history: any HistoryQueryCapability,
         historyMutations: any HistoryMutationCapability,

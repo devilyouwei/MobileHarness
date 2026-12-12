@@ -1,8 +1,16 @@
+import ExecutionRuntime
 import Foundation
 import FunctionContracts
 import PlatformKit
 import StorageDevices
 import UI
+
+#if os(iOS)
+    @MainActor public protocol ActionsDeviceAccess: AnyObject {
+        var snapshot: BluetoothViewSnapshot { get }
+    }
+    extension BluetoothWorkflow: ActionsDeviceAccess {}
+#endif
 
 /// Device service access and value snapshots for observation by ApplicationControl.
 @MainActor public final class BluetoothWorkflow {
@@ -24,6 +32,17 @@ import UI
     public var manualFailureReporter: (@Sendable (NexArmControlFailure) async -> Void)? {
         get { service.manualFailureReporter }
         set { service.manualFailureReporter = newValue }
+    }
+    var motorResources: [ResourceDefinition] {
+        NexArmRegistration.motorPolicies.map { policy in
+            ResourceDefinition(policy: policy, stop: { await self.stopAgentActions() })
+        }
+    }
+    func bindMotorResources(to engine: ActionExecutionCoordinator) {
+        withMotorResources = { motors, operation in
+            let requested = Set(motors.map(NexArmRegistration.motorResource))
+            try await engine.resources.runInCurrentContext(resources: requested, operation: operation)
+        }
     }
     public var withMotorResources:
         (@Sendable (Set<Int>, @escaping @Sendable () async throws -> Void) async throws -> Void)?

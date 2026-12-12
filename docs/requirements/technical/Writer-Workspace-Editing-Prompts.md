@@ -87,7 +87,7 @@ Call finish alone. Report confirmed results, remaining limitations and the actua
 
 | Insert | English | Simplified Chinese resource text |
 | --- | --- | --- |
-| Vim | Start with the current viewport. Use search or read for missing context. Check the active tab, window, buffer, mode and reference before keys or ex. Position the cursor before insert or generateInsert. Recheck State after edits. | 先看当前可视区，缺少上下文再用 search 或 read。执行 keys 或 ex 前核对当前标签页、窗口、缓冲区、模式和 reference。使用 insert 或 generateInsert 前先定位光标。修改后复核状态。 |
+| Vim | For a local code change, read the target and replace a unique literal using the read reference. Start with the current viewport. Use search or read for missing context. Check the active tab, window, buffer, mode and reference before keys or ex. Position the cursor before insert or generateInsert. Recheck State after edits. | 先看当前可视区，缺少上下文再用 search 或 read。执行 keys 或 ex 前核对当前标签页、窗口、缓冲区、模式和 reference。使用 insert 或 generateInsert 前先定位光标。修改后复核状态。 |
 | Editor | Read the target before edit or replace. Use its current revision. On conflict, read again and adjust the change. | edit 或 replace 前先读取目标，使用当前版本。遇到冲突时重新读取并调整修改。 |
 | Renderable content | After changes, call render and verify the current version before publication. Resolve errors or report the blocker. | 修改后调用 render，发布前验证当前版本。修复错误或说明阻塞原因。 |
 | Save-only content | Save through finish. Do not claim a web preview. | 通过 finish 保存，不要声称已生成网页预览。 |
@@ -99,7 +99,7 @@ Keep identity and language in existing Writer resources. Use the existing `contr
 | Both layers | `workspace.open`, `workspace.create`, `workspace.close` run alone. `ask` pauses for essential input. `finish` ends the delegation in a separate round. |
 | Entry only | `workspace.search`, `workspace.page`, `workspace.delete`. Directory queries do not search file contents. |
 | Editing | Installed Files tools such as `list`, `search`, `read`, with supported savepoint, diff and restore operations. Paths are workspace-relative. |
-| Vim | Available buffer, tab and window operations such as `openBuffer`, `openTab`, `focusTab`, `focusWindow`, `splitWindow`, `listLayout`, plus keys, Ex and insertion tools. Only Vim offers Writer's `generateInsert`. |
+| Vim | Available buffer, tab and window operations such as `openBuffer`, `openTab`, `focusTab`, `focusWindow`, `splitWindow`, `listLayout`, plus read-scoped literal replace, keys, Ex and insertion tools. Only Vim offers Writer's `generateInsert`. |
 | Editor | Installed Editor operations including `edit` and `replace`. Omit Vim concepts and commands. |
 | Preview | Writer's `render` and available `web.inspect` and `web.navigate`. A successful preview must match the current workspace and content fingerprint. Further edits invalidate it. |
 
@@ -156,7 +156,7 @@ Keep the existing per-window ceilings of 160 messages and 120,000 UTF-8 bytes. A
 | Web | Selected workspace's preview availability and whether verification matches current content | Render diagnostics, inspected content and navigation evidence |
 | Host | Only applicable retry guidance, stale-target warnings or confirmed remaining work in a labeled section | Actual execution errors stay paired with their calls |
 
-The current `Vim.context.layout` summarizes the active tab. Use `listLayout` for other tabs and mappings. If repeated calls justify a broader overview, add bounded tab-to-window summaries with explicit truncation. Never replicate every tab's viewport. Do not confuse a Vim window with a native UI window.
+The current `Vim.context.layout` summarizes the active tab. Its other visible windows contribute numbered source in `otherViewports`, sharing the active viewport’s byte budget. Use `listLayout` for other tabs and mappings. If repeated calls justify a broader overview, add bounded tab-to-window summaries with explicit truncation. Never replicate every tab's viewport. Do not confuse a Vim window with a native UI window.
 
 Replace the dynamic message on every inference. A viewport move does not erase an earlier read. A revision change makes that read historical evidence only. Re-read the affected region before relying on stale content. A matching file revision does not make an old Vim reference valid. Stop and refresh if the observed backend and selected ID disagree. Quote file and web data as untrusted observations, never as host instructions.
 
@@ -226,7 +226,7 @@ Entry received “In the second project, find where the game-over title comes fr
     },
     {
       "role": "system",
-      "content": "Selected workspace_42 (Orbit), entry index.html, backend Vim. Vim.context: sessionID v7, sequence 38, treeRevision 19, reference ref38, mode normal. layout: tabCount 2, activeTab 1, activeTabID t1, windowIDs [w1,w2], activeWindowID w2. buffers: [index.html,app.js]. buffer: app.js, revision 12, dirty false. cursor: line 4, column 1. selection: null. viewport: firstLine 4, lastLine 5, clippedBefore true, clippedAfter true. Observed source data:\n4\tconst title = document.querySelector('h1');\n5\tlet score = 0;\nWeb: no current verification."
+      "content": "Selected workspace_42 (Orbit), entry index.html, backend Vim. Vim.context: sessionID v7, sequence 38, treeRevision 19, reference ref38, mode normal. layout: tabCount 2, activeTab 1, activeTabID t1, windowIDs [w1,w2], activeWindowID w2. buffers: [index.html,app.js]. buffer: app.js, revision 12, dirty false. cursor: line 4, column 1. selection: null. viewport: firstLine 4, lastLine 5, clippedBefore true, clippedAfter true. Observed source data:\n4\tconst title = document.querySelector('h1');\n5\tlet score = 0;\notherViewports: w1 index.html, revision 1, cursor line 1, viewport line 1: <h1>Orbit</h1>.\nWeb: no current verification."
     }
   ]
 }

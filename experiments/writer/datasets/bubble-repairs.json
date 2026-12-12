@@ -1,0 +1,9 @@
+{
+  "html": "<!doctype html><meta charset=utf-8><button id=start>开始</button><output id=status>等待</output><div id=stage></div><link rel=stylesheet href=style.css><script src=game.js></script>",
+  "css": "#stage { position: relative; width: 320px; height: 480px; overflow: hidden } .bubble { position:absolute; width:24px; height:24px; border-radius:50%; background:skyblue; }",
+  "js": "const stage = document.querySelector('#stage');\nconst statusText = document.querySelector('#status');\nlet elapsed = 0, missed = 0, active = false, spawned = 0;\nfunction spawn() {\n  const b = document.createElement('button');\n  b.className = 'bubble';\n  b.style.left = (Math.random() * 290) + 'px';\n  b.style.top = '450px';\n  b.onclick = () => b.remove();\n  stage.append(b);\n  spawned++;\n}\nfunction tick() {\n  if (!active) return;\n  elapsed++;\n  const speed = 2;\n  const interval = 20;\n  if (elapsed % interval === 0) spawn();\n  for (const b of stage.querySelectorAll('.bubble')) {\n    const top = parseFloat(b.style.top) - speed;\n    b.style.top = top + 'px';\n    if (top < -24) { b.remove(); missed++; }\n  }\n}\ndocument.querySelector('#start').onclick = () => { stage.replaceChildren(); elapsed = missed = spawned = 0; active = true; statusText.textContent = '运行中'; spawn(); };\nsetInterval(tick, 100);\n",
+  "cases": [
+    {"id":"difficulty","goal":"泡泡随着游戏进行上升得越来越快，生成数量也应逐渐增加。漏掉第十个时继续游戏，漏掉第十一个时结束并显示游戏结束。保留现有界面与交互。"},
+    {"id":"layout","goal":"泡泡都挤在左上角。修好泡泡的横向分布，让它们从游戏区域底部上升，保留点击消除与现有界面。","substitutions":[["(Math.random() * 290) + 'px'","'0px'"],["'450px'","'0px'"]]}
+  ]
+}

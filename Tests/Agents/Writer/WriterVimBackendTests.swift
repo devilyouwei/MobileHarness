@@ -33,6 +33,7 @@ private struct VimWriterCatalog: TestTrait, TestScoping {
 struct VimWriterTurn: @unchecked Sendable {
     let tools: Set<String>
     let context: [String: Any]?
+    let messages: [ChatMessage]
     let lastResult: String
     /// The workspace State message Writer appends last to every control request.
     let state: String
@@ -118,7 +119,8 @@ actor VimWriterScript: ChatCapability {
             failures.append("library request carried an editor observation")
         }
         let last = request.messages.last { $0.role == .tool }?.content ?? ""
-        let turn = VimWriterTurn(tools: names, context: context, lastResult: last, state: state)
+        let turn = VimWriterTurn(
+            tools: names, context: context, messages: request.messages, lastResult: last, state: state)
         turns.append(turn)
         guard position < steps.count else {
             failures.append("script exhausted at request \(turns.count)")
@@ -407,6 +409,91 @@ private func runAfterCounter(_ steps: [VimWriterStep], goal: String, host: VimWr
 // MARK: Business cases
 
 @Suite(.serialized) struct WriterVimBackendTests {
+    @Test(VimWriterCatalog(), .timeLimit(.minutes(1)))
+    func requestObservesEveryPaneInTheVisibleTab() async throws {
+        let host = try VimWriterHost()
+        let steps: [VimWriterStep] =
+            Array(multifileSteps.dropLast(2)) + [
+                { turn in
+                    (
+                        "splitWindow",
+                        ["reference": turn.reference, "orientation": "vertical", "path": "style.css", "line": 1]
+                    )
+                },
+                { turn in
+                    (
+                        "splitWindow",
+                        ["reference": turn.reference, "orientation": "horizontal", "path": "index.html", "line": 1]
+                    )
+                },
+                { turn in
+                    let panes = turn.context?["otherViewports"] as? [[String: Any]] ?? []
+                    try ok(turn.path == "index.html" && turn.viewport.contains("KEEP_ME"), "active HTML pane")
+                    try ok(
+                        Set(panes.compactMap { $0["path"] as? String }) == ["style.css", "app.js"],
+                        "both comparison panes")
+                    for pane in panes {
+                        let source = pane["path"] as? String == "style.css" ? counterCSS : counterJS
+                        let text = (pane["viewport"] as? [String: Any])?["text"] as? String ?? ""
+                        try ok(text.contains(String(source.prefix(16))), "comparison source in dynamic context")
+                    }
+                    return ("render", [:])
+                },
+                { _ in ("finish", ["summary": "Checked the three open files"]) },
+            ]
+        _ = try await runCase(steps, sources: counterSources, goal: "Compare the counter files", host: host)
+        try await host.stop()
+    }
+
+    @Test(VimWriterCatalog(), .timeLimit(.minutes(1)))
+    func repairWithEarlierReadReferenceAfterVimError() async throws {
+        let host = try VimWriterHost()
+        let special = #"""
+            const title = "中文 & $1 <Esc>";
+            const pattern = /\n/;
+            """#
+        let steps: [VimWriterStep] =
+            Array(multifileSteps.dropLast(2)) + [
+                { _ in ("read", ["path": "app.js"]) },
+                { _ in ("read", ["path": "index.html"]) },
+                { turn in ("openBuffer", ["path": "index.html", "reference": turn.reference]) },
+                { turn in ("keys", ["reference": turn.reference, "keys": ":1a<CR>"]) },
+                { turn in
+                    try ok(turn.lastResult.contains("replace"), "recovery gives the literal replacement route")
+                    let receipt = turn.messages.filter { $0.role == .tool }.compactMap {
+                        try? JSONSerialization.jsonObject(with: Data($0.content.utf8)) as? [String: Any]
+                    }.first { $0["path"] as? String == "app.js" && $0["firstLine"] != nil }
+                    guard let reference = receipt?["reference"] as? String else {
+                        throw VimWriterScriptError("missing read reference")
+                    }
+                    return (
+                        "replace",
+                        ["path": "app.js", "reference": reference, "oldText": "ORIGINAL", "newText": special]
+                    )
+                },
+                { turn in
+                    try ok(
+                        turn.path == "index.html" && turn.lastResult.contains("changedRanges"), "focus and edit receipt"
+                    )
+                    return ("render", [:])
+                },
+                { _ in ("finish", ["summary": "updated"]) },
+            ]
+        var sources = counterSources
+        sources["COUNTER_JS"] = "// ORIGINAL"
+        _ = try await runCase(steps, sources: sources, goal: "Update app.js", host: host)
+        let js = try #require(try await host.published().files["app.js"])
+        #expect(js.utf8.elementsEqual(("// " + special + "\n").utf8))
+        let owner = try await host.published().id.rawValue
+        let rows = try await host.records.writerMessages.messages(ownerID: owner, after: nil, limit: 50)
+        let calls = try rows.filter { $0.kind == "response" }.flatMap {
+            try JSONDecoder().decode(WriterModelRequest.self, from: $0.detail).toolCalls
+        }
+        #expect(calls.filter { $0.name == "replace" }.map(\.state) == [.completed])
+        #expect(calls.contains { $0.name == "keys" && $0.state == .failed })
+        try await host.stop()
+    }
+
     @Test(VimWriterCatalog(), .timeLimit(.minutes(1)))
     func rejectedVimReplayAllowsCorrectedInsert() async throws {
         let host = try VimWriterHost()

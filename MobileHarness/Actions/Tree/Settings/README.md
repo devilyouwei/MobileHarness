@@ -2,6 +2,8 @@
 
 [Development guide](../../AGENTS.md)
 
+This directory owns [ModelMaintenancePorts](ModelMaintenancePorts.swift). These public contracts compile in FunctionContracts. SettingsAssembly resolves Writer and Decision model selections and constructs their model factories.
+
 ## Public interface and ownership
 
 SettingsActionApp aggregates the following Nodes. Loading Settings lists its children. Loading one child samples only its visible States and leaves the others collapsed.

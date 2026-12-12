@@ -100,6 +100,13 @@ public final class VimFiles: CapabilityModule {
         try await service.handle(invocation)
     }
 
+    @Action(
+        name: "replaceText", parameters: [.init("path"), .init("reference"), .init("oldText"), .init("newText")],
+        timeout: .seconds(60))
+    public func replaceText(invocation: any FunctionInput) async throws -> String {
+        try await service.handle(invocation)
+    }
+
     @Action(name: "openMatch", parameters: [.init("matchID")], timeout: .seconds(30))
     public func openMatch(invocation: any FunctionInput) async throws -> String {
         try await service.handle(invocation)

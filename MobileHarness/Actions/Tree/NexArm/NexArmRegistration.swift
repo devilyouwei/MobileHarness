@@ -5,9 +5,11 @@ import PlatformKit
 /// Metadata available before device admission. Actual per-motor deadlines use live feedback.
 enum NexArmRegistration {
     static let trackingOwner = "nexarm.tracking"
+    static func motorResource(_ motor: Int) -> ResourceID { ResourceID(rawValue: "nexarm.motor.\(motor)") }
+
     static let motorPolicies = (1...6).map { motor in
         ResourcePolicy(
-            id: ResourceID(rawValue: "nexarm.motor.\(motor)"),
+            id: motorResource(motor),
             allowedOwners: ["assistant", "applicationControl", trackingOwner],
             executionGroup: ResourceID(rawValue: "nexarm.writer"),
             preempts: [
@@ -28,7 +30,7 @@ enum NexArmRegistration {
             motors = [motor]
         default: motors = Set(1...5)
         }
-        return Set(motors.map { ActionResource(rawValue: "nexarm.motor.\($0)") })
+        return Set(motors.map { ActionResource(rawValue: motorResource($0).rawValue) })
     }
     static func budget(_ call: FunctionRequest) throws -> ActionExecutionBudget {
         func value(_ name: String, fallback: Int, range: ClosedRange<Int>) throws -> Int {

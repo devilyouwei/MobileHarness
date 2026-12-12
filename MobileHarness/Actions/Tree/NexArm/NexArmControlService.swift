@@ -1403,7 +1403,7 @@ public final class NexArmControlService {
         recordReport: @escaping @Sendable (ActionReport) async throws -> Void,
         perform: @escaping @Sendable (NexArmActionController) async throws -> Void
     ) async throws {
-        let required = Set(motors.map { ResourceID(rawValue: "nexarm.motor.\($0)") })
+        let required = Set(motors.map(NexArmRegistration.motorResource))
         if required.isSubset(of: ResourceExecutionContext.held), ResourceExecutionContext.permit != nil {
             try await validateAgentWriter(required)
         } else if let withMotorResources {

@@ -2,6 +2,8 @@
 
 [Development guide](../../AGENTS.md)
 
+This directory owns [ExpressionTypes](ExpressionTypes.swift). These public contracts compile in FunctionContracts.
+
 ## Responsibility and interfaces
 
 ExpressionActionApp is the root Node and runtime owner for express, setExpression, setReplyWaiting and setLoading. Its canonical paths are Expression.express and its peer commands. It declares no startup or resident defaults; Agent configuration selects loading.

@@ -2,6 +2,8 @@
 
 [Development guide](../../AGENTS.md)
 
+This directory owns [SpeechTypes](SpeechTypes.swift), [VoiceOutputHandling](VoiceOutputHandling.swift), [VoicePerceptionHandling](VoicePerceptionHandling.swift), [VoicePresentationHandling](VoicePresentationHandling.swift). These public contracts compile in FunctionContracts. SpeechAssembly defines the host inputs and outputs for one voice session.
+
 ## Public interface and ownership
 
 [SpeechAssembly](SpeechAssembly.swift) constructs the voice session and diagnostic execution from the injected audio, model, storage and presentation ports. Container shutdown cancels and joins their work.
@@ -57,7 +59,7 @@ Speech owns playback, listening, audio detection and the speaking policy interfa
 
 | Location | Responsibility |
 | --- | --- |
-| [ActionNamespaces.swift](../../Support/Contracts/ActionNamespaces.swift) | Shared SpeechActions namespace. Callable implementations live in the App command service files. |
+| [SpeechTypes.swift](SpeechTypes.swift) | Shared SpeechActions namespace. Callable implementations live in the App command service files. |
 | [SpeechExecutionEndpoint.swift](SpeechExecutionEndpoint.swift) | Stable session port and invocation identity validation. |
 | [SpeechActionApp.swift](SpeechActionApp.swift) | Binds playback, listening, gesture and detection. Missing optional capabilities fail explicitly. |
 | [Detection](#detection-implementation) | Consumes observations computed by the role that subscribes to raw PCM. |
@@ -98,7 +100,7 @@ Playback registers the audio ID before submitting the first PCM block and report
 
 ### Shared contracts
 
-[SpeechCapabilities.swift](SpeechCapabilities.swift) defines playback and listening ports. Public setListening accepts listening intent. Internal update carries revision and pause state. [SpeechTypes.swift](../../Support/Contracts/SpeechTypes.swift) defines speech errors and feedback values.
+[SpeechCapabilities.swift](SpeechCapabilities.swift) defines playback and listening ports. Public setListening accepts listening intent. Internal update carries revision and pause state. [SpeechTypes.swift](SpeechTypes.swift) defines speech errors and feedback values.
 
 [Actions design](../../README.md) · [Function contracts](../../Support/Contracts/README.md)
 
@@ -144,7 +146,7 @@ The listening endpoint owns native microphone permission checks, capture startup
 | [SpeechListenerCommands.swift](SpeechListenerCommands.swift) | Validate inputs, invoke listening capabilities and return execution results. |
 | [ListeningActivationFeedback.swift](ListeningActivationFeedback.swift) | Combine the actual results of activation feedback. |
 | [VoiceNativeEffects.swift](VoiceNativeEffects.swift) | Play the startup cue, haptics and speech. |
-| [VoiceOutputHandling.swift](../../Support/Contracts/VoiceOutputHandling.swift) | Declare the native speech endpoint and its independent presentation port. |
+| [VoiceOutputHandling.swift](VoiceOutputHandling.swift) | Declare the native speech endpoint and its independent presentation port. |
 | [VoiceSessionConnections.swift](VoiceSessionConnections.swift) | Connect the upstream perception lifecycle and execution dependencies. |
 | [VoiceSessionCoordinator.swift](VoiceSessionCoordinator.swift) | Manage permission, capture, playback admission and root cleanup. |
 

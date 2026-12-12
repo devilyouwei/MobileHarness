@@ -34,6 +34,16 @@ struct VimViewportFacts: ActionStateReflecting, Codable, Equatable {
 }
 
 @State(fields: .reflected)
+struct VimPaneFacts: ActionStateReflecting, Codable, Equatable {
+    let windowID: String
+    let bufferID: String?
+    let path: String?
+    let revision: Int?
+    let cursor: VimPositionFacts?
+    let viewport: VimViewportFacts?
+}
+
+@State(fields: .reflected)
 struct VimSearchFacts: ActionStateReflecting, Codable, Equatable {
     let pattern: String
     let forward: Bool
@@ -91,6 +101,7 @@ struct VimContext: ActionStateReflecting, Codable, Equatable {
     let cursor: VimPositionFacts?
     let selection: VimSelectionFacts?
     let viewport: VimViewportFacts?
+    let otherViewports: [VimPaneFacts]?
     let search: VimSearchFacts?
     let insert: VimInsertFacts?
     let buffers: [VimBufferEntry]
@@ -141,33 +152,96 @@ struct VimTreeFacts: ActionStateReflecting, Codable, Equatable {
 
 /// Builds bounded observations from one session state.
 enum VimObservation {
-    static func viewport(_ buffer: VimBufferState, window: VimWindowState, height: Int = VimLimits.viewportLines)
-        -> VimViewportFacts
-    {
-        let count = buffer.lineCount
-        var first = max(0, min(window.top, window.cursor.line))
-        if window.cursor.line >= first + height { first = window.cursor.line - height + 1 }
-        var last = min(count - 1, first + height - 1)
-        func render(_ line: Int) -> String {
-            let text = buffer.lines[line]
-            let limit = 400
-            let body = text.count > limit ? String(text.prefix(limit)) + "…(+\(text.count - limit) characters)" : text
-            return "\(line + 1)\t" + body
+    /// One pane grows from its cursor toward the edges of its visible range.
+    private struct Pane {
+        let id: String
+        let buffer: VimBufferState
+        let cursor: VimPosition
+        let visible: ClosedRange<Int>
+        var first: Int
+        var last: Int
+        var rows: [String]
+        var extraBytes = 0
+
+        init(id: String, buffer: VimBufferState, window: VimWindowState) {
+            self.id = id
+            self.buffer = buffer
+            let line = min(max(0, window.cursor.line), buffer.lineCount - 1)
+            cursor = .init(line: line, column: min(window.cursor.column, buffer.lines[line].count))
+            let top = max(line - VimLimits.viewportLines + 1, min(max(0, window.top), line))
+            visible = top...min(top + VimLimits.viewportLines - 1, buffer.lineCount - 1)
+            first = line
+            last = line
+            rows = [Self.render(buffer, line)]
         }
-        var rows = (first...last).map(render)
-        // Trim from the side farther from the cursor until the projection fits its byte budget.
-        while rows.reduce(0, { $0 + $1.utf8.count + 1 }) > VimLimits.viewportBytes, rows.count > 1 {
-            if window.cursor.line - first > last - window.cursor.line {
-                rows.removeFirst()
-                first += 1
-            } else {
-                rows.removeLast()
-                last -= 1
+
+        static func render(_ buffer: VimBufferState, _ index: Int) -> String {
+            let line = buffer.lines[index]
+            let body = line.count > 400 ? String(line.prefix(400)) + "…(+\(line.count - 400) characters)" : line
+            return "\(index + 1)\t" + body
+        }
+
+        var next: Int? {
+            if first > visible.lowerBound && (last == visible.upperBound || cursor.line - first <= last - cursor.line) {
+                return first - 1
             }
+            return last < visible.upperBound ? last + 1 : nil
         }
-        return .init(
-            firstLine: first + 1, lastLine: last + 1, clippedBefore: first > 0, clippedAfter: last < count - 1,
-            text: rows.joined(separator: "\n"))
+
+        var viewport: VimViewportFacts {
+            .init(
+                firstLine: first + 1, lastLine: last + 1, clippedBefore: first > 0,
+                clippedAfter: last + 1 < buffer.lineCount, text: rows.joined(separator: "\n"))
+        }
+    }
+
+    private static func visiblePanes(_ state: VimEditorState, ids: [String]) -> [String: Pane] {
+        var panes = ids.compactMap { id -> Pane? in
+            guard let window = state.windows[id], let bufferID = window.bufferID, let buffer = state.buffers[bufferID]
+            else { return nil }
+            return Pane(id: id, buffer: buffer, window: window)
+        }
+        var remaining = VimLimits.viewportBytes
+        // Short cursor lines release their unused reservations to longer ones.
+        let shortestFirst = panes.indices.sorted { panes[$0].rows[0].utf8.count < panes[$1].rows[0].utf8.count }
+        for (offset, index) in shortestFirst.enumerated() {
+            let limit = remaining / (panes.count - offset)
+            let row = panes[index].rows[0]
+            if row.utf8.count > limit {
+                let prefix = row.utf8.prefix(limit - "…".utf8.count)
+                var end = prefix.endIndex
+                while String.Index(end, within: row.unicodeScalars) == nil { end = row.utf8.index(before: end) }
+                panes[index].rows[0] = String(row[..<end]) + "…"
+            }
+            remaining -= panes[index].rows[0].utf8.count
+        }
+        var pending = Set(panes.indices)
+        while let index = pending.min(by: { a, b in
+            let costA = panes[a].extraBytes * (panes[a].id == state.activeWindowID ? 1 : 2)
+            let costB = panes[b].extraBytes * (panes[b].id == state.activeWindowID ? 1 : 2)
+            return (costA, a) < (costB, b)
+        }) {
+            guard let line = panes[index].next else {
+                pending.remove(index)
+                continue
+            }
+            let row = Pane.render(panes[index].buffer, line)
+            let cost = row.utf8.count + 1
+            guard cost <= remaining else {
+                pending.remove(index)
+                continue
+            }
+            if line < panes[index].first {
+                panes[index].first = line
+                panes[index].rows.insert(row, at: 0)
+            } else {
+                panes[index].last = line
+                panes[index].rows.append(row)
+            }
+            remaining -= cost
+            panes[index].extraBytes += cost
+        }
+        return Dictionary(uniqueKeysWithValues: panes.map { ($0.id, $0) })
     }
 
     static func context(_ session: VimSession, reference: String) -> VimContext {
@@ -184,6 +258,16 @@ enum VimObservation {
                 kind: state.mode == .visualLine ? "linewise" : "characterwise")
         }
         let tab = state.tabs.indices.contains(state.activeTab) ? state.tabs[state.activeTab] : nil
+        let ids = tab?.layout?.windowIDs ?? []
+        let panes = visiblePanes(state, ids: ids)
+        let others = ids.filter { $0 != windowID }.map { id in
+            let pane = panes[id]
+            return VimPaneFacts(
+                windowID: id, bufferID: pane?.buffer.id, path: pane?.buffer.path,
+                revision: pane?.buffer.revision,
+                cursor: pane.map { .init(line: $0.cursor.line + 1, column: $0.cursor.column + 1) },
+                viewport: pane?.viewport)
+        }
         return VimContext(
             sessionID: session.id, workspaceID: session.workspaceID, sequence: session.sequence,
             treeRevision: session.treeRevision, reference: reference, mode: state.mode.rawValue, entry: state.entry,
@@ -192,7 +276,7 @@ enum VimObservation {
             },
             cursor: buffer != nil ? window.map { .init(line: $0.cursor.line + 1, column: $0.cursor.column + 1) } : nil,
             selection: selection,
-            viewport: buffer.flatMap { buffer in window.map { viewport(buffer, window: $0) } },
+            viewport: windowID.flatMap { panes[$0]?.viewport }, otherViewports: others.isEmpty ? nil : others,
             search: state.lastSearch.map {
                 .init(
                     pattern: $0.pattern, forward: $0.forward, highlighted: state.highlightSearch,

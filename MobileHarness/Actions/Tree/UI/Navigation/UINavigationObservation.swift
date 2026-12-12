@@ -3,8 +3,8 @@ import UI
 
 @Node(path: "UI.Navigation", doc: "UI.Navigation")
 public final class UINavigationObservation: CapabilityModule {
-    private let ui: UIContainer
-    init(ui: UIContainer) { self.ui = ui }
+    private let snapshot: @MainActor @Sendable () -> NavigationFacts
+    init(snapshot: @escaping @MainActor @Sendable () -> NavigationFacts) { self.snapshot = snapshot }
     public var definitions: [ActionFunction] { nodeFunctions }
     public var appStates: [BoundAppState] { nodeStates }
 
@@ -12,14 +12,7 @@ public final class UINavigationObservation: CapabilityModule {
     public func current() async throws -> MultimodalContextSnapshot {
         try await MainActor.run {
             try Task.checkCancellation()
-            let s = ui.navigation.state
-            let value = s.contextSnapshot()
-            return try ActionStateProjection.snapshot(
-                NavigationFacts(
-                    depth: s.path.count, path: value.path.map(\.rawValue), phase: value.phase.rawValue,
-                    currentPage: value.current?.page.rawValue,
-                    overlay: value.overlay?.rawValue, content: value.content.rawValue,
-                    available: s.isPresentationAvailable))
+            return try ActionStateProjection.snapshot(snapshot())
         }
     }
 }
@@ -33,4 +26,14 @@ struct NavigationFacts: ActionStateReflecting {
     let overlay: String?
     let content: String
     let available: Bool
+}
+
+extension NavigationFacts {
+    @MainActor init(reading state: NavigationState) {
+        let value = state.contextSnapshot()
+        self.init(
+            depth: state.path.count, path: value.path.map(\.rawValue), phase: value.phase.rawValue,
+            currentPage: value.current?.page.rawValue, overlay: value.overlay?.rawValue,
+            content: value.content.rawValue, available: state.isPresentationAvailable)
+    }
 }

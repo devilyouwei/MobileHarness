@@ -18,7 +18,7 @@ These decisions refine the proposal for the first implementation. Where they con
 | --- | --- |
 | Interpreter | A pure Swift interpreter implements the declared profile. No third-party editor engine is embedded. Differential tests compare it with a locally installed Vim when one is available. |
 | Workspace scope | A workspace is the `writer/workspace_N` directory. Every path is workspace-relative and Vim can create, read, change, move and delete only within that directory. Files and directories under the workspace root form the complete file system visible to Vim. |
-| Workspace lifecycle | Vim forwards the workspace lifecycle tools to the shared workspace service through the [WorkspaceDraftAccess](../../../MobileHarness/Actions/Support/Contracts/WorkspaceDraftAccess.swift) contract. Editor and Vim therefore share one caller session, draft, write lease, render evidence and publication path. Vim owns buffers, windows, tabs, cursors, registers, undo, references and its native presentation. |
+| Workspace lifecycle | Vim forwards the workspace lifecycle tools to the shared workspace service through the [WorkspaceDraftAccess](../../../MobileHarness/Actions/Tree/Editor/WorkspaceDraftAccess.swift) contract. Editor and Vim therefore share one caller session, draft, write lease, render evidence and publication path. Vim owns buffers, windows, tabs, cursors, registers, undo, references and its native presentation. |
 | Persistence | Each committed Vim change writes the affected files into the shared workspace draft checkpoint, with the same recovery behavior as Editor edits. `writeBuffer`, `:w` and `saveWorkspace` save the whole draft through the shared save path. A buffer is dirty while its text differs from the text last loaded or saved in the Vim session. Closing a workspace keeps an unsaved draft recoverable, matching Editor. |
 | Directories | Storage reports and persists empty directories inside the workspace directory. Deleting or moving a file leaves its parent directory in place, like a POSIX file system. `deleteTree` removes the directory itself. |
 | Positions | Public lines and columns are one-based. Columns count Swift `Character` values (grapheme clusters), so combining sequences and emoji occupy one column. |
@@ -40,7 +40,7 @@ These decisions refine the proposal for the first implementation. Where they con
 | VimReference | `vim_ref_N`, resolving to an immutable session, window, buffer revision and view revision. Every command revalidates it. |
 | VimInsertTransaction | One prepared insertion or replacement with its original text and pending stream. Allocate `vim_editing_N`. |
 | VimMatch | Search location and matched buffer or file revision. Allocate `vim_match_N`. Resolve it again before opening. |
-| VimSnapshot | Immutable session snapshot carrying `sequence`, resource metadata and active viewport. |
+| VimSnapshot | Immutable session snapshot carrying `sequence`, resource metadata and visible tab viewports. |
 | VimChange | Ordered change notification carrying the committed sequence, cause and affected identities. |
 | presentationWindowID | Existing `window_N` of the native Home window host. Maps to the editor surface displaying a selected session. |
 
@@ -140,7 +140,7 @@ Workspace search results contain locations and counts. Opening a result supplies
 | `closeBuffer` | `bufferID`, `reference`, `discard?` | Release buffer and reconnect affected windows to a surviving buffer or empty view. Default discard is false. |
 | `writeBuffer` | `reference` | Save the active completed buffer and update its saved baseline. |
 | `listLayout` | none | Tab order, windows, buffer associations, split layout and active IDs. |
-| `splitWindow` | `reference`, `orientation`, `path?` | `horizontal` or `vertical` split, initially sharing the active buffer unless a path is given. Focus the new window. |
+| `splitWindow` | `reference`, `orientation`, `path?`, `line?` | `horizontal` or `vertical` split, initially sharing the active buffer unless a path is given. Focus the new window at the optional 1-based line. |
 | `focusWindow` | `windowID`, `reference` | Select its containing tab and window, restoring its cursor and viewport. |
 | `closeWindow` | `reference` | Close active logical view and select the next surviving view. Retain its buffer. |
 | `openTab` | `reference`, `path?` | Create a tab with one window, using the requested or active buffer, then select it. |
@@ -224,6 +224,8 @@ A literal `insertText` call can carry `text="<Vim.ex command=\":w\"/>"`. Its cha
 
 Each call validates its original reference. Pure text and navigation commands evaluate on a candidate state and commit as one transaction. Commands with persistence or closure effects execute as a standalone call through `ex` or the named tool. Reject a key batch mixing those effects with other operations before executing it. A sequence may end in Normal or Visual mode. A dangling operator, unfinished search, incomplete Ex line or unfinished inline Insert returns `incompleteCommand` and discards the candidate.
 
+Vim.Files.viewLines issues a session-local read reference for the visible source spans. Vim.Files.replaceText uses path, reference, oldText and newText to replace exactly one literal occurrence in those spans. Writer exposes this as replace. Numbering, omission markers and hidden suffixes cannot participate. Keep up to 64 reads in FIFO order, independently of cursor references. A changed file invalidates prior reads. A successful change makes one undo unit in the target buffer and keeps window focus. Stale, absent and ambiguous matches have separate diagnostics. Writer owns edit routing and bilingual guidance. Cover tool JSON, history, focus and undo in the existing Vim and Writer tests and compare prompt-only and literal-tool repairs with browser assertions on synthetic games.
+
 ### 5.3 Generated insertion
 
 Writer introduces a role-local `generateInsert(reference, entry, instruction)` tool. It belongs to the Writer role and is exposed by the Vim backend. Writer owns model selection, prompting, retry and source-generation completion. It calls the Vim lifecycle below through the selected backend streaming port. Direct clients may use the same Actions to supply literal content themselves.
@@ -239,7 +241,7 @@ Control request with native tools
     -> one terminal result paired with the original generateInsert call
 ```
 
-Add the cursor, insertion target and visible context to the source request. Use the latest viewport even when the broader task has visited several files. Source request history retains task intent and compact operation summaries. `WriterContentGeneration` already provides separate requests and typed stream completion. Provide a Vim adapter for its prepare/append/complete/abort ports. The Vim source request uses the single-viewport contract. The Editor adapter retains its existing content-generation context for comparison. [Existing content generator](../../../MobileHarness/Agents/Writer/Workflow/Editing/WriterContentGeneration.swift) · [Streaming contract](../../../MobileHarness/Actions/Support/Contracts/ArtifactStreaming.swift)
+Add the cursor, insertion target and visible context to the source request. Use the latest viewport even when the broader task has visited several files. Source request history retains task intent and compact operation summaries. `WriterContentGeneration` already provides separate requests and typed stream completion. Provide a Vim adapter for its prepare/append/complete/abort ports. The Vim source request uses the single-viewport contract. The Editor adapter retains its existing content-generation context for comparison. [Existing content generator](../../../MobileHarness/Agents/Writer/Workflow/Editing/WriterContentGeneration.swift) · [Streaming contract](../../../MobileHarness/Actions/Tree/Editor/ArtifactStreaming.swift)
 
 `beginInsert` captures the old text for change operations but keeps it recoverable. Appended chunks update a provisional buffer overlay and its cursor, allowing the UI to show generation. `finishInsert` commits one buffer revision and undo unit. `cancelInsert`, provider failure, length exhaustion, a missing terminal event or an unexpected tool call from the content request restores the original candidate. Persist interrupted provisional content in the recovery journal when needed, labeled as uncommitted. A new process requires explicit recovery before continuing.
 
@@ -289,15 +291,17 @@ VimPresentationStatus
 
 VimCommand is the typed semantic request produced by key/Ex parsing or native input. Its cases use the operation names in sections 4 and 6.3 and carry validated targets and arguments. Tool handlers invoke the same cases as their Ex aliases. A command that expands into several text operations publishes one VimChange for the completed batch and its affected ranges.
 
-The model projection of Vim.context contains active IDs, buffer metadata, cursor, selection, bounded viewport and search status. Layout and tree queries return bounded metadata. The native projection may render every pane in the selected tab from the same session snapshot. Source projections remain explicit about their bounds. Public positions use one-based lines and one-based `Character` columns. UIKit adapters convert to UTF-16 ranges. Test combining characters, emoji, tabs, CRLF and final newlines.
+The model projection of Vim.context contains active IDs, buffer metadata, cursor, selection, bounded visible panes and search status. Layout and tree queries return bounded metadata. The native projection may render every pane in the selected tab from the same session snapshot. Source projections remain explicit about their bounds. Public positions use one-based lines and one-based `Character` columns. UIKit adapters convert to UTF-16 ranges. Test combining characters, emoji, tabs, CRLF and final newlines.
 
-`Vim.workspace` exposes project and lifecycle metadata. `Vim.Files.tree` exposes the selected directory rows. `Vim.context` owns the active source viewport. Each bound State observes the owner's committed changes through ActionStateChanges. Context reads have no mutation effects. The root exposes metadata for sessions explicitly opened by the caller. [State observation contract](../../../MobileHarness/Actions/Support/Contracts/README.md#observing-installed-state)
+`Vim.workspace` exposes project and lifecycle metadata. `Vim.Files.tree` exposes the selected directory rows. `Vim.context` owns the visible tab’s source viewports. Each bound State observes the owner's committed changes through ActionStateChanges. Context reads have no mutation effects. The root exposes metadata for sessions explicitly opened by the caller. [State observation contract](../../../MobileHarness/Actions/Support/Contracts/README.md#observing-installed-state)
 
-### 6.2 One active source observation
+### 6.2 One observation of the visible tab
 
-For the Vim backend, Agents assembles one current viewport into each request. A tool receipt contains operation facts and a reference. The corresponding sampled context supplies source once. Earlier source-bearing tool results are projected as compact receipts while preserving call IDs, terminal status and pairing. Stored request and execution history retains the original evidence. Scope replacement by editor session so one caller cannot erase another caller's context.
+Each Writer control request samples the current tab from one Vim session snapshot. The top-level viewport and reference belong to the active window. Each other visible pane contributes its window ID, buffer identity, revision, cursor and numbered viewport in layout order. Empty panes retain their IDs. Single-pane snapshots omit `otherViewports`. The combined viewport text budget is 8 KiB. Reserve a numbered cursor line per populated pane, then allocate remaining bytes with double weight for the active pane and redistribute unused capacity. Long lines may be shortened at a Unicode boundary with a visible marker. The UI and observation use the same window identities and scroll positions.
 
-Apply this rule to Vim source observations, workspace search snippets, comparison results and Vim generated-source history. When entering a Vim execution from earlier backend history, retain compact operation summaries and sample a fresh Vim viewport. A comparison may temporarily occupy the bounded editor observation slot, then the next active viewport replaces it. Rendered artifact observations retain their own purpose. For this editor workflow, test the actual model request after twenty jumps and several buffer switches. It must contain one current source view, plus operation summaries, user intent and conversation. This is a host-side projection guarantee.
+`splitWindow(reference, orientation, path?, line?)` opens the optional workspace-relative file and positions the new window at the start of the optional 1-based line in one commit. Invalid positions or stale references leave the session intact. Writer retains a single trailing dynamic system message; file read references and tool evidence follow their existing contracts.
+
+The Vim Action declaration, service and observation builder own this change. Update the Vim and Writer workflow READMEs, both prompt languages, and the service and request-level tests. Acceptance covers same-buffer and cross-file splits, focus and tab changes, failed split rollback, and bounded Unicode content across sixteen panes.
 
 ### 6.3 Visual linkage
 
@@ -308,7 +312,7 @@ flowchart LR
     Commands --> Session[VimSession]
     Text[Writer literal source stream] --> Session
     Session --> Snapshot[VimSnapshot and sequence]
-    Snapshot --> Context[Active model viewport]
+    Snapshot --> Context[Visible tab viewports]
     Snapshot --> Surface[VimSurfaceModel]
     Surface --> Tree[File tree and tabs]
     Surface --> View[Text, caret, selection and matches]
@@ -362,9 +366,9 @@ The shared capability-tree publication contract is unchanged. Schema and canonic
 | --- | --- |
 | `Vim.workspace` | Selected workspace ID/title/entry, editor session ID, lifecycle and saved/draft facts. |
 | `Vim.Files.tree` | Tree revision, selected path, bounded visible rows, expansion state and pagination. |
-| `Vim.context` | Common sequence/reference, open-buffer metadata, active tab/window/buffer, mode, cursor, selection, current viewport, search status, insertion progress and bounded undo/register/mark metadata. |
+| `Vim.context` | Common sequence/reference, open-buffer metadata, active tab/window/buffer, mode, cursor, selection, visible pane viewports, search status, insertion progress and bounded undo/register/mark metadata. |
 
-Full buffer text, undo text and register payloads remain in their runtime owners. The normal State projection contains the active source window and metadata needed to decide the next command. Broader buffer/layout metadata can be paged through the existing listing tools. Hidden buffers contribute identity and dirty state. Reading State does not load additional files or move a cursor.
+Full buffer text, undo text and register payloads remain in their runtime owners. The normal State projection contains the visible tab’s source panes and metadata needed to decide the next command. Broader buffer/layout metadata can be paged through the existing listing tools. Hidden buffers contribute identity and dirty state. Reading State does not load additional files or move a cursor.
 
 All three Vim projections carry the same `sessionID` and `sequence`. Their common captured snapshot prevents a mode from one edit being paired with text from a later edit. Other Apps retain their own sampling consistency contracts. Empty library mode supplies empty editor facts. Closing the session invalidates its publication and references. A failed editor sample reports an error and prevents a dependent editing request from using an earlier viewport as current.
 
@@ -434,7 +438,7 @@ MobileHarness/Actions/Tree/
       VimFileTree.swift              tree projection and structural operations
       VimFileSearch.swift            bounded cross-file search
       Resources/                     Vim.Files.xcstrings and bilingual guides
-MobileHarness/Actions/Support/Contracts/WorkspaceDraftAccess.swift   shared draft port
+MobileHarness/Actions/Tree/Editor/WorkspaceDraftAccess.swift   shared draft port
 MobileHarness/Agents/Writer/Workflow/WriterEditingBackend.swift      backend selection
 Tests/Actions/Vim/                   differential, engine and service tests (VimTests target)
 Tests/Agents/Writer/WriterVimBackendTests.swift                      Writer business cases on Vim

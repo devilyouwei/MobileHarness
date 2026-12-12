@@ -78,6 +78,24 @@ private func behaviorInvocation(_ function: String, parameters: [String: String]
             parameters: parameters))
 }
 
+@Test(.actionCatalog) func directToolReceiptsFollowTheOwningAppsPolicy() throws {
+    let cases: [(String, ActionBinding.DirectResultPolicy)] = [
+        ("Album.list", .returning), ("Album.open", .completionOnly),
+        ("Camera.takePhoto", .returning), ("Camera.performAlbum", .completionOnly),
+        ("Editor.Files.read", .returning), ("Expression.setLoading", .returning),
+        ("Expression.express", .completionOnly), ("History.read", .returning),
+        ("History.readFull", .completionOnly), ("NexArm.control", .returning),
+        ("NexArm.reset", .completionOnly), ("Settings.Provider.saveSettings", .returning),
+        ("UI.Toast.show", .returning), ("Web.navigate", .returning),
+        ("Example.list", .completionOnly), ("wait", .completionOnly),
+    ]
+    for (path, expected) in cases {
+        let function = ActionBinding(path: path, handler: { _ in "fixture" }).function
+        let binding = try BehaviorProtocolBindings.bind(function)
+        #expect(binding.directResultPolicy == expected, "Unexpected Tool result policy for \(path)")
+    }
+}
+
 @Test(.actionCatalog) func builtInBehaviorAssemblyCoversAllAgentCatalogsAndPreservesTypedValidation() async throws {
     let endpoint = BehaviorEndpoint()
     // The app host always binds presentation interaction, which installs UI.Toast for SpeechPerception notices.

@@ -89,6 +89,7 @@ enum VimError: Error, Sendable, CustomStringConvertible, Equatable {
     case invalidChunkSequence, incompleteCommand, invalidRange, dirtyBuffer, vimCapacity, commandLimit
     case recoveryCapacity, cancelled, persistenceFailed, invalidPath, missingFile, existingFile, protectedEntry
     case readOnly, notSelected
+    case staleReadReference, notFound, ambiguousMatch
     case invalidArgument(String)
     case unsupportedCommand(String, offset: Int?)
     case unsupportedPattern(String)
@@ -103,6 +104,9 @@ enum VimError: Error, Sendable, CustomStringConvertible, Equatable {
         switch self {
         case .missingBuffer: "missingBuffer"
         case .missingWorkspace: "missingWorkspace"
+        case .staleReadReference: "staleReference"
+        case .notFound: "notFound"
+        case .ambiguousMatch: "ambiguousMatch"
         case .staleReference: "staleReference"
         case .staleTree: "staleTree"
         case .staleMatch: "staleMatch"
@@ -182,6 +186,9 @@ enum VimError: Error, Sendable, CustomStringConvertible, Equatable {
 
     var description: String {
         switch self {
+        case .staleReadReference: "staleReference: read the target file and use that read reference."
+        case .notFound: "notFound: reread the source and copy the exact text without line labels."
+        case .ambiguousMatch: "ambiguousMatch: narrow the read range or include surrounding text."
         case .staleReference: "staleReference: inspect again and use the fresh reference."
         case .staleTree: "staleTree: list the tree again and use the fresh treeRevision."
         case .staleMatch: "staleMatch: the file changed after the search; run findText again."

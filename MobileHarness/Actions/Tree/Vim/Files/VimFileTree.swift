@@ -180,7 +180,9 @@ extension VimService {
                 "removedCount": .init(removed.count),
             ])
         case "viewLines":
-            return try viewLines(args, session: session)
+            return try viewLines(args, session: &session)
+        case "replaceText":
+            return try await replaceText(args, session: &session)
         case "findText":
             let query = try required(args, "query", limit: 1024)
             switch args["type"] {
@@ -281,7 +283,7 @@ extension VimService {
     }
 
     /// Numbered lines of one text file, including unsaved buffer text. Reading moves no cursor and needs no reference.
-    private func viewLines(_ args: [String: String], session: VimSession) throws -> String {
+    private func viewLines(_ args: [String: String], session: inout VimSession) throws -> String {
         let state = session.machineState
         let path: String
         if let raw = args["path"] {
@@ -302,12 +304,15 @@ extension VimService {
             }
             return value
         }
-        var lines = text.components(separatedBy: "\n")
+        var lines = (text as NSString).components(separatedBy: "\n")
         if lines.count > 1, lines.last == "" { lines.removeLast() }
         let first = try integer("line", 1, 1...max(1, lines.count))
         // A larger count reads the ceiling; `next` tells the caller where to continue.
         let count = min(try integer("count", VimLimits.readLines, 1...Int.max), VimLimits.maximumReadLines)
         var rows: [String] = []
+        var spans: [NSRange] = []
+        var offset = lines.prefix(first - 1).reduce(0) { $0 + $1.utf16.count + 1 }
+        var previousLineComplete = false
         var bytes = 0
         var last = first - 1
         for index in (first - 1)..<min(lines.count, first - 1 + count) {
@@ -316,6 +321,14 @@ extension VimService {
             let body = line.count > limit ? String(line.prefix(limit)) + "…(+\(line.count - limit) characters)" : line
             let row = "\(index + 1)\t" + body
             guard rows.isEmpty || bytes + row.utf8.count + 1 <= VimLimits.readBytes else { break }
+            let visible = line.prefix(limit).utf16.count
+            if previousLineComplete, let previous = spans.popLast() {
+                spans.append(NSRange(location: previous.location, length: offset + visible - previous.location))
+            } else {
+                spans.append(NSRange(location: offset, length: visible))
+            }
+            previousLineComplete = visible == line.utf16.count
+            offset += line.utf16.count + 1
             rows.append(row)
             bytes += row.utf8.count + 1
             last = index + 1
@@ -324,8 +337,50 @@ extension VimService {
             "path": .init(path), "firstLine": .init(first), "lastLine": .init(last), "lineCount": .init(lines.count),
             "revision": .init(session.machine().revisionToken(for: path)), "text": .init(rows.joined(separator: "\n")),
         ]
+        result["reference"] = .init(session.rememberRead(path: path, digest: VimMachine.digest(text), spans: spans))
+        sessions[session.editorID] = session
         if last < lines.count { result["next"] = .init(last + 1) }
         return try encode(result)
+    }
+
+    /// Match within the source intervals actually returned by viewLines, including overlapping occurrences.
+    private func replaceText(_ args: [String: String], session: inout VimSession) async throws -> String {
+        let path = try VimMachine.path(try required(args, "path", limit: 1024))
+        var machine = session.machine()
+        guard !session.readOnly else { throw VimError.readOnly }
+        guard let read = session.reads.first(where: { $0.id == args["reference"] }), read.path == path,
+            let source = machine.state.text(of: path), read.digest == VimMachine.digest(source)
+        else { throw VimError.staleReadReference }
+        let old = try required(args, "oldText", limit: VimLimits.input)
+        guard let new = args["newText"], new.utf8.count <= VimLimits.input else {
+            throw VimError.invalidArgument("newText")
+        }
+        let text = source as NSString
+        var match: NSRange?
+        for span in read.spans {
+            var remaining = span
+            while remaining.length > 0 {
+                let found = text.range(of: old, options: .literal, range: remaining)
+                guard found.location != NSNotFound else { break }
+                guard match == nil else { throw VimError.ambiguousMatch }
+                match = found
+                let next = found.location + 1
+                remaining = NSRange(location: next, length: NSMaxRange(span) - next)
+            }
+        }
+        guard let match else { throw VimError.notFound }
+        let start = (text.substring(to: match.location) as NSString).components(separatedBy: "\n").count
+        if !old.utf8.elementsEqual(new.utf8) {
+            let updated = text.replacingCharacters(in: match, with: new)
+            try machine.replaceBufferText(path: path, source: source, updated: updated, line: start)
+        }
+        let last =
+            start
+            + max(
+                (old as NSString).components(separatedBy: "\n").count,
+                (new as NSString).components(separatedBy: "\n").count) - 1
+        machine.changedRanges[path] = start...last
+        return try await commit(&session, machine, operation: "replaceText", target: path)
     }
 
     private func checkTree(_ args: [String: String], _ session: VimSession) throws {

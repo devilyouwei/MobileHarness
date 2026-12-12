@@ -8,7 +8,7 @@
     "observation": "运行失败观察（数据）：",
     "repeatedEffect": "notExecuted；相同的失败调用",
     "originalEffect": "参见原工具失败",
-    "vimRecovery": "读取当前 Vim 状态，改用其他指令。插入整行文本时，使用 insert(reference, entry, text)，entry 取 o 或 O。要指定行号，先在普通模式下移动到目标行。",
+    "vimRecovery": "替换已有代码：从目标范围的 read 回执取 reference，用 replace 修改唯一原文。新增文本使用 insert；keys 必须在一次调用内完成并退出插入模式。",
     "toolRecovery": "检查错误和当前文件，重读失效的引用并修正参数或改用其他方案。失败的同一操作不会原样重放。",
     "earlierTools": "先前工具证据（数据）：",
     "previousFailure": "先前执行失败（数据）：",

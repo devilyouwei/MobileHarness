@@ -13,12 +13,6 @@
     import StorageCore
     import UI
 
-    @MainActor public protocol ActionsCameraAccess: AnyObject {
-        func pauseVisionForModelMaintenance() async
-    }
-    @MainActor public protocol ActionsDeviceAccess: AnyObject {
-        var snapshot: BluetoothViewSnapshot { get }
-    }
     @MainActor public struct ActionsHostCapabilities {
         public let camera: any ActionsCameraAccess
         public let device: any ActionsDeviceAccess
@@ -68,49 +62,6 @@
         AssistantHistoryStore,
         any ExecutionFailureReporting, any ModelArtifactsManaging, AssistantConversation
     >
-    @MainActor public struct ActionsVoiceHost {
-        public let sessionID: String
-        public let cancelReply: @MainActor () async throws -> Void
-        public let adaptFailure: @Sendable (any Error) -> any Error
-        public let detection: AudioDetectionConnections
-        public let preparePlayback: @Sendable (String, String?, String, String) async throws -> Void
-        public let playbackChanged: @Sendable (String, Bool, ContinuousClock.Instant) async -> Void
-        public init(
-            sessionID: String, cancelReply: @escaping @MainActor () async throws -> Void,
-            detection: AudioDetectionConnections, adaptFailure: @escaping @Sendable (any Error) -> any Error,
-            preparePlayback: @escaping @Sendable (String, String?, String, String) async throws -> Void = {
-                _, _, _, _ in
-            },
-            playbackChanged: @escaping @Sendable (String, Bool, ContinuousClock.Instant) async -> Void = { _, _, _ in }
-        ) {
-            self.sessionID = sessionID
-            self.cancelReply = cancelReply
-            self.detection = detection
-            self.preparePlayback = preparePlayback
-            self.playbackChanged = playbackChanged
-            self.adaptFailure = adaptFailure
-        }
-    }
-    @MainActor public struct ActionsVoiceExecution {
-        public let lifecycle: VoiceSessionCoordinator
-        public let spectrum: any SpectrumPresenting
-        public let diagnostic: any SpeechDiagnosticControlling
-        public let stopDiagnostic: @MainActor () async throws -> Void
-        public let detection: AudioDetectionPresentation
-        public let validate: @Sendable () async throws -> String
-        public init(
-            lifecycle: VoiceSessionCoordinator, spectrum: any SpectrumPresenting,
-            diagnostic: any SpeechDiagnosticControlling, stopDiagnostic: @escaping @MainActor () async throws -> Void,
-            detection: AudioDetectionPresentation, validate: @escaping @Sendable () async throws -> String
-        ) {
-            self.lifecycle = lifecycle
-            self.spectrum = spectrum
-            self.diagnostic = diagnostic
-            self.stopDiagnostic = stopDiagnostic
-            self.detection = detection
-            self.validate = validate
-        }
-    }
     @MainActor public struct ActionsBusinessBindings {
         public let presentForegroundTask: @MainActor @Sendable (ForegroundTaskJournal) -> Void
         public let editorRequests: UIRequests<EditorWindowRequest, String>?
@@ -166,11 +117,15 @@
                 @escaping @MainActor (@escaping @Sendable (DeferredActionFailure) async -> Bool) -> Void,
             observeTranscript: @escaping @MainActor @Sendable (String, String) throws -> Void,
             output: @escaping @Sendable (ActionOutputObservation) async -> Void,
-            speechEnhancementEnabled: @escaping @Sendable () async throws -> Bool = { false },
-            keywordDetection: @escaping @Sendable () async throws -> (enabled: Bool, threshold: Double) = {
-                (false, 0.25)
+            speechEnhancementEnabled: @escaping @Sendable () async throws -> Bool = {
+                ModelResourcePreferences().useSpeechEnhancement
             },
-            speechDetection: @escaping @Sendable () async throws -> (windows: Int, threshold: Double) = { (8, 0.65) },
+            keywordDetection: @escaping @Sendable () async throws -> (enabled: Bool, threshold: Double) = {
+                ModelResourcePreferences().keywordDetection
+            },
+            speechDetection: @escaping @Sendable () async throws -> (windows: Int, threshold: Double) = {
+                ModelResourcePreferences().speechDetection
+            },
             decodeResources: @escaping @Sendable (String) throws -> ModelResourceViewSnapshot,
             makeVoice: @escaping @MainActor (ActionsVoiceHost) throws -> ActionsVoiceExecution
         ) {

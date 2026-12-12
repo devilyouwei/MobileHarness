@@ -1,5 +1,7 @@
 # Web page actions
 
+The connected Web assembly constructs the browser and workspace renderer, then attaches both window kinds to the same App binding.
+
 [Development guide](../../AGENTS.md)
 
 ## Public interface and ownership

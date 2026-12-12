@@ -1,5 +1,14 @@
 import Foundation
 
+public enum CameraActions {}
+
+extension UIActions {
+    public enum PoseError: Error, Equatable, Sendable, ActionExecutionFailureProviding {
+        case invalidPayload
+        public var executionFailureCode: ActionExecutionFailureCode { .invalidArguments }
+    }
+}
+
 public struct PreviewImageID: RawRepresentable, Hashable, Sendable {
     public let rawValue: String
     public init?(rawValue: String) {

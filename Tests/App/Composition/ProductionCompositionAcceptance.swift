@@ -48,6 +48,8 @@
                 try scope.page(route, menu: menu) { Text("Document") }
                 try scope.window(kind) { _ in AnyView(Text("Document")) }
             }
+            let disabled = ActionAppBinding(EditorActionApp.self, []).installingSurfaces(contribute)
+            try require(disabled.surfaceInstaller == nil, "A disabled App contributed native surfaces")
             try windows.register(kind) { _ in AnyView(EmptyView()) }
             do {
                 try scope.install(contribute)
@@ -183,6 +185,20 @@
                 try require(services.registry.ui() === services.uiContainer, "UI scope mismatch")
                 try require(
                     composition.features.navigation === services.uiContainer.navigation.state, "Navigation not wired")
+                let windows = services.uiContainer.windows
+                let probe = WindowContent(rawValue: "acceptance-probe")
+                try windows.register(probe) { _ in AnyView(EmptyView()) }
+                try windows.unregister(probe)
+                for kind in [
+                    WindowContent.camera, .web, .artifact, EditorPresentation.windowContent,
+                    VimPresentation.windowContent,
+                ] {
+                    do {
+                        try windows.register(kind) { _ in AnyView(EmptyView()) }
+                        try windows.unregister(kind)
+                        throw CompositionAcceptanceFailure.assertion("Missing production renderer: \(kind.rawValue)")
+                    } catch WindowError.busy {}
+                }
                 let navigation = composition.features.navigation
                 let menus = navigation.settingsPages.map(\.id)
                 try require(

@@ -249,6 +249,15 @@ public actor VimService: ArtifactStreaming {
             let path = try args["path"].map { try VimMachine.path($0) }
             var machine = session.machine()
             try machine.split(orientation, path: path, empty: false)
+            if let rawLine = args["line"] {
+                try machine.requireBuffer()
+                guard let line = Int(rawLine), (1...machine.buffer.lineCount).contains(line) else {
+                    throw VimError.invalidArgument("line must be between 1 and " + String(machine.buffer.lineCount))
+                }
+                machine.cursor = .init(line: line - 1, column: 0)
+                machine.window.curswant = 0
+                machine.window.top = max(0, line - 1 - machine.viewportHeight / 2)
+            }
             return try await commit(&session, machine, operation: "splitWindow")
         case "focusWindow":
             try session.validate(args["reference"])
@@ -405,14 +414,22 @@ public actor VimService: ArtifactStreaming {
     // MARK: Commit
 
     /// Commit a candidate machine state: persist changed files, run write effects and return a receipt.
-    func commit(_ session: inout VimSession, _ machine: VimMachine, operation: String) async throws -> String {
+    func commit(_ session: inout VimSession, _ machine: VimMachine, operation: String, target: String? = nil)
+        async throws -> String
+    {
         var state = machine.state
         let effects = state.effects
         state.effects = []
         let files = state.textFiles
         var saved = false
         let entry = state.entry
-        let textChanged = files != session.committedFiles || entry != session.state.entry
+        // Swift String equality is canonically equivalent; a literal replacement can change only UTF-8 spelling.
+        let textChanged =
+            entry != session.state.entry || files != session.committedFiles
+            || state.changedPaths.contains { path in
+                guard let old = session.committedFiles[path], let new = files[path] else { return false }
+                return !old.utf8.elementsEqual(new.utf8)
+            }
         if textChanged {
             do {
                 session.generation = try await workspace.commitDraft(
@@ -420,6 +437,7 @@ public actor VimService: ArtifactStreaming {
             } catch is WorkspaceDraftConflict {
                 throw VimError.staleReference
             }
+            session.invalidateReads(changedFrom: session.committedFiles, to: files)
             session.committedFiles = files
         }
         state.files = files
@@ -431,8 +449,12 @@ public actor VimService: ArtifactStreaming {
         }
         session.sequence += 1
         session.lastOperation = operation
-        let receipt = receipt(
+        var receipt = receipt(
             &session, operation: operation, changes: machine.changedRanges, saved: saved, textChanged: textChanged)
+        if let target {
+            receipt.path = target
+            receipt.revision = machine.revisionToken(for: target)
+        }
         sessions[session.editorID] = session
         publish(session.editorID)
         return try encode(receipt)
@@ -444,7 +466,8 @@ public actor VimService: ArtifactStreaming {
         let outcome: String
         let reference: String
         let mode: String
-        let path: String?
+        var path: String?
+        var revision: String? = nil
         let cursor: VimPositionFacts?
         let changedRanges: [[String: String]]
         let saved: Bool?

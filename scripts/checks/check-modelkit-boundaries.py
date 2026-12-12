@@ -255,7 +255,7 @@ integration_sources = {source for values in module_sources.values() for source i
 
 
 for target_name, path, dependencies in (
-    ('FunctionContracts', 'MobileHarness/Actions/Support/Contracts', set()),
+    ('FunctionContracts', 'MobileHarness/Actions', set()),
     ('ExecutionRuntime', 'MobileHarness/Actions/Support', {'FunctionContracts'}),
     ('CallRuntime', 'MobileHarness/Actions/Support', {'FunctionContracts', 'ExecutionRuntime'}),
 ):
@@ -555,6 +555,12 @@ for retired in ('ActionModules.swift', 'ToolModules.swift'):
 assembly = (actions_root / 'Composition/BehaviorAssembly.swift').read_text()
 if 'CapabilityModules.builtIn' not in assembly or 'CapabilityCatalog(modules:' not in assembly or 'bindings.actions' not in assembly or 'bindings.tools' not in assembly or 'BehaviorProtocolBindings.bind' not in assembly:
     errors.append('BehaviorAssembly must project both registries from one business-domain catalog')
+policy_binding = (actions_root / 'Composition/BehaviorProtocolBindings.swift').read_text()
+if any(re.search(rf'\b{re.escape(entry.stem)}\b', policy_binding) for entry in tree_root.rglob('*ActionApp.swift')):
+    errors.append('Tool result policies must be discovered without naming concrete Apps in the binder')
+navigation_observer = (tree_root / 'UI/Navigation/UINavigationObservation.swift').read_text()
+if re.search(r'\bUIContainer\b', navigation_observer):
+    errors.append('The navigation State reader must receive only read access to approved facts')
 # Generic Support cannot depend on concrete production catalogs or own native services.
 for source in (actions_root / 'Support').rglob('*.swift'):
     if 'Contracts' in source.relative_to(actions_root / 'Support').parts:
@@ -1258,7 +1264,7 @@ for source in (ROOT / 'MobileHarness/Agents/Support/Core/Input').rglob('*.swift'
         raise SystemExit(f'Agent-domain value in generic input contracts: {source.relative_to(ROOT)}')
 for name, path in [
     ('SpeechPhase', 'Agents/SpeechPerception/Workflow/SpeechListeningPolicy.swift'),
-    ('PoseObservation', 'Actions/Support/Contracts/PoseObservation.swift'),
+    ('PoseObservation', 'Actions/Tree/NexArm/Tracking/PoseObservation.swift'),
 ]:
     source = ROOT / 'MobileHarness' / path
     if not source.is_file() or not re.search(r'\b(?:struct|enum) ' + name + r'\b', source.read_text()):

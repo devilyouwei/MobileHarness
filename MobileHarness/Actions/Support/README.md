@@ -4,7 +4,7 @@ Support supplies the contracts, declaration adapters and runtime used by every A
 
 ## Ownership and compilation
 
-Package.swift selects sources explicitly. Function and Shell compile into ExecutionRuntime. Call supplies the CallRuntime adapters. The module root declares the authoring macros.
+Package.swift selects sources explicitly. Domain-specific contracts compile from their owning [Tree directories](../Tree/README.md) into FunctionContracts. Function and Shell compile into ExecutionRuntime. Call supplies the CallRuntime adapters. The module root declares the authoring macros.
 
 | Directory | Target | Responsibility and dependencies |
 | --- | --- | --- |

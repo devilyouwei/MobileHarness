@@ -78,3 +78,28 @@ The app runtime defaults to Vim for the [physical-device trial](../requirements/
 | iOS builds | All five simulator schemes passed. The signed device build and packaged resource checks passed. |
 | Device installation | `devicectl` confirmed installation on an iPhone 17 Pro. In-app Writer behavior awaits hands-on validation. |
 | Research runner and real-model experiments | Not run. |
+
+## Read-scoped literal replacement
+
+Native service coverage includes hidden buffers, undo, overlapping readable ranges, clipped source, stale and evicted references, empty replacements and no-op receipts. The Writer fixture passes quotes, a literal backslash, a newline, Chinese, $1, & and <Esc> through a model tool call to a published file. It uses an earlier read after switching files and a rejected keys call, and queries the real temporary SQLite tool history.
+
+The paired experiment uses synthetic bubble games, qwen4-max at temperature zero, a 14-request limit per case, reference Vim and Chromium. Each cell has one model run. The first scoring pass required exact status text after ten misses. Both difficulty outputs added a running miss count and were marked failed. Replaying the same saved outputs with a moving bubble probe verified ongoing movement at ten misses and stopped movement at eleven. The corrected check also verifies increasing speed, more spawns over equal time windows, or horizontal spread, rising motion and click removal for the layout case. The synthetic protocol does not exercise the iOS App. The [raw requests, outputs and original scores](../../experiments/writer/results/bubble-repairs-paired-20261212.json) and [gameplay replay](../../experiments/writer/results/bubble-repairs-behavior-20261212.json) are retained separately.
+
+| Goal | Tool set | First edit changed source | Requests | Failed calls | Gameplay |
+| --- | --- | --- | ---: | ---: | --- |
+| Difficulty and miss limit | Prompt only | Yes | 10 | 1 | Passed |
+| Difficulty and miss limit | With replace | Yes | 10 | 1 | Passed |
+| Bubble layout | Prompt only | Yes | 10 | 0 | Passed |
+| Bubble layout | With replace | Yes | 7 | 0 | Passed |
+
+Engineering validation passed with scripts/check.sh and the focused service and SQLite Writer tests. All five schemes in scripts/build-ios.sh built successfully. Three offline Writer runner tests passed with Playwright, including positive and negative browser controls. Physical-device installation and acceptance were outside this run.
+
+## Visible tab comparison
+
+The service fixture exercised sixteen panes showing different lines in a shared Unicode buffer, the 8 KiB combined limit, weighted allocation, focus changes, empty panes, shared revisions and rollback on invalid line, stale reference and exhausted window capacity. A scripted Writer opened HTML, CSS and JavaScript in three panes and checked the actual dynamic system message. Both focused tests passed.
+
+The opt-in `writerLiveCSSAndJSSplitComparison` case used qwen4-max and a synthetic two-file comparison on the macOS test host. Its five control calls were `workspace.open`, `workspace.open`, `openBuffer`, `splitWindow` and `finish`. The vertical split opened game.js at line 1. The immediately following request contained both CSS and JavaScript source, and the model identified both widths as 320. The run made no file edits. The fixture records tool arguments and request messages in its per-run temporary directory.
+
+All five iOS simulator build schemes passed. The three offline Writer runner regressions passed with Chromium, including the gameplay controls. Physical-device acceptance was not run.
+
+The first full engineering run exceeded the static Vim guide budget in both languages and timed out in one channel scheduler seed. After shortening the guides, the isolated budget and scheduler reruns passed. The final `./scripts/check.sh` passed both phases with the original 6,900-byte guide budget. Loaded Vim added 6,667 bytes in English and 6,784 in Simplified Chinese.

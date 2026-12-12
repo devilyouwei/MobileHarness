@@ -31,3 +31,5 @@ Read larger ranges instead of paging the cursor view. Results stay valid while t
 ```xml
 <Vim.Files.viewLines path="game.js" line="1" count="200"/>
 ```
+
+For a literal edit, pass this read reference and the shortest unique source fragment to replaceText. Omit the displayed line numbers.

@@ -131,7 +131,7 @@ public final class VimActionApp: ActionAppLifetimeProviding, CompiledActionApp {
         name: "splitWindow",
         parameters: [
             .init("reference"), .init("orientation", values: ["horizontal", "vertical"]),
-            .init("path", required: false),
+            .init("path", required: false), .init("line", type: .integer, required: false),
         ], timeout: .seconds(30))
     public func splitWindow(invocation: any FunctionInput) async throws -> String {
         try await service.handle(invocation)

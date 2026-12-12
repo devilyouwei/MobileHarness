@@ -1,9 +1,28 @@
 #if os(iOS)
+    import StorageFiles
     import SwiftUI
     import UI
 
-    @MainActor enum WebAssembly {
-        static func install(
+    @MainActor struct WebAssembly {
+        let browser: WebExecutionService
+        let workspace: WebWorkspaceRenderer
+        let binding: ActionAppBinding
+
+        init(
+            ui: UIContainer, disk: DiskFileStore, language: @escaping @Sendable () -> AppLanguage,
+            source: @escaping WebWorkspaceRenderer.Source
+        ) {
+            let browser = WebExecutionService.make(windows: ui.windows, pages: ui.web)
+            let workspace = WebWorkspaceRenderer(
+                pages: ui.web, windows: ui.windows, disk: disk, source: source, language: language)
+            self.browser = browser
+            self.workspace = workspace
+            binding = WebActionApp.bind(web: browser, ui: ui, workspaceRenderer: workspace).installingSurfaces {
+                try Self.install(in: $0, pages: ui.web, browser: browser, workspace: workspace)
+            }
+        }
+
+        private static func install(
             in installation: AppSurfaceInstallation, pages: WebPageContainer,
             browser: WebExecutionService, workspace: WebWorkspaceRenderer
         ) throws {

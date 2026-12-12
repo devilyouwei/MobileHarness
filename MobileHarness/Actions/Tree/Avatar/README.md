@@ -2,6 +2,8 @@
 
 [Development guide](../../AGENTS.md)
 
+This directory owns [UIFeedbackTypes](UIFeedbackTypes.swift), [UIPresentationTypes](UIPresentationTypes.swift). These public contracts compile in FunctionContracts.
+
 ## Public interface and ownership
 
 AvatarActionApp is the only public Node for this App. Its annotated instance methods expose direct `Avatar.member` addresses. Loading `Avatar` exposes its direct Actions and States, with no intermediate module. Private implementation services receive the same injected business/native owners and retain their original resource, cancellation and cleanup responsibilities. They publish no second Node or declaration catalog.
@@ -85,7 +87,7 @@ Agents authorizes calls before Gateway admission. Actions owns execution and UI 
 | [CaptionControlCommands.swift](CaptionControlCommands.swift) | Validate caption arguments and invoke the presentation port. |
 | [ConversationPresentation.swift](Presentation/ConversationPresentation.swift) | Track recognition and reply identities and reject stale or cancelled updates. |
 | [ConversationPresentationController.swift](Presentation/ConversationPresentationController.swift) | Deliver accepted text and voice state and join expression acknowledgments. |
-| [VoicePresentationHandling.swift](../../Support/Contracts/VoicePresentationHandling.swift) | Declare the session presentation interface. |
+| [VoicePresentationHandling.swift](../Speech/VoicePresentationHandling.swift) | Declare the session presentation interface. |
 | [VoiceIndicatorCommands.swift](VoiceIndicatorCommands.swift) | Validate voice status and submit it for display. |
 
 SpeechPerception replaces or finalizes the user transcript. ASR and typed home input can update the user slot while Assistant continues appending to the current reply. A beginReplyTurn for a different user turn retires the previous reply and clears its slot. The UI keeps the latest 32 retired reply turn IDs to fence a delayed begin. Reply fragments also require the active caption owner.

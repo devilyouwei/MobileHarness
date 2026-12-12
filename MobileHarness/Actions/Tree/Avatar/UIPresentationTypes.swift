@@ -16,15 +16,4 @@ extension UIActions {
         case invalidTarget
         public var executionFailureCode: ActionExecutionFailureCode { .invalidArguments }
     }
-
-    public enum PoseError: Error, Equatable, Sendable, ActionExecutionFailureProviding {
-        case invalidPayload
-        public var executionFailureCode: ActionExecutionFailureCode { .invalidArguments }
-    }
-
-    public enum PresentationError: Error, Equatable, Sendable, ActionExecutionFailureProviding {
-        case invalidText
-        case invalidCall
-        public var executionFailureCode: ActionExecutionFailureCode { .invalidArguments }
-    }
 }

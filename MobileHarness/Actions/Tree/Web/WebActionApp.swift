@@ -5,6 +5,8 @@ import UI
 
 @Node(path: "Web", doc: "Web")
 public final class WebActionApp: CapabilityModule, CompiledActionApp {
+    static let returningTools: ReturningTools = .all
+
     static func bind(
         web: (any WebCapability)?,
         ui: UIContainer?,

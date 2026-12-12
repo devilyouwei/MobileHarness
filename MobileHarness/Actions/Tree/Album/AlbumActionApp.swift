@@ -4,6 +4,8 @@ import UI
 
 @Node(path: "Album", doc: "Album")
 public final class AlbumActionApp: CapabilityModule, CompiledActionApp {
+    static let returningTools: ReturningTools = .only(["list"])
+
     static func bind(
         ui: UIContainer?,
         albumWindow: AlbumWindowService?

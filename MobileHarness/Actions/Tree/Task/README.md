@@ -2,6 +2,8 @@
 
 [Actions development guide](../../AGENTS.md)
 
+This directory owns [ForegroundTaskAccess](ForegroundTaskAccess.swift). These public contracts compile in FunctionContracts.
+
 Task owns the foreground goal and its visible lifecycle. `TaskActionApp` reflects the current task and routes begin/finish through the host task owner. [ForegroundTaskTransition.swift](ForegroundTaskTransition.swift) decides whether to begin, replace, complete or request deferred completion. The host applies the transition in its originating conversation transaction. The same journal supplies recovery, input association and task progress presentation. UI renders the supplied presentation; it does not own task state. Loading or unloading this Node changes prompt visibility only.
 
 ## Public interface

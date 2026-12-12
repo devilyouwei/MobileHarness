@@ -35,4 +35,7 @@ Track each phase here. The [verification record](../../docs/validation/Action-Ap
 
 ### Physical-device acceptance for P5.5
 
-- [ ] On an unlocked test iPhone with the required peripherals, verify Camera capture and release, microphone capture and cancellation, and NexArm connection, motion cancellation and shutdown. Record permissions, hardware and observations in the [verification record](../../docs/validation/Action-App-Cohesion.md).
+- [x] Camera preview opened, the green camera indicator cleared after closing, and reopening restored a responsive preview on the installed iPhone build.
+- [x] Speech detection produced live feedback and returned to its idle button after cancellation.
+- [ ] Confirm the microphone indicator clears after cancellation with other listening sessions stopped.
+- [ ] Verify NexArm connection, motion cancellation and shutdown with the peripheral present. Record device observations in the [verification record](../../docs/validation/Action-App-Cohesion.md#device-resource-handoff).

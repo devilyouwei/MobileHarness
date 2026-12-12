@@ -27,6 +27,10 @@
                 indexedPaths: { id in try await workspace.indexedFiles(id).map(\.path) })
         }
 
+        func binding(artifacts: ArtifactService) -> ActionAppBinding {
+            EditorActionApp.bind(artifacts: artifacts).installingSurfaces(editorPresentation.registerEditor)
+        }
+
         func connect(
             alternateWindow: @escaping @Sendable (String, String) -> String?,
             closeRenderWindow: @escaping @MainActor @Sendable (WorkspaceID) async throws -> Void,

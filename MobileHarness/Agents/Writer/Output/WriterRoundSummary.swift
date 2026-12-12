@@ -12,7 +12,9 @@ enum WriterRoundSummary {
         let args = (try? ToolCallParser.decodeArguments(Data(call.argumentsJSON.utf8)).mapValues(\.text)) ?? [:]
         let label: String
         switch call.name {
-        case "edit", "replace", "generateInsert", "keys", "ex", "insert": label = "File updated"
+        case "replace":
+            label = WriterToolGroup.changed(call.name, receipt: observation) ? "File updated" : "File unchanged"
+        case "edit", "generateInsert", "keys", "ex", "insert": label = "File updated"
         case "read": label = "File read"
         case "list": label = "Directory listed"
         case "workspace.search": label = "Project library searched"

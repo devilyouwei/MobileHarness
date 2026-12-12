@@ -2,6 +2,8 @@
 
 [Development guide](../../AGENTS.md)
 
+This directory owns [WindowCapabilities](WindowCapabilities.swift). These public contracts compile in FunctionContracts.
+
 ## Public interface and ownership
 
 Loading UI exposes Home window operations and the windows, components and screenshots States. The directory lists the available child summaries. Loading a child adds its bound declarations, localized documentation and State to that caller's context. Internal role tools address Island directly.

@@ -1,13 +1,15 @@
 <!-- path: Vim -->
 # Open a workspace
-Create a workspace, or resume one found in the Editor catalog, then read the active view:
+Create or resume a workspace, then inspect:
 ```xml
 <Vim.createWorkspace title="Example" entry="index.html"/>
 ```
 ```xml
 <Vim.inspect/>
 ```
-Context shows the mode, cursor, numbered viewport lines, a short file tree overview (tree), treeRevision and a reference. Pass that reference to the next editing call; every receipt returns a new one. If a call reports staleReference, inspect again.
+Compare with splitWindow(path?, line?). All tab panes are visible. Cursor edits target the focused pane.
+
+Context includes mode, cursor, numbered source, tree, treeRevision and reference. Use the latest reference. Inspect on staleReference.
 
 # Navigate and edit
 Move with search or line numbers, then change text with keys. Each keys call must end in Normal or Visual mode:
@@ -24,7 +26,7 @@ Insert source containing `<`, such as HTML, with insert. The text is literal:
 ```
 Undo with `u`, repeat the last change with `.`. Use `"_d` to delete without replacing the unnamed register.
 
-A command that fails the way it does in Vim, such as a pattern that is not found, returns `outcome="error"` with Vim's message and changes nothing. It is a result, not a failure: read the message, adjust the pattern or command and continue.
+On `outcome="error"`, read the Vim message and correct the command.
 
 # Files, buffers and windows
 Open another file in the active window with openBuffer, or use `:e path`, `:sp path` and `:tabnew path` in ex. A path that does not exist becomes an empty file. Load Vim.Files to create, move, delete or search files.

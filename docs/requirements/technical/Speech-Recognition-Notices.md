@@ -36,7 +36,7 @@ Any other failure, such as an unavailable locale model, a missing parameter, a m
 | `Agents/SpeechPerception/Workflow/SpeechRecognitionWorkflow.swift` | Publishes notices instead of failures for classified errors. |
 | `Agents/SpeechPerception/SpeechPerceptionAgent.swift` | Grants `UI.Toast.show` and `Expression.express` as internal tools. |
 | `SpeechPerception.bundle/Notices*.json` | Localized notice texts. |
-| `Actions/Support/Contracts/ExpressionTypes.swift`, `Actions/Tree/Expression`, `UI/Conversation` | The `confused` emotion and its eye pose. |
+| `Actions/Tree/Expression/ExpressionTypes.swift`, `Actions/Tree/Expression`, `UI/Conversation` | The `confused` emotion and its eye pose. |
 
 ## Acceptance
 

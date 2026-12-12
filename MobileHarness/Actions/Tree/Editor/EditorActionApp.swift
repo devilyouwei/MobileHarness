@@ -21,6 +21,8 @@ public enum EditorStatePublication {
 
 @Node(path: "Editor", doc: "Editor")
 public final class EditorActionApp: CapabilityModule, CompiledActionApp {
+    static let returningTools: ReturningTools = .all
+
     static func bind(
         artifacts: (any ArtifactCapability)?
     ) -> ActionAppBinding {

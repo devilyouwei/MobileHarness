@@ -6,6 +6,7 @@ import UI
 
 @Node(path: "Camera", doc: "Camera")
 public final class CameraActionApp: CapabilityModule, CompiledActionApp {
+    static let returningTools: ReturningTools = .except(["performAlbum"])
 
     static func bind(
         vision: VisionContainer?,

@@ -66,3 +66,43 @@ func writerSingleDelegatePublishesAndCompletes() async throws {
     #expect(result["status"] as? String == "completed")
     #expect(result["passed"] as? Bool == true)
 }
+
+/// A seeded two-file comparison through the real provider and Vim. Capture the request following the split.
+@Test(.actionCatalog, .enabled(if: ProcessInfo.processInfo.environment["MH_WRITER_SPLIT_SMOKE"] == "1"))
+func writerLiveCSSAndJSSplitComparison() async throws {
+    let env = ProcessInfo.processInfo.environment
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("writer-split-" + UUID().uuidString)
+    let config = [
+        "MH_WRITER_EVAL_API_URL": try #require(env["MH_SMOKE_API_URL"]),
+        "MH_WRITER_EVAL_API_KEY": try #require(env["MH_SMOKE_API_KEY"]),
+        "MH_WRITER_EVAL_MODEL": try #require(env["MH_SMOKE_MODEL"]),
+        "MH_WRITER_EVAL_SECONDS": "120",
+    ]
+    let seed = WriterPromptSeed(
+        name: "board", title: "Board", entry: "index.html",
+        files: [
+            "index.html": "<link rel=stylesheet href=style.css><div class=board></div><script src=game.js></script>",
+            "style.css": ".board { width: 320px; }", "game.js": "const boardWidth = 320;",
+        ])
+    var scenario = WriterPromptCase(
+        id: "split-comparison",
+        goal:
+            "Open the referenced workspace. Open style.css in the current window. Use splitWindow to show game.js at line 1 in a vertical split. Compare the two widths from both visible panes, then finish with an explanation.",
+        entry: seed.entry)
+    scenario.seeds = [seed]
+    scenario.resumeSeed = seed.name
+    scenario.requiredCommands = ["splitWindow"]
+    let result = try await writerPromptCase(scenario, env: config, root: root, requestLimit: 9, editingBackend: .vim)
+    print("Split comparison evidence: " + root.appendingPathComponent("requests.json").path)
+    #expect(result["status"] as? String == "completed")
+    #expect(result["passed"] as? Bool == true)
+    let trace = try #require(result["requestTrace"] as? [[String: String]])
+    let index = try #require(trace.firstIndex { $0["firstTool"] == "splitWindow" })
+    let json = try #require(trace.dropFirst(index + 1).first?["messagesJSON"])
+    let messages = try #require(JSONSerialization.jsonObject(with: Data(json.utf8)) as? [[String: String]])
+    let state = try #require(messages.last?["content"])
+    #expect(messages.last?["role"] == "system")
+    #expect(
+        state.contains("otherViewports") && state.contains(".board { width: 320px; }")
+            && state.contains("const boardWidth = 320;"))
+}
