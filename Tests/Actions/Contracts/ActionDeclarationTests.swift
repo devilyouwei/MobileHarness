@@ -366,7 +366,7 @@ private final class RecordingSystemSession: SystemSession, @unchecked Sendable {
             ]))
     #expect(!CapabilityModules.apps.contains { ["System", "Shell"].contains($0.id) })
     #expect(root.children.isEmpty)
-    #expect(root.instructions["en"]?.contains("<load") == true)
+    #expect(root.instructions["en"]?.contains("[[load]]") == true)
 
     let list = AlbumActionApp.listDeclaration
     let app = try ActionCapabilityNode(
@@ -423,7 +423,7 @@ private final class RecordingSystemSession: SystemSession, @unchecked Sendable {
         #expect(CapabilityModules.instructions(for: path, language: "zh-Hans") == nil)
     }
     let chinese = try #require(CapabilityModules.instructions(for: "Settings.Bluetooth", language: "zh-Hans"))
-    #expect(chinese.contains("查找并连接设备") && chinese.contains("<Settings.Bluetooth.readStatus/>"))
+    #expect(chinese.contains("查找并连接设备") && chinese.contains("[[Settings.Bluetooth.readStatus]]"))
     let english = try #require(CapabilityModules.instructions(for: "Settings.Bluetooth", language: "en"))
     #expect(CapabilityModules.instructions(for: "Settings.Bluetooth", language: "fr") == english)
     let translations = try ActionLocalization.translations(for: [ArtifactFiles.viewLinesDeclaration])

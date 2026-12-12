@@ -1,16 +1,6 @@
 <!-- path: Expression -->
-# Show an emotion
-Use express for a brief reaction; it restores the base expression afterwards. Use setExpression for a mood that should persist, and clear it when done:
-```xml
-<Expression.express emotion="smile"/>
-```
-To hold an emotion while other work runs, wrap that work in a paired call; the expression is restored when it ends:
-```xml
-<Expression.express emotion="thinking">
-  <wait time="1"/>
-</Expression.express>
-```
-Nested calls override the outer one and the outer returns afterwards. clear is only valid for setExpression.
+# Show emotion
+[[Expression.express]](emotion="smile") shows a brief reaction. A scoped expression restores the outer expression when it ends. For a persistent mood use [[Expression.setExpression]] and clear it with emotion=clear.
 
-# Loading and waiting indicators
-setLoading and setReplyWaiting show progress, not completion. Pair them with real task progress and turn them off when it ends. Read Expression.current to see base, effective and overridden state.
+# Progress indicators
+Tie [[Expression.setLoading]] and [[Expression.setReplyWaiting]] to real progress and turn them off at completion. Check Expression.current for effective and base states.

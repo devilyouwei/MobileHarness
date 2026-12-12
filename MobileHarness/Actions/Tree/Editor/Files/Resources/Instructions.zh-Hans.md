@@ -1,13 +1,6 @@
 <!-- path: Editor.Files -->
-# 先读后改
-不要凭记忆编辑。先查看范围,再用最新引用编辑:
-```xml
-<Editor.Files.viewLines path="{path}"/>
-```
-```xml
-<Editor.Files.replaceText path="{path}" reference="{reference}" oldText="{oldText}" newText="{newText}"/>
-```
-findText 用于跨文件定位代码。多处互不重叠的修改用 applyEdits 一次提交。文件变化后先重新查看再使用新引用。Writer 通过 prepareEdit 生成内容;Assistant 自己提供文本。编辑完成后保存工作区。
+# 定位并编辑源码
+[[Editor.Files.findText]] 定位代码，[[Editor.Files.viewLines]] 读取后再 [[Editor.Files.replaceText]]，传入返回的 reference 和唯一原文。内容变化后重新读取。多处不重叠改动用 [[Editor.Files.applyEdits]]。
 
-# 创建、移动与删除
-创建文件时带上内容;移动和删除只能在读取所有受影响文件之后进行。入口文件不能删除。
+# 管理文件
+[[Editor.Files.createFile]] 可带文件内容。[[Editor.Files.moveFile]] 或 [[Editor.Files.deleteFile]] 前先读受影响的文件。入口文件不能删除。

@@ -6,6 +6,8 @@ CameraAssembly constructs the native album handler and attaches the capture wind
 
 This directory owns [CameraCapabilities](CameraCapabilities.swift). These public contracts compile in FunctionContracts. CameraAssembly supplies the capture lease definition and native stop callback.
 
+The capture guide distinguishes opening the preview from requesting a photo. For a photo, the caller queues open and a single timed capture on the Camera channel in one response, or just capture when the preview is ready. The guide suggests three seconds unless the user specifies another delay. Review and save use the capture receipt.
+
 ## Public interface and ownership
 
 CameraActionApp is the only public Node for this App. Its annotated instance methods expose direct `Camera.member` addresses. Loading `Camera` exposes its direct Actions and States, with no intermediate module. Private implementation services receive the same injected business/native owners and retain their original resource, cancellation and cleanup responsibilities. They publish no second Node or declaration catalog.

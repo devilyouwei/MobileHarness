@@ -8,7 +8,7 @@ Tests for the Agent lifecycle, role and evaluation capabilities of this director
 
 - [WriterAgentTests.swift](WriterAgentTests.swift) covers live workspace activity, terminal markers, inherited selection, repeated entry, request ownership, Writer lifecycle behavior and the app runtime's backend default and overrides.
 
-[WriterEvaluationRunnerTests.swift](WriterEvaluationRunnerTests.swift) owns deterministic regressions of the communication helpers and a single-model, single-task smoke of at most eight requests (off by default). Multi-case and multi-model comparisons belong to experiments.
+[WriterEvaluationRunnerTests.swift](WriterEvaluationRunnerTests.swift) owns deterministic regressions of the communication helpers and a single-model, single-task smoke of at most eight requests (off by default). The optional `MH_WORKFLOW_GUIDE_SMOKE=1` case exercises literal replacement with angle brackets and an ampersand through the native editing tools. Multi-case and multi-model comparisons belong to experiments.
 
 [WriterWorkflowTests.swift](WriterWorkflowTests.swift) uses a scripted model to verify the control and content flows, recovery, cancellation, commit, tool pairing and isolated history across workspace switches. It keeps the AppWorkflowTests compilation boundary and installs production declarations with that target's WorkflowCatalogFixture. Cancellation waits have deadlines and join the task's terminal state, and initialization failures cannot loop forever.
 

@@ -797,8 +797,10 @@ private func photographyAcceptance(
         #expect(archive.current.turns.last?.modelRequests?.count == 2)
         #expect(archive.current.turns.first?.generationRounds?.count == (rejectFirst ? 4 : 3))
         let calls = await stub.requests
-        #expect(calls[0].messages.contains { $0.role == .system && $0.content.contains("<Camera.takePhoto") } == false)
-        #expect(calls[start + 1].messages.contains { $0.role == .system && $0.content.contains("<Camera.takePhoto") })
+        let initialTree = try #require(try mountedContext(0).components(separatedBy: "\n\n# System").last)
+        let loadedTree = try #require(beforeCapture.components(separatedBy: "\n\n# System").last)
+        #expect(!initialTree.contains("- `<Camera.takePhoto"))
+        #expect(loadedTree.contains("- `<Camera.takePhoto"))
         #expect(calls[start + 2].messages.contains { $0.role == .assistant && $0.content.contains("<Task.begin") })
         // A later human input while the goal is set keeps its entry round too.
         #expect(calls[start + 3].messages.contains { $0.role == .assistant && $0.content.contains("<Task.begin") })

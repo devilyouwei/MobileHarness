@@ -1,4 +1,5 @@
 import AgentCore
+import ExecutionRuntime
 import Foundation
 import FunctionContracts
 import ModelKit
@@ -587,4 +588,75 @@ func wakeNameOrEditedKeywordInterruptsTheReplyAlreadyInProgressOnce(personalName
     try await agent.receiveSpeechActivity(input, .init(.vadProgress, generation: "one", sequence: 3000))
     #expect(coordinator.isSpeaking)
     await agent.stop()
+}
+
+@Test(.actionCatalog, arguments: [false, true])
+func writerReportWakesAnIdleConversationOnce(fullDuplex: Bool) async throws {
+    let session = UUID().uuidString
+    let coordinator = ListeningCoordinator(judge: nil, dialogs: nil, sessionID: session)
+    let context = try AgentContextRepository(
+        agent: .assistant, scope: UUID().uuidString, state: AssistantContextState())
+    let summary = "The game is ready."
+    let model = ScriptedChat([.success(summary)])
+    let agent = try AssistantAgent(
+        actionSessions: try publicActionSessions(), fullDuplex: fullDuplex, speechSessionID: session,
+        presentsReply: true, chat: model, listening: coordinator, quietTimeout: { 1 }, context: context)
+    let speech = try await bindSpeechRequests(agent)
+    try await agent.start()
+    let captions = Mutex((policy: ConversationPresentation(), text: ""))
+    let pump = Task {
+        for try await envelope in FixtureGenerationOutputs(agent: agent) {
+            guard case .actionCall(let call) = envelope.output else { continue }
+            captions.withLock { state in
+                switch call.actionPath.description {
+                case "Avatar.beginReplyTurn":
+                    if state.policy.accept(envelope.executionContext, update: .beginReply) { state.text = "" }
+                case "Avatar.print":
+                    if state.policy.accept(envelope.executionContext, update: .reply) {
+                        state.text += call.parameters["text"] ?? ""
+                    }
+                default: break
+                }
+            }
+        }
+    }
+    defer { pump.cancel() }
+    let parent = AgentInput(id: UUID().uuidString, sessionID: session, payload: .text("Make a game"))
+    let dialog = try await context.snapshot().state.history.current.id
+    func report(origin: String) async throws -> AgentInput {
+        let request = AgentTaskRequest(text: "Make a game")
+        _ = try await agent.communicate(request.message, parent: parent, to: .writer, originDialog: origin)
+        let scope = AgentTaskScope(
+            id: request.id, requester: .assistant, executor: .writer, sessionID: session, execution: .background)
+        let content = try AgentTaskContent(
+            text: summary, stage: .completed, event: .init(sequence: 1, kind: .completed))
+        let result = try AgentTaskResponse(content.signal(.result, scope: scope, status: .succeeded))
+        let payload = InputPayload.observation(result.message)
+        return AgentInput(
+            id: try #require(content.event?.eventID), sessionID: session, payload: payload,
+            metadata: .init(payload: payload, source: "writer", incarnation: "live", origin: .agent, rootID: scope.id))
+    }
+    let old = try await report(origin: UUID().uuidString)
+    let current = try await report(origin: dialog)
+    try await agent.receiveSpeechActivity(parent, .init(.captureStarted, generation: "capture"))
+    try await agent.receiveSpeechActivity(parent, .init(.vadProgress, generation: "capture", sequence: 32))
+    try #require(!coordinator.isSpeaking)
+    try await agent.receive(old)
+    #expect(!coordinator.isSpeaking)
+    try await agent.receive(current)
+    try await until { captions.withLock { $0.text.contains(summary) } }
+    let caption = captions.withLock { $0.text }
+    #expect(await speech.requests.values.contains(caption))
+    #expect(captions.withLock { $0.policy.replyTurn?.id } == current.id)
+    #expect(coordinator.isSpeaking)
+    #expect(try await context.snapshot().state.speakingPolicy.enabled)
+    try await agent.receiveSpeechActivity(parent, .init(.vadProgress, generation: "capture", sequence: 33))
+    #expect(coordinator.isSpeaking)
+    try await agent.updateSpeakingFromHost(false)
+    try await agent.receive(current)
+    #expect(!coordinator.isSpeaking)
+    #expect(await speech.requests.count == 1)
+    #expect(model.requests.count == (fullDuplex ? 1 : 0))
+    await agent.stop()
+    try await pump.value
 }

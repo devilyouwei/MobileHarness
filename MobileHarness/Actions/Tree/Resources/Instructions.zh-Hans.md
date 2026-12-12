@@ -1,26 +1,12 @@
 <!-- path:  -->
-# 发现与加载能力
-先从子节点简介选择 App。加载改变下一次请求可见的上下文，加载后先查看新展开的 Actions、States 和子节点。更深节点或单个成员使用完整点分路径。
-```xml
-<load path="Editor"/>
-```
-查看子节点简介后，再调用：
-```xml
-<load path="Editor.Files"/>
-```
-展开的节点闲置或展开过多时会重新折叠，所以调用 Action 前，先确认它所在部分在当前树中仍是展开的；已折叠就重新加载该节点。指南中的 `{name}` 是占位符，必须替换为用户实际输入或观测结果。
+# 发现能力
+根据摘要选 App。[[load]](path="Editor") 后在下一轮查看成员，需要时再加载 Editor.Files。节点闲置收起后重新检查可见性。优先使用业务操作。
 
-# 保留上下文与联系同伴
-用 set 将短字符串存入 GlobalState。下次请求会显示更新后的字典。用 unset 删除对应的键。
-```xml
-<set key="selectedMedia" value="{mediaID}"/>
-```
-之后不再需要该值时：
-```xml
-<unset key="selectedMedia"/>
-```
-使用接收方的实际标识向另一个 Agent 发送消息。成功回执只表示消息已送达：
-```xml
-<send agent_id="{Agent 标识}" text="{消息内容}"/>
-```
-unload 释放对指定路径的加载。传入 recursive="true" 会一并释放该路径下独立加载的后代。默认情况下，独立加载的子节点和由其他加载路径提供的成员仍然可见。关闭窗口或断开设备请调用所属 App 的相应操作。优先使用语义 Action，再考虑通用 GUI 输入；根据回执和当前 State 判断结果。
+# 释放上下文
+[[unload]] 默认释放一次显式加载。recursive=true 释放动态分支；窗口与设备连接由各自的操作管理。
+
+# 记住一个值
+用 [[set]] 将观察到的 mediaID 等短字符串存在 selectedMedia。下一轮看 GlobalState，用完通过 [[unset]] 移除。
+
+# 委托
+[[send]] 使用对方真实标识和用户要求。送达回执只确认已送达，完成情况由对方报告。

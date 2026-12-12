@@ -2,7 +2,7 @@
 
 Writer accepts authenticated delegations, owns their execution records and drives a private chat loop. Actions owns the workspace State: the catalog page, the workspaces open for Writer's editor, the one it has selected and render evidence. Writer samples it before every request. Each new delegation starts in the workspace-entry layer, where it can search, open, create, close or delete workspaces. Opening or creating a workspace binds this delegation to it. The editing layer requires a matching live selection. A delegation may edit several workspaces in turn; every open workspace keeps its own editing session and windows.
 
-[Resources/Writer.bundle](Resources/Writer.bundle/) owns the role configuration, public descriptions, content and recovery prompts, and local tool translations.
+[Resources/Writer.bundle](Resources/Writer.bundle/) owns the role configuration, public descriptions, content and recovery prompts, and local tool translations. Assistant discovers website, browser app, game, drawing, diagram and document work through Writer’s localized public description. Writer’s private identity describes how it implements those deliverables within its workspace.
 
 ```mermaid
 flowchart TB

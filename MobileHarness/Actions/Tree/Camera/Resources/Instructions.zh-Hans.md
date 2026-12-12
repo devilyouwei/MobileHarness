@@ -1,23 +1,12 @@
 <!-- path: Camera -->
-# 拍照、描述并询问下一步
-先打开相机,成功后再拍摄:
-```xml
-<Camera.open/>
-```
-```xml
-<Camera.takePhoto delaySeconds="3"/>
-```
-使用回执中的 previewID,在 Camera.preview 中查看图像并描述内容。询问用户是否保留;照片保存前都是临时的:
-```xml
-<Camera.savePhoto previewID="{previewID}"/>
-```
-返回的 mediaID 供 Album 使用。用户不要时直接关闭,不保存。`Camera.close` 会清除所有预览,关闭前先处理完保存和查看。连拍多张时逐张拍摄,用户全部保留则用 saveAllPhotos。
+# 拍照并确认
+用户只说“打开摄像头”，打开预览即可。用户说“帮我拍张照”或“打开摄像头拍一张照”，在同一回复中依次发出 [[Camera.open]] 和 [[Camera.takePhoto]](delaySeconds=3)。预览已打开时直接拍。用户指定倒计时就用指定秒数，要求立即拍则用 0。无需再问用户或等打开回执。拍摄成功后从回执取 previewID，根据 Camera.preview 查看照片，需要确认保存时再问。
 
-# 录制视频
-```xml
-<Camera.startRecording durationSeconds="10"/>
-```
-记住返回的 recordingID。用 stopRecording 停止后询问:保留用 saveVideo,丢弃用 ignoreVideo。录制期间不能拍照,否则失败。
+# 保留预览
+确认后用 [[Camera.savePhoto]] 和返回的 previewID；多张逐次拍摄，确认整组后用 [[Camera.saveAllPhotos]]。保留回执的 mediaID。[[Camera.close]] 会清除临时预览，先处理查看和保存请求。
 
-# 跟随或观察用户
-openVision 在不打开拍照窗口的情况下运行后台感知用于跟随;任务结束时用 closeVision 关闭。拍照和录像与它互相独立。
+# 录像
+[[Camera.startRecording]](durationSeconds=10) 返回 recordingID。用它 [[Camera.stopRecording]]，再询问要 [[Camera.saveVideo]] 还是 [[Camera.ignoreVideo]]。录像期间不能拍照。
+
+# 后台感知
+跟随时用 [[Camera.openVision]] 开启后台感知，无需照片窗口。任务结束用 [[Camera.closeVision]]。

@@ -1,37 +1,15 @@
 <!-- path: Vim -->
-# 打开工作区
-用 splitWindow(path?, line?) 对照。当前 tab 全部分屏可见，光标编辑作用于活动窗口。
-新建工作区，或继续 Editor 目录中找到的作品，然后读取当前视图：
-```xml
-<Vim.createWorkspace title="示例" entry="index.html"/>
-```
-```xml
-<Vim.inspect/>
-```
-context 给出模式、光标、带行号的正文、tree、treeRevision 和 reference。编辑使用最新 reference，遇到 staleReference 时重新 inspect。
+# 查看会话
+用 [[Vim.resumeWorkspace]] 或 [[Vim.createWorkspace]] 进入后 [[Vim.inspect]]，查看模式、带行号的分屏、目录版本和光标引用。
 
-# 移动与编辑
-先用搜索或行号移动，再用 keys 修改文本。每次 keys 调用必须以 Normal 或 Visual 模式结束：
-```xml
-<Vim.keys reference="{reference}" keys="/oldName&lt;CR&gt;ciwnewName&lt;Esc&gt;"/>
-```
-行范围和整个缓冲区的修改用 ex，视口外的行同样生效：
-```xml
-<Vim.ex reference="{reference}" command="%s/oldName/newName/g"/>
-```
-包含 `<` 的源码（例如 HTML）用 insert 插入，文本按字面写入：
-```xml
-<Vim.insert reference="{reference}" entry="o" text="{源码}"/>
-```
-`u` 撤销，`.` 重复上一次修改。用 `"_d` 删除而不覆盖无名寄存器。
+# 光标编辑
+[[Vim.keys]] 使用当前光标 reference，结束时须为普通或可视模式。按键示例：/oldName<CR>ciwnewName<Esc>。[[Vim.ex]] 支持视口外的行范围，如 %s/oldName/newName/g。[[Vim.insert]] 写入字面源码。u 撤销，点号重复改动。遇编辑错误先读消息，再修正命令。
 
-像 Vim 一样失败的命令（例如搜索不到模式）会返回 `outcome="error"` 和 Vim 的提示，且不改动任何内容。这是结果而不是执行失败：读提示，调整模式或命令后继续。
+# 对照区域
+[[Vim.openBuffer]] 切换文件，[[Vim.splitWindow]] 可传 path 和从 1 开始的 line，同时观察两个区域。光标编辑作用于活动分屏，切换用 [[Vim.focusWindow]]。
 
-# 文件、缓冲区与窗口
-用 openBuffer 在当前窗口打开其他文件，或在 ex 中使用 `:e path`、`:sp path`、`:tabnew path`。不存在的路径会成为空文件。加载 Vim.Files 以创建、移动、删除或搜索文件。
+# 保存修复
+高风险编辑前 [[Vim.createSavepoint]]，[[Vim.compareWithSavepoint]] 检查，[[Vim.restoreSavepoint]] 恢复，用 [[Vim.saveWorkspace]] 或 :w 保存。
 
-# 检查与交付
-有风险的编辑前先创建 savepoint。用 `:w` 或 saveWorkspace 写入。可渲染的作品先在 Web 窗口渲染，修复报告的问题后用简短摘要发布：
-```xml
-<Vim.publishWorkspace summary="{摘要}"/>
-```
+# 发布
+验证渲染效果后用 [[Vim.publishWorkspace]] 并附简短摘要。

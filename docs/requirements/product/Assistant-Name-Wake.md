@@ -39,6 +39,14 @@ Assistant exposes speaking as its Boolean conversation gate. Restore old listeni
 
 The semantic interruption Decision uses neutral input attribution and requires clear intent to stop the current reply immediately. Both language templates default to false for ambiguous speech and ordinary follow-ups.
 
+### Wake for a Writer report
+
+A report or question from a tracked Writer delegation in the current conversation reopens speaking through the host wake transition, including after capture inactivity. Full-duplex Assistant admits the original peer text once and answers with the result, blocker or question. Half-duplex presentation wakes when an eligible notice reaches playback. An internal input receipt, duplicate, superseded notice or report from another conversation does not wake the current conversation. Report wake uses no acoustic match, isolated-name acknowledgment or interruption. The normal inactivity timeout resumes after wake.
+
+A reply to a Writer report owns visible captions as well as speech. For an untagged report, use the validated event ID and sequence as the reply turn. Preserve the identity of an already tagged full-duplex input. A direct notice begins its own event turn and sends the spoken notice through the same speech and caption mapping. Exercise both modes against the presentation acceptance rules.
+
+Assistant Workflow owns report validation and dispatch in `AssistantChatPeerEvents.swift`; Assistant Input owns the shared speaking transition. The localized Assistant instructions cover how to relay outcomes. Exercise an inactivity timeout followed by a report, a stale origin, and duplicate delivery with the listening-mode fixtures.
+
 ## Confirmed interruption feedback
 
 The next user message contains only the actual inputs in its batch. The interrupted assistant reply carries its existing system marker in conversation history.

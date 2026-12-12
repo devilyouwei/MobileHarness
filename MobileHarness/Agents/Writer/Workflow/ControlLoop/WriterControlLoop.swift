@@ -438,7 +438,11 @@ public struct WriterControlLoop: Sendable {
         switch layer {
         case .workspaceEntry:
             let messages =
-                [ChatMessage(role: .system, content: try WriterWorkspaceEntryPrompt.system())]
+                [
+                    ChatMessage(
+                        role: .system,
+                        content: try WriterWorkspaceEntryPrompt.system(instructions: tools.entryInstructions))
+                ]
                 + ([goal] + requirements).map { ChatMessage(role: .user, content: $0) }
             return WriterContextWindow(messages, pinned: Set([goal] + requirements))
         case .editing(let workspaceID):

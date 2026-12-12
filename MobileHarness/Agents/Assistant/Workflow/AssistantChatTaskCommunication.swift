@@ -220,10 +220,12 @@ extension AssistantChatWorker {
     }
 
     /// Only called after the owning task's identity and sequence have been validated.
-    func admitPeerText(_ text: String, input: AgentInput, scope: AgentTaskScope? = nil) async throws {
+    func admitPeerText(_ text: String, input: AgentInput, scope: AgentTaskScope? = nil, fallbackTurn: AgentTurn? = nil)
+        async throws
+    {
         let candidate = AgentInput(
             id: input.id, sessionID: input.sessionID,
-            payload: .text(text), metadata: input.metadata, turn: input.turn, taskScope: scope)
+            payload: .text(text), metadata: input.metadata, turn: input.turn ?? fallbackTurn, taskScope: scope)
         let semantic = try makeSemanticMessage(
             input: candidate, role: .agent, channel: "agent." + input.metadata.source, content: text)
         try await receiveSignal(candidate, semantic: semantic)

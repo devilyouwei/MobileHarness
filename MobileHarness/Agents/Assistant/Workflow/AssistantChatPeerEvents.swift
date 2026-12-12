@@ -131,21 +131,17 @@ extension AssistantChatWorker {
     }
 
     func enqueuePeerTaskNotice(_ view: AgentTaskView, input: AgentInput) async throws {
+        guard let event = view.event, let originDialog = view.originDialog else { return }
+        let noticeTurn = AgentTurn(id: event.eventID, ordinal: event.sequence)
         if fullDuplex {
             let snapshot = try await contextRepository.snapshot()
-            guard view.originDialog == snapshot.state.history.current.id else { return }
+            guard originDialog == snapshot.state.history.current.id else { return }
             if !snapshot.state.speakingPolicy.enabled {
-                // A report is kept in the conversation but never admitted as input, which would make the Assistant speak.
-                if let event = view.event, let originDialog = view.originDialog {
-                    try await recordPeerTurn(id: event.eventID, text: view.text, originDialog: originDialog)
-                }
-                return
+                try await updateSpeakingFromHost(true)
             }
-            try await admitPeerText(
-                view.text, input: input)
+            try await admitPeerText(view.text, input: input, fallbackTurn: noticeTurn)
             return
         }
-        guard let event = view.event, let originDialog = view.originDialog else { return }
         try await recordPeerTurn(id: event.eventID, text: view.text, originDialog: originDialog)
         guard presentsReply else { return }
         if view.terminal {
@@ -154,7 +150,8 @@ extension AssistantChatWorker {
             }
         }
         let anchor = AgentInput(
-            id: event.eventID, sessionID: input.sessionID, payload: input.payload, metadata: input.metadata)
+            id: event.eventID, sessionID: input.sessionID, payload: input.payload, metadata: input.metadata,
+            turn: noticeTurn)
         enqueuePeerTaskNotice(
             PeerTaskNotice(
                 input: anchor, scopeID: view.scope.id, originDialog: originDialog, kind: event.kind,
@@ -199,15 +196,18 @@ extension AssistantChatWorker {
             let snapshot = try await contextRepository.snapshot()
             try Task.checkCancellation()
             guard lifecycle == .running, snapshot.state.history.current.id == notice.originDialog else { return }
-            // `quiet` silences every unsolicited announcement, including peer reports.
-            guard snapshot.state.speakingPolicy.enabled else { return }
             if notice.kind == .userInput || notice.kind?.isMilestone == true {
                 let view = snapshot.state.taskViews?[notice.scopeID]
                 guard view?.terminal == false else { return }
                 if notice.kind == .userInput, view?.interactionID != notice.interactionID { return }
             }
+            if !snapshot.state.speakingPolicy.enabled {
+                try await updateSpeakingFromHost(true)
+            }
             replyInputs.insert(input.id)
-            try await emitPlayback(notice.text, for: input)
+            try beginReplyTurn(input)
+            var count = 0
+            try await emitFunctions(Self.mapText(notice.text), for: input, count: &count)
             emit(.control("agent.finished"), for: input)
         } catch is CancellationError {
             if hostCancelledInput?.id != input.id { emit(.control("agent.cancelled"), for: input) }

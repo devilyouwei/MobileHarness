@@ -33,6 +33,7 @@ public struct WriterTools: Sendable {
     public let definitions: [ChatToolDefinition]
     /// Workspace-entry tool definitions, present when the host reflects workspace State.
     let entryDefinitions: [ChatToolDefinition]?
+    let entryInstructions: String
     let editingInstructions: String
     public let execute: @Sendable (ChatToolCall) async throws -> WriterToolOutcome
     public let append: @Sendable (String, String) async throws -> Void
@@ -60,7 +61,8 @@ public struct WriterTools: Sendable {
             editingObservation: editingObservation, observe: nil)
     }
     init(
-        definitions: [ChatToolDefinition], entryDefinitions: [ChatToolDefinition]?, editingInstructions: String,
+        definitions: [ChatToolDefinition], entryDefinitions: [ChatToolDefinition]?, entryInstructions: String = "",
+        editingInstructions: String,
         execute: @escaping @Sendable (ChatToolCall) async throws -> WriterToolOutcome,
         append: @escaping @Sendable (String, String) async throws -> Void,
         complete: @escaping @Sendable (String) async throws -> String,
@@ -71,6 +73,7 @@ public struct WriterTools: Sendable {
     ) {
         self.definitions = definitions
         self.entryDefinitions = entryDefinitions
+        self.entryInstructions = entryInstructions
         self.editingInstructions = editingInstructions
         self.execute = execute
         self.append = append

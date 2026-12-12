@@ -68,6 +68,18 @@ public struct ActionCapabilityView: Sendable {
     }
 }
 
+/// Projects scenario-sized Markdown sections against the caller's actual function names.
+public enum ActionWorkflowGuide {
+    public static func render(_ source: String, names: [String: String]) -> String {
+        let reference = /\[\[([A-Za-z][A-Za-z0-9_.]*)\]\]/
+        return source.components(separatedBy: "\n# ").enumerated().compactMap { index, body in
+            let section = (index == 0 ? body : "# " + body).trimmingCharacters(in: .whitespacesAndNewlines)
+            guard section.matches(of: reference).allSatisfy({ names[String($0.1)] != nil }) else { return nil }
+            return section.replacing(reference) { names[String($0.1)] ?? String($0.0) }
+        }.joined(separator: "\n\n")
+    }
+}
+
 /// Stateless queries over the installed capability tree. Every result depends only on explicit inputs.
 public struct ActionCapabilityDirectory: Sendable {
     public let root: ActionCapabilityNode

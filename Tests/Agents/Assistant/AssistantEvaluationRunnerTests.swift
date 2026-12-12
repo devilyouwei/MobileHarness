@@ -102,3 +102,105 @@ func assistantSingleModelRequestCompletesWithActions() async throws {
         throw error
     }
 }
+
+/// Observe the first model decision for each independent creation request before any delegate runs.
+@Test(.actionCatalog, .enabled(if: ProcessInfo.processInfo.environment["MH_ASSISTANT_WRITER_ROUTING"] == "1"))
+func assistantRoutesWorkspaceCreationRequestsToWriter() async throws {
+    let env = ProcessInfo.processInfo.environment
+    let context = try ModelContext(loadGate: ModelLoadGate(maximumConcurrentLoads: 1), maximumLoadWaiters: 4)
+    do {
+        let provider = try OpenAIChat(
+            context: context,
+            configuration: OpenAIChatConfiguration(
+                baseURL: OpenAIChatConfiguration.endpoint(try #require(env["MH_SMOKE_API_URL"])),
+                apiKey: try #require(env["MH_SMOKE_API_KEY"]), model: try #require(env["MH_SMOKE_MODEL"]), timeout: 90))
+        try await AgentPrompts.$language.withValue("zh-Hans") {
+            let configuration = try AgentConfigurations.load(named: "Assistant")
+            let directory = try ActionCapabilityDirectory(root: CapabilityModules.tree(for: fixtureActionAssembly()))
+            let selection = try ActionCapabilitySelection(AgentConfigurations.actionContext(named: "Assistant").startup)
+            let registry = try fixtureAssistantRegistry()
+            let system = try AssistantContextState.systemPrompt(
+                registry, tasks: nil, communication: configuration.communication,
+                displayName: nil, tree: directory.markdown(selection, language: "zh-Hans"))
+            for goal in ["帮我开发一个个人作品集网站", "给我做一个能玩的贪吃蛇游戏", "帮我画一张从下单到收货的流程图", "给我开发一个可以记账的小软件"] {
+                let request = try ChatRequest(messages: [
+                    .init(role: .system, content: system), .init(role: .user, content: goal),
+                ])
+                let session = try await provider.chat(request)
+                var trace = GenerationTrace(capabilities: registry, textMapping: AssistantAgent.mapText)
+                for try await event in session.events {
+                    if case .text(let text) = event { try trace.append(text) }
+                }
+                trace.finish()
+                #expect(trace.parserError == nil)
+                let sends = trace.calls.filter { $0.actionPath.description == "send" }
+                #expect(
+                    sends.count == 1 && sends.first?.parameters["agent_id"] == "writer",
+                    "Goal: \(goal), output: \(trace.raw)")
+                #expect(sends.first?.parameters["text"]?.isEmpty == false)
+            }
+        }
+        try await context.unload()
+    } catch {
+        try await context.unload()
+        throw error
+    }
+}
+
+/// Validates the generated schedule without activating a physical camera.
+@Test(
+    .actionCatalog, .enabled(if: ProcessInfo.processInfo.environment["MH_WORKFLOW_GUIDE_SMOKE"] == "1"),
+    arguments: ["相机已经打开。先说“请看镜头”，等你说完就拍一张照片。", "帮我拍张照", "打开摄像头拍一张照", "打开摄像头"])
+func assistantLiveCameraSchedule(requestText: String) async throws {
+    let env = ProcessInfo.processInfo.environment
+    let context = try ModelContext(loadGate: ModelLoadGate(maximumConcurrentLoads: 1), maximumLoadWaiters: 4)
+    do {
+        let provider = try OpenAIChat(
+            context: context,
+            configuration: OpenAIChatConfiguration(
+                baseURL: OpenAIChatConfiguration.endpoint(try #require(env["MH_SMOKE_API_URL"])),
+                apiKey: try #require(env["MH_SMOKE_API_KEY"]), model: try #require(env["MH_SMOKE_MODEL"]), timeout: 90))
+        try await AgentPrompts.$language.withValue("zh-Hans") {
+            let directory = try ActionCapabilityDirectory(root: CapabilityModules.tree(for: fixtureActionAssembly()))
+            let config = try AgentConfigurations.load(named: "Assistant")
+            let selection = try ActionCapabilitySelection(
+                AgentConfigurations.actionContext(named: "Assistant").startup + ["Camera"])
+            let registry = try fixtureAssistantRegistry(loading: ["Camera"])
+            let system = try AssistantContextState.systemPrompt(
+                registry, tasks: nil, communication: config.communication,
+                displayName: nil, tree: directory.markdown(selection, language: "zh-Hans"))
+            let request = try ChatRequest(messages: [
+                .init(role: .system, content: system),
+                .init(role: .user, content: requestText),
+            ])
+            var trace = GenerationTrace(capabilities: registry, textMapping: AssistantAgent.mapText)
+            let session = try await provider.chat(request)
+            for try await event in session.events {
+                if case .text(let delta) = event { try trace.append(delta) }
+            }
+            trace.finish()
+            print(requestText + " → " + trace.raw)
+            #expect(trace.parserError == nil)
+            let calls = trace.calls
+            let camera = calls.filter { $0.actionPath.description.hasPrefix("Camera.") }
+            if requestText == "打开摄像头" {
+                #expect(camera.map { $0.actionPath.description } == ["Camera.open"])
+                return
+            }
+            if !requestText.contains("请看镜头") {
+                #expect(camera.map { $0.actionPath.description } == ["Camera.open", "Camera.takePhoto"])
+                #expect(camera.last?.parameters["delaySeconds"] == "3")
+                return
+            }
+            let start = try #require(calls.firstIndex { $0.actionPath.description == "wait" && $0.scope == .start })
+            let end = try #require(calls.firstIndex { $0.actionPath.description == "wait" && $0.scope == .end })
+            let photo = try #require(calls.firstIndex { $0.actionPath.description == "Camera.takePhoto" })
+            #expect(start < end && end < photo)
+            #expect(calls[(start + 1)..<end].contains { $0.parameters["text"]?.contains("请看镜头") == true })
+        }
+        try await context.unload()
+    } catch {
+        try await context.unload()
+        throw error
+    }
+}

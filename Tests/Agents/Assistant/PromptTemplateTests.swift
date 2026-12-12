@@ -15,7 +15,7 @@ import Testing
         #expect(chinese.contains("User (ASR) ｜ 13:06:35"))
         #expect(try AgentPrompts.inputMarker("asr") == "User (ASR)")
         let localized = try #require(CapabilityModules.instructions(for: "Camera", language: "zh-Hans"))
-        #expect(localized.contains("<Camera.takePhoto delaySeconds=\"3\"/>"))
+        #expect(localized.contains("[[Camera.takePhoto]](delaySeconds=3)"))
         #expect(localized != CapabilityModules.instructions(for: "Camera", language: "en"))
     }
     #expect(try AgentPrompts.assistantInput() == english)
@@ -215,33 +215,20 @@ func assistantMountReflectsLocalizedActionsAndWorkflows(language: String) throws
     #expect(original.contains("## Camera\n"))
     #expect(!original.contains("<Camera.takePhoto"))
     // The System guide is part of the tree; call scheduling is in the separate Shell guide.
-    #expect(original.contains(#"<set key="selectedMedia""#) && !original.contains("<wait></wait>"))
+    #expect(original.contains("selectedMedia") && !original.contains("<wait></wait>"))
     let expanded = try directory.markdown(startup.adding(["Camera"]), language: language)
-    let camera = try #require(CapabilityModules.instructions(for: "Camera", language: language))
-    for line in camera.components(separatedBy: "\n") where line.hasPrefix("<Camera.") {
-        #expect(expanded.contains(line))
-    }
+    #expect(expanded.contains("Camera.takePhoto(delaySeconds=3)"))
+    #expect(!expanded.contains("[["))
     #expect(expanded.contains("delaySeconds"))
     #expect(expanded.contains("- `<Camera.takePhoto"))
 }
 
 @Test(.actionCatalog, arguments: ["en", "zh-Hans"])
-func cameraGuideUsesExecutableActionsAndKeepsCaptureSaveAndVideoDistinct(language: String) throws {
+func cameraGuideFiltersUnavailableWorkflows(language: String) throws {
     let guide = try #require(CapabilityModules.instructions(for: "Camera", language: language))
-    let registry = try fixtureAssistantRegistry(loading: ["Camera"])
-    let calls = ["Camera.open", "Camera.takePhoto", "Camera.savePhoto", "Camera.startRecording"]
-    var trace = GenerationTrace(capabilities: registry, textMapping: { _ in [] })
-    for line in guide.components(separatedBy: "\n") where line.hasPrefix("<Camera.") {
-        try trace.append(line.replacingOccurrences(of: "{previewID}", with: "photo_1"))
-    }
-    trace.finish()
-    #expect(trace.parserError == nil)
-    #expect(trace.calls.map(\.actionPath.description) == calls)
-    #expect(trace.calls[1].parameters["delaySeconds"] == "3")
-    #expect(trace.calls[2].parameters["previewID"] == "photo_1")
-    for name in ["startRecording", "stopRecording", "saveVideo", "ignoreVideo"] {
-        #expect(guide.contains(name))
-    }
+    let projected = ActionWorkflowGuide.render(guide, names: ["Camera.open": "open", "Camera.takePhoto": "capture"])
+    #expect(projected.contains("capture(delaySeconds=3)"))
+    #expect(!projected.contains("[[") && !projected.contains("savePhoto") && !projected.contains("recordingID"))
 }
 
 @Test(.actionCatalog) func writerFileWorkflowAppearsOnlyAfterExpandingTheModule() throws {
@@ -266,6 +253,15 @@ func assistantSystemPromptOrdersOutputShellTreeThenPeers(language: String) throw
         let delegation = try AgentPrompts.load(role: "Assistant", asset: "Delegation.json").render("heading")
         let output = try AgentPrompts.load(role: "Assistant", asset: "OutputProtocol.md").render(
             "body", variables: ["callLimit": String(ActionCallLimits.callsPerScope)])
+        let writer = try AgentConfigurations.publicDescription(named: "Writer")
+        #expect(
+            prompt.contains(
+                try AgentPrompts.load(role: "Assistant", asset: "Delegation.json").render(
+                    "entry", variables: ["id": "writer", "description": writer])))
+        let deliverables =
+            language == "en"
+            ? ["website", "software", "game", "illustration", "diagram"] : ["网站", "软件", "游戏", "画图", "流程图"]
+        for deliverable in deliverables { #expect(writer.contains(deliverable)) }
         let sections = [try AgentPrompts.assistantInput(), output, shell, tree, delegation]
         let positions = try sections.map { try #require(prompt.range(of: $0)).lowerBound }
         #expect(positions == positions.sorted())
@@ -278,22 +274,20 @@ func assistantSystemPromptOrdersOutputShellTreeThenPeers(language: String) throw
 /// Actions describes call syntax that the Agents parser must accept against the real Assistant catalog.
 @Test(.actionCatalog, arguments: ["en", "zh-Hans"])
 func actionsPromptExamplesParseAgainstTheAssistantCatalog(language: String) throws {
-    let capabilities = try fixtureAssistantRegistry()
-    let guides = [
-        try ActionShellPrompt(language: language).markdown,
-        try #require(CapabilityModules.instructions(for: "", language: language)),
-    ]
-    var examples: [String] = []
-    for guide in guides {
-        let blocks = guide.components(separatedBy: "```xml\n")
-        examples += blocks.dropFirst().compactMap { $0.components(separatedBy: "\n```").first }
-        // Inline code outside the fenced blocks.
-        let prose = blocks.enumerated().map {
-            $0.offset == 0 ? $0.element : $0.element.components(separatedBy: "\n```").dropFirst().joined()
-        }
-        examples += prose.joined().matches(of: /`([^`\n]*<[^`\n]*)`/).map { String($0.1) }
+    let capabilities = try fixtureAssistantRegistry(loading: ["Camera", "Expression", "Speech"])
+    let guide = try ActionShellPrompt(language: language).markdown
+    let examples = guide.matches(of: /`([^`\n]*<[^`\n]*)`/).map { String($0.1) }
+    #expect(examples.count >= 10)
+    let invalid = guide.components(separatedBy: "```invalid-xml\n").dropFirst().compactMap {
+        $0.components(separatedBy: "\n```").first
     }
-    #expect(examples.count >= 12)
+    #expect(invalid.count == 3)
+    for example in invalid {
+        var trace = GenerationTrace(capabilities: capabilities)
+        try trace.append(example)
+        trace.finish()
+        #expect(trace.parserError != nil || trace.events.contains { if case .rejected = $0 { true } else { false } })
+    }
     for example in examples {
         let filled = example.replacing(/\{[^}]+\}/, with: "x")
         var generator = AgentGenerator(

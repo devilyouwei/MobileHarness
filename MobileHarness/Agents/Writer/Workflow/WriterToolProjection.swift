@@ -15,11 +15,13 @@ struct WriterToolProjection {
         local: [ActionDeclaration], instructions: String = ""
     ) throws {
         var contexts: [String: ActionToolContext] = [:]
+        var guides: [String] = []
         for selection in selections {
             // An App without a bound host service has no installed node; its tools are simply absent.
             guard
                 let view = try? directory.project(ActionCapabilitySelection(selection), language: AgentPrompts.language)
             else { continue }
+            if let root = selection.first { guides += view.instructions(under: root) }
             contexts.merge(view.toolContexts()) { current, _ in current }
         }
         var tools = aliases.keys.sorted().compactMap { path in
@@ -30,7 +32,9 @@ struct WriterToolProjection {
             owner: .writer
         ).tools
         registry = try CapabilityRegistry(tools: tools)
-        self.instructions = instructions
+        let installed = aliases.filter { contexts[$0.key] != nil }
+        self.instructions = ([instructions] + guides.map { ActionWorkflowGuide.render($0, names: installed) })
+            .filter { !$0.isEmpty }.joined(separator: "\n\n")
     }
 
     func definitions() throws -> [ChatToolDefinition] {

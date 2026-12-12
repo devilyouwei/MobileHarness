@@ -118,6 +118,15 @@ public struct ActionTreePrompt: Sendable {
         countingWith stateBytes: [ActionIdentifier: Int]? = nil
     ) throws {
         self.samples = samples
+        var guideNames: [String: String] = [:]
+        if options.instructions {
+            for (root, _) in roots {
+                for declaration in root.declarations {
+                    let path = declaration.path.description
+                    guideNames[path] = path
+                }
+            }
+        }
         var sampledStateBytes: [ActionIdentifier: Int] = [:]
         var lines: [String] = []
         var bytes = 0
@@ -298,7 +307,9 @@ public struct ActionTreePrompt: Sendable {
                     if options.measureStateBytes { sampledStateBytes[state.declaration.path] = bytes - beforeValue }
                 }
             }
-            let guides = ([node] + members).compactMap(\.instructions).filter {
+            let guides = ([node] + members).compactMap(\.instructions).map {
+                ActionWorkflowGuide.render($0, names: guideNames)
+            }.filter {
                 !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             }
             if options.instructions && !guides.isEmpty {

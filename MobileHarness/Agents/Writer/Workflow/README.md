@@ -1,5 +1,7 @@
 # Writer workflow
 
+Each layer filters bilingual Actions workflow sections against its installed tool registrations and renders their callable aliases. Entry projects catalog guidance; editing projects backend, Files and render-window guidance. Writer owns selection, generation, recovery, render and completion policy. Shell XML examples belong to scheduled Action calls.
+
 [Development guide](../../AGENTS.md) · [Writer](../README.md)
 
 WriterControlLoop drives one delegation through native tool requests. Actions owns every workspace State: the catalog page, the workspaces open for Writer's editor, the one it has selected and the render evidence. Writer keeps no copy of it. Before every control request Writer samples those States, derives the layer and assembles that layer's prompt and tools. Writer owns the lifecycle: it sequences the editing backend, Editor catalog and Web render Actions and records history.
@@ -23,8 +25,8 @@ flowchart TD
 
 | Layer | System prompt | Tools |
 | --- | --- | --- |
-| Workspace entry, awaiting a matching binding | The fixed `control.workspaceEntry` prompt. The delegation and each accepted follow-up stay separate user messages. | `workspace.search` (Editor.searchWorkspaceCatalog), `workspace.page` (Editor.pageWorkspaceCatalog), `workspace.open`, `workspace.create`, `workspace.close`, `workspace.delete` (Editor.deleteWorkspace), `ask`, `finish` |
-| Editing, verified workspace binding | Writer identity, output language, `control.editing`, Writer's own editing guide for the backend (`editingGuide.vim` or `editingGuide.editor` in Prompts, written for the native tool names; Writer never injects the Actions-level Instructions, which are XML-call examples for Assistant) and the selected workspace ID. Follow-ups are pinned into the goal message. | The backend's editing Actions and Files child with their aliases, `web.inspect` and `web.navigate` for the render window, `render`, `workspace.open`, `workspace.create`, `workspace.close`, `ask`, `finish`, and `generateInsert` with Vim |
+| Workspace entry, awaiting a matching binding | The `control.workspaceEntry` policy and the catalog workflows for registered workspace tools. The delegation and each accepted follow-up stay separate user messages. | `workspace.search` (Editor.searchWorkspaceCatalog), `workspace.page` (Editor.pageWorkspaceCatalog), `workspace.open`, `workspace.create`, `workspace.close`, `workspace.delete` (Editor.deleteWorkspace), `ask`, `finish` |
+| Editing, verified workspace binding | Writer identity, output language, `control.editing`, the backend policy (`editingGuide.vim` or `editingGuide.editor`) and the applicable shared workflows rendered with registered native tool names and the selected workspace ID. Follow-ups are pinned into the goal message. | The backend's editing Actions and Files child with their aliases, `web.inspect` and `web.navigate` for the render window, `render`, `workspace.open`, `workspace.create`, `workspace.close`, `ask`, `finish`, and `generateInsert` with Vim |
 
 Every control request ends with one System message holding `Editor.workspaceContext`, `Editor.workspaceCatalog`, `Editor.openWorkspaces`, `Web.workspaces` and `Editor.selectedWorkspace` as JSON under the `stateHeading` text. The Vim backend also appends one current editor view before it while editing. Neither is stored in the history.
 

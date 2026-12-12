@@ -106,3 +106,35 @@ func writerLiveCSSAndJSSplitComparison() async throws {
         state.contains("otherViewports") && state.contains(".board { width: 320px; }")
             && state.contains("const boardWidth = 320;"))
 }
+
+@Test(.actionCatalog, .enabled(if: ProcessInfo.processInfo.environment["MH_WORKFLOW_GUIDE_SMOKE"] == "1"))
+func writerLiveRepairsLiteralUsingProjectedGuide() async throws {
+    let env = ProcessInfo.processInfo.environment
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("writer-guide-" + UUID().uuidString)
+    let original = #"element.textContent = "A & B";"#
+    let expected = #"element.textContent = "A < B & C";"#
+    let seed = WriterPromptSeed(
+        name: "demo", title: "Comparison label", entry: "index.html",
+        files: [
+            "index.html": "<p id='label'></p><script src='app.js'></script>",
+            "app.js": "const element = document.querySelector('#label');\n" + original + "\n",
+        ])
+    var scenario = WriterPromptCase(
+        id: "literal-label",
+        goal:
+            "In the referenced workspace fix the displayed label in app.js. It currently says A & B and should say exactly A < B & C. Preserve the other code and verify the result.",
+        entry: seed.entry)
+    scenario.seeds = [seed]
+    scenario.resumeSeed = seed.name
+    scenario.requiredCommands = ["read", "replace", "render", "finish"]
+    scenario.exactReplacement = ["path": "app.js", "old": original, "new": expected]
+    let config = [
+        "MH_WRITER_EVAL_API_URL": try #require(env["MH_SMOKE_API_URL"]),
+        "MH_WRITER_EVAL_API_KEY": try #require(env["MH_SMOKE_API_KEY"]),
+        "MH_WRITER_EVAL_MODEL": try #require(env["MH_SMOKE_MODEL"]), "MH_WRITER_EVAL_SECONDS": "120",
+    ]
+    let result = try await writerPromptCase(scenario, env: config, root: root, requestLimit: 9, editingBackend: .vim)
+    print("Literal repair evidence: " + root.appendingPathComponent("requests.json").path)
+    #expect(
+        result["status"] as? String == "completed" && result["passed"] as? Bool == true, "\(result["issues"] ?? "")")
+}

@@ -91,18 +91,18 @@ Before adding or extending a macro attribute, shared protocol member or common m
 
 Use the owning Node's Resources directory. Atomic documentation stays in one bilingual <Node>.xcstrings catalog selected by @Node.doc. A child uses its own unique table, such as @Node(path: "Editor.Files", doc: "Editor.Files"). Keep existing App-relative member keys; do not merge child explanations into the parent's table. Folder layout is a convention, and both @Node and guide headers declare identity explicitly.
 
-A guide is optional. State-only observations or a simple atomic operation often need only their Node/Action/State descriptions. Do not create a file that merely lists members or repeats parameters. Shipped guides have explicit .en.md and .zh-Hans.md suffixes and matching scope headers. Keep translations equivalent; canonical paths, XML attributes, IDs and protocol keywords must not be translated. Keep source-language engineering documentation English and Chinese text in localized product resources.
+A guide is optional. State-only observations or a simple atomic operation often need only their Node/Action/State descriptions. Do not create a file that merely lists members or repeats parameters. Shipped guides have explicit .en.md and .zh-Hans.md suffixes and matching scope headers. Keep translations equivalent; canonical paths, argument names, IDs and business literals must not be translated. Keep source-language engineering documentation English and Chinese text in localized product resources.
 
 Write a concise task-oriented user manual for the model:
 
 1. Start with the user's goal and the prerequisites that actually affect the next operation, such as opening Camera, selecting a workspace or establishing a connection.
-2. Give ordered, runnable XML examples using current exposed Actions. Supply required arguments. Use only advertised self-closing or paired forms; explain lexical restoration when relevant. Do not expose native-only handlers.
-3. Separate operations that depend on an earlier result into different snippets, with an explicit instruction to wait and read that result. Mark variable values as {name}; tell the reader which real result or user input supplies them. Escape XML attribute text.
+2. Start each independent workflow with a top-level Markdown heading. Mark each Action reference with `[[canonical.path]]`. Give concrete argument examples in parentheses when they help. Whole sections are filtered by available functions and the display names come from the current projection. Keep optional capabilities in separate sections.
+3. Describe which earlier result or user input supplies each dependent argument. Keep call serialization, wait syntax, lexical scope and invalid XML examples in the Shell guide. Literal file content and key notation remain business data.
 4. Explain which States or receipts distinguish readiness, acceptance, completion and failure. Screenshots/preview/audio come through State media, not text encoding. Do not repeat field schemas or parameter tables.
 5. Include task-specific recovery and cleanup where needed: reread stale references, refresh changed snapshots, handle missing items, save before closing, or stop an explicitly started control. Never invent IDs, claim unsupported functionality or imply that unload undoes business effects.
 6. Prefer short task headings, a few useful steps and one concrete example per workflow. Avoid a compulsory template with empty sections, repeated load boilerplate or generic warnings. Keep cross-App guidance limited to the actual handoff.
 
-The source-index regressions check Node-owned catalogs, language pairs, XML paths/required attributes/scalar types/tag forms and matching bilingual example structure. These are static contract checks, not proof that a model will follow the guide. Cover exact-language selection, English fallback, child mounting and absence of the Instructions section in Actions reflection tests.
+The source-index regressions check Node-owned catalogs, language pairs, canonical Action references, illustrative argument names and matching bilingual scenario dependencies. These are static contract checks, not proof that a model will follow the guide. Cover exact-language selection, English fallback, child mounting and absence of the Instructions section in Actions reflection tests.
 
 ### Multimodal States
 

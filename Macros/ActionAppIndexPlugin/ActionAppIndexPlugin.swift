@@ -18,7 +18,7 @@ struct ActionAppIndexPlugin: BuildToolPlugin {
             let name = url.lastPathComponent
             if name.hasSuffix(".xcstrings") && url.deletingLastPathComponent().lastPathComponent == "Resources" {
                 catalogs.append(url)
-            } else if name.hasSuffix("ActionApp.swift") || (name.hasPrefix("Instructions") && name.hasSuffix(".md")) {
+            } else if name.hasSuffix(".swift") || (name.hasPrefix("Instructions") && name.hasSuffix(".md")) {
                 inputs.append(url)
             }
         }

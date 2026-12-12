@@ -772,9 +772,13 @@ private func runAfterCounter(_ steps: [VimWriterStep], goal: String, host: VimWr
             projection.content.hasPrefix("[该工作区的历史委托结果]") || projection.content.hasPrefix("[Earlier delegation result"))
         #expect(projection.content.contains("计数器已完成"))
         #expect(!messages[..<goal].contains { $0.role == .tool || !$0.toolCalls.isEmpty })
-        // Writer carries its own native-tool guide, never the Actions XML instructions.
+        // Shared workflows are projected against the registered aliases in the actual editing request.
         let system = try #require(messages.first { $0.role == .system }).content
         #expect(system.contains("Vim editing guide") && !system.contains("```xml") && !system.contains("<Vim."))
+        #expect(system.contains("read(path=\"game.js\", line=1, count=40)") && system.contains("For replace use"))
+        #expect(
+            !system.contains("[[") && !system.contains("Vim.Files.viewLines")
+                && !system.contains("resumeWorkspace with"))
         try await host.stop()
     }
 

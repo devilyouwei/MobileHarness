@@ -94,7 +94,7 @@ Preparation reserves Channel capacity before the asynchronous prepare hop, valid
 
 ### Model-facing prompts
 
-The Shell owns the model-facing description of its own behavior. The text is bilingual Markdown compiled into the Actions index by `ActionAppIndexPlugin` and exposed by [ActionPrompts.swift](../../Composition/ActionPrompts.swift) with exact-language selection and English fallback. It is independent of the tree, and the caller places it directly before the tree.
+The Shell owns XML output and scheduling examples, including same-response open and capture on a single channel, escaped attributes, wait barriers, lexical restoration and invalid forms. Direct native-tool requests consume their own schema and the applicable protocol-neutral workflows. The text is bilingual Markdown compiled into the Actions index by `ActionAppIndexPlugin` and exposed by [ActionPrompts.swift](../../Composition/ActionPrompts.swift) with exact-language selection and English fallback. It is independent of the tree, and the caller places it directly before the tree.
 
 | Source | Interface | Content |
 | --- | --- | --- |

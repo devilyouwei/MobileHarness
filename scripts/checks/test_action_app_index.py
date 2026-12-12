@@ -5,7 +5,6 @@ import re
 import runpy
 from tempfile import TemporaryDirectory
 import unittest
-import xml.etree.ElementTree as ET
 
 
 generate = runpy.run_path(str(Path(__file__).resolve().parents[1] / 'resources/index-action-apps.py'))['generate']
@@ -45,6 +44,14 @@ class ActionAppIndexTests(unittest.TestCase):
         for name in ['One', 'Two']:
             self.put(name + '/AlbumActionApp.swift', '')
         with self.assertRaisesRegex(ValueError, 'duplicate app entry'):
+            generate(self.tree)
+
+    def test_unknown_or_malformed_workflow_references_fail_indexing(self):
+        guide = self.put('Notes/Resources/Instructions.en.md', '<!-- path: Notes -->\n# Read\n[[Notes.missing]]')
+        with self.assertRaisesRegex(ValueError, 'Notes.missing'):
+            generate(self.tree)
+        guide.write_text('<!-- path: Notes -->\n# Read\n[[Notes.read')
+        with self.assertRaisesRegex(ValueError, 'Invalid workflow references'):
             generate(self.tree)
 
     def test_only_system_can_supply_the_root_guide(self):
@@ -256,7 +263,7 @@ class NodeResourceAndGuideTests(unittest.TestCase):
         self.assertEqual(used_catalogs, set(self.actions.rglob('*.xcstrings')))
         self.assertEqual(used_guides, set(self.actions.rglob('Instructions*.md')))
 
-    def test_xml_examples_match_exposed_actions_and_parameter_contracts(self):
+    def test_workflow_scenarios_match_exposed_actions_and_parameter_contracts(self):
         declarations = {}
         nodes = list(self.nodes())
         paths = {path for _, path, _, _ in nodes}
@@ -286,38 +293,24 @@ class NodeResourceAndGuideTests(unittest.TestCase):
                 declarations[canonical] = (parameters, 'start:' in args and 'end:' in args)
         guide_shapes = {}
         for guide in self.actions.rglob('Instructions*.md'):
-            calls = []
-            body = guide.read_text()
-            for snippet in re.findall(r'```xml\n(.*?)\n```', body, re.S):
-                tree = ET.fromstring('<calls>' + snippet + '</calls>')
-                for call in tree.iter():
-                    if call.tag == 'calls':
-                        continue
-                    with self.subTest(guide=guide, action=call.tag):
-                        self.assertIn(call.tag, declarations)
-                        parameters, paired = declarations[call.tag]
-                        self.assertLessEqual(set(call.attrib), set(parameters))
-                        self.assertLessEqual({k for k, v in parameters.items() if v['required']}, set(call.attrib))
-                        for name, value in call.attrib.items():
-                            kind = parameters[name]['type']
-                            allowed = parameters[name]['values']
-                            if allowed and not re.fullmatch(r'\{\w+\}', value):
-                                self.assertIn(value, re.findall(r'"([^"]+)"', allowed[1]))
-                            if kind and not re.fullmatch(r'\{\w+\}', value):
-                                if kind == 'integer':
-                                    int(value)
-                                elif kind == 'number':
-                                    float(value)
-                                elif kind == 'boolean':
-                                    self.assertIn(value, ('true', 'false'))
-                        calls.append((call.tag, tuple(sorted(call.attrib))))
-                        if call.tag in ('load', 'unload'):
-                            self.assertIn(call.attrib['path'], paths | set(declarations))
-                for paired_tag in re.findall(r'</([\w.-]+)>', snippet):
-                    self.assertTrue(declarations[paired_tag][1], paired_tag)
-            self.assertTrue(calls, guide)
-            scope = body.splitlines()[0]
-            guide_shapes.setdefault(scope, []).append(calls)
+            header, body = guide.read_text().split('\n', 1)
+            sections = re.split(r'^# .+?$', body, flags=re.M)[1:]
+            self.assertTrue(sections, guide)
+            shape = []
+            for section in sections:
+                self.assertNotIn('```xml', section)
+                tags = re.findall(r'</?([\w.-]+)(?:\s|/?>)', section)
+                self.assertFalse(set(tags) & declarations.keys(), (guide, tags))
+                refs = re.findall(r'\[\[([\w.]+)\]\](?:\(([^()\n]*)\))?', section)
+                self.assertTrue(refs, guide)
+                calls = []
+                for path, example in refs:
+                    self.assertIn(path, declarations, guide)
+                    keys = re.findall(r'(\w+)\s*=', example)
+                    self.assertLessEqual(set(keys), set(declarations[path][0]), (guide, path))
+                    calls.append((path, tuple(keys)))
+                shape.append(calls)
+            guide_shapes.setdefault(header, []).append(shape)
         for scope, variants in guide_shapes.items():
             self.assertEqual(len(variants), 2, scope)
             self.assertEqual(variants[0], variants[1], scope)

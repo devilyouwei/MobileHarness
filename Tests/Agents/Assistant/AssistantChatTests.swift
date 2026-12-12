@@ -98,7 +98,8 @@ private func completedTurn(_ outputs: inout FixtureGenerationOutputs.Iterator) a
         #expect(system.content.contains("\n\n# System"))
         #expect(system.content.contains("Expression.express"))
         #expect(system.content.contains("## Camera\n"))
-        #expect(!system.content.contains("<Camera.takePhoto"))
+        let tree = try #require(system.content.components(separatedBy: "\n\n# System").last)
+        #expect(!tree.contains("- `<Camera.takePhoto"))
     }
     await agent.stop()
 }

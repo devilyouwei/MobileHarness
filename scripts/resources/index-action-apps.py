@@ -53,6 +53,7 @@ def table(values):
 
 def generate(tree, sources=None, prompt_sources=()):
     entries = set()
+    declared = set()
     guides = {}
     prompts = {}
     for source in sorted(prompt_sources):
@@ -64,6 +65,12 @@ def generate(tree, sources=None, prompt_sources=()):
             continue
         if not source.is_file():
             continue
+        if source.suffix == '.swift':
+            text = source.read_text(encoding='utf-8')
+            chunks = re.split(r'@Node\(\s*path:\s*"([^"]*)"', text)
+            for node, members in zip(chunks[1::2], chunks[2::2]):
+                for name in re.findall(r'@Action\(\s*name:\s*"([^"]+)"', members):
+                    declared.add(node + '.' + name if node else name)
         if source.match('Instructions*.md'):
             register_guide(guides, source, system=source.parent == tree / 'Resources')
         elif source.match('*ActionApp.swift') and source != tree / 'SystemActionApp.swift':
@@ -72,6 +79,13 @@ def generate(tree, sources=None, prompt_sources=()):
                     or entry == 'SystemActionApp' or entry in entries):
                 raise ValueError(f'Invalid or duplicate app entry: {source}')
             entries.add(entry)
+    for scope, variants in guides.items():
+        for language, body in variants.items():
+            refs = re.findall(r'\[\[([\w.]+)\]\]', body)
+            rest = re.sub(r'\[\[([\w.]+)\]\]', '', body)
+            unknown = set(refs) - declared
+            if unknown or '[[' in rest or ']]' in rest:
+                raise ValueError(f'Invalid workflow references in {scope} ({language}): {sorted(unknown)}')
     return ('// Generated from Actions/Tree and Actions/Support/Shell prompts.\n'
             'enum CompiledAppIndex {\n'
             f'    static let apps: [any CompiledActionApp.Type] = [{", ".join(entry + ".self" for entry in sorted(entries))}]\n'

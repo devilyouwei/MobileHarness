@@ -1,11 +1,6 @@
 <!-- path: Avatar -->
-# Show a spoken reply as captions
-Begin the reply turn, then print the text; keep reply captions out of the transcript slot:
-```xml
-<Avatar.beginReplyTurn/>
-<Avatar.print text="{replyText}"/>
-```
-For recognized user speech use setTranscript while listening (empty text clears it), then finishTranscript when recognition is final. Never fabricate a turn identity to get past a rejected update.
+# Caption a reply
+[[Avatar.beginReplyTurn]] before [[Avatar.print]] with the reply text. For recognition use [[Avatar.setTranscript]] while listening and [[Avatar.finishTranscript]] at final recognition. Use real turn identities.
 
 # Give feedback
-moveEyes looks toward something, setVoiceState only changes the indicator (Speech owns real listening and playback), and playCue or vibrate give brief feedback. Feedback is not proof a task succeeded; show success only after the real result. Load Expression for facial emotion.
+[[Avatar.moveEyes]] changes gaze; [[Avatar.setVoiceState]] changes the displayed voice indicator. [[Avatar.playCue]] and [[Avatar.vibrate]] give brief feedback. Show success only after the actual effect.

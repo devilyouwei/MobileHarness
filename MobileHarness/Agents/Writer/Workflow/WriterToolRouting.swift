@@ -17,7 +17,7 @@ extension WriterAgent {
             : nil
         var tools = WriterTools(
             definitions: try editing.definitions(), entryDefinitions: try entry.definitions(),
-            editingInstructions: editing.instructions,
+            entryInstructions: entry.instructions, editingInstructions: editing.instructions,
             execute: { call in
                 try await self.route(
                     call, entry: entry.registry, editing: editing.registry, input: input, preview: preview,

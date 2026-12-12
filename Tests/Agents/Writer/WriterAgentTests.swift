@@ -2574,12 +2574,14 @@ private actor WriterCohesionModel: ChatCapability {
         let editing = names.contains("edit")
         if editing {
             #expect(prompt.contains("Workspace editing layer"))
-            // Writer's own guide replaces the Actions-level instructions, which are written as XML calls.
+            // Role policy and shared scenarios use only the current layer’s native names.
             #expect(prompt.contains("Editor editing guide") && !prompt.contains("```xml"))
-            #expect(!prompt.contains(try #require(CapabilityModules.instructions(for: "Editor"))))
+            #expect(prompt.contains("Locate code with search.") && !prompt.contains("[["))
+            #expect(!prompt.contains("Editor.Files.viewLines") && !prompt.contains("web.browse"))
             #expect(names.isSuperset(of: ["render", "workspace.open", "workspace.create", "workspace.close"]))
         } else {
             #expect(prompt.contains("Quickly select one workspace") && names == Self.entryTools)
+            #expect(prompt.contains("workspace.page(number=2)") && !prompt.contains("Locate code with search."))
         }
         let sequence: [String]
         switch mode {

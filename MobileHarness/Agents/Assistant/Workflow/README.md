@@ -8,7 +8,7 @@ Decision/ReACT orchestration, model request construction, history projection, Ta
 
 Initial, resumed and continuation requests with the Actions tree carry XML Action declarations in system context and omit native tool definitions.
 
-Assistant reads `Speech.speaking` before assembling Chat context and checks it again at provider admission. A quiet round still commits its execution receipts and task boundaries. Only an open speaking gate permits result-driven inference or another provider request.
+Assistant reads `Speech.speaking` before assembling Chat context and checks it again at provider admission. A quiet round still commits its execution receipts and task boundaries. A current-dialog Writer report opens a quiet gate through the host wake transition before full-duplex semantic admission or eligible half-duplex playback. An untagged Writer event supplies its ID and sequence for reply captions. A direct notice begins its own caption turn and maps its text to both speech and captions. Only an open speaking gate permits result-driven inference or another provider request.
 
 Each Assistant chat request includes the current confirmed display name as a JSON-quoted value in a localized system instruction. Disabling acoustic detection preserves the name. Deletion removes it from subsequent requests.
 

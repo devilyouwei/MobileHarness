@@ -1,35 +1,12 @@
 <!-- path: Vim.Files -->
-# 浏览工作区
-工作区目录就是完整的文件系统，路径相对于其根目录。列出目录或展开目录树：
-```xml
-<Vim.Files.showTree depth="2"/>
-```
-结构性修改需要 context 或上次目录结果中的当前 treeRevision；报告 staleTree 时重新列出。
-```xml
-<Vim.Files.createDirectory path="assets" treeRevision="{treeRevision}"/>
-```
-```xml
-<Vim.Files.moveFile path="app.js" destination="assets/main.js" treeRevision="{treeRevision}"/>
-```
-移动后修正其他文件中的引用，例如在每个受影响的缓冲区中使用 `:%s`。入口文件不能删除。
+# 查看目录
+路径相对于工作区。用 [[Vim.Files.listFiles]] 查看目录，用 [[Vim.Files.showTree]](depth=2) 查看层级。
 
-# 跨文件查找
-先搜索并等待匹配结果，再打开其中一项把光标放到该处：
-```xml
-<Vim.Files.findText query="{文本}"/>
-```
-```xml
-<Vim.Files.openMatch matchID="{matchID}"/>
-```
-按文件名查找时使用通配符：
-```xml
-<Vim.Files.findText query="game*.js" type="filename"/>
-```
+# 更改目录
+[[Vim.Files.createFile]]、[[Vim.Files.createDirectory]]、[[Vim.Files.moveFile]]、[[Vim.Files.moveDirectory]]、[[Vim.Files.deleteFile]] 和 [[Vim.Files.deleteTree]] 使用当前 treeRevision。遇 staleTree 重新 [[Vim.Files.listFiles]]。移动后修正引用，保护入口文件。
 
-# 阅读代码
-需要看较大范围时直接读取，不要靠移动光标逐页翻看。文件 revision 不变时结果一直有效，每个区域读一次即可开始修改：
-```xml
-<Vim.Files.viewLines path="game.js" line="1" count="200"/>
-```
+# 定位匹配
+[[Vim.Files.findText]] 搜索内容，按文件名搜索用 type=filename 和 game*.js 等模式。把结果的 matchID 传给 [[Vim.Files.openMatch]] 定位光标。
 
-字面替换时，将本次读取的 reference 和唯一原文传给 replaceText。原文不含显示用的行号。
+# 读取并替换片段
+用 [[Vim.Files.viewLines]](path="game.js", line=1, count=40) 读取区间。[[Vim.Files.replaceText]] 使用目标文件读取回执的 reference，以及区间内最短的唯一 oldText，省略行号。oldText 和 newText 均为字面文本，可跨行；版本变化后重新读取。

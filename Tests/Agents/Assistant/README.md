@@ -6,9 +6,9 @@ PromptTemplateTests bounds the assembled Assistant static instruction/catalog te
 
 ## Prompt ownership coverage
 
-AgentConfigurationTests check packaged role metadata, unknown fields and identity mismatches. The resource coverage in PromptTemplateTests matches each role package, including Assistant’s delegation and State media templates to the bytes read from the Agents bundle and compiles packaged templates. Writer prompt cases check content and recovery templates. Task, cancellation, library and Writer workflow tests cover execution independently of prompt assets.
+AgentConfigurationTests check packaged role metadata, unknown fields and identity mismatches. The resource coverage in PromptTemplateTests matches each role package, including Assistant’s delegation and State media templates to the bytes read from the Agents bundle and compiles packaged templates. Writer prompt cases check content and recovery templates. Task, cancellation, library and Writer workflow tests cover execution independently of prompt assets. The opt-in `MH_ASSISTANT_WRITER_ROUTING=1` smoke case uses the existing smoke provider configuration to check the parsed Writer delegation for four independent Chinese requests.
 
-PromptTemplateTests also checks the Assistant system message order: input, output, the Actions Shell guide, the tree directly after it, then the peer list. It parses every XML example in the Shell guide and the System Instructions with the production parser, text mapping and Assistant catalog in both languages; a call form that Actions describes but Agents rejects fails the test.
+PromptTemplateTests also checks the Assistant system message order: input, output, the Actions Shell guide, the tree directly after it, then the peer list. It checks the positive and negative Shell XML examples with the production parser, text mapping and mounted catalog in both languages. Node guide tests check scope filtering, alias rendering and localized workflows.
 
 ## Files
 
@@ -25,13 +25,13 @@ PromptTemplateTests also checks the Assistant system message order: input, outpu
 - [ResourcePresentationTests.swift](ResourcePresentationTests.swift)
 - [SentenceFunctionTests.swift](SentenceFunctionTests.swift)
 
-[AssistantEvaluationRunnerTests.swift](AssistantEvaluationRunnerTests.swift) covers deterministic communication helpers and an opt-in smoke test with one model, one task and at most eight requests. Multi-case and multi-model evaluations belong to experiments.
+[AssistantEvaluationRunnerTests.swift](AssistantEvaluationRunnerTests.swift) covers deterministic communication helpers and an opt-in smoke test with one model, one task and at most eight requests. The optional `MH_WORKFLOW_GUIDE_SMOKE=1` case checks preview-only, same-response opening and timed capture, and speech before capture. Multi-case and multi-model evaluations belong to experiments.
 
 [AssistantCommunicationFixture.swift](AssistantCommunicationFixture.swift) provides synthetic endpoints for deterministic protocol tests and single-request smoke tests through the Assistant and Gateway.
 
 InputDecisionTests use a Decision fixture with controlled cleanup to verify that replacement waits for cancellation, only the latest candidate reaches inference, stale results cannot interrupt, and input handling recovers after timeout or exit. Agent integration tests check that superseded inputs enter the next batch. Physical-device cancellation of Laya/CoreAI inference requires separate validation.
 
-Listening consent regressions cover stopping a reply with a gesture, revoking consent during a post-interruption wait, reopening before an old reply cancellation, rejecting stale consent, and dismissing a genuine capture recovery notice on stop. A synthetic chat verifies that queued text continues after cleanup.
+Listening consent regressions cover stopping a reply with a gesture, revoking consent during a post-interruption wait, reopening before an old reply cancellation, rejecting stale consent, and dismissing a genuine capture recovery notice on stop. A synthetic chat verifies that queued text continues after cleanup. ListeningModeTests also exercise a Writer completion after the capture inactivity timeout in both duplex modes, including speech and rendered caption agreement, stale conversations and duplicate reports.
 
 Wake-name interruption coverage checks a command in one final or a separate final, an isolated call, delayed cleanup, withdrawal of listening consent, and microphone replacement. It observes model requests and saved playback file IDs through the Assistant output stream. A separate wake endpoint submits the internal playback Tool after cleanup and before the continuation window settles.
 

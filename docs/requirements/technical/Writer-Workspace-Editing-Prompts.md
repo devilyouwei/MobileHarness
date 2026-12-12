@@ -7,7 +7,7 @@ Proposed design for the control request **after selection**. [Workspace Entry](W
 | Priority | ID | Change | Observable acceptance |
 | --- | --- | --- | --- |
 | P0 | E01 | Identify the editing scope | The first System names the verified workspace ID, backend and available work. It stays identical across cursor moves. |
-| P0 | E02 | Own instructions in Writer | English and Simplified Chinese requests contain only the applicable Writer guide, without Actions XML or unavailable commands. |
+| P0 | E02 | Own instructions in Writer | English and Simplified Chinese requests contain Writer policy plus shared workflows rendered for the registered tools in the selected layer. |
 | P0 | E03 | Preserve message roles | Each native call has its own matching Tool receipt before the next inference. No reminder appears as a requester or model utterance. |
 | P0 | E04 | Deliver each requirement once | Restoring A after a supplement received in B applies it once. Two distinct events with identical text survive. |
 | P0 | E05 | Transfer intent across selection | An ordinal answer resolves to the confirmed ID. No directory transcript or B file content enters A. |
@@ -57,6 +57,8 @@ The first editing request can have no local rounds. Consecutive roles are legal.
 
 ## Fixed System and tools
 
+Writer owns the bilingual public role description projected into Assistant’s delegatable-agent list and the private identity used during editing. Describe deliverables in user language: building websites, browser software and playable games, drawing illustrations and diagrams, writing documents, and debugging existing workspace code. Assistant routes requests to make or change such work via the existing send contract. The editing identity scopes execution to local HTML/CSS/JavaScript and drawable web content. Verify website, game and drawing requests against the assembled Assistant prompt. The Writer README documents these resource owners.
+
 Render the following localized text from Writer resources. Replace placeholders before sending. Use the selected ID from observed State, never a title or an ID inferred from prose. Treat names, file text, web content and old requests as data. Only interpolate a guide or capability clause when its tools are installed.
 
 ### English template
@@ -92,7 +94,7 @@ Call finish alone. Report confirmed results, remaining limitations and the actua
 | Renderable content | After changes, call render and verify the current version before publication. Resolve errors or report the blocker. | 修改后调用 render，发布前验证当前版本。修复错误或说明阻塞原因。 |
 | Save-only content | Save through finish. Do not claim a web preview. | 通过 finish 保存，不要声称已生成网页预览。 |
 
-Keep identity and language in existing Writer resources. Use the existing `control.editing` template in `Prompts.json` and its localized counterpart for composition. Add proposed `EditingVim.md` and `EditingEditor.md` with matching `.zh-Hans.md` variants in the same bundle. Keep shared instructions in `Instructions.md` and its translation. Remove the editing dependency on projected Actions instruction prose. Continue using Actions for declarations, validation, execution and State.
+Keep identity and language in existing Writer resources. Use the existing `control.editing` template in `Prompts.json` and its localized counterpart for composition. Keep backend-specific policy in the localized `editingGuide.vim` and `editingGuide.editor` entries. Keep shared instructions in `Instructions.md` and its translation. Project the shared Actions workflows using the registered tool aliases. Actions also owns declarations, validation, execution and State.
 
 | Scope | Native tool families and rules |
 | --- | --- |

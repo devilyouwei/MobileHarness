@@ -4,6 +4,14 @@ Move the description of how Action calls are scheduled from the Assistant's `Out
 
 Decisions confirmed by the developer: call semantics belong to Actions and lexical limits to Agents; the neutral word "caller" replaces "Agent" in Actions text; the scheduling guide is separate from the System tree and precedes it.
 
+## Shared workflows and protocol projections
+
+The sixteen bilingual Tree guides teach business scenarios, required evidence, dependencies and recovery. Each top-level heading starts a self-contained scenario. Authors reference declared Actions with `[[canonical.path]]`. A reference may be followed by an illustrative argument list. Render a scenario only when every referenced Action is available. The Action tree renders canonical names and keeps XML signatures; native consumers supply registered tool aliases. The Shell owns executable XML examples, output forms, wait, lexical scopes, result boundaries, invalid forms and cleanup. Source strings such as Vim keys remain literal data.
+
+The capability-tree projection owns name substitution and filtering. Writer consumes the selected Editor, Vim, Files and Web workflows for its current layer, alongside its own entry, generation and verification policies. Preserve existing execution, receipts and State delivery. Update the Actions authoring, Shell, capability-tree and Writer workflow READMEs, source-index checks and parser/request tests. Check bilingual path and argument parity, real Shell examples, rejected examples, scoped native tool names, static prompt budgets and live model calls before delivery.
+
+Camera capture illustrates same-channel scheduling. The Shell guide specifies zero or more calls per response. Once the Camera signatures are visible, a photo request queues preview opening and one timed capture in order, with no intervening user turn. A preview-only request ends after opening. Camera owns the bilingual workflow and the default three-second recommendation. The returned preview ID gates review and saving. Verify the generated schedule with the Assistant prompt fixture.
+
 ## Current state
 
 ### Three parts, three positions

@@ -1,11 +1,6 @@
 <!-- path: Avatar -->
-# 用字幕展示语音回复
-先开始回复轮次再输出文字;回复字幕不要写入转写位:
-```xml
-<Avatar.beginReplyTurn/>
-<Avatar.print text="{replyText}"/>
-```
-用户语音识别结果在聆听时用 setTranscript(空文本清除),识别结束后用 finishTranscript。更新被拒绝时不要伪造轮次标识来绕过。
+# 显示字幕
+先 [[Avatar.beginReplyTurn]]，再用 [[Avatar.print]] 显示回复。识别中的文字用 [[Avatar.setTranscript]]，识别结束用 [[Avatar.finishTranscript]]；使用真实轮次标识。
 
-# 提供反馈
-moveEyes 让视线看向某处,setVoiceState 只改变指示器(真实聆听与播放归 Speech),playCue 和 vibrate 提供简短反馈。反馈不代表任务成功;拿到真实结果后再展示成功。面部情绪请加载 Expression。
+# 反馈
+[[Avatar.moveEyes]] 调整视线，[[Avatar.setVoiceState]] 改变语音指示，[[Avatar.playCue]] 和 [[Avatar.vibrate]] 用于短提示。实际效果完成后再显示成功。

@@ -60,7 +60,8 @@ let directory = try actions.capabilityDirectory()
 let snapshot = try await directory.snapshot(.init(["Camera", "Editor.Files"]), language: "en")
 let markdown = snapshot.markdown
 let fileTools = snapshot.view.toolContexts(under: "Editor.Files")
-let guides = snapshot.view.instructions(under: "Editor")
+let guides = snapshot.view.instructions(under: "Editor") // Localized source sections.
+let projected = guides.map { ActionWorkflowGuide.render($0, names: ["Editor.saveWorkspace": "save"]) }
 let reduced = try snapshot.measure(.selection(snapshot.selection.removing(["Camera"])))
 try snapshot.manifest.verify(FunctionRequest(actionPath: path, parameters: arguments))
 ```

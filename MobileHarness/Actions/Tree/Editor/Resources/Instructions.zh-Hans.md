@@ -1,18 +1,12 @@
 <!-- path: Editor -->
-# 开始或继续项目
-workspaceCatalog 状态列出最新作品，并给出作品总数和页码信息。没有目标时再搜索,以便继续已有作品而不是重复创建,然后在同一结果中换页:
-```xml
-<Editor.searchWorkspaceCatalog query="{关键词}" order="openedAtDesc" type="html"/>
-```
-```xml
-<Editor.pageWorkspaceCatalog number="2"/>
-```
-用 workspace ID 继续匹配项,或提供标题和入口文件新建,然后加载文件工具:
-```xml
-<Editor.createWorkspace title="示例" entry="main.swift"/>
-<load path="Editor.Files"/>
-```
-操作报告占用或版本过期时,先重新读取当前状态再重试。
+# 查找工作区
+先看 workspaceCatalog。可见页没有目标时用 [[Editor.searchWorkspaceCatalog]] 搜索标题或关键词，用 [[Editor.pageWorkspaceCatalog]](number=2) 翻到同一组结果的下一页。
 
-# 修改与交付
-有风险的成组编辑前先创建 savepoint,结果不对时比较或恢复。编辑后保存。可渲染的作品先在 Web 窗口渲染,修复报告的问题后再用简短摘要发布。离开工作区会保留其窗口,完成后也可以关闭。仅在用户明确要求时删除作品。
+# 进入工作区
+用匹配的 ID 调用 [[Editor.resumeWorkspace]]。新作品用 [[Editor.createWorkspace]] 传入标题和入口文件。忙碌或状态过期时先核实当前选择。
+
+# 保存改动
+高风险编辑前 [[Editor.createSavepoint]]。用 [[Editor.compareWithSavepoint]] 检查或 [[Editor.restoreSavepoint]] 恢复，再 [[Editor.saveWorkspace]] 保存。
+
+# 交付和退出
+可渲染作品先在 Web 窗口验证，再 [[Editor.publishWorkspace]]。[[Editor.deselectWorkspace]] 保留窗口，[[Editor.closeWorkspace]] 关闭工作区。仅按明确要求删除。
