@@ -818,11 +818,14 @@ public actor AssistantHistoryStore {
                 retained += bytes[fragment]
                 previousEnd = fragment.upperBound
             }
-            guard let response = String(bytes: retained, encoding: .utf8) else {
+            guard let retainedText = String(bytes: retained, encoding: .utf8) else {
                 throw AssistantHistoryError.invalidRecord
             }
+            let response = retainedText.trimmingCharacters(in: .whitespacesAndNewlines)
             if let existing = requests[index].replyTruncation {
-                guard existing == marker, requests[index].response == response else {
+                guard existing == marker,
+                    requests[index].response.trimmingCharacters(in: .whitespacesAndNewlines) == response
+                else {
                     throw AssistantHistoryError.conflict
                 }
                 truncated = response

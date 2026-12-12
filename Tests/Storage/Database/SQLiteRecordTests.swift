@@ -82,7 +82,10 @@ import Testing
     #expect(await adapter.checkpointCount == 0)
     let first = UUID().uuidString
     try await store.beginModelRequest(.init(id: first, input: "hello", requestJSON: "[]"), for: input)
-    for _ in 0..<10 { try await store.append("a", to: input) }
+    for part in [" \n\n", "first ", "word\n", "\n  second", "\t\nis here", "\r\n "] {
+        try await store.append(part, to: input)
+    }
+    let expected = "first word\n\n  second\t\nis here"
     #expect(await adapter.checkpointCount == 1)
     try await store.finishModelRequest(input, reason: "stop")
     #expect(await adapter.checkpointCount == 2)
@@ -93,18 +96,21 @@ import Testing
     let committed = try await db.assistantMessages.messages(dialog: snapshot.current.id)
     #expect(committed.map(\.kind) == ["input", "response", "observation", "response"])
     #expect(committed.last?.state == "generating" && committed.last?.body.isEmpty == true)
-    #expect(committed.first { $0.role == "assistant" }?.body == "aaaaaaaaaa")
+    #expect(committed.first { $0.role == "assistant" }?.body == expected)
     // A fresh reader sees finished ReACT output despite the overall decision still running.
     let reopened = AssistantHistoryStore(
         records: try AssistantRecordStore(
             repository: db.assistantMessages, tasks: db.assistantTasks, conversations: db.assistantConversations,
             logs: db.logs))
     let history = try await reopened.snapshot()
-    #expect(history.current.turns.first?.modelRequests?.first?.response == "aaaaaaaaaa")
-    try await store.append("partial", to: input)
+    let saved = try #require(history.current.turns.first?.modelRequests?.first)
+    #expect(saved.response == expected)
+    #expect(saved.generatedResponse == " \n\n" + expected + "\r\n ")
+    try await store.append(" \n\t", to: input)
     try await store.finish(input, state: .cancelled)
     let final = try await db.assistantMessages.messages(dialog: snapshot.current.id)
     #expect(final.count == 4 && final.last?.state == "cancelled")
+    #expect(final.last?.body == "")
     let count = final.count
     try await store.checkpoint()
     #expect(try await db.assistantMessages.messages(dialog: snapshot.current.id).count == count)

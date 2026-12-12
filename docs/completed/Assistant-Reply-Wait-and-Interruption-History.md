@@ -14,6 +14,10 @@ In the November 30 device database, conversation 19 contains interrupted request
 - AssistantChatWorker preserves native call/result adjacency when queued evidence is truncated. AssistantChatGeneration refreshes its leading instructions while retaining historical system markers and keeping them out of recorded user input. Explain system ownership in both Assistant InputProtocol resources.
 - Verify projection for an empty or partially executed reply, both tool-history modes, and a completed echo. Check that skill-aware instruction refresh carries the marker into the request. Update the Assistant workflow and UI conversation READMEs. Physical animation and live model behavior require separate acceptance.
 
+## Persisted reply whitespace
+
+SQLiteAssistantMessagePersistence trims the assembled Assistant message body at the database boundary. AssistantHistoryStore applies the same rule to retained interruption text. Preserve the original generation for UTF-8 range settlement when trimming changes the body. Document the contract in the AssistantMessages README and verify fragment boundaries and reopened history in SQLiteRecordTests.
+
 ## Validation
 
 The focused request-lifecycle tests passed, including a blocked presentation acknowledgment before model invocation, streaming text, a native Tool completion before transport closure, cancellation, and failures both before and after opening a stream. The broader caption, transcript, request waiting and model preparation filter passed all 74 tests. All five simulator build schemes passed, including the application resource checks. Swift formatting and diff checks passed for the changed files.

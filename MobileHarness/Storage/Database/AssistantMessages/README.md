@@ -4,6 +4,8 @@ Each dispatched model request creates an Assistant message. A batch shares one r
 
 AssistantHistoryStore serializes history mutations. AssistantRecordStore uses separate conversation, message, task-summary and request-log ports. Preparing an admitted input checks the original conversation and input identity under the write gate. Writes can initialize the diagnostic log, consume the source communication or update a summary revision in the same transaction.
 
+The SQLite writer trims leading and trailing whitespace and newlines from the assembled Assistant reply. Interior whitespace is preserved across streamed fragments. When trimming changes the body, the original generation remains available for interruption byte ranges.
+
 Business input, generated text, tool calls and action outcomes survive clearing the request log. Diagnostic prompt images come from that log. Recovery preserves interrupted request evidence and leaves execution decisions to Assistant.
 
 The model identity is saved at dispatch for the first round and each ReACT round. Timeline pages carry up to 240 characters of the recorded action observations with an ellipsis when shortened. Individual request detail reads the full observations and attaches ordered prompt attempts from ModelRequestLog. Clearing request logs removes transport evidence and leaves the business text available.

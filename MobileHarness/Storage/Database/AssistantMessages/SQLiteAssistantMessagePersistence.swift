@@ -170,7 +170,13 @@ extension SQLiteAssistantMessageRepository {
                 detail["generatedResponse"] = generated.replacingOccurrences(of: interruptionMarker, with: "")
             }
             detail["id"] = value.clientID
-            detail["text"] = value.body.replacingOccurrences(of: interruptionMarker, with: "")
+            let body = value.body.replacingOccurrences(of: interruptionMarker, with: "")
+            let trimmed = body.trimmingCharacters(in: .whitespacesAndNewlines)
+            // Interruption ranges refer to the original generation, including its leading whitespace.
+            if trimmed != body, detail["generatedResponse"] as? String == nil {
+                detail["generatedResponse"] = body
+            }
+            detail["text"] = trimmed
             let response = try SQLiteRecordCoding.json(detail)
             let old = try Row.fetchOne(
                 db, sql: "SELECT assistant_response_json,tool_calls_json FROM \(owner.table) WHERE id=?",
