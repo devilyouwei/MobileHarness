@@ -12,6 +12,8 @@ The capability-tree projection owns name substitution and filtering. Writer cons
 
 Camera capture illustrates same-channel scheduling. The Shell guide specifies zero or more calls per response. Once the Camera signatures are visible, a photo request queues preview opening and one timed capture in order, with no intervening user turn. A preview-only request ends after opening. Camera owns the bilingual workflow and the default three-second recommendation. The returned preview ID gates review and saving. Verify the generated schedule with the Assistant prompt fixture.
 
+For serial speech and actions, the bilingual Shell guide shows two consecutive count-then-expression steps. For a request to perform every expression, take each one-shot emotion from the active declaration exactly once. The Assistant regression parses the model output and checks that each number finishes inside its own wait before its expression and that the next count follows that expression. The device case used `deepseek-v4.1-flash-1017`.
+
 ## Current state
 
 ### Three parts, three positions

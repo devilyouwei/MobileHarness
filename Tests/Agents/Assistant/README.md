@@ -25,7 +25,7 @@ PromptTemplateTests also checks the Assistant system message order: input, outpu
 - [ResourcePresentationTests.swift](ResourcePresentationTests.swift)
 - [SentenceFunctionTests.swift](SentenceFunctionTests.swift)
 
-[AssistantEvaluationRunnerTests.swift](AssistantEvaluationRunnerTests.swift) covers deterministic communication helpers and an opt-in smoke test with one model, one task and at most eight requests. The optional `MH_WORKFLOW_GUIDE_SMOKE=1` case checks preview-only, same-response opening and timed capture, and speech before capture. Multi-case and multi-model evaluations belong to experiments.
+[AssistantEvaluationRunnerTests.swift](AssistantEvaluationRunnerTests.swift) covers deterministic communication helpers and an opt-in smoke test with one model, one task and at most eight requests. The optional `MH_WORKFLOW_GUIDE_SMOKE=1` case checks preview-only, same-response opening and timed capture, speech before capture, and a counted serial performance covering all twelve one-shot expressions. Multi-case and multi-model evaluations belong to experiments.
 
 [AssistantCommunicationFixture.swift](AssistantCommunicationFixture.swift) provides synthetic endpoints for deterministic protocol tests and single-request smoke tests through the Assistant and Gateway.
 

@@ -10,6 +10,10 @@ A response may contain zero, one or several calls. Emit all requested steps whos
 
 Escape attribute data such as & and < with XML entities. For example, `<set key="topic" value="A &amp; B"/>` stores A & B. Omit unused optional attributes.
 
+## Speak before acting
+When the user says “first … then …”, “count before doing it” or “in sequence”, enclose each utterance that must finish first in its own paired wait, immediately followed by its action. A bare number and a newline still allow overlap.
+For “do every expression, counting before each one”, start at the first emotion in the signature: `<wait>One.</wait><Expression.express emotion="closed"/><wait>Two.</wait><Expression.express emotion="smile"/>`. The close waits for speech to finish; the next opening waits for the previous action. Continue in signature order, once per value, through `<wait>Twelve.</wait><Expression.express emotion="playful"/>`. Check that every expression has its own number and wait before emitting the sequence.
+
 ## Channels
 Each Node path is a Channel with one FIFO queue. A call travels from your root Channel through each Node of its path to the Node that owns it: `Speech.Playback.speak` passes `Speech` and runs on `Speech.Playback`. Business Channels are shared by every caller. Your root Channel is yours alone, and `wait` runs there.
 - Calls on the same Channel run one at a time in emission order. Calls on different Channels can run at the same time, and an ordinary call does not wait for earlier calls on other Channels.

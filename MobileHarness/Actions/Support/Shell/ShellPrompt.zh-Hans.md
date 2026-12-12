@@ -10,6 +10,10 @@
 
 属性值中的 &、< 等按 XML 实体转义。例如 `<set key="topic" value="A &amp; B"/>` 存入 A & B。未用的可选属性可以省略。
 
+## 先说后做
+用户说“先……再……”“做之前先数个数字”或“串行”时，把必须先说完的每段文字分别包进一对 wait，再紧跟对应动作。裸数字加换行仍会与动作并发。
+例如“把所有表情都做遍，做表情前先数个数字”：从 emotion 签名第一项开始，输出 `<wait>一。</wait><Expression.express emotion="closed"/><wait>二。</wait><Expression.express emotion="smile"/>`。闭标签等数字说完，下一个开标签等上一个动作结束。依签名顺序继续，每项一次，一直写到 `<wait>十二。</wait><Expression.express emotion="playful"/>`。输出前核对每项都有自己的数字和 wait。
+
 ## Channel
 每个节点路径是一个 Channel，各有一个 FIFO 队列。调用从你的根 Channel 出发，依次经过路径上的每个节点，到达所属节点执行：`Speech.Playback.speak` 经过 `Speech`，在 `Speech.Playback` 执行。业务 Channel 由所有调用方共享。根 Channel 只属于你，`wait` 在这里执行。
 - 同一 Channel 上的调用按发出顺序逐个执行。不同 Channel 上的调用可以同时执行，普通调用不会等待其他 Channel 上更早的调用。

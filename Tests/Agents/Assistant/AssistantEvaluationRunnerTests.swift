@@ -152,6 +152,27 @@ func assistantRoutesWorkspaceCreationRequestsToWriter() async throws {
     .actionCatalog, .enabled(if: ProcessInfo.processInfo.environment["MH_WORKFLOW_GUIDE_SMOKE"] == "1"),
     arguments: ["相机已经打开。先说“请看镜头”，等你说完就拍一张照片。", "帮我拍张照", "打开摄像头拍一张照", "打开摄像头"])
 func assistantLiveCameraSchedule(requestText: String) async throws {
+    let trace = try await liveSchedule(requestText, loading: ["Camera"])
+    try #require(trace.parserError == nil)
+    let calls = trace.calls
+    let camera = calls.filter { $0.actionPath.description.hasPrefix("Camera.") }
+    if requestText == "打开摄像头" {
+        #expect(camera.map { $0.actionPath.description } == ["Camera.open"])
+        return
+    }
+    if !requestText.contains("请看镜头") {
+        #expect(camera.map { $0.actionPath.description } == ["Camera.open", "Camera.takePhoto"])
+        #expect(camera.last?.parameters["delaySeconds"] == "3")
+        return
+    }
+    let start = try #require(calls.firstIndex { $0.actionPath.description == "wait" && $0.scope == .start })
+    let end = try #require(calls.firstIndex { $0.actionPath.description == "wait" && $0.scope == .end })
+    let photo = try #require(calls.firstIndex { $0.actionPath.description == "Camera.takePhoto" })
+    #expect(start < end && end < photo)
+    #expect(calls[(start + 1)..<end].contains { $0.parameters["text"]?.contains("请看镜头") == true })
+}
+
+private func liveSchedule(_ requestText: String, loading nodes: [String]) async throws -> GenerationTrace {
     let env = ProcessInfo.processInfo.environment
     let context = try ModelContext(loadGate: ModelLoadGate(maximumConcurrentLoads: 1), maximumLoadWaiters: 4)
     do {
@@ -160,12 +181,12 @@ func assistantLiveCameraSchedule(requestText: String) async throws {
             configuration: OpenAIChatConfiguration(
                 baseURL: OpenAIChatConfiguration.endpoint(try #require(env["MH_SMOKE_API_URL"])),
                 apiKey: try #require(env["MH_SMOKE_API_KEY"]), model: try #require(env["MH_SMOKE_MODEL"]), timeout: 90))
-        try await AgentPrompts.$language.withValue("zh-Hans") {
+        let trace = try await AgentPrompts.$language.withValue("zh-Hans") {
             let directory = try ActionCapabilityDirectory(root: CapabilityModules.tree(for: fixtureActionAssembly()))
             let config = try AgentConfigurations.load(named: "Assistant")
             let selection = try ActionCapabilitySelection(
-                AgentConfigurations.actionContext(named: "Assistant").startup + ["Camera"])
-            let registry = try fixtureAssistantRegistry(loading: ["Camera"])
+                AgentConfigurations.actionContext(named: "Assistant").startup + nodes)
+            let registry = try fixtureAssistantRegistry(loading: nodes)
             let system = try AssistantContextState.systemPrompt(
                 registry, tasks: nil, communication: config.communication,
                 displayName: nil, tree: directory.markdown(selection, language: "zh-Hans"))
@@ -180,27 +201,64 @@ func assistantLiveCameraSchedule(requestText: String) async throws {
             }
             trace.finish()
             print(requestText + " → " + trace.raw)
-            #expect(trace.parserError == nil)
-            let calls = trace.calls
-            let camera = calls.filter { $0.actionPath.description.hasPrefix("Camera.") }
-            if requestText == "打开摄像头" {
-                #expect(camera.map { $0.actionPath.description } == ["Camera.open"])
-                return
-            }
-            if !requestText.contains("请看镜头") {
-                #expect(camera.map { $0.actionPath.description } == ["Camera.open", "Camera.takePhoto"])
-                #expect(camera.last?.parameters["delaySeconds"] == "3")
-                return
-            }
-            let start = try #require(calls.firstIndex { $0.actionPath.description == "wait" && $0.scope == .start })
-            let end = try #require(calls.firstIndex { $0.actionPath.description == "wait" && $0.scope == .end })
-            let photo = try #require(calls.firstIndex { $0.actionPath.description == "Camera.takePhoto" })
-            #expect(start < end && end < photo)
-            #expect(calls[(start + 1)..<end].contains { $0.parameters["text"]?.contains("请看镜头") == true })
+            return trace
         }
         try await context.unload()
+        return trace
     } catch {
         try await context.unload()
         throw error
     }
+}
+
+private func serialExpressionScheduleIsComplete(_ trace: GenerationTrace) -> Bool {
+    guard trace.parserError == nil, !trace.events.contains(where: { if case .rejected = $0 { true } else { false } })
+    else { return false }
+    let calls = trace.calls.filter { $0.actionPath.description != "Avatar.print" }
+    let emotions = Set(UIActions.Emotion.allCases.filter { $0 != .clear }.map(\.rawValue))
+    let counts = ["一", "二", "三", "四", "五", "六", "七", "八", "九", "十", "十一", "十二"]
+    guard counts.count == emotions.count, calls.count == counts.count * 4 else { return false }
+    var seen: Set<String> = []
+    for (index, count) in counts.enumerated() {
+        let offset = index * 4
+        let (opening, speech, closing, expression) = (
+            calls[offset], calls[offset + 1], calls[offset + 2], calls[offset + 3]
+        )
+        guard opening.actionPath.description == "wait", opening.scope == .start,
+            speech.actionPath.description == "Speech.Playback.speak", let text = speech.parameters["text"],
+            closing.actionPath.description == "wait", closing.scope == .end,
+            expression.actionPath.description == "Expression.express", expression.scope == nil,
+            let emotion = expression.parameters["emotion"], seen.insert(emotion).inserted
+        else { return false }
+        let number = text.trimmingCharacters(in: .punctuationCharacters.union(.whitespacesAndNewlines))
+        guard number == count || number == String(index + 1) else { return false }
+    }
+    return seen == emotions
+}
+
+@Test(.actionCatalog) func serialExpressionScheduleRejectsMissingBarriersAndIncompleteSets() throws {
+    let emotions = UIActions.Emotion.allCases.filter { $0 != .clear }.map(\.rawValue)
+    let steps = emotions.enumerated().map { index, emotion in
+        "<wait>\(index + 1)。</wait><Expression.express emotion=\"\(emotion)\"/>"
+    }
+    let valid = steps.joined()
+    let catalog = try fixtureAssistantRegistry(loading: ["Expression"])
+    for (text, expected) in [
+        (valid, true), (valid.replacingOccurrences(of: "<wait>1。</wait>", with: "1。"), false),
+        (steps.dropLast().joined(), false),
+        (steps.dropLast().joined() + steps[0].replacingOccurrences(of: "1。", with: "12。"), false),
+    ] {
+        var trace = GenerationTrace(capabilities: catalog, textMapping: AssistantAgent.mapText)
+        try trace.append(text)
+        trace.finish()
+        #expect(serialExpressionScheduleIsComplete(trace) == expected)
+    }
+}
+
+@Test(
+    .actionCatalog, .enabled(if: ProcessInfo.processInfo.environment["MH_WORKFLOW_GUIDE_SMOKE"] == "1"),
+    arguments: ["每个表情前先数一个数，串行做完所有表情。", "把你所有表情都做遍做表情前先数个数字再做表情"])
+func assistantLiveCountsBeforeEachExpression(requestText: String) async throws {
+    let trace = try await liveSchedule(requestText, loading: ["Expression"])
+    #expect(serialExpressionScheduleIsComplete(trace), "\(trace.raw)")
 }
