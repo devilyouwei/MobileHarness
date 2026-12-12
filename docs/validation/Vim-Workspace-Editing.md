@@ -103,3 +103,7 @@ The opt-in `writerLiveCSSAndJSSplitComparison` case used qwen4-max and a synthet
 All five iOS simulator build schemes passed. The three offline Writer runner regressions passed with Chromium, including the gameplay controls. Physical-device acceptance was not run.
 
 The first full engineering run exceeded the static Vim guide budget in both languages and timed out in one channel scheduler seed. After shortening the guides, the isolated budget and scheduler reruns passed. The final `./scripts/check.sh` passed both phases with the original 6,900-byte guide budget. Loaded Vim added 6,667 bytes in English and 6,784 in Simplified Chinese.
+
+## Developer acceptance
+
+On 2026-12-13 the developer confirmed Vim acceptance and requested removal of its top-level Actions TODO. The confirmation did not specify the device or provide new model comparison measurements.

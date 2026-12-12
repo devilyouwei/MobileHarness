@@ -10,7 +10,7 @@
 - [x] Implement literal insertion streams and Writer's Vim generation adapter. Verify command-like source remains literal and context contains one active source view.
 - [x] Add WriterEditingBackend selection with working Editor and Vim adapters. Record the backend in Writer history scope.
 - [x] Adapt the Vim native surface to the shared operation path, including edits, file switches, layout, generation progress and manual input.
-- [ ] Run the native Vim window on a simulator or device and record UI acceptance: synchronization during generation, manual takeover and hidden-window catch-up.
+- [x] Native Vim window accepted by the developer on 2026-12-13. [Acceptance record](../../../../docs/validation/Vim-Workspace-Editing.md#developer-acceptance)
 - [ ] Verify cross-backend handoff on a saved workspace with Editor tools after a Vim execution, and interrupted directory moves in Storage tests once IntegrationTests compiles again.
 - [ ] Run paired Editor/Vim real-model experiments on independent copies of the same starting files. Report correctness, failures, calls, tokens and elapsed time with reproducible inputs. Requires model credentials.
 - [ ] Review maturity and comparison evidence before choosing a default change. Track eventual Editor retirement as a separate migration after that decision.
