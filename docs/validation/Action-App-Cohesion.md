@@ -1,6 +1,6 @@
 # Action App ownership verification
 
-The [technical requirements](../requirements/technical/Action-App-Cohesion.md#delivery-milestones) define the exit criteria. The [Actions checklist](../../MobileHarness/Actions/TODO.md#action-app-ownership-and-ui-integration) tracks delivery.
+The [technical requirements](../completed/Action-App-Cohesion.md#delivery-milestones) define the exit criteria. The [Actions checklist](../../MobileHarness/Actions/TODO.md#action-app-ownership-and-ui-integration) tracks delivery.
 
 ## Evidence on 2026-12-12
 
@@ -12,7 +12,7 @@ The [technical requirements](../requirements/technical/Action-App-Cohesion.md#de
 | Simulator compilation | All five schemes passed after the final native record layouts moved to History. The app scheme verified resources and localized guides. | Debug simulator build for both supported architectures. |
 | Engineering suite | The final `./scripts/check.sh` run passed. Swift Testing reported 2,311 tests across 20 runs. All 26 Python checks passed. | Includes boundary checks, formatting, the 1,304-test integration group, the separate 223-test runtime group and project/plist validation. |
 | Signed iPhone build | The physical-device scheme compiled, linked and signed. Resource checks verified 52 Action documentation tables, 58 Agent assets, the embedded Live Activity and both languages. | After the paired iPhone 17 Pro was unlocked, codesign verified the build and devicectl installed it over the existing app. The installed and incoming versions both reported 0.1.0 (1). |
-| Physical devices and real models | On the installed iPhone build, the operator reported live feedback during sound-source detection and the return of the Start detection button after stopping. | The operator also confirmed that closing the camera preview cleared the green camera indicator and reopening restored a responsive live preview. Microphone release at the OS level and NexArm hardware behavior still need observation. Real-model experiments were not run. |
+| Physical devices and real models | On the installed iPhone build, the operator reported live feedback during sound-source detection and the return of the Start detection button after stopping. | The operator also confirmed that closing the camera preview cleared the green camera indicator and reopening restored a responsive live preview. The final operator confirmations are recorded below. Real-model experiments were not run. |
 
 A clean source copy compiled the Notes fixture, its child and two localized guides. A subsequent private method rename and guide edit rebuilt incrementally. Removing the App and rebuilding removed its metatype and guide from the generated index. The final independent simulator composition run passed and confirmed 25 Nodes, 176 Actions, 51 States and five host-only entries, the Album and record Settings rows, the active page removal guard, provider persistence and repeated shutdown.
 
@@ -30,7 +30,7 @@ The [Support and Composition audit](Actions-Support-Composition-Audit.md) traces
 
 ## Device resource handoff
 
-The engineering fixtures exercise recording preparation cancellation and release of the prior audio session, scheduled speech under contention, and Bluetooth cancellation and motor-resource cleanup. See [camera handoff](../../Tests/Actions/Camera/CameraEnhancementTests.swift), [speech playback](../../Tests/Actions/Speech/SpeechPlaybackTests.swift) and [Bluetooth handoff](../../Tests/Actions/NexArm/NexArmBluetoothIntegrationTests.swift). The signed build is installed on the iPhone 17 Pro running iOS 27.2.1. The remaining observations require a test scene for sensor capture and a connected NexArm with a clear motion area. The [native camera procedure](../../Tests/UI/Camera/ManualAcceptance.md) covers permissions, capture, scene transitions and media disposition.
+The engineering fixtures exercise recording preparation cancellation and release of the prior audio session, scheduled speech under contention, and Bluetooth cancellation and motor-resource cleanup. See [camera handoff](../../Tests/Actions/Camera/CameraEnhancementTests.swift), [speech playback](../../Tests/Actions/Speech/SpeechPlaybackTests.swift) and [Bluetooth handoff](../../Tests/Actions/NexArm/NexArmBluetoothIntegrationTests.swift). The signed build is installed on the iPhone 17 Pro running iOS 27.2.1. On 2026-12-13, the operator confirmed both remaining checks passed: the microphone indicator cleared after cancellation with other listeners stopped, and NexArm connected, cancelled motion and shut down successfully. This closed P5.5. The [native camera procedure](../../Tests/UI/Camera/ManualAcceptance.md) covers permissions, capture, scene transitions and media disposition.
 
 ## Reproduce the App addition check
 

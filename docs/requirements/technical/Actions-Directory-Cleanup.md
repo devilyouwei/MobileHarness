@@ -2,7 +2,7 @@
 
 ## Objective
 
-The original cleanup grouped domain-specific implementations with their owners and separated Actions-wide composition and shared mechanisms. The [Action App ownership design](Action-App-Cohesion.md#tree-directory-convention) defines the current Tree convention and migration criteria.
+The original cleanup grouped domain-specific implementations with their owners and separated Actions-wide composition and shared mechanisms. The [Action App ownership design](../../completed/Action-App-Cohesion.md#tree-directory-convention) defines the current Tree convention and migration criteria.
 
 ## Placement
 
