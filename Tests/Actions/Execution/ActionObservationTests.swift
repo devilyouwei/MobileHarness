@@ -67,9 +67,9 @@ func actionObservationTracksParallelChannelsAndQueuedWorkWithoutFeedbackOptIn()
     #expect(initial?.records.isEmpty == true)
     let input = AgentInput(
         id: UUID().uuidString, sessionID: UUID().uuidString, payload: .event("observation"))
-    let armID = try await scheduler.enqueue(invocation: observationCall(armPath, input: input))
-    let speechID = try await scheduler.enqueue(invocation: observationCall(speechPath, input: input))
-    let queuedID = try await scheduler.enqueue(invocation: observationCall(armPath, input: input))
+    let armID = try await scheduler.enqueueFixture(invocation: observationCall(armPath, input: input))
+    let speechID = try await scheduler.enqueueFixture(invocation: observationCall(speechPath, input: input))
+    let queuedID = try await scheduler.enqueueFixture(invocation: observationCall(armPath, input: input))
     await arm.waitForEntry()
     await speech.waitForEntry()
     let snapshot = await scheduler.executionSnapshot()
@@ -101,9 +101,9 @@ func actionObservationTracksParallelChannelsAndQueuedWorkWithoutFeedbackOptIn()
         ]))
     let input = AgentInput(
         id: UUID().uuidString, sessionID: UUID().uuidString, payload: .event("cancel"))
-    let activeID = try await scheduler.enqueue(invocation: observationCall(path, input: input))
+    let activeID = try await scheduler.enqueueFixture(invocation: observationCall(path, input: input))
     await gate.waitForEntry()
-    let queuedID = try await scheduler.enqueue(invocation: observationCall(path, input: input))
+    let queuedID = try await scheduler.enqueueFixture(invocation: observationCall(path, input: input))
     let stream = try await scheduler.observeExecutions()
     let cancel = Task { await scheduler.cancel(scope: .input(input.id), source: AgentID(rawValue: "assistant")) }
     for await snapshot in stream {
@@ -165,7 +165,7 @@ func actionObservationTracksParallelChannelsAndQueuedWorkWithoutFeedbackOptIn()
     await #expect(throws: ChannelScheduler.ObservationError.self) { try await scheduler.observeExecutions() }
     let input = AgentInput(
         id: UUID().uuidString, sessionID: UUID().uuidString, payload: .event("failure"))
-    try await scheduler.enqueue(invocation: observationCall(path, input: input))
+    try await scheduler.enqueueFixture(invocation: observationCall(path, input: input))
     try await scheduler.finish(scope: .input(input.id), source: AgentID(rawValue: "assistant"))
     let result = try #require(await scheduler.executionSnapshot().records.first)
     #expect(result.phase == .failed)
@@ -207,7 +207,7 @@ func actionObservationTracksParallelChannelsAndQueuedWorkWithoutFeedbackOptIn()
     }
     let input = AgentInput(
         id: UUID().uuidString, sessionID: UUID().uuidString, payload: .event("metadata fixture"))
-    let id = try await scheduler.enqueue(
+    let id = try await scheduler.enqueueFixture(
         invocation: observationCall(path, input: input, parameters: parameters))
     try await scheduler.finish(scope: .input(input.id), source: AgentID(rawValue: "assistant"))
     let snapshot = await scheduler.executionSnapshot()
@@ -267,7 +267,7 @@ func actionObservationTracksParallelChannelsAndQueuedWorkWithoutFeedbackOptIn()
         ]))
     let input = AgentInput(
         id: UUID().uuidString, sessionID: UUID().uuidString, payload: .event("fixture"))
-    _ = try await scheduler.enqueue(invocation: observationCall(path, input: input))
+    _ = try await scheduler.enqueueFixture(invocation: observationCall(path, input: input))
     try await scheduler.finish(scope: .input(input.id), source: .assistant)
     let record = try #require(await scheduler.executionSnapshot().records.first)
     #expect(record.phase == .failed)

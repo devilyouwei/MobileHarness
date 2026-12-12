@@ -4,7 +4,7 @@ Rework the Actions Shell scheduler so that the Channel Tree alone carries orderi
 
 ## Target semantics
 
-- Every source incarnation owns one root Channel. Business Channels are the dotted prefixes of a Node path and are shared by every source.
+- Each registered fixed source or leased execution owner (endpoint, incarnation and session) owns one root Channel. See [root admission and retirement](Actions-Prompt-Selection-Ownership.md#root-channels). Business Channels are the dotted prefixes of a Node path and are shared by every source.
 - Each Channel is a FIFO with at most one running local phase. When the head is local it runs once the Channel is idle; when the head belongs to a descendant it is forwarded to the next Channel on its path at once. A Channel does not wait for forwarded work, but nothing behind a running local phase leaves the Channel until that phase finishes.
 - A paired opening waits until every phase previously forwarded through its Channel has finished. A root Channel only ever forwards its own source.
 - A paired close waits until its opening and its whole lexical body have finished.

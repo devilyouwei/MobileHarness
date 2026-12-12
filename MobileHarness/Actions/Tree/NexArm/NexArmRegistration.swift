@@ -7,15 +7,15 @@ enum NexArmRegistration {
     static let trackingOwner = "nexarm.tracking"
     static func motorResource(_ motor: Int) -> ResourceID { ResourceID(rawValue: "nexarm.motor.\(motor)") }
 
-    static let motorPolicies = (1...6).map { motor in
-        ResourcePolicy(
-            id: motorResource(motor),
-            allowedOwners: ["assistant", "applicationControl", trackingOwner],
-            executionGroup: ResourceID(rawValue: "nexarm.writer"),
-            preempts: [
-                "assistant": [trackingOwner],
-                "applicationControl": [trackingOwner],
-            ])
+    static func motorPolicies(controllers: Set<String>) -> [ResourcePolicy] {
+        (1...6).map { motor in
+            ResourcePolicy(
+                id: motorResource(motor),
+                allowedOwners: controllers.union([trackingOwner]),
+                executionGroup: ResourceID(rawValue: "nexarm.writer"),
+                preempts: Dictionary(
+                    uniqueKeysWithValues: controllers.subtracting([trackingOwner]).map { ($0, [trackingOwner]) }))
+        }
     }
 
     static func resources(_ call: FunctionRequest) throws -> Set<ActionResource> {

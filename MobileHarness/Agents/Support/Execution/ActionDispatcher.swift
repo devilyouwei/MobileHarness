@@ -9,13 +9,13 @@ struct ActionDispatcher: Sendable {
 
     func dispatch(
         _ token: ActionCall, envelope: OutputEnvelope, owner: ExecutionOwner,
-        feedback: ActionFeedback
+        root: UUID, feedback: ActionFeedback
     ) async throws {
         guard case .actionCall(let call) = envelope.output, call == token else {
             throw ActionExecutionError.invalidInvocation
         }
         _ = try await executor.enqueue(
-            invocation: ScheduledAction(envelope: envelope, owner: owner, feedback: feedback))
+            invocation: ScheduledAction(envelope: envelope, owner: owner, feedback: feedback).usingRootChannel(root))
     }
 
     func finish(_ envelope: OutputEnvelope, owner: ExecutionOwner) async throws {

@@ -75,7 +75,8 @@ func fixtureExecutionPort(actions: [ActionBinding], tools: [ActionBinding] = [])
 
 extension ChannelScheduler {
     init(
-        registry: ActionRegistry, capacityPerChannel: Int = 32, maximumTrackedScopes: Int = 64,
+        registry: ActionRegistry, fixedHostSources: Set<String> = ["assistant", "writer", "fixture"],
+        capacityPerChannel: Int = 32, maximumTrackedScopes: Int = 64,
         maximumChannels: Int = 16, diagnosticCapacity: Int = 256, resources: ResourceCoordinator? = nil,
         resultCapacity: Int = 512, resultDeliveryTimeout: Duration = .seconds(60), admission: ActionsAdmission? = nil,
         deliverResult: @escaping @Sendable (ActionResult) async -> ActionResultDelivery = { _ in .closed },
@@ -83,6 +84,7 @@ extension ChannelScheduler {
         deliverStart: @escaping @Sendable (ExecutionStart) async -> ActionResultDelivery = { _ in .accepted }
     ) {
         self.init(
+            fixedHostSources: fixedHostSources,
             executor: fixtureExecutionPort(actions: registry.bindings), capacityPerChannel: capacityPerChannel,
             maximumTrackedScopes: maximumTrackedScopes, maximumChannels: maximumChannels,
             diagnosticCapacity: diagnosticCapacity, resources: resources, resultCapacity: resultCapacity,
@@ -111,6 +113,7 @@ extension AgentPeerTransport {
 
 /// Scenario engine over a test-owned scheduler, mirroring the production `ActionExecutionCoordinator` forwarding.
 private struct FixtureExecutionEngine: ActionExecutionEngine {
+    func acquireRootChannel(for owner: ExecutionOwner) throws -> UUID { try scheduler.acquireRootChannel(for: owner) }
     let scheduler: ChannelScheduler
     let direct: DirectExecutionDispatcher
     let resources: ResourceCoordinator
@@ -186,7 +189,11 @@ extension AgentOutputRouter {
                 preconditionFailure("Invalid empty fixture resources: \(error)")
             }
         }
-        let scheduler = actions ?? ChannelScheduler(executor: fixtureExecutionPort(actions: []), admission: fence)
+        let scheduler =
+            actions
+            ?? ChannelScheduler(
+                fixedHostSources: ["assistant", "writer", "fixture"], executor: fixtureExecutionPort(actions: []),
+                admission: fence)
         let engine = FixtureExecutionEngine(
             scheduler: scheduler,
             direct: DirectExecutionDispatcher(executor: executor, resources: coordinator, admission: fence),

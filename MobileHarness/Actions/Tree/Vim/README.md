@@ -13,7 +13,7 @@ Vim edits the active workspace with Vim keys, Ex commands, buffers, windows and 
 | Vim | inspect, keys, ex, insert, beginInsert, insertText, finishInsert, cancelInsert, listBuffers, openBuffer, closeBuffer, writeBuffer, listLayout, splitWindow, focusWindow, closeWindow, openTab, focusTab, closeTab, and the workspace lifecycle: createWorkspace, resumeWorkspace, renameWorkspace, describeWorkspace, saveWorkspace, leaveWorkspace, closeWorkspace, createSavepoint, compareWithSavepoint, restoreSavepoint, publishWorkspace | workspace, context |
 | [Vim.Files](Files/README.md) | listFiles, showTree, setDirectoryExpanded, createFile, createDirectory, moveFile, moveDirectory, deleteFile, deleteTree, findText, openMatch, viewLines | tree |
 
-VimActionApp declares both Nodes and forwards every Action to one VimService. Composition creates the service over the same ArtifactService instance that Editor uses and installs Vim only when that service exists.
+Vim uses the host-projected editor identity for both native window commands and scheduled calls. VimActionApp declares both Nodes and forwards every Action to one VimService. Composition creates the service over the same ArtifactService instance that Editor uses and installs Vim only when that service exists.
 
 ```mermaid
 flowchart LR

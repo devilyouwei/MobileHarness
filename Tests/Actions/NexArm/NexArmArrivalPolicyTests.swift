@@ -215,7 +215,7 @@ extension LiveRuntimeTests {
                 parameters: ["quick": String(quick)])
             let envelope = OutputEnvelope(
                 source: .assistant, context: input.context, output: .actionCall(call), taskScope: input.taskScope)
-            try await scheduler.enqueue(
+            try await scheduler.enqueueFixture(
                 invocation: ScheduledAction(envelope: envelope, owner: owner, feedback: .terminal))
         }
         try await scheduler.finish(scope: .input(input.id), source: .endpoint(owner))

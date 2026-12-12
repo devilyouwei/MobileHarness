@@ -336,7 +336,7 @@ func playbackControlUsesExecutionIdentityAndKeepsSpeakRunning(scenario: Playback
             actionPath: .init(domain: "Speech", module: "Playback", function: "speak"),
             parameters: ["audioID": UUID().uuidString]), owner: owner, feedback: .terminal)
     do {
-        let executionID = try await execution.enqueue(invocation: invocation)
+        let executionID = try await execution.enqueueFixture(invocation: invocation)
         try await waitForPlaybackControl { starts.withLock { $0.first?.executionID == executionID } }
         let pause = ActionControl(executionID: executionID, controlSequence: 2, command: .pause)
         let wrongSession = ExecutionOwner(

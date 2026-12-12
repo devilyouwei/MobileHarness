@@ -135,6 +135,7 @@ import StorageFiles
             let assistantActions = AssistantActionBindings()
             let request = AgentBusinessRequest(
                 sessionID: applicationControlSessionID,
+                manualMotorControllers: [AgentID.assistant.rawValue, AgentID.applicationControl.rawValue],
                 conversations: conversations, failures: activity,
                 maintenance: maintenance, summarizeTitle: summarizeTitle,
                 titlePositions: { ConversationTitleGenerator.samplePositions(count: $0) },

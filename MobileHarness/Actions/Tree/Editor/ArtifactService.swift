@@ -101,7 +101,7 @@ public actor ArtifactService: ArtifactCapability, WorkspaceDraftAccess {
     }
     public func perform(invocation: any FunctionInput) async throws -> String {
         if let request = invocation.attachment as? EditorSaveRequest {
-            guard invocation.context.source == "applicationControl",
+            guard invocation.context.workspaceAccess == .nativeWindow,
                 invocation.call.actionPath.description == "Editor.saveWorkspace",
                 let id = WorkspaceID(rawValue: request.workspaceID)
             else { throw ActionExecutionError.invalidInvocation }
@@ -116,10 +116,12 @@ public actor ArtifactService: ArtifactCapability, WorkspaceDraftAccess {
                 return result
             }
         }
-        let owner = editorIdentity(invocation.context)
+        let owner = invocation.context.workspaceEditorID
         if let owner, let session = sessions[owner], session.sessionID != invocation.context.sessionID {
-            // Writer keeps one editor across delegations and sessions; other callers stay session-bound.
-            guard invocation.context.source == "writer" else { throw ActionExecutionError.invalidInvocation }
+            // A delegated edit grant may carry a retained draft across sessions.
+            guard invocation.context.workspaceAccess == .delegatedEdit else {
+                throw ActionExecutionError.invalidInvocation
+            }
             sessions[owner]?.sessionID = invocation.context.sessionID
         }
         // Catalog reads and window labels never change the draft, so they do not wait behind content intake.
@@ -131,20 +133,17 @@ public actor ArtifactService: ArtifactCapability, WorkspaceDraftAccess {
             try await self.performAdmitted(invocation: invocation)
         }
     }
-    private func editorIdentity(_ context: ActionExecutionContext) -> String? {
-        context.source == "applicationControl" ? "window/" + context.inputID : context.workspaceEditorID
-    }
     private func performAdmitted(invocation: any FunctionInput) async throws -> String {
         let args = invocation.call.parameters
         let command = invocation.call.actionPath.function
-        if command == "prepareEdit", invocation.context.source != "writer" {
+        if command == "prepareEdit", invocation.context.workspaceAccess != .delegatedEdit {
             throw ActionExecutionError.invalidInvocation
         }
-        guard let editorID = editorIdentity(invocation.context) else {
+        guard invocation.context.workspaceAccess != nil, let editorID = invocation.context.workspaceEditorID else {
             throw ActionExecutionError.invalidInvocation
         }
         if command == "searchWorkspaceCatalog" || command == "pageWorkspaceCatalog" {
-            let native = invocation.context.source == "applicationControl"
+            let native = invocation.context.workspaceAccess == .nativeWindow
             return command == "searchWorkspaceCatalog"
                 ? try await searchCatalog(args, owner: editorID, native: native)
                 : try await pageCatalog(args, owner: editorID, native: native)
@@ -154,14 +153,14 @@ public actor ArtifactService: ArtifactCapability, WorkspaceDraftAccess {
                 throw ArtifactWorkspaceError.invalidPath
             }
             if command == "openWorkspace" {
-                if invocation.context.source == "assistant", let current = sessions[editorID],
+                if invocation.context.workspaceAccess == .browse, let current = sessions[editorID],
                     current.id != id && !current.readOnly
                 {
                     throw ArtifactWorkspaceError.busy
                 }
                 let evidence = try await openWorkspace(id)
                 try await workspace.markOpened(id)
-                if invocation.context.source == "assistant", sessions[editorID]?.id != id {
+                if invocation.context.workspaceAccess == .browse, sessions[editorID]?.id != id {
                     guard sessions[editorID] != nil || sessions.count < 8 else { throw ArtifactWorkspaceError.busy }
                     let base = try await sourceSnapshot(id)
                     sessions[editorID] = Session(
@@ -182,7 +181,8 @@ public actor ArtifactService: ArtifactCapability, WorkspaceDraftAccess {
             guard !admitting.contains(editorID) else { throw ArtifactWorkspaceError.busy }
             let requested = args["workspaceID"].flatMap(WorkspaceID.init(rawValue:))
             if let requested {
-                guard invocation.context.source == requested.agent || invocation.context.source == "assistant" else {
+                guard invocation.context.source == requested.agent || invocation.context.workspaceAccess == .browse
+                else {
                     throw ArtifactWorkspaceError.invalidPath
                 }
                 if sessions[editorID]?.id == requested || parked[editorID]?[requested] != nil {
@@ -206,7 +206,8 @@ public actor ArtifactService: ArtifactCapability, WorkspaceDraftAccess {
                 id = requested
             } else {
                 guard args["workspaceID"] == nil, command == "createWorkspace",
-                    ["assistant", "applicationControl"].contains(invocation.context.source),
+                    invocation.context.workspaceAccess == .browse
+                        || invocation.context.workspaceAccess == .nativeWindow,
                     let title = args["title"], !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                     ArtifactFilePath.isFile(args["entry"] ?? "index.html")
                 else { throw ArtifactWorkspaceError.invalidPath }
@@ -249,7 +250,7 @@ public actor ArtifactService: ArtifactCapability, WorkspaceDraftAccess {
                     ? try await present(id, title, entry, draft.files) : "{}"
                 try await describe(id, title, args["subtitle"])
                 try await workspace.markOpened(id)
-                if invocation.context.source == "applicationControl" { try await releaseAdmitted(editorID: editorID) }
+                if invocation.context.workspaceAccess == .nativeWindow { try await releaseAdmitted(editorID: editorID) }
                 return try workspaceEvidence(
                     id, title: title, entry: entry, entryContent: draft.files[entry], presentation: presentation)
             } catch {

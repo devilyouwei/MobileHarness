@@ -33,8 +33,8 @@ import UI
         get { service.manualFailureReporter }
         set { service.manualFailureReporter = newValue }
     }
-    var motorResources: [ResourceDefinition] {
-        NexArmRegistration.motorPolicies.map { policy in
+    func motorResources(controllers: Set<String>) -> [ResourceDefinition] {
+        NexArmRegistration.motorPolicies(controllers: controllers).map { policy in
             ResourceDefinition(policy: policy, stop: { await self.stopAgentActions() })
         }
     }

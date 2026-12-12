@@ -1,5 +1,10 @@
 import Foundation
 
+/// Operations granted by the trusted caller for this workspace interaction.
+public enum WorkspaceAccess: Sendable, Equatable {
+    case browse, delegatedEdit, nativeWindow
+}
+
 /// Caller-projected presentation identity used by individual handlers.
 public struct ActionExecutionContext: Equatable, Sendable {
     public let source: String
@@ -10,11 +15,12 @@ public struct ActionExecutionContext: Equatable, Sendable {
     public let ordinal: UInt64?
     public let replyRequestID: String?
     public let replyGroupID: String?
+    public let workspaceAccess: WorkspaceAccess?
     public let workspaceEditorID: String?
     public init(
         source: String, sessionID: String, inputID: String, sequence: UInt64 = 0, correlationID: String? = nil,
         ordinal: UInt64? = nil, replyRequestID: String? = nil, replyGroupID: String? = nil,
-        workspaceEditorID: String? = nil
+        workspaceEditorID: String? = nil, workspaceAccess: WorkspaceAccess? = nil
     ) {
         self.source = source
         self.sessionID = sessionID
@@ -24,6 +30,7 @@ public struct ActionExecutionContext: Equatable, Sendable {
         self.ordinal = ordinal
         self.replyRequestID = replyRequestID
         self.replyGroupID = replyGroupID
+        self.workspaceAccess = workspaceAccess
         self.workspaceEditorID = workspaceEditorID
     }
 }

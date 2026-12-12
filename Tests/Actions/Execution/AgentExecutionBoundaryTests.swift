@@ -90,7 +90,7 @@ func directActionFeedbackPreservesIdentityAndRetriesTheRole() async throws {
                 causality: .root(id: context.inputID), roundID: modelRoundID)),
         call: .init(actionPath: path), owner: owner, feedback: .terminal)
     _ = try await agents.execution.scopeBoundary(.init(batchID: round, scope: .start), lane: .action, owner: owner)
-    let executionID = try await agents.execution.enqueue(invocation: job)
+    let executionID = try await agents.execution.enqueueFixture(invocation: job)
     let settlement = try #require(
         try await agents.execution.scopeBoundary(.init(batchID: round, scope: .end), lane: .action, owner: owner))
     try await settlement.wait()
@@ -174,7 +174,8 @@ func directExecutionAdmitsCallsBehindTimerAndCancelsBeforeEffect(timedOpening: B
                     .init(batchID: ExecutionScope.batchID(forRound: round), scope: .start), lane: lane, owner: owner)
             }
         case .actionCall(let call):
-            try await dispatcher.dispatch(call, envelope: envelope, owner: owner, feedback: .none)
+            try await dispatcher.dispatch(
+                call, envelope: envelope, owner: owner, root: execution.acquireRootChannel(for: owner), feedback: .none)
         case .roundBranchSealed(let lane, _):
             _ = try await execution.scopeBoundary(
                 .init(batchID: ExecutionScope.batchID(forRound: round), scope: .end), lane: lane, owner: owner)
@@ -230,10 +231,12 @@ func directExecutionAdmitsCallsBehindTimerAndCancelsBeforeEffect(timedOpening: B
             schedulingScope: .batch(round), callID: "call", context: context),
         call: .init(actionPath: gatewayPath), owner: owner)
     let execution = harness.execution
-    await #expect(throws: ActionSchedulingError.invalidSchedule) { _ = try await execution.enqueue(invocation: action) }
+    await #expect(throws: ActionSchedulingError.invalidSchedule) {
+        _ = try await execution.enqueueFixture(invocation: action)
+    }
     _ = try await execution.scopeBoundary(.init(batchID: round, scope: .start), lane: .action, owner: owner)
     _ = try await execution.scopeBoundary(.init(batchID: round, scope: .start), lane: .tool, owner: owner)
-    _ = try await execution.enqueue(invocation: action)
+    _ = try await execution.enqueueFixture(invocation: action)
     await entered.wait()
     do {
         let sealedAction = try #require(
@@ -242,7 +245,7 @@ func directExecutionAdmitsCallsBehindTimerAndCancelsBeforeEffect(timedOpening: B
             try await execution.scopeBoundary(.init(batchID: round, scope: .end), lane: .tool, owner: owner))
         try await sealedTool.wait()
         await #expect(throws: ActionSchedulingError.invalidSchedule) {
-            _ = try await execution.enqueue(invocation: action)
+            _ = try await execution.enqueueFixture(invocation: action)
         }
         await release.release()
         try await sealedAction.wait()
@@ -408,11 +411,11 @@ func visionSessionCallsPresentationToolsAfterCameraRequestReturns() async throws
     try await harness.root.start()
     harness.caller.incarnation.withLock { $0 = nil }
     await #expect(throws: CommunicationError.staleIncarnation) {
-        try await harness.execution.enqueue(invocation: gatewayJob())
+        try await harness.execution.enqueueFixture(invocation: gatewayJob())
     }
     harness.caller.incarnation.withLock { $0 = "replacement" }
     await #expect(throws: CommunicationError.staleIncarnation) {
-        try await harness.execution.enqueue(invocation: gatewayJob())
+        try await harness.execution.enqueueFixture(invocation: gatewayJob())
     }
     #expect(await count.count == 0)
     try await harness.stop()

@@ -88,7 +88,7 @@
                     SpeechPlayer.resourceDefinition,
                     CameraAssembly.captureResource(vision: platform.vision),
                 ]
-                + bluetooth.motorResources
+                + bluetooth.motorResources(controllers: request.manualMotorControllers)
             let history = HistoryAssembly(
                 store: request.conversations, changes: historyChanges, ui: ui,
                 summarizeTitle: request.summarizeTitle, titlePositions: request.titlePositions)

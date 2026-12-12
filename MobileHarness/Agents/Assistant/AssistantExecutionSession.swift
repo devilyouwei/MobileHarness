@@ -76,6 +76,10 @@ public actor AssistantExecutionSession {
                 try await manager.start(.assistant)
                 let binding = try await output.bindOutput(for: agent)
                 let execution = binding.execution
+                await agent.bindScheduledSessionClose { [weak agent, weak output] session in
+                    guard let agent, let output else { throw CommunicationError.unavailableTarget }
+                    try await output.cancelCalls(for: agent, sessionID: session)
+                }
                 await agent.bindInputInterruption { [weak self] session, id in
                     guard let self else { throw CommunicationError.unavailableTarget }
                     try await self.performInterruption(sessionID: session, id: id)

@@ -1,5 +1,6 @@
 import Foundation
 import FunctionContracts
+import Synchronization
 
 /// Routes admitted Action phases through the Channel Tree: each source incarnation owns a root Channel and every
 /// source shares the business Channels of the Node path. Same Channel runs serially, different Channels in parallel.
@@ -29,6 +30,17 @@ public actor ChannelScheduler {
     let executor: ActionsExecutionPort
     let admission: ActionsAdmission?
     private let validateScope: @Sendable (FunctionInvocation, ExecutionOwner?) async throws -> Void
+    private struct RootRegistration {
+        let id = UUID()
+        var retiring = 0
+    }
+    private struct RootPool {
+        var registrations: [ExecutionOwner: RootRegistration] = [:]
+        var closed = false
+    }
+    private let roots = Mutex(RootPool())
+    private let fixedHostSources: Set<String>
+    private let maximumRootLeases: Int
     private let capacityPerChannel: Int
     private let maximumChannels: Int
     private let maximumTrackedScopes: Int
@@ -42,6 +54,7 @@ public actor ChannelScheduler {
     var disposals: [UUID: Task<Void, Never>] = [:]
     private var phaseSequence: UInt64 = 0
     private var preparationCount = 0
+    private var preparingRoots: [SourceIdentity: Int] = [:]
     private var admissionWork: [UUID: (ScheduledAction, Task<String, any Error>)] = [:]
     private var closingSelections: [CancellationSelection: Int] = [:]
     private(set) var isShutdown = false
@@ -59,7 +72,9 @@ public actor ChannelScheduler {
     let deliverControl: @Sendable (ActionControlFeedback) async -> ActionResultDelivery
 
     public init(
-        executor: ActionsExecutionPort, capacityPerChannel: Int = ExecutionLimits.defaultPendingCallsPerChannel,
+        fixedHostSources: Set<String> = [], maximumRootLeases: Int = ExecutionLimits.defaultRootLeases,
+        executor: ActionsExecutionPort,
+        capacityPerChannel: Int = ExecutionLimits.defaultPendingCallsPerChannel,
         maximumTrackedScopes: Int = ExecutionLimits.defaultTrackedScopes,
         maximumChannels: Int = ExecutionLimits.defaultNamedChannels,
         diagnosticCapacity: Int = ExecutionLimits.defaultDiagnosticCapacity,
@@ -73,6 +88,9 @@ public actor ChannelScheduler {
         deliverControl: @escaping @Sendable (ActionControlFeedback) async -> ActionResultDelivery = { _ in .closed }
     ) {
         precondition(capacityPerChannel > 0 && maximumTrackedScopes > 0 && maximumChannels > 0)
+        precondition(maximumRootLeases > 0)
+        self.fixedHostSources = fixedHostSources
+        self.maximumRootLeases = maximumRootLeases
         self.admission = admission
         self.validateScope = validateScope
         self.executor = executor
@@ -95,6 +113,7 @@ public actor ChannelScheduler {
             path: "actions.scheduler",
             runtime: [
                 "inputs": .count(scopes.count), "channels": .count(tree.liveBusinessChannels.count),
+                "rootLeases": .count(roots.withLock { $0.registrations.count }),
                 "preparing": .count(preparationCount), "trackedResults": .count(resultLedger.snapshot().count),
                 "pendingBoundaryPhases": .count(scopes.values.reduce(0) { $0 + $1.boundaryPhases }),
                 "expiredResults": .count(Int(clamping: resultLedger.expiredResults)),
@@ -103,12 +122,62 @@ public actor ChannelScheduler {
     }
     public func diagnosticSnapshot() -> ActionDiagnostics.Snapshot { diagnostics.snapshot() }
 
+    public nonisolated func acquireRootChannel(for owner: ExecutionOwner) throws -> UUID {
+        try roots.withLock { pool in
+            guard !pool.closed else { throw ActionSchedulingError.shutdown }
+            guard
+                [owner.endpoint, owner.incarnation, owner.sessionID].allSatisfy({ !$0.isEmpty && $0.utf8.count <= 128 })
+            else { throw ActionExecutionError.invalidInvocation }
+            if let registration = pool.registrations[owner] {
+                guard registration.retiring == 0 else { throw ActionSchedulingError.rootChannelUnavailable }
+                return registration.id
+            }
+            guard pool.registrations.count < maximumRootLeases else {
+                throw ActionSchedulingError.rootChannelCapacityExceeded
+            }
+            let registration = RootRegistration()
+            pool.registrations[owner] = registration
+            return registration.id
+        }
+    }
+
+    private func checkRoot(_ request: ScheduledAction) throws {
+        if let owner = request.owner {
+            guard
+                roots.withLock({ pool in
+                    guard let registration = pool.registrations[owner] else { return false }
+                    return registration.retiring == 0 && registration.id == request.rootChannelID
+                })
+            else { throw ActionSchedulingError.rootChannelUnavailable }
+        } else if !fixedHostSources.contains(request.envelope.source) {
+            throw ActionSchedulingError.rootChannelUnavailable
+        }
+    }
+
+    private func retireRoots(where matches: (ExecutionOwner) -> Bool) -> [ExecutionOwner] {
+        roots.withLock { pool in
+            let owners = pool.registrations.keys.filter(matches)
+            for owner in owners { pool.registrations[owner]?.retiring += 1 }
+            return owners
+        }
+    }
+
+    private func finishRetirement(_ owners: [ExecutionOwner]) {
+        roots.withLock { pool in
+            for owner in owners {
+                pool.registrations[owner]?.retiring -= 1
+                if pool.registrations[owner]?.retiring == 0 { pool.registrations[owner] = nil }
+            }
+        }
+    }
+
     // MARK: Admission
 
     /// Returns after admission, never after execution. All dormant phases count toward capacity.
     @discardableResult
     public func enqueue(invocation submitted: ScheduledAction) async throws -> String {
-        try admission?.check()
+        try checkOpen()
+        try checkRoot(submitted)
         guard !isClosing(SchedulingKey(submitted), session: submitted.envelope.sessionID, owner: submitted.owner)
         else {
             submitted.admissionTicket.revoke()
@@ -155,7 +224,7 @@ public actor ChannelScheduler {
         guard scopes.count < maximumTrackedScopes else { throw ActionSchedulingError.inputCapacityExceeded }
         return ScopeState(
             sessionID: request.envelope.sessionID,
-            source: SourceIdentity(source: request.envelope.source, incarnation: request.owner?.incarnation))
+            source: SourceIdentity(request))
     }
 
     /// A retry of an admitted ticket is acknowledged; any other reuse of a live execution ID is rejected.
@@ -188,6 +257,7 @@ public actor ChannelScheduler {
         }
         try await validateScope(submitted.execution, submitted.owner)
         try Task.checkCancellation()
+        try checkRoot(submitted)
         let key = SchedulingKey(submitted)
         if try acknowledged(submitted, key: key) { return submitted.executionID }
         if submitted.scope == .end {
@@ -196,9 +266,16 @@ public actor ChannelScheduler {
         }
         let nodePath = submitted.channel
         try tree.checkCapacity(for: nodePath, perChannel: capacityPerChannel, channels: maximumChannels)
+        let root = SourceIdentity(submitted)
+        guard tree.pending(atRoot: root) + preparingRoots[root, default: 0] < capacityPerChannel else {
+            throw ActionSchedulingError.channelCapacityExceeded(submitted.envelope.source)
+        }
+        preparingRoots[root, default: 0] += 1
         preparationCount += 1
         tree.beginPreparation(for: nodePath)
         defer {
+            preparingRoots[root, default: 1] -= 1
+            if preparingRoots[root] == 0 { preparingRoots[root] = nil }
             preparationCount -= 1
             tree.endPreparation(for: nodePath)
         }
@@ -231,6 +308,7 @@ public actor ChannelScheduler {
             try checkOpen()
             try await validateScope(invocation.execution, invocation.owner)
             try Task.checkCancellation()
+            try checkRoot(invocation)
             if try acknowledged(invocation, key: key) {
                 await executor.discard(ticket)
                 if let closingTicket { await executor.discard(closingTicket) }
@@ -407,6 +485,8 @@ public actor ChannelScheduler {
     }
 
     public func cancel(sessionID: String) async {
+        let retired = retireRoots { $0.sessionID == sessionID }
+        defer { finishRetirement(retired) }
         await cancelSelected(.session(sessionID))
         resultLedger.close(sessionID: sessionID)
         resultLedger.retireBatches { key in key.sessionID == sessionID }
@@ -422,6 +502,10 @@ public actor ChannelScheduler {
     }
 
     public func shutdown() async {
+        roots.withLock {
+            $0.closed = true
+            $0.registrations.removeAll()
+        }
         isShutdown = true
         await cancelSelected(.all)
         for disposal in Array(disposals.values) { await disposal.value }
@@ -433,6 +517,10 @@ public actor ChannelScheduler {
     @discardableResult public func cancel(endpoint: String, incarnation: String, sessionID: String? = nil)
         async -> Bool
     {
+        let retired = retireRoots {
+            $0.endpoint == endpoint && $0.incarnation == incarnation && (sessionID == nil || $0.sessionID == sessionID)
+        }
+        defer { finishRetirement(retired) }
         let confirmed = await cancelSelected(
             .endpoint(endpoint, incarnation: incarnation, session: sessionID),
             retainBoundary: sessionID != nil)

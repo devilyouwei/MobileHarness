@@ -514,7 +514,7 @@ func cancelledLeaseCleanupPreservesAcknowledgedUnlock(operation: String) async t
     ])
     let scheduler = ChannelScheduler(registry: registry) { await resultDelivery.deliverActionResult($0) }
     let invocation = try lifecycleInvocation(owner: owner)
-    let execution = try await scheduler.enqueue(invocation: invocation)
+    let execution = try await scheduler.enqueueFixture(invocation: invocation)
     try await scheduler.finish(
         scope: .input(invocation.envelope.inputID), source: .endpoint(try #require(invocation.owner)))
     await scheduler.finishResultDelivery()
@@ -551,7 +551,7 @@ func cancelledLeaseCleanupPreservesAcknowledgedUnlock(operation: String) async t
             context: AgentInput(id: UUID().uuidString, sessionID: owner.sessionID, payload: .event("test")).context,
             output: .actionCall(ActionCall(actionPath: lifecyclePath)), roundID: roundID),
         owner: owner, feedback: .terminal)
-    try await scheduler.enqueue(invocation: invocation)
+    try await scheduler.enqueueFixture(invocation: invocation)
     try await scheduler.finish(scope: invocation.envelope.schedulingScope, source: .endpoint(owner))
     await scheduler.finishResultDelivery()
     #expect(await counter.value == 1)
@@ -632,14 +632,14 @@ func cancelledLeaseCleanupPreservesAcknowledgedUnlock(operation: String) async t
     }
     let owner = lifecycleOwner()
     let first = try lifecycleInvocation(owner: owner)
-    try await scheduler.enqueue(invocation: first)
+    try await scheduler.enqueueFixture(invocation: first)
     try await scheduler.finish(scope: .input(first.envelope.inputID), source: .endpoint(try #require(first.owner)))
     await deliveryStarted.wait()
     await #expect(throws: ActionSchedulingError.resultCapacityExceeded) {
-        try await scheduler.enqueue(invocation: lifecycleInvocation(owner: owner))
+        try await scheduler.enqueueFixture(invocation: lifecycleInvocation(owner: owner))
     }
     let noFeedback = try lifecycleInvocation(owner: owner, feedback: .none)
-    try await scheduler.enqueue(invocation: noFeedback)
+    try await scheduler.enqueueFixture(invocation: noFeedback)
     try await scheduler.finish(
         scope: .input(noFeedback.envelope.inputID), source: .endpoint(try #require(noFeedback.owner)))
     #expect(await counter.value == 2)
@@ -658,7 +658,7 @@ func cancelledLeaseCleanupPreservesAcknowledgedUnlock(operation: String) async t
     ])
     let scheduler = ChannelScheduler(registry: registry) { _ in .accepted }
     let invocation = try lifecycleInvocation(owner: lifecycleOwner())
-    try await scheduler.enqueue(invocation: invocation)
+    try await scheduler.enqueueFixture(invocation: invocation)
     try await scheduler.finish(
         scope: .input(invocation.envelope.inputID), source: .endpoint(try #require(invocation.owner)))
     await scheduler.finishResultDelivery()
@@ -753,10 +753,10 @@ private actor RevocationDevice {
         await scheduler.cancel(resources: $0)
     }
     let invocation = try lifecycleInvocation(owner: owner, lease: lease, feedback: .none)
-    try await scheduler.enqueue(invocation: invocation)
+    try await scheduler.enqueueFixture(invocation: invocation)
     await device.running.wait()
     let queued = try lifecycleInvocation(owner: owner, lease: lease, feedback: .none)
-    try await scheduler.enqueue(invocation: queued)
+    try await scheduler.enqueueFixture(invocation: queued)
     let next = lifecycleOwner(otherAgent)
     let replacement = try await resources.acquire(resources: [armResource], owner: next, duration: .seconds(10)) {
         await scheduler.cancel(resources: $0)
@@ -764,9 +764,9 @@ private actor RevocationDevice {
     #expect(await device.starts == 1)
     #expect(await resources.snapshot()[armResource] == .locked(next))
     #expect(await scheduler.diagnosticSnapshot().records.filter { $0.phase == .cancelled }.count == 2)
-    await #expect(throws: CancellationError.self) { try await scheduler.enqueue(invocation: invocation) }
+    await #expect(throws: CancellationError.self) { try await scheduler.enqueueFixture(invocation: invocation) }
     let stale = try lifecycleInvocation(owner: owner, lease: lease, feedback: .none)
-    await #expect(throws: ResourceError.staleLease) { try await scheduler.enqueue(invocation: stale) }
+    await #expect(throws: ResourceError.staleLease) { try await scheduler.enqueueFixture(invocation: stale) }
     try await resources.release(replacement, owner: next)
 }
 
@@ -896,7 +896,7 @@ private actor RevocationDevice {
         manager: manager, requests: AgentPeerTransport(manager: manager), tools: ToolRegistry(),
         actions: scheduler, sink: { _ in })
     let owner = lifecycleOwner()
-    try await scheduler.enqueue(invocation: lifecycleInvocation(owner: owner, feedback: .none))
+    try await scheduler.enqueueFixture(invocation: lifecycleInvocation(owner: owner, feedback: .none))
     await device.running.wait()
     try await output.cancel(sessionID: owner.sessionID)
     #expect(await resources.snapshot()[armResource] == .unlocked)
@@ -935,7 +935,7 @@ private actor RevocationDevice {
     ])
     let scheduler = ChannelScheduler(registry: registry) { await resultDelivery.deliverActionResult($0) }
     let invocation = try lifecycleInvocation(owner: owner)
-    _ = try await scheduler.enqueue(invocation: invocation)
+    _ = try await scheduler.enqueueFixture(invocation: invocation)
     try await scheduler.finish(scope: .input(invocation.envelope.inputID), source: .endpoint(owner))
     await scheduler.finishResultDelivery()
     let results = await agent.results()
@@ -982,7 +982,7 @@ private struct DynamicResourceToolFixture: ToolModule { let definitions: [Action
     let scheduler = ChannelScheduler(registry: registry) {
         await resultDelivery.deliverActionResult($0)
     }
-    _ = try await scheduler.enqueue(invocation: invocation)
+    _ = try await scheduler.enqueueFixture(invocation: invocation)
     try await scheduler.finish(scope: .input(input.id), source: .endpoint(owner))
     await scheduler.finishResultDelivery()
     let received = try #require(await agent.lastInput)
@@ -1057,7 +1057,8 @@ func hostProducerCancellationPreservesOtherSessionAndOtherAgent() async throws {
             output: .actionCall(ActionCall(actionPath: path, parameters: ["id": id])),
             taskScope: input.taskScope)
         if id == "current" { original = envelope }
-        try await scheduler.enqueue(invocation: ScheduledAction(envelope: envelope, owner: owner, feedback: .none))
+        try await scheduler.enqueueFixture(
+            invocation: ScheduledAction(envelope: envelope, owner: owner, feedback: .none))
     }
     var entered = probe.entered.stream.makeAsyncIterator()
     let first = await entered.next()
@@ -1140,7 +1141,8 @@ private struct RoundSettlementFixture {
                 return .completed
             }, discard: { _ in })
         scheduler = ChannelScheduler(
-            executor: port, deliverResult: { $0.executionID == "closed" ? .closed : .accepted })
+            fixedHostSources: ["assistant", "writer", "fixture"], executor: port,
+            deliverResult: { $0.executionID == "closed" ? .closed : .accepted })
     }
     func request(
         _ round: String, id: String = UUID().uuidString, phase: CallScope? = nil, feedback: ActionFeedback = .terminal
@@ -1158,11 +1160,11 @@ private struct RoundSettlementFixture {
 @Test func roundFailureSurvivesResultHistoryEviction() async throws {
     let fixture = RoundSettlementFixture()
     let scheduler = fixture.scheduler
-    try await scheduler.enqueue(invocation: fixture.request("A", id: "closed"))
+    try await scheduler.enqueueFixture(invocation: fixture.request("A", id: "closed"))
     try await scheduler.finish(scope: .batch("A"), source: .endpoint(fixture.owner))
     for index in 0..<256 {
         let round = "B-\(index)"
-        try await scheduler.enqueue(invocation: fixture.request(round))
+        try await scheduler.enqueueFixture(invocation: fixture.request(round))
         try await scheduler.finish(scope: .batch(round), source: .endpoint(fixture.owner))
         try await scheduler.finishBatchDelivery(round, owner: fixture.owner)
     }
@@ -1185,9 +1187,9 @@ private struct RoundSettlementFixture {
 {
     let fixture = RoundSettlementFixture(failEnd: true)
     let scheduler = fixture.scheduler
-    try await scheduler.enqueue(invocation: fixture.request("C", phase: .start, feedback: feedback))
-    try await scheduler.enqueue(invocation: fixture.request("C", phase: .end, feedback: feedback))
-    try await scheduler.enqueue(invocation: fixture.request("C", id: "sibling", feedback: feedback))
+    try await scheduler.enqueueFixture(invocation: fixture.request("C", phase: .start, feedback: feedback))
+    try await scheduler.enqueueFixture(invocation: fixture.request("C", phase: .end, feedback: feedback))
+    try await scheduler.enqueueFixture(invocation: fixture.request("C", id: "sibling", feedback: feedback))
     await #expect(throws: NativeCleanupFailure.self) {
         try await scheduler.finish(scope: .batch("C"), source: .endpoint(fixture.owner))
     }
@@ -1202,13 +1204,17 @@ private struct RoundSettlementFixture {
     let fixture = RoundSettlementFixture()
     let scheduler = fixture.scheduler
     let first = try fixture.request("D", id: "reused")
-    try await scheduler.enqueue(invocation: first)
-    try await scheduler.enqueue(invocation: first)
+    try await scheduler.enqueueFixture(invocation: first)
+    try await scheduler.enqueueFixture(invocation: first)
     let conflict = try fixture.request("E", id: first.executionID)
-    await #expect(throws: ActionExecutionError.invalidInvocation) { try await scheduler.enqueue(invocation: conflict) }
+    await #expect(throws: ActionExecutionError.invalidInvocation) {
+        try await scheduler.enqueueFixture(invocation: conflict)
+    }
     try await scheduler.finish(scope: .batch("D"), source: .endpoint(fixture.owner))
     try await scheduler.finishBatchDelivery("D", owner: fixture.owner)
-    await #expect(throws: ActionExecutionError.invalidInvocation) { try await scheduler.enqueue(invocation: conflict) }
+    await #expect(throws: ActionExecutionError.invalidInvocation) {
+        try await scheduler.enqueueFixture(invocation: conflict)
+    }
     #expect(await scheduler.executionSnapshot().records.map(\.inputID) == ["D"])
     await scheduler.shutdown()
 }
@@ -1237,7 +1243,7 @@ func scopedResourceClosePreservesStopFailure(_ mode: String) async throws {
 @Test func emptyRoundsAndExpiredSettlementHaveDistinctOutcomes() async throws {
     let fixture = RoundSettlementFixture()
     let scheduler = fixture.scheduler
-    try await scheduler.enqueue(invocation: fixture.request("A", id: "closed"))
+    try await scheduler.enqueueFixture(invocation: fixture.request("A", id: "closed"))
     try await scheduler.finish(scope: .batch("A"), source: .endpoint(fixture.owner))
     await #expect(
         throws: ActionSchedulingError.resultDeliveryFailed(
@@ -1295,7 +1301,7 @@ func scopedResourceClosePreservesStopFailure(_ mode: String) async throws {
         for request in requests {
             group.addTask {
                 do {
-                    _ = try await scheduler.enqueue(invocation: request)
+                    _ = try await scheduler.enqueueFixture(invocation: request)
                     return true
                 } catch ActionExecutionError.invalidInvocation { return false }
             }
@@ -1357,8 +1363,8 @@ func scopedResourceClosePreservesStopFailure(_ mode: String) async throws {
     engine.open()
     let id = UUID().uuidString
     _ = try await engine.scopeBoundary(.init(batchID: id, scope: .start), lane: .action, owner: fixture.owner)
-    _ = try await engine.enqueue(invocation: fixture.request(id, id: "closed", phase: .start))
-    _ = try await engine.enqueue(invocation: fixture.request(id, phase: .end))
+    _ = try await engine.enqueueFixture(invocation: fixture.request(id, id: "closed", phase: .start))
+    _ = try await engine.enqueueFixture(invocation: fixture.request(id, phase: .end))
     for _ in 0..<2 {
         let seal = try await engine.scopeBoundary(.init(batchID: id, scope: .end), lane: .action, owner: fixture.owner)
         let settlement = try #require(seal)

@@ -79,7 +79,8 @@ private actor CompositionCounter {
             source: .assistant, context: input.context,
             output: .actionCall(ActionCall(actionPath: path, parameters: ["first": String(first)])),
             taskScope: input.taskScope)
-        try await scheduler.enqueue(invocation: ScheduledAction(envelope: envelope, owner: owner, feedback: .terminal))
+        try await scheduler.enqueueFixture(
+            invocation: ScheduledAction(envelope: envelope, owner: owner, feedback: .terminal))
     }
     try await scheduler.finish(scope: .input(input.id), source: .endpoint(owner))
     await scheduler.finishResultDelivery()

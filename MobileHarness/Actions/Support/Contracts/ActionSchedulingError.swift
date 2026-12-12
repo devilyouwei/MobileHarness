@@ -5,6 +5,8 @@ public enum ActionSchedulingError: Error, Equatable, Sendable {
     case cleanupUnconfirmed
     case resultCapacityExceeded
     case channelCapacityExceeded(String)
+    case rootChannelUnavailable
+    case rootChannelCapacityExceeded
     case channelCountExceeded
     case inputCapacityExceeded
     case directCapacityExceeded

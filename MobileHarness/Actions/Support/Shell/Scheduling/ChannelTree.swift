@@ -1,7 +1,7 @@
 import Foundation
 import FunctionContracts
 
-/// A Channel of the scheduling tree: one root per source incarnation, then shared business Node prefixes.
+/// A Channel of the scheduling tree: one root per registered host or leased owner, then shared business Node prefixes.
 enum ChannelID: Hashable {
     case root(SourceIdentity)
     case node(String)
@@ -62,6 +62,10 @@ struct ChannelTree {
     }
 
     var queuedPhases: [ScheduledPhase] { channels.values.flatMap(\.queue) }
+
+    func pending(atRoot source: SourceIdentity) -> Int {
+        channels[.root(source)]?.queue.count ?? 0
+    }
 
     // MARK: Capacity
 

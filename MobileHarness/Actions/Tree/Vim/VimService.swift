@@ -38,12 +38,8 @@ public actor VimService: ArtifactStreaming {
 
     // MARK: Admission
 
-    static func editorIdentity(_ context: ActionExecutionContext) -> String? {
-        context.source == "applicationControl" ? "window/" + context.inputID : context.workspaceEditorID
-    }
-
     public func handle(_ invocation: any FunctionInput) async throws -> String {
-        guard let editorID = Self.editorIdentity(invocation.context) else {
+        guard invocation.context.workspaceAccess != nil, let editorID = invocation.context.workspaceEditorID else {
             throw ActionExecutionError.invalidInvocation
         }
         let function = invocation.call.actionPath.function

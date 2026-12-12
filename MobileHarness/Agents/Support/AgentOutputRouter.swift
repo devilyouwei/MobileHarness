@@ -953,7 +953,8 @@ public actor AgentOutputRouter {
                 } else {
                     feedback = .none
                 }
-                try await actions.dispatch(token, envelope: envelope, owner: owner, feedback: feedback)
+                let root = try await manager.acquireRootChannel(for: owner, execution: execution)
+                try await actions.dispatch(token, envelope: envelope, owner: owner, root: root, feedback: feedback)
             } catch {
                 // Invocation/availability failures reject only this call. Lifecycle and
                 // structural scheduling failures still close the owning Action tree.

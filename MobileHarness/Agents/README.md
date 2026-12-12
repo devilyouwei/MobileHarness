@@ -223,6 +223,8 @@ Version 17 of `Agent.json` declares identity, category, peer channels and an Act
 
 ### Channels
 
+The output router acquires a root lease through AgentManager after validating the producer and session. Execution projections choose the workspace grant. Agent runtime assembly supplies the allowed manual motor controllers.
+
 Gateway binds peer identity and carries the configured addressed messages and publications. Callers use protocol IDs to select their declared transport names. A peer handler reports its own execution outcome. Actions and Tools use ActionsContainer.
 
 ### Prompts and localization

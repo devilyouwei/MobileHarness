@@ -273,6 +273,10 @@ public actor AssistantChatWorker<State: AssistantChatState>: Agent {
     var keywordCleanup: (id: String, task: Task<Void, Never>)?
     let speechSessionID: String?
     var interruptionState: SpeechInterruptionState
+    var closeScheduledSession: (@Sendable (String) async throws -> Void)?
+    func bindScheduledSessionClose(_ close: @escaping @Sendable (String) async throws -> Void) {
+        closeScheduledSession = close
+    }
     var inputInterruption: (@Sendable (String, String) async throws -> Void)?
     var speechUtterances: Set<String> = []
     // Retained through the first speech batch dispatch to separate later finals from that batch.

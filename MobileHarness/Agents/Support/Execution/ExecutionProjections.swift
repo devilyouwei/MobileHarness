@@ -141,16 +141,22 @@ extension ActionCall {
     }
 }
 extension OutputEnvelope {
-    public var executionContext: ActionExecutionContext {
-        .init(
-            source: source.rawValue, sessionID: sessionID, inputID: inputID, sequence: sequence,
-            correlationID: turn?.id, ordinal: turn?.ordinal, replyRequestID: roundID,
-            replyGroupID: taskScope?.replyGroupID,
-            workspaceEditorID: source == .writer && taskScope?.executor == .writer
-                ? AgentTaskScope.writerEditorID
-                : (source == .assistant ? "assistant/" + sessionID : nil))
+    private var workspaceGrant: (id: String, access: WorkspaceAccess)? {
+        switch source {
+        case .writer where taskScope?.executor == .writer: (AgentTaskScope.writerEditorID, .delegatedEdit)
+        case .assistant: ("assistant/" + sessionID, .browse)
+        case .applicationControl: ("window/" + inputID, .nativeWindow)
+        default: nil
+        }
     }
 
+    public var executionContext: ActionExecutionContext {
+        let grant = workspaceGrant
+        return .init(
+            source: source.rawValue, sessionID: sessionID, inputID: inputID, sequence: sequence,
+            correlationID: turn?.id, ordinal: turn?.ordinal, replyRequestID: roundID,
+            replyGroupID: taskScope?.replyGroupID, workspaceEditorID: grant?.id, workspaceAccess: grant?.access)
+    }
 }
 extension ActionCompletion {
     var agentValue: AgentActionCompletion {

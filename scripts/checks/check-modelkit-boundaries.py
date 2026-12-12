@@ -1849,11 +1849,13 @@ for module in ('Actions', 'Gateway'):
     if module not in {next(iter(d.values()))[0] for d in targets['AppStorage']['dependencies']}:
         raise SystemExit(f'AppStorage must register the {module} root through its public target')
 for source in (ROOT / 'MobileHarness/Actions').rglob('*.swift'):
-    if source.name != 'ActionsContainer.swift' and re.search(r'\b(?:class|struct|actor)\s+\w*Container\b', source.read_text()):
-        raise SystemExit(f'Only the Actions module may have a container: {source.relative_to(ROOT)}')
-for source in target_sources(targets['Actions']):
     content = source.read_text()
-    if re.search(r'(?:guard|if)\s+\[(?:[^\]]*"(?:assistant|applicationControl|memory|photographer|speechPerception|visionPerception)")[^\]]*\]\.contains\([^)]*source', content):
+    if imported_modules(content) & {'Agents', 'AgentCore', 'Gateway'}:
+        raise SystemExit(f'Actions source imports caller implementation: {source.relative_to(ROOT)}')
+    if source.name != 'ActionsContainer.swift' and re.search(r'\b(?:class|struct|actor)\s+\w*Container\b', content):
+        raise SystemExit(f'Only the Actions module may have a container: {source.relative_to(ROOT)}')
+    roles = r'"(?:assistant|writer|applicationControl|memory|photographer|speechPerception|visionPerception)"'
+    if re.search(rf'\bsource\s*[!=]=\s*{roles}|\[[^\]]*{roles}[^\]]*\]\.contains\([^)]*source', content):
         raise SystemExit(f'Role-name authorization in Actions: {source.relative_to(ROOT)}')
 print('App-owned Actions/Gateway/Agents roots and one-way capability boundaries pass.')
 

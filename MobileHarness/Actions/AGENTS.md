@@ -20,6 +20,8 @@ Keep ActionsContainer limited to lifecycle and execution ownership. App factorie
 
 ## Execution contracts
 
+Use host-projected workspace grants and injected resource controller identities. Keep role selection and authorization policies with the producer. Admit scheduled calls only from registered hosts or the matching live root lease.
+
 - Place each function with the capability that owns its effects. Use its App root and the existing [catalog](Composition/CapabilityModules.swift). App members share the execution root. Keep per-function containers, service locators and lifecycle roots out of handlers.
 - Use injected public ports. Keep Agents, AgentCore, Gateway and App out of Actions imports. Callers choose the selections that control model context. Preserve the FunctionContracts, ExecutionRuntime and CallRuntime target boundaries.
 - Use one protocol-neutral @Action declaration for scheduled and direct invocation. Tool receipt policy controls delivery. The caller chooses ordering. The Shell schedules ActionCall on the supplied Channel and wait scope. Direct ToolCalls may overlap following admission. Both paths honor resource limits, cancellation and cleanup.

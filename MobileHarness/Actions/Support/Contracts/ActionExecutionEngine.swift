@@ -63,6 +63,8 @@ public protocol ActionExecutionManagement: Sendable {
 
 /// Actions-owned execution and the corresponding caller port.
 public protocol ActionExecutionEngine: ActionExecutionManagement {
+    /// Trusted host operation. Submit the returned generation with calls from this owner.
+    func acquireRootChannel(for owner: ExecutionOwner) throws -> UUID
     func scopeBoundary(
         _ boundary: ExecutionBoundary, lane: CallLane, owner: ExecutionOwner
     ) async throws -> ExecutionSettlement?

@@ -26,7 +26,19 @@ extension ActionInvocation {
             executionID: UUID().uuidString)
     }
 }
+extension ActionExecutionEngine {
+    @discardableResult func enqueueFixture(invocation: ScheduledAction) async throws -> String {
+        let request =
+            try invocation.owner.map { invocation.usingRootChannel(try acquireRootChannel(for: $0)) } ?? invocation
+        return try await enqueue(invocation: request)
+    }
+}
 extension ChannelScheduler {
+    @discardableResult func enqueueFixture(invocation: ScheduledAction) async throws -> String {
+        let request =
+            try invocation.owner.map { invocation.usingRootChannel(try acquireRootChannel(for: $0)) } ?? invocation
+        return try await enqueue(invocation: request)
+    }
     func finish(scope: ExecutionScope, source: AgentID) async throws {
         try await finish(scope: scope, source: .host(source.rawValue))
     }
@@ -36,7 +48,7 @@ extension ChannelScheduler {
     func cancel(agent: AgentID, incarnation: String, sessionID: String? = nil) async {
         await cancel(endpoint: agent.rawValue, incarnation: incarnation, sessionID: sessionID)
     }
-    func enqueue(invocation: any FunctionInput) async throws -> String {
+    @discardableResult func enqueue(invocation: any FunctionInput) async throws -> String {
         try await enqueue(invocation: ScheduledAction(envelope: invocation.testEnvelope))
     }
 }

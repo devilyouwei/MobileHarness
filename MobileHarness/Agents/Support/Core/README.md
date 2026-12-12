@@ -48,6 +48,8 @@ flowchart LR
 
 ## Input, identity and completion
 
+AgentManager validates the registered incarnation and session and synchronously acquires its root lease through ActionExecutionEngine. Keeping both operations in one actor turn fences incarnation replacement during registration.
+
 Agent owns its actual workers and subscriptions. An effective catalog is immutable per round; deterministic roles may return nil. Core resolves calls against that catalog. Roles dispatch them to the bound Actions interfaces.
 
 ProcessingContext retains request/session/generation/source/sequence/root/parent/hops/deadline/turn. Identity fields are nonempty and at most 128 UTF-8 bytes; hops are 0...8. It constructs local input and output causality without granting execution identity. AgentInput and InputMetadata are in-process values: capture uses uptime and deadlines use ContinuousClock. Payloads include text, events, local media, observations, Action/Tool/round results, communication receipts and activity events. The owner defines business observation schemas.

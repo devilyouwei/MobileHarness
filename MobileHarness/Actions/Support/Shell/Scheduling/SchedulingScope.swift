@@ -5,6 +5,13 @@ import FunctionContracts
 struct SourceIdentity: Hashable {
     let source: String
     let incarnation: String?
+    let sessionID: String?
+
+    init(_ request: ScheduledAction) {
+        source = request.envelope.source
+        incarnation = request.owner?.incarnation
+        sessionID = request.owner?.sessionID
+    }
 }
 
 /// One retained scheduling scope: a source plus its input, batch or group scope.

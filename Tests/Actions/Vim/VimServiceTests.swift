@@ -7,7 +7,7 @@ import UI
 
 @testable import Actions
 
-/// A Vim service over a real workspace store with one Writer caller.
+/// A Vim service over a real workspace store with a host-granted workspace identity.
 private struct VimServiceFixture {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent("vim-service-" + UUID().uuidString)
     let records: SQLiteRepositories
@@ -31,7 +31,8 @@ private struct VimServiceFixture {
                 actionPath: .init(domain: parts[0], module: parts.count == 3 ? parts[1] : "", function: parts.last!),
                 parameters: parameters),
             context: .init(
-                source: "assistant", sessionID: "session", inputID: UUID().uuidString, workspaceEditorID: editor),
+                source: "workspace-client", sessionID: "session", inputID: UUID().uuidString, workspaceEditorID: editor,
+                workspaceAccess: .browse),
             executionID: UUID().uuidString, results: ActionReportStore())
     }
 

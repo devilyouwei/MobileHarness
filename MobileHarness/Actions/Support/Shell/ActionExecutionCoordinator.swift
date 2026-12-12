@@ -52,6 +52,7 @@ public final class ActionExecutionCoordinator: ActionExecutionHost {
 
     public init(
         executor: ActionsExecutionPort, resources definitions: [ResourceDefinition],
+        fixedHostSources: Set<String> = [],
         resultDeliveryTimeout: Duration = ExecutionLimits.defaultResultDeliveryTimeout,
         onExecutionSnapshot: (@Sendable (ActionExecutionSnapshot) -> Void)? = nil
     ) throws {
@@ -62,7 +63,8 @@ public final class ActionExecutionCoordinator: ActionExecutionHost {
         self.binding = binding
         self.resources = resources
         scheduler = ChannelScheduler(
-            executor: executor, resources: resources, resultDeliveryTimeout: resultDeliveryTimeout,
+            fixedHostSources: fixedHostSources, executor: executor, resources: resources,
+            resultDeliveryTimeout: resultDeliveryTimeout,
             admission: admission, validateScope: { try await binding.validate($0, $1) },
             deliverResult: { await binding.deliver($0) }, onExecutionSnapshot: onExecutionSnapshot,
             deliverStart: { await binding.deliverStart($0) }, deliverControl: { await binding.deliverControl($0) })
@@ -103,6 +105,9 @@ public final class ActionExecutionCoordinator: ActionExecutionHost {
             throw ActionExecutionError.invalidInvocation
         }
         return await scheduler.control(control, owner: owner)
+    }
+    public func acquireRootChannel(for owner: ExecutionOwner) throws -> UUID {
+        try scheduler.acquireRootChannel(for: owner)
     }
     public func enqueue(invocation: ScheduledAction) async throws -> String {
         let key = try batches.beginCall(batchID: invocation.envelope.batchID, lane: .action, owner: invocation.owner)

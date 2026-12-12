@@ -2,7 +2,7 @@
 
 ## Goal and status
 
-Responsibility split, implemented except for root Channel leases. Actions is a stateless capability service. It owns every Action, State and Instruction definition, including the root System commands and the GlobalState reader, and publishes them as structured metadata, Action call Markdown and Tool schemas. Every rendering operation takes an explicit selection from its caller and returns a self-describing result. Each Agent owns the selection, retention, budget and usage counting of the capability context supplied to its model, and chooses which call protocol to present. Shared prompt-management mechanisms live in Agents, with independent state per Agent and session. Actions keeps no Agent state.
+Actions is a stateless capability service. It owns every Action, State and Instruction definition, including the root System commands and the GlobalState reader, and publishes them as structured metadata, Action call Markdown and Tool schemas. Every rendering operation takes an explicit selection from its caller and returns a self-describing result. Each Agent owns the selection, retention, budget and usage counting of the capability context supplied to its model, and chooses which call protocol to present. Shared prompt-management mechanisms live in Agents, with independent state per Agent and session. Actions keeps no Agent state.
 
 The capability tree and execution Channel tree belong to Actions. The prompt tree combines Agent-owned selection state with Actions-rendered content. The [Actions module design](../../../MobileHarness/Actions/README.md#three-trees), [capability directory](../../../MobileHarness/Actions/Support/Contracts/CapabilityTree/README.md) and [Agent context](../../../MobileHarness/Agents/Support/Context/README.md) describe the implementation.
 
@@ -17,13 +17,10 @@ Actions and Agents stay decoupled through neutral FunctionContracts interfaces. 
 | Verification | `ActionCallManifest.verify(_:scope:)` checks a resolved `FunctionRequest` against the presented declarations. |
 | System commands | `SystemActionApp.sessionCommands` declares `load`, `unload`, `set` and `unset` with the `.session` route. `SystemActionApp.perform(_:arguments:session:)` validates arguments and applies them through the caller's `SystemSession`. |
 | Agents selection | `AgentPromptSelection` in Agents/Support/Context holds startup residency, dynamic selections, the usage window, capacity eviction and the promptBytes tie-break. |
+| Root Channels | Fixed hosts register at assembly. The Shell grants a bounded lease per endpoint, incarnation and session. [Registration and retirement](#root-channels). |
 | Agents sessions | `AgentActionSessions` owns the session/role registry, GlobalState storage, transactional session commands, publications, snapshots and `recordUse(of:manifest:publication:)`. |
 
 The former mount, Actions session registry, Shell admission observer and admission-ticket observation claim are removed. The selection state machine lives in Agents/Support/Context rather than AgentCore: it depends on directory footprints and measurements, and keeping it beside its only adapter avoids an opaque-key abstraction with no second user.
-
-### Remaining work
-
-Root Channels are still created implicitly when a source first submits a call, under the Shell's scheduling limits. The registration and lease contract in [Root Channels](#root-channels) is not implemented. It changes every enqueue path, including Agents execution, Gateway peers and scheduler fixtures, and is tracked separately.
 
 ## Ownership
 
@@ -106,7 +103,7 @@ The Actions admission observer and the admission-ticket observation claim exist 
 
 ## Root Channels
 
-Each source incarnation owns one root Channel. Replace implicit creation with explicit registration:
+Root registration uses the complete execution owner.
 
 - Fixed host sources register their root Channels during assembly.
 - An Agent session leases a root Channel for its `ExecutionOwner` (endpoint, incarnation and session). Actions reserves a bounded pool. When it is exhausted, the lease request fails explicitly.
@@ -145,3 +142,11 @@ The [tree discovery proposal](Actions-Tree-Discovery.md) previously assigned pro
 - Cancel context preparation during State sampling and close a session with work in flight. Verify joined cleanup, late-write fencing and bounded retained state.
 - Lease root Channels for two sessions until the pool is exhausted and verify explicit rejection. Release a lease on session close, reject a stale-incarnation submission and verify it cannot occupy a newer lease.
 - Verify that scheduled execution retains its Channel, resource, cancellation and terminal contracts. Run the appropriate Actions/Agents regressions, engineering checks and iOS build. Record real-model navigation and retention experiments separately from automated checks.
+
+## Implementation audit
+
+See the [verification record](../../validation/Actions-Prompt-Selection-Ownership.md) for the dependency audit and lease lifecycle tests.
+
+The assembly supplies the fixed host source names. The execution interface grants a bounded, idempotent root lease for a complete opaque owner identity. Agents validates the producer and acquires the lease in the same manager turn before attaching its generation to scheduled submissions. Shell admission checks registration immediately and again after asynchronous preparation. Session and incarnation cancellation fence the matching leases before joining work. A released token cannot authorize a later registration. Root queues are isolated by complete source identity while the shared business Channels retain their existing ordering and resource limits. The four SwiftPM targets under Actions (Actions, FunctionContracts, CallRuntime and ExecutionRuntime) have no direct or transitive dependency on Agents, AgentCore or Gateway. The boundary check also scans every Swift source in the Actions directory for these imports.
+
+The role audit also covers workspace and motor permissions. Agents projects a workspace operation grant and editor identity into the trusted execution context and supplies manual motor controller IDs at business assembly. Editor and Vim enforce the grant. NexArm owns its internal tracking identity, motor resource IDs, native stop and preemption mechanics. Neither feature decides which Agent role receives a grant.

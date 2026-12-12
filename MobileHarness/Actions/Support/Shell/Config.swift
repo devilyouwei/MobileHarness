@@ -4,6 +4,7 @@ import FunctionContracts
 package enum ExecutionLimits {
     // Named business Channels include preparing, queued and running calls. Overflow rejects admission.
     @usableFromInline package static let defaultPendingCallsPerChannel = 32
+    @usableFromInline static let defaultRootLeases = 64
     // Defaults for scopes retained by the scheduler and live named Channels.
     @usableFromInline static let defaultTrackedScopes = 64
     @usableFromInline package static let defaultNamedChannels = 16

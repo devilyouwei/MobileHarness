@@ -54,13 +54,15 @@ import Foundation
 
     /// Builds the execution engine over this container's own preparation and execution. Admission opens at start.
     @discardableResult public func configureExecution(
-        resources: [ResourceDefinition], resultDeliveryTimeout: Duration = ExecutionLimits.defaultResultDeliveryTimeout,
+        resources: [ResourceDefinition], fixedHostSources: Set<String> = [],
+        resultDeliveryTimeout: Duration = ExecutionLimits.defaultResultDeliveryTimeout,
         onExecutionSnapshot: (@Sendable (ActionExecutionSnapshot) -> Void)? = nil
     ) throws -> ActionExecutionCoordinator {
         guard state == .configured, executionEngine == nil else { throw ActionsContainerError.alreadyConfigured }
         do {
             let engine = try ActionExecutionCoordinator(
-                executor: execution, resources: resources, resultDeliveryTimeout: resultDeliveryTimeout,
+                executor: execution, resources: resources, fixedHostSources: fixedHostSources,
+                resultDeliveryTimeout: resultDeliveryTimeout,
                 onExecutionSnapshot: onExecutionSnapshot)
             executionEngine = engine
             for binding in executionBindings { binding(engine) }

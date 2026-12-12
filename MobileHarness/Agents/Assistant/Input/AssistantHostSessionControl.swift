@@ -134,7 +134,8 @@ extension AssistantChatWorker {
         }
         try await conversations.checkpoint()
         if closesSession {
-            actionSessions?.close(session: input.sessionID)
+            defer { actionSessions?.close(session: input.sessionID) }
+            try await closeScheduledSession?(input.sessionID)
         }
         if reportHostCancellationFailure { throw HarnessError.queueFull }
     }

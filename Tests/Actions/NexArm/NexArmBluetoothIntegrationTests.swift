@@ -2071,7 +2071,7 @@ extension LiveRuntimeTests {
         let link = BluetoothArmFixture()
         let workflow = bluetoothTestWorkflow(link, file: file)
         let resources = try ResourceCoordinator(
-            definitions: NexArmRegistration.motorPolicies.map {
+            definitions: NexArmRegistration.motorPolicies(controllers: ["assistant", "applicationControl"]).map {
                 ResourceDefinition(policy: $0, stop: { await workflow.stopAgentActions() })
             })
         workflow.withMotorResources = { motors, operation in
@@ -2131,7 +2131,7 @@ extension LiveRuntimeTests {
             let call = ActionCall(
                 actionPath: ActionPath(domain: "NexArm", module: "", function: "moveMotor"),
                 parameters: ["motor": String(motor), "target": String(target)])
-            _ = try await scheduler.enqueue(
+            _ = try await scheduler.enqueueFixture(
                 invocation: ScheduledAction(
                     envelope: OutputEnvelope(
                         source: .assistant, context: input.context, output: .actionCall(call),
@@ -2177,7 +2177,7 @@ extension LiveRuntimeTests {
         let link = BluetoothArmFixture()
         let workflow = bluetoothTestWorkflow(link, file: file)
         let resources = try ResourceCoordinator(
-            definitions: NexArmRegistration.motorPolicies.map {
+            definitions: NexArmRegistration.motorPolicies(controllers: ["assistant", "applicationControl"]).map {
                 ResourceDefinition(policy: $0, stop: { await workflow.stopAgentActions() })
             })
         workflow.withMotorResources = { motors, operation in
@@ -2228,7 +2228,7 @@ extension LiveRuntimeTests {
         let link = BluetoothArmFixture()
         let workflow = bluetoothTestWorkflow(link, file: file)
         let resources = try ResourceCoordinator(
-            definitions: NexArmRegistration.motorPolicies.map {
+            definitions: NexArmRegistration.motorPolicies(controllers: ["assistant", "applicationControl"]).map {
                 ResourceDefinition(policy: $0, stop: { await workflow.stopAgentActions() })
             })
         workflow.withMotorResources = bluetoothResourceGuard(resources)
@@ -2830,8 +2830,8 @@ extension LiveRuntimeTests {
                 owner: owner,
                 feedback: .terminal)
         }
-        _ = try await scheduler.enqueue(invocation: invocation())
-        _ = try await scheduler.enqueue(invocation: invocation())
+        _ = try await scheduler.enqueueFixture(invocation: invocation())
+        _ = try await scheduler.enqueueFixture(invocation: invocation())
         try await until(context: "first Action native write") { await link.observedCommands.count == 1 }
         await link.loseConnection()
         try await until(context: "first Action failed normally") { firstFailed }

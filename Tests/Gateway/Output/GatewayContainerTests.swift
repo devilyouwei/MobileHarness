@@ -160,7 +160,7 @@ private func gatewaySignal(id: String = UUID().uuidString, cleanup: Bool = false
         try harness.actions.bindFeedback(.init(deliver: { _ in .accepted }, deliverStart: { _ in .accepted }))
     }
     try await harness.root.start()
-    _ = try await harness.execution.enqueue(invocation: gatewayJob())
+    _ = try await harness.execution.enqueueFixture(invocation: gatewayJob())
     #expect(root.state == .configured)
     try await root.start()
     let endpoint = try await ports.signals.register(
@@ -233,7 +233,7 @@ private func gatewaySignal(id: String = UUID().uuidString, cleanup: Bool = false
             source: endpoint, target: endpoint, envelope: gatewaySignal(), payload: "data")
     }
     let job = try gatewayJob()
-    try await harness.execution.enqueue(invocation: job)
+    try await harness.execution.enqueueFixture(invocation: job)
     try await harness.execution.finish(
         scope: job.envelope.schedulingScope, source: .init(source: job.envelope.source, owner: job.owner))
     #expect(await count.count == 1)

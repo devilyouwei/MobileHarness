@@ -459,9 +459,9 @@ func scheduledNodeOrdersActionsWhileDirectToolsRunConcurrently() async throws {
     let input = "shared-input"
     let first = try engineJob(id: input, parameters: ["value": "1"])
     let owner = try #require(first.owner)
-    _ = try await harness.engine.enqueue(invocation: first)
+    _ = try await harness.engine.enqueueFixture(invocation: first)
     await firstActionStarted.wait()
-    _ = try await harness.engine.enqueue(invocation: engineJob(id: input, parameters: ["value": "2"]))
+    _ = try await harness.engine.enqueueFixture(invocation: engineJob(id: input, parameters: ["value": "2"]))
 
     func tool(_ value: String) -> FunctionInvocation {
         FunctionInvocation(
@@ -565,7 +565,7 @@ func actionsPauseJoinsAcceptedActionCleanup() async throws {
             throw error
         }
     }
-    _ = try await harness.engine.enqueue(invocation: engineJob())
+    _ = try await harness.engine.enqueueFixture(invocation: engineJob())
     await started.wait()
     harness.root.invalidate()
     await cleaning.wait()
@@ -591,7 +591,7 @@ func actionsEngineShutdownJoinsInProgressPreparation() async throws {
         }, execute: live.execute, discard: live.discard)
     let engine = try ActionExecutionCoordinator(executor: prepared, resources: [])
     engine.open()
-    let admission = Task { try await engine.enqueue(invocation: engineJob()) }
+    let admission = Task { try await engine.enqueueFixture(invocation: engineJob()) }
     await started.wait()
     let stopping = Task { try await engine.shutdown() }
     await release.release()
@@ -615,11 +615,12 @@ func actionsEngineReservesChannelCapacityBeforePreparation() async throws {
             await release.wait()
             return try await live.prepare(input, syntax)
         }, execute: live.execute, discard: live.discard)
-    let scheduler = ChannelScheduler(executor: port, capacityPerChannel: 1)
-    let first = Task { try await scheduler.enqueue(invocation: engineJob()) }
+    let scheduler = ChannelScheduler(
+        fixedHostSources: ["assistant", "writer", "fixture"], executor: port, capacityPerChannel: 1)
+    let first = Task { try await scheduler.enqueueFixture(invocation: engineJob()) }
     await started.wait()
     await #expect(throws: ActionSchedulingError.channelCapacityExceeded("Fixture.Container")) {
-        try await scheduler.enqueue(invocation: engineJob())
+        try await scheduler.enqueueFixture(invocation: engineJob())
     }
     #expect(await calls.values.count == 1)
     first.cancel()
@@ -641,7 +642,7 @@ func actionsEngineReservesChannelCapacityBeforePreparation() async throws {
                     completion: "Joined.", handler: { _ in })
             ])
         ]))
-    let engine = try root.configureExecution(resources: [])
+    let engine = try root.configureExecution(resources: [], fixedHostSources: ["caller"])
     try root.start()
     let directory = try root.capabilityDirectory()
     #expect(try !directory.project(.init()).declarations.contains { $0.path == path })
@@ -649,7 +650,7 @@ func actionsEngineReservesChannelCapacityBeforePreparation() async throws {
         envelope: .init(
             schedulingScope: .group("input"), context: .init(source: "caller", sessionID: "s", inputID: "input")),
         call: .init(actionPath: path, parameters: ["value": "1"]))
-    _ = try await engine.enqueue(invocation: scheduled)
+    _ = try await engine.enqueueFixture(invocation: scheduled)
     let owner = ExecutionOwner(endpoint: "caller", incarnation: "fixture", sessionID: "tool")
     let tool = FunctionInvocation(
         call: .init(actionPath: path, parameters: ["value": "1"]),

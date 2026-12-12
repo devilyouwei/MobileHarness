@@ -160,6 +160,11 @@ public actor AgentManager {
         guard identities[id] == incarnation else { throw CommunicationError.staleIncarnation }
         guard sessions[id].map({ $0 == sessionID }) ?? true else { throw CommunicationError.scopeClosed }
     }
+    /// Validate and grant without yielding to incarnation replacement between the two operations.
+    public func acquireRootChannel(for owner: ExecutionOwner, execution: any ActionExecutionEngine) throws -> UUID {
+        try validate(owner.agent, incarnation: owner.incarnation, sessionID: owner.sessionID)
+        return try execution.acquireRootChannel(for: owner)
+    }
     private var stopping: [AgentID: Task<Void, Never>] = [:]
     public func stop(_ id: AgentID) async throws {
         if let existing = stopping[id] {

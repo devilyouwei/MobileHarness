@@ -96,6 +96,7 @@ extension AgentObservationAccess {
 
 /// Stand-in for isolated observation scopes that have no Actions attached: every invocation is rejected.
 private struct DetachedActionExecution: ActionExecutionEngine {
+    func acquireRootChannel(for owner: ExecutionOwner) throws -> UUID { throw ActionSchedulingError.unavailable }
     public init() {}
     public func enqueue(invocation: ScheduledAction) async throws -> String {
         throw ActionExecutionError.missingHandler(invocation.call.actionPath)

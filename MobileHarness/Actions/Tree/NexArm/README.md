@@ -6,6 +6,8 @@ This directory owns [DeviceConnectionFacts](Connection/DeviceConnectionFacts.swi
 
 ## Public interface and ownership
 
+Assembly supplies the authorized manual motor controller IDs. NexArm uses those identities to arbitrate access and preemption of its tracking owner.
+
 NexArmActionApp is the only public Node for this App. Its annotated instance methods expose direct `NexArm.member` addresses. Loading `NexArm` exposes its direct Actions and States, with no intermediate module. Private implementation services receive the same injected business/native owners and retain their original resource, cancellation and cleanup responsibilities. They publish no second Node or declaration catalog.
 
 ```mermaid

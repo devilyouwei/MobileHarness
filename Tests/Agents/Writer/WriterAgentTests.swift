@@ -731,7 +731,9 @@ func writerBackgroundRoleUsesDirectGatewayAndPublishesActualArtifact(mode: Int)
                 parameters: parameters.merging(["workspaceID": "workspace_1", "createWorkspace": "true"]) {
                     existing, _ in existing
                 }),
-            context: .init(source: "writer", sessionID: "session", inputID: task, workspaceEditorID: task),
+            context: .init(
+                source: "writer", sessionID: "session", inputID: task, workspaceEditorID: task,
+                workspaceAccess: .delegatedEdit),
             executionID: UUID().uuidString, results: ActionReportStore())
     }
     let first = try await service.perform(
@@ -790,7 +792,9 @@ private func writerLifetimeInvocation(_ parameters: [String: String], session: S
             parameters: parameters.merging(["workspaceID": "workspace_1", "createWorkspace": "true"]) {
                 existing, _ in existing
             }),
-        context: .init(source: "writer", sessionID: session, inputID: UUID().uuidString, workspaceEditorID: "delegate"),
+        context: .init(
+            source: "writer", sessionID: session, inputID: UUID().uuidString, workspaceEditorID: "delegate",
+            workspaceAccess: .delegatedEdit),
         executionID: UUID().uuidString, results: ActionReportStore())
 }
 
@@ -1198,7 +1202,9 @@ private actor WriterRenderProbe {
                     parameters: parameters.merging(["workspaceID": "workspace_1", "createWorkspace": "true"]) {
                         existing, _ in existing
                     }),
-                context: .init(source: "writer", sessionID: "s", inputID: "t", workspaceEditorID: "t"),
+                context: .init(
+                    source: "writer", sessionID: "s", inputID: "t", workspaceEditorID: "t",
+                    workspaceAccess: .delegatedEdit),
                 executionID: UUID().uuidString, results: ActionReportStore()))
     }
     func strings(_ value: String) throws -> [String: String] {
@@ -1756,7 +1762,7 @@ func writerCompletesTwentyTasksWhileProgressReportsAreDropped() async throws {
                         parameters: ["workspaceID": id]),
                     context: .init(
                         source: "writer", sessionID: session, inputID: UUID().uuidString,
-                        workspaceEditorID: AgentTaskScope.writerEditorID),
+                        workspaceEditorID: AgentTaskScope.writerEditorID, workspaceAccess: .delegatedEdit),
                     executionID: UUID().uuidString, results: ActionReportStore()))
         }
     }
@@ -2409,7 +2415,9 @@ private actor WriterPreviewProbe {
                 call: .init(
                     actionPath: .init(domain: "Editor", module: "", function: action),
                     parameters: args),
-                context: .init(source: "writer", sessionID: "s", inputID: UUID().uuidString, workspaceEditorID: editor),
+                context: .init(
+                    source: "writer", sessionID: "s", inputID: UUID().uuidString, workspaceEditorID: editor,
+                    workspaceAccess: .delegatedEdit),
                 executionID: UUID().uuidString, results: ActionReportStore()))
         return try #require(JSONSerialization.jsonObject(with: Data(reply.utf8)) as? [String: Any])
     }
@@ -2455,7 +2463,9 @@ private actor WriterPreviewProbe {
             call: .init(
                 actionPath: .init(domain: "Editor", module: "", function: "resumeWorkspace"),
                 parameters: ["workspaceID": "workspace_3"]),
-            context: .init(source: "writer", sessionID: "s", inputID: UUID().uuidString, workspaceEditorID: "writer-a"),
+            context: .init(
+                source: "writer", sessionID: "s", inputID: UUID().uuidString, workspaceEditorID: "writer-a",
+                workspaceAccess: .delegatedEdit),
             executionID: UUID().uuidString, results: ActionReportStore()))
     #expect(resumed.contains("workspace_3"))
     let selected = try #require(await service.selectedFacts(editorID: "writer-a"))
@@ -2780,7 +2790,7 @@ func writerOwnsTargetSelectionAndCompletion(mode: String) async throws {
                     parameters: ["workspaceID": old.id]),
                 context: .init(
                     source: "writer", sessionID: "previous", inputID: UUID().uuidString,
-                    workspaceEditorID: AgentTaskScope.writerEditorID),
+                    workspaceEditorID: AgentTaskScope.writerEditorID, workspaceAccess: .delegatedEdit),
                 executionID: UUID().uuidString, results: ActionReportStore()))
     }
     let renderer = await WriterRenderFake(
@@ -3228,7 +3238,8 @@ func sendWriterMessage(
             invocation: FunctionInvocation(
                 call: .init(actionPath: address, parameters: args),
                 context: .init(
-                    source: source, sessionID: "test", inputID: UUID().uuidString, workspaceEditorID: source),
+                    source: source, sessionID: "test", inputID: UUID().uuidString, workspaceEditorID: source,
+                    workspaceAccess: source == "applicationControl" ? .nativeWindow : .browse),
                 executionID: UUID().uuidString, results: ActionReportStore(), attachment: attachment))
     }
     let reply = try await call("Editor.createWorkspace", ["entry": "main.swift", "title": "Source"])

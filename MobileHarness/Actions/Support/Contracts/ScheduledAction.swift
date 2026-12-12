@@ -78,6 +78,7 @@ public struct ScheduledAction: Sendable {
     public var owner: ExecutionOwner? { execution.executionOwner }
     public let feedback: ActionFeedback
     public let lease: ResourceLease?
+    public private(set) var rootChannelID: UUID?
     public let admissionTicket: ActionAdmissionTicket
     public let prepared: PreparedAction?
     public init(
@@ -102,11 +103,19 @@ public struct ScheduledAction: Sendable {
             call: call, context: envelope.context, executionID: executionID, results: results ?? ActionReportStore(),
             executionOwner: owner)
     }
+    public func usingRootChannel(_ id: UUID) -> Self {
+        var request = self
+        request.rootChannelID = id
+        return request
+    }
+
     public func preparing(_ ticket: PreparedAction, lease: ResourceLease? = nil) throws -> Self {
-        try Self(
+        var copy = try Self(
             envelope: envelope, call: call, executionID: executionID,
             owner: owner, feedback: feedback, lease: lease ?? self.lease, prepared: ticket, results: execution.results,
             scope: scope,
             admissionTicket: admissionTicket)
+        copy.rootChannelID = rootChannelID
+        return copy
     }
 }
