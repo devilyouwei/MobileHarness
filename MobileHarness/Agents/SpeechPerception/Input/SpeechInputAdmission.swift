@@ -4,7 +4,6 @@ import FunctionContracts
 import ModelKit
 import OSLog
 import PlatformKit
-import StorageCore
 import UI
 
 extension SpeechPerceptionAgent {
@@ -20,7 +19,7 @@ extension SpeechPerceptionAgent {
                 let call = try InternalTool(path: "Speech.prepare", required: ["pressed"]).call([
                     "pressed": String(pressed)
                 ])
-                try await agent.emit(.toolCall(call), input: context.input(.event("listening.press")))
+                try await agent.emit(.toolCall(call), context: context)
                 return
             }
             let intent = ListeningIntent(enabled: enabled)

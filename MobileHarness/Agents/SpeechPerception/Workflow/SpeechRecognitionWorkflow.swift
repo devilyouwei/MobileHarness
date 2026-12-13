@@ -4,14 +4,15 @@ import FunctionContracts
 import ModelKit
 import OSLog
 import PlatformKit
-import StorageCore
 import UI
+
+import struct Actions.SpeechRecognitionPipeline
 
 extension SpeechPerceptionAgent {
     func prepareRecognitionTurn() {
         currentTurn = nil
         publishedRecognitionFinal = false
-        recognitionTurn = SpeechRecognitionTurn(recognition: recognition, sessionID: sessionID) { [weak self] text in
+        pipeline.beginTurn(sessionID: sessionID) { [weak self] text in
             guard let self else { throw CancellationError() }
             try await self.preview(text)
         }
@@ -46,9 +47,9 @@ extension SpeechPerceptionAgent {
             soundEstimator.reset()
             soundLayout = nil
             soundRate = nil
-            await pcmPreparation.reset()
+            await pipeline.resetAudio()
         }
-        try await segmenter?.reset(requireFreshOnset: requireFreshOnset, acceptedTranscript: acceptedTranscript)
+        try await pipeline.reset(requireFreshOnset: requireFreshOnset, acceptedTranscript: acceptedTranscript)
         try Task.checkCancellation()
         guard lifecycle == .running, sessionID == captureSession, nativeCaptureGeneration == captureGeneration else {
             throw CancellationError()
@@ -67,30 +68,29 @@ extension SpeechPerceptionAgent {
         let decision = try contextBuilder.build(state: selection, batch: selection.batch())
         guard case .audio(let audio) = decision.input.payload else { throw HarnessError.unsupportedInput }
         guard !input.metadata.expired else { throw CommunicationError.expired }
-        if mode == .speechAndSoundSource, segmenter == nil {
+        if mode == .speechAndSoundSource, !pipeline.isOpen {
             detectionSettings = try await speechDetection()
-            let session = try await vad.detectVoiceActivity(
-                format: AudioFormat(sampleRate: 16000, channels: 1, encoding: .float32))
+            let session = try await pipeline.open()
             guard lifecycle == .running, !Task.isCancelled else {
                 await session.cancel()
                 throw CancellationError()
             }
-            segmenter = VoiceActivitySegmenter(session: session, endpointConfirmation: endpointConfirmation)
+            pipeline.install(session)
         }
         if mode == .speechAndSoundSource, !recognitionSuspended, vadGeneration == nil { await beginVADCapture() }
         let playback = await microphoneInput?.playbackSnapshot() ?? .init()
         let samples = audio.samples
         try Task.checkCancellation()
         if mode == .soundSourceOnly { activeInput = input }
-        if let segmenter, calibrationFormat?.layout != audio.layout || calibrationFormat?.rate != audio.sampleRate {
+        if pipeline.isOpen, calibrationFormat?.layout != audio.layout || calibrationFormat?.rate != audio.sampleRate {
             let captureGeneration = nativeCaptureGeneration
-            await segmenter.resetLevelCalibration()
+            await pipeline.resetLevelCalibration()
             guard nativeCaptureGeneration == captureGeneration else { return }
             calibrationFormat = (audio.layout, audio.sampleRate)
         }
         if soundLayout != audio.layout || soundRate != audio.sampleRate {
             soundEstimator.reset()
-            await pcmPreparation.reset()
+            await pipeline.resetAudio()
             soundLayout = audio.layout
             soundRate = audio.sampleRate
             if audio.layout == .mono {
@@ -121,7 +121,7 @@ extension SpeechPerceptionAgent {
         let step = max(1, min(8192, audio.sampleRate * 32 / 1000))
         for offset in stride(from: 0, to: mono.count, by: step) {
             let end = min(offset + step, mono.count)
-            let packets = try await pcmPreparation.process(
+            let packets = try await pipeline.process(
                 MicrophoneFrame(
                     samples: Array(mono[offset..<end]),
                     sampleRate: audio.sampleRate, sequence: audio.sequence),
@@ -140,10 +140,9 @@ extension SpeechPerceptionAgent {
                         try await keywordTestAudio(frame.floatSamples)
                         continue
                     }
-                    guard let segmenter, let recognitionTurn else { throw HarnessError.invalidTransition }
                     let start = audio.capturedAt.advanced(by: .seconds(frame.timestamp - audio.timestamp))
                     try await processFrame(
-                        frame, input: input, segmenter: segmenter, recognitionTurn: recognitionTurn,
+                        frame, input: input,
                         playing: playback.isPlaying(at: start, tail: .milliseconds(200)),
                         useShortEndpoint: playback.isPlaying(at: start), capturedAt: start)
                 }
@@ -152,19 +151,16 @@ extension SpeechPerceptionAgent {
     }
 
     private func processFrame(
-        _ frame: AudioFrame, input acceptedInput: AgentInput, segmenter: VoiceActivitySegmenter,
-        recognitionTurn: SpeechRecognitionTurn, playing: Bool, useShortEndpoint: Bool,
+        _ frame: AudioFrame, input acceptedInput: AgentInput, playing: Bool, useShortEndpoint: Bool,
         capturedAt: ContinuousClock.Instant
     ) async throws {
         let captureGeneration = vadGeneration
         activeInput = acceptedInput.assigning(turn: currentTurn)
         try Task.checkCancellation()
-        let onset = SpeechOnsetPolicy(
-            windows: detectionSettings.windows, threshold: detectionSettings.threshold, playing: playing)
-        let result = try await segmenter.process(
-            frame, threshold: onset.threshold, onsetWindows: onset.onsetWindows,
-            useShortEndpoint: useShortEndpoint,
-            onsetThreshold: onset.onsetThreshold, playing: playing)
+        let observation = try await pipeline.observe(
+            frame, windows: detectionSettings.windows, threshold: detectionSettings.threshold,
+            playing: playing, useShortEndpoint: useShortEndpoint)
+        let result = observation.result
         try Task.checkCancellation()
         guard acceptsRecognition(captureGeneration) else { return }
         let beganTurn =
@@ -178,7 +174,7 @@ extension SpeechPerceptionAgent {
             turnOrdinal += 1
             currentTurn = AgentTurn(id: UUID().uuidString, ordinal: turnOrdinal)
             traceOnset(
-                onset, playing: playing, probability: result.probability, level: frame.rmsDecibels,
+                observation.onset, playing: playing, probability: result.probability, level: frame.rmsDecibels,
                 gates: result.levelGates)
         }
         await reportVAD(
@@ -221,20 +217,10 @@ extension SpeechPerceptionAgent {
         if phase != newPhase {
             try await transition(to: newPhase, input: input)
         }
-        var events: [VoiceStreamEvent] = []
-        for event in result.streamEvents {
-            events.append(event)
-            if case .end(let reason) = event, reason != .maximumDuration { break }
-        }
-        try await recognitionTurn.enqueue(events)
+        let endpoint = try await observation.commit()
         processed += 1
-        if events.contains(where: {
-            if case .end(let reason) = $0 { return reason != .maximumDuration }
-            return false
-        }) {
-            try await finishUtterance(input: input, recognitionTurn: recognitionTurn)
-        } else if await recognitionTurn.reachedNoTextEndpoint {
-            try await finishUtterance(input: input, recognitionTurn: recognitionTurn, noTextEndpoint: true)
+        if let endpoint {
+            try await finishUtterance(input: input, observation: observation, endpoint: endpoint)
         }
     }
     private var wakeNameAlone: Bool? {
@@ -242,7 +228,8 @@ extension SpeechPerceptionAgent {
     }
 
     private func finishUtterance(
-        input: AgentInput, recognitionTurn: SpeechRecognitionTurn, noTextEndpoint: Bool = false
+        input: AgentInput, observation: SpeechRecognitionPipeline.Observation,
+        endpoint: SpeechRecognitionPipeline.Observation.Endpoint
     ) async throws {
         let captureGeneration = vadGeneration
         let keywordMatch = interruptionHit?.utterance == currentTurn?.id ? interruptionHit : nil
@@ -259,11 +246,12 @@ extension SpeechPerceptionAgent {
         }
         // Keep the current turn closed while the recognizer seals its final text.
         try await transition(to: .processing, input: input)
-        let text = try await recognitionTurn.finish(noTextGrace: noTextEndpoint ? .milliseconds(500) : nil)
+        let noTextEndpoint = endpoint == .noText
+        let text = try await observation.finish(endpoint)
         try Task.checkCancellation()
         // A completed utterance resets preprocessing history without a timed admission delay.
         if input.turn != nil {
-            await pcmPreparation.reset()
+            await pipeline.resetAudio()
         }
         guard acceptsRecognition(captureGeneration) else { return }
         try emit(.toolCall(Self.transcript.call(["text": String(text.suffix(320))])), input: input)
@@ -319,20 +307,18 @@ extension SpeechPerceptionAgent {
         guard acceptsRecognition(captureGeneration) else { return }
         let failedSession = sessionID
         let failedGeneration = nativeCaptureGeneration
-        let failedRecognition = recognitionTurn
-        let failedSegmenter = segmenter
+        let failedPipeline = pipeline
         await endVADCapture()
         guard vadGeneration == nil, sessionID == failedSession, nativeCaptureGeneration == failedGeneration else {
             return
         }
         if let failedInput, notice == nil { reportError(error, input: failedInput) }
-        await failedRecognition?.cancel()
-        await failedSegmenter?.cancel()
+        await failedPipeline.cancel()
         guard lifecycle == .running, sessionID == failedSession, nativeCaptureGeneration == failedGeneration else {
             return
         }
-        segmenter = nil
-        await pcmPreparation.reset()
+        pipeline.clear()
+        await pipeline.resetAudio()
         guard lifecycle == .running, sessionID == failedSession, nativeCaptureGeneration == failedGeneration else {
             return
         }

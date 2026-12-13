@@ -62,7 +62,7 @@ final class ApplicationActionAssembly {
     ) -> ActionsDependencies {
         ActionsDependencies(
             diagnostics: diagnosticsSources(storage: storage, model: model, platform: platform, ui: ui),
-            files: storage.files, cache: storage.cache, model: model, platform: platform, ui: ui,
+            files: storage.files, model: model, platform: platform, ui: ui,
             presentationLanguage: language,
             workspaces: { try storage.database.workspaces },
             media: { try storage.database.media }, devices: { try storage.database.devices },
@@ -100,10 +100,7 @@ final class ApplicationActionAssembly {
                 let value = await storage.statistics()
                 return .init(
                     ready: value.ready, closed: value.closed, stopped: value.stopped, failed: value.failed,
-                    cacheEntries: value.cacheEntries, cacheBytes: value.cacheBytes,
-                    cacheCapacityBytes: value.cacheCapacityBytes, audioScopes: value.audioScopes,
-                    cameraImages: value.cameraImages, cameraImageBytes: value.cameraImageBytes,
-                    closingScopes: value.closingScopes, cacheClosed: value.cacheClosed, fileHandles: value.fileHandles,
+                    fileHandles: value.fileHandles,
                     documents: value.documents, filesClosed: value.filesClosed, databasePhase: value.databasePhase)
             },
             gateway: { [weak self] in

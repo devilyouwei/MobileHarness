@@ -5,3 +5,29 @@ The [Detection node](SpeechDetectionReadings.swift) publishes the read-only `sta
 This directory owns [AudioDetectionError](AudioDetectionError.swift), [AudioDetectionReadiness](AudioDetectionReadiness.swift), [DetectionConnections](DetectionConnections.swift). These public contracts compile in FunctionContracts.
 
 The [localization catalog](Resources/Speech.Detection.xcstrings) describes the State and its fields. The [session](AudioDetectionSession.swift) and [execution owner](AudioDetectionExecution.swift) coordinate diagnostic capture on the shared Speech endpoint.
+
+## Capture and recognition
+
+[SpeechRecognitionPipeline](SpeechRecognitionPipeline.swift) retains the capture preprocessor, VAD segmenter and current [ASR turn](SpeechRecognitionTurn.swift). Observation and commit are separate so the caller can fence a stale capture before submitting audio. A duration split continues the same transcript. A silence or no-text endpoint seals the turn. A failed capture cancels the captured actors before replacement. ASR rejects more than 2,048 queued items or thirty seconds of queued audio.
+
+[SpeechKeywordProbe](SpeechKeywordProbe.swift) owns the eight-packet candidate worker, the acoustic stream and the diagnostic decoder. A saturated candidate retires independently of ASR. The caller provides the lexicon, match policy and publication callback. Diagnostic hits seal the decoder until a new voiced packet.
+
+`VoiceActivitySegmenter` validates contiguous scores over 16 kHz mono Float32: at most 16000 samples per frame, 32000 pending samples and 64 scores per process call. Default probability threshold is 0.65, valid 0.05…0.95. Overlap rejects inputBusy; failure closes/cancels the VAD session and clears damaged state.
+
+`SpeechBoundaryPolicy` uses sample counts: configurable onset 1…16 windows of 512 samples (default 8 / 256 ms), pre-roll budget max(4096, onset windows × 512), endpoint padding 3072 (192 ms), and model-sized segment 192000 (12 s). Consecutive windows below the combined VAD and continuation-level gate determine the endpoint. Native playback at the PCM capture time uses 16 windows (512 ms); the ordinary endpoint uses 25 windows (800 ms). Silence is held back, then preserved in full if speech resumes; only endpoint padding is forwarded at utterance end. Prefix/suffix operations preserve whole frames, so padding is quantized to VAD windows. Maximum-duration boundaries keep speaking/hysteresis and stable utterance identity; there is no sixty-second complete-turn cutoff. Finish includes pending speaking tail and an explicit inputFinished event. An utterance reset clears segmentation and retains the current capture calibration.
+
+`SpeechPCMPreparation` owns capture-scoped resamplers and an optional `WindowedSpeechEnhancement` supplied through the ModelKit speech port. StartInput snapshots the durable denoising preference. Native VPIO echo processing remains in PlatformKit; mono/W audio then goes through 48 kHz conversion, optional denoising, 16 kHz conversion and the existing shared VAD/ASR path. Native spatial measurements remain unchanged. The same route applies to AirPods and phone capture. Prepared PCM uses original capture time to select playback-dependent onset thresholds.
+
+```mermaid
+flowchart LR
+ Capture[PlatformKit VPIO PCM] --> Mono[Mono/W selection]
+ Mono --> Enabled{Denoising enabled}
+ Enabled -->|yes| Up[48 kHz conversion]
+ Up --> Window[ModelKit windowed enhancement]
+ Window --> Down[16 kHz conversion]
+ Enabled -->|no| Down
+ Down --> VAD[Segmentation]
+ VAD --> ASR[Current recognition turn]
+```
+
+Each native input is processed inline; there is no second native FIFO. The window adapter adds 400 ms initial buffering and has no recurrent-state/real-time equivalence claim. On full utterance completion with confirmed onset, utterance completion clears preprocessing context/lookahead along with segmentation; maximum-duration model chunks preserve the same utterance. Subsequent prepared packets resolve the current turn. Explicit discard, failed recognition recovery, new capture generation or changed native format resets all preprocessing buffers and timestamps. Enhanced PCM errors use the existing visible perception failure/recovery path; an enabled failing model never silently forwards original audio. Settings changes take effect on the next capture subscription; model removal joins listening cleanup before releasing model resources.

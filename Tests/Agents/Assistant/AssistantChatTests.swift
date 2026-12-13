@@ -104,7 +104,7 @@ private func completedTurn(_ outputs: inout FixtureGenerationOutputs.Iterator) a
     await agent.stop()
 }
 
-@Test(.actionCatalog) func gatewayCancellationInterruptsFullPausedAssistantWithoutStaleReply() async throws {
+@Test(.actionCatalog) func directCancellationInterruptsFullPausedAssistantWithoutStaleReply() async throws {
     let model = ChatFixture()
     let agent = try AssistantAgent(
         actionSessions: try publicActionSessions(),
@@ -116,10 +116,6 @@ private func completedTurn(_ outputs: inout FixtureGenerationOutputs.Iterator) a
     try await manager.register(agent)
     let speechRequests = try await bindSpeechRequests(agent)
     try await agent.start()
-    let policy = try CommunicationPolicy(
-        contracts: AgentContracts.communication,
-        configurations: AgentConfigurations.all())
-    let gateway = AgentPeerTransport(manager: manager, policy: policy)
     let session = UUID().uuidString
     try await manager.publishLocally(
         AgentInput(id: UUID().uuidString, sessionID: session, payload: .text("wait")), to: .assistant)
@@ -127,8 +123,7 @@ private func completedTurn(_ outputs: inout FixtureGenerationOutputs.Iterator) a
     _ = try #require(await model.pending)
     try await agent.pause()
     try await agent.receive(AgentInput(id: UUID().uuidString, sessionID: session, payload: .text("queued")))
-    try await manager.publishLocally(AssistantSessionControl.cancelSession.input(sessionID: session), to: .assistant)
-    await gateway.flushPublications()
+    try await agent.applySessionControl(.cancelSession, sessionID: session)
     #expect(await agent.status().queuedInputs == 0)
     try await agent.resume()
     let next = AgentInput(
@@ -393,7 +388,7 @@ func assistantContinuesAfterRejectedNativeTool(_ arguments: String) async throws
     try await agent.receive(
         AgentInput(id: UUID().uuidString, sessionID: cancelledSession, payload: .text("discard")))
     try await agent.receive(retained)
-    try await agent.receive(AssistantSessionControl.cancelSession.input(sessionID: cancelledSession))
+    try await agent.applySessionControl(.cancelSession, sessionID: cancelledSession)
     #expect(await agent.status().queuedInputs == 1)
     #expect(await agent.status().processedInputs == 0)
     try await agent.resume()
@@ -403,7 +398,7 @@ func assistantContinuesAfterRejectedNativeTool(_ arguments: String) async throws
     await agent.stop()
 }
 
-@Test(.actionCatalog, arguments: ["legacy", "foreign", "user", "agent", "runtime", "incarnation", "expired"])
+@Test(.actionCatalog, arguments: ["legacy", "foreign", "local", "user", "agent", "runtime", "incarnation", "expired"])
 func invalidAssistantControlCannotCancelQueuedWork(_ kind: String) async throws {
     let agent = try AssistantAgent(
         actionSessions: try publicActionSessions(),
@@ -416,15 +411,16 @@ func invalidAssistantControlCannotCancelQueuedWork(_ kind: String) async throws 
     let session = UUID().uuidString
     try await agent.receive(
         AgentInput(id: UUID().uuidString, sessionID: session, payload: .text("retained")))
-    let valid = try AssistantSessionControl.cancelSession.input(sessionID: session)
     let payload: InputPayload
     if kind == "legacy" {
         payload = .event("assistant.cancel")
     } else if kind == "foreign" {
         payload = .observation(
-            AgentMessage(contract: AssistantSessionControl.contract, content: "cancelSession", validate: { _ in }))
+            AgentMessage(contract: "assistant.control", content: "cancelSession", validate: { _ in }))
     } else {
-        payload = valid.payload
+        payload = .observation(
+            AgentMessage(
+                contract: "assistant.control", content: AssistantSessionControl.cancelSession, validate: { _ in }))
     }
     let metadata = InputMetadata(
         payload: payload, source: kind == "user" ? "user" : "runtime",
@@ -603,7 +599,7 @@ func hostCancelTerminatesActiveInferenceBeforeQueuedCancellationAndOtherSessionR
     _ = try #require(await model.pending)
     try await agent.receive(queued)
     try await agent.receive(retained)
-    try await agent.receive(AssistantSessionControl.cancelSession.input(sessionID: session))
+    try await agent.applySessionControl(.cancelSession, sessionID: session)
     var outputs = FixtureGenerationOutputs(agent: agent).makeAsyncIterator()
     var cancelled: [OutputEnvelope] = []
     var next: [OutputEnvelope] = []
@@ -649,7 +645,7 @@ func closingSessionStopsExecutionAndKeepsRunningOrWaitingForegroundTask(_ runnin
         await model.waitForPending()
         _ = try #require(await model.pending)
     }
-    try await agent.receive(AssistantSessionControl.cancelSession.input(sessionID: session))
+    try await agent.applySessionControl(.cancelSession, sessionID: session)
     let state = try #require(try await repository.snapshot().state.taskState)
     #expect(state.activeTaskID == task.activeTaskID)
     #expect(state.tasks.last?.status == "waitingUser")
@@ -698,7 +694,7 @@ func executionInterruptionPreservesTaskAndMountedApps(control: String, mode: Str
     if control == "pause" {
         try await agent.pause()
     } else {
-        try await agent.receive(AssistantSessionControl.interruptSession.input(sessionID: session))
+        try await agent.applySessionControl(.interruptSession, sessionID: session)
     }
     let retained = try #require(try await repository.snapshot().state.taskState)
     #expect(retained.activeTaskID == task.activeTaskID)
@@ -716,7 +712,7 @@ func executionInterruptionPreservesTaskAndMountedApps(control: String, mode: Str
     #expect(reply.last?.output == .control("agent.finished"))
     let request = try #require(await model.requests.last)
     #expect(request.messages.contains { $0.role == .system && $0.content.contains("Camera.close") })
-    try await agent.receive(AssistantSessionControl.cancelSession.input(sessionID: session))
+    try await agent.applySessionControl(.cancelSession, sessionID: session)
     await #expect(throws: AgentActionSessions.SessionError.closed) {
         try await publicContext.snapshot(session: session, role: "assistant")
     }

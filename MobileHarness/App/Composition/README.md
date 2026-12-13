@@ -13,7 +13,7 @@ This directory constructs and connects public module interfaces, installs static
 | ApplicationContainer | FactoryKit instance cache for seven roots, root capability aliases and the failure channel; compiled as AppStorage. |
 | ServiceFactories | Scoped backend selection, deferred repositories, module roots and thin public capability adapters. |
 | ApplicationActionAssembly | Supplies Actions dependencies and adapts public cognitive/execution ports. |
-| ActionServiceAdapters | Narrow camera/device/voice/detection and resource-run adapters; no business service registry. |
+| ActionServiceAdapters | Narrow camera, device, voice, detection and resource-run adapters. AppVoiceLifecycle forwards session creation and startup to Speech without exposing its PCM store. |
 | ModuleRegistration | Public lifecycle bindings and explicit startup/rollback/stop graph. |
 | MemoryPressureRelay | Owns the single subscription to the PlatformKit memory-warning listener and calls ModelContainer.handleMemoryPressure once per delivered warning; compiled as AppStorage so it is testable. |
 | AppComposition | Services lifetime, bootstrap, retry and scope replacement. |

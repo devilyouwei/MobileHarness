@@ -65,13 +65,23 @@ After the file splits, the long control functions were reduced by extracting coh
 - `AssistantChatWorker.generateInLanguage` delegates generation teardown, parked-round settlement, batch coordination, the resumed and first requests and failure bookkeeping. `executeRound` delegates the Action-tree projection, the settled request and round text collection.
 - `recordSignal` no longer takes an ignored disposition (TODO 14) and `settleSettingsOrDeviceCall` moved next to `settleToolReceipt` (TODO 11).
 
+## Direct Assistant interruption (review 07)
+
+This follow-up retires the public local control message API. Assistant decisions and the host call the worker directly. After target admission, AssistantExecutionSession joins worker cancellation and Actions cleanup for the same interruption. AssistantHostSessionControl owns reply interruption and session closure, including the paused/full queue case, task retention, audit records and error propagation. Only cancellation of a delegated task needs an outbound peer request.
+
+Remove control decoding from AssistantChatInput, AssistantContextState, AssistantChatContext, the signal preprocessor and test fixtures. AssistantPeerObservations authenticates external interruption through the same Gateway subscription checks as other peer publications. Update the Assistant, Input and Workflow guides, the boundary checker and Assistant/Core regressions for direct cleanup, rejected local messages and authorized peer delivery.
+
+### Compact interruption feedback
+
+After a completed interruption, AssistantExecutionSession.swift will publish a local IslandContent with only a leading stop symbol and an accessible title. Keep the three-second expiry and omit detail and expansion identity. The existing Island interface and arbitration remain unchanged. Update the Agents and Assistant READMEs and the UI Container test guide. Verify in IslandIntegrationTests.swift that feedback preserves both collapsed and expanded task states and leaves system selection intact.
+
 ## Deferred work
 
 - Removing the generic `AssistantChatWorker<State>` seam, `usesActionTree` and `acceptsDirectedUserInput` means migrating the test fixtures that run a synthetic native-tool role (`FixtureNativeChatState`, 90+ references) to the Action-tree path. It changes test architecture, not production behavior, and needs its own plan. Until then the always-true `State.agentID == .assistant` guards are removed and the seam is the only generic point.
 - `AssistantInputDecision.classifyInput` stays one function: it is a sequential pipeline whose stages share the request log, selected model name and deadline, and the timing-sensitive Decision tests exercise it. Splitting it needs those tests to be deterministic first.
 - `AgentOutputRouter` (one actor, about 1,100 lines) and `IndependentOutputWorkflow` keep their size: their members share private actor state, so splitting them into extensions would widen access to that state for no ownership gain.
 - Grouping `WriterAgent`'s per-delegation dictionaries into one state value touches every Writer extension file and is tracked here.
-- Agents TODO items 07 to 10 and 13 are design proposals that need an owner decision and stay in [TODO.md](../../../MobileHarness/Agents/TODO.md).
+- Agents TODO items 09, 10 and 13 need an owner decision and stay in [TODO.md](../../../MobileHarness/Agents/TODO.md).
 
 ## Validation
 

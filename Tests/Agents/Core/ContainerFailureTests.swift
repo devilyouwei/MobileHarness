@@ -9,7 +9,6 @@ import Gateway
 import ModelKit
 import PlatformKit
 import Storage
-import StorageCache
 import StorageChat
 import StorageCore
 import StorageDatabase
@@ -188,7 +187,6 @@ private actor FailedDiagnosticDatabase: DatabaseStorage {
     #expect(channel !== other.containerFailures())
     let storage = registry.storage()
     #expect(!FileManager.default.fileExists(atPath: root.path))
-    #expect(throws: StorageError.missing) { try storage.cache.buffers.get("missing") }
     #expect(throws: StorageError.forbidden) { try storage.files.file(other.storage().files.photos) }
     #expect(throws: RecordStorageError.notReady) { try storage.database.assistantConversations }
     let display = registry.ui()
@@ -197,7 +195,7 @@ private actor FailedDiagnosticDatabase: DatabaseStorage {
     let snapshot = channel.snapshot()
     #expect(
         Set(snapshot.records.map { $0.event.component }).isSuperset(of: [
-            "cache.buffers", "files", "database", "camera.renderer",
+            "files", "database", "camera.renderer",
         ]))
     #expect(snapshot.records.allSatisfy { $0.event.scopeID == channel.scopeID })
     #expect(other.containerFailures().snapshot().records.isEmpty)
@@ -469,16 +467,15 @@ private actor FailedDiagnosticDatabase: DatabaseStorage {
     }
     let bytes = try files.file(files.photos)
     await #expect(throws: FileStorageError.invalidPath) { try await bytes.read("../outside", maximumBytes: 64) }
-    let cache = CacheContainer(failures: reporter)
-    let audio = try await cache.audioScope("session")
+    let audio = AudioCache(report: channel.sink(module: "actions", details: ApplicationContainer.failureDetails))
     let owner = AudioCache.Owner(source: "synthetic", session: "session", input: "input")
     try await audio.register("stream", owner: owner, cancel: {})
     let stream = try await audio.begin("stream")
     await stream.fail(InjectedContainerFailure.operation(3))
     await #expect(throws: InjectedContainerFailure.operation(3)) { try await stream.next() }
     let components = Set(channel.snapshot().records.map { $0.event.component })
-    #expect(components.isSuperset(of: ["files.document", "files.bytes", "cache.audio.stream"]))
-    await cache.close()
+    #expect(components.isSuperset(of: ["files.document", "files.bytes", "speech.audio.stream"]))
+    await audio.shutdown()
     await files.close()
     await channel.stop()
 }
@@ -726,10 +723,8 @@ private func diagnosticInput(
 
 @Test @MainActor func normalAudioReleaseDoesNotReportFailureButRealMissingStillDoes() async throws {
     let channel = ContainerFailureChannel()
-    let cache = CacheContainer(
-        failures: StorageFailureReporter(
-            receive: channel.sink(module: "storage", details: ApplicationContainer.failureDetails)))
-    let audio = try await cache.audioScope("playback")
+    let audio = AudioCache(
+        report: channel.sink(module: "actions", details: ApplicationContainer.failureDetails))
     let owner = AudioCache.Owner(source: "synthesis", session: "playback", input: "reply")
     let cancellations = Mutex(0)
     try await audio.register("finished", owner: owner) {
@@ -737,7 +732,7 @@ private func diagnosticInput(
         cancellations.withLock { $0 += 1 }
     }
     let produced = try await audio.begin("finished")
-    let frame = try StorageCache.AudioFrame(
+    let frame = try SpeechPCMFrame(
         data: Data(repeating: 0, count: 16),
         format: .init(sampleRate: 16000, channels: 1, encoding: .signedInt16), sequence: 0, timestamp: 0)
     try await produced.append(frame)
@@ -754,24 +749,23 @@ private func diagnosticInput(
     #expect(channel.snapshot().records.contains { $0.event.operation == "validate" })
     try await audio.register("failed", owner: owner, cancel: {})
     let failed = try await audio.begin("failed")
-    await failed.fail(StorageError.missing)
+    await failed.fail(AudioCacheError.missingAudio)
     await #expect(throws: AudioCacheError.missingAudio) { try await failed.next() }
     #expect(
         channel.snapshot().records.contains {
-            $0.event.component == "cache.audio.stream" && $0.event.operation == "fail"
+            $0.event.component == "speech.audio.stream" && $0.event.operation == "fail"
         })
-    await cache.close()
+    await audio.shutdown()
     await channel.stop()
 }
 
 @Test func audioCacheAdmissionFailureReportsOnlyItsPublicOperation() async throws {
     let reports = Mutex<[(String, String)]>([])
-    let cache = CacheContainer(
-        failures: StorageFailureReporter { component, operation, _ in
+    let audio = AudioCache(
+        report: { component, operation, _ in
             reports.withLock { $0.append((component, operation)) }
         })
-    let audio = try await cache.audioScope("closed-scope")
-    await cache.close()
+    await audio.shutdown()
     await #expect(throws: AudioCacheError.closed) { _ = try await audio.begin("late") }
     let cancelled = Mutex(false)
     await #expect(throws: AudioCacheError.closed) {
@@ -781,7 +775,7 @@ private func diagnosticInput(
     }
     let recorded = reports.withLock { $0 }
     #expect(recorded.count == 2)
-    #expect(recorded.map(\.0) == ["cache.audio", "cache.audio"])
+    #expect(recorded.map(\.0) == ["speech.audio", "speech.audio"])
     #expect(recorded.map(\.1) == ["begin", "register"])
     #expect(!cancelled.withLock { $0 })
 }

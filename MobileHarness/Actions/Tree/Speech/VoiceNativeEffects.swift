@@ -3,7 +3,6 @@
     import Foundation
     import FunctionContracts
     import PlatformKit
-    import StorageCache
     import UI
 
     /// Native feedback/player resources and decoding, independent of Agent implementation.
@@ -71,7 +70,7 @@
                 style: style, intensity: request.intensity, count: request.count, intervalMS: request.intervalMS)
         }
 
-        public func play(
+        func play(
             _ stream: AudioStream, context: ActionExecutionContext, control: AudioPlaybackControl,
             validate: @escaping @MainActor () throws -> Void,
             currentSession: @escaping @MainActor () -> Bool,

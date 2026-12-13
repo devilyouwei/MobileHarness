@@ -447,7 +447,8 @@ func cameraAndApplicationControlOwnIndependentIslandSlots() async throws {
     await ui.stop()
 }
 
-@Test @MainActor func assistantDecisionIslandExpandsLocallyAndRevealsPreviousDetailAfterEnding() async throws {
+@Test(arguments: [false, true]) @MainActor
+func assistantInterruptionShowsOnlyLeadingIconAndPreservesTaskExpansion(expanded: Bool) async throws {
     let state = IslandState()
     state.setAvailable(true)
     defer { state.setAvailable(false) }
@@ -456,22 +457,23 @@ func cameraAndApplicationControlOwnIndependentIslandSlots() async throws {
         owner: "test.task",
         content: .init(
             title: "任务", primary: .symbol(name: "scope"), priority: .normal, detail: .init(text: "当前任务")))
+    try state.setExpanded(expanded)
     let id = UUID().uuidString
-    for (revision, text) in [
-        (2, "Reply interrupted")
-    ] {
-        let content = AssistantExecutionSession.inputDecisionContent(id: String(revision))
-        let payload = String(decoding: try JSONEncoder().encode(content), as: UTF8.self)
-        _ = try await IslandActivities(island: service).present(
-            invocation: islandInput(
-                "present", parameters: ["activityID": id, "revision": String(revision), "content": payload],
-                source: "assistant"))
-        #expect(state.expanded && state.detail?.text == text)
-        #expect(state.selected?.owner == "test.task")
-        try state.setExpanded(false)
-    }
+    let content = AssistantExecutionSession.inputDecisionContent
+    #expect(content.liveActivity == false)
+    let payload = String(decoding: try JSONEncoder().encode(content), as: UTF8.self)
+    _ = try await IslandActivities(island: service).present(
+        invocation: islandInput(
+            "present", parameters: ["activityID": id, "revision": "1", "content": payload], source: "assistant"))
+    #expect(state.headerActivity?.content.primary == .symbol(name: "stop.circle"))
+    #expect(state.headerActivity?.content.secondary == nil)
+    #expect(state.detailActivity?.owner == "test.task")
+    #expect(state.expanded == expanded)
+    #expect(state.selected?.owner == "test.task")
     _ = try await IslandActivities(island: service).end(
         invocation: islandInput(
-            "end", parameters: ["activityID": id, "revision": "3"], source: "assistant"))
-    #expect(state.expanded && state.detail?.text == "当前任务")
+            "end", parameters: ["activityID": id, "revision": "2"], source: "assistant"))
+    #expect(state.statusActivity == nil)
+    #expect(state.expanded == expanded)
+    #expect(state.detail?.text == (expanded ? "当前任务" : nil))
 }

@@ -21,7 +21,7 @@
         private let endpointConfirmation: (any SpeechEndpointCapability)?
         private let keywordSpotting: (any KeywordSpottingCapability)?
         private let vad: any VoiceActivityCapability
-        private let synthesis: any SpeechSynthesisCapability
+        private let reportSpeechFailure: @Sendable (String, String, any Error) -> Void
         private let voiceInput: any AudioCaptureObserving
         public let listeningRequests: UIRequests<ListeningInput, Void>
         func startInteraction() async throws {
@@ -29,13 +29,13 @@
             if let starting { return try await starting.value }
             let task = Task { [self] in
                 do {
-                    let store = try await voiceBindings.audioStore()
+                    let replies = lifecycle.makeReplies(report: reportSpeechFailure)
                     let perception = try await voiceBindings.start(
                         recognition, vad: vad, enhancement: enhancement, keywordSpotting: keywordSpotting,
-                        endpointConfirmation: endpointConfirmation, synthesis: synthesis,
-                        input: voiceInput, store: store)
+                        endpointConfirmation: endpointConfirmation, replies: replies,
+                        input: voiceInput)
                     try Task.checkCancellation()
-                    try await lifecycle.start(perception: perception, audioStore: store)
+                    try await lifecycle.start(perception: perception, replies: replies)
                     try await voiceBindings.startInteraction()
                     started = true
                 } catch {
@@ -98,22 +98,21 @@
 
         init(
             home: UIHomeContainer, diagnostics: UIDiagnosticsContainer,
-            language: any ModelLanguageProviding, speech: any ModelSpeechProviding,
+            speech: any ModelSpeechProviding,
+            reportSpeechFailure: @escaping @Sendable (String, String, any Error) -> Void,
             audio: AudioContainer, runtime: AgentRuntime,
             perceptionContainer: SpeechPerceptionContainer,
             progress: @MainActor (String) -> Void
         ) async throws {
             audioDetectionState = diagnostics.audioDetection
             let recognition = speech.recognition
-            let chat = language
             let vad = speech.voiceActivity
-            let synthesis = speech.synthesis
             self.recognition = recognition
             self.enhancement = speech.enhancement
             self.keywordSpotting = speech.keywordSpotting
             self.endpointConfirmation = speech.endpointConfirmation
             self.vad = vad
-            self.synthesis = synthesis
+            self.reportSpeechFailure = reportSpeechFailure
             voiceInput = audio.io(.voice)
             listeningRequests = home.listeningRequests
             let diagnosticState = diagnostics.speech

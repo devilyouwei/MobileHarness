@@ -19,7 +19,7 @@ public struct StorageFailureReporter: Sendable {
 }
 
 public enum StorageError: Error, Equatable, Sendable {
-    case busy, capacityExceeded, missing, timedOut, duplicate, closed, expired, forbidden
+    case busy, capacityExceeded, closed, forbidden
 }
 
 public enum DocumentStorageError: Error, Equatable, Sendable {

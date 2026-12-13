@@ -1,57 +1,12 @@
 import Foundation
 import ModelKit
 
-/// Hysteresis over PCM windows after confirmed onset. Initial calibration thresholds are in dBFS.
-struct SpeechEnergyBands {
-    // The segmentation path supplies 16 kHz PCM, with 16 samples per millisecond.
-    private static let duckReleaseSamples = 600 * 16
-    private static let pauseReleaseSamples = 1_000 * 16
-
-    private(set) var energy: SpeechActivity.Energy = .low
-    private var candidate: SpeechActivity.Energy = .low
-    private var windows = 0
-    private var loudWindows = 0
-    private var releaseSamples = 0
-    var isQuiet: Bool { energy == .low && candidate == .low }
-
-    mutating func observe(_ samples: [Float]) -> SpeechActivity.Energy? {
-        guard !samples.isEmpty else { return nil }
-        let power = samples.reduce(0.0) { $0 + Double($1) * Double($1) } / Double(samples.count)
-        let level = 10 * log10(max(power, 1e-12))
-        loudWindows = level >= -20 ? min(6, loudWindows + 1) : 0
-        let high = loudWindows == 6 || (energy == .high && level > -25)
-        let medium = level >= -34 || (energy != .low && level > -39)
-        let next: SpeechActivity.Energy = high ? .high : medium ? .medium : .low
-        if candidate != next {
-            candidate = next
-            windows = 0
-        }
-        guard next != energy else {
-            releaseSamples = 0
-            return nil
-        }
-        if next == .high || energy == .low {
-            windows += 1
-            guard next == .high || windows >= 2 else { return nil }
-        } else {
-            // Any level below the current band counts toward its release.
-            releaseSamples += samples.count
-            let required = energy == .high ? Self.pauseReleaseSamples : Self.duckReleaseSamples
-            guard releaseSamples >= required else { return nil }
-        }
-        energy = next
-        windows = 0
-        releaseSamples = 0
-        return next
-    }
-}
-
 /// Capture-scoped calibration over the same prepared PCM used by VAD and ASR.
-struct SpeechLevelAdmission {
-    struct Gates: Sendable {
-        let noiseFloor: Float
-        let onset: Float
-        let continuation: Float
+package struct SpeechLevelAdmission {
+    package struct Gates: Sendable {
+        package let noiseFloor: Float
+        package let onset: Float
+        package let continuation: Float
     }
 
     private var noiseFloor: Float = -70
@@ -263,17 +218,17 @@ struct SpeechBoundaryPolicy {
 }
 
 /// VAD gates for one window. Playback raises only the onset gate; confirmed speech keeps the base probability.
-struct SpeechOnsetPolicy: Equatable {
-    static let playbackProbabilityIncrease: Float = 0.15
-    static let playbackWindowIncrease = 2
-    static let maximumProbability: Float = 0.95
-    static let maximumWindows = 16
+package struct SpeechOnsetPolicy: Equatable {
+    package static let playbackProbabilityIncrease: Float = 0.15
+    package static let playbackWindowIncrease = 2
+    package static let maximumProbability: Float = 0.95
+    package static let maximumWindows = 16
 
-    let threshold: Float
-    let onsetThreshold: Float
-    let onsetWindows: Int
+    package let threshold: Float
+    package let onsetThreshold: Float
+    package let onsetWindows: Int
 
-    init(windows: Int, threshold: Double, playing: Bool) {
+    package init(windows: Int, threshold: Double, playing: Bool) {
         self.threshold = Float(threshold)
         let increase = playing ? Self.playbackProbabilityIncrease : 0
         onsetThreshold = min(Self.maximumProbability, Float(threshold) + increase)

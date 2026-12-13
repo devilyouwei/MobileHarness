@@ -56,11 +56,7 @@ public struct StorageFailure: Error, Sendable, CustomStringConvertible {
             switch value {
             case .busy: return .busy
             case .capacityExceeded: return .capacityExceeded
-            case .missing: return .missing
-            case .timedOut: return .timedOut
-            case .duplicate: return .conflict
             case .closed: return .stopped
-            case .expired: return .stale
             case .forbidden: return .forbidden
             }
         case let value as DocumentStorageError:

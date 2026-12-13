@@ -1,8 +1,8 @@
 # Container tests
 
-呈现状态与原生入口中本目录能力的测试。测试通过真实接口及显式替身验证可观察行为、失败、取消和清理；真实模型及设备用例保留显式 gate。
+These tests use production interfaces and explicit test doubles to verify presentation state, native entry points, failures, cancellation and cleanup. Real-model and device tests require explicit opt-in.
 
-## 文件归属
+## File ownership
 
-- [IslandIntegrationTests.swift](IslandIntegrationTests.swift)
-- [UIContainerTests.swift](UIContainerTests.swift)
+- [IslandIntegrationTests.swift](IslandIntegrationTests.swift) covers Island activity integration, including the leading interruption icon and preservation of collapsed and expanded task states.
+- [UIContainerTests.swift](UIContainerTests.swift) covers the UI container.

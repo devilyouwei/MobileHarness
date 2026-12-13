@@ -7,7 +7,6 @@ Applies to this directory and its descendants. Read the [repository rules](../..
 | Location | Responsibility |
 | --- | --- |
 | Module root and [Support](Support/README.md) | StorageContainer, structured failures, neutral storage contracts, and shared mechanisms. |
-| [Cache](Cache/README.md) | Temporary data, scopes, immutable bytes, and leases. |
 | [Files](Files/README.md) | Confined paths, atomic file operations, and file lifecycle. |
 | [Database](Database/README.md) | Table ownership, SQLite adapters, transactions, schema versions, and recovery. |
 

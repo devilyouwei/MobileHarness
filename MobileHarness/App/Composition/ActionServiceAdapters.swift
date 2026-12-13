@@ -2,7 +2,6 @@ import Actions
 import Agents
 import Foundation
 import FunctionContracts
-import StorageCache
 import UI
 
 @MainActor @available(iOS 27, *)
@@ -20,8 +19,11 @@ final class AppCameraAccess: AgentCameraAccess {
 final class AppVoiceLifecycle: AgentVoiceLifecycle {
     let value: VoiceSessionCoordinator
     init(value: VoiceSessionCoordinator) { self.value = value }
-    func start(perception: any VoicePerceptionHandling, audioStore: AudioCache) async throws {
-        try await value.start(perception: perception, audioStore: audioStore)
+    func makeReplies(report: @escaping @Sendable (String, String, any Error) -> Void) -> SpeechReplySession {
+        value.makeReplies(report: report)
+    }
+    func start(perception: any VoicePerceptionHandling, replies: SpeechReplySession) async throws {
+        try await value.start(perception: perception, replies: replies)
     }
     func shutdown() async { await value.shutdown() }
     func beginSettingsChange() async { await value.beginSettingsChange() }

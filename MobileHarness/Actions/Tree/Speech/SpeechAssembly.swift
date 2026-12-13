@@ -2,7 +2,6 @@
     import FunctionContracts
     import ModelKitDefaults
     import PlatformKit
-    import StorageCore
     import StorageFiles
     import UI
 
@@ -73,7 +72,7 @@
                     }
                 ),
                 state: conversation, audio: audio.io(.voice), cue: audio.cue(.voice),
-                haptic: audio.haptic(.voice), recognition: speech.recognition,
+                haptic: audio.haptic(.voice), synthesis: speech.synthesis, recognition: speech.recognition,
                 voiceActivity: speech.voiceActivity, audioFiles: audioFiles)
             if camera.recordingAudioHeld { lifecycle.holdVideoAudioOnBinding() }
             camera.acquireRecordingAudio = { [weak lifecycle] in

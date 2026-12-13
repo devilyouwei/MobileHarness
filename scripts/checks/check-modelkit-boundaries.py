@@ -9,7 +9,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 KIT = ROOT / 'MobileHarness/ModelKit'
-FORBIDDEN = {'Storage', 'StorageFiles', 'StorageCore', 'StorageDatabase', 'AppStorage', 'FactoryKit', 'StorageTasks', 'StorageMedia', 'StorageDevices', 'StorageSQLite', 'AgentCore', 'Agents', 'Gateway', 'StorageCore', 'StorageChat', 'StorageCache', 'Actions', 'Tools', 'PlatformKit', 'SwiftUI', 'UIKit', 'HarnessKit', 'UI', 'AppWorkflows', 'BehaviorAssembly', 'Types'}
+FORBIDDEN = {'Storage', 'StorageFiles', 'StorageCore', 'StorageDatabase', 'AppStorage', 'FactoryKit', 'StorageTasks', 'StorageMedia', 'StorageDevices', 'StorageSQLite', 'AgentCore', 'Agents', 'Gateway', 'StorageCore', 'StorageChat', 'Actions', 'Tools', 'PlatformKit', 'SwiftUI', 'UIKit', 'HarnessKit', 'UI', 'AppWorkflows', 'BehaviorAssembly', 'Types'}
 SYSTEM_MODULES = {
     'Foundation', 'Synchronization', 'CoreFoundation', 'Darwin', 'os', 'OSLog',
     'FoundationModels', 'AVFAudio', 'Speech', 'CoreVideo', 'CoreML', 'CoreAI', 'Metal',
@@ -301,7 +301,7 @@ if not (ROOT / 'MobileHarness/Actions/Support/README.md').is_file():
     errors.append('Missing consolidated execution Runtime')
 # Gateway is transport-only; AgentCore remains independent of models/platform/business.
 for module, forbidden in {
-    'PlatformKit': {'StorageTasks', 'StorageMedia', 'StorageDevices', 'StorageSQLite', 'Types', 'StorageCore', 'StorageChat', 'StorageCache', 'Actions', 'Tools', 'Agents', 'AgentCore', 'Gateway', 'UI', 'AppWorkflows', 'BehaviorAssembly'},
+    'PlatformKit': {'StorageTasks', 'StorageMedia', 'StorageDevices', 'StorageSQLite', 'Types', 'StorageCore', 'StorageChat', 'Actions', 'Tools', 'Agents', 'AgentCore', 'Gateway', 'UI', 'AppWorkflows', 'BehaviorAssembly'},
     'Gateway': {'AgentCore', 'CallRuntime', 'ExecutionRuntime', 'ModelKit', 'ModelKitRuntime', 'ModelKitDefaults', 'Agents', 'Actions', 'Tools', 'PlatformKit', 'UI'},
     'AgentCore': {'ModelKit', 'ModelKitRuntime', 'ModelKitDefaults', 'Gateway', 'Agents', 'PlatformKit', 'UI', 'Actions', 'SwiftUI', 'UIKit', 'CoreVideo'},
 }.items():
@@ -368,7 +368,6 @@ for role, other in [('Assistant', 'Writer'), ('Writer', 'Assistant')]:
 # Storage graph: independent mechanisms, narrow domain ports and one concrete SQL target.
 expected_storage = {
     'StorageCore': set(),
-    'StorageCache': {'StorageCore'},
     'StorageFiles': {'StorageCore'},
     'StorageTasks': {'StorageCore'},
     'StorageChat': {'StorageCore', 'StorageTasks'},
@@ -376,7 +375,7 @@ expected_storage = {
     'StorageDevices': {'StorageCore'},
     'StorageDatabase': {'StorageCore', 'StorageFiles', 'StorageChat', 'StorageTasks', 'StorageMedia', 'StorageDevices'},
     'StorageSQLite': {'StorageCore', 'StorageFiles', 'StorageDatabase', 'StorageChat', 'StorageTasks', 'StorageMedia', 'StorageDevices', 'GRDB'},
-    'Storage': {'StorageCore', 'StorageCache', 'StorageFiles', 'StorageDatabase'},
+    'Storage': {'StorageCore', 'StorageFiles', 'StorageDatabase'},
 }
 for name, expected in expected_storage.items():
     target = targets.get(name, {})
@@ -424,8 +423,9 @@ for name in expected_storage:
 for source in (ROOT / 'MobileHarness/Storage').rglob('*.swift'):
     if len(owners.get(source, [])) != 1:
         errors.append(f'Storage source must have exactly one owner: {source}: {owners.get(source)}')
-if 'StorageAudio' in targets:
-    errors.append('Retired StorageAudio target returned')
+for retired in ('StorageAudio', 'StorageCache'):
+    if retired in targets:
+        errors.append(f'Retired {retired} target returned')
 for source in (ROOT / 'MobileHarness').rglob('*.swift'):
     if re.search(r'\bimport\s+FactoryKit\b', source.read_text()) and source not in target_sources(targets['AppStorage']):
         errors.append(f'IoC import outside AppStorage: {source}')
@@ -466,7 +466,7 @@ for source in (ROOT / 'MobileHarness/UI').rglob('*.swift'):
     for imported in re.findall(r'^\s*(?:@\w+(?:\([^\n]*\))?\s+)*import\s+(\w+)', content, re.MULTILINE):
         if imported not in allowed_ui | native_ui_imports.get(str(source.relative_to(ROOT / 'MobileHarness/UI')), set()):
             errors.append(f'Forbidden UI import {imported}: {source.relative_to(ROOT)}')
-    if re.search(r'\b(?:VoiceSessionCoordinator|CameraCoordinator|ApplicationRuntime|AppContainer|AppAssembly|AssistantHistoryStore|FileDocumentStore|MemoryLeaseStore)\b', content):
+    if re.search(r'\b(?:VoiceSessionCoordinator|CameraCoordinator|ApplicationRuntime|AppContainer|AppAssembly|AssistantHistoryStore|FileDocumentStore|AudioCache)\b', content):
         errors.append(f'UI uses a runtime/service implementation: {source.relative_to(ROOT)}')
 for source in (ROOT / 'MobileHarness/App').rglob('*.swift'):
     if 'ApplicationRuntime.shared(' in source.read_text():
@@ -605,10 +605,10 @@ for source in (source for tree in ('MobileHarness', 'Tests')
 expected_business = {
     'Actions': {'BehaviorDefinitions', 'CallRuntime', 'ExecutionRuntime', 'FunctionContracts',
         'ModelKit', 'ModelKitDefaults', 'ModelKitOpenAI', 'ModelKitRuntime', 'PlatformKit',
-        'StorageCore', 'StorageFiles', 'StorageDatabase', 'StorageChat', 'StorageMedia', 'StorageCache', 'StorageDevices', 'UI'},
+        'StorageCore', 'StorageFiles', 'StorageDatabase', 'StorageChat', 'StorageMedia', 'StorageDevices', 'UI'},
     'Agents': {'Actions', 'AgentCore', 'Gateway', 'FunctionContracts',
         'ModelKit', 'ModelKitDefaults', 'ModelKitRuntime', 'PlatformKit', 'UI',
-        'StorageCore', 'StorageFiles', 'StorageChat', 'StorageMedia', 'StorageCache', 'StorageTasks', 'StorageDevices'},
+        'StorageCore', 'StorageFiles', 'StorageChat', 'StorageMedia', 'StorageTasks', 'StorageDevices'},
 }
 system_imports = {'Foundation', 'Observation', 'Synchronization', 'Security', 'UIKit', 'SwiftUI',
                   'CoreGraphics', 'AVFoundation', 'AVFAudio', 'OSLog'}
@@ -1072,7 +1072,7 @@ for marker in ('id: "diagnostics"', 'dependencies: ["diagnostics"]', 'phase: .st
 local_schema_files = (
     'ApplicationControl/Input/ApplicationControlInputs.swift', 'ApplicationControl/Input/ProviderInputs.swift',
     'ApplicationControl/Input/ModelResourceInputs.swift', 'VisionPerception/Input/CameraCaptureInputs.swift',
-    'Assistant/Workflow/AssistantSessionControl.swift', 'Memory/Input/MemoryHistoryIntent.swift',
+    'Memory/Input/MemoryHistoryIntent.swift',
     'SpeechPerception/Input/SpeechListeningInputs.swift', 'AgentContracts.swift',
 )
 for name in local_schema_files:
@@ -1113,7 +1113,7 @@ for name, filename in (
     ('SpeechRecognitionTurn', 'SpeechRecognitionTurn.swift'),
     ('TranscriptAccumulator', 'SpeechRecognitionTurn.swift'),
 ):
-    source = speech_root / 'Workflow' / filename
+    source = ROOT / 'MobileHarness/Actions/Tree/Speech/Detection' / filename
     if not source.is_file():
         errors.append(f'Missing speech helper: {name}')
         continue
@@ -1121,8 +1121,11 @@ for name, filename in (
     if not re.search(rf'\b(?:struct|actor|class|enum)\s+{name}\b', content):
         errors.append(f'Missing speech helper declaration: {name}')
     imports = re.findall(r'^import (\w+)', content, re.MULTILINE)
-    if set(imports) - {'Foundation', 'ModelKit', 'StorageCore', 'OSLog'}:
+    if set(imports) - {'Foundation', 'ModelKit', 'OSLog'}:
         errors.append(f'{name} must not import transport, UI or device modules')
+for source in (ROOT / 'MobileHarness/Agents').rglob('*.swift'):
+    if re.search(r'\.(?:synthesize|transcribe|detectVoiceActivity|openAcousticStream|openKeywords)\s*\(', source.read_text()):
+        errors.append(f'Speech provider sessions belong to Actions/Tree/Speech: {source.relative_to(ROOT)}')
 if (speech_root / 'LiveSpeechInput.swift').exists():
     errors.append('Obsolete LiveSpeechInput must not duplicate SpeechRecognitionTurn')
 
@@ -1803,15 +1806,15 @@ print('Support ownership, retired policies and fixed Memory commit confirmation 
 
 # Shared mechanisms never decode concrete role business schemas or construct the application graph.
 for source in support.glob('*.swift'):
-    if source.name not in {'ActionExecutionTransport.swift', 'AgentSpeechSynthesis.swift', 'AgentConfigurations.swift', 'AgentUIRequests.swift', 'ContainerInputMetrics.swift', 'AgentModelImage.swift', 'ContainerFailureChannel.swift', 'AgentContainerLifecycle.swift', 'RuntimeLogProjection.swift', 'AgentRuntimeLogWorkflow.swift', 'AgentGatewayAssembly.swift', 'AgentOutputRouter.swift', 'AgentTriggerRuntime.swift', 'CapabilityCoverage.swift', 'IndependentOutputWorkflow.swift'}:
+    if source.name not in {'ActionExecutionTransport.swift', 'AgentConfigurations.swift', 'AgentUIRequests.swift', 'ContainerInputMetrics.swift', 'AgentModelImage.swift', 'ContainerFailureChannel.swift', 'AgentContainerLifecycle.swift', 'RuntimeLogProjection.swift', 'AgentRuntimeLogWorkflow.swift', 'AgentGatewayAssembly.swift', 'AgentOutputRouter.swift', 'AgentTriggerRuntime.swift', 'CapabilityCoverage.swift', 'IndependentOutputWorkflow.swift'}:
         raise SystemExit(f'Concrete assembly in Agent Support: {source.relative_to(ROOT)}')
 for source in list((support / 'Chat').glob('*.swift')) + [(support / 'Communication/AgentTasks.swift')]:
     if re.search(r'\b(?:AssistantSessionControl|CameraCaptureIntent|MemoryHistoryIntent|AppInteractionIntent|ModelResourceIntent|ProviderSettingsIntent|ProviderDiscoveryIntent)\b', source.read_text()):
         raise SystemExit(f'Role-specific schema routing in shared mechanism: {source.relative_to(ROOT)}')
 if 'decode: (AgentTaskSignal) throws -> AgentMessage' not in (support / 'Communication/AgentTasks.swift').read_text():
     raise SystemExit('Fixed task payload interpretation must be injected by the executor role')
-if 'State.sessionControl(message)' not in chat_worker:
-    raise SystemExit('Chat lifecycle contract must be interpreted by its role Context')
+if 'sessionControl(' in chat_worker or 'sessionControl(' in assistant_state:
+    raise SystemExit('Assistant lifecycle control must bypass message decoding')
 print('Agent role schemas, concrete assembly and shared mechanism boundaries pass.')
 
 # Retired shared business-state storage must not be reintroduced.

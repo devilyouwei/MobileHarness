@@ -62,8 +62,8 @@ Speech owns playback, listening, audio detection and the speaking policy interfa
 | [SpeechTypes.swift](SpeechTypes.swift) | Shared SpeechActions namespace. Callable implementations live in the App command service files. |
 | [SpeechExecutionEndpoint.swift](SpeechExecutionEndpoint.swift) | Stable session port and invocation identity validation. |
 | [SpeechActionApp.swift](SpeechActionApp.swift) | Binds playback, listening, gesture and detection. Missing optional capabilities fail explicitly. |
-| [Detection](#detection-implementation) | Consumes observations computed by the role that subscribes to raw PCM. |
-| [Listening](#listening-implementation) | Permission, capture lifecycle, half-duplex admission, activation feedback and native playback barriers. The injected perception role owns registration and the model graph. |
+| [Detection](#detection-implementation) | Runs capture-scoped PCM preparation, segmentation, keyword inference and recognition. The perception role publishes observations. |
+| [Listening](#listening-implementation) | Permission, capture lifecycle, half-duplex admission, activation feedback and native playback barriers. The perception role owns registration and listening consent. |
 | [Support](SpeechCapabilities.swift) | Shared playback and listening capability ports. |
 | [Playback](#playback) | Consumes generated audio handles and joins native drain, cancellation and lease release. |
 
@@ -88,11 +88,13 @@ SpeechPerception uses the internal update function. The endpoint verifies source
 
 ### Playback
 
+SpeechAssembly injects the selected synthesis capability into VoiceSessionCoordinator. Its makeReplies factory creates a fresh SpeechReplySession for each voice run. Preparation and playback share that session, and the host supplies the failure sink.
+
 The native speech check uses [SpeechDiagnosticWorkflow](SpeechDiagnosticWorkflow.swift) for synthesis, optional playback and joined cleanup.
 
 [SpeechPlayerCommands.swift](Playback/SpeechPlayerCommands.swift) validates arguments, maps parsing errors to missingAudio and checks cancellation before and after playback. Both routes to speak claim the exclusive speech.playback resource. A direct Tool fails busy when another call owns it. A scheduled reply retains its Speech channel position until the current use releases it. setVolume can run while speak holds the resource. The endpoint retains the target gain and synchronizes it when the voice service binds.
 
-[SpeechPlayback.swift](Playback/SpeechPlayback.swift) borrows the reserved handle while Assistant continues to produce PCM. Cancellation joins producer cleanup and native playback. Each scheduled execution registers its own SpeechPlaybackControl. Pause and resume wait for the native transition. PlatformKit applies the gain and fades in place. Assistant uses gain 1 for normal volume and 0.35 for attenuation.
+[SpeechPlayback.swift](Playback/SpeechPlayback.swift) borrows the reserved handle while [the synthesis queue](Playback/SpeechSynthesisQueue.swift) continues to produce PCM. Cancellation joins producer cleanup and native playback. Each scheduled execution registers its own SpeechPlaybackControl. Pause and resume wait for the native transition. PlatformKit applies the gain and fades in place. Assistant uses gain 1 for normal volume and 0.35 for attenuation.
 
 Playback registers the audio ID before submitting the first PCM block and reports native start and completion under that identity. VoiceNativeEffects observes first scheduling and drain and joins notification cleanup. The root session owns listening policy. Agents/SpeechPerception owns speech-onset decisions during full-duplex playback.
 
@@ -114,7 +116,7 @@ AudioDetectionSession coordinates a diagnostic capture. The execution and presen
 
 ### Responsibilities and interfaces
 
-Actions owns the native microphone scope and presentation task. SpeechPerception subscribes to PCM and computes diagnostic observations. Each request has its own capacity-one readiness signal. For localization, keyword tests and wake-word enrollment, the tool returns when the first microphone frame arrives. Actions retains the capture task. ApplicationControl keeps its readiness handle and can cancel and join the capture after the tool returns. Capture and cleanup failures preserve their original errors. Permission, format, capacity, contention and interruption use the corresponding diagnostic errors. A media services reset ends the session with its native failure.
+Actions owns the native microphone scope and presentation task. SpeechPerception subscribes to PCM, calls Detection and publishes diagnostic observations. Each request has its own capacity-one readiness signal. For localization, keyword tests and wake-word enrollment, the tool returns when the first microphone frame arrives. Actions retains the capture task. ApplicationControl keeps its readiness handle and can cancel and join the capture after the tool returns. Capture and cleanup failures preserve their original errors. Permission, format, capacity, contention and interruption use the corresponding diagnostic errors. A media services reset ends the session with its native failure.
 
 ### Files
 
@@ -139,7 +141,7 @@ VoiceSessionCoordinator manages the native listening session across page changes
 
 ### Responsibilities and relationships
 
-The listening endpoint owns native microphone permission checks, capture startup and retirement, playback admission and startup feedback. The injected perception role subscribes to raw PCM and owns its model graph. Speech publishes its Actions through ActionsContainer, which owns scheduling and resource arbitration. ActionsContainer retains the coordinator across page changes and joins native capture and playback cleanup before releasing shared audio.
+The listening endpoint owns native microphone permission checks, capture startup and retirement, playback admission and startup feedback. The injected perception role subscribes to raw PCM and invokes [Detection](Detection/README.md). Speech publishes its Actions through ActionsContainer, which owns scheduling and resource arbitration. ActionsContainer retains the coordinator across page changes and joins native capture and playback cleanup before releasing shared audio.
 
 | File | Responsibility |
 | --- | --- |

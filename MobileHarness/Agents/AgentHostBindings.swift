@@ -6,12 +6,12 @@ import ModelKit
 import ModelKitDefaults
 import ModelKitRuntime
 import PlatformKit
-import StorageCache
 import StorageChat
 import StorageCore
 import UI
 
 import struct Actions.ForegroundTaskJournal
+import struct Actions.SpeechReplySession
 
 /// App binds native services to these narrow role-facing ports. No business implementation is imported.
 @MainActor public protocol AgentCameraAccess: AnyObject, Sendable {
@@ -21,7 +21,8 @@ import struct Actions.ForegroundTaskJournal
     var snapshot: BluetoothViewSnapshot { get }
 }
 @MainActor public protocol AgentVoiceLifecycle: AnyObject, Sendable {
-    func start(perception: any VoicePerceptionHandling, audioStore: AudioCache) async throws
+    func makeReplies(report: @escaping @Sendable (String, String, any Error) -> Void) -> SpeechReplySession
+    func start(perception: any VoicePerceptionHandling, replies: SpeechReplySession) async throws
     func shutdown() async
     func beginSettingsChange() async
     func endSettingsChange()

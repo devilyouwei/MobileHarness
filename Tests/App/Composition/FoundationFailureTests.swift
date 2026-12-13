@@ -162,7 +162,7 @@ extension UIFailure: FailureEnvelopeContract {}
     let channel = ContainerFailureChannel()
     let reporter = StorageFailureReporter(
         receive: channel.sink(module: "storage", details: ApplicationContainer.failureDetails))
-    reporter.report("files", "read", StorageError.missing, fileID: "caller", function: "read", line: 73)
+    reporter.report("records", "read", RecordStorageError.missingRecord, fileID: "caller", function: "read", line: 73)
     let admission = PlatformAdmission(
         onFailure: channel.sink(module: "platform", details: ApplicationContainer.failureDetails))
     admission.report("connectivity.bluetooth", "connect", NexArmBluetoothError.unavailable)

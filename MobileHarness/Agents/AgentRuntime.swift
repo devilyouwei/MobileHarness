@@ -1,4 +1,3 @@
-import StorageCache
 import StorageFiles
 
 #if os(iOS)
@@ -55,7 +54,6 @@ import StorageFiles
     @available(iOS 27, *)
     final class AgentRuntime {
         private let uiHome: UIHomeContainer
-        private let cacheStorage: CacheContainer
         let applicationControlSession: ApplicationControlExecutionSession
         let visionSession: VisionPerceptionExecutionSession
         let memorySession: MemoryExecutionSession
@@ -107,7 +105,7 @@ import StorageFiles
             assistantContainer: AssistantContainer, applicationControlContainer: ApplicationControlContainer,
             memoryContainer: MemoryContainer, visionContainer: VisionPerceptionContainer,
             writerContainer: WriterContainer,
-            actionSessions: AgentActionSessions, cache: CacheContainer,
+            actionSessions: AgentActionSessions,
             repositories: AgentRepositories,
             cameraUI: UICameraContainer, albumUI: UIAlbumContainer? = nil, windowsUI: WindowState? = nil,
             settingsUI: UISettingsContainer,
@@ -232,7 +230,7 @@ import StorageFiles
                         facilities: facilities, wakeNames: wakeNames, interruptionWords: interruptionWords,
                         business: business, contextScope: contextScope,
                         home: home,
-                        containerFailures: containerFailures, cache: cache, assistantContext: assistantContext,
+                        containerFailures: containerFailures, assistantContext: assistantContext,
                         assistantActions: assistantActions,
                         conversations: conversations, communications: repositories.agentMessages,
                         applicationControlSessionID: applicationControlSessionID,
@@ -264,7 +262,7 @@ import StorageFiles
             facilities: AgentGatewayCapabilities, wakeNames: WakeNameEnrollment,
             interruptionWords: InterruptionKeywordSettings, business: AgentBusinessBindings,
             contextScope: String,
-            home: UIHomeContainer, containerFailures: ContainerFailureChannel, cache: CacheContainer,
+            home: UIHomeContainer, containerFailures: ContainerFailureChannel,
             assistantContext: AgentContextRepository<AssistantContextState>, assistantActions: AssistantActionBindings,
             conversations: AssistantHistoryStore,
             communications: any AgentMessageRepository,
@@ -284,7 +282,6 @@ import StorageFiles
             self.contextScope = contextScope
             self.uiHome = home
             self.containerFailures = containerFailures
-            self.cacheStorage = cache
             self.assistantContext = assistantContext
             self.assistantActions = assistantActions
             self.conversations = conversations
@@ -440,16 +437,16 @@ import StorageFiles
         }
         var voiceDependencies: VoiceRuntimeDependencies {
             VoiceRuntimeDependencies(
-                cache: cacheStorage, manager: manager, output: output,
+                manager: manager, output: output,
                 reportFailure: containerFailures.sink(module: "agents"),
                 interactionSessionID: interactionSessionID,
                 startInteraction: { [interaction] in try await interaction.start() },
                 cancelReply: { [interaction, interactionSessionID] in
                     try await interaction.interruptReplyAtListeningRevocation(sessionID: interactionSessionID)
                 },
-                startSpeech: { [interaction] synthesis, store in
+                startSpeech: { [interaction] replies in
                     guard let speech = interaction.speech else { throw AgentContainerError.unavailable }
-                    try await speech.configure(synthesis: synthesis, store: store)
+                    try await speech.configure(replies)
                 },
                 stopSpeech: { [interaction] in await interaction.speech?.endSession() },
                 preparePlayback: { [interaction] execution, cachedID, session, input in

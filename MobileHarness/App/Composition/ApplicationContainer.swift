@@ -7,7 +7,6 @@ import ModelKit
 import ModelKitDefaults
 import PlatformKit
 import Storage
-import StorageCache
 import StorageCore
 import StorageDatabase
 import StorageFiles
@@ -200,7 +199,6 @@ public final class ApplicationContainer: ManagedContainer, @unchecked Sendable {
                 files: files, failures: failures)
         }.cached
     }
-    public var cache: Factory<CacheContainer> { self { self.storage().cache } }
     public var files: Factory<FilesContainer> { self { self.storage().files } }
     public var database: Factory<any DatabaseStorage> { self { self.storage().database } }
 }

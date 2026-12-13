@@ -39,6 +39,12 @@ Serial runs (`swift test --no-parallel --skip "LiveRuntimeTests|NativePresentati
 
 `./scripts/check.sh` was not run end to end because its test phase exits non-zero on the same flaky group; its individual static, build and test steps are recorded above.
 
+## Direct Assistant interruption (review 07, 2026-12-13)
+
+The ten focused regressions passed with fixture models. They cover direct cancellation while paused and full, task retention, session isolation, joined Actions and Tool cancellation, local message rejection and Gateway authorization. The strengthened publication test initially failed because its receiver lacked a bound endpoint. Binding the endpoints confirmed that Assistant admitted the authorized request and recognized a replay.
+
+An earlier full run timed out on scheduler seed 38. All 64 seeds passed in isolation and in the final run. The final `./scripts/check.sh` passed both Swift phases, 27 offline Python checks, architecture checks, formatting and plist validation. `./scripts/build-ios.sh` passed all five simulator schemes and resource verification. Research-tool regressions, real-model experiments, manual UI and device acceptance were outside this run.
+
 ## Not covered
 
 No real-model experiment, native UI acceptance or physical-device run was performed. Fixture-based Assistant and Writer tests exercise the changed code paths with stub models.

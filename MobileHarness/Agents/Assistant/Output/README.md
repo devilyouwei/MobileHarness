@@ -10,11 +10,11 @@ The request-wait Tool goes to the root expression port before model dispatch. Te
 
 Assistant emits the caption begin Action for a tagged request at provider dispatch, before forwarding generated output. For providers without a dispatch callback, the first generation event supplies that boundary. Preparation failures preserve the previous reply. A direct reply emits its begin Action when the reply starts. The caption renderer preserves text across requests for the same user turn.
 
-While the speaking policy is disabled, output skips new playback and reply captions. On model entry to quiet, Assistant cancels audio for the initiating input through its speech producer, which joins audio cleanup independently of the generation worker. Normal round settlement records the Speech Action outcome and other admitted calls.
+While the speaking policy is disabled, output skips new playback and reply captions. On model entry to quiet, Assistant cancels audio for the initiating input through Speech.Playback, which joins audio cleanup independently of the generation worker. Normal round settlement records the Speech Action outcome and other admitted calls.
 
 An isolated wake name issues `Speech.Playback.speak` with the saved reply fileID in its own input scope, outside any model round. Settings synthesizes default and custom replies when saving. Once interrupted playback settles, an internal Tool attempts to claim speech output immediately. A busy result returns only to the caller and ends the attempt. Scheduled reply audio waits for an accepted clip to drain while the Assistant can admit the next utterance and generate a reply.
 
-Native playback registers its audio handle before scheduling PCM. The registration keeps the reply input and session identity through cache revocation and reports audible intervals for perception. Interruption cancels synthesis and revokes handles. Native stop is joined by the scheduled playback Action and confirmed in the execution scope terminal. Playback that exits before the first PCM adds no audible interval.
+Before scheduling PCM, native playback registers the execution ID, optional audio handle, session and input. Speech rejects a handle from a different session or input. The registration keeps the reply input and session identity through cache revocation and reports audible intervals for perception. Interruption cancels synthesis and revokes handles. Native stop is joined by the scheduled playback Action and confirmed in the execution scope terminal. Playback that exits before the first PCM adds no audible interval.
 
 Emission registers each function token's source range and expected Action count before the first asynchronous operation. It binds each admitted Action using its call ID. Text tokens share one source range across speech and caption Actions. A paired token requires both source boundaries and the scheduler's combined terminal on its opening call. The worker keeps tokens whose mapped Actions all report success.
 
@@ -27,7 +27,7 @@ Action terminal feedback is routed through one entry. It matches the owning roun
 | [AssistantChatEmission.swift](AssistantChatEmission.swift) | Output collection, Action and native Tool emission, playback, failures and runtime events. |
 | [AssistantActionContext.swift](AssistantActionContext.swift) | Adapts published callable declarations, applies root session commands through AgentActionSessions and records correlated outcomes. |
 | [AssistantGenerationTransport.swift](AssistantGenerationTransport.swift) | Ordered output reader, bounded native execution slots and per-round seals. |
-| [AssistantSpeechOutput.swift](AssistantSpeechOutput.swift) | `AssistantSpeechProducing`, audio-handle production and synthesis/playback presentation. |
+| [AssistantSpeechOutput.swift](AssistantSpeechOutput.swift) | `AssistantSpeechProducing`, text submission, input-scoped cancellation and synthesis/playback presentation. |
 
 The output reader admits all Tools into one pool of up to 128 concurrent calls and rejects overflow. Each Tool returns as soon as it completes. Round seals join only calls carrying that round ID. Independent calls participate in output-session shutdown and cancellation.
 

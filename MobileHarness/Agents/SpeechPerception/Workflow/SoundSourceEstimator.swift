@@ -3,7 +3,6 @@ import Foundation
 /// Sample-count DSP, independent of VAD, inference, transport and presentation.
 /// Only accumulated scalar statistics are retained; no PCM or unbounded result list.
 struct SoundSourceEstimator {
-    static let windowDuration = 0.1
     static let activityRMS = pow(10.0, -50.0 / 20.0)
     static let minimumQuality = 0.6
     private var sampleRate = 0

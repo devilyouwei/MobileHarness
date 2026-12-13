@@ -1007,32 +1007,6 @@ extension LiveRuntimeTests {
     }
 }
 
-@Test(.actionCatalog) func assistantOwnsItsControlSchemaWhileGenericChatStateDoesNotInterpretIt() throws {
-    let message = AgentMessage(
-        contract: AssistantSessionControl.contract, content: AssistantSessionControl.cancelSession,
-        maximumBytes: 512, validate: { _ in })
-    #expect(try AssistantContextState.sessionControl(message) == .close)
-    #expect(try ControlAgnosticChatState.sessionControl(message) == nil)
-    let forged = AgentMessage(
-        contract: AssistantSessionControl.contract, content: "cancelSession", maximumBytes: 512, validate: { _ in })
-    #expect(throws: CommunicationError.invalidPayload) { try AssistantContextState.sessionControl(forged) }
-    #expect(try ControlAgnosticChatState.sessionControl(forged) == nil)
-}
-
-/// A separate role deliberately uses the shared default and declares no host-control schema.
-private struct ControlAgnosticChatState: AssistantChatState {
-    static let agentID = AgentID(rawValue: "controlAgnostic")
-    static let configurationName = "ControlAgnostic"
-    static func preprocess(_ input: AgentInput, state: Self) throws -> SignalDisposition { .enqueue(priority: 0) }
-    static func systemPrompt(_ capabilities: CapabilityRegistry) throws -> String { "fixture" }
-    var history = AssistantArchive()
-    var admissionSequence: UInt64 = 0
-    var taskViews: [String: AgentTaskView]?
-    init() {}
-    func validateContextState() throws { try validateChatState() }
-    mutating func recoverInterruptedWork() { recoverChatState() }
-}
-
 @Test func residentAgentContextDoesNotRestoreUntilTheOwnerInitializesIt() async throws {
     let loads = FixtureFactCell(0)
     let commits = FixtureFactCell(0)

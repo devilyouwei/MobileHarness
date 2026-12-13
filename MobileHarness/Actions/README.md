@@ -268,7 +268,7 @@ Camera and Web provide their icons when creating UI windows. The foundation UI W
 
 Production BehaviorAssembly projects Action calls to the scheduler and Tools to direct execution. Both adapters can share a function and resource checks. Scheduled callers use XML Action declarations. Direct callers use the same function inventory through Tool bindings. Explicit host and test registration retain their supplied policies.
 
-The UI activity Tools execute producer-supplied content. Assistant and Writer manage their own tasks. Assistant manages inference waiting and speech synthesis and playback. SpeechPerception manages listening and recognition. VisionPerception and ApplicationControl manage photography and connection presentation.
+The UI activity Tools execute producer-supplied content. Assistant and Writer manage their own tasks. Assistant presents inference, synthesis and playback activity. SpeechPerception presents listening and recognition activity. Speech owns the synthesis queue, playback streams and capture-scoped recognition pipeline. VisionPerception and ApplicationControl manage photography and connection presentation.
 
 Writer workspace commands enter through direct tools. The admitted edit returns a stream identity and structured file facts for Writer's content request. Source append/complete/abort use the host-bound ArtifactStreaming continuation with editor/stream validation and caller backpressure. Revoke closes ordinary continuation admission. Release joins actual work before retiring the editor, and Actions root shutdown provides final cleanup. Tool completion, file completion and Writer task completion are separate boundaries. Source intake checkpoints the draft independently of safe previews. Web's explicit render joins pending previews and executes complete scripts. Writer's finish requires Web render evidence for the current source and publishes once. See [Editor](Tree/Editor/README.md#editing-lifecycle).
 
@@ -308,7 +308,7 @@ Provider settings validate new local selections by artifact identity and store W
 
 Speech detection preferences are persisted by the native settings resource service and exposed through an injected read-only composition port; Actions does not implement VAD segmentation. See [ModelResources](Tree/Settings/README.md).
 
-Model resource preferences include independent speech denoising enablement. Actions owns installed-resource validation, persistence and settings transactions, and exposes a read-only preference to Agents through App. PCM remains inside SpeechPerception and ModelKit.
+Model resource preferences include independent speech denoising enablement. Actions owns installed-resource validation, persistence and settings transactions, and exposes a read-only preference to Agents through App. Speech.Detection prepares admitted PCM for ModelKit.
 
 Speech registers audioID with the host through ActionsBusinessBindings before scheduling PCM and reports native playback status and monotonic timestamps. Actions joins native completion into cleanup. Agents applies actual playback intervals to speech onset criteria and uses round and interruption settlements to retire old executions.
 
@@ -320,7 +320,7 @@ Binding indexing and execution descriptor projection belong to Support/Call/Acti
 
 ## Shared app-owned media State
 
-Multimodal State belongs to its app and is shared by all consumers that load its node. Bound State reads take no scope, session or Agent identity. A snapshot assembles current text and all available raw attachments without requiring a context binding or per-State grant. Model-request filtering belongs to the consumer. CameraPreviewStore owns original and prepared preview bytes in Actions memory, not StorageCache. Capture publishes images to shared preview State; closing Camera joins pending save work and clears the entire preview catalog and attachment array. Explicit save alone persists photos through the injected media repository. Existing resource leases, hardware execution ownership, generation checks and native rendering validity remain execution/lifecycle mechanisms rather than media ownership.
+Multimodal State belongs to its app and is shared by all consumers that load its node. Bound State reads take no scope, session or Agent identity. A snapshot assembles current text and all available raw attachments without requiring a context binding or per-State grant. Model-request filtering belongs to the consumer. CameraPreviewStore owns original and prepared preview bytes in Actions memory. Capture publishes images to shared preview State; closing Camera joins pending save work and clears the entire preview catalog and attachment array. Explicit save alone persists photos through the injected media repository. Existing resource leases, hardware execution ownership, generation checks and native rendering validity remain execution/lifecycle mechanisms rather than media ownership.
 
 
 ## Business presentation ownership

@@ -4,17 +4,19 @@ A committed listening change publishes speech.listening.policy.v1 on Gateway wit
 
 UI listening revocation fences the active recognition generation before policy publication and microphone cleanup. Late previews, completed ASR text and failure finals for that generation are discarded.
 
-SpeechPerception consumes the native PCM stream for the active listening session. The role owns consent, capture generation, segmentation and recognition. Actions operates the capture device and presents effects. ModelKit provides VAD, optional endpoint confirmation, optional enhancement, keyword detection and ASR.
+SpeechPerception consumes the native PCM stream for the active listening session. The role owns consent, capture admission, generation checks and message publication. [Speech.Detection](../../Actions/Tree/Speech/Detection/README.md) owns the recognition pipeline and provider sessions. Actions operates the capture device and presents effects. ModelKit provides VAD, optional endpoint confirmation, optional enhancement, keyword detection and ASR.
 
-[Resources/SpeechPerception.bundle](Resources/SpeechPerception.bundle/) contains the role configuration, descriptions and bundled keyword vocabulary. [Input](Input/) admits microphone frames and listening signals. [Workflow](Workflow/) owns segmentation, keyword detection and recognition. [Output](Output/) publishes speech and sound-source signals.
+[Resources/SpeechPerception.bundle](Resources/SpeechPerception.bundle/) contains the role configuration, descriptions and bundled keyword vocabulary. [Input](Input/) admits microphone frames and listening signals. [Workflow](Workflow/) calls Speech.Detection, checks capture identity and interprets transcript and wake-name observations. [SpeechKeywordLexicon](Workflow/SpeechKeywordLexicon.swift) loads vocabulary and applies settings edits. The [probe](../../Actions/Tree/Speech/Detection/SpeechKeywordProbe.swift) runs in Detection. [Output](Output/) publishes speech and sound-source signals.
 
 ```mermaid
 flowchart LR
-    PCM["Capture generation and PCM"] --> Select["Select channel and resample"]
+    PCM["Capture generation and PCM"] --> Select["Select channel and call Speech.Detection"]
+    subgraph Detection["Actions · Speech.Detection"]
     Select --> VAD["Detect onset and track speech"]
     Select --> KWS["Streaming keyword detector"]
     VAD --> End["Confirm utterance boundary"]
     End --> ASR["Recognize admitted utterance"]
+    end
     ASR --> Event["Publish final transcript"]
     KWS --> Hit["Publish matched keyword and timing"]
 ```
@@ -37,10 +39,6 @@ One capture consumer owns ordered samples. A replacement capture invalidates the
 
 The live keyword detector uses the saved interruption lexicon and threshold. A hit carries the recognized keyword and timing evidence to Assistant, which decides whether to interrupt. Source localization and detection diagnostics consume their own measurements. Role stop withdraws subscriptions and joins session work.
 
-`VoiceActivitySegmenter` validates contiguous scores over 16 kHz mono Float32: at most 16000 samples per frame, 32000 pending samples and 64 scores per process call. Default probability threshold is 0.65, valid 0.05…0.95. Overlap rejects inputBusy; failure closes/cancels the VAD session and clears damaged state.
-
-`SpeechBoundaryPolicy` uses sample counts: configurable onset 1…16 windows of 512 samples (default 8 / 256 ms), pre-roll budget max(4096, onset windows × 512), endpoint padding 3072 (192 ms), and model-sized segment 192000 (12 s). Consecutive windows below the combined VAD and continuation-level gate determine the endpoint. Native playback at the PCM capture time uses 16 windows (512 ms); the ordinary endpoint uses 25 windows (800 ms). Silence is held back, then preserved in full if speech resumes; only endpoint padding is forwarded at utterance end. Prefix/suffix operations preserve whole frames, so padding is quantized to VAD windows. Maximum-duration boundaries keep speaking/hysteresis and stable utterance identity; there is no sixty-second complete-turn cutoff. Finish includes pending speaking tail and an explicit inputFinished event. An utterance reset clears segmentation and retains the current capture calibration.
-
 | Contract / function | Payload and semantics |
 | --- | --- |
 | user.input.speech.v1（partial） | Latest transcript preview ≤16 KiB encoded, two-second validity |
@@ -50,6 +48,8 @@ The live keyword detector uses the saved interruption lexicon and threshold. A h
 | UI.VoiceState.setVoiceState | Internal hearing/processing/listening display, no device control |
 | UI.Toast.show / Expression.express | Internal calls for a recognition notice: the localized "say it again" text and the transient `confused` emotion |
 | Speech.update | Independent internal Tool that applies the resident producer's listening policy to the root recording session |
+
+For a button press, `Speech.prepare` uses the UI request's processing context directly. For a consent change, [SpeechPerceptionAgent](SpeechPerceptionAgent.swift) checks the revision after publication and creates a local context for `Speech.update`. The call has a fresh request ID and carries the interaction session, generation, root ID and originating request ID as its parent. The Tool arguments carry the policy revision. [SpeechSignalPublication](Output/SpeechSignalPublication.swift) emits both calls through the same bounded output stream and preserves task scope for outputs tied to an existing input.
 
 Consent applies to the current interaction session. Revocation or pause advances the admission epoch. The role revalidates the UI generation after asynchronous admission. The native host revokes consent through `stopListening(sessionID:)`. The public listening Actions update the same policy through `setListening(enabled:sessionID:)` and receive its monotonic revision. SpeechPerception submits the committed snapshot for best-effort publication before emitting or returning the native policy. The snapshot includes its commit time and whether the host stop intends to cancel the current reply. The execution owner applies the policy and joins native completion.
 
@@ -63,7 +63,7 @@ AudioDetectionAgentSession borrows one isolated observation session through Gate
 
 ## Execution ownership and lifecycle
 
-AudioDetectionAgentSession also declares the neutral connection and observation types. Actions owns native detection and voice sessions. [VoiceInteractionSession](VoiceInteractionSession.swift) owns preparation, startup and joined cleanup. [VoiceInteractionBindings](VoiceInteractionBindings.swift) connects that session to perception, synthesis and its scoped audio cache. SpectrumPresenting is a neutral UUID-based port.
+AudioDetectionAgentSession also declares the neutral connection and observation types. Actions owns native detection and voice sessions. [VoiceInteractionSession](VoiceInteractionSession.swift) owns preparation, startup and joined cleanup. [VoiceInteractionBindings](VoiceInteractionBindings.swift) connects that session to perception and the shared Actions speech session. SpectrumPresenting is a neutral UUID-based port.
 
 ## Passive container state
 
@@ -75,21 +75,7 @@ Speech detection preferences are injected through a throwing read-only closure a
 
 ## Optional speech enhancement
 
-`SpeechPCMPreparation` owns capture-scoped resamplers and an optional `WindowedSpeechEnhancement` supplied through the ModelKit speech port. StartInput snapshots the durable denoising preference. Native VPIO echo processing remains in PlatformKit; mono/W audio then goes through 48 kHz conversion, optional denoising, 16 kHz conversion and the existing shared VAD/ASR path. Native spatial measurements remain unchanged. The same route applies to AirPods and phone capture. Prepared PCM uses original capture time to select playback-dependent onset thresholds.
-
-```mermaid
-flowchart LR
- Capture[PlatformKit VPIO PCM] --> Mono[Mono/W selection]
- Mono --> Enabled{Denoising enabled}
- Enabled -->|yes| Up[48 kHz conversion]
- Up --> Window[ModelKit windowed enhancement]
- Window --> Down[16 kHz conversion]
- Enabled -->|no| Down
- Down --> VAD[Segmentation]
- VAD --> ASR[Current recognition turn]
-```
-
-Each native input is processed inline; there is no second native FIFO. The window adapter adds 400 ms initial buffering and has no recurrent-state/real-time equivalence claim. On full utterance completion with confirmed onset, utterance completion clears preprocessing context/lookahead along with segmentation; maximum-duration model chunks preserve the same utterance. Subsequent prepared packets resolve the current turn. Explicit discard, failed recognition recovery, new capture generation or changed native format resets all preprocessing buffers and timestamps. Enhanced PCM errors use the existing visible perception failure/recovery path; an enabled failing model never silently forwards original audio. Settings changes take effect on the next capture subscription; model removal joins listening cleanup before releasing model resources.
+At capture start the role snapshots the denoising preference and configures [Speech.Detection](../../Actions/Tree/Speech/Detection/README.md). It validates the generation before committing an observation or publishing results. Original capture time selects playback-aware thresholds.
 
 The six default phrases and acoustic labels come from [ZipformerKeywords.json](Resources/SpeechPerception.bundle/ZipformerKeywords.json). User edits, including an empty list, persist in `settings/interruption-keywords.json`. Localization of the interface does not filter the list. Custom Mandarin text uses tone-marked initials and finals. English words use the first pronunciation from [CMUdict revision 7479086](https://github.com/cmusphinx/cmudict/tree/74790861f652b15e4ac49015a90074ad62a27690), distributed under the [bundled license](Resources/SpeechPerception.bundle/CMUdict-LICENSE.txt). Both use the [260 non-reserved symbols](Resources/SpeechPerception.bundle/ZipformerSymbols.txt) from the pinned Zipformer model vocabulary. Unsupported pronunciations and duplicate pronunciations fail before saving.
 

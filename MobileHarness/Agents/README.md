@@ -18,7 +18,7 @@ flowchart LR
     Resources["Role-owned resource packages"] -->|Bundle.module| Agents
     Agents -->|inference requests| Model["ModelKit"]
     Model -->|events / failures| Agents
-    Agents <-->|repositories / cache| Storage["Storage"]
+    Agents <-->|repositories| Storage["Storage"]
     Agents <-->|peer messages and observations| Gateway["Gateway"]
     Agents <-->|direct calls, receipts, context and State| Actions["ActionsContainer"]
     Agents -->|diagnostics and scoped presentation values| UI
@@ -57,12 +57,12 @@ Support owns reusable adapters and mechanisms, including Gateway assembly and ob
 
 | Owner | Inputs and collaboration |
 | --- | --- |
-| [Assistant](Assistant/README.md) | Home text, Chat and private decision context; receives speech finals, owns asynchronous synthesis and delegates peer work by addressed messages; consumes Actions context and invokes published commands. |
+| [Assistant](Assistant/README.md) | Home text, Chat and private decision context; receives speech finals, calls Speech.Playback for asynchronous synthesis and delegates peer work by addressed messages. It consumes Actions context and invokes published commands. |
 | [ApplicationControl](ApplicationControl/README.md) | Settings/resources/devices/diagnostics requests and device/artifact/failure observations; owns administrative and diagnostic policy. |
 | [Memory](Memory/README.md) | History transactions and single-request title inference. Uses independent Tool calls and reports delegated task results. |
 | [Writer](Writer/README.md) | Background authoring tasks, workspace-scoped native tool schemas, raw file streams, fixed model selections and recoverable artifacts. |
 | [VisionPerception](VisionPerception/README.md) | Camera/album requests, native frame sampling, pose inference, overlay, gaze and publication of pose observations through Gateway. |
-| [SpeechPerception](SpeechPerception/README.md) | Listening requests, native PCM, VAD/ASR and sound-source computation; owns consent/half-duplex policy and transcript messages. |
+| [SpeechPerception](SpeechPerception/README.md) | Listening requests, native PCM, Speech recognition calls and sound-source computation; owns consent/half-duplex policy and transcript messages. |
 | [Support](Support/README.md) | Cognitive Gateway adapters, policy, routing, coverage, Chat, Context and common lifecycle mechanisms. |
 
 Assistant alone interprets model-generated XML Action calls. Writer selects Actions-reflected tools from its selected editing backend and adapts them to provider definitions for its control requests and streams raw content in a separate stage. Each role owns its model selection, inference stages and output contract. The authoring template covers role integration and asset ownership.
@@ -179,7 +179,7 @@ Generation resolves Action and text-mapped output to registration-owned Channels
 
 Assistant receives interpreted Home text from ApplicationControl and speech from SpeechPerception. Its Decision gates ordinary input. While a round is running, additional inputs retain their own identities. Model-originated calls return execution evidence to the original turn. A continuation uses those results after the round settles. Actions orders released jobs on its shared business Channels.
 
-Assistant and Writer commit the model request when inference starts. Queueing and preparation create no message. Actual failures are retained. Assistant briefly presents Island details for discarded and completed interruptions. Writer persists the delegation lifecycle in its execution repository.
+Assistant and Writer commit the model request when inference starts. Queueing and preparation create no message. Actual failures are retained. Assistant briefly shows a leading Island icon only for completed interruptions. Writer persists the delegation lifecycle in its execution repository.
 
 Decision reads its own committed configuration for each classification, including the local route and optional cloud factory. The snapshot stays fixed for that classification. Actions creates a pinned model handle from the binding. Missing configuration or classification failure queues the input. [Assistant](Assistant/README.md)
 
@@ -193,11 +193,11 @@ SpeechPerception consumes a saved detection-settings snapshot through its inject
 
 AgentContainer exposes foregroundDecisionModelID by reading the saved Decision route through the existing business configuration port. A selected local model is returned explicitly; cloud or inherited routing returns nil. App uses this read-only fact for foreground preparation; first-request Decision recovery remains a bounded fallback for later resource loss.
 
-SpeechPerception receives a read-only denoising preference and ModelKit enhancement capability through root composition. Its capture-owned PCM preparation runs optional windowed denoising before VAD/ASR; role shutdown and model maintenance join the same native consumer. See [speech processing](SpeechPerception/README.md#optional-speech-enhancement).
+SpeechPerception receives a read-only denoising preference and ModelKit enhancement capability through root composition. Speech.Detection runs optional windowed denoising before VAD/ASR; role shutdown and model maintenance join the same native consumer. See [speech processing](SpeechPerception/README.md#optional-speech-enhancement).
 
-PlatformKit supplies read-only native playback intervals. SpeechPerception selects onset and silence thresholds using the original PCM capture time. AssistantSpeechOutput manages the playback handle lifecycle supplied by Actions. [SpeechPerception](SpeechPerception/README.md)
+PlatformKit supplies read-only native playback intervals. SpeechPerception selects onset and silence thresholds using the original PCM capture time. AssistantSpeechOutput calls Speech.Playback for preparation and cancellation and projects the reported phase. [SpeechPerception](SpeechPerception/README.md)
 
-Assistant owns the `agent.interruption.v1` communication contract and unified target-bound interruption entry. Its independent Decision scheduler emits the same control request used by authorized peers and trusted host adapters; Gateway retains communication authorization and the execution session joins cleanup. See [Assistant interruption](Assistant/README.md#unified-interruption-control).
+Assistant admits interruptions against the current reply. Decision and the host call Assistant directly. External Agents publish `agent.interruption.v1` through Gateway, and Assistant validates the subscription before admission. The execution session calls the worker directly and joins generation and Actions cleanup. See [Assistant interruption](Assistant/README.md#unified-interruption-control).
 
 Agent–Agent communication uses bound AgentMessaging with direct AgentRequestReply and independent Gateway event queues. AgentContracts statically registers real request handlers and required operations before any role/model activation. Module-owned external SignalListener handles remain direct inputs to their responsible role. AgentPeerTransport owns policy and authenticated role bindings. Task observation is scoped to requester/executor/session, and its failure is separate from task admission. Agents captures Action invocation snapshots before effects, and Actions retains them in success/failure feedback. The [local execution adapter](Support/Execution/README.md) submits Action and Tool calls directly to Actions and returns their outcomes to the owning role.
 

@@ -6,8 +6,6 @@ import FunctionContracts
 import Gateway
 import ModelKit
 import PlatformKit
-import StorageCache
-import StorageCore
 import Synchronization
 import Testing
 
@@ -20,11 +18,11 @@ private func pcm(_ sequence: UInt64 = 0) throws -> ModelKit.AudioFrame {
         format: ModelKit.AudioFormat(sampleRate: 24000, channels: 1, encoding: .float32),
         sequence: sequence, timestamp: 0)
 }
-private func storedPCM() throws -> StorageCache.AudioFrame {
+private func storedPCM() throws -> SpeechPCMFrame {
     let frame = try pcm()
-    return try StorageCache.AudioFrame(
+    return try SpeechPCMFrame(
         data: frame.data,
-        format: StorageCache.AudioFormat(
+        format: SpeechPCMFormat(
             sampleRate: frame.format.sampleRate, channels: frame.format.channels, encoding: .float32),
         sequence: frame.sequence, timestamp: frame.timestamp)
 }
@@ -63,7 +61,7 @@ private func admit(
     let store = AudioCache()
     let model = PlaybackSynthesisFixture()
     let agent = AssistantSpeechOutput()
-    try await agent.configure(synthesis: model, store: store)
+    try await agent.configure(.init(synthesis: model, store: store))
     let one = try await admit("one", agent: agent)
     let two = try await admit("two", agent: agent)
     let three = try await admit("three", agent: agent)
@@ -88,7 +86,7 @@ private func admit(
     let store = AudioCache(audioBytes: 16)
     let model = PlaybackSynthesisFixture()
     let agent = AssistantSpeechOutput()
-    try await agent.configure(synthesis: model, store: store)
+    try await agent.configure(.init(synthesis: model, store: store))
     let one = try await admit("one", agent: agent)
     let two = try await admit("two", agent: agent)
     for _ in 0..<100 where await agent.snapshot().processed < 2 { try await Task.sleep(for: .milliseconds(2)) }
@@ -123,7 +121,7 @@ private func admit(
     // Releasing one played segment immediately restores capacity for the next segment.
     let next = UUID().uuidString
     try await store.register(next, owner: owner, cancel: {})
-    await store.cancel(inputID: owner.input, source: owner.source)
+    await store.cancel(owner: owner)
     await #expect(throws: AudioCacheError.missingAudio) { try await store.validate(next, owner: owner) }
     await store.shutdown()
 }
@@ -147,7 +145,7 @@ private func admit(
     #expect(try await retained.next()?.sequence == 0)
     #expect(try await retained.next() == nil)
     try await store.release(ready, owner: owner)
-    await store.cancel(inputID: owner.input, source: owner.source)
+    await store.cancel(owner: owner)
     await #expect(throws: AudioCacheError.missingAudio) { try await store.validate(queued, owner: owner) }
     await store.shutdown()
 }
@@ -168,7 +166,7 @@ private func admit(
         try await audio.append(storedPCM())
         await store.complete(id)
     }
-    await store.cancel(inputID: owners[0].input, source: owners[0].source)
+    await store.cancel(owner: owners[0])
     await #expect(throws: AudioCacheError.missingAudio) { try await store.validate(ids[0], owner: owners[0]) }
     try await store.validate(ids[1], owner: owners[1])
     try await store.validate(ids[2], owner: owners[2])
@@ -203,7 +201,7 @@ private struct NeverCompletingSpeech: SpeechSynthesisCapability {
     let b = UUID().uuidString
     try await store.register(a, owner: one, cancel: {})
     try await store.register(b, owner: two, cancel: {})
-    await store.cancel(inputID: input, source: "assistant")
+    await store.cancel(owner: one)
     await #expect(throws: AudioCacheError.missingAudio) { try await store.validate(a, owner: one) }
     try await store.validate(b, owner: two)
     await store.shutdown()
@@ -464,7 +462,7 @@ private func waitForPlaybackControl(_ condition: @Sendable () async -> Bool) asy
 @Test(.actionCatalog) func assistantSpeechKeepsInputOwnershipAndRejectsOverflow() async throws {
     let store = AudioCache(capacity: 1)
     let speech = AssistantSpeechOutput()
-    try await speech.configure(synthesis: PlaybackSynthesisFixture(), store: store)
+    try await speech.configure(.init(synthesis: PlaybackSynthesisFixture(), store: store))
     let first = AgentInput(id: UUID().uuidString, sessionID: "conversation", payload: .text("first"))
     let other = AgentInput(id: UUID().uuidString, sessionID: "conversation", payload: .text("other"))
     let id = try await speech.prepare(text: "first", input: first)
@@ -507,7 +505,7 @@ private struct JoinedSpeechFixture: SpeechSynthesisCapability {
 @Test(.actionCatalog) func assistantSpeechCancellationIncludesSessionIdentity() async throws {
     let store = AudioCache()
     let speech = AssistantSpeechOutput()
-    try await speech.configure(synthesis: PlaybackSynthesisFixture(), store: store)
+    try await speech.configure(.init(synthesis: PlaybackSynthesisFixture(), store: store))
     let first = AgentInput(id: "same-input", sessionID: "one", payload: .text("first"))
     let second = AgentInput(id: "same-input", sessionID: "two", payload: .text("second"))
     _ = try await speech.prepare(text: "first", input: first)
@@ -522,7 +520,7 @@ private struct JoinedSpeechFixture: SpeechSynthesisCapability {
 
 @Test(.actionCatalog, .timeLimit(.minutes(1))) func assistantSpeechBoundsProductionEvenWithLargerCache() async throws {
     let speech = AssistantSpeechOutput()
-    try await speech.configure(synthesis: NeverCompletingSpeech(), store: AudioCache(capacity: 64))
+    try await speech.configure(.init(synthesis: NeverCompletingSpeech(), store: AudioCache(capacity: 64)))
     let input = AgentInput(id: "input", sessionID: "session", payload: .text("speech"))
     for _ in 0..<32 { _ = try await speech.prepare(text: "queued", input: input) }
     await #expect(throws: HarnessError.queueFull) { _ = try await speech.prepare(text: "overflow", input: input) }
@@ -538,9 +536,10 @@ private struct JoinedSpeechFixture: SpeechSynthesisCapability {
     let store = AudioCache()
     let speech = AssistantSpeechOutput()
     try await speech.configure(
-        synthesis: JoinedSpeechFixture(
-            entered: entered, cleanupEntered: cleanupEntered, cleanupRelease: cleanupRelease),
-        store: store)
+        .init(
+            synthesis: JoinedSpeechFixture(
+                entered: entered, cleanupEntered: cleanupEntered, cleanupRelease: cleanupRelease),
+            store: store))
     let input = AgentInput(id: UUID().uuidString, sessionID: "session", payload: .text("speak"))
     let first = try await speech.prepare(text: "active", input: input)
     await entered.wait()
@@ -570,12 +569,11 @@ private enum ReplyInterruptionFailure: Error, Equatable { case unavailable }
 @Test(.actionCatalog, .timeLimit(.minutes(1)), arguments: ["completed", "failed", "cancelled"])
 @MainActor func voiceReplyCancellationJoinsPlaybackBeforeRetiringSessionAudio(outcome: String) async throws {
     let failures = Mutex<[any Error]>([])
-    let cache = CacheContainer(
-        failures: StorageFailureReporter { component, operation, error in
+    let store = AudioCache(
+        report: { component, operation, error in
             failures.withLock { $0.append(error) }
         })
     let session = UUID().uuidString
-    let store = try await cache.audioScope(session)
     let input = AgentInput(id: UUID().uuidString, sessionID: session, payload: .text("speak"))
     let owner = AudioCache.Owner(source: "assistant", session: session, input: input.id)
     let id = UUID().uuidString
@@ -640,10 +638,10 @@ private enum ReplyInterruptionFailure: Error, Equatable { case unavailable }
     }
     #expect(
         failures.withLock {
-            $0.allSatisfy { ($0 as? StorageFailure)?.isCancellation == true || $0 is CancellationError }
+            $0.allSatisfy { $0 is CancellationError }
         })
     await #expect(throws: AudioCacheError.missingAudio) { try await store.validate(queued, owner: owner) }
-    await cache.close()
+    await store.shutdown()
 }
 
 @Test(.actionCatalog, .timeLimit(.minutes(1))) func replyFinishJoinsActionsBeforeCleaningRemainingAudio() async throws {
@@ -689,7 +687,7 @@ private enum ReplyInterruptionFailure: Error, Equatable { case unavailable }
             OutputEnvelope(
                 source: .assistant, context: input.context, output: .control("agent.finished"),
                 taskScope: input.taskScope))
-        await store.cancel(inputID: input.id, source: "assistant")
+        await store.cancel(owner: owner)
     }
     try await store.validate(id, owner: owner)
     await release.open()
@@ -702,7 +700,7 @@ private enum ReplyInterruptionFailure: Error, Equatable { case unavailable }
 @Test(.actionCatalog) func rejectedPlaybackAdmissionLetsCallerReleaseSynthesizedHandle() async throws {
     let store = AudioCache()
     let synth = AssistantSpeechOutput()
-    try await synth.configure(synthesis: PlaybackSynthesisFixture(), store: store)
+    try await synth.configure(.init(synthesis: PlaybackSynthesisFixture(), store: store))
     let job = try await admit("rejected", agent: synth)
     let manager = AgentManager()
     try await manager.register(
@@ -719,7 +717,7 @@ private enum ReplyInterruptionFailure: Error, Equatable { case unavailable }
     }
     // Gateway reports admission failure; the owning output consumer releases its input resources.
     try await store.validate(job.0, owner: job.1)
-    await store.cancel(inputID: job.2.testEnvelope.inputID, source: job.2.testEnvelope.source.rawValue)
+    await store.cancel(owner: job.1)
     await #expect(throws: AudioCacheError.missingAudio) { try await store.validate(job.0, owner: job.1) }
     await synth.stop()
     await gateway.shutdown()
@@ -728,7 +726,7 @@ private enum ReplyInterruptionFailure: Error, Equatable { case unavailable }
 @Test(.actionCatalog, .timeLimit(.minutes(1))) func synthesisWaitsUntilOwnerStops() async throws {
     let store = AudioCache()
     let agent = AssistantSpeechOutput()
-    try await agent.configure(synthesis: NeverCompletingSpeech(), store: store)
+    try await agent.configure(.init(synthesis: NeverCompletingSpeech(), store: store))
     let job = try await admit("wait", agent: agent)
     let audio = try await store.checkout(job.0, owner: job.1)
     let read = Task { try await audio.next() }
@@ -764,7 +762,8 @@ func slowSynthesisDoesNotTruncatePlayback(delayBeforeFirstFrame: Bool) async thr
     let store = AudioCache()
     let agent = AssistantSpeechOutput()
     try await agent.configure(
-        synthesis: SlowPlaybackSynthesis(delayBeforeFirstFrame: delayBeforeFirstFrame), store: store)
+        .init(
+            synthesis: SlowPlaybackSynthesis(delayBeforeFirstFrame: delayBeforeFirstFrame), store: store))
     let job = try await admit("complete speech", agent: agent)
     let playback = SpeechPlayback(store: store)
     try await playback.play(job.2) { audio, _ in
@@ -783,4 +782,62 @@ func slowSynthesisDoesNotTruncatePlayback(delayBeforeFirstFrame: Bool) async thr
     reading.cancel()
     await #expect(throws: CancellationError.self) { _ = try await reading.value }
     await audio.cancel()
+}
+
+@Test(.actionCatalog) func speechRetirementFencesSessionsAndPreservesLateFailure() async throws {
+    let store = AudioCache(capacity: 2)
+    let first = AudioCache.Owner(source: "assistant", session: "first", input: "same")
+    let second = AudioCache.Owner(source: "assistant", session: "second", input: "same")
+    try await store.register("old", owner: first, cancel: {})
+    try await store.register("current", owner: second, cancel: {})
+    await store.cancel(owner: first)
+    try await store.validate("current", owner: second)
+    await store.fail("current", error: SpeechSynthesisError.invalidOutput)
+    await #expect(throws: AudioCacheError.forbidden) { _ = try await store.checkout("current", owner: first) }
+    await #expect(throws: SpeechSynthesisError.invalidOutput) { _ = try await store.checkout("current", owner: second) }
+    await store.shutdown()
+}
+
+@Test(.actionCatalog) func speechStreamReclaimsReadBytesAndRejectsOverflow() async throws {
+    let frame = try storedPCM()
+    let stream = AudioStream(id: "bounded", maximumBytes: frame.data.count)
+    try await stream.append(frame)
+    await #expect(throws: AudioCacheError.capacityExceeded) { try await stream.append(frame) }
+    #expect(try await stream.next() == frame)
+    try await stream.append(frame)
+    await stream.finish()
+    #expect(try await stream.next() == frame)
+    #expect(try await stream.next() == nil)
+}
+
+@Test(.actionCatalog, .timeLimit(.minutes(1))) func speechSessionRestartRejectsPreviousHandles() async throws {
+    let queue = SpeechSynthesisQueue(source: "fixture") { _ in }
+    let scope = SpeechSynthesisQueue.InputScope(session: "conversation", input: "input")
+    let owner = AudioCache.Owner(source: "fixture", session: "conversation", input: "input")
+    let old = SpeechReplySession(synthesis: PlaybackSynthesisFixture(), report: { _, _, _ in })
+    try await queue.configure(old)
+    let stale = try await queue.prepare(text: "first", input: scope)
+    await queue.endSession()
+    await #expect(throws: AudioCacheError.closed) { try await old.store.validate(stale, owner: owner) }
+
+    let current = SpeechReplySession(synthesis: PlaybackSynthesisFixture(), report: { _, _, _ in })
+    try await queue.configure(current)
+    await #expect(throws: CancellationError.self) {
+        try await queue.preparePlayback(execution: "stale", cachedID: stale, session: scope.session, input: scope.input)
+    }
+    let id = try await queue.prepare(text: "next", input: scope)
+    await #expect(throws: CancellationError.self) {
+        try await queue.preparePlayback(execution: "play", cachedID: id, session: "foreign", input: scope.input)
+    }
+    await #expect(throws: CancellationError.self) {
+        try await queue.preparePlayback(execution: "play", cachedID: id, session: scope.session, input: "foreign")
+    }
+    try await queue.preparePlayback(execution: "play", cachedID: id, session: scope.session, input: scope.input)
+    let audio = try await current.store.checkout(id, owner: owner)
+    #expect(try await audio.next()?.sequence == 0)
+    #expect(try await audio.next()?.sequence == 1)
+    #expect(try await audio.next() == nil)
+    try await current.store.release(id, owner: owner)
+    await queue.stop()
+    await #expect(throws: SpeechQueueError.notRunning) { try await queue.configure(current) }
 }

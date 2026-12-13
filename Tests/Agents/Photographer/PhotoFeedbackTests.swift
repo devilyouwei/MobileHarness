@@ -4,7 +4,6 @@ import Foundation
 import FunctionContracts
 import ModelKit
 import PlatformKit
-import StorageCache
 import StorageCore
 import Testing
 
@@ -114,29 +113,6 @@ private actor PreviewPersistenceProbe {
     _ = try await store.save(b)
     #expect(store.catalog.allSatisfy { $0.status == "saved" })
     try await store.close()
-}
-
-@Test func previewCacheCommitsFIFOOnlyAfterSuccessfulCapture() throws {
-    let cache = PreviewImageCache(maximumCount: 2, maximumBytes: 16, maximumImageBytes: 4)
-    try cache.open("session")
-    for n in 1...2 {
-        let id = try cache.reserve(id: "preview_\(n)")
-        try cache.publish(Data(repeating: UInt8(n), count: 4), reservation: id)
-    }
-    #expect(throws: StorageError.duplicate) { try cache.reserve(id: "preview_1") }
-    let failed = try cache.reserve(id: "preview_3")
-    #expect(throws: StorageError.self) { try cache.publish(Data(repeating: 0, count: 5), reservation: failed) }
-    cache.cancel(failed)
-    #expect(cache.entries.map(\.id) == ["preview_1", "preview_2"])
-    let next = try cache.reserve(id: "preview_4")
-    #expect(try cache.publish(Data([4]), reservation: next) == "preview_1")
-    #expect(cache.entries.map(\.id) == ["preview_2", "preview_4"])
-    cache.endSession()
-    #expect(cache.retainedBytes == 0)
-    try cache.open("new-session")
-    #expect(try cache.reserve(id: "preview_1") == "preview_1")
-    cache.close()
-    #expect(throws: StorageError.closed) { try cache.open("again") }
 }
 
 @Test @MainActor func previewSelectionBoundAndLatestReplacementAreExplicit() async throws {

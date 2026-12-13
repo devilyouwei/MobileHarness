@@ -42,7 +42,7 @@ All Swift files live directly in this App directory. DiagnosticsActionApp.swift 
 | State | Reader implementation | Existing source |
 | --- | --- | --- |
 | Diagnostics.model | [DiagnosticsModelReadings.swift](DiagnosticsModelReadings.swift) | Model lifecycle, resource phases and artifact transfer statistics. |
-| Diagnostics.storage | [DiagnosticsStorageReadings.swift](DiagnosticsStorageReadings.swift) | Cache/file capacity and native database phase. |
+| Diagnostics.storage | [DiagnosticsStorageReadings.swift](DiagnosticsStorageReadings.swift) | Storage lifecycle, open file handles, document count and native database phase. |
 | Diagnostics.gateway | [DiagnosticsGatewayReadings.swift](DiagnosticsGatewayReadings.swift) | Transport endpoints, deliveries and event facility counts. |
 | Diagnostics.application | [DiagnosticsApplicationReadings.swift](DiagnosticsApplicationReadings.swift) | Platform/UI/Actions lifecycle, native audio reservations and execution counts. |
 | Diagnostics.agents | [DiagnosticsAgentsReadings.swift](DiagnosticsAgentsReadings.swift) | Role installation, lifecycle and queue counts; no private reasoning context. |

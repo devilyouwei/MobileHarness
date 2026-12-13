@@ -1,9 +1,8 @@
 import Foundation
 import ModelKit
-import StorageCore
 
 /// Live, VAD-committed PCM -> capability events. Preview never submits an Agent input.
-actor SpeechRecognitionTurn {
+package actor SpeechRecognitionTurn {
     private static let noTextSampleLimit = 64 * 512
     private let recognition: any SpeechRecognitionCapability
     private let sessionID: String
@@ -24,13 +23,13 @@ actor SpeechRecognitionTurn {
     private var finalizedText = ""
     private var deadlineTranscript: String?
 
-    var reachedNoTextEndpoint: Bool {
+    package var reachedNoTextEndpoint: Bool {
         guard !hasRecognizedText, sentSamplesWithoutText >= Self.noTextSampleLimit, let session else { return false }
         // A provider may have already emitted text while its reader is still waiting for this actor.
         return inspectedEventCount == session.output.acceptedEventCount
     }
 
-    init(
+    package init(
         recognition: any SpeechRecognitionCapability, sessionID: String,
         preview: @escaping @Sendable (String) async throws -> Void
     ) {
@@ -40,7 +39,7 @@ actor SpeechRecognitionTurn {
     }
 
     /// At most 2048 work items / thirty seconds of queued PCM; no total utterance time limit.
-    func enqueue(_ events: [VoiceStreamEvent]) throws {
+    package func enqueue(_ events: [VoiceStreamEvent]) throws {
         guard !sealed, !cancelled else { throw CapabilityError.sessionClosed }
         if let failure { throw failure }
         var count = 0
@@ -142,7 +141,7 @@ actor SpeechRecognitionTurn {
         }
     }
 
-    func finish(noTextGrace: Duration? = nil) async throws -> String {
+    package func finish(noTextGrace: Duration? = nil) async throws -> String {
         guard !sealed, !cancelled else { throw CapabilityError.sessionClosed }
         sealed = true
         let finalization = Task { try await finishAccepted() }
@@ -181,7 +180,7 @@ actor SpeechRecognitionTurn {
         guard !cancelled else { throw CancellationError() }
         return completed.trimmingCharacters(in: .whitespacesAndNewlines)
     }
-    func cancel() async {
+    package func cancel() async {
         cancelled = true
         sealed = true
         queue.removeAll()
@@ -206,12 +205,12 @@ actor SpeechRecognitionTurn {
 // MARK: - Transcript accumulation
 
 /// Pure revision/order policy for one ASR segment; no runtime or presentation effects.
-struct TranscriptAccumulator {
-    let prefix: String
+package struct TranscriptAccumulator {
+    package let prefix: String
     private var segments: [String: TranscriptionEvent] = [:]
     private var order: [String] = []
 
-    init(prefix: String = "") { self.prefix = prefix }
+    package init(prefix: String = "") { self.prefix = prefix }
 
     mutating func accept(_ event: TranscriptionEvent) throws -> String? {
         guard event.text.utf8.count <= 16384 else { throw CapabilityError.eventTooLarge }
@@ -231,7 +230,7 @@ struct TranscriptAccumulator {
         return visible
     }
 
-    var finalText: String {
+    package var finalText: String {
         order.compactMap { segments[$0].flatMap { $0.isFinal ? $0.text : nil } }.joined(separator: " ")
     }
 }

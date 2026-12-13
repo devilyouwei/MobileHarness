@@ -7,7 +7,6 @@ import Gateway
 import ModelKitDefaults
 import PlatformKit
 import Storage
-import StorageCache
 import StorageCore
 import UI
 
@@ -74,7 +73,7 @@ import UI
                         media: storage.database.media,
                         devices: storage.database.devices,
                         listeningDialogs: storage.database.listeningDialogs)
-                }, cache: storage.cache, files: files, camera: camera,
+                }, files: files, camera: camera,
                 cameraPresentation: presentation,
                 cameraUI: uiContainer.camera, albumUI: uiContainer.album, windows: uiContainer.windows,
                 island: uiContainer.island,

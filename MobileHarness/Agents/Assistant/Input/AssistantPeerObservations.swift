@@ -23,24 +23,9 @@ extension AssistantChatWorker {
     }
 
     private func receiveInterruptObservation(_ input: AgentInput, message: AgentMessage) async throws {
-        guard
-            input.metadata.origin == .agent
-                || (input.metadata.origin == .local && input.metadata.source == "runtime"),
-            input.metadata.origin == .local
-                || communicationPolicy.subscriptions.contains(where: {
-                    $0.protocol == AssistantInterrupt.contract
-                        && $0.sources.contains(input.metadata.source)
-                        && input.metadata.incarnation != nil && input.metadata.topic == $0.channel
-                }),
-            let signal = message.content(as: AssistantInterrupt.self)
-        else { throw CommunicationError.unauthorized }
-        guard !input.metadata.expired else { throw CommunicationError.expired }
-        guard input.metadata.contract == AssistantInterrupt.contract, input.metadata.version == 1 else {
-            throw CommunicationError.invalidPayload
-        }
-        try input.validate(message)
+        let signal = try subscribedPublication(input, message, as: AssistantInterrupt.self)
         let result = try await requestInterrupt(signal, sessionID: input.sessionID, source: input.metadata.source)
-        if input.metadata.origin == .agent { try await prepareSignal(input) }
+        try await prepareSignal(input)
         emit(.control("assistant.interrupt: \(result.rawValue)"), for: input)
     }
 

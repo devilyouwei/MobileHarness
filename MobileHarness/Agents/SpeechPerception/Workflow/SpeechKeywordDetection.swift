@@ -4,8 +4,11 @@ import FunctionContracts
 import ModelKit
 import OSLog
 import PlatformKit
-import StorageCore
 import UI
+
+import struct Actions.SpeechAcousticSession
+import struct Actions.SpeechKeywordProbe
+import struct Actions.VoiceSegmentation
 
 extension SpeechPerceptionAgent {
     // MARK: - Streaming keyword probe
@@ -136,7 +139,8 @@ extension SpeechPerceptionAgent {
                 let keywords =
                     keywordDetectionEnabled && listeningPolicy.fullDuplex
                     ? keywordLexicon?.keywords(threshold: keywordThreshold) ?? [] : []
-                guard let stream = try await keywordSpotting.openAcousticStream(keywords: keywords) else {
+                guard let stream = try await SpeechAcousticSession.open(using: keywordSpotting, keywords: keywords)
+                else {
                     throw WakeNameFailure.unavailable
                 }
                 guard generation == vadGeneration else {

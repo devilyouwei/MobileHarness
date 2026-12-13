@@ -88,8 +88,8 @@ public actor AssistantExecutionSession {
                 await waitingIsland.start()
                 await decisionIsland.bind(consumer: execution, source: .assistant)
                 await decisionIsland.start()
-                await agent.bindInterruptionFeedback { [weak self] id in
-                    await self?.presentInputDecision(id: id)
+                await agent.bindInterruptionFeedback { [weak self] _ in
+                    await self?.presentInputDecision()
                 }
                 await speech?.bindPresentation(execution)
                 await agent.bindReplyWaiting(deliver: { [report] envelope in
@@ -192,14 +192,13 @@ public actor AssistantExecutionSession {
     private func performInterruption(sessionID: String, id: String) async throws {
         guard started, !closed else { throw CommunicationError.unavailableTarget }
         async let calls: Void = output.cancelCalls(for: agent, sessionID: sessionID, interruptionID: id)
-        try await sendControl(.interruptSession, sessionID: sessionID)
+        try await agent.applySessionControl(.interruptSession, sessionID: sessionID, id: id)
         try await agent.interruptionGenerationJoined(id)
         try await calls
     }
 
-    private func presentInputDecision(id: String) async {
+    private func presentInputDecision() async {
         guard started, !closed, allowsDecisionPresentation else { return }
-        let content = Self.inputDecisionContent(id: id)
         decisionExpiry?.cancel()
         decisionRevision &+= 1
         let revision = decisionRevision
@@ -207,15 +206,13 @@ public actor AssistantExecutionSession {
             do { try await Task.sleep(for: .seconds(3)) } catch { return }
             await self?.expireInputDecision(revision: revision)
         }
-        await decisionIsland.submit(content)
+        await decisionIsland.submit(Self.inputDecisionContent)
     }
 
-    static func inputDecisionContent(id: String) -> IslandContent {
-        let title = "Reply interrupted"
-        let symbol = "stop.circle"
-        return .init(
-            title: title, primary: .symbol(name: symbol), tone: .warning, priority: .attention,
-            liveActivity: false, expansionID: id, detail: .init(text: title), localizedLabels: true)
+    static var inputDecisionContent: IslandContent {
+        .init(
+            title: "Reply interrupted", primary: .symbol(name: "stop.circle"), tone: .warning, priority: .attention,
+            liveActivity: false, localizedLabels: true)
     }
 
     private func expireInputDecision(revision: UInt64) async {
@@ -238,10 +235,6 @@ public actor AssistantExecutionSession {
             title: "Thinking", primary: .symbol(name: "sparkles"), priority: .low, secondary: .loading,
             localizedLabels: true)
     }
-    private func sendControl(_ control: AssistantSessionControl, sessionID: String) async throws {
-        try await agent.receive(control.input(sessionID: sessionID))
-    }
-
     private func removeRegistration() async {
         guard registeredForCleanup else { return }
         do {

@@ -3,3 +3,11 @@
 The [Playback node](SpeechPlayerCommands.swift) exposes `speak` and `setVolume` when the host binds a player. A call to `speak` accepts exactly one UUID, either a cached audio ID or a stored file ID. It claims the playback resource and completes after playback drains. Pause, resume and cancel target the active execution. The volume Action decodes its required gain through the generated typed adapter. SpeechPlayer validates the finite range from 0 to 1 before applying it.
 
 [SpeechPlayback](SpeechPlayback.swift) owns the playback port, audio checkout and native drain. The [localization catalog](Resources/Speech.Playback.xcstrings) describes these actions. The [Speech App](../README.md#playback) owns the shared voice session and binds the player.
+
+## Preparation and cancellation
+
+[SpeechSynthesisQueue](SpeechSynthesisQueue.swift) accepts text up to 2,000 UTF-8 bytes and reserves a single-use handle scoped to source, session and input. One producer drains the FIFO independently of playback. At most 32 live or pending jobs share one SpeechReplySession. An [AudioCache](AudioCache.swift) actor retains each [stream](AudioStream.swift) until release, failure or shutdown. Each stream admits up to 2,048 frames and 8 MiB. Overflow rejects the append. Registration checks the execution ID and verifies that a supplied handle belongs to the current session and input before native playback. A second waiting reader fails. Slow producers and queued playback have no expiry timer. The latest 128 terminal results preserve errors for late consumers.
+
+[SpeechFrameProducer](SpeechFrameProducer.swift) checks request identity, monotonic sequence, stable mono Float32 format, bounded nonempty output and explicit completion. It joins provider cleanup before completing the stream. The settings path saves validated PCM as a persistent WAV. ModelKit owns provider loading and unloading.
+
+Input cancellation joins outstanding admissions and the matching producer. An internal failure callback cannot wait on its own task. Session shutdown closes admission, retires streams and joins production before a replacement can bind. Native drain and listening restoration remain separate playback barriers. The phase callback gives playing precedence over producing.

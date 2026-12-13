@@ -7,13 +7,9 @@ import StorageCore
 
 import struct Actions.ForegroundTaskJournal
 
-/// Generic lifecycle intent, independent of any role's communication contract.
-public enum AssistantChatControl: Sendable, Equatable { case interrupt, close }
-
 /// Role-owned business schema exposes only the fields needed by the shared Chat adapter.
 public protocol AssistantChatState: AgentTaskContextState {
     static var usesActionTree: Bool { get }
-    static func sessionControl(_ message: AgentMessage) throws -> AssistantChatControl?
     static var agentID: AgentID { get }
     static var configurationName: String { get }
     static var acceptsDirectedUserInput: Bool { get }
@@ -92,7 +88,6 @@ extension AssistantChatState {
         get { .init(enabled: true, wakeCondition: nil) }
         set {}
     }
-    public static func sessionControl(_ message: AgentMessage) throws -> AssistantChatControl? { nil }
     public static func systemPrompt(_ capabilities: CapabilityRegistry, tasks: ForegroundTaskJournal?) throws -> String
     {
         try systemPrompt(capabilities)

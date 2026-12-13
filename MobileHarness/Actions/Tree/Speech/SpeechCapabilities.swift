@@ -1,6 +1,5 @@
 import Foundation
 import FunctionContracts
-import StorageCore
 
 public protocol SpeechListeningCapability: Sendable {
     @MainActor func listeningPolicy() throws -> SpeechActions.ListeningPolicy

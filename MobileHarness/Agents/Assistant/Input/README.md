@@ -13,7 +13,7 @@ The localized input protocol shows the reply interruption marker from Assistant'
 | [AssistantChatInput.swift](AssistantChatInput.swift) | Authenticated entry points, `receiveSignal` routing, input admission, queue drain and reply-turn start. |
 | [AssistantPeerObservations.swift](AssistantPeerObservations.swift) | Authentication of subscribed peer publications (interruption, speech activity, keyword) before their handlers run. |
 | [AssistantSpeechFinalInput.swift](AssistantSpeechFinalInput.swift) | Final-transcript handling: wake names, interruption keywords, empty results and quiet-mode intake. |
-| [AssistantHostSessionControl.swift](AssistantHostSessionControl.swift) | Host interrupt and close control, which bypasses ordinary admission and joins cancellation cleanup. |
+| [AssistantHostSessionControl.swift](AssistantHostSessionControl.swift) | Direct reply interruption and session closure. Both join cancellation cleanup outside input admission. Only closure retires queued session work and closes its scheduled scope. |
 | [AssistantSignalPreprocessor.swift](AssistantSignalPreprocessor.swift) and [AssistantSignalAdmission.swift](AssistantSignalAdmission.swift) | Signal classification, then recording of each admitted signal and start of its work. |
 | [AssistantInputBatch.swift](AssistantInputBatch.swift) | Trusted source timeline, batch text, source-line markers and input prompt access. |
 | [AssistantInputDecision.swift](AssistantInputDecision.swift) | Settings-selected Decision provider, bounded inference and interruption queue. |

@@ -1472,7 +1472,7 @@ func writerFeedbackUpdatesAssistantStateWithoutModelTurns(foreground: Bool, outc
         return
     }
     if outcome == "closed", !foreground {
-        try await assistant.receive(AssistantSessionControl.cancelSession.input(sessionID: session))
+        try await assistant.applySessionControl(.cancelSession, sessionID: session)
         #expect(await child.inputs.count == 1)
     }
     if outcome == "switched", !foreground { _ = try await history.startNew() }

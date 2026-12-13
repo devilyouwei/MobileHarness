@@ -1,7 +1,6 @@
 import Foundation
 import FunctionContracts
 import PlatformKit
-import StorageCore
 import UI
 
 @Node(path: "Speech", doc: "Speech")

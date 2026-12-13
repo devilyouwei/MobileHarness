@@ -532,7 +532,7 @@ func keywordAndModelShareOneInterruptionAndLogTheWinningSignal(order: String) as
     let cleanup = DecisionSettlementGate()
     let interrupts = InterruptProbe()
     await agent.bindFixtureInputInterruption { session in
-        try await agent.receive(AssistantSessionControl.interruptSession.input(sessionID: session))
+        try await agent.applySessionControl(.interruptSession, sessionID: session)
         await interrupts.record()
         await cleanup.wait()
     }
@@ -778,7 +778,7 @@ func twoInterruptSignalsForOneReplyCancelOnlyOnceAndKeepBothInputs() async throw
     let probe = InterruptProbe()
     await agent.bindFixtureInputInterruption { session in
         await probe.record()
-        try await agent.receive(AssistantSessionControl.interruptSession.input(sessionID: session))
+        try await agent.applySessionControl(.interruptSession, sessionID: session)
     }
     try await agent.start()
     try await agent.receive(.init(id: "original", sessionID: "s", payload: .text("Explain A")))
@@ -848,7 +848,7 @@ func interruptedReplyIsRecordedAsInterruptedAndTheInterruptingInputKeepsItsDecis
     _ = try await bindSpeechRequests(agent)
     let pump = Task { for try await _ in FixtureGenerationOutputs(agent: agent) {} }
     await agent.bindFixtureInputInterruption { session in
-        try await agent.receive(AssistantSessionControl.interruptSession.input(sessionID: session))
+        try await agent.applySessionControl(.interruptSession, sessionID: session)
     }
     try await agent.start()
     try await agent.receive(.init(id: "original", sessionID: "s", payload: .text("Tell a long story")))
@@ -885,7 +885,7 @@ func replyFinishedGeneratingButStillPlayingIsRecordedAsInterrupted() async throw
     await speech.setPlaying(true)
     let pump = Task { for try await _ in FixtureGenerationOutputs(agent: agent) {} }
     await agent.bindFixtureInputInterruption { session in
-        try await agent.receive(AssistantSessionControl.interruptSession.input(sessionID: session))
+        try await agent.applySessionControl(.interruptSession, sessionID: session)
     }
     try await agent.start()
     try await agent.receive(.init(id: "story", sessionID: "s", payload: .text("Tell a story")))
@@ -923,7 +923,7 @@ func unifiedInterruptLocksTargetAndPreservesQueuedInput() async throws {
     let probe = InterruptProbe()
     await agent.bindFixtureInputInterruption { session in
         await probe.record()
-        try await agent.receive(AssistantSessionControl.interruptSession.input(sessionID: session))
+        try await agent.applySessionControl(.interruptSession, sessionID: session)
     }
     try await agent.start()
     #expect(try await agent.requestInterrupt(AssistantInterrupt(), sessionID: "s") == .noTarget)
@@ -999,7 +999,7 @@ func isolatedWakeAcknowledgementDispatchesAsSoonAsInterruptionCleanupSettles(sce
         pump.cancel()
     }
     await assistant.bindFixtureInputInterruption { session in
-        try await assistant.receive(AssistantSessionControl.interruptSession.input(sessionID: session))
+        try await assistant.applySessionControl(.interruptSession, sessionID: session)
         var release = releaseCleanup.stream.makeAsyncIterator()
         _ = await release.next()
     }
@@ -1205,7 +1205,7 @@ func listeningConsentControlsInterruptionRecovery(scenario: String) async throws
     let pump = Task { for try await _ in FixtureGenerationOutputs(agent: agent) {} }
     defer { pump.cancel() }
     await agent.bindFixtureInputInterruption { session in
-        try await agent.receive(AssistantSessionControl.interruptSession.input(sessionID: session))
+        try await agent.applySessionControl(.interruptSession, sessionID: session)
     }
     try await agent.start()
     let initialEnable = ContinuousClock.now
@@ -1326,7 +1326,7 @@ func interruptedSpeechWaitsForWindowAndFinalAdmission(scenario: String) async th
                 speechSignal(
                     SpeechActivity(.onsetConfirmed, generation: generation, utterance: "new-turn")))
         }
-        try await agent.receive(AssistantSessionControl.interruptSession.input(sessionID: session))
+        try await agent.applySessionControl(.interruptSession, sessionID: session)
     }
     try await agent.start()
     try await agent.receive(.init(id: "original", sessionID: "s", payload: .text("original")))
@@ -1437,7 +1437,7 @@ func onsetAfterThe64thWindowStaysOutOfTheRetainedBatch(order: String) async thro
         pump.cancel()
     }
     await agent.bindFixtureInputInterruption { session in
-        try await agent.receive(AssistantSessionControl.interruptSession.input(sessionID: session))
+        try await agent.applySessionControl(.interruptSession, sessionID: session)
         cleanupStarted.continuation.yield(())
         var done = cleanupDone.stream.makeAsyncIterator()
         _ = await done.next()
@@ -1502,7 +1502,7 @@ func decisionInterruptKeepsFullWindowForFollowUpSpeech(scenario: String) async t
     await agent.bindFixtureInputInterruption { session in
         try await agent.receive(
             speechSignal(SpeechActivity(.onsetConfirmed, generation: "capture", utterance: "next")))
-        try await agent.receive(AssistantSessionControl.interruptSession.input(sessionID: session))
+        try await agent.applySessionControl(.interruptSession, sessionID: session)
         if scenario == "slowCleanup" {
             try await finishVADWindow(agent)
             #expect(await main.requests.count == 1)
@@ -1567,7 +1567,7 @@ func modelInterruptObservesVADWhilePlaybackActionCleansUp(keyword: Bool) async t
             speechSignal(
                 SpeechActivity(
                     .onsetConfirmed, generation: "capture", utterance: "follow-up")))
-        try await agent.receive(AssistantSessionControl.interruptSession.input(sessionID: session))
+        try await agent.applySessionControl(.interruptSession, sessionID: session)
         nativeStopRequested.continuation.yield(())
         var iterator = nativeStopped.stream.makeAsyncIterator()
         _ = await iterator.next()
@@ -1750,7 +1750,7 @@ func interruptedReplyPersistsCompletedFunctionTokensAcrossTracks(keepCompleted: 
         try await complete(actions[3], status: success, beforeInterrupt: false)
         try await complete(actions[4], status: .succeeded, beforeInterrupt: false)
         try await feedback(.executionFeedback(.roundFinished(.init(id: round, reason: .interrupted))), from: seal)
-        try await agent.receive(AssistantSessionControl.interruptSession.input(sessionID: session))
+        try await agent.applySessionControl(.interruptSession, sessionID: session)
     }
     let interrupt =
         keyword
@@ -1800,7 +1800,7 @@ func modelInterruptKeepsOnsetCandidateReceivedBeforeSignal(source: String, confi
     let pump = Task { for try await _ in FixtureGenerationOutputs(agent: agent) {} }
     defer { pump.cancel() }
     await agent.bindFixtureInputInterruption { session in
-        try await agent.receive(AssistantSessionControl.interruptSession.input(sessionID: session))
+        try await agent.applySessionControl(.interruptSession, sessionID: session)
     }
     try await agent.start()
     try await agent.receive(speechSignal(SpeechActivity(.captureStarted, generation: "capture")))
@@ -1864,7 +1864,7 @@ func interruptedSpeechCleanupCannotRearmRetiredWait(stop: Bool) async throws {
     let entered = AsyncStream<Void>.makeStream()
     let release = AsyncStream<Void>.makeStream()
     await agent.bindFixtureInputInterruption { session in
-        try await agent.receive(AssistantSessionControl.interruptSession.input(sessionID: session))
+        try await agent.applySessionControl(.interruptSession, sessionID: session)
         entered.continuation.yield(())
         var iterator = release.stream.makeAsyncIterator()
         _ = await iterator.next()
@@ -1895,7 +1895,7 @@ func interruptedSpeechCleanupCannotRearmRetiredWait(stop: Bool) async throws {
 }
 
 @Test(.actionCatalog)
-func unifiedInterruptProtocolRejectsUntrustedLocalInputAndAcceptsHost() async throws {
+func interruptProtocolRejectsLocalMessagesAndAcceptsDirectHostCall() async throws {
     let model = DecisionCloudFixture(events: [.text("ok"), .finished(.stop)])
     let context = try AgentContextRepository(
         agent: FixtureNativeChatState.agentID, scope: UUID().uuidString, state: FixtureNativeChatState())
@@ -1909,7 +1909,11 @@ func unifiedInterruptProtocolRejectsUntrustedLocalInputAndAcceptsHost() async th
     await #expect(throws: CommunicationError.unauthorized) {
         try await agent.receive(ProcessingContext(sessionID: "s", source: "user").input(.observation(signal.message())))
     }
-    try await agent.receive(ProcessingContext(sessionID: "s", source: "runtime").input(.observation(signal.message())))
+    await #expect(throws: CommunicationError.unauthorized) {
+        let input = ProcessingContext(sessionID: "s", source: "runtime").input(.observation(signal.message()))
+        try await agent.receive(input)
+    }
+    #expect(try await agent.requestInterrupt(signal, sessionID: "s") == .noTarget)
     #expect(await model.requests.isEmpty)
     #expect(await agent.status().queuedInputs == 0)
     await agent.stop()
@@ -2232,11 +2236,15 @@ func unifiedInterruptGatewayRequiresDeclaredSenderPermission() async throws {
     let input = AgentPeerTransport(manager: manager, policy: policy)
     let output = await AgentOutputRouter(
         manager: manager, requests: input, tools: ToolRegistry(), policy: policy, sink: { _ in })
+    _ = try await output.bindOutput(for: agent)
+    _ = try await output.bindOutput(for: source)
     let port = try await output.messaging(for: source.descriptor.id)
     let forbidden = try await output.messaging(for: untrusted.descriptor.id)
     let parent = AgentInput(id: "parent", sessionID: "s", payload: .text("event"))
-    try await port.publish(AssistantInterrupt().message(), parent: parent)
+    let signal = AssistantInterrupt()
+    try await port.publish(signal.message(), parent: parent)
     await input.flushPublications()
+    #expect(try await agent.requestInterrupt(signal, sessionID: "s", source: "producer") == .duplicate)
     await #expect(throws: CommunicationError.unauthorized) {
         try await forbidden.publish(AssistantInterrupt().message(), parent: parent)
     }
@@ -2281,7 +2289,7 @@ func keywordAndFinalOrderingPreservesSpeechWithoutDuplicateDecision(scenario: St
     await agent.bindFixtureInputInterruption { session in
         await probe.record()
         if scenario == "duringCleanup" { try await agent.receive(command) }
-        try await agent.receive(AssistantSessionControl.interruptSession.input(sessionID: session))
+        try await agent.applySessionControl(.interruptSession, sessionID: session)
     }
     try await agent.start()
     try await agent.receive(speechSignal(SpeechActivity(.captureStarted, generation: "capture")))

@@ -523,7 +523,7 @@ func wakeNameOrEditedKeywordInterruptsTheReplyAlreadyInProgressOnce(personalName
     let notices = Mutex<[String]>([])
     await agent.bindInterruptionFeedback { id in notices.withLock { $0.append(id) } }
     await agent.bindFixtureInputInterruption { session in
-        try await agent.receive(AssistantSessionControl.interruptSession.input(sessionID: session))
+        try await agent.applySessionControl(.interruptSession, sessionID: session)
         interruptions.withLock { $0 += 1 }
     }
     try await agent.start()

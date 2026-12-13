@@ -4,6 +4,7 @@ import ModelKit
 import StorageFiles
 import Testing
 
+@testable import Actions
 @testable import Agents
 
 actor MatchingKeywordModel: KeywordSpottingCapability, KeywordSpottingSession {
@@ -37,7 +38,7 @@ actor MatchingKeywordModel: KeywordSpottingCapability, KeywordSpottingSession {
 @Test(arguments: [false, true]) func keywordTestReportsRawHitIrrespectiveOfTail(silent: Bool) async throws {
     let model = MatchingKeywordModel()
     let session = try #require(await model.openKeywords(try SpeechKeywordLexicon.load().keywords()))
-    let trial = SpeechKeywordTest(session: session, lexicon: try SpeechKeywordLexicon.load()) {
+    let trial = SpeechKeywordTest(session: session, phrase: try SpeechKeywordLexicon.load().phrase(for:)) {
         MatchingKeywordModel(label: "en-stop", minimumSamples: 512)
     }
     let packet = Array(repeating: Float(silent ? 0 : 0.01), count: 512)
@@ -59,7 +60,8 @@ actor MatchingKeywordModel: KeywordSpottingCapability, KeywordSpottingSession {
 @Test func keywordTestReopensOnSpeechAfterAQuietGap() async throws {
     let initial = MatchingKeywordModel(label: nil)
     let next = MatchingKeywordModel()
-    let trial = SpeechKeywordTest(session: initial, lexicon: try SpeechKeywordLexicon.load(), reopen: { next })
+    let trial = SpeechKeywordTest(
+        session: initial, phrase: try SpeechKeywordLexicon.load().phrase(for:), reopen: { next })
     let audible = [Float](repeating: 0.03, count: 512)
     let quiet = [Float](repeating: 0, count: 512)
     _ = try await trial.accept(audible)

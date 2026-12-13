@@ -1,5 +1,4 @@
 import Foundation
-import StorageCache
 import StorageFiles
 
 #if os(iOS)
@@ -49,7 +48,6 @@ import StorageFiles
         private let historyUI: UIHistoryContainer
         private let devicesUI: UIDeviceSettingsContainer
         private let diagnosticsUI: UIDiagnosticsContainer
-        private let cacheStorage: CacheContainer
         private let filesStorage: FilesContainer
         let camera: any AgentCameraAccess
         private let language: @Sendable () -> String
@@ -59,7 +57,7 @@ import StorageFiles
             history: UIHistoryContainer, devices: UIDeviceSettingsContainer,
             diagnostics: UIDiagnosticsContainer, runtimeLog: (any RuntimeLogWriting)? = nil,
             repositories: @escaping @Sendable () throws -> AgentRepositories,
-            cache: CacheContainer, files: FilesContainer,
+            files: FilesContainer,
             camera: any CameraCapturing, cameraPresentation: any CameraPresenting,
             cameraUI: UICameraContainer, albumUI: UIAlbumContainer, windows: WindowState, island: IslandState,
             cameraAccess: any AgentCameraAccess, deviceAccess: any AgentDeviceAccess, facades: AgentUIFacades,
@@ -84,7 +82,6 @@ import StorageFiles
             devicesUI = devices
             diagnosticsUI = diagnostics
             self.audio = audio
-            self.cacheStorage = cache
             self.filesStorage = files
             self.repositories = repositories
             cameraDevice = camera
@@ -279,7 +276,7 @@ import StorageFiles
                 containerFailures: containerFailures, home: homeUI, log: runtimeLog,
                 assistantContainer: assistant, applicationControlContainer: applicationControl,
                 memoryContainer: memory, visionContainer: visionPerception, writerContainer: writer,
-                actionSessions: AgentActionSessions(), cache: cacheStorage,
+                actionSessions: AgentActionSessions(),
                 repositories: try repositories(),
                 cameraUI: cameraUI, albumUI: albumUI, windowsUI: windows, settingsUI: settingsUI,
                 resourcesUI: resourcesUI, devicesUI: devicesUI, historyUI: historyUI, diagnosticsUI: diagnosticsUI,
@@ -519,7 +516,8 @@ import StorageFiles
             _ = try await applicationControl.modelResourcesWorkflow.restoreSource()
             try await applicationControl.settingsControls.restore()
             let prepared = try await VoiceInteractionSession(
-                home: homeUI, diagnostics: diagnosticsUI, language: languageModels, speech: speechModels,
+                home: homeUI, diagnostics: diagnosticsUI, speech: speechModels,
+                reportSpeechFailure: containerFailures.sink(module: "actions"),
                 audio: audio, runtime: runtime(),
                 perceptionContainer: speechPerception,
                 progress: progress)

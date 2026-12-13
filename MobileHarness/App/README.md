@@ -69,6 +69,8 @@ ApplicationContainer retains the unique business root. Actions owns Camera previ
 
 ## Responsibility boundaries
 
+The voice lifecycle adapter forwards the same Actions SpeechReplySession to playback that the Assistant uses for preparation. App binds the reporting and native service ports. Speech owns transient PCM and recognition resources, while Storage supplies saved audio files and persistent preferences.
+
 ApplicationPresentation.prepare requires AppComposition bootstrap; it never starts a module independently. SpeechPerception publishes a complete session presentation capability with stable identity; App adapts it to UI interfaces without reconstructing readiness from optional fields.
 
 Agents declares foreground model requirements. ModelKit returns preparation steps with native readiness and warmup semantics. App owns activation by scene/home visibility, interaction gating, the generic preparation worker and structural UI-state adaptation. The Actions Shell owns execution resource admission and leases. The role's execution port submits the invocation and returns its result. Model error publication classification belongs to Agents' failure channel, while App injects error sinks and structurally projects module errors.

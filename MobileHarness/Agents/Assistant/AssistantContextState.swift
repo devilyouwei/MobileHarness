@@ -6,11 +6,6 @@ import struct Actions.ForegroundTaskJournal
 
 public struct AssistantContextState: AssistantChatState {
     public static let usesActionTree = true
-    public static func sessionControl(_ message: AgentMessage) throws -> AssistantChatControl? {
-        guard message.contract == AssistantSessionControl.contract else { return nil }
-        guard let control = message.assistantControl else { throw CommunicationError.invalidPayload }
-        return control == .cancelSession ? .close : .interrupt
-    }
     public static let agentID = AgentID.assistant
     public static let configurationName = "Assistant"
     public static func runtimeCapabilities(_ capabilities: CapabilityRegistry) throws -> CapabilityRegistry {

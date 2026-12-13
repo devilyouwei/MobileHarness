@@ -7,19 +7,27 @@ public struct VoiceSegmentation: Sendable {
         public let offset: Int
         public let sampleCount: Int
         public let onsetCandidate: Bool
-        let speaking: Bool
-        let pcm: [Float]
-        var voiced = false
+        package let speaking: Bool
+        package let pcm: [Float]
+        package var voiced = false
     }
     public let streamEvents: [VoiceStreamEvent]
     public let isSpeaking: Bool
     public let probability: Float
     public let windows: [Window]
-    let levelGates: SpeechLevelAdmission.Gates
+    package let levelGates: SpeechLevelAdmission.Gates
 }
 
 /// Bounded input policy around an abstract VAD session. Never imports a concrete model or audio hardware.
 public actor VoiceActivitySegmenter {
+    package static func open(
+        using vad: any VoiceActivityCapability, endpointConfirmation: (any SpeechEndpointCapability)?
+    ) async throws -> VoiceActivitySegmenter {
+        let session = try await vad.detectVoiceActivity(
+            format: AudioFormat(sampleRate: 16000, channels: 1, encoding: .float32))
+        return VoiceActivitySegmenter(session: session, endpointConfirmation: endpointConfirmation)
+    }
+
     private static let endpointWindowSamples = 128_000
     private static let logger = Logger(subsystem: "dev.mobileharness", category: "SpeechEndpoint")
     private let session: any VoiceActivitySession
@@ -166,7 +174,7 @@ public actor VoiceActivitySegmenter {
 
     public func reset() async throws { try await reset(requireFreshOnset: false) }
 
-    func reset(requireFreshOnset: Bool, acceptedTranscript: Bool = false) async throws {
+    package func reset(requireFreshOnset: Bool, acceptedTranscript: Bool = false) async throws {
         guard !closed else { throw CapabilityError.sessionClosed }
         guard !busy else { throw CapabilityError.inputBusy }
         busy = true
@@ -179,7 +187,7 @@ public actor VoiceActivitySegmenter {
         policy.resetLevelTurn(acceptedTranscript: acceptedTranscript)
         clearTurnAudio()
     }
-    func resetLevelCalibration() { policy.resetLevelCalibration() }
+    package func resetLevelCalibration() { policy.resetLevelCalibration() }
 
     public func cancel() async {
         closed = true

@@ -27,7 +27,7 @@ The foreground task lifecycle anchors Task.begin to the originating input and mo
 | [AssistantHistoryProjection.swift](AssistantHistoryProjection.swift) | Durable history reconstruction and private request selection. |
 | [AssistantChatTaskCommunication.swift](AssistantChatTaskCommunication.swift) | Directed task communication: receiving tasks and reports, `send` delivery and rejection. A directed Writer question updates the matching task view and returns a receipt. Received terminal publications settle only matching tracked delegations. |
 | [AssistantChatPeerEvents.swift](AssistantChatPeerEvents.swift) | Peer events, completion facts and the peer task notice queue. |
-| [AssistantSessionControl.swift](AssistantSessionControl.swift) | Runtime cleanup/close message and typed decoding. |
+| [AssistantSessionControl.swift](AssistantSessionControl.swift) | Direct worker operations for interrupting a reply or closing a session, with stable audit encoding. |
 
 The [speech interruption workflow](../Input/AssistantSpeechInterruption.swift) installs the dispatch barrier. With active listening consent, the worker also records the start of 64 actual VAD windows. ExecutionSession joins the old generation and receives cleanup settlement from the local execution adapter while speech intake keeps running. The worker retains existing onset and ASR as well as onsets starting through window 64. Later onsets use ordinary admission and stay outside the released batch. Cleanup may delay dispatch while the onset boundary stays fixed. A replacement capture restarts the count.
 

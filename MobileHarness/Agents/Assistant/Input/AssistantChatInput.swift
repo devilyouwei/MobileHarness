@@ -217,10 +217,6 @@ extension AssistantChatWorker {
         }
         if case .event = input.payload { throw HarnessError.unsupportedInput }
         guard !input.metadata.expired else { throw CommunicationError.expired }
-        if case .observation(let message) = input.payload, let control = try State.sessionControl(message) {
-            try await receiveHostSessionControl(control, message: message, input: input)
-            return
-        }
         try await admitInput(input, semantic: semantic, awakened: awakened, arrival: arrival)
     }
 

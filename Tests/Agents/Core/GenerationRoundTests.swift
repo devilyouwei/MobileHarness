@@ -1519,6 +1519,7 @@ func generationRoundUsesBusinessOutputRatherThanAcknowledgment(_ route: String, 
 func hostCancellationTerminalStopsAdmittedActionThroughActualGateway(_ alreadySealed: Bool) async throws {
     let gate = CancellableRoundGate()
     let harness = try await roundHarness(action: true, toolCount: 0, handler: { _ in try await gate.run() })
+    let agent = try #require(harness.agent as? AssistantAgent)
     let input = AgentInput(
         id: UUID().uuidString, sessionID: UUID().uuidString,
         payload: .text("cancel active action"))
@@ -1528,8 +1529,7 @@ func hostCancellationTerminalStopsAdmittedActionThroughActualGateway(_ alreadySe
         var seals = harness.log.seals.stream.makeAsyncIterator()
         _ = await seals.next()
     }
-    async let model: Void = harness.agent.receive(
-        AssistantSessionControl.cancelSession.input(sessionID: input.sessionID))
+    async let model: Void = agent.applySessionControl(.cancelSession, sessionID: input.sessionID)
     async let calls: Void = harness.gateway.cancelCalls(for: harness.agent, sessionID: input.sessionID)
     _ = try await (model, calls)
     try await pump.value
@@ -1628,14 +1628,14 @@ func rollingModelContextKeepsIntentAndWholeLatestNativeResultBlock(stateImages: 
 func hostCancellationJoinsDirectNativeToolWithoutWaitingForItsRoundBoundary() async throws {
     let gate = CancellableRoundGate()
     let harness = try await roundHarness(action: false, toolCount: 1, handler: { _ in try await gate.run() })
+    let agent = try #require(harness.agent as? FixtureNativeAgent)
     let input = AgentInput(
         id: UUID().uuidString, sessionID: UUID().uuidString,
         payload: .text("interrupt native work"))
     let pump = try await harness.start(input)
     await gate.waitUntilEntered()
     async let calls: Void = harness.gateway.cancelCalls(for: harness.agent, sessionID: input.sessionID)
-    async let model: Void = harness.agent.receive(
-        AssistantSessionControl.cancelSession.input(sessionID: input.sessionID))
+    async let model: Void = agent.applySessionControl(.cancelSession, sessionID: input.sessionID)
     _ = try await (calls, model)
     try await pump.value
     #expect(await gate.cleaned)
@@ -2125,7 +2125,7 @@ func fullDuplexInterruptSettlesOldActionAndRetainsQueuedInput(cleanupConfirmed: 
     try await agent.receive(activity(SpeechActivity(.captureStarted, generation: capture)))
     await agent.bindInputInterruption { scope, id in
         async let outputs: Void = harness.gateway.cancelCalls(for: agent, sessionID: scope, interruptionID: id)
-        try await agent.receive(AssistantSessionControl.interruptSession.input(sessionID: scope))
+        try await agent.applySessionControl(.interruptSession, sessionID: scope)
         try await agent.interruptionGenerationJoined(id)
         try await outputs
     }

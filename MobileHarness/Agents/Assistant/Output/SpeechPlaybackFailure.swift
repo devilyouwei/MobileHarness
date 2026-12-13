@@ -1,5 +1,7 @@
 import Foundation
-import StorageCache
+
+import enum Actions.AudioCacheError
+import enum Actions.SpeechSynthesisError
 
 /// Applied only at the host playback boundary, after audio cleanup.
 public enum SpeechPlaybackFailure {

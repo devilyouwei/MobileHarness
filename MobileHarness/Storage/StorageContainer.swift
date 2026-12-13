@@ -1,12 +1,10 @@
 import Foundation
-import StorageCache
 @_exported import StorageCore
 import StorageDatabase
 import StorageFiles
 
 /// Owns the storage graph. Backend selection and application ordering remain in App.
 public actor StorageContainer {
-    public nonisolated let cache: CacheContainer
     public nonisolated let database: any DatabaseStorage
     public nonisolated let files: FilesContainer
     private var startup: Task<Void, any Error>?
@@ -20,17 +18,13 @@ public actor StorageContainer {
         self.failures = failures
         self.database = database
         self.files = files
-        cache = CacheContainer(failures: failures)
     }
 
     public func statistics() async -> StorageStatistics {
-        let cache = await cache.statistics()
         let files = files.statistics()
         return StorageStatistics(
             ready: ready, closed: closed, stopped: stopped, failed: failed,
-            cacheEntries: cache.entries, cacheBytes: cache.bytes, cacheCapacityBytes: cache.capacityBytes,
-            audioScopes: cache.audioScopes, cameraImages: cache.cameraImages, cameraImageBytes: cache.cameraImageBytes,
-            closingScopes: cache.closingScopes, cacheClosed: cache.closed, fileHandles: files.files,
+            fileHandles: files.files,
             documents: files.documents, filesClosed: files.closed, databasePhase: await database.phase.rawValue)
     }
     public func start() async throws(StorageFailure) {
@@ -40,7 +34,7 @@ public actor StorageContainer {
             if let startup {
                 task = startup
             } else {
-                task = Task { [database, files, cache] in
+                task = Task { [database, files] in
                     do {
                         try Task.checkCancellation()
                         try files.start()
@@ -48,7 +42,6 @@ public actor StorageContainer {
                         try Task.checkCancellation()
                     } catch {
                         let primary = error
-                        await cache.close()
                         await files.close()
                         var cleanup: [any Error] = []
                         do { try await database.stop() } catch { cleanup.append(error) }
@@ -86,14 +79,12 @@ public actor StorageContainer {
             closed = true
             ready = false
             startup?.cancel()
-            cache.beginClosing()
             files.beginClosing()
-            let task = Task { [startup, database, files, cache] in
+            let task = Task { [startup, database, files] in
                 let closingDatabase = Task { try await database.stop() }
-                async let closingCache: Void = cache.close()
                 async let closingFiles: Void = files.close()
                 let result = await startup?.result
-                _ = await (closingCache, closingFiles)
+                await closingFiles
                 var errors: [any Error] = []
                 do { try await closingDatabase.value } catch { errors.append(error) }
                 if case .failure(let failure as StorageFailure) = result {
@@ -120,14 +111,6 @@ public struct StorageStatistics: Sendable {
     public let closed: Bool
     public let stopped: Bool
     public let failed: Bool
-    public let cacheEntries: Int
-    public let cacheBytes: Int
-    public let cacheCapacityBytes: Int
-    public let audioScopes: Int
-    public let cameraImages: Int
-    public let cameraImageBytes: Int
-    public let closingScopes: Int
-    public let cacheClosed: Bool
     public let fileHandles: Int
     public let documents: Int
     public let filesClosed: Bool

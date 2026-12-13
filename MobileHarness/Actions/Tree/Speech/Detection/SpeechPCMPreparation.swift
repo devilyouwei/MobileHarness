@@ -3,7 +3,7 @@ import ModelKit
 import PlatformKit
 
 /// Capture-scoped preprocessing; no device activation, playback gating or independent PCM queue.
-actor SpeechPCMPreparation {
+package actor SpeechPCMPreparation {
     private static let conversionChunk = 8192
     private let enhancementFormat: AudioFormat
     private let modelFormat: AudioFormat
@@ -16,21 +16,21 @@ actor SpeechPCMPreparation {
     private var outputSamples = 0
     private var generation: UInt64 = 0
     private var busy = false
-    init(enhancement: (any SpeechEnhancementCapability)?) throws {
+    package init(enhancement: (any SpeechEnhancementCapability)?) throws {
         enhancementFormat = try AudioFormat(sampleRate: 48000, channels: 1, encoding: .float32)
         modelFormat = try AudioFormat(sampleRate: 16000, channels: 1, encoding: .float32)
         downsample = try StreamingMonoPCMResampler(outputSampleRate: 16000)
         upsample = try StreamingMonoPCMResampler(outputSampleRate: 48000)
         self.enhancement = enhancement.map { WindowedSpeechEnhancement(capability: $0) }
     }
-    func configure(enabled: Bool) async throws {
+    package func configure(enabled: Bool) async throws {
         guard !enabled || enhancement != nil else {
             throw CapabilityError.unavailable("Speech enhancement is unavailable")
         }
         self.enabled = enabled
         await reset()
     }
-    func reset() async {
+    package func reset() async {
         generation &+= 1
         origin = nil
         highSamples = 0
@@ -39,7 +39,7 @@ actor SpeechPCMPreparation {
         await downsample.reset()
         await enhancement?.reset()
     }
-    func process(_ frame: MicrophoneFrame, timestamp: TimeInterval) async throws -> [AudioFrame] {
+    package func process(_ frame: MicrophoneFrame, timestamp: TimeInterval) async throws -> [AudioFrame] {
         guard !busy else { throw CapabilityError.inputBusy }
         busy = true
         defer { busy = false }

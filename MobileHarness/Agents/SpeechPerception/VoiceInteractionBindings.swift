@@ -1,22 +1,22 @@
+import struct Actions.SpeechReplySession
+
 #if os(iOS)
     import FunctionContracts
     import AgentCore
     import Foundation
     import ModelKit
     import PlatformKit
-    import StorageCache
 
     /// Immutable service slices; session owners cannot reach unrelated application facilities.
     @MainActor
     struct VoiceRuntimeDependencies {
-        let cache: CacheContainer
         let manager: AgentManager
         let output: AgentOutputRouter
         let reportFailure: @Sendable (String, String, any Error) -> Void
         let interactionSessionID: String
         let startInteraction: @MainActor () async throws -> Void
         let cancelReply: @MainActor () async throws -> Void
-        let startSpeech: (any SpeechSynthesisCapability, AudioCache) async throws -> Void
+        let startSpeech: (SpeechReplySession) async throws -> Void
         let stopSpeech: () async -> Void
         let preparePlayback: @Sendable (String, String?, String, String) async throws -> Void
         let playbackChanged: @Sendable (String, Bool, ContinuousClock.Instant) async -> Void
@@ -43,17 +43,14 @@
             self.spectrum = spectrum
             self.perception = perception
         }
-        func audioStore() async throws -> AudioCache {
-            try await runtime.cache.audioScope(runtime.interactionSessionID)
-        }
         func startInteraction() async throws { try await runtime.startInteraction() }
         func start(
             _ recognition: any SpeechRecognitionCapability, vad: any VoiceActivityCapability,
             enhancement: any SpeechEnhancementCapability, keywordSpotting: (any KeywordSpottingCapability)?,
-            endpointConfirmation: (any SpeechEndpointCapability)?, synthesis capability: any SpeechSynthesisCapability,
-            input: any AudioCaptureObserving, store: AudioCache
+            endpointConfirmation: (any SpeechEndpointCapability)?, replies: SpeechReplySession,
+            input: any AudioCaptureObserving
         ) async throws -> any VoicePerceptionHandling {
-            try await runtime.startSpeech(capability, store)
+            try await runtime.startSpeech(replies)
             return try await perception.start(
                 recognition: recognition, vad: vad, enhancement: enhancement, keywordSpotting: keywordSpotting,
                 endpointConfirmation: endpointConfirmation, input: input,
@@ -63,7 +60,6 @@
             var errors: [any Error] = []
             do { try await perception.endSession() } catch { errors.append(error) }
             await runtime.stopSpeech()
-            await runtime.cache.closeAudioScope(runtime.interactionSessionID)
             if let primary = errors.first {
                 throw AgentFailure(
                     component: "speech", operation: "stop", underlying: primary,

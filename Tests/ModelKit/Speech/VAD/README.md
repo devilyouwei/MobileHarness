@@ -14,14 +14,14 @@ Local model fixtures use flat Models directories: Silero and Nemotron. Required 
 
 Isolated adapter fixtures explicitly import ModelManagement SPI to own test lifecycle; production adapters receive their context from the manager.
 
-VoiceActivitySegmenter is owned by Agents/SpeechPerception; these segmentation regression tests import Agents alongside ModelKit. No model source is duplicated.
+VoiceActivitySegmenter is owned by Actions/Tree/Speech/Detection. The segmentation fixtures exercise it alongside ModelKit. No model source is duplicated.
 
-SDK boundary tests use caller-selected resampler rates and distinct model/storage PCM contracts.
+SDK boundary tests use caller-selected resampler rates and distinct model and playback PCM contracts.
 
 
-## 文件归属
+## Files
 
-- [Energy](Energy/README.md)：所属子能力的测试与资源。
+- [Energy](Energy/README.md) covers energy fixtures and resources.
 - [SileroTests.swift](SileroTests.swift)
 
-语音增强 DSP 与窗口处理回归归 [Enhancement](../Enhancement/README.md)，保留原 SileroTests 编译 target。
+[Enhancement](../Enhancement/README.md) owns the DSP and windowing regressions compiled in the SileroTests target.

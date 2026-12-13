@@ -494,7 +494,7 @@ let package = Package(
                 "AgentCore", "Gateway", "Agents", "Actions", "FunctionContracts", "ExecutionRuntime", "CallRuntime",
                 "ModelKit",
                 "Storage", "AppStorage", "StorageFiles", "StorageDatabase", "StorageCore",
-                "StorageChat", "StorageCache", "StorageTasks", "StorageMedia", "StorageDevices",
+                "StorageChat", "StorageTasks", "StorageMedia", "StorageDevices",
                 "StorageSQLite", "UI", "AppLifecycle",
                 "ModelKitAppleSpeech", "ModelKitRuntime", "ModelKitDefaults", "ModelKitHub",
                 "ModelKitSilero", "ModelKitNemotron", "ModelKitMossNano", "ModelKitKokoro",
@@ -502,7 +502,6 @@ let package = Package(
             ]),
         .library(name: "StorageCore", targets: ["StorageCore"]),
         .library(name: "StorageChat", targets: ["StorageChat"]),
-        .library(name: "StorageCache", targets: ["StorageCache"]),
         .library(name: "StorageTasks", targets: ["StorageTasks"]),
         .library(name: "StorageMedia", targets: ["StorageMedia"]),
         .library(name: "StorageDevices", targets: ["StorageDevices"]),
@@ -625,7 +624,7 @@ let package = Package(
             dependencies: [
                 "BehaviorDefinitions", "CallRuntime", "ExecutionRuntime", "FunctionContracts",
                 "ModelKit",
-                "ModelKitDefaults", "ModelKitOpenAI", "ModelKitRuntime", "PlatformKit", "StorageCache",
+                "ModelKitDefaults", "ModelKitOpenAI", "ModelKitRuntime", "PlatformKit",
                 "StorageChat", "StorageCore", "StorageDevices", "StorageFiles", "StorageDatabase", "StorageMedia", "UI",
             ],
             path: "MobileHarness/Actions",
@@ -641,7 +640,7 @@ let package = Package(
             name: "Agents",
             dependencies: [
                 "Actions", "AgentCore", "FunctionContracts", "Gateway", "ModelKit",
-                "ModelKitDefaults", "ModelKitRuntime", "PlatformKit", "StorageCache", "StorageChat",
+                "ModelKitDefaults", "ModelKitRuntime", "PlatformKit", "StorageChat",
                 "StorageCore", "StorageDevices", "StorageFiles", "StorageMedia", "StorageTasks", "UI",
             ],
             path: "MobileHarness/Agents",
@@ -669,12 +668,9 @@ let package = Package(
         .target(
             name: "StorageCore", dependencies: [], path: "MobileHarness/Storage",
             exclude: [
-                "AGENTS.md", "README.md", "StorageContainer.swift", "Cache", "Files", "Database",
-                "Support/README.md", "Support/Contracts/README.md", "Support/Memory/README.md",
-            ], sources: ["StorageFailure.swift", "Support/Contracts", "Support/Memory"]),
-        .target(
-            name: "StorageCache", dependencies: ["StorageCore"], path: "MobileHarness/Storage/Cache",
-            exclude: ["README.md", "Audio/README.md"]),
+                "AGENTS.md", "README.md", "StorageContainer.swift", "Files", "Database",
+                "Support/README.md", "Support/Contracts/README.md",
+            ], sources: ["StorageFailure.swift", "Support/Contracts", "Support/StorageOperationGate.swift"]),
         .target(
             name: "StorageFiles", dependencies: ["StorageCore"], path: "MobileHarness/Storage/Files",
             exclude: ["README.md"]),
@@ -695,15 +691,15 @@ let package = Package(
             ]),
         .target(
             name: "Storage",
-            dependencies: ["StorageCore", "StorageCache", "StorageFiles", "StorageDatabase"],
+            dependencies: ["StorageCore", "StorageFiles", "StorageDatabase"],
             path: "MobileHarness/Storage",
-            exclude: ["AGENTS.md", "README.md", "StorageFailure.swift", "Cache", "Files", "Database", "Support"],
+            exclude: ["AGENTS.md", "README.md", "StorageFailure.swift", "Files", "Database", "Support"],
             sources: ["StorageContainer.swift"]),
         .target(
             name: "AppStorage",
             dependencies: [
                 "Actions",
-                "Storage", "StorageCore", "StorageCache", "StorageFiles", "StorageDatabase",
+                "Storage", "StorageCore", "StorageFiles", "StorageDatabase",
                 "StorageSQLite", "PlatformKit", "UI", "Agents", "Gateway", "ModelKit", "ModelKitDefaults",
                 .product(name: "FactoryKit", package: "Factory"),
             ],
@@ -838,7 +834,7 @@ let package = Package(
         organizedTestTarget(
             name: "SileroTests",
             dependencies: [
-                "ModelKit", "ModelKitDeepFilterNet3", "ModelKitSilero", "ModelKitNemotron", "ModelKitKokoro", "Agents",
+                "ModelKit", "ModelKitDeepFilterNet3", "ModelKitSilero", "ModelKitNemotron", "ModelKitKokoro", "Actions",
                 "PlatformKit",
             ]),
         .target(
@@ -875,7 +871,7 @@ let package = Package(
                 "AppLifecycle", "UI",
                 "AgentCore", "Gateway", "Agents", "Actions", "FunctionContracts", "ExecutionRuntime", "CallRuntime",
                 "ModelKit", "ModelKitOpenAI", "ModelKitRuntime", "ModelKitAppleLLM", "ModelKitD3", "ModelKitCoreAI",
-                "StorageChat", "StorageCache", "StorageTasks", "StorageMedia", "StorageDevices", "StorageSQLite",
+                "StorageChat", "StorageTasks", "StorageMedia", "StorageDevices", "StorageSQLite",
                 "PlatformKit",
             ]),
         organizedTestTarget(

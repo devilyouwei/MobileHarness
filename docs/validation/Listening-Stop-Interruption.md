@@ -4,6 +4,28 @@ Validation used Xcode 27.2 and Swift 6.4.2 on December 1, 2026. See the [behavio
 
 ## Engineering checks
 
+### Post-migration cleanup (2026-12-13)
+
+The 109 focused speech tests passed after removing the audio-ID-only registration path. Registration rejected a foreign session or input and then accepted the correct identity for the same execution. The storage failure reporting test passed using a missing repository record. The module checks, 27 script tests, Swift formatting, property-list validation and all five iOS simulator builds passed.
+
+The cleanup run of ./scripts/check.sh exited 1. All 64 scheduler seeds passed, but writerCompletesTwentyTasksWhileProgressReportsAreDropped reported .incomplete in the 1,307-test integration stage. Its isolated rerun passed in 18.466 seconds. All 223 runtime tests passed. No Writer or scheduler implementation or timeout was changed. Research tools, real models and device acceptance were not run.
+
+### Speech execution and storage ownership (2026-12-13)
+
+The focused Swift Testing run passed 109 tests from SpeechPlaybackTests, VoiceTests, SpeechEnhancementWorkflowTests, SpeechKeywordProbeTests and the audio failure boundary. These fixtures covered independent FIFO production and playback, stale handles after restart, isolation between sessions sharing an input ID, late reader errors, byte reclamation, overflow, joined cleanup, recognition recovery and keyword detection. Queued and completed audio survived the former sixty-second deadline.
+
+All five simulator schemes in ./scripts/build-ios.sh built successfully. The boundary checker, 27 script tests, Swift formatting and property-list checks passed. The separate runtime stage passed 223 automated tests. The migration run of ./scripts/check.sh exited 1 with one issue in 1,307 integration tests. Seed 38 of randomizedTreeSchedulesSettleAndKeepTheirOrdering exceeded 60 seconds in the integration suite and in a focused rerun. One standalone run passed all 64 seeds. The fixture uses synthetic channels and a timed handler. No scheduler changes were made.
+
+No research runner regressions, real-model matrix, native UI acceptance or physical-device acoustic checks were run for this migration.
+
+### Listening Tool execution context (2026-12-13)
+
+Seven focused fixture tests passed for UI press, consent changes, capture replacement, stale or forged input, lifecycle revocation and request correlation. The updated capture-end regression verified distinct execution IDs, session, source, parent, root, generation and revision. All five iOS simulator schemes built successfully.
+
+`./scripts/check.sh` exited 1. The 1,312-test integration run reported one failure. The Actions scheduler test `randomizedTreeSchedulesSettleAndKeepTheirOrdering` exceeded 60 seconds on seed 38 both in the suite and on an isolated rerun. The 223 live runtime tests, 27 offline Python checks, boundary checks, formatting and plist validation passed. Research regressions, real models and device acceptance were not run.
+
+### Original stop checks (2026-12-01)
+
 The focused Swift run passed 17 cases across four tests. The fixtures covered gesture stop with an active reply, stopping during the continuation window, the listening Action's consent update, reopening before an earlier cancellation, rejection of stale consent, and release of queued text. The test waited for the production 10-second watchdog using synthetic capture events. One recovery notice appeared and closing listening dismissed it. Existing window, ASR settlement and capture replacement cases passed. ApplicationControl recorded the capture diagnostic without adding a generic Toast. A second run passed two existing consent revocation tests, and the built AppWorkflowTests bundle passed five additional capture recovery tests.
 
 `./scripts/check.sh` passed the source and module-boundary stage, then exited at `Invalid production model catalog` before running Swift tests. The validation script expects an allowlist that omits `kokoro-82m`, `smart-turn` and `zipformer-kws`, all already present in the committed catalog. The focused Swift run, changed-file Swift format lint, diff whitespace check, plist lint and eight offline engineering Python checks passed independently.

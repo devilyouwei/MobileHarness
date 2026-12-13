@@ -7,8 +7,7 @@ public struct AssistantSignalPreprocessor: SignalPreprocessor {
         switch input.payload {
         case .text: return .enqueue(priority: 0)
         case .observation(let message):
-            return ["assistant.control", AssistantInterrupt.contract].contains(message.contract)
-                ? .control : .enqueue(priority: 0)
+            return message.contract == AssistantInterrupt.contract ? .control : .enqueue(priority: 0)
         default: throw HarnessError.unsupportedInput
         }
     }

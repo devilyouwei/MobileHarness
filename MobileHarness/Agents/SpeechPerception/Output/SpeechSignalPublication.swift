@@ -4,8 +4,9 @@ import FunctionContracts
 import ModelKit
 import OSLog
 import PlatformKit
-import StorageCore
 import UI
+
+import struct Actions.VoiceSegmentation
 
 extension SpeechPerceptionAgent {
     func preview(_ text: String) async throws {
@@ -51,16 +52,18 @@ extension SpeechPerceptionAgent {
             reportError(error, input: input)
         }
     }
-    /// Owns recognition phase and its local presentation.
-
     // MARK: - Output
 
     func emit(_ output: AgentOutput, input: AgentInput) throws {
+        try emit(output, context: input.context, taskScope: input.taskScope)
+    }
+
+    func emit(_ output: AgentOutput, context: ProcessingContext, taskScope: AgentTaskScope? = nil) throws {
         outputSequence += 1
         switch continuation.yield(
             OutputEnvelope(
-                source: descriptor.id, context: input.context, output: output, sequence: outputSequence,
-                taskScope: input.taskScope))
+                source: descriptor.id, context: context, output: output, sequence: outputSequence,
+                taskScope: taskScope))
         {
         case .enqueued: return
         case .dropped, .terminated: throw HarnessError.queueFull

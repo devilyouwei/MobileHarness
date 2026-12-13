@@ -33,7 +33,7 @@ flowchart TB
         UI["UI<br/>Interaction and presentation"]:::ui
         P["PlatformKit<br/>Native I/O and observations"]:::platform
         M["ModelKit<br/>Inference and resources"]:::model
-        S["Storage<br/>Cache, files and records"]:::storage
+        S["Storage<br/>Files and records"]:::storage
     end
     App -.->|"owns module lifetimes"| Behavior
     App -.->|"constructs and injects"| Foundations
@@ -114,7 +114,7 @@ MobileHarness/
 ├── UI/            # Independent interaction and presentation capability
 ├── PlatformKit/   # Independent native and device capability
 ├── ModelKit/      # Independent inference and model-resource capability
-├── Storage/       # Independent cache, file and database capability
+├── Storage/       # Independent file and database capability
 └── Resources/     # App-level assets and privacy declarations
 ```
 
@@ -244,7 +244,7 @@ Inversion of Control (IoC) separates dependency assembly from capability use. Ap
 | UIContainer           | Home, Camera, Settings, ModelResources, Navigation, Album, History, Devices, Diagnostics, Window, Web, Island and RuntimeLog                                                  |
 | PlatformContainer     | AudioContainer, VisionContainer and ConnectivityContainer                                                                                               |
 | ModelContainer        | ModelLanguageContainer, ModelSpeechContainer, ModelVisionContainer and ModelArtifactsContainer                                                          |
-| StorageContainer      | CacheContainer, FilesContainer and the injected DatabaseStorage backend interface                                                                       |
+| StorageContainer      | FilesContainer and the injected DatabaseStorage backend interface                                                                       |
 
 Agents separates root host/execution contracts from Support adapters and role-owned orchestration. App binds those public contracts; the [Agents design](Agents/README.md#root-source-ownership) owns internal source placement and catalog assembly.
 
@@ -937,31 +937,34 @@ sequenceDiagram
     G->>X: forward listening Tool request
     X->>P: authorize and start capture
     P-->>S: direct ordered PCM observation
-    S->>S: validate PCM and select mono/W
+    S->>X: prepare validated mono/W audio
     P-->>S: latest microphone frame for the input meter
     Note over S: Meter updates run alongside ordered speech processing
     opt Denoising enabled for this capture
-        S->>M: 48 kHz enhancement input
-        M-->>S: enhanced PCM or explicit failure
+        X->>M: 48 kHz enhancement input
+        M-->>X: enhanced PCM or explicit failure
     end
-    S->>S: stateful 16 kHz conversion / capture-time slices
+    X->>X: stateful 16 kHz conversion / capture-time slices
     S->>P: read native playback intervals
-    S->>M: VAD and ASR with playback-aware onset
-    M-->>S: VAD and recognition output
+    X->>M: VAD and ASR with playback-aware onset
+    M-->>X: VAD and recognition output
+    X-->>S: segmented audio and progress
     S-->>G: VAD onset, capture and window progress
     G-->>A: deliver VAD facts
     opt Zipformer enabled on full-duplex capture
-        S->>M: probe the same voiced PCM
-        M-->>S: keyword match
+        X->>M: probe the same voiced PCM
+        M-->>X: keyword match
+        X-->>S: candidate and timestamp
         S-->>G: keywordMatched
         G-->>A: deliver keyword fact
     end
+    X-->>S: transcript preview
     S-->>G: ASR partial for explicit subscribers
     opt Silence endpoint and Smart Turn selected and ready
-        S->>M: Score the current turn tail
-        M-->>S: End-of-turn probability
+        X->>M: Score the current turn tail
+        M-->>X: End-of-turn probability
     end
-    S->>S: Continue the recognition turn or finalize transcript / direction
+    X-->>S: endpoint and final transcript
     S->>G: tool.call for final caption and seal
     G->>X: forward caption requests
     S-->>G: ASR final with text, empty result or failure
@@ -971,15 +974,15 @@ sequenceDiagram
     X->>UI: present spectrum / diagnostic facts
 ```
 
-SpeechPerception owns consent, route-aware listening policy and the recognition turn, using ModelKit for VAD, optional end-of-turn scoring and ASR. Actions coordinates microphone permission, capture readiness and shutdown through PlatformKit. PlatformKit owns the native capture generation, which SpeechPerception uses to fence its audio subscription. Read subscriptions alone do not open the microphone. Immutable native PCM reaches the role directly without Signal JSON re-encoding.
+SpeechPerception owns consent, route-aware listening policy and authenticated publication. Speech.Detection manages recognition turns and calls ModelKit for VAD, optional end-of-turn scoring and ASR. Actions coordinates microphone permission, capture readiness and shutdown through PlatformKit. PlatformKit owns the native capture generation, which SpeechPerception uses to fence its audio subscription. Read subscriptions alone do not open the microphone. Immutable native PCM reaches the role directly without Signal JSON re-encoding.
 
-SpeechPerception selects mono/W from validated native PCM and owns capture-scoped preprocessing: optional 48 kHz ModelKit enhancement, then stateful conversion to 16 kHz for the shared VAD/ASR path. The durable denoising preference is snapshotted when capture observation starts. PlatformKit retains native Voice Processing and echo cancellation; spatial measurements use the original capture. Processing stays in the single ordered PCM consumer, without a second native queue. Enabled enhancement failure is reported through perception recovery rather than silently bypassed. See [preprocessing](Agents/SpeechPerception/README.md#optional-speech-enhancement) and the [enhancement contract](ModelKit/Speech/Enhancement/README.md).
+SpeechPerception passes validated mono/W audio to Speech.Detection for capture-scoped preprocessing with optional 48 kHz ModelKit enhancement, then stateful conversion to 16 kHz for the shared VAD/ASR path. The durable denoising preference is snapshotted when capture observation starts. PlatformKit retains native Voice Processing and echo cancellation; spatial measurements use the original capture. Processing stays in the single ordered PCM consumer, without a second native queue. Enabled enhancement failure is reported through perception recovery rather than silently bypassed. See [preprocessing](Agents/SpeechPerception/README.md#optional-speech-enhancement) and the [enhancement contract](ModelKit/Speech/Enhancement/README.md).
 
 Speech.setListening uses the direct Actions interface. The voice execution owner calls the neutral perception policy port and directly applies its revision, without recursively scheduling another Action. Stop revokes consent and joins native capture cleanup without cancelling and joining its own reply execution. Reply completion cannot renew consent; a fresh screen hold or explicit user start is required. The owning [Listening design](Actions/Tree/Speech/README.md) defines the local lifecycle and failure details.
 
 SpeechPerception validates capture layout, rate and sequence before preparing model input. VAD and capture-scoped adaptive level gates jointly admit speech to ASR. It publishes VAD capture, onset and progress, ASR partial and final, and Zipformer keyword matches in the interaction session. Assistant subscribes to VAD, ASR final and keyword matches. A final can carry empty text or a recognition failure. Sound-source observations use their own channel. See [SpeechPerception](Agents/SpeechPerception/README.md).
 
-The speech facts follow PlatformKit → SpeechPerception → Gateway → Assistant. VAD, ASR and keywords use separate channels. UI shows user and reply captions independently. See [Assistant full-duplex interaction](#assistant-full-duplex-interaction) for how the Assistant uses these facts.
+SpeechPerception passes native PCM to Speech.Detection and publishes the resulting facts through Gateway to Assistant. VAD, ASR and keywords use separate channels. UI shows user and reply captions independently. See [Assistant full-duplex interaction](#assistant-full-duplex-interaction) for how the Assistant uses these facts.
 
 The Speech App reflects the Boolean reply gate through `Speech.speaking`. A current acoustic name match can open the gate and interrupt an active reply according to two independent saved preferences. SpeechPerception separates continuous enrollment audio into three VAD-delimited takes. After explicit save, it compares the live encoder stream with the three validated templates. The Assistant reads the confirmed written name for its model requests. In quiet, the selected Decision also judges final ASR for semantic wake. The wake agreement can include an exact phrase. A current positive result enables listening and admits the same utterance once. A negative result or failure preserves quiet. Storage records judgments in `listening_dialogs`. See [Assistant input](Agents/Assistant/Input/README.md#speaking-and-quiet).
 
@@ -995,7 +998,6 @@ Actions retires failed capture and owns one bounded recovery attempt per explici
 sequenceDiagram
     box rgb(240,234,255) Agents · Reply
         participant A as Assistant
-        participant T as Speech producer
     end
     box rgb(255,242,217) Gateway
         participant G as Execution ports
@@ -1003,10 +1005,9 @@ sequenceDiagram
     box rgb(238,239,255) ModelKit
         participant M as TTS
     end
-    box rgb(250,243,228) Storage
-        participant C as AudioCache
-    end
     box rgb(255,236,239) Actions
+        participant T as Speech synthesis queue
+        participant C as Session PCM
         participant P as Playback
     end
     box rgb(234,247,237) PlatformKit
@@ -1038,13 +1039,13 @@ sequenceDiagram
 The wake-word editor prepares its reply before playback. The selected speech provider generates PCM during save. Storage publishes a WAV under Resources/Audio and the profile records its fileID. An isolated wake issues an internal Speech.Playback.speak Tool Call with this fileID and ignores a busy playback result. Both sources use the same native playback controls and execution-scoped activity feedback.
 
 
-Assistant maps natural text through its injected speech-output interface into an owner-bound AudioCache ID and a playback call. Its private speech producer owns ModelKit TTS, bounded FIFO admission and joined cancellation; it has no separate Agent registration or messaging endpoint. Actions checks out the matching single-use stream and waits for native output drain. Synthesis admission, producer completion, playback drain and listening restoration are joined separately.
+Assistant maps natural text through its injected speech-output interface into an owner-bound AudioCache ID and a playback call. Speech.Playback owns provider calls, bounded FIFO admission and joined cancellation. Actions checks out the matching single-use stream and waits for native output drain. Synthesis admission, producer completion, playback drain and listening restoration are joined separately.
 
 When listening stops through the Speech Action, Actions joins microphone release while the reply can continue. PlatformKit moves any active playback to its output-only graph and keeps later replies on that graph until an explicit capture start. See [native audio](PlatformKit/Audio/README.md#playback-completion-and-failure).
 
 A confirmed onset enables SpeechPerception to report PCM energy independently of playback and ASR completion. Energy recovery follows a sustained drop below the current band or capture retirement. SpeechPerception publishes voice activity, ASR, keyword and sound-location facts on separate Signal channels. Gateway preserves delivery order for each channel and subscriber. Assistant retains that session’s energy and applies it to the active or next `speak` execution. Pause and resume use the injected Actions execution port. Actions returns typed start and control feedback to the initiating role. Independent `Speech.Playback.setVolume` calls set the gain for current and future playback, including between replies. Actions owns execution lifecycle and playback volume. PlatformKit confirms the player state after the native transition, including a fade before pausing and after resuming. ASR and other Actions continue. An accepted interruption cancels the target reply through the existing cleanup path. Playback control follows the executing instance, and speech energy follows the capture and utterance.
 
-On restricted audio routes, the voice coordinator obtains playback admission after the current utterance finishes and pauses recognition. It joins eligible restoration after playback settles. Phone and headset routes with confirmed combined Voice Processing (echo cancellation and noise suppression) continue recognition during playback; Bluetooth is not a reason to disable duplex. Native mono capture fails explicitly when that processor cannot be enabled. Restoration checks listening consent, capture identity and other audio owners. SpeechPerception controls the recognition lifecycle. Assistant manages model production, reply waiting and cancellation within its own workflow. Writer uses its own Island presentation. Playback and restoration each report their outcomes. See [Assistant speech](Agents/Assistant/README.md#presentation-speech-and-cleanup), [Speech](Actions/Tree/Speech/README.md) and [AudioCache](Storage/Cache/Audio/README.md).
+On restricted audio routes, the voice coordinator obtains playback admission after the current utterance finishes and pauses recognition. It joins eligible restoration after playback settles. Phone and headset routes with confirmed combined Voice Processing (echo cancellation and noise suppression) continue recognition during playback; Bluetooth is not a reason to disable duplex. Native mono capture fails explicitly when that processor cannot be enabled. Restoration checks listening consent, capture identity and other audio owners. SpeechPerception controls admission and publication. Assistant manages reply generation, waiting and cancellation. Writer uses its own Island presentation. Playback and restoration each report their outcomes. See [Assistant speech](Agents/Assistant/README.md#presentation-speech-and-cleanup), [Speech](Actions/Tree/Speech/README.md) and [Speech playback](Actions/Tree/Speech/Playback/README.md).
 
 ### Assistant full-duplex interaction
 
@@ -1167,7 +1168,7 @@ UI owns actual surface ordering, safe-area geometry and presentation completion.
 
 ### 14. Photo/video capture, App album and system export
 
-Camera photos enter the session-owned Storage Image cache with memory-only preview_N identities. Each Camera window lifetime starts at1 and keeps the newest20 originals; successful append retires the oldest without renumbering. Camera owns latest/explicit model selections and disposition policy; save publishes independent album media_N, marking and unloading the saved preview while retaining its cached original. Reshooting retains earlier images for explicit loading. Closing joins work and clears the session; minimizing/background retains bytes but pauses model image delivery. Shared Context/Chat appends selected images with their metadata in a dedicated user message after the latest execution results. Private resource-scope bindings fence queued operations against reused labels without entering model context. Request logs preserve actual submitted image bytes independently of the Camera session; deleting logs removes those history images with no cache or album fallback. Album persistence receives no preview or camera-session identity; no database mapping is used. UI receives typed catalog/scoped reads for its stack and zoomable gallery, independently of model selection. See [Camera](Actions/Tree/Camera/README.md#session-previews-state-and-gallery), [Image cache](Storage/Cache/README.md#session-image-cache) and [UI Camera](UI/Camera/README.md).
+Camera photos enter the Camera-owned preview store with memory-only preview_N identities. Each Camera window lifetime starts at 1 and keeps the newest 20 originals; successful append retires the oldest without renumbering. Camera owns latest/explicit model selections and disposition policy; save publishes independent album media_N, marking and unloading the saved preview while retaining its cached original. Reshooting retains earlier images for explicit loading. Closing joins work and clears the session; minimizing/background retains bytes but pauses model image delivery. Shared Context/Chat appends selected images with their metadata in a dedicated user message after the latest execution results. Private resource-scope bindings fence queued operations against reused labels without entering model context. Request logs preserve actual submitted image bytes independently of the Camera session; deleting logs removes those history images with no cache or album fallback. Album persistence receives no preview or camera-session identity; no database mapping is used. UI receives typed catalog/scoped reads for its stack and zoomable gallery, independently of model selection. See [Camera](Actions/Tree/Camera/README.md#session-previews-state-and-gallery) and [UI Camera](UI/Camera/README.md).
 
 ```mermaid
 flowchart TB
@@ -1187,6 +1188,7 @@ flowchart TB
     style Coordination fill:#fff2d9,stroke:#bf842c,color:#694511
     subgraph Execution["ACTIONS"]
         Camera["Capture / savePhoto"]:::action
+        Cache["Bounded preview memory<br/>originals / prepared JPEG"]:::action
         Preview["CameraPreviewStore · latest /<br/>explicit selections"]:::action
         Album["PhotoAlbumService · browse /<br/>import / delete / export"]:::action
     end
@@ -1198,7 +1200,6 @@ flowchart TB
     style Native fill:#eaf7ed,stroke:#56936a,color:#2c573a
     subgraph Persistence["STORAGE"]
         Store["Photo bytes / metadata / App<br/>album records"]:::storage
-        Cache["Bounded preview memory<br/>originals / prepared JPEG"]:::storage
     end
     style Persistence fill:#faf3e4,stroke:#a18a4e,color:#61512a
     subgraph External["SYSTEM PHOTOS"]
@@ -1512,7 +1513,7 @@ ApplicationControl owns the History UI request and typed reads. Memory handles a
 | -------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
 | Active Task, decisions and queues      | Private Agent memory; no guarantee of restoring execution.                                                     |
 | Current model facts                          | Actual container memory, sampled per request; no persistent StorageState mirror.                               |
-| PCM and temporary buffers                    | Bounded Storage.cache sessions and leases; not durable creations.                                              |
+| PCM and temporary buffers                    | Bounded, action-owned streams and media sessions.                                              |
 | Conversation, task, media and device records | Storage repositories with actual commit/recovery contracts.                                                    |
 | Photos, settings and workspace files | Controlled Storage.files namespaces; pending/ready/compensation rather than cross-backend atomic transactions. |
 | Model artifacts and download metadata | ModelKit-owned filesystem, receipts, transfer indexes and background transports; independent of Storage. |

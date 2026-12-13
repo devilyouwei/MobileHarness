@@ -1,7 +1,6 @@
 import AppStorage
 import Foundation
 import Storage
-import StorageCache
 import StorageChat
 import StorageCore
 import StorageDatabase
@@ -15,59 +14,6 @@ import Testing
 private enum ContainerFixtureError: Error, Equatable { case invalid, start, cleanup }
 private func containerRoot() -> URL { FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString) }
 
-@Suite struct SharedCacheTests {
-    @Test func buffersKeepIdentityAndMemoryAcrossNamespaces() throws {
-        let cache = BufferCache()
-        let buffer = CacheBuffer(Data(repeating: 7, count: 4096))
-        try cache.put(buffer, key: "frame", namespace: "images")
-        let lease = try cache.get("frame", namespace: "images")
-        #expect(lease.bufferID == buffer.id)
-        let address = buffer.withUnsafeBytes { UInt(bitPattern: $0.baseAddress) }
-        #expect(try lease.withUnsafeBytes { UInt(bitPattern: $0.baseAddress) } == address)
-        #expect(throws: StorageError.missing) { try cache.get("frame", namespace: "other") }
-        try cache.remove("frame", namespace: "images")
-        #expect(try lease.withUnsafeBytes { $0.count } == 4096)
-        cache.close()
-        #expect(throws: StorageError.closed) { try lease.withUnsafeBytes { $0.count } }
-        lease.release()
-        lease.release()
-    }
-    @Test func removedLeasesRemainChargedUntilReleased() throws {
-        let cache = BufferCache(capacity: 1, maximumBytes: 4)
-        try cache.put(CacheBuffer(Data([1, 2, 3, 4])), key: "one")
-        let lease = try cache.get("one")
-        try cache.remove("one")
-        #expect(throws: StorageError.capacityExceeded) { try cache.put(CacheBuffer(Data([5])), key: "two") }
-        lease.release()
-        try cache.put(CacheBuffer(Data([5])), key: "two")
-        #expect(throws: StorageError.closed) { try lease.withUnsafeBytes { $0.count } }
-    }
-    @Test func audioScopesShareAndRetireWithoutReusingClosedStores() async throws {
-        let cache = CacheContainer()
-        let first = try await cache.audioScope("session")
-        let same = try await cache.audioScope("session")
-        #expect(first === same)
-        let owner = AudioCache.Owner(source: "fixture", session: "session", input: "input")
-        try await first.register("clip", owner: owner, cancel: {})
-        let stream = try await first.begin("clip")
-        let frame = try AudioFrame(
-            data: Data(repeating: 0, count: 16),
-            format: StorageCache.AudioFormat(sampleRate: 24000, channels: 1, encoding: .float32), sequence: 0,
-            timestamp: 0)
-        try await stream.append(frame)
-        await first.complete("clip")
-        let player = try await first.checkout("clip", owner: owner)
-        #expect(try await player.next()?.buffer.id == frame.buffer.id)
-        #expect(try await player.next() == nil)
-        try await first.release("clip", owner: owner)
-        await cache.closeAudioScope("session")
-        await #expect(throws: AudioCacheError.closed) { try await first.register("late", owner: owner, cancel: {}) }
-        let replacement = try await cache.audioScope("session")
-        #expect(replacement !== first)
-        await cache.close()
-        await #expect(throws: StorageError.closed) { try await cache.audioScope("session") }
-    }
-}
 @Suite struct StorageContainerTests {
     @Test func registrationSharesWithinRootAndSeparatesRoots() async throws {
         let root = containerRoot()
@@ -78,7 +24,6 @@ private func containerRoot() -> URL { FileManager.default.temporaryDirectory.app
         let second = ApplicationContainer(root: root).storage()
         #expect(first === same && first !== second)
         #expect(registry.files() === first.files)
-        #expect(registry.cache() === first.cache)
         #expect(!FileManager.default.fileExists(atPath: root.path))
         #expect(throws: RecordStorageError.notReady) { try first.database.assistantConversations }
         try await first.start()
@@ -166,7 +111,6 @@ extension StorageContainerTests {
         let usage = await storage.statistics()
         #expect(usage.failed && !usage.ready)
         #expect(throws: StorageError.closed) { try files.file(files.photos) }
-        #expect(throws: StorageError.closed) { try storage.cache.images.put(CacheBuffer(Data([1])), key: "late") }
         await #expect(throws: StorageFailure.self) { try await storage.start() }
         #expect(await database.counts().0 == 1)
         await #expect(throws: StorageFailure.self) { try await storage.stop() }
@@ -225,19 +169,6 @@ extension StorageContainerTests {
         #expect(await database.isStopped())
         #expect(throws: StorageError.closed) { try files.file(files.photos) }
         try await storage.stop()
-    }
-}
-
-extension SharedCacheTests {
-    @Test func closingRejectsExistingAudioAdmissionBeforeCleanup() async throws {
-        let cache = CacheContainer()
-        let audio = try await cache.audioScope("session")
-        cache.beginClosing()
-        let owner = AudioCache.Owner(source: "fixture", session: "session", input: "input")
-        await #expect(throws: AudioCacheError.closed) { try await audio.register("late", owner: owner, cancel: {}) }
-        await #expect(throws: StorageError.closed) { try await cache.audioScope("other") }
-        #expect(throws: StorageError.closed) { try cache.images.put(CacheBuffer(Data([1])), key: "late") }
-        await cache.close()
     }
 }
 

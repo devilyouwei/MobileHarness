@@ -10,7 +10,7 @@ AlbumRecord defines media metadata (MIME, dimensions, optional capture time, cam
 
 ## Publication, collection and recovery
 
-Camera previews live in StorageCache; explicit save publishes the original through importPhoto with album collection intent. Uncollected live media uses the ready-file ownership contract. Web screenshot State is owned by Actions.Web. Imports reserve metadata with collection intent before publishing bytes; only ready files become visible. A crash after publication can recover pending files by matching byte size without losing import intent. Uncollected records have null collection time and remain available to authorized live model reads without appearing in the album.
+Camera owns temporary previews in Actions memory. An explicit save publishes the original through importPhoto with album collection intent. Uncollected live media uses the ready-file ownership contract. Web screenshot State is owned by Actions.Web. Imports reserve metadata with collection intent before publishing bytes; only ready files become visible. A crash after publication can recover pending files by matching byte size without losing import intent. Uncollected records have null collection time and remain available to authorized live model reads without appearing in the album.
 
 Non-overwriting file publication occurs outside SQL transactions. Failed publication preserves the original error and any compensation error. The original bytes are immutable. Camera JPEG remains limited to 4 MiB; imports permit JPEG/HEIC/PNG up to 32 MiB, with format/dimension validation supplied by the caller. Raw model/history reads retain their 4 MiB bound.
 

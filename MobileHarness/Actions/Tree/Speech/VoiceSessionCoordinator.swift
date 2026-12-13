@@ -151,7 +151,6 @@ public enum VoiceReplyCancellation {
     import ModelKit
     import OSLog
     import StorageFiles
-    import StorageCache
     import UI
     import UIKit
 
@@ -194,6 +193,7 @@ public enum VoiceReplyCancellation {
         private let haptic: any HapticFeedbackProviding
         private let audio: any AudioInputOutput
         private let voiceActivity: any VoiceActivityCapability
+        private let synthesis: any SpeechSynthesisCapability
         private let recognition: any SpeechRecognitionCapability
         private var started = false
         private var captureTask: Task<Void, Never>?
@@ -264,7 +264,7 @@ public enum VoiceReplyCancellation {
         public init(
             runtime: VoiceSessionConnections, state: any ConversationPresenting,
             audio: any AudioInputOutput, cue: any CuePlaying, haptic: any HapticFeedbackProviding,
-            recognition: any SpeechRecognitionCapability,
+            synthesis: any SpeechSynthesisCapability, recognition: any SpeechRecognitionCapability,
             voiceActivity: any VoiceActivityCapability, audioFiles: (any FileStore)? = nil
         ) {
             self.audioFiles = audioFiles
@@ -273,11 +273,16 @@ public enum VoiceReplyCancellation {
             self.cue = cue
             self.haptic = haptic
             self.audio = audio
+            self.synthesis = synthesis
             self.recognition = recognition
             self.voiceActivity = voiceActivity
         }
 
-        public func start(perception: any VoicePerceptionHandling, audioStore: AudioCache) async throws {
+        public func makeReplies(report: @escaping @Sendable (String, String, any Error) -> Void) -> SpeechReplySession {
+            SpeechReplySession(synthesis: synthesis, report: report)
+        }
+
+        public func start(perception: any VoicePerceptionHandling, replies: SpeechReplySession) async throws {
             guard !started else { return }
             started = true
             do { try runtime.endpoints.bindVoice(self) } catch {
@@ -287,8 +292,8 @@ public enum VoiceReplyCancellation {
                 throw ActionHostError.scopeClosed
             }
             do {
-                speechAudioStore = audioStore
-                speechPlayback = SpeechPlayback(store: audioStore)
+                speechAudioStore = replies.store
+                speechPlayback = SpeechPlayback(store: replies.store)
                 speech = perception
                 presentationPhase = .idle
                 let request = try UIActions.CueRequest(cue: .wake, volume: 0.85)
@@ -1021,7 +1026,9 @@ public enum VoiceReplyCancellation {
             if case .control(let value) = envelope.kind,
                 value == "agent.cancelled" || value.hasPrefix("agent.error:") || value.hasPrefix("assistant.error:")
             {
-                await speechAudioStore?.cancel(inputID: envelope.inputID, source: envelope.source)
+                await speechAudioStore?.cancel(
+                    owner: .init(
+                        source: envelope.source, session: runtime.interactionSessionID, input: envelope.inputID))
             }
             switch envelope.kind {
             case .tool(let path): record("Tool call: \(path)")

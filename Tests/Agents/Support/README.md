@@ -1,13 +1,13 @@
 # Support tests
 
-Agent 生命周期、角色和评测中本目录能力的测试。测试通过真实接口及显式替身验证可观察行为、失败、取消和清理；真实模型及设备用例保留显式 gate。
+Agent lifecycle, role and evaluation tests use real interfaces and explicit fixtures to verify observable behavior, failures, cancellation and cleanup. Real models and devices require explicit opt-in.
 
-## 文件归属
+## File ownership
 
 - [ContainerExecutionFixtures.swift](ContainerExecutionFixtures.swift)
 - [DirectInputSupport.swift](DirectInputSupport.swift)
 - [FixedTextChat.swift](FixedTextChat.swift)
-- [FixtureCommunications.swift](FixtureCommunications.swift)
+- [FixtureCommunications.swift](FixtureCommunications.swift) provides peer bindings and a native chat fixture that uses the worker’s direct lifecycle operations.
 - [SpeechRequestProbe.swift](SpeechRequestProbe.swift)
 
-[WorkflowCatalogFixture.swift](WorkflowCatalogFixture.swift) 为原 AppWorkflowTests 编译目标安装生产 Action 声明，避免测试依赖其他进程的初始化顺序；IntegrationTests 继续使用 Actions/Support 的 ActionCatalogFixture，各 target 独立执行时都明确初始化。
+[WorkflowCatalogFixture.swift](WorkflowCatalogFixture.swift) installs production Action declarations for the original AppWorkflowTests target. IntegrationTests uses ActionCatalogFixture from Actions/Support. Each target initializes independently of other processes.

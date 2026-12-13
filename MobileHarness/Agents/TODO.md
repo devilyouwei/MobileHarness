@@ -2,12 +2,6 @@
 
 Review one numbered item at a time with the user. Each item is a proposal awaiting a decision. Keep its number stable while other items are removed. Remove an item once its agreed change has been implemented and verified, or once the user explicitly discards it. Delete this file when the last item is removed. Deletion of the file marks completion of the review.
 
-## Local state and control
-
-- **07. Host interruption enters Assistant as an observation.** The execution session wraps host interrupt and cancel commands in an `assistant.control` message and calls the ordinary receive method. Review a typed lifecycle entry point. Verify that host interruption still joins cleanup and that peer-originated interruptions still use their authenticated Gateway route. [Host caller](Assistant/AssistantExecutionSession.swift) · [Control payload](Assistant/Workflow/AssistantSessionControl.swift) · [Receiver](Assistant/Input/AssistantChatInput.swift)
-
-- **08. SpeechPerception creates a text input for its own listening update.** Applying listening policy creates a new `AgentInput` with the text `Listening policy` solely to issue a local Tool call. Review deriving execution context from the originating request. Verify session, parent request, generation and revision correlation. [Listening policy application](SpeechPerception/SpeechPerceptionAgent.swift)
-
 ## Scheduling metadata and file ownership
 
 - **09. Agent-side channel mirrors and old caption terminology remain.** Review `ActionRegistration.defaultChannel`, `InternalAction.channel`, `ActionCall.channel`, the registry's channel set and the channel written into Assistant capability snapshots. Update the references to a Caption lane and registration-owned lanes. Preserve old history readability, sender ordering, completed function-token tracking and diagnostics for the actual lane selected by Actions. [Registration](Support/Core/Capability/ActionRegistration.swift) · [Registry](Support/Core/Capability/CapabilityRegistry.swift) · [Call](Support/Core/Output/AgentOutput.swift) · [Snapshot](Assistant/Workflow/AssistantConversationPersistence.swift) · [Caption comments](Assistant/Workflow/AssistantChatWorker.swift) · [Module guide](README.md)

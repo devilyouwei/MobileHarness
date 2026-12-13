@@ -3,7 +3,7 @@ import ModelKit
 import PlatformKit
 import Testing
 
-@testable import Agents
+@testable import Actions
 
 private actor GainEnhancement: SpeechEnhancementCapability {
     let gain: Float

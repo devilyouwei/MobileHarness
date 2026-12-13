@@ -8,7 +8,6 @@
     import ModelKitRuntime
     import PlatformKit
     import StorageChat
-    import StorageCache
     import StorageCore
     import StorageFiles
     import StorageMedia
@@ -19,7 +18,6 @@
     final class ActionsBusinessAssembly {
         unowned let actions: ActionsContainer
         let workspaces: @Sendable () throws -> any WorkspaceRepository
-        let cache: CacheContainer
         let files: FilesContainer
         let model: ModelContainer
         let diagnostics: DiagnosticsSources?
@@ -37,7 +35,7 @@
         private var endpoints: ActionEndpoints?
         init(
             diagnostics: DiagnosticsSources? = nil,
-            actions: ActionsContainer, files: FilesContainer, cache: CacheContainer,
+            actions: ActionsContainer, files: FilesContainer,
             workspaces: @escaping @Sendable () throws -> any WorkspaceRepository, model: ModelContainer,
             platform: PlatformContainer, ui: UIContainer, photos: MediaStore, bluetooth: BluetoothWorkflow,
             presentationLanguage: @escaping @Sendable () -> AppLanguage,
@@ -46,7 +44,6 @@
             self.diagnostics = diagnostics
             self.actions = actions
             self.workspaces = workspaces
-            self.cache = cache
             self.files = files
             self.model = model
             self.platform = platform
@@ -286,7 +283,7 @@
                 files: { try dependencies.files.file(dependencies.files.photos) })
             let assembly = ActionsBusinessAssembly(
                 diagnostics: dependencies.diagnostics,
-                actions: root, files: dependencies.files, cache: dependencies.cache,
+                actions: root, files: dependencies.files,
                 workspaces: dependencies.workspaces,
                 model: dependencies.model, platform: dependencies.platform, ui: dependencies.ui,
                 photos: photos, bluetooth: bluetooth, presentationLanguage: dependencies.presentationLanguage,

@@ -2,6 +2,8 @@ import FunctionContracts
 import PlatformKit
 import UI
 
+import class Actions.SpeechKeywordTest
+
 public typealias AudioDetectionObservation = DetectionObservation<
     MicrophoneChannelLayout, AudioDetectionSnapshot.Direction
 >
@@ -84,13 +86,8 @@ public typealias AudioDetectionConnections = DetectionConnections<any AudioCaptu
                 let lexicon = try await interruptionWords.lexicon()
                 try await warmWakeModel()
                 let keywords = lexicon.keywords(threshold: Float(try await keywordThreshold()))
-                let open: @Sendable () async throws -> any KeywordSpottingSession = {
-                    guard let session = try await keywordSpotting?.openKeywords(keywords) else {
-                        throw AudioDetectionError.keywordModelNotReady
-                    }
-                    return session
-                }
-                let test = SpeechKeywordTest(session: try await open(), lexicon: lexicon, reopen: open)
+                let test = try await SpeechKeywordTest.open(
+                    using: keywordSpotting, keywords: keywords, phrase: lexicon.phrase(for:))
                 do {
                     let owner = try AudioDetectionAgentSession(
                         gateway: gateway, id: id, recognition: recognition, vad: vad, input: input,

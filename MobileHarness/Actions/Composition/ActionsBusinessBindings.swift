@@ -9,7 +9,6 @@
     import StorageDatabase
     import StorageFiles
     import StorageMedia
-    import StorageCache
     import StorageCore
     import UI
 
@@ -20,7 +19,6 @@
     }
     @MainActor public struct ActionsDependencies {
         let diagnostics: DiagnosticsSources?
-        let cache: CacheContainer
         let files: FilesContainer
         let model: ModelContainer
         let platform: PlatformContainer
@@ -32,7 +30,7 @@
         let connectVision: @MainActor (String, Bool, any CameraOutputHandling) async throws -> Void
         public init(
             diagnostics: DiagnosticsSources? = nil,
-            files: FilesContainer, cache: CacheContainer = CacheContainer(), model: ModelContainer,
+            files: FilesContainer, model: ModelContainer,
             platform: PlatformContainer, ui: UIContainer,
             presentationLanguage: @escaping @Sendable () -> AppLanguage = { .english },
             workspaces: @escaping @Sendable () throws -> any WorkspaceRepository,
@@ -41,7 +39,6 @@
             connectVision: @escaping @MainActor (String, Bool, any CameraOutputHandling) async throws -> Void
         ) {
             self.diagnostics = diagnostics
-            self.cache = cache
             self.files = files
             self.model = model
             self.platform = platform

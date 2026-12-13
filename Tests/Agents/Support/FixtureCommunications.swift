@@ -108,9 +108,6 @@ extension PoseInferenceWorkflow: Agent {
 
 /// Explicit synthetic native-call role; its fixture catalog is independent of production Skill loading.
 struct FixtureNativeChatState: AssistantChatState {
-    static func sessionControl(_ message: AgentMessage) throws -> AssistantChatControl? {
-        try AssistantContextState.sessionControl(message)
-    }
     static let agentID = AgentID.assistant
     static let configurationName = "Assistant"
     static func runtimeCapabilities(_ capabilities: CapabilityRegistry) throws -> CapabilityRegistry {

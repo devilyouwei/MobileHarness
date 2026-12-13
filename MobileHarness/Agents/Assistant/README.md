@@ -15,7 +15,7 @@ AssistantContainer is the stable child capability of AgentContainer. It retains 
 | AgentActionSessions | Prompt selection, publications, usage counting and multimodal context from selected Actions Apps. |
 | AssistantHistoryStore / AssistantTaskRepository / AgentMessageRepository | Separate durable conversation, foreground Task and peer-message boundaries. |
 | AgentContextRepository | Private committed history and runtime Task correlation. |
-| AssistantSpeechProducing | Role-owned audio-handle production, cancellation and playback facts. |
+| AssistantSpeechProducing | Role-owned text submission, cancellation and playback facts. |
 | Bound output consumer | Authenticated calls, messages, feedback and cancellation scopes. |
 
 ```mermaid
@@ -23,9 +23,9 @@ flowchart LR
     Root["Agents root composition"] -.-> Assistant
     Control["ApplicationControl"] -->|Home text via Gateway| Assistant
     Assistant --> Core["AgentCore contracts"]
-    Assistant <--> Model["ModelKit language / synthesis"]
+    Assistant <--> Model["ModelKit language"]
     Assistant <--> Storage["Chat / Task / message repositories"]
-    Assistant --> Cache["AudioCache"]
+    Assistant --> Speech["Actions · Speech preparation and playback"]
     Assistant <-->|peer messages| Gateway["Gateway public ports"]
     Assistant <-->|business calls and feedback| Actions["ActionsContainer"]
     Ports["App-bound neutral host ports"] --> Assistant
@@ -60,13 +60,13 @@ The root keeps the Agent entry, container, execution session and processing asse
 | [AssistantExecutionSession.swift](AssistantExecutionSession.swift) | Registration, output ownership, task/waiting/Decision presentation and joined session cleanup. |
 | [AssistantGenerationTransport.swift](Output/AssistantGenerationTransport.swift) | Ordered output reader, bounded native execution slots and per-round seals. |
 | [AssistantContextState.swift](AssistantContextState.swift) | Private context, identity and fixed capabilities. Model context assembly lives in [Workflow](Workflow/README.md) and signal selection lives in [Input](Input/README.md). |
-| [AssistantSessionControl.swift](Workflow/AssistantSessionControl.swift) | Runtime cleanup/close message and typed decoding. |
+| [AssistantSessionControl.swift](Workflow/AssistantSessionControl.swift) | Direct worker operations for interrupting a reply or closing a session, with stable audit encoding. |
 | [AssistantInterrupt.swift](Input/AssistantInterrupt.swift) | Public interruption target, signal and result contracts. |
 | [ListeningControl.swift](Input/ListeningControl.swift) | Private Boolean listening gate. |
 | [ListeningCoordinator.swift](Input/ListeningCoordinator.swift) / [QuietExitJudge.swift](Input/QuietExitJudge.swift) | Listening input gate, `quiet` exit judgment and its record. |
 | [AssistantInputDecision.swift](Input/AssistantInputDecision.swift) | Settings-selected Decision model, bounded inference for interrupt and quiet wake, and targeted interrupt settlement. |
 | [AssistantInputBatch.swift](Input/AssistantInputBatch.swift) | Trusted source timeline, batch text, source-line markers and input prompt access. |
-| [AssistantSpeechOutput.swift](Output/AssistantSpeechOutput.swift) | AssistantSpeechProducing contract, audio-handle production and synthesis/playback presentation. |
+| [AssistantSpeechOutput.swift](Output/AssistantSpeechOutput.swift) | AssistantSpeechProducing contract, text submission and synthesis/playback presentation. |
 | [SpeechPlaybackFailure.swift](Output/SpeechPlaybackFailure.swift) | Playback-boundary failure copy with preserved underlying synthesis/cache cause. |
 
 ```mermaid
@@ -192,17 +192,13 @@ Island State exposes activity/title/selection/submission and local presentation 
 
 ## Presentation, speech and cleanup
 
-AssistantExecutionSession owns separate Task, inference-waiting and Decision feedback activities. Waiting facts originate from the worker; content and internal UI.Island calls are role-owned. A joined same-generation interruption shows approximately three seconds of replaceable local detail. New feedback replaces the timer/content; suspension/stop cancels and ends it. Stop joins final presentation cleanup before role retirement. Presentation failure remains observable and internal receipts do not enter inference.
+AssistantExecutionSession owns separate Task, inference-waiting and Decision feedback activities. Waiting facts originate from the worker; content and internal UI.Island calls are role-owned. A completed interruption of the same generation shows a local leading stop icon for about three seconds. The title serves as an accessibility label. The activity has no detail and preserves the current task’s expansion state. New feedback resets the timer. Suspension or stop clears the icon. Stop joins final presentation cleanup before role retirement. Presentation failure remains observable and internal receipts do not enter inference.
 
-AssistantSpeechProducing is bound once while idle. prepare reserves an audio handle, not audible completion; an absent producer fails explicitly. AssistantSpeechOutput owns a stable role subcomponent, without Agent registration or Signal intake. Native startup installs ModelKit TTS and AudioCache. Playback uses a direct Actions call.
-
-prepare validates nonempty text up to 2,000 UTF-8 bytes, creates a unique audioID and reserves by Assistant/session/input before rechecking lifecycle. One FIFO producer runs independently of playback. Live plus pending reservations are capped at 32; AudioCache separately bounds 32 handles and 8 MiB per segment. Overflow rejects. Model identity, mono Float32, stable format, increasing sequence, nonempty audio and explicit finish are required. Language is auto at synthesis; ModelKit selects the provider language.
-
-Every synthesis request joins provider cleanup before completing/failing cache. Original model/cache/cleanup failures wake readers. TaskLocal context prevents a cache cancellation callback from awaiting its own producer. Failed playback submission cancels the handle and retains cleanup failure. Input cancellation uses session/input identity; stop closes admission and joins pending reservations and production. Replacement waits for prior cleanup. The output consumer retires residual handles at the actual input terminal barrier without replaying effects.
+AssistantSpeechOutput submits segmented text and the originating session and input to [Speech.Playback](../../Actions/Tree/Speech/Playback/README.md). Admission returns a reserved audioID. The scheduled playback call uses that ID. Rejected submission revokes the reservation and preserves any cleanup error. Input cancellation and terminal cleanup target only that input in its session. The adapter ends the Speech run before binding a replacement.
 
 Speech presentation has its own identity. Actual audioID playback callbacks prevent old completion from hiding a new activity; synthesis finish cannot hide ongoing playback. Playing takes precedence over producing. Spectrum is a direct player/UI data path. Synthesis admission, provider cleanup and native playback drain are distinct completion boundaries. SpeechPlaybackFailure adapts user-facing copy after actual cleanup while preserving the underlying error.
 
-Worker, speech producer and output scopes outlive pages. Interrupt/pause joins current owned work while retaining the unfinished task; close ends matching execution/State scopes; root stop joins all workers. AssistantChatState decodes its host-control contract into AssistantChatControl and the worker validates local runtime origin before cleanup. Fixture state does not inherit another role's host-control schema. Listening remains SpeechPerception-owned, and other roles retain their own lifetimes.
+Worker, speech producer and output scopes outlive pages. Interrupt/pause joins current owned work while retaining the unfinished task; close ends matching execution/State scopes; root stop joins all workers. The execution session calls the worker directly for cleanup. The worker records the operation in its private audit history under `assistant.control`. Listening remains SpeechPerception-owned, and other roles retain their own lifetimes.
 
 AssistantSpeechOutput registers native playback against a reply input before scheduling and tracks the active handle within its session. Cancellation and native completion retire this handle. PlatformKit owns playback intervals for capture policy.
 
@@ -214,7 +210,9 @@ After accepted interruption and cleanup, Assistant reconstructs the reply from f
 
 The worker validates and claims the reply before invoking AssistantExecutionSession. ExecutionSession cancels generation and joins the matching Actions work through its direct execution management interface. The interruption scope settles independently of each Action and model round. Assistant accepts the session cleanup terminal for the same request ID and dispatches only once the generation and continuation conditions also settle. See [ExecutionFeedback](../Support/Core/Output/README.md) and [Workflow](Workflow/README.md).
 
-AgentContracts registers the schema and Agent.json declares an observation input. Gateway enforces sender `sends` and receiver `inputs`; no role gains sending permission merely by this declaration. External device/world events enter through their owning role or a trusted host adapter. The receiver handles interruption before ordinary admission, validates contract/version and provenance, and records a control result; it neither queues the signal as user text nor runs Decision on it. Transport receipts retain admission semantics. Host `interruptConversation` also uses the common entry; its private execution callback is cleanup-only. Internal `assistant.control` remains restricted to the runtime for cleanup and session closure.
+Gateway delivers external interruption publications from authorized sources. Assistant checks the subscription, sender incarnation, channel, contract, version and expiry before calling `requestInterrupt`. ApplicationControl publishes explicit interruptions. SpeechPerception publishes speech facts through Gateway and Assistant decides when to interrupt. Publication receipts confirm admission only.
+
+The host calls `requestInterrupt` directly. After admission, AssistantExecutionSession calls `applySessionControl` on the worker and waits for generation and Actions cleanup. The worker accepts direct cleanup while running or paused, even with a full queue. Local observations cannot request interruption or close a session.
 
 ```mermaid
 flowchart LR

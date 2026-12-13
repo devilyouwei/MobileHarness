@@ -4,8 +4,13 @@ import FunctionContracts
 import ModelKit
 import OSLog
 import PlatformKit
-import StorageCore
 import UI
+
+import struct Actions.SpeechAcousticSession
+import struct Actions.SpeechKeywordProbe
+import struct Actions.SpeechLevelAdmission
+import struct Actions.SpeechOnsetPolicy
+import struct Actions.SpeechRecognitionPipeline
 
 /// Owns native PCM consumption and listening policy; Actions own capture and playback execution.
 public actor SpeechPerceptionAgent: Agent, VoicePerceptionHandling {
@@ -73,9 +78,6 @@ public actor SpeechPerceptionAgent: Agent, VoicePerceptionHandling {
         await island.submit(content)
     }
     let continuation: AsyncStream<OutputEnvelope>.Continuation
-    let recognition: any SpeechRecognitionCapability
-    let vad: any VoiceActivityCapability
-    let endpointConfirmation: (any SpeechEndpointCapability)?
     let keywordSpotting: (any KeywordSpottingCapability)?
     var keywordLexicon: SpeechKeywordLexicon?
     var keywordSettings: InterruptionKeywordSettings?
@@ -89,7 +91,7 @@ public actor SpeechPerceptionAgent: Agent, VoicePerceptionHandling {
     var wakeCandidate = false
     var wakeProfile: WakeNameProfile?
     var unavailableWakeRevision: UUID?
-    var wakeStream: (any SpeechAcousticStream)?
+    var wakeStream: SpeechAcousticSession?
     var wakeAlignment: [WakeNameAlignment] = []
     var interruptionHit: SpeechKeywordMatch?
     var wakeHit: SpeechKeywordMatch?
@@ -115,7 +117,7 @@ public actor SpeechPerceptionAgent: Agent, VoicePerceptionHandling {
     var utteranceEnergy: (utterance: String, policy: SpeechEnergyBands)?
     var speechFrameSequence: UInt64 = 0
     var calibrationFormat: (layout: AudioChannelLayout, rate: Int)?
-    let pcmPreparation: SpeechPCMPreparation
+    var pipeline: SpeechRecognitionPipeline
     private let speechEnhancementEnabled: @Sendable () async throws -> Bool
     var sessionID: String
     let interactionSessionID: String?
@@ -142,8 +144,6 @@ public actor SpeechPerceptionAgent: Agent, VoicePerceptionHandling {
     }
     private static let listeningUpdate = InternalTool(
         path: "Speech.update", required: ["enabled", "paused", "revision"])
-    var segmenter: VoiceActivitySegmenter?
-    var recognitionTurn: SpeechRecognitionTurn?
     var publishedRecognitionFinal = false
     var lifecycle: AgentLifecycle = .registered
     var lastSequence: UInt64?
@@ -199,14 +199,12 @@ public actor SpeechPerceptionAgent: Agent, VoicePerceptionHandling {
         guard contextRepository.agentID == .speechPerception else { throw AgentConfigurationError.identityMismatch }
         let configuration = try configuration ?? AgentConfigurations.load(named: "SpeechPerception")
         guard configuration.agentID == .speechPerception else { throw AgentConfigurationError.identityMismatch }
-        self.pcmPreparation = try SpeechPCMPreparation(enhancement: enhancement)
+        self.pipeline = try SpeechRecognitionPipeline(
+            recognition: recognition, vad: vad, enhancement: enhancement, endpoint: endpointConfirmation)
         self.speechEnhancementEnabled = speechEnhancementEnabled
         self.keywordSpotting = keywordSpotting
         keywordLexicon = keywordSpotting == nil ? nil : try SpeechKeywordLexicon.load()
-        self.endpointConfirmation = endpointConfirmation
         self.keywordDetection = keywordDetection
-        self.recognition = recognition
-        self.vad = vad
         self.speechDetection = speechDetection
         self.sessionID = sessionID
         self.interactionSessionID = interactionSessionID
@@ -248,13 +246,12 @@ public actor SpeechPerceptionAgent: Agent, VoicePerceptionHandling {
             return
         }
         detectionSettings = try await speechDetection()
-        let session = try await vad.detectVoiceActivity(
-            format: AudioFormat(sampleRate: 16000, channels: 1, encoding: .float32))
+        let session = try await pipeline.open()
         guard lifecycle == .registered, !Task.isCancelled else {
             await session.cancel()
             throw CancellationError()
         }
-        segmenter = VoiceActivitySegmenter(session: session, endpointConfirmation: endpointConfirmation)
+        pipeline.install(session)
         lifecycle = .running
         try await startUIInputs()
         await refreshIsland()
@@ -339,16 +336,14 @@ public actor SpeechPerceptionAgent: Agent, VoicePerceptionHandling {
         await stopUIInputs()
         lifecycle = .stopped
         nativeInput?.cancel()
-        await recognitionTurn?.cancel()
-        await segmenter?.cancel()
+        await pipeline.cancel()
         await stopInput()
         await endVADCapture()
         soundPublisher?.cancel()
         await soundPublisher?.value
         pendingSound = nil
         soundEstimator.reset()
-        recognitionTurn = nil
-        segmenter = nil
+        pipeline.clear()
         activeInput = nil
         await island.stop()
         continuation.finish()
@@ -376,22 +371,20 @@ public actor SpeechPerceptionAgent: Agent, VoicePerceptionHandling {
         captureOpen = false
         await refreshIsland()
         nativeInput?.cancel()
-        await recognitionTurn?.cancel()
-        await segmenter?.cancel()
+        await pipeline.cancel()
         await stopInput()
         await endVADCapture()
         soundPublisher?.cancel()
         await soundPublisher?.value
         soundPublisher = nil
         pendingSound = nil
-        recognitionTurn = nil
-        segmenter = nil
+        pipeline.clear()
         activeInput = nil
         currentTurn = nil
         lastSequence = nil
         lastTimestamp = nil
         soundEstimator.reset()
-        await pcmPreparation.reset()
+        await pipeline.resetAudio()
     }
 
     func receiveListening(_ input: AgentInput, message: AgentMessage) async throws {
@@ -426,24 +419,20 @@ public actor SpeechPerceptionAgent: Agent, VoicePerceptionHandling {
         listeningPolicy.revision += 1
         let revision = listeningPolicy.revision
         let enabled = listeningPolicy.enabled
-        let payload = InputPayload.text("Listening policy")
-        let command = AgentInput(
-            id: UUID().uuidString,
-            sessionID: interactionSessionID, payload: payload,
-            metadata: InputMetadata(
-                payload: payload, source: "speechPerception", origin: .agent,
-                rootID: parent.metadata.rootID, parentID: parent.id, generation: parent.metadata.generation))
         if !enabled {
             revokedRecognitionGeneration = vadGeneration
             recognitionSuspended = true
         }
         await publishListeningPolicy(enabled: enabled, cancelsReply: !enabled, parent: parent)
         guard listeningPolicy.revision == revision, lifecycle != .stopped else { return }
+        let context = ProcessingContext(
+            sessionID: interactionSessionID, generation: parent.context.generation, source: descriptor.id.rawValue,
+            rootID: parent.metadata.rootID, parentID: parent.id)
         try emit(
             .toolCall(
                 Self.listeningUpdate.call([
                     "enabled": String(enabled), "paused": "false", "revision": String(revision),
-                ])), input: command)
+                ])), context: context)
         await refreshIsland()
         traceListening("policy.emitted")
     }
@@ -502,7 +491,7 @@ public actor SpeechPerceptionAgent: Agent, VoicePerceptionHandling {
     }
     func configureEnhancement() async throws {
         let enabled = mode != .soundSourceOnly ? try await speechEnhancementEnabled() : false
-        try await pcmPreparation.configure(enabled: enabled)
+        try await pipeline.configure(enabled: enabled)
     }
     func readKeywordDetection() async -> (enabled: Bool, threshold: Float) {
         let defaults = (false, SpeechKeyword.defaultThreshold)

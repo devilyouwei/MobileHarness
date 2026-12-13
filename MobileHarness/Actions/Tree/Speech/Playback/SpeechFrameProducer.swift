@@ -1,9 +1,11 @@
 import Foundation
 import ModelKit
+import StorageFiles
+import Synchronization
 
 /// Validates the selected provider stream before handing PCM to its consumer.
-enum AgentSpeechSynthesis {
-    static func synthesize(
+package enum SpeechFrameProducer {
+    package static func synthesize(
         _ request: SpeechSynthesisRequest, using synthesis: any SpeechSynthesisCapability,
         append: @Sendable (ModelKit.AudioFrame) async throws -> Void
     ) async throws {
@@ -38,5 +40,27 @@ enum AgentSpeechSynthesis {
             try Task.checkCancellation()
             guard finished, bytes > 0 else { throw SpeechSynthesisError.invalidOutput }
         }
+    }
+
+    package static func save(text: String, using synthesis: any SpeechSynthesisCapability, files: any FileStore)
+        async throws -> UUID
+    {
+        let id = UUID()
+        let request = try SpeechSynthesisRequest(
+            text: text, locale: "auto", context: .init(requestID: id.uuidString, scopeID: "wake-settings"))
+        let buffer = Mutex((samples: Data(), rate: 0))
+        try Task.checkCancellation()
+        try await SpeechFrameProducer.synthesize(request, using: synthesis) { frame in
+            try buffer.withLock { value in
+                guard frame.data.count <= PersistentAudioFile.maximumPCMBytes - value.samples.count else {
+                    throw SpeechSynthesisError.invalidOutput
+                }
+                value.samples.append(frame.data)
+                value.rate = frame.format.sampleRate
+            }
+        }
+        let (samples, rate) = buffer.withLock { $0 }
+        try await PersistentAudioFile(samples: samples, sampleRate: rate).write(id, to: files)
+        return id
     }
 }

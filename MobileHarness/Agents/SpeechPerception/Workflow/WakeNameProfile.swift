@@ -4,6 +4,13 @@ import StorageFiles
 import Synchronization
 import UI
 
+import struct Actions.SpeechAcousticSession
+import enum Actions.SpeechFrameProducer
+import struct Actions.SpeechRecognitionPipeline
+import enum Actions.SpeechValidationError
+import class Actions.VoiceActivitySegmenter
+import struct Actions.VoiceSegmentation
+
 /// Each column is one incoming encoder frame. Two previous columns suffice
 /// for the (1,1), (2,1) and (1,2) duration-constrained alignment steps.
 struct WakeNameAlignment {
@@ -140,7 +147,7 @@ actor WakeNameCapture {
         self.threshold = Float(threshold)
         let format = try AudioFormat(sampleRate: 16000, channels: 1, encoding: .float32)
         self.format = format
-        segmenter = try await VoiceActivitySegmenter(session: vad.detectVoiceActivity(format: format))
+        segmenter = try await VoiceActivitySegmenter.open(using: vad, endpointConfirmation: nil)
     }
 
     func accept(_ samples: [Float]) async throws {
@@ -430,23 +437,8 @@ actor WakeNameEnrollment {
             return previous
         }
         guard let synthesis else { throw CapabilityError.unavailable("Speech synthesis") }
-        let id = UUID()
-        let request = try SpeechSynthesisRequest(
-            text: text, locale: "auto", context: .init(requestID: id.uuidString, scopeID: "wake-settings"))
-        let buffer = Mutex((samples: Data(), rate: 0))
         try await loadSynthesis()
-        try Task.checkCancellation()
-        try await AgentSpeechSynthesis.synthesize(request, using: synthesis) { frame in
-            try buffer.withLock { value in
-                guard frame.data.count <= PersistentAudioFile.maximumPCMBytes - value.samples.count else {
-                    throw SpeechSynthesisError.invalidOutput
-                }
-                value.samples.append(frame.data)
-                value.rate = frame.format.sampleRate
-            }
-        }
-        let (samples, rate) = buffer.withLock { $0 }
-        try await PersistentAudioFile(samples: samples, sampleRate: rate).write(id, to: files)
+        let id = try await SpeechFrameProducer.save(text: text, using: synthesis, files: files)
         return .init(text: text, fileID: id)
     }
 
@@ -471,43 +463,18 @@ actor WakeNameEnrollment {
         let start = first / 640
         let end = last / 640 + 1
         guard (5...80).contains(end - start) else { throw WakeNameFailure.recordAgain }
-        guard let stream = try await provider?.openAcousticStream(keywords: []) else {
+        guard let features = try await SpeechAcousticSession.features(pcm, using: provider) else {
             throw WakeNameFailure.unavailable
         }
-        do {
-            let padded = pcm + Array(repeating: 0, count: 8000)
-            var features: [[Float]] = []
-            for offset in stride(from: 0, to: padded.count, by: 2048) {
-                try Task.checkCancellation()
-                let packet = try await stream.encode(Array(padded[offset..<min(offset + 2048, padded.count)]))
-                features += packet.frames
-            }
-            guard features.count >= end else { throw WakeNameFailure.invalidFeatures }
-            let template = try features[start..<end].map(WakeNameAlignment.normalize)
-            await stream.cancel()
-            return template
-        } catch {
-            await stream.cancel()
-            throw error
-        }
+        guard features.count >= end else { throw WakeNameFailure.invalidFeatures }
+        return try features[start..<end].map(WakeNameAlignment.normalize)
     }
 
     private func transcribe(_ pcm: [Float]) async -> String? {
-        let turn = SpeechRecognitionTurn(recognition: recognition, sessionID: UUID().uuidString, preview: { _ in })
         do {
-            let format = try AudioFormat(sampleRate: 16000, channels: 1, encoding: .float32)
-            for offset in stride(from: 0, to: pcm.count, by: 2048) {
-                let chunk = Array(pcm[offset..<min(pcm.count, offset + 2048)])
-                let frame = try AudioFrame(
-                    floatSamples: chunk, format: format, sequence: UInt64(offset),
-                    timestamp: Double(offset) / 16000)
-                try await turn.enqueue([.audio([frame])])
-            }
-            let name = try await turn.finish(noTextGrace: .seconds(4))
-            await turn.cancel()
+            let name = try await SpeechRecognitionPipeline.transcribeRecording(pcm, using: recognition)
             return String(name.prefix(40))
         } catch {
-            await turn.cancel()
             return nil
         }
     }

@@ -538,7 +538,6 @@ extension LiveRuntimeTests {
 }
 
 @Test(.actionCatalog) func domainValueErrorsPreserveCommunicationAdmissionRejection() throws {
-    #expect(throws: SpeechValidationError.invalidRequest) { try AssistantSpeechOutput.validate(text: "") }
     #expect(throws: VisionValidationError.invalidObservation) {
         try PoseObservation(width: 0, height: 480, sequence: 1, timestamp: 0, rotation: 0, people: [])
     }
