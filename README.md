@@ -2,7 +2,7 @@
 
 <h1 align="center"><img src="imgs/mobileharness-eyes.png" width="48" alt="" style="vertical-align: 0.1em;"> MobileHarness</h1>
 
-<p align="center"><em>Unlock your iPhone's power for robotics.</em></p>
+<p align="center"><em>Let Your Phone Control Everything.</em></p>
 
 <p align="center">Apple-native · Bio-inspired · Full-duplex · Embodied Agent · Multimodal · Multi-Agent · Mobile Agent</p>
 
@@ -16,7 +16,7 @@ For humans, interaction is full-duplex: receiving multi-channel Signal input whi
   <img src="imgs/full-duplex-signal-action-timing.svg" alt="Multichannel timeline showing text Signal T2 arriving while speech Action B1 is playing. Speech, Text and Vision enter Perception. Peer Messages target Agents, and Cognition issues Actions. A dashed arrow returns Action Results directly to the initiating Agent.">
 </p>
 
-Signals arrive as independent streams, and Actions run across multiple channels. Each channel advances at its own pace, so new Signals can arrive while several Actions are still running. Action results return directly to the initiating Agent and inform its next decision.
+Signals arrive on multiple input channels, and Actions run across multiple output channels. Each channel advances independently, so new Signals can arrive while several Actions are still running. **Perception** processes multimodal Signals, and **Cognition** reasons over these inputs and programs behavior by combining Actions. Action results return directly to the initiating Agent and inform its next decision.
 
 <p align="center">
   <img src="imgs/agent-actions-capability-tree.svg" alt="An Agent calls Actions or Tools and reads State. Action Results go to the caller and Events go to subscribers. The Capability Tree starts at System. An App Node can provide Instructions, Actions, States, Events and Resources. App1, App2 and App3 represent child nodes. The ellipsis indicates that more can be added.">
@@ -24,17 +24,15 @@ Signals arrive as independent streams, and Actions run across multiple channels.
 
 **Actions** gives each Agent a **Capability Tree** rooted at **System**. Each **App Node** can expose callable **Actions**, readable **States**, **Events**, workflow **Instructions** and supporting **Resources**. An App Node can also contain **child App Nodes**, shown as App1, App2 and App3 in the diagram. For example, `Editor` manages the workspace and its child `Editor.Files` handles file operations. Agents use `load` and `unload` to bring branches into context and release them as the task changes.
 
-A **Skill** guides the model through a task. **Actions** lets it operate Apps directly. An Action or Tool call returns an **Action Result** to the caller. Reading **State** gives the Agent a snapshot, such as a joint’s measured position in `NexArm.connection`.
+A **Skill** guides the model through a task. **Actions** lets the model discover and operate Apps. An Action or Tool call returns an **Action Result** to the caller. Reading **State** gives the Agent a snapshot, such as a joint’s measured position in `NexArm.connection`.
 
-**Events** let an App Node send updates to native subscribers without polling. For example, an Agent’s native code can subscribe to `Speech.Recognition` to receive partial transcripts as the user speaks and a final transcript when the utterance ends.
+**Events** emitted by App Nodes can trigger Agent responses. For example, an Agent can subscribe to `Speech.Recognition` to receive partial transcripts as the user speaks and start replying when the final transcript arrives.
 
 <p align="center">
   <img src="imgs/multi-agent-communication.svg" alt="Assistant delegates a goal and sends follow-up input to Writer through Gateway. Writer confirms acceptance and reports progress, questions and completion or failure while each Agent retains its own context and responsibilities.">
 </p>
 
 **Multi-Agent collaboration** lets specialized Agents exchange messages and delegate work through **Gateway**, within their declared communication permissions. For example, **Assistant** can relay a request to write an illustrated article to **Writer**, which decides whether to take it on and owns the creation workflow, context and workspace. Assistant remains available for conversation and can relay follow-ups or a request to stop. Writer confirms whether it accepts the request, then reports selected milestones, questions and the final outcome separately.
-
-**Agents** resemble specialized parts of the human brain, processing observations and **Signals** through capabilities such as speech recognition, visual pose detection and reasoning. **Gateway** routes peer messages between Agents. **Actions** schedules execution and manages execution resources. **UI**, **PlatformKit**, **ModelKit** and **Storage** provide presentation, native I/O, inference and storage capabilities. **App** assembles the modules and owns their lifetimes.
 
 [Quick Start](#quick-start) · [Documentation](docs/README.md) · [Technical Design](MobileHarness/README.md) · [Contributing](.github/CONTRIBUTING.md)
 
