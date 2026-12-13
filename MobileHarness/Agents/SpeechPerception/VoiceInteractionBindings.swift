@@ -1,11 +1,10 @@
 import struct Actions.SpeechReplySession
 
 #if os(iOS)
+    import Actions
     import FunctionContracts
     import AgentCore
     import Foundation
-    import ModelKit
-    import PlatformKit
 
     /// Immutable service slices; session owners cannot reach unrelated application facilities.
     @MainActor
@@ -18,13 +17,9 @@ import struct Actions.SpeechReplySession
         let cancelReply: @MainActor () async throws -> Void
         let startSpeech: (SpeechReplySession) async throws -> Void
         let stopSpeech: () async -> Void
-        let preparePlayback: @Sendable (String, String?, String, String) async throws -> Void
-        let playbackChanged: @Sendable (String, Bool, ContinuousClock.Instant) async -> Void
         let makePerception:
             (
-                any SpeechRecognitionCapability, any VoiceActivityCapability, String, any AudioCaptureObserving,
-                any SpectrumPresenting, any SpeechEnhancementCapability, (any KeywordSpottingCapability)?,
-                (any SpeechEndpointCapability)?
+                SpeechInputResources, any SpectrumPresenting, SpeechEventNodes
             ) async throws
                 -> SpeechPerceptionAgent
     }
@@ -45,16 +40,11 @@ import struct Actions.SpeechReplySession
         }
         func startInteraction() async throws { try await runtime.startInteraction() }
         func start(
-            _ recognition: any SpeechRecognitionCapability, vad: any VoiceActivityCapability,
-            enhancement: any SpeechEnhancementCapability, keywordSpotting: (any KeywordSpottingCapability)?,
-            endpointConfirmation: (any SpeechEndpointCapability)?, replies: SpeechReplySession,
-            input: any AudioCaptureObserving
+            _ resources: SpeechInputResources, replies: SpeechReplySession
         ) async throws -> any VoicePerceptionHandling {
             try await runtime.startSpeech(replies)
             return try await perception.start(
-                recognition: recognition, vad: vad, enhancement: enhancement, keywordSpotting: keywordSpotting,
-                endpointConfirmation: endpointConfirmation, input: input,
-                spectrum: spectrum, runtime: runtime)
+                resources: resources, spectrum: spectrum, runtime: runtime, events: replies.eventNodes)
         }
         func stop() async throws {
             var errors: [any Error] = []

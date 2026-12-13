@@ -5,7 +5,7 @@ import FunctionContracts
 /// Instance references use Self.method and bind through the owning Node.
 @attached(peer, names: suffixed(Definition), suffixed(Declaration), suffixed(FromArguments))
 public macro Action(
-    name: String, doc: ActionDocTable? = nil, parameters: [ActionParameter] = [],
+    name: String, native: Bool = false, doc: ActionDocTable? = nil, parameters: [ActionParameter] = [],
     start: Any? = nil, end: Any? = nil,
     pause: Any? = nil, resume: Any? = nil,
     kind: ActionFunction.Kind = .finite,
@@ -21,8 +21,16 @@ public macro State(
 ) =
     #externalMacro(module: "BehaviorDefinitions", type: "StateReaderMacro")
 
+/// A private publisher with a public, subscription-only key on the owning Node.
+@attached(accessor, names: named(get))
+@attached(peer, names: prefixed(_))
+public macro Event(_ name: String, delivery: EventDelivery = .ordered(capacity: 32)) =
+    #externalMacro(module: "BehaviorDefinitions", type: "NodeEventMacro")
+
 /// The path and documentation of a discoverable business owner.
-@attached(member, names: named(nodeDefinition), named(childDefinitions), named(nodeFunctions), named(nodeStates))
+@attached(
+    member, names: named(nodeDefinition), named(childDefinitions), named(nodeFunctions), named(nodeStates),
+    named(Events), named(nodeEvents))
 public macro Node(path: String, doc: ActionDocTable) =
     #externalMacro(module: "BehaviorDefinitions", type: "NodeMacro")
 

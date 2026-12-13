@@ -286,6 +286,7 @@ import Foundation
             return
         }
         state = .stopping
+        directory?.root.visit { node in for event in node.events { event.close() } }
         stateObservations.cancelAll()
         revision &+= 1
         executionEngine?.closeAdmission()

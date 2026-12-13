@@ -2,7 +2,10 @@ import Actions
 import AgentCore
 import CoreVideo
 import Foundation
+import FunctionContracts
 import Gateway
+import ModelKit
+import OSLog
 import UI
 
 @testable import Agents
@@ -200,7 +203,7 @@ actor ResourceTestPreferences: ModelResourcePreferencesCapability {
     }
 }
 
-/// Synthetic media fixtures call the role's typed processing method; no routing or buffering.
+/// Synthetic media fixtures drive the Actions capture session; no routing or buffering.
 func processMicrophoneFixture(_ input: AgentInput, using agent: SpeechPerceptionAgent) async throws {
     guard case .audio(let audio) = input.payload else { throw HarnessError.unsupportedInput }
     guard !input.metadata.expired else { throw CommunicationError.expired }
@@ -280,4 +283,64 @@ func syntheticAudioInput(
     return try AudioInput(
         samples: pcm, sampleRate: sampleRate, sequence: sequence,
         timestamp: timestamp, layout: layout, capturedAt: capturedAt)
+}
+
+// Production roles never construct or receive native PCM.
+extension SpeechPerceptionAgent {
+    init(
+        recognition: any SpeechRecognitionCapability, vad: any VoiceActivityCapability,
+        enhancement: (any SpeechEnhancementCapability)? = nil,
+        speechEnhancementEnabled: @escaping @Sendable () async throws -> Bool = { false },
+        keywordSpotting: (any KeywordSpottingCapability)? = nil,
+        endpointConfirmation: (any SpeechEndpointCapability)? = nil,
+        keywordDetection: @escaping @Sendable () async throws -> (enabled: Bool, threshold: Double) = { (false, 0.25) },
+        sessionID: String, interactionSessionID: String? = nil, configuration: AgentConfiguration? = nil,
+        mode: Mode = .speechAndSoundSource, residentListening: Bool = false,
+        uiHome: UIHomeContainer? = nil, microphoneInput: (any AudioCaptureObserving)? = nil,
+        microphoneSpectrum: (any SpectrumPresenting)? = nil,
+        microphoneObservation: (@MainActor @Sendable (MicrophoneObservation) -> Void)? = nil,
+        keywordTestAudio: (@Sendable ([Float]) async throws -> Void)? = nil,
+        policyPublicationFailure: @escaping @Sendable (any Error) -> Void = { error in
+            Logger(subsystem: "dev.mobileharness", category: "SpeechListening").error(
+                "Listening policy publication failed: \(String(describing: error), privacy: .public)")
+        },
+        speechDetection: @escaping @Sendable () async throws -> (windows: Int, threshold: Double) = { (8, 0.65) },
+        eventNodes: SpeechEventNodes = .init(), context: AgentContextRepository<SpeechPerceptionContextState>
+    ) throws {
+        let actions = try SpeechInputSession(
+            recognition: recognition, vad: vad, enhancement: enhancement,
+            speechEnhancementEnabled: speechEnhancementEnabled, keywordSpotting: keywordSpotting,
+            endpointConfirmation: endpointConfirmation, keywordDetection: keywordDetection,
+            sessionID: sessionID, interactionSessionID: interactionSessionID, mode: mode,
+            residentListening: residentListening,
+            microphoneInput: microphoneInput, microphoneSpectrum: microphoneSpectrum,
+            microphoneObservation: microphoneObservation, keywordTestAudio: keywordTestAudio,
+            speechDetection: speechDetection, events: eventNodes,
+            vocabulary: keywordSpotting == nil ? nil : try SpeechKeywordLexicon.load().vocabulary)
+        try self.init(
+            actions: actions, sessionID: sessionID, interactionSessionID: interactionSessionID,
+            configuration: configuration, mode: mode, residentListening: residentListening, uiHome: uiHome,
+            policyPublicationFailure: policyPublicationFailure, context: context)
+    }
+
+    func processMicrophone(_ frame: MicrophoneFrame, sessionID: String, captureGeneration: String) async throws {
+        guard lifecycle == .running else { throw HarnessError.notRunning }
+        do {
+            try await actions.processMicrophone(frame, sessionID: sessionID, captureGeneration: captureGeneration)
+        } catch SpeechAdmissionError.scopeClosed { throw CommunicationError.scopeClosed } catch SpeechAdmissionError
+            .outOfOrder
+        { throw CommunicationError.outOfOrder } catch SpeechAdmissionError.notRunning { throw HarnessError.notRunning }
+    }
+    func bindMicrophoneGeneration(_ id: String?, keywordDetection: (enabled: Bool, threshold: Float) = (false, 0.25))
+        async
+    {
+        await actions.bindMicrophoneGeneration(id, keywordDetection: keywordDetection)
+    }
+    func setCaptureDuplex(_ full: Bool) async { await actions.setCaptureDuplex(full) }
+    func configureEnhancement() async throws { try await actions.configureEnhancement() }
+    func beginVADCapture() async { await actions.beginVADCapture() }
+    func endVADCapture() async { await actions.endVADCapture() }
+    func admitsMicrophone(sessionID: String, capturedAt: ContinuousClock.Instant? = nil) async throws -> Bool {
+        try await actions.admitsMicrophone(sessionID: sessionID, capturedAt: capturedAt)
+    }
 }

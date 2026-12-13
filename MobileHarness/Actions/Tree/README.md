@@ -212,16 +212,69 @@ System ("")
 │   └── speechCheck  [state]
 ├── Speech
 │   ├── Detection
-│   │   └── status  [state]
+│   │   ├── activity  [state]
+│   │   ├── configure  [host]
+│   │   ├── direction  [state]
+│   │   ├── directionChanged  [event]
+│   │   ├── failed  [event]
+│   │   ├── features  [state]
+│   │   ├── keywordDetected  [event]
+│   │   ├── level  [state]
+│   │   ├── levelChanged  [event]
+│   │   ├── start  [host]
+│   │   ├── started  [event]
+│   │   ├── status  [state]
+│   │   ├── stop  [host]
+│   │   ├── stopped  [event]
+│   │   ├── voiceEnded  [event]
+│   │   ├── voiceStarted  [event]
+│   │   └── voiceUpdated  [event]
 │   ├── Playback
+│   │   ├── cancelled  [event]
+│   │   ├── completed  [event]
+│   │   ├── failed  [event]
+│   │   ├── paused  [event]
+│   │   ├── resumed  [event]
 │   │   ├── setVolume  [action]
-│   │   └── speak  [action]
+│   │   ├── speak  [action]
+│   │   ├── started  [event]
+│   │   ├── status  [state]
+│   │   └── volume  [state]
+│   ├── Recognition
+│   │   ├── failed  [event]
+│   │   ├── final  [event]
+│   │   ├── partial  [event]
+│   │   ├── start  [host]
+│   │   ├── started  [event]
+│   │   ├── status  [state]
+│   │   ├── stop  [host]
+│   │   ├── stopped  [event]
+│   │   ├── transcribe  [host]
+│   │   ├── transcript  [native state]
+│   │   └── utteranceStarted  [event]
+│   ├── Synthesis
+│   │   ├── audioReady  [event]
+│   │   ├── cancel  [host]
+│   │   ├── cancelAll  [host]
+│   │   ├── cancelled  [event]
+│   │   ├── completed  [event]
+│   │   ├── failed  [event]
+│   │   ├── getJob  [host]
+│   │   ├── progress  [event]
+│   │   ├── queued  [event]
+│   │   ├── started  [event]
+│   │   ├── status  [state]
+│   │   └── synthesize  [host]
 │   ├── listening  [state]
+│   ├── listeningChanged  [event]
 │   ├── prepare  [host]
 │   ├── runDetection  [host]
 │   ├── setListening  [action]
 │   ├── setSpeaking  [action]
 │   ├── speaking  [state]
+│   ├── speakingChanged  [event]
+│   ├── status  [state]
+│   ├── statusChanged  [event]
 │   └── update  [host]
 ├── Task
 │   ├── begin  [action]
@@ -323,7 +376,7 @@ The App root delegates to the same implementation service instances used by nati
 
 ## Declaration and binding
 
-The source index discovers AppActionApp.swift entries. Every App entry declares `@Node(path: "App", doc: "App")`. Instance @Action methods and @State readers bind to their owning Node. EditorActionApp, SettingsActionApp and SpeechActionApp explicitly supply their child Node definitions and combine both owners' bound interfaces. Loading a Node exposes each bound annotated member at its canonical path. The root's definitions and appStates omit unavailable optional host dependencies. Unannotated attachment adapters appear only in the execution catalog. Camera/History/Speech append their native attachment handlers at this same entry boundary, preserving completion policy and speech pause/resume/cancel controls.
+The source index discovers AppActionApp.swift entries. Every App entry declares `@Node(path: "App", doc: "App")`. Instance @Action methods, @State readers and private @Event sources bind to their owning Node. Native listeners use the generated Events keys. EditorActionApp, SettingsActionApp and SpeechActionApp explicitly supply their child Node definitions and combine both owners' bound interfaces. Loading a Node exposes each bound annotated member at its canonical path. The root's definitions and appStates omit unavailable optional host dependencies. Unannotated attachment adapters appear only in the execution catalog. Camera/History/Speech append their native attachment handlers at this same entry boundary, preserving completion policy and speech pause/resume/cancel controls.
 
 Self-contained Apps construct their own instances through SelfContainedActionApp. Connected Apps return an ActionAppBinding from a typed factory. The installed catalog retains the resulting instances for both calls and State. The generated nodeFunctions/nodeStates contain metadata and bound methods; they are not a second service registry. Composition collects the host-bound definitions and builds the common tree. Generic tree support still permits deeper branches for other uses, with Editor, Settings and Speech providing the shipped hierarchical examples. One Action counts once regardless of lifecycle callbacks, and one State counts once regardless of fields or media. Unexpanded App hints show the available recursive totals after host binding.
 

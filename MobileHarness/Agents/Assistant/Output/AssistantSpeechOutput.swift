@@ -1,9 +1,9 @@
 import AgentCore
 import UI
 
+import struct Actions.SpeechOutputActions
 import enum Actions.SpeechQueueError
 import struct Actions.SpeechReplySession
-import class Actions.SpeechSynthesisQueue
 
 /// Converts role identity and presents the lifecycle reported by Speech.
 actor AssistantSpeechOutput: AssistantSpeechProducing {
@@ -14,10 +14,10 @@ actor AssistantSpeechOutput: AssistantSpeechProducing {
         let presentationFailure: String?
     }
     private let island = AgentIslandPublication()
-    private let queue: SpeechSynthesisQueue
+    let actions: SpeechOutputActions
 
     init() {
-        queue = SpeechSynthesisQueue(source: "assistant") { [island] phase in
+        actions = SpeechOutputActions(source: AgentID.assistant.rawValue) { [island] phase in
             let content: IslandContent?
             if phase == .idle {
                 content = nil
@@ -40,13 +40,13 @@ actor AssistantSpeechOutput: AssistantSpeechProducing {
     }
 
     func snapshot() async -> Snapshot {
-        let state = await queue.snapshot()
+        let state = await actions.snapshot()
         return await Snapshot(
             installed: state.installed, queued: state.queued, processed: state.processed,
             presentationFailure: island.lastFailure)
     }
 
-    private func scope(_ input: AgentInput) -> SpeechSynthesisQueue.InputScope {
+    private func scope(_ input: AgentInput) -> SpeechOutputActions.Scope {
         .init(session: input.sessionID, input: input.id)
     }
 
@@ -59,27 +59,19 @@ actor AssistantSpeechOutput: AssistantSpeechProducing {
     }
 
     func configure(_ session: SpeechReplySession) async throws {
-        try await adapt { try await queue.configure(session) }
+        try await adapt { try await actions.bind(session) }
     }
-    func preparePlayback(execution: String, cachedID: String?, session: String, input: String) async throws {
-        try await adapt {
-            try await queue.preparePlayback(execution: execution, cachedID: cachedID, session: session, input: input)
-        }
-    }
-    func playbackChanged(audioID: String, active: Bool) async {
-        await queue.playbackChanged(audioID: audioID, active: active)
-    }
-    func isPlaying(sessionID: String) async -> Bool? { await queue.isPlaying(sessionID: sessionID) }
+    func isPlaying(sessionID: String) async -> Bool? { await actions.isPlaying(sessionID: sessionID) }
     func prepare(text: String, input: AgentInput) async throws -> String {
-        try await adapt { try await queue.prepare(text: text, input: scope(input)) }
+        try await adapt { try await actions.enqueue(text: text, input: scope(input)) }
     }
     func cancel(audioID: String, input: AgentInput) async throws {
-        try await adapt { try await queue.cancel(audioID: audioID, input: scope(input)) }
+        try await adapt { try await actions.cancel(audioID: audioID, input: scope(input)) }
     }
-    func cancel(input: AgentInput) async { await queue.cancel(input: scope(input)) }
-    func endSession() async { await queue.endSession() }
+    func cancel(input: AgentInput) async { await actions.cancelAll(input: scope(input)) }
+    func endSession() async { await actions.endSession() }
     func stop() async {
-        await queue.stop()
+        await actions.stop()
         await island.stop()
     }
 }

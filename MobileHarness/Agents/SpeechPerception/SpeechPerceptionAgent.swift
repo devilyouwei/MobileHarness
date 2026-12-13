@@ -1,18 +1,11 @@
+import Actions
 import AgentCore
 import Foundation
 import FunctionContracts
-import ModelKit
 import OSLog
-import PlatformKit
 import UI
 
-import struct Actions.SpeechAcousticSession
-import struct Actions.SpeechKeywordProbe
-import struct Actions.SpeechLevelAdmission
-import struct Actions.SpeechOnsetPolicy
-import struct Actions.SpeechRecognitionPipeline
-
-/// Owns native PCM consumption and listening policy; Actions own capture and playback execution.
+/// Owns listening consent, semantic input decisions, presentation and peer publication.
 public actor SpeechPerceptionAgent: Agent, VoicePerceptionHandling {
 
     // MARK: - Interface
@@ -22,26 +15,15 @@ public actor SpeechPerceptionAgent: Agent, VoicePerceptionHandling {
 
     // MARK: - State and dependencies
 
-    let microphoneSpectrum: (any SpectrumPresenting)?
-    let microphoneInput: (any AudioCaptureObserving)?
-    let microphoneObservation: (@MainActor @Sendable (MicrophoneObservation) -> Void)?
-    var nativeInput: Task<Void, any Error>?
-    var nativeInputEpoch: UUID?
-    var microphoneAdmissionOpenedAt: ContinuousClock.Instant?
-    var nativeProcessing = false
-    var nativePacketWaiters: [String: CheckedContinuation<Void, any Error>] = [:]
-    public internal(set) var suppressedMicrophonePackets = 0
-    var nativeCaptureGeneration: String?
+    let actions: SpeechInputSession
+    public var suppressedMicrophonePackets: Int { get async { await actions.suppressedMicrophonePackets } }
     let uiHome: UIHomeContainer?
     var uiInputs = AgentUIInputs()
     let contextRepository: AgentContextRepository<SpeechPerceptionContextState>
     let preprocessor = SpeechPerceptionSignalPreprocessor()
-    let contextBuilder = SpeechPerceptionContextBuilder()
 
-    /// Host-selected diagnostic scope; model capabilities/permissions remain in the versioned configuration.
-    public enum Mode: Sendable { case speechAndSoundSource, soundSourceOnly, keywordTest }
+    typealias Mode = SpeechInputSession.Mode
     let mode: Mode
-    let keywordTestAudio: (@Sendable ([Float]) async throws -> Void)?
     static let transcript = InternalTool(path: "Avatar.setTranscript", required: ["text"])
     static let voiceState = InternalTool(path: "Avatar.setVoiceState", required: ["state"])
     static let finishTranscript = InternalTool(path: "Avatar.finishTranscript")
@@ -78,55 +60,17 @@ public actor SpeechPerceptionAgent: Agent, VoicePerceptionHandling {
         await island.submit(content)
     }
     let continuation: AsyncStream<OutputEnvelope>.Continuation
-    let keywordSpotting: (any KeywordSpottingCapability)?
-    var keywordLexicon: SpeechKeywordLexicon?
-    var keywordSettings: InterruptionKeywordSettings?
-    func bindKeywordSettings(_ settings: InterruptionKeywordSettings) { keywordSettings = settings }
-    private let keywordDetection: @Sendable () async throws -> (enabled: Bool, threshold: Double)
-    var keywordDetectionEnabled = false
-    var keywordThreshold = SpeechKeyword.defaultThreshold
-    var keywordProbe: SpeechKeywordProbe?
-    var keywordRetirement: Task<Void, Never>?
-    var readWakeProfile: (@Sendable () async throws -> WakeNameProfile?)?
-    var wakeCandidate = false
-    var wakeProfile: WakeNameProfile?
-    var unavailableWakeRevision: UUID?
-    var wakeStream: SpeechAcousticSession?
-    var wakeAlignment: [WakeNameAlignment] = []
-    var interruptionHit: SpeechKeywordMatch?
-    var wakeHit: SpeechKeywordMatch?
-    var wakeLastVoice: Duration?
-    var wakeOnset: Duration?
-    var wakeTail: [Float] = []
-    var wakePending: (label: String, time: Duration, detection: SpeechKeywordMatch.Detection?)?
-    func bindWakeProfile(_ read: @escaping @Sendable () async throws -> WakeNameProfile?) { readWakeProfile = read }
-    var keywordPreRoll: [Float] = []
-    var keywordSawSpeech = false
-    let speechDetection: @Sendable () async throws -> (windows: Int, threshold: Double)
-    var detectionSettings = (windows: 8, threshold: 0.65)
-    var vadGeneration: String?
-    private var revokedRecognitionGeneration: String?
-    func acceptsRecognition(_ generation: String?) -> Bool {
-        vadGeneration == generation && (!residentListening || listeningPolicy.enabled)
-            && (generation == nil || generation != revokedRecognitionGeneration)
+    func bindKeywordSettings(_ settings: InterruptionKeywordSettings) async {
+        await actions.bindVocabulary { try await settings.lexicon().vocabulary }
     }
-    var recentVADWindows: [Duration] = []
-    var vadWindowSequence: UInt64 = 0
-    var lastRecognitionWindow: UInt64?
-    var publishedVADWindowSequence: UInt64 = 0
-    var utteranceEnergy: (utterance: String, policy: SpeechEnergyBands)?
-    var speechFrameSequence: UInt64 = 0
-    var calibrationFormat: (layout: AudioChannelLayout, rate: Int)?
-    var pipeline: SpeechRecognitionPipeline
-    private let speechEnhancementEnabled: @Sendable () async throws -> Bool
+    func bindWakeProfile(_ read: @escaping @Sendable () async throws -> WakeNameProfile?) async {
+        await actions.bindWakeProfile(read)
+    }
     var sessionID: String
     let interactionSessionID: String?
     let residentListening: Bool
     var captureOpen: Bool
     var listeningPolicy = SpeechListeningPolicy()
-    /// An onset candidate has been published and neither confirmed nor cleared yet.
-    var onsetCandidatePublished = false
-    var oldestWindowBeforeOnset: Duration?
     private var listeningAdmissionEpoch = UUID()
     private let policyPublicationFailure: @Sendable (any Error) -> Void
     private var peerMessaging: AgentMessaging?
@@ -144,21 +88,10 @@ public actor SpeechPerceptionAgent: Agent, VoicePerceptionHandling {
     }
     private static let listeningUpdate = InternalTool(
         path: "Speech.update", required: ["enabled", "paused", "revision"])
-    var publishedRecognitionFinal = false
     var lifecycle: AgentLifecycle = .registered
-    var lastSequence: UInt64?
-    var lastTimestamp: TimeInterval?
-    var processed = 0
     var recognitionSuspended = false
-    var playbackAdmission = UUID()
-    var activeInput: AgentInput?
-    var currentTurn: AgentTurn?
-    var turnOrdinal: UInt64 = 0
     var outputSequence: UInt64 = 0
     var phase: SpeechPhase = .listening
-    var soundEstimator = SoundSourceEstimator()
-    var soundLayout: AudioChannelLayout?
-    var soundRate: Int?
     var pendingSound: (value: SoundSourceObservation, parent: AgentInput, capturedAt: ContinuousClock.Instant)?
     var soundPublisher: Task<Void, Never>?
     public internal(set) var soundPublicationRejections = 0
@@ -166,24 +99,14 @@ public actor SpeechPerceptionAgent: Agent, VoicePerceptionHandling {
 
     // MARK: - Registration
 
-    public init(
-        recognition: any SpeechRecognitionCapability, vad: any VoiceActivityCapability,
-        enhancement: (any SpeechEnhancementCapability)? = nil,
-        speechEnhancementEnabled: @escaping @Sendable () async throws -> Bool = { false },
-        keywordSpotting: (any KeywordSpottingCapability)? = nil,
-        endpointConfirmation: (any SpeechEndpointCapability)? = nil,
-        keywordDetection: @escaping @Sendable () async throws -> (enabled: Bool, threshold: Double) = { (false, 0.25) },
+    init(
+        actions: SpeechInputSession,
         sessionID: String, interactionSessionID: String? = nil, configuration: AgentConfiguration? = nil,
-        mode: Mode = .speechAndSoundSource, residentListening: Bool = false,
-        uiHome: UIHomeContainer? = nil, microphoneInput: (any AudioCaptureObserving)? = nil,
-        microphoneSpectrum: (any SpectrumPresenting)? = nil,
-        microphoneObservation: (@MainActor @Sendable (MicrophoneObservation) -> Void)? = nil,
-        keywordTestAudio: (@Sendable ([Float]) async throws -> Void)? = nil,
+        mode: Mode = .speechAndSoundSource, residentListening: Bool = false, uiHome: UIHomeContainer? = nil,
         policyPublicationFailure: @escaping @Sendable (any Error) -> Void = { error in
             Logger(subsystem: "dev.mobileharness", category: "SpeechListening").error(
                 "Listening policy publication failed: \(String(describing: error), privacy: .public)")
         },
-        speechDetection: @escaping @Sendable () async throws -> (windows: Int, threshold: Double) = { (8, 0.65) },
         context: AgentContextRepository<SpeechPerceptionContextState>
     ) throws {
         if residentListening {
@@ -191,25 +114,15 @@ public actor SpeechPerceptionAgent: Agent, VoicePerceptionHandling {
             guard mode == .speechAndSoundSource else { throw CommunicationError.invalidPayload }
         }
         self.policyPublicationFailure = policyPublicationFailure
-        self.microphoneSpectrum = microphoneSpectrum
-        self.microphoneInput = microphoneInput
-        self.microphoneObservation = microphoneObservation
+        self.actions = actions
         self.uiHome = uiHome
         self.contextRepository = context
         guard contextRepository.agentID == .speechPerception else { throw AgentConfigurationError.identityMismatch }
         let configuration = try configuration ?? AgentConfigurations.load(named: "SpeechPerception")
         guard configuration.agentID == .speechPerception else { throw AgentConfigurationError.identityMismatch }
-        self.pipeline = try SpeechRecognitionPipeline(
-            recognition: recognition, vad: vad, enhancement: enhancement, endpoint: endpointConfirmation)
-        self.speechEnhancementEnabled = speechEnhancementEnabled
-        self.keywordSpotting = keywordSpotting
-        keywordLexicon = keywordSpotting == nil ? nil : try SpeechKeywordLexicon.load()
-        self.keywordDetection = keywordDetection
-        self.speechDetection = speechDetection
         self.sessionID = sessionID
         self.interactionSessionID = interactionSessionID
         self.mode = mode
-        self.keywordTestAudio = keywordTestAudio
         self.residentListening = residentListening
         self.captureOpen = !residentListening
         descriptor = AgentDescriptor(
@@ -238,153 +151,73 @@ public actor SpeechPerceptionAgent: Agent, VoicePerceptionHandling {
     public func start() async throws {
         guard lifecycle == .registered else { throw HarnessError.invalidTransition }
         _ = try await contextRepository.snapshot()
-        if mode != .speechAndSoundSource || residentListening {
-            try Task.checkCancellation()
-            lifecycle = .running
-            try await startUIInputs()
-            await refreshIsland()
-            return
+        try await actions.listen { [weak self] event in
+            guard let self else { throw CancellationError() }
+            try await self.receiveSpeech(event)
         }
-        detectionSettings = try await speechDetection()
-        let session = try await pipeline.open()
-        guard lifecycle == .registered, !Task.isCancelled else {
-            await session.cancel()
-            throw CancellationError()
-        }
-        pipeline.install(session)
+        try await actions.start(source: descriptor.id.rawValue)
         lifecycle = .running
         try await startUIInputs()
         await refreshIsland()
-        prepareRecognitionTurn()
     }
     public func pause() async throws {
         listeningAdmissionEpoch = UUID()
         await stopUIInputs()
         guard lifecycle == .running else { throw HarnessError.invalidTransition }
         lifecycle = .paused
+        captureOpen = await actions.pause()
+        await retireMicrophonePublications()
         await refreshIsland()
-        if microphoneInput != nil { await closeCapture() }
-        await endVADCapture()
-        pendingSound = nil
-        soundPublisher?.cancel()
-        soundEstimator.reset()
     }
     public func resume() async throws {
         guard lifecycle == .paused else { throw HarnessError.invalidTransition }
-        await stopUIInputs()
+        try await actions.resume()
         lifecycle = .running
         try await startUIInputs()
         await refreshIsland()
-        soundLayout = nil
-        soundRate = nil
     }
-    /// Runtime flow control, independent of a full audio inbox.
-    public func isUtteranceActive() -> Bool { phase == .speaking || phase == .processing }
+
+    public func isUtteranceActive() async -> Bool { await actions.isUtteranceActive() }
     public func acquirePlaybackAdmission() async -> Bool {
-        if listeningPolicy.fullDuplex { return lifecycle == .running }
-        guard lifecycle == .running, !isUtteranceActive() else { return false }
-        playbackAdmission = UUID()
-        recognitionSuspended = true
-        await endVADCapture()
+        guard lifecycle == .running, await actions.acquirePlaybackAdmission() else { return false }
+        recognitionSuspended = await actions.suspended
         await refreshIsland()
-        traceListening("playback.acquired")
         return true
     }
     public func pauseAudioAdmission() async throws {
-        guard await acquirePlaybackAdmission() else { throw CapabilityError.inputBusy }
-    }
-    private func traceListening(_ point: String) {
-        let value =
-            "perception.\(point) enabled=\(listeningPolicy.enabled) capture=\(captureOpen) awaiting=\(recognitionSuspended) nativeProcessing=\(nativeProcessing) phase=\(phase.rawValue)"
-        Logger(subsystem: "dev.mobileharness", category: "SpeechListening").notice("\(value, privacy: .public)")
-    }
-    /// Onset evidence for false-trigger analysis: gates and levels only, never audio or text.
-    func traceOnset(
-        _ onset: SpeechOnsetPolicy, playing: Bool, probability: Float, level: Float, gates: SpeechLevelAdmission.Gates
-    ) {
-        let value =
-            "onset playing=\(playing) probability=\(probability) onsetThreshold=\(onset.onsetThreshold) windows=\(onset.onsetWindows) level=\(level)dBFS noiseFloor=\(gates.noiseFloor) onsetLevel=\(gates.onset) continuationLevel=\(gates.continuation) fullDuplex=\(listeningPolicy.fullDuplex)"
-        Logger(subsystem: "dev.mobileharness", category: "SpeechOnset").notice("\(value, privacy: .public)")
+        try await actions.pauseAudioAdmission()
+        recognitionSuspended = await actions.suspended
+        await refreshIsland()
     }
     public func resumeListening() async throws {
-        traceListening("resume.begin")
-        defer { traceListening("resume.end") }
-        guard lifecycle == .running, recognitionSuspended else { return }
-        guard !residentListening || (captureOpen && listeningPolicy.enabled) else { return }
-        let admission = playbackAdmission
-        // Wait for the current native packet before resetting its ASR/VAD state.
-        try await joinNativePacket()
-        traceListening("resume.joined")
-        guard admission == playbackAdmission else { return }
         guard lifecycle == .running else { throw HarnessError.notRunning }
-        guard !residentListening || (captureOpen && listeningPolicy.enabled) else { return }
-        guard let activeInput else {
-            microphoneAdmissionOpenedAt = .now
-            recognitionSuspended = false
-            phase = .listening
-            await refreshIsland()
-            return
-        }
-        traceListening("resume.reset.begin")
-        try await resetListening(after: activeInput, discardEarlierPCM: true)
-        traceListening("resume.reset.end")
-        guard !recognitionSuspended else { return }
-        try await transition(to: .listening, input: activeInput)
+        try await actions.resumeListening()
+        recognitionSuspended = await actions.suspended
+        await refreshIsland()
     }
     public func stop() async {
         listeningAdmissionEpoch = UUID()
         await stopUIInputs()
         lifecycle = .stopped
-        nativeInput?.cancel()
-        await pipeline.cancel()
-        await stopInput()
-        await endVADCapture()
-        soundPublisher?.cancel()
-        await soundPublisher?.value
-        pendingSound = nil
-        soundEstimator.reset()
-        pipeline.clear()
-        activeInput = nil
+        await actions.stop()
+        await retireMicrophonePublications()
         await island.stop()
         continuation.finish()
     }
-
-    /// The native route decides whether capture can stay open during playback.
-    func setCaptureDuplex(_ supported: Bool) async {
-        microphoneAdmissionOpenedAt = nil
-        listeningPolicy.fullDuplex = supported
-    }
     public func openCapture(sessionID: String) async throws {
-        guard residentListening, lifecycle == .running, listeningPolicy.enabled else {
-            throw HarnessError.notRunning
-        }
-        await closeCapture()
-        guard lifecycle == .running, listeningPolicy.enabled else { throw HarnessError.notRunning }
+        guard residentListening, lifecycle == .running, listeningPolicy.enabled else { throw HarnessError.notRunning }
+        try await actions.openCapture(sessionID: sessionID)
         self.sessionID = sessionID
         captureOpen = true
         recognitionSuspended = false
         phase = .listening
         await refreshIsland()
-        prepareRecognitionTurn()
     }
     public func closeCapture() async {
         captureOpen = false
+        await actions.closeCapture()
+        await retireMicrophonePublications()
         await refreshIsland()
-        nativeInput?.cancel()
-        await pipeline.cancel()
-        await stopInput()
-        await endVADCapture()
-        soundPublisher?.cancel()
-        await soundPublisher?.value
-        soundPublisher = nil
-        pendingSound = nil
-        pipeline.clear()
-        activeInput = nil
-        currentTurn = nil
-        lastSequence = nil
-        lastTimestamp = nil
-        soundEstimator.reset()
-        await pipeline.resetAudio()
     }
 
     func receiveListening(_ input: AgentInput, message: AgentMessage) async throws {
@@ -411,7 +244,6 @@ public actor SpeechPerceptionAgent: Agent, VoicePerceptionHandling {
         } else {
             throw CommunicationError.unsupportedContract
         }
-        traceListening("policy.accept")
         try await applyListeningPolicy(parent: input)
     }
     private func applyListeningPolicy(parent: AgentInput) async throws {
@@ -420,9 +252,10 @@ public actor SpeechPerceptionAgent: Agent, VoicePerceptionHandling {
         let revision = listeningPolicy.revision
         let enabled = listeningPolicy.enabled
         if !enabled {
-            revokedRecognitionGeneration = vadGeneration
             recognitionSuspended = true
         }
+        await actions.authorize(enabled)
+        guard listeningPolicy.revision == revision else { return }
         await publishListeningPolicy(enabled: enabled, cancelsReply: !enabled, parent: parent)
         guard listeningPolicy.revision == revision, lifecycle != .stopped else { return }
         let context = ProcessingContext(
@@ -434,7 +267,6 @@ public actor SpeechPerceptionAgent: Agent, VoicePerceptionHandling {
                     "enabled": String(enabled), "paused": "false", "revision": String(revision),
                 ])), context: context)
         await refreshIsland()
-        traceListening("policy.emitted")
     }
 
     /// Action execution applies the returned revision directly; it must not enqueue a second Action.
@@ -451,6 +283,8 @@ public actor SpeechPerceptionAgent: Agent, VoicePerceptionHandling {
         listeningPolicy.revision += 1
         let policy = SpeechActions.ListeningPolicy(
             enabled: listeningPolicy.enabled, paused: false, revision: listeningPolicy.revision)
+        await actions.authorize(enabled)
+        guard listeningPolicy.revision == policy.revision else { throw CancellationError() }
         await publishListeningPolicy(
             enabled: enabled, cancelsReply: false,
             parent: ProcessingContext(sessionID: sessionID).input(.event("listening.policy")))
@@ -489,40 +323,6 @@ public actor SpeechPerceptionAgent: Agent, VoicePerceptionHandling {
         guard !input.metadata.expired else { throw CommunicationError.expired }
         throw HarnessError.unsupportedInput
     }
-    func configureEnhancement() async throws {
-        let enabled = mode != .soundSourceOnly ? try await speechEnhancementEnabled() : false
-        try await pipeline.configure(enabled: enabled)
-    }
-    func readKeywordDetection() async -> (enabled: Bool, threshold: Float) {
-        let defaults = (false, SpeechKeyword.defaultThreshold)
-        guard mode == .speechAndSoundSource, keywordSpotting != nil else { return defaults }
-        do {
-            let settings = try await keywordDetection()
-            return (settings.enabled, Float(settings.threshold))
-        } catch is CancellationError {
-            return defaults
-        } catch {
-            Logger(subsystem: "dev.mobileharness", category: "SpeechKeyword").error(
-                "Fast interrupt preference unavailable: \(String(describing: error), privacy: .public)")
-            return defaults
-        }
-    }
-    func bindMicrophoneGeneration(
-        _ generation: String?,
-        keywordDetection: (enabled: Bool, threshold: Float) = (false, SpeechKeyword.defaultThreshold)
-    ) {
-        resetKeywordProbe()
-        keywordDetectionEnabled = generation != nil && keywordDetection.enabled
-        keywordThreshold = keywordDetection.threshold
-        nativeCaptureGeneration = generation
-        calibrationFormat = nil
-        speechFrameSequence = 0
-        lastSequence = nil
-        lastTimestamp = nil
-        soundEstimator.reset()
-        soundLayout = nil
-        soundRate = nil
-    }
     func retireMicrophonePublications() async {
         pendingSound = nil
         let publisher = soundPublisher
@@ -532,8 +332,8 @@ public actor SpeechPerceptionAgent: Agent, VoicePerceptionHandling {
     }
     // MARK: - Observability
 
-    public func status() -> AgentStatus {
-        AgentStatus(lifecycle: lifecycle, queuedInputs: 0, processedInputs: processed)
+    public func status() async -> AgentStatus {
+        AgentStatus(lifecycle: lifecycle, queuedInputs: 0, processedInputs: await actions.processed)
     }
 
     public func isRunning() -> Bool { lifecycle == .running }

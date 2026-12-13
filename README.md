@@ -19,12 +19,14 @@ For humans, interaction is full-duplex: receiving multi-channel Signal input whi
 Signals arrive as independent streams, and Actions run across multiple channels. Each channel advances at its own pace, so new Signals can arrive while several Actions are still running. Action results return directly to the initiating Agent and inform its next decision.
 
 <p align="center">
-  <img src="imgs/agent-actions-capability-tree.svg" alt="An Agent makes an Action Call or Tool Call and receives the result. The Capability Tree starts at System and shows Camera, Editor and NexArm. Files belongs to Editor, and NexArm offers the moveMotor Action. The App card shows Instructions, Actions, States and Resources.">
+  <img src="imgs/agent-actions-capability-tree.svg" alt="An Agent calls Actions or Tools and reads State. Action Results go to the caller and Events go to subscribers. The Capability Tree starts at System. An App Node can provide Instructions, Actions, States, Events and Resources. App1, App2 and App3 represent child nodes. The ellipsis indicates that more can be added.">
 </p>
 
-**Actions** gives each Agent a **Capability Tree** rooted at **System**, so the model can discover what it can do. Related capabilities are grouped into **Apps**. Each App can provide callable **Actions**, live **States**, workflow **Instructions**, and supporting **Resources**. Agents use `load` and `unload` to bring the Apps or branches they need into context and release them when the task moves on.
+**Actions** gives each Agent a **Capability Tree** rooted at **System**. Each **App Node** can expose callable **Actions**, readable **States**, **Events**, workflow **Instructions** and supporting **Resources**. An App Node can also contain **child App Nodes**, shown as App1, App2 and App3 in the diagram. For example, `Editor` manages the workspace and its child `Editor.Files` handles file operations. Agents use `load` and `unload` to bring branches into context and release them as the task changes.
 
-A **Skill** gives the model instructions for carrying out a task. **Actions** lets the model complete a task by operating Apps directly. Each App is a stateful instance with live **States** the model can observe as it acts. For example, the model can ask **NexArm** to move a joint and then read the measured position through `NexArm.connection`.
+A **Skill** guides the model through a task. **Actions** lets it operate Apps directly. An Action or Tool call returns an **Action Result** to the caller. Reading **State** gives the Agent a snapshot, such as a joint’s measured position in `NexArm.connection`.
+
+**Events** let an App Node send updates to native subscribers without polling. For example, an Agent’s native code can subscribe to `Speech.Recognition` to receive partial transcripts as the user speaks and a final transcript when the utterance ends.
 
 <p align="center">
   <img src="imgs/multi-agent-communication.svg" alt="Assistant delegates a goal and sends follow-up input to Writer through Gateway. Writer confirms acceptance and reports progress, questions and completion or failure while each Agent retains its own context and responsibilities.">

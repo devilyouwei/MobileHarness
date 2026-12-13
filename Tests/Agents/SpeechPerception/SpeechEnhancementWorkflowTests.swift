@@ -246,7 +246,7 @@ func speechWorkflowAppliesNativePlaybackAtPCMCaptureTime() async throws {
 @Test(.actionCatalog) func speechContinuationCountsOnlyScoredWindowsInCurrentCapture() async throws {
     let session = UUID().uuidString
     let origin = ContinuousClock.now
-    let activities = Mutex([SpeechActivity]())
+    let activities = Mutex([Agents.SpeechActivity]())
     let agent = try SpeechPerceptionAgent(
         recognition: EnhancementASRFixture(recorder: EnhancedPCMRecorder()),
         vad: EnhancementVADFixture(EnhancedPCMRecorder(), voicedProbability: 0), sessionID: session,

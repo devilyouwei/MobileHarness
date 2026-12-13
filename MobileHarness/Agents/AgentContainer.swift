@@ -516,9 +516,15 @@ import StorageFiles
             _ = try await applicationControl.modelResourcesWorkflow.restoreSource()
             try await applicationControl.settingsControls.restore()
             let prepared = try await VoiceInteractionSession(
-                home: homeUI, diagnostics: diagnosticsUI, speech: speechModels,
+                home: homeUI, diagnostics: diagnosticsUI,
+                resources: SpeechInputResources(
+                    recognition: speechModels.recognition, vad: speechModels.voiceActivity,
+                    enhancement: speechModels.enhancement, keywordSpotting: speechModels.keywordSpotting,
+                    endpoint: speechModels.endpointConfirmation, source: audio.io(.voice)),
+                warmVAD: { [speechModels] in try await speechModels.warmup(.voiceActivity) },
+                warmWake: { [speechModels] in try await speechModels.warmup(.keywordSpotting) },
                 reportSpeechFailure: containerFailures.sink(module: "actions"),
-                audio: audio, runtime: runtime(),
+                runtime: runtime(),
                 perceptionContainer: speechPerception,
                 progress: progress)
             try Task.checkCancellation()

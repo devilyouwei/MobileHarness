@@ -4,14 +4,16 @@ A committed listening change publishes speech.listening.policy.v1 on Gateway wit
 
 UI listening revocation fences the active recognition generation before policy publication and microphone cleanup. Late previews, completed ASR text and failure finals for that generation are discarded.
 
-SpeechPerception consumes the native PCM stream for the active listening session. The role owns consent, capture admission, generation checks and message publication. [Speech.Detection](../../Actions/Tree/Speech/Detection/README.md) owns the recognition pipeline and provider sessions. Actions operates the capture device and presents effects. ModelKit provides VAD, optional endpoint confirmation, optional enhancement, keyword detection and ASR.
+[VoiceInteractionBindings](VoiceInteractionBindings.swift) binds the input and output to one Speech endpoint before registration. [SpeechEventInput](Input/SpeechEventInput.swift) forwards capture lifecycle operations and reconstructs processing context from semantic events. The role installs one ordered, acknowledged handler before startup. [SpeechRecognitionWorkflow](Workflow/SpeechRecognitionWorkflow.swift) routes previews, results, errors and keyword facts to presentation and peer publication. Closing the role joins the session and retires the subscription.
 
-[Resources/SpeechPerception.bundle](Resources/SpeechPerception.bundle/) contains the role configuration, descriptions and bundled keyword vocabulary. [Input](Input/) admits microphone frames and listening signals. [Workflow](Workflow/) calls Speech.Detection, checks capture identity and interprets transcript and wake-name observations. [SpeechKeywordLexicon](Workflow/SpeechKeywordLexicon.swift) loads vocabulary and applies settings edits. The [probe](../../Actions/Tree/Speech/Detection/SpeechKeywordProbe.swift) runs in Detection. [Output](Output/) publishes speech and sound-source signals.
+SpeechPerception owns user consent, listening policy and publication. [Speech.Detection](../../Actions/Tree/Speech/Detection/README.md) consumes native audio and owns detection, enrollment and the [recognition](../../Actions/Tree/Speech/Recognition/README.md) pipeline. The role never opens a model or microphone stream.
+
+[Resources/SpeechPerception.bundle](Resources/SpeechPerception.bundle/) contains the role configuration, descriptions and bundled keyword vocabulary. [Input](Input/) admits Speech events and listening signals. [Workflow](Workflow/) calls Speech.Detection, checks capture identity and interprets transcript and wake-name observations. [SpeechKeywordLexicon](Workflow/SpeechKeywordLexicon.swift) loads vocabulary and applies settings edits. The [probe](../../Actions/Tree/Speech/Detection/SpeechKeywordProbe.swift) runs in Detection. [Output](Output/) publishes speech and sound-source signals.
 
 ```mermaid
 flowchart LR
-    PCM["Capture generation and PCM"] --> Select["Select channel and call Speech.Detection"]
     subgraph Detection["Actions · Speech.Detection"]
+    PCM["Capture generation and PCM"] --> Select["Select channel"]
     Select --> VAD["Detect onset and track speech"]
     Select --> KWS["Streaming keyword detector"]
     VAD --> End["Confirm utterance boundary"]
@@ -31,7 +33,7 @@ A failure of one utterance's recognition is classified by [SpeechRecognitionNoti
 
 ## Capture admission and playback
 
-One capture consumer owns ordered samples. A replacement capture invalidates the previous generation. Speech onset uses measured voice activity and the configured onset window. During playback the role uses native playback intervals and capture timestamps to select the applicable onset policy. The short endpoint uses actual playback state. A final utterance passes the level gate before recognition. Clearing captions and publishing final text are separate presentation and communication operations.
+One capture consumer owns ordered samples. A replacement capture invalidates the previous generation. Speech onset uses measured voice activity and the configured onset window. During playback Detection uses native playback intervals and capture timestamps to select the applicable onset policy. The short endpoint uses actual playback state. A final utterance passes the level gate before recognition. Clearing captions and publishing final text are separate presentation and communication operations.
 
 <a id="流式关键词探测"></a>
 
@@ -53,7 +55,7 @@ For a button press, `Speech.prepare` uses the UI request's processing context di
 
 Consent applies to the current interaction session. Revocation or pause advances the admission epoch. The role revalidates the UI generation after asynchronous admission. The native host revokes consent through `stopListening(sessionID:)`. The public listening Actions update the same policy through `setListening(enabled:sessionID:)` and receive its monotonic revision. SpeechPerception submits the committed snapshot for best-effort publication before emitting or returning the native policy. The snapshot includes its commit time and whether the host stop intends to cancel the current reply. The execution owner applies the policy and joins native completion.
 
-SoundSourceEstimator retains scalar statistics for one 100 ms native-rate window (fractional rate rounding permits at most 101 ms). Correlate W with Y/Z/X: captured-field X front, Y left, Z up; azimuth/elevation are radians. RMS threshold is −50 dBFS and correlation quality threshold 0.6, a heuristic rather than probability. Quiet windows clear direction immediately and become inactive after 200 ms. No distance, identity, robot-frame or camera-mirror mapping is inferred.
+[Detection](../../Actions/Tree/Speech/Detection/README.md) supplies sound-source observations and measurement times.
 
 Mono publishes unavailable once per format/listening epoch and still supports ASR. Format/resume resets DSP; reply pause clears FOA direction. One publisher and one latest pending sound observation retain 500 ms window-end freshness. The publisher saves observation evidence before submitting it and reports persistence failure. No subscribers is allowed loss. Stop joins publisher and processing without self-joining a failure path.
 
@@ -63,7 +65,7 @@ AudioDetectionAgentSession borrows one isolated observation session through Gate
 
 ## Execution ownership and lifecycle
 
-AudioDetectionAgentSession also declares the neutral connection and observation types. Actions owns native detection and voice sessions. [VoiceInteractionSession](VoiceInteractionSession.swift) owns preparation, startup and joined cleanup. [VoiceInteractionBindings](VoiceInteractionBindings.swift) connects that session to perception and the shared Actions speech session. SpectrumPresenting is a neutral UUID-based port.
+AudioDetectionAgentSession uses the connection and observation types provided by Speech. Actions owns native detection and voice sessions. [VoiceInteractionSession](VoiceInteractionSession.swift) owns preparation, startup and joined cleanup. [VoiceInteractionBindings](VoiceInteractionBindings.swift) connects that session to perception and the shared Actions speech session. SpectrumPresenting is a neutral UUID-based port.
 
 ## Passive container state
 
@@ -75,15 +77,15 @@ Speech detection preferences are injected through a throwing read-only closure a
 
 ## Optional speech enhancement
 
-At capture start the role snapshots the denoising preference and configures [Speech.Detection](../../Actions/Tree/Speech/Detection/README.md). It validates the generation before committing an observation or publishing results. Original capture time selects playback-aware thresholds.
+At capture start Speech.Detection snapshots the denoising preference. It validates the generation before committing an observation or publishing results. Original capture time selects playback-aware thresholds.
 
 The six default phrases and acoustic labels come from [ZipformerKeywords.json](Resources/SpeechPerception.bundle/ZipformerKeywords.json). User edits, including an empty list, persist in `settings/interruption-keywords.json`. Localization of the interface does not filter the list. Custom Mandarin text uses tone-marked initials and finals. English words use the first pronunciation from [CMUdict revision 7479086](https://github.com/cmusphinx/cmudict/tree/74790861f652b15e4ac49015a90074ad62a27690), distributed under the [bundled license](Resources/SpeechPerception.bundle/CMUdict-LICENSE.txt). Both use the [260 non-reserved symbols](Resources/SpeechPerception.bundle/ZipformerSymbols.txt) from the pinned Zipformer model vocabulary. Unsupported pronunciations and duplicate pronunciations fail before saving.
 
-The test snapshots the saved lexicon and confidence threshold and feeds preprocessed 16 kHz PCM to a dedicated decoder. Each hit reports the phrase and its silent-tail measurement. The next voiced packet starts a fresh decoder so the same or a different word can match within the same capture. A 600 ms quiet gap also resets the decoder with up to 100 ms of preroll. Diagnostic capture never publishes Assistant interruption signals. Conversational spotting uses the saved phrases and retains its own confirmed-onset and silent-tail gates.
+The diagnostic Speech session snapshots the saved lexicon and confidence threshold and feeds preprocessed 16 kHz PCM to a dedicated decoder. Each hit reports the phrase and its silent-tail measurement. The next voiced packet starts a fresh decoder so the same or a different word can match within the same capture. A 600 ms quiet gap also resets the decoder with up to 100 ms of preroll. Diagnostic capture never publishes Assistant interruption signals. Conversational spotting uses the saved phrases and retains its own confirmed-onset and silent-tail gates.
 
 ## Personal wake name
 
-[WakeNameEnrollment](Workflow/WakeNameProfile.swift) receives 16 kHz mono utterances from a capture-scoped VoiceActivitySegmenter using the selected VAD and configured onset and probability thresholds. Sixteen consecutive quiet 32 ms windows end a repetition. The capture owner reports VAD activity separately while one ordered worker validates candidates. Accepted and pending samples occupy up to three slots. Once all slots are occupied, extra utterances are ignored until a rejection opens a slot. Each candidate holds up to 64,000 samples. Checks cover duration, clipping, dynamic range, peak power against endpoint background power (minimum ratio 8) and bidirectional feature alignment against every earlier accepted take. A rejection releases the provisional slot. Valid samples retain the existing amplitude-trimmed 40 ms encoder frames. ASR suggests the spelling of the latest accepted take. A stream buffers the newest 32 cumulative progress snapshots. Cancellation invalidates the run, discards buffered audio and joins its validation worker. Save atomically persists the text, three validated templates and the separate action settings. Legacy profiles apply their enabled flag to both switches.
+[WakeNameEnrollment](../../Actions/Tree/Speech/Detection/WakeNameProfile.swift) receives 16 kHz mono utterances from a capture-scoped VoiceActivitySegmenter using the selected VAD and configured onset and probability thresholds. Sixteen consecutive quiet 32 ms windows end a repetition. The capture owner reports VAD activity separately while one ordered worker validates candidates. Accepted and pending samples occupy up to three slots. Once all slots are occupied, extra utterances are ignored until a rejection opens a slot. Each candidate holds up to 64,000 samples. Checks cover duration, clipping, dynamic range, peak power against endpoint background power (minimum ratio 8) and bidirectional feature alignment against every earlier accepted take. A rejection releases the provisional slot. Valid samples retain the existing amplitude-trimmed 40 ms encoder frames. ASR suggests the spelling of the latest accepted take. A stream buffers the newest 32 cumulative progress snapshots. Cancellation invalidates the run, discards buffered audio and joins its validation worker. Save atomically persists the text, three validated templates and the separate action settings. Legacy profiles apply their enabled flag to both switches.
 
 During conversational capture, the first onset candidate starts an acoustic stream with up to 100 ms of preroll. The same encoder can feed the existing stop-word decoder. Each new 320-element vector advances the duration-constrained subsequence alignment for each template. A complete match is attached to the current confirmed utterance and published immediately, including while ASR is still collecting a command. The final ASR repeats the matched identity and whether voiced audio continued after the hit. Capture replacement and endpoint processing retire the stream. Native duplex and playback-aware VAD still govern available input.
 

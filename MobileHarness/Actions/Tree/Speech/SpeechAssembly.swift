@@ -10,21 +10,13 @@
         public let cancelReply: @MainActor () async throws -> Void
         public let adaptFailure: @Sendable (any Error) -> any Error
         public let detection: AudioDetectionConnections
-        public let preparePlayback: @Sendable (String, String?, String, String) async throws -> Void
-        public let playbackChanged: @Sendable (String, Bool, ContinuousClock.Instant) async -> Void
         public init(
             sessionID: String, cancelReply: @escaping @MainActor () async throws -> Void,
-            detection: AudioDetectionConnections, adaptFailure: @escaping @Sendable (any Error) -> any Error,
-            preparePlayback: @escaping @Sendable (String, String?, String, String) async throws -> Void = {
-                _, _, _, _ in
-            },
-            playbackChanged: @escaping @Sendable (String, Bool, ContinuousClock.Instant) async -> Void = { _, _, _ in }
+            detection: AudioDetectionConnections, adaptFailure: @escaping @Sendable (any Error) -> any Error
         ) {
             self.sessionID = sessionID
             self.cancelReply = cancelReply
             self.detection = detection
-            self.preparePlayback = preparePlayback
-            self.playbackChanged = playbackChanged
             self.adaptFailure = adaptFailure
         }
     }
@@ -63,8 +55,6 @@
                     endpoints: endpoints,
                     interactionSessionID: host.sessionID, cancelReply: host.cancelReply,
                     adaptFailure: host.adaptFailure,
-                    preparePlayback: host.preparePlayback,
-                    playbackChanged: host.playbackChanged,
                     playbackSpectrum: { [island = island] values, active in
                         do { try island.spectrum(values, active: active, generation: island.generation) } catch {
                             island.report(error)

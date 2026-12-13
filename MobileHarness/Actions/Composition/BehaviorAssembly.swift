@@ -11,6 +11,7 @@ public struct BehaviorAssembly: Sendable {
     public let functions: FunctionRegistry
     public let actions: ActionRegistry
     public let tools: ToolRegistry
+    public private(set) var nodeEvents: [BoundNodeEvent] = []
     public let appStates: [BoundAppState]
     public let toolPaths: Set<String>
     private(set) var appLifetimes: [ActionAppLifetime] = []
@@ -90,6 +91,7 @@ public struct BehaviorAssembly: Sendable {
                     })
             ], toolModules: [bindings.tools],
             functions: FunctionRegistry(definitions: catalog.definitions), appStates: catalog.appStates)
+        nodeEvents = catalog.nodeEvents
         appLifetimes = capabilityModules.compactMap { ($0 as? any ActionAppLifetimeProviding)?.appLifetime }
 
     }

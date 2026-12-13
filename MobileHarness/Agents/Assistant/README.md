@@ -15,7 +15,7 @@ AssistantContainer is the stable child capability of AgentContainer. It retains 
 | AgentActionSessions | Prompt selection, publications, usage counting and multimodal context from selected Actions Apps. |
 | AssistantHistoryStore / AssistantTaskRepository / AgentMessageRepository | Separate durable conversation, foreground Task and peer-message boundaries. |
 | AgentContextRepository | Private committed history and runtime Task correlation. |
-| AssistantSpeechProducing | Role-owned text submission, cancellation and playback facts. |
+| AssistantSpeechProducing | Text submission, cancellation and playback facts through the bound Speech output. |
 | Bound output consumer | Authenticated calls, messages, feedback and cancellation scopes. |
 
 ```mermaid
@@ -31,7 +31,7 @@ flowchart LR
     Ports["App-bound neutral host ports"] --> Assistant
 ```
 
-SpeechPerception sends authenticated VAD, ASR and keyword facts. Assistant owns admission, conversation and interruption. Native PCM and camera frames stay with perception roles. App binds the runtime collaboration interfaces. Home text arrives by best-effort user.input.text.v1 publication. Assistant acknowledges an addressed conversation.new.v1 request after retiring any active foreground goal.
+SpeechPerception sends authenticated VAD, ASR and keyword facts. Assistant owns admission, conversation and interruption. Native PCM stays in Speech and camera frames stay in VisionPerception. App binds the runtime collaboration interfaces. Home text arrives by best-effort user.input.text.v1 publication. Assistant acknowledges an addressed conversation.new.v1 request after retiring any active foreground goal.
 
 ## Files
 

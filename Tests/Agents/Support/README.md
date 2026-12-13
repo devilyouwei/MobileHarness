@@ -11,3 +11,5 @@ Agent lifecycle, role and evaluation tests use real interfaces and explicit fixt
 - [SpeechRequestProbe.swift](SpeechRequestProbe.swift)
 
 [WorkflowCatalogFixture.swift](WorkflowCatalogFixture.swift) installs production Action declarations for the original AppWorkflowTests target. IntegrationTests uses ActionCatalogFixture from Actions/Support. Each target initializes independently of other processes.
+
+DirectInputSupport builds isolated Speech sessions for deterministic PCM fixtures. Production roles receive typed Speech results.

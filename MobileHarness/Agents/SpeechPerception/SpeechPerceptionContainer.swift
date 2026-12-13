@@ -1,11 +1,10 @@
 #if os(iOS)
+    import Actions
     import FunctionContracts
     import AgentCore
     import Foundation
     import Gateway
-    import ModelKit
     import Observation
-    import PlatformKit
     import UI
 
     /// Owns the resident perception role, its output consumer and the public interaction projection.
@@ -51,17 +50,13 @@
         func beginSettingsChange() async { await interaction?.lifecycle.beginSettingsChange() }
         func endSettingsChange() { interaction?.lifecycle.endSettingsChange() }
         func start(
-            recognition: any SpeechRecognitionCapability, vad: any VoiceActivityCapability,
-            enhancement: any SpeechEnhancementCapability, keywordSpotting: (any KeywordSpottingCapability)?,
-            endpointConfirmation: (any SpeechEndpointCapability)?,
-            input: any AudioCaptureObserving, spectrum: any SpectrumPresenting,
-            runtime: VoiceRuntimeDependencies
+            resources: SpeechInputResources, spectrum: any SpectrumPresenting, runtime: VoiceRuntimeDependencies,
+            events: SpeechEventNodes
         ) async throws -> any VoicePerceptionHandling {
             guard !closed else { throw AgentContainerError.stopped }
             guard agent == nil else { throw AgentContainerError.busy }
             let value = try await runtime.makePerception(
-                recognition, vad, runtime.interactionSessionID, input, spectrum, enhancement, keywordSpotting,
-                endpointConfirmation)
+                resources, spectrum, events)
             try await runtime.manager.register(value)
             agent = value
             manager = runtime.manager

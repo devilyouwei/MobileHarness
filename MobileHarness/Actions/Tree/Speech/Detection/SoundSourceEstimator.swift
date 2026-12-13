@@ -1,10 +1,12 @@
 import Foundation
+import FunctionContracts
 
 /// Sample-count DSP, independent of VAD, inference, transport and presentation.
 /// Only accumulated scalar statistics are retained; no PCM or unbounded result list.
-struct SoundSourceEstimator {
-    static let activityRMS = pow(10.0, -50.0 / 20.0)
-    static let minimumQuality = 0.6
+package struct SoundSourceEstimator {
+    package init() {}
+    package static let activityRMS = pow(10.0, -50.0 / 20.0)
+    package static let minimumQuality = 0.6
     private var sampleRate = 0
     private var count = 0
     private var start: TimeInterval = 0
@@ -15,10 +17,10 @@ struct SoundSourceEstimator {
     private var wz = 0.0
     private var quietWindows = 0
 
-    mutating func reset() { self = Self() }
+    package mutating func reset() { self = Self() }
 
     /// Caller feeds individual interleaved W/Y/Z/X frames so each result has its own causal capture time.
-    mutating func consume(
+    package mutating func consume(
         w: Float, y: Float, z: Float, x: Float, sampleRate: Int, timestamp: TimeInterval
     ) throws -> SoundSourceObservation? {
         guard (8_000...192_000).contains(sampleRate), w.isFinite, x.isFinite, y.isFinite, z.isFinite,

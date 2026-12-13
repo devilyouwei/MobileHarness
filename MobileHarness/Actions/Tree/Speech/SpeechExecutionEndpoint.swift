@@ -6,6 +6,7 @@ import FunctionContracts
 public final class SpeechExecutionEndpoint: SpeechPlaybackCapability, SpeechListeningCapability,
     SpeechListeningGestureCapability, AudioDetectionCapability, UIFeedbackCapability
 {
+    let events = SpeechEventNodes()
     private let rootSessionID: String
     private var targetVolume: Double = 1
     private weak var voice: (any VoiceOutputHandling)?

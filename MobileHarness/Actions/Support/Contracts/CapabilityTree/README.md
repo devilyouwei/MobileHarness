@@ -20,6 +20,8 @@ Each Node stores immutable `actionCount` and `stateCount` totals for its direct 
 
 The root may declare `sessionState`, a State whose value the caller supplies at projection. System uses it for the GlobalState dictionary. `requiredChildren` name children that always follow their parent's presentation. A host can make an App permanently visible by marking it required at the root.
 
+The module builder also retains Event-only branches. Inspect events on the owner for canonical paths, payload metatypes and delivery policies. Calling listen with an EventKey checks the registered payload type and returns a typed stream. A canonical string returns an erased Sendable stream. Both resolve only within the receiving subtree. Event declarations add no callable leaves, State readers or manifest entries. See [Node events](../README.md#node-events).
+
 ## Directory interface
 
 `ActionCapabilityDirectory` wraps the root and answers every query from explicit inputs.

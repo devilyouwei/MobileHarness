@@ -22,8 +22,17 @@ actor AudioStream {
         self.report = report
     }
 
-    func append(_ frame: SpeechPCMFrame) throws {
-        do { try enqueue(frame) } catch {
+    private var received = false
+    var bufferedBytes: Int { bytes }
+    var bufferedDuration: Double {
+        items.reduce(0.0) { $0 + Double($1.data.count) / (4 * Double($1.format.sampleRate)) }
+    }
+    @discardableResult func append(_ frame: SpeechPCMFrame) throws -> Bool {
+        do {
+            try enqueue(frame)
+            defer { received = true }
+            return !received
+        } catch {
             report("speech.audio.stream", "append", error)
             throw error
         }

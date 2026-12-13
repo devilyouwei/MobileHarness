@@ -279,7 +279,7 @@ public enum VoiceReplyCancellation {
         }
 
         public func makeReplies(report: @escaping @Sendable (String, String, any Error) -> Void) -> SpeechReplySession {
-            SpeechReplySession(synthesis: synthesis, report: report)
+            SpeechReplySession(synthesis: synthesis, report: report, events: runtime.endpoints.speech.events)
         }
 
         public func start(perception: any VoicePerceptionHandling, replies: SpeechReplySession) async throws {
@@ -632,6 +632,7 @@ public enum VoiceReplyCancellation {
             listeningRevision = revision
             listeningEnabled = enabled
             listeningPaused = paused
+            runtime.endpoints.speech.events.runtime.bindings.withLock { $0.root }?.applied(listeningPolicy())
             traceListening("policy.applied")
             let previousPause = listeningPause
             listeningPause = nil
@@ -698,7 +699,7 @@ public enum VoiceReplyCancellation {
                 return
             }
             handlingTurn = true
-            // SpeechPerception gates recognition and drains suppressed packets. Keep native audio alive
+            // Speech.Detection gates recognition and drains suppressed packets. Keep native audio alive
             // across model latency so an already-enabled conversation can continue in the background.
             guard revision == listeningRevision, voiceGeneration == generation else { return }
             presentationPhase = .processing
@@ -779,7 +780,10 @@ public enum VoiceReplyCancellation {
                 resetExpression()
                 state.present(.playbackSpectrum(AudioSpectrum.silence))
             }
-            listeningEnabled = false
+            if listeningEnabled {
+                listeningEnabled = false
+                runtime.endpoints.speech.events.runtime.bindings.withLock { $0.root }?.applied(listeningPolicy())
+            }
             voiceGeneration = nil
             captureEpoch = nil
             microphone.invalidate()
@@ -886,6 +890,13 @@ public enum VoiceReplyCancellation {
             guard !videoAudioHeld else { throw AudioIOError.busy }
             guard let speechPlayback else { throw ActionHostError.scopeClosed }
             guard acceptsPlayback(invocation.context) else { throw CancellationError() }
+            let playbackNode = runtime.endpoints.speech.events.playback
+            let audioID: String?
+            switch source {
+            case .cached(let id): audioID = id
+            case .file: audioID = nil
+            }
+            let identity = PlaybackIdentity(executionID: invocation.executionID, audioID: audioID)
             playbackCount += 1
             var playbackFailure: (any Error)?
             do {
@@ -906,6 +917,7 @@ public enum VoiceReplyCancellation {
                 guard acceptsPlayback(invocation.context), !videoAudioHeld else { throw CancellationError() }
                 guard activeSpeechPlayback == nil else { throw AudioIOError.busy }
                 let playbackControl = SpeechPlaybackControl()
+                playbackControl.didPause = { playbackNode.pauseChanged(identity, isPaused: $0) }
                 playbackControl.setVolume(targetPlaybackVolume)
                 activeSpeechPlayback = playbackControl
                 defer {
@@ -936,6 +948,7 @@ public enum VoiceReplyCancellation {
             } catch {
                 playbackFailure = error
             }
+            playbackNode.ended(identity, error: playbackFailure ?? (Task.isCancelled ? CancellationError() : nil))
             let restorationFailure = await finishPlayback()
             if let failure = playbackFailure ?? restorationFailure { throw runtime.adaptFailure(failure) }
             try Task.checkCancellation()
@@ -964,7 +977,11 @@ public enum VoiceReplyCancellation {
             _ stream: AudioStream, executionID: String, cachedID: String?, envelope: ActionExecutionContext,
             control: AudioPlaybackControl
         ) async throws {
-            try await runtime.preparePlayback(executionID, cachedID, envelope.sessionID, envelope.inputID)
+            guard let output = runtime.endpoints.speech.events.runtime.bindings.withLock({ $0.output }) else {
+                throw SpeechQueueError.notRunning
+            }
+            try await output.preparePlayback(
+                execution: executionID, cachedID: cachedID, session: envelope.sessionID, input: envelope.inputID)
             var started = false
             try await nativeEffects.play(
                 stream, context: envelope, control: control,
@@ -975,9 +992,13 @@ public enum VoiceReplyCancellation {
                 }, currentSession: { [weak self] in self?.accepts(session: envelope.sessionID) ?? false },
                 activeChanged: { [weak self] active, time in
                     guard let self else { return }
-                    if active { started = true }
+                    if active, !started {
+                        started = true
+                        self.runtime.endpoints.speech.events.playback.began(
+                            .init(executionID: executionID, audioID: cachedID), stream: stream, time: time)
+                    }
                     if started { self.playbackActive = active }
-                    await self.runtime.playbackChanged(executionID, active, time)
+                    await output.playbackChanged(audioID: executionID, active: active)
                 })
         }
 

@@ -11,6 +11,7 @@ public struct ActionCapabilityNode: Sendable {
     public let localizedSummaries: [String: String]
     let actionTranslations: [String: [String: ActionTranslation]]
     public let actions: [ActionDeclaration]
+    public let events: [BoundNodeEvent]
     public let states: [BoundAppState]
     public let instructions: [String: String]
     public let children: [Self]
@@ -23,7 +24,7 @@ public struct ActionCapabilityNode: Sendable {
 
     public init(
         path: String, summary: String, localizedSummaries: [String: String] = [:], descriptions: [String: String] = [:],
-        actions: [ActionDeclaration] = [], states: [BoundAppState] = [],
+        actions: [ActionDeclaration] = [], states: [BoundAppState] = [], events: [BoundNodeEvent] = [],
         instructions: [String: String] = [:], children: [Self] = [], requiredChildren: Set<String> = [],
         sessionState: ReadOnlyAppState<[String: String]>? = nil,
         actionTranslations: [String: [String: ActionTranslation]] = [:]
@@ -43,6 +44,10 @@ public struct ActionCapabilityNode: Sendable {
             Set(actions.map(\.path)).count == actions.count,
             Set(states.map(\.declaration.path)).count == states.count
         else { throw ActionCapabilityError.invalidNode(path) }
+        guard Set(events.map(\.path)).count == events.count, events.allSatisfy({ $0.path.nodePath == path })
+        else { throw ActionCapabilityError.invalidNode(path) }
+        for event in events { try event.validate() }
+        self.events = events
         for action in actions { try action.validate() }
         for state in states {
             try state.declaration.validateDocumentation()
@@ -77,7 +82,7 @@ public struct ActionCapabilityNode: Sendable {
 
     /// Assemble canonical app.module.action leaves and State leaves in one directory.
     public static func modules(
-        for app: String, actions: [ActionDeclaration], states: [BoundAppState],
+        for app: String, actions: [ActionDeclaration], states: [BoundAppState], events: [BoundNodeEvent] = [],
         summaries: [String: String] = [:], localizedSummaries: [String: [String: String]] = [:],
         descriptions: [String: [String: String]] = [:],
         instructions: [String: [String: String]] = [:]
@@ -95,6 +100,16 @@ public struct ActionCapabilityNode: Sendable {
             children[module, default: []].append(leaf)
             var prefix = app
             for part in identifier.module.split(separator: ".") {
+                prefix += "." + part
+                branches.insert(prefix)
+            }
+        }
+        let sources = Dictionary(grouping: events, by: { $0.path.nodePath })
+        for event in events {
+            try event.validate()
+            guard event.path.domain == app else { throw ActionCapabilityError.invalidNode(app) }
+            var prefix = app
+            for part in event.path.module.split(separator: ".") {
                 prefix += "." + part
                 branches.insert(prefix)
             }
@@ -119,7 +134,8 @@ public struct ActionCapabilityNode: Sendable {
                 summary: localizedSummaries[path]?["en"] ?? summaries[module]
                     ?? String(path[path.index(after: dot)...]),
                 localizedSummaries: localizedSummaries[path] ?? [:], descriptions: descriptions[path] ?? [:],
-                instructions: instructions[path] ?? [:], children: children.removeValue(forKey: path) ?? [])
+                events: sources[path] ?? [], instructions: instructions[path] ?? [:],
+                children: children.removeValue(forKey: path) ?? [])
             children[String(path[..<dot]), default: []].append(node)
         }
         return (children[app] ?? []).sorted { $0.path < $1.path }

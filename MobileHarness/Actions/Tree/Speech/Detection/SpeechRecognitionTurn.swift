@@ -6,6 +6,7 @@ package actor SpeechRecognitionTurn {
     private static let noTextSampleLimit = 64 * 512
     private let recognition: any SpeechRecognitionCapability
     private let sessionID: String
+    private let locale: String
     private let preview: @Sendable (String) async throws -> Void
     private var queue: [VoiceStreamEvent] = []
     private var queuedSamples = 0
@@ -23,6 +24,7 @@ package actor SpeechRecognitionTurn {
     private var finalizedText = ""
     private var deadlineTranscript: String?
 
+    var readiness: (ready: Bool, buffered: Double) { (session != nil, Double(queuedSamples) / 16000) }
     package var reachedNoTextEndpoint: Bool {
         guard !hasRecognizedText, sentSamplesWithoutText >= Self.noTextSampleLimit, let session else { return false }
         // A provider may have already emitted text while its reader is still waiting for this actor.
@@ -30,11 +32,12 @@ package actor SpeechRecognitionTurn {
     }
 
     package init(
-        recognition: any SpeechRecognitionCapability, sessionID: String,
+        recognition: any SpeechRecognitionCapability, sessionID: String, locale: String = "auto",
         preview: @escaping @Sendable (String) async throws -> Void
     ) {
         self.recognition = recognition
         self.sessionID = sessionID
+        self.locale = locale
         self.preview = preview
     }
 
@@ -65,7 +68,7 @@ package actor SpeechRecognitionTurn {
         guard session == nil else { return }
         let stream = try await recognition.transcribe(
             SpeechRecognitionRequest(
-                locale: "auto", format: AudioFormat(sampleRate: 16000, channels: 1, encoding: .float32),
+                locale: locale, format: AudioFormat(sampleRate: 16000, channels: 1, encoding: .float32),
                 context: InferenceContext(scopeID: sessionID)))
         if cancelled || Task.isCancelled {
             await stream.cancel()

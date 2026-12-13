@@ -6,14 +6,18 @@ public struct SpeechReplySession: Sendable {
     fileprivate let id = UUID()
     fileprivate let synthesis: any SpeechSynthesisCapability
     let store: AudioCache
+    let events: SpeechEventNodes
+    package var eventNodes: SpeechEventNodes { events }
 
     init(
-        synthesis: any SpeechSynthesisCapability, report: @escaping @Sendable (String, String, any Error) -> Void
+        synthesis: any SpeechSynthesisCapability, report: @escaping @Sendable (String, String, any Error) -> Void,
+        events: SpeechEventNodes = .init()
     ) {
-        self.init(synthesis: synthesis, store: AudioCache(report: report))
+        self.init(synthesis: synthesis, store: AudioCache(report: report), events: events)
     }
 
-    init(synthesis: any SpeechSynthesisCapability, store: AudioCache) {
+    init(synthesis: any SpeechSynthesisCapability, store: AudioCache, events: SpeechEventNodes = .init()) {
+        self.events = events
         self.synthesis = synthesis
         self.store = store
     }
@@ -24,7 +28,7 @@ package enum SpeechQueueError: Error, Equatable { case notRunning, invalidTransi
 /// Synthesis can advance while the previous handle occupies the playback channel.
 package actor SpeechSynthesisQueue {
     package enum Phase: Sendable { case idle, producing, playing }
-    private let source: String
+    nonisolated let source: String
     private let present: @Sendable (Phase) async -> Void
 
     package init(source: String, present: @escaping @Sendable (Phase) async -> Void) {
@@ -36,6 +40,7 @@ package actor SpeechSynthesisQueue {
         guard !closed else { throw SpeechQueueError.notRunning }
         guard binding == nil, ending == nil else { throw SpeechQueueError.invalidTransition }
         binding = session
+        session.events.runtime.bindings.withLock { $0.output = self }
     }
 
     package struct Snapshot: Sendable {
@@ -46,8 +51,11 @@ package actor SpeechSynthesisQueue {
     private struct Job: Sendable {
         let id: String
         let text: String
+        let locale: String
         let input: InputScope
         let binding: SpeechReplySession
+        var identity: SynthesisIdentity { .init(audioID: id, sessionID: input.session, inputID: input.input) }
+        var events: SpeechSynthesisNode { binding.events.synthesis }
     }
     package struct InputScope: Hashable, Sendable {
         let session: String
@@ -108,15 +116,31 @@ package actor SpeechSynthesisQueue {
     private func refreshIsland() async {
         await present(closed || binding == nil ? .idle : playing != nil ? .playing : active != nil ? .producing : .idle)
     }
-    package func prepare(text: String, input: InputScope) async throws -> String {
+    func status() async -> SynthesisStatus {
+        let bytes = await binding?.store.bufferedBytes() ?? 0
+        return .init(installed: binding != nil, active: active != nil, queuedCount: queue.count, bufferedBytes: bytes)
+    }
+
+    func jobState(_ id: String, input: InputScope) throws -> String {
+        guard let job = handles[id], job.input == input, binding?.id == job.binding.id else {
+            throw AudioCacheError.forbidden
+        }
+        if active == id { return "synthesizing" }
+        return queue.contains(where: { $0.id == id }) ? "queued" : "completed"
+    }
+
+    package func prepare(text: String, input: InputScope, locale: String = "auto") async throws -> String {
         try Task.checkCancellation()
         try Self.validate(text: text)
+        guard !locale.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, locale.utf8.count <= 64 else {
+            throw SpeechValidationError.invalidRequest
+        }
         guard !closed, let binding else { throw SpeechQueueError.notRunning }
         guard cancellingInputs[input] == nil else { throw CancellationError() }
         guard handles.count + admissions.keys.filter({ handles[$0] == nil }).count < 32 else {
             throw SpeechQueueError.queueFull
         }
-        let job = Job(id: UUID().uuidString, text: text, input: input, binding: binding)
+        let job = Job(id: UUID().uuidString, text: text, locale: locale, input: input, binding: binding)
         let task = Task { try await admit(job) }
         admissions[job.id] = (input, task)
         defer { admissions[job.id] = nil }
@@ -152,6 +176,7 @@ package actor SpeechSynthesisQueue {
                 throw CancellationError()
             }
             queue.append(job)
+            job.events.admit(job.identity)
             drain()
             return job.id
         } catch {
@@ -190,7 +215,10 @@ package actor SpeechSynthesisQueue {
     }
     private func cancelJob(_ id: String) async {
         handles[id] = nil
-        queue.removeAll { $0.id == id }
+        if let index = queue.firstIndex(where: { $0.id == id }) {
+            let pending = queue.remove(at: index)
+            pending.events.cancel(pending.identity)
+        }
         if active == id {
             let pending = worker
             pending?.cancel()
@@ -206,26 +234,36 @@ package actor SpeechSynthesisQueue {
         worker = Task { await produce(job) }
     }
     private func produce(_ job: Job) async {
+        job.events.start(job.identity)
         await refreshIsland()
         do {
             try Task.checkCancellation()
             let audio = try await job.binding.store.begin(job.id)
             let request = try SpeechSynthesisRequest(
-                text: job.text, locale: "auto", context: .init(requestID: job.id, scopeID: job.input.session))
+                text: job.text, locale: job.locale, context: .init(requestID: job.id, scopeID: job.input.session))
             try await SpeechFrameProducer.synthesize(request, using: job.binding.synthesis) { frame in
-                try await audio.append(
+                let first = try await audio.append(
                     .init(
                         data: frame.data,
                         format: .init(sampleRate: frame.format.sampleRate, channels: 1, encoding: .float32),
                         sequence: frame.sequence, timestamp: frame.timestamp))
+                if first { job.events.firstFrame(job.identity) }
+                job.events.append(job.identity, sequence: frame.sequence)
             }
             try Task.checkCancellation()
             await job.binding.store.complete(job.id)
+            job.events.complete(job.identity)
         } catch {
+            if error is CancellationError || Task.isCancelled {
+                job.events.cancel(job.identity)
+            } else {
+                job.events.fail(job.identity, error: error)
+            }
             await SpeechFailureContext.$audioID.withValue(job.id) {
                 await job.binding.store.fail(job.id, error: error)
             }
         }
+        job.events.idle()
         active = nil
         activeScope = nil
         await refreshIsland()
@@ -236,10 +274,12 @@ package actor SpeechSynthesisQueue {
     package func endSession() async {
         if let ending { return await ending.value }
         let previous = binding
+        previous?.events.runtime.bindings.withLock { if $0.output === self { $0.output = nil } }
         binding = nil
         nativePlayback.removeAll()
         let pending = admissions.values.map(\.task)
         for task in pending { task.cancel() }
+        for job in queue { job.events.cancel(job.identity) }
         queue.removeAll()
         let producer = worker
         producer?.cancel()
@@ -262,6 +302,6 @@ package actor SpeechSynthesisQueue {
     }
 }
 
-public enum SpeechValidationError: Error, Equatable, Sendable { case invalidRequest }
+public enum SpeechValidationError: Error, Equatable, Sendable { case invalidRequest, unsupportedOptions }
 public enum SpeechSynthesisError: Error, Equatable, Sendable { case invalidOutput }
 private enum SpeechFailureContext { @TaskLocal static var audioID: String? }

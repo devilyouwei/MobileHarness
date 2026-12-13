@@ -936,19 +936,19 @@ sequenceDiagram
     S->>G: tool.call for listening
     G->>X: forward listening Tool request
     X->>P: authorize and start capture
-    P-->>S: direct ordered PCM observation
-    S->>X: prepare validated mono/W audio
-    P-->>S: latest microphone frame for the input meter
-    Note over S: Meter updates run alongside ordered speech processing
+    P-->>X: single ordered PCM stream
+    X->>X: validate mono/W audio
+    X->>X: sample the input meter
+    Note over X: Meter updates run alongside ordered speech processing
     opt Denoising enabled for this capture
         X->>M: 48 kHz enhancement input
         M-->>X: enhanced PCM or explicit failure
     end
     X->>X: stateful 16 kHz conversion / capture-time slices
-    S->>P: read native playback intervals
+    X->>P: read native playback intervals
     X->>M: VAD and ASR with playback-aware onset
     M-->>X: VAD and recognition output
-    X-->>S: segmented audio and progress
+    X-->>S: ordered voice activity and progress
     S-->>G: VAD onset, capture and window progress
     G-->>A: deliver VAD facts
     opt Zipformer enabled on full-duplex capture
@@ -969,26 +969,28 @@ sequenceDiagram
     G->>X: forward caption requests
     S-->>G: ASR final with text, empty result or failure
     G-->>A: final with utterance identity and onset evidence
-    S->>S: reset full-utterance state / resume eligible audio
-    S-->>X: low-rate measurement through injected observation port
+    X->>X: reset full-utterance state / resume eligible audio
+    X-->>UI: low-rate measurement through injected observation port
     X->>UI: present spectrum / diagnostic facts
 ```
 
-SpeechPerception owns consent, route-aware listening policy and authenticated publication. Speech.Detection manages recognition turns and calls ModelKit for VAD, optional end-of-turn scoring and ASR. Actions coordinates microphone permission, capture readiness and shutdown through PlatformKit. PlatformKit owns the native capture generation, which SpeechPerception uses to fence its audio subscription. Read subscriptions alone do not open the microphone. Immutable native PCM reaches the role directly without Signal JSON re-encoding.
+Native code subscribes to [Speech.Recognition](Actions/Tree/Speech/Recognition/README.md) and [Speech.Synthesis](Actions/Tree/Speech/Synthesis/README.md) through the installed Actions tree. The voice endpoint shares typed Event sources with the recognition admission workflow and synthesis queue. These streams carry transcript revisions and production facts. Raw audio stays with the owning services. Role-to-role observations retain their authenticated Gateway path.
 
-SpeechPerception passes validated mono/W audio to Speech.Detection for capture-scoped preprocessing with optional 48 kHz ModelKit enhancement, then stateful conversion to 16 kHz for the shared VAD/ASR path. The durable denoising preference is snapshotted when capture observation starts. PlatformKit retains native Voice Processing and echo cancellation; spatial measurements use the original capture. Processing stays in the single ordered PCM consumer, without a second native queue. Enabled enhancement failure is reported through perception recovery rather than silently bypassed. See [preprocessing](Agents/SpeechPerception/README.md#optional-speech-enhancement) and the [enhancement contract](ModelKit/Speech/Enhancement/README.md).
+SpeechPerception owns consent, route-aware listening policy and authenticated publication. Speech.Detection manages recognition turns and calls ModelKit for VAD, optional end-of-turn scoring and ASR. Actions coordinates microphone permission, capture readiness and shutdown through PlatformKit. PlatformKit owns the native capture generation, which Speech.Detection uses to fence its audio subscription. Read subscriptions alone do not open the microphone. The role subscribes to typed results before admitting input. Final publication is acknowledged before retirement.
+
+Speech.Detection selects and validates mono/W audio for capture-scoped preprocessing with optional 48 kHz ModelKit enhancement, then stateful conversion to 16 kHz for the shared VAD/ASR path. The durable denoising preference is snapshotted when capture observation starts. PlatformKit retains native Voice Processing and echo cancellation; spatial measurements use the original capture. Processing stays in the single ordered PCM consumer, without a second native queue. Enabled enhancement failure is reported through perception recovery rather than silently bypassed. See [preprocessing](Agents/SpeechPerception/README.md#optional-speech-enhancement) and the [enhancement contract](ModelKit/Speech/Enhancement/README.md).
 
 Speech.setListening uses the direct Actions interface. The voice execution owner calls the neutral perception policy port and directly applies its revision, without recursively scheduling another Action. Stop revokes consent and joins native capture cleanup without cancelling and joining its own reply execution. Reply completion cannot renew consent; a fresh screen hold or explicit user start is required. The owning [Listening design](Actions/Tree/Speech/README.md) defines the local lifecycle and failure details.
 
-SpeechPerception validates capture layout, rate and sequence before preparing model input. VAD and capture-scoped adaptive level gates jointly admit speech to ASR. It publishes VAD capture, onset and progress, ASR partial and final, and Zipformer keyword matches in the interaction session. Assistant subscribes to VAD, ASR final and keyword matches. A final can carry empty text or a recognition failure. Sound-source observations use their own channel. See [SpeechPerception](Agents/SpeechPerception/README.md).
+Speech.Detection validates capture layout, rate and sequence before preparing model input. VAD and capture-scoped adaptive level gates jointly admit speech to ASR. SpeechPerception publishes VAD capture, onset and progress, ASR partial and final, and Zipformer keyword matches in the interaction session. Assistant subscribes to VAD, ASR final and keyword matches. A final can carry empty text or a recognition failure. Sound-source observations use their own channel. See [SpeechPerception](Agents/SpeechPerception/README.md).
 
-SpeechPerception passes native PCM to Speech.Detection and publishes the resulting facts through Gateway to Assistant. VAD, ASR and keywords use separate channels. UI shows user and reply captions independently. See [Assistant full-duplex interaction](#assistant-full-duplex-interaction) for how the Assistant uses these facts.
+SpeechPerception publishes the resulting facts through Gateway to Assistant. VAD, ASR and keywords use separate channels. UI shows user and reply captions independently. See [Assistant full-duplex interaction](#assistant-full-duplex-interaction) for how the Assistant uses these facts.
 
 The Speech App reflects the Boolean reply gate through `Speech.speaking`. A current acoustic name match can open the gate and interrupt an active reply according to two independent saved preferences. SpeechPerception separates continuous enrollment audio into three VAD-delimited takes. After explicit save, it compares the live encoder stream with the three validated templates. The Assistant reads the confirmed written name for its model requests. In quiet, the selected Decision also judges final ASR for semantic wake. The wake agreement can include an exact phrase. A current positive result enables listening and admits the same utterance once. A negative result or failure preserves quiet. Storage records judgments in `listening_dialogs`. See [Assistant input](Agents/Assistant/Input/README.md#speaking-and-quiet).
 
 #### Playback-aware speech admission
 
-PlatformKit keeps bounded native playback intervals available to the read-only capture port. SpeechPerception queries the interval for each slice using its original PCM capture time. The onset policy includes a 200 ms tail and the short endpoint uses actual playback. Actions still forwards native audio handle callbacks to AssistantSpeechOutput for reply ownership and cleanup. See [speech admission](Agents/SpeechPerception/README.md#capture-admission-and-playback) and [PlatformKit audio](PlatformKit/Audio/README.md).
+PlatformKit keeps bounded native playback intervals available to the read-only capture port. Speech.Detection queries the interval for each slice using its original PCM capture time. The onset policy includes a 200 ms tail and the short endpoint uses actual playback. The Speech coordinator registers playback directly with the synthesis queue. AssistantSpeechOutput observes the resulting phase. See [speech admission](Agents/SpeechPerception/README.md#capture-admission-and-playback) and [PlatformKit audio](PlatformKit/Audio/README.md).
 
 Actions retires failed capture and owns one bounded recovery attempt per explicit listening session. PlatformKit rebuilds the stopped audio graph while Agents retains the current decision and listening intent. User stop and root shutdown retain cancellation and join authority. See [Listening recovery](Actions/Tree/Speech/README.md#采集故障隔离与受限恢复).
 
@@ -1086,7 +1088,7 @@ flowchart TB
     classDef storage fill:#faf3e4,stroke:#a18a4c,color:#61512a
 ```
 
-Assistant owns both voice interruption paths. With keyword detection enabled, SpeechPerception publishes a Zipformer match from the same audio it sends to ASR. Assistant checks the configured label and current reply before admitting it. A final can start Decision and a matching keyword can still interrupt the same reply. The first accepted interruption installs the shared cleanup barrier, retires Decision work for that reply and leaves ordinary input admission available. The Decision tab records both the model classification and accepted keyword interruptions. Keyword entries carry the ModelKit model identity and cumulative inference time and SpeechPerception's onset-to-detection time. ApplicationControl sends explicit stop requests through `agent.interruption.v1`. See [Assistant input](Agents/Assistant/Input/README.md#speech-activity-and-listening-signals).
+Assistant owns both voice interruption paths. With keyword detection enabled, SpeechPerception publishes a Zipformer match computed by Speech.Detection from the same audio used for ASR. Assistant checks the configured label and current reply before admitting it. A final can start Decision and a matching keyword can still interrupt the same reply. The first accepted interruption installs the shared cleanup barrier, retires Decision work for that reply and leaves ordinary input admission available. The Decision tab records both the model classification and accepted keyword interruptions. Keyword entries carry the ModelKit model identity and cumulative inference time and SpeechPerception's onset-to-detection time. ApplicationControl sends explicit stop requests through `agent.interruption.v1`. See [Assistant input](Agents/Assistant/Input/README.md#speech-activity-and-listening-signals).
 
 #### Interruption and continuation
 
@@ -1435,7 +1437,7 @@ Download, installation, preference selection and model residency are separate st
 
 Agent Models manages shared cloud Providers and local model downloads. ModelKit projects model identity, language capabilities and availability from its registry and artifact state. Actions applies the Assistant, Writer and Decision selection rules and projects typed candidates into UI. ApplicationControl submits settings intents directly to the Actions transaction owner. Writer requires tool-capable Chat, and Decision accepts native Decision or a compatible Chat binding. Selected models resolve through ModelKit by stable ID. Every dispatched Chat request carries the identity of its bound model plus optional execution evidence. Agents persists those values per invocation for history and projects the actual Decision identity to the runtime log. See [ModelKit](ModelKit/README.md#selectable-language-models-and-request-evidence), [Provider](Actions/Tree/Settings/README.md), [Settings](UI/Settings/README.md) and [Assistant Decision](Agents/Assistant/README.md#full-duplex-input-and-decision).
 
-Speech settings apply saved model choices by capability. App composition supplies SpeechPerception with the detection settings it snapshots at capture. Speech settings expose continuous sound source localization and a bilingual interruption-keyword editor. The editor and Assistant use the same saved lexicon. The diagnostic tests successive phrases through an isolated capture until stopped. See [Voice models](UI/Settings/README.md#speech-models) and [keyword diagnostics](Agents/SpeechPerception/README.md#streaming-keyword-detection).
+Speech settings apply saved model choices by capability. App composition supplies Speech.Detection with the detection settings it snapshots at capture. Speech settings expose continuous sound source localization and a bilingual interruption-keyword editor. The editor and Assistant use the same saved lexicon. The diagnostic tests successive phrases through an isolated capture until stopped. See [Voice models](UI/Settings/README.md#speech-models) and [keyword diagnostics](Agents/SpeechPerception/README.md#streaming-keyword-detection).
 
 ### 18. History, business records and restart behavior
 

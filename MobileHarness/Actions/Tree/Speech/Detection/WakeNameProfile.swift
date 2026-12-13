@@ -4,30 +4,23 @@ import StorageFiles
 import Synchronization
 import UI
 
-import struct Actions.SpeechAcousticSession
-import enum Actions.SpeechFrameProducer
-import struct Actions.SpeechRecognitionPipeline
-import enum Actions.SpeechValidationError
-import class Actions.VoiceActivitySegmenter
-import struct Actions.VoiceSegmentation
-
 /// Each column is one incoming encoder frame. Two previous columns suffice
 /// for the (1,1), (2,1) and (1,2) duration-constrained alignment steps.
-struct WakeNameAlignment {
-    static let detectionThreshold: Float = 0.59
-    let template: [[Float]]
+package struct WakeNameAlignment {
+    package static let detectionThreshold: Float = 0.59
+    package let template: [[Float]]
     private var previous: [Float]
     private var older: [Float]
     private var previousCosts: [Float]
 
-    init(template: [[Float]]) {
+    package init(template: [[Float]]) {
         self.template = template
         previous = [0] + Array(repeating: .infinity, count: template.count)
         older = previous
         previousCosts = Array(repeating: .infinity, count: template.count)
     }
 
-    mutating func advance(_ frame: [Float]) -> Float {
+    package mutating func advance(_ frame: [Float]) -> Float {
         let costs = template.map { 1 - min(1, max(-1, Self.dot($0, frame))) }
         var next = previous
         for i in 1...template.count {
@@ -55,7 +48,7 @@ struct WakeNameAlignment {
         return sum.sum()
     }
 
-    static func normalize(_ frame: [Float]) throws -> [Float] {
+    package static func normalize(_ frame: [Float]) throws -> [Float] {
         guard frame.count == 320 else { throw WakeNameFailure.invalidFeatures }
         let norm = sqrt(dot(frame, frame))
         guard norm.isFinite, norm > 0 else { throw WakeNameFailure.invalidFeatures }
@@ -63,10 +56,10 @@ struct WakeNameAlignment {
     }
 }
 
-enum WakeNameFailure: LocalizedError {
+package enum WakeNameFailure: LocalizedError {
     case captureEnded, invalidFeatures, recordAgain, noisy, tooLong, inconsistent, unavailable, draftChanged,
         invalidName
-    var errorDescription: String? {
+    package var errorDescription: String? {
         switch self {
         case .captureEnded: "Recording ended. Tap to start again."
         case .invalidFeatures: "The wake-name audio features could not be read."
@@ -81,34 +74,38 @@ enum WakeNameFailure: LocalizedError {
     }
 }
 
-struct WakeNameProfile: Codable, Sendable {
-    static let featureVersion = "zipformer-kws/46d5bc5b/encoder-320-v1"
-    var version = Self.featureVersion
-    var revision = UUID()
-    struct Reply: Codable, Sendable {
-        let text: String
-        let fileID: UUID
+package struct WakeNameProfile: Codable, Sendable {
+    package static let featureVersion = "zipformer-kws/46d5bc5b/encoder-320-v1"
+    package var version = Self.featureVersion
+    package var revision = UUID()
+    package struct Reply: Codable, Sendable {
+        package let text: String
+        package let fileID: UUID
+        package init(text: String, fileID: UUID) {
+            self.text = text
+            self.fileID = fileID
+        }
     }
-    var reply: Reply?
-    var name: String
-    var wakeWhenCalled: Bool
-    var interruptWhenCalled: Bool
-    var templates: [[[Float]]]
-    var matchesName: Bool { (wakeWhenCalled || interruptWhenCalled) && compatible }
+    package var reply: Reply?
+    package var name: String
+    package var wakeWhenCalled: Bool
+    package var interruptWhenCalled: Bool
+    package var templates: [[[Float]]]
+    package var matchesName: Bool { (wakeWhenCalled || interruptWhenCalled) && compatible }
 
     private enum CodingKeys: String, CodingKey {
         case reply, version, revision, name, templates, interruptWhenCalled
         case wakeWhenCalled = "enabled"
     }
 
-    init(name: String, wakeWhenCalled: Bool, interruptWhenCalled: Bool, templates: [[[Float]]]) {
+    package init(name: String, wakeWhenCalled: Bool, interruptWhenCalled: Bool, templates: [[[Float]]]) {
         self.name = name
         self.wakeWhenCalled = wakeWhenCalled
         self.interruptWhenCalled = interruptWhenCalled
         self.templates = templates
     }
 
-    init(from decoder: Decoder) throws {
+    package init(from decoder: Decoder) throws {
         let fields = try decoder.container(keyedBy: CodingKeys.self)
         reply = try fields.decodeIfPresent(Reply.self, forKey: .reply)
         version = try fields.decode(String.self, forKey: .version)
@@ -119,7 +116,7 @@ struct WakeNameProfile: Codable, Sendable {
         templates = try fields.decode([[[Float]]].self, forKey: .templates)
     }
 
-    var compatible: Bool {
+    package var compatible: Bool {
         version == Self.featureVersion && templates.count == 3
             && templates.allSatisfy {
                 (5...80).contains($0.count) && $0.allSatisfy { $0.count == 320 && $0.allSatisfy(\.isFinite) }
@@ -128,7 +125,7 @@ struct WakeNameProfile: Codable, Sendable {
 }
 
 /// One diagnostic capture has its own VAD history and can only feed the run that opened it.
-actor WakeNameCapture {
+package actor WakeNameCapture {
     private let segmenter: VoiceActivitySegmenter
     private let format: AudioFormat
     private let owner: WakeNameEnrollment
@@ -138,7 +135,9 @@ actor WakeNameCapture {
     private var position = 0
     private var stopped = false
 
-    init(owner: WakeNameEnrollment, run: UUID, vad: any VoiceActivityCapability, windows: Int, threshold: Double)
+    package init(
+        owner: WakeNameEnrollment, run: UUID, vad: any VoiceActivityCapability, windows: Int, threshold: Double
+    )
         async throws
     {
         self.owner = owner
@@ -150,7 +149,7 @@ actor WakeNameCapture {
         segmenter = try await VoiceActivitySegmenter.open(using: vad, endpointConfirmation: nil)
     }
 
-    func accept(_ samples: [Float]) async throws {
+    package func accept(_ samples: [Float]) async throws {
         let frame = try AudioFrame(
             floatSamples: samples, format: format, sequence: UInt64(position),
             timestamp: Double(position) / 16000)
@@ -160,7 +159,7 @@ actor WakeNameCapture {
         await owner.receive(result, run: run)
     }
 
-    func stop() async {
+    package func stop() async {
         guard !stopped else { return }
         stopped = true
         await segmenter.cancel()
@@ -168,16 +167,16 @@ actor WakeNameCapture {
     }
 }
 
-actor WakeNameEnrollment {
-    let store: any DocumentStore<WakeNameProfile?>
+package actor WakeNameEnrollment {
+    package let store: any DocumentStore<WakeNameProfile?>
     private let loadSynthesis: @Sendable () async throws -> Void
     private let synthesis: (any SpeechSynthesisCapability)?
     private let files: (any FileStore)?
     private let timeoutStore: (any DocumentStore<Int>)?
-    nonisolated let quietTimeoutSeconds = Mutex(60)
+    package nonisolated let quietTimeoutSeconds = Mutex(60)
     private var saving = false
-    let recognition: any SpeechRecognitionCapability
-    let provider: (any KeywordSpottingCapability)?
+    package let recognition: any SpeechRecognitionCapability
+    package let provider: (any KeywordSpottingCapability)?
     private var editor: UUID?
     private var run: UUID?
     private var updates: AsyncThrowingStream<WakeNameProgress, any Error>.Continuation?
@@ -193,7 +192,7 @@ actor WakeNameEnrollment {
     private var pending: [Take] = []
     private var validation: Task<Void, Never>?
 
-    init(
+    package init(
         store: any DocumentStore<WakeNameProfile?>, recognition: any SpeechRecognitionCapability,
         provider: (any KeywordSpottingCapability)?, synthesis: (any SpeechSynthesisCapability)? = nil,
         files: (any FileStore)? = nil, timeoutStore: (any DocumentStore<Int>)? = nil,
@@ -208,7 +207,7 @@ actor WakeNameEnrollment {
         self.provider = provider
     }
 
-    func recoverReplyFiles() async throws {
+    package func recoverReplyFiles() async throws {
         if let value = try await timeoutStore?.load()?.value {
             guard WakeNameViewValue.quietTimeoutOptions.contains(value) else { throw FileStorageError.invalidFile }
             quietTimeoutSeconds.withLock { $0 = value }
@@ -231,14 +230,14 @@ actor WakeNameEnrollment {
         }
     }
 
-    func profile() async throws -> WakeNameProfile? { try await store.load()?.value }
+    package func profile() async throws -> WakeNameProfile? { try await store.load()?.value }
 
-    func activeRun() throws -> UUID {
+    package func activeRun() throws -> UUID {
         guard let run, updates != nil else { throw WakeNameFailure.draftChanged }
         return run
     }
 
-    func receive(_ segmentation: VoiceSegmentation, run id: UUID) {
+    package func receive(_ segmentation: VoiceSegmentation, run id: UUID) {
         guard run == id, let updates, progress.accepted < 3 else { return }
         if let last = segmentation.windows.last {
             let speaking = last.voiced && (last.onsetCandidate || last.speaking)
@@ -275,7 +274,7 @@ actor WakeNameEnrollment {
         }
     }
 
-    func captureEnded(run id: UUID) {
+    package func captureEnded(run id: UUID) {
         guard id == run, let updates else { return }
         updates.finish(throwing: WakeNameFailure.captureEnded)
         self.updates = nil
@@ -345,7 +344,7 @@ actor WakeNameEnrollment {
         await clearRun()
     }
 
-    func handle(_ input: WakeNameInput) async throws -> WakeNameViewValue {
+    package func handle(_ input: WakeNameInput) async throws -> WakeNameViewValue {
         var stream: AsyncThrowingStream<WakeNameProgress, any Error>?
         switch input {
         case .setQuietTimeout(let id, let seconds):

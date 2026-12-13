@@ -1,6 +1,6 @@
-# Compile-time Action and State macros
+# Compile-time Action, State and Event macros
 
-[BehaviorDefinitions](BehaviorDefinitions/README.md) generates Node definitions, Action factories for instance methods, and shared readers for State properties and zero-argument instance methods. Each Node supplies its stable path and documentation table. Nodes collect declarations and bind members to their owning instance. The host supplies protocol bindings, scheduling, authorization and resource admission.
+[BehaviorDefinitions](BehaviorDefinitions/README.md) generates Node definitions, Action factories for instance methods, typed event publishers and subscription keys, and shared readers for State properties and zero-argument instance methods. Each Node supplies its stable path and documentation table. Nodes collect declarations and bind members to their owning instance. The host supplies protocol bindings, scheduling, authorization and resource admission.
 
 State readers publish typed declarations for explicit projections. The structured State macro derives field names, types and limits at compile time. The reader’s doc table supplies field descriptions. Both macro families are independent of UI, devices and Agent sessions.
 

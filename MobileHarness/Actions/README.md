@@ -6,7 +6,7 @@
 
 Actions organizes business capabilities, reflected model context and scheduled execution around canonical Node paths. The capability tree defines the installed inventory, the prompt tree projects it for each caller, and the Channel tree routes Action calls to their owning Nodes.
 
-ActionsContainer is the single App-scoped execution root. Each App binds its own functions and State readers. ActionsBusinessAssembly supplies connected Apps with their typed dependencies. CapabilityModules installs those bindings and builds self-contained Apps from the generated index. Missing or duplicate connected bindings fail configuration. An App can contribute its own worker and shutdown hook with the module instance. Configuration counts these against the container limits, and stop joins them before returning. The root retains the business services and compiled capability tree. It owns function registration, immutable catalog metadata, effect-free input preparation, budgets/resources, actual execution, output validation and joined business/native cleanup. Its execution Shell owns source roots and business Channel FIFOs, concurrent direct Tool calls, resource arbitration and the result ledger. App constructs and manages it. Callers submit Action, Tool and Control requests directly to the container. See the [execution Shell](Support/Shell/README.md).
+ActionsContainer is the single App-scoped execution root. Each App binds its own functions, State readers and native Event sources. ActionsBusinessAssembly supplies connected Apps with their typed dependencies. CapabilityModules installs those bindings and builds self-contained Apps from the generated index. Missing or duplicate connected bindings fail configuration. An App can contribute its own worker and shutdown hook with the module instance. Configuration counts these against the container limits, and stop joins them before returning. The root retains the business services and compiled capability tree. It owns function registration, immutable catalog metadata, effect-free input preparation, budgets/resources, actual execution, output validation and joined business/native cleanup. Its execution Shell owns source roots and business Channel FIFOs, concurrent direct Tool calls, resource arbitration and the result ledger. App constructs and manages it. Callers submit Action, Tool and Control requests directly to the container. See the [execution Shell](Support/Shell/README.md).
 
 Actions assembles capability context from bound declarations, Node-owned documentation and State readers. Agents consumes that context and owns model-request assembly, provider encoding and role policy. Domain services use injected foundation capabilities. Actions imports neither AgentCore, Agents, Gateway nor App.
 
@@ -46,7 +46,7 @@ All three structures use the same canonical addresses. For `Speech.Playback.spea
 
 ### Capability tree
 
-Each shipped App publishes a root `@Node(path:doc:)`, explicit child definitions and module factories. `@Action` and `@State` generate the declarations, bound methods and readers collected by the Node. A Node path establishes capability ownership. `Editor` owns workspace operations, `Editor.Files` owns file operations, and `Speech.Playback` owns audio playback. The source layout under `Tree/` follows that ownership. Ordinary command, observation and service classes implement the Node's behavior, while the App composes their definitions and retains their services. See the [instance authoring pattern](Tree/README.md#instance-authoring-pattern) and [Node template](AGENTS.md#node-template).
+Each shipped App publishes a root `@Node(path:doc:)`, explicit child definitions and module factories. `@Action` and `@State` generate the declarations, bound methods and readers collected by the Node. The @Event macro provides typed subscription keys and private emitters. A host subscribes through the installed [Node](Support/Contracts/README.md#node-events). A Node path establishes capability ownership. `Editor` owns workspace operations, `Editor.Files` owns file operations, and `Speech.Playback` owns audio playback. The source layout under `Tree/` follows that ownership. Ordinary command, observation and service classes implement the Node's behavior, while the App composes their definitions and retains their services. See the [instance authoring pattern](Tree/README.md#instance-authoring-pattern) and [Node template](AGENTS.md#node-template).
 
 Composition binds compiled definitions to this host's services. `CapabilityModules.tree` selects discoverable bound members and constructs an immutable `ActionCapabilityNode` hierarchy. System has the empty root path and directly owns bare commands such as `wait` and the `GlobalState` reader. Business Nodes attach beneath it. The builder groups members by the complete owning path and stores each Action or State as a terminal directory entry. Explicitly declared child Nodes can extend this hierarchy through further path components. The diagram shows a subset of the installed directory. See the [tree builder](Composition/CapabilityModules.swift) and [tree representation](Support/Contracts/CapabilityTree/ActionCapabilityNode.swift).
 
@@ -61,6 +61,8 @@ flowchart TB
     Playback --> Volume["Speech.Playback.setVolume · Action"]
     Speech --> Detection["Speech.Detection · Node"]
     Detection --> Status["Speech.Detection.status · State"]
+    Speech --> Recognition["Speech.Recognition · Native Actions, State and Events"]
+    Speech --> Synthesis["Speech.Synthesis · Native Actions, State and Events"]
     System --> Editor["Editor · Node"]
     Editor --> Files["Editor.Files · Node"]
     Files --> Read["Editor.Files.viewLines · Action"]
@@ -306,7 +308,7 @@ WebExecutionService retains the current viewport screenshot. WebActionApp expose
 
 Provider settings validate new local selections by artifact identity and store Writer's local mode separately from Decision's exclusive selection. Composition exposes the selected Decision factory. A local failure is returned to the caller. [Provider](Tree/Settings/README.md)
 
-Speech detection preferences are persisted by the native settings resource service and exposed through an injected read-only composition port; Actions does not implement VAD segmentation. See [ModelResources](Tree/Settings/README.md).
+Speech detection preferences are persisted by the native settings resource service and exposed through an injected read-only composition port. Speech.Detection owns VAD segmentation. See [ModelResources](Tree/Settings/README.md).
 
 Model resource preferences include independent speech denoising enablement. Actions owns installed-resource validation, persistence and settings transactions, and exposes a read-only preference to Agents through App. Speech.Detection prepares admitted PCM for ModelKit.
 

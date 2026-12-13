@@ -1,20 +1,21 @@
 import Foundation
+import FunctionContracts
 import ModelKit
 
 /// Hysteresis over PCM windows after confirmed onset. Initial calibration thresholds are in dBFS.
-struct SpeechEnergyBands {
+package struct SpeechEnergyBands {
     // The segmentation path supplies 16 kHz PCM, with 16 samples per millisecond.
     private static let duckReleaseSamples = 600 * 16
     private static let pauseReleaseSamples = 1_000 * 16
 
-    private(set) var energy: SpeechActivity.Energy = .low
+    package private(set) var energy: SpeechActivity.Energy = .low
     private var candidate: SpeechActivity.Energy = .low
     private var windows = 0
     private var loudWindows = 0
     private var releaseSamples = 0
-    var isQuiet: Bool { energy == .low && candidate == .low }
+    package var isQuiet: Bool { energy == .low && candidate == .low }
 
-    mutating func observe(_ samples: [Float]) -> SpeechActivity.Energy? {
+    package mutating func observe(_ samples: [Float]) -> SpeechActivity.Energy? {
         guard !samples.isEmpty else { return nil }
         let power = samples.reduce(0.0) { $0 + Double($1) * Double($1) } / Double(samples.count)
         let level = 10 * log10(max(power, 1e-12))

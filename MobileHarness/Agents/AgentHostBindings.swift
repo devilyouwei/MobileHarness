@@ -35,19 +35,13 @@ import struct Actions.SpeechReplySession
     public let sessionID: String
     public let cancelReply: @MainActor () async throws -> Void
     public let detection: AudioDetectionConnections
-    public let preparePlayback: @Sendable (String, String?, String, String) async throws -> Void
-    public let playbackChanged: @Sendable (String, Bool, ContinuousClock.Instant) async -> Void
     public init(
         sessionID: String, cancelReply: @escaping @MainActor () async throws -> Void,
-        detection: AudioDetectionConnections,
-        preparePlayback: @escaping @Sendable (String, String?, String, String) async throws -> Void = { _, _, _, _ in },
-        playbackChanged: @escaping @Sendable (String, Bool, ContinuousClock.Instant) async -> Void = { _, _, _ in }
+        detection: AudioDetectionConnections
     ) {
         self.sessionID = sessionID
         self.cancelReply = cancelReply
         self.detection = detection
-        self.preparePlayback = preparePlayback
-        self.playbackChanged = playbackChanged
     }
 }
 @MainActor public struct AgentVoiceExecution {

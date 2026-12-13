@@ -1,48 +1,12 @@
 import AgentCore
 import Foundation
+import FunctionContracts
 
-enum SpeechSignalClock {
-    private static let origin = ContinuousClock.now
-    static func offset(at instant: ContinuousClock.Instant) -> Duration { origin.duration(to: instant) }
-}
+public typealias SpeechActivity = FunctionContracts.SpeechActivity
+typealias SpeechSignalClock = FunctionContracts.SpeechSignalClock
 
-/// Voice-activity facts from one capture generation.
-public struct SpeechActivity: Codable, Sendable, Equatable {
-    public enum Kind: String, Codable, Sendable, CaseIterable {
-        case captureStarted, captureStopped, onsetStarted, onsetCleared, onsetConfirmed, vadProgress, energyChanged
-    }
-
-    public enum Energy: String, Codable, Sendable { case low, medium, high }
-
+extension SpeechActivity {
     public static let contract = "perception.speech.activity.v1"
-    public static let progressWindowCount = 64
-
-    public let kind: Kind
-    public let generation: String
-    public let utterance: String?
-    public let lastRecognitionWindow: UInt64?
-    public let sequence: UInt64?
-    public let energy: Energy?
-    /// Capture time of the oldest of the latest 64 complete VAD windows.
-    public let oldestWindow: Duration?
-    /// For an onset, the oldest of the 64 complete windows preceding its first candidate.
-    public let oldestWindowBeforeOnset: Duration?
-
-    public init(
-        _ kind: Kind, generation: String, utterance: String? = nil,
-        sequence: UInt64? = nil, lastRecognitionWindow: UInt64? = nil, oldestWindow: Duration? = nil,
-        oldestWindowBeforeOnset: Duration? = nil, energy: Energy? = nil
-    ) {
-        self.kind = kind
-        self.generation = generation
-        self.utterance = utterance
-        self.lastRecognitionWindow = lastRecognitionWindow
-        self.sequence = sequence
-        self.energy = energy
-        self.oldestWindow = oldestWindow
-        self.oldestWindowBeforeOnset = oldestWindowBeforeOnset
-    }
-
     func validate() throws {
         guard (1...128).contains(generation.utf8.count),
             utterance.map({ (1...128).contains($0.utf8.count) }) ?? true,

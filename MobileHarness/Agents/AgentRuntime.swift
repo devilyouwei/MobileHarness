@@ -449,31 +449,24 @@ import StorageFiles
                     try await speech.configure(replies)
                 },
                 stopSpeech: { [interaction] in await interaction.speech?.endSession() },
-                preparePlayback: { [interaction] execution, cachedID, session, input in
-                    guard let speech = interaction.speech else { throw AgentContainerError.unavailable }
-                    try await speech.preparePlayback(
-                        execution: execution, cachedID: cachedID, session: session, input: input)
-                },
-                playbackChanged: { [interaction] id, active, _ in
-                    await interaction.speech?.playbackChanged(audioID: id, active: active)
-                },
                 makePerception: {
                     [
                         interactionSessionID, uiHome, contextScope, containerFailures,
                         detection = business.speechDetection, enhancementEnabled = business.speechEnhancementEnabled,
                         wakeNames, interruptionWords, keywordDetection = business.keywordDetection
                     ] in
+                    let actions = try $0.live(
+                        session: interactionSessionID, events: $2, spectrum: $1,
+                        vocabulary: SpeechKeywordLexicon.load().vocabulary, enhancementEnabled: enhancementEnabled,
+                        keywords: keywordDetection, detection: detection)
                     let perception = try SpeechPerceptionAgent(
-                        recognition: $0, vad: $1, enhancement: $5, speechEnhancementEnabled: enhancementEnabled,
-                        keywordSpotting: $6, endpointConfirmation: $7,
-                        keywordDetection: keywordDetection,
-                        sessionID: $2, interactionSessionID: interactionSessionID,
-                        residentListening: true, uiHome: uiHome, microphoneInput: $3, microphoneSpectrum: $4,
+                        actions: actions, sessionID: interactionSessionID, interactionSessionID: interactionSessionID,
+                        residentListening: true, uiHome: uiHome,
                         policyPublicationFailure: { error in
                             containerFailures.report(
                                 module: "agents", component: "speechPerception", operation: "publishListeningPolicy",
                                 error: error)
-                        }, speechDetection: detection,
+                        },
                         context: try Self.context(
                             .speechPerception, SpeechPerceptionContextState(), scope: contextScope))
                     await perception.bindKeywordSettings(interruptionWords)

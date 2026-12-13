@@ -176,6 +176,7 @@ extension CapabilityModules {
         -> ActionCapabilityNode
     {
         var identities: Set<String> = [SystemActionApp.id]
+        let eventsByApp = Dictionary(grouping: assembly.nodeEvents, by: { $0.path.domain })
         let statesByApp = Dictionary(grouping: assembly.appStates, by: { $0.declaration.path.domain })
         var installedDeclarations: [ActionDeclaration] = []
         let children = try CompiledAppIndex.apps.compactMap { app -> ActionCapabilityNode? in
@@ -200,19 +201,23 @@ extension CapabilityModules {
                 descriptions[node.path] = node.descriptions
             }
             let states = statesByApp[app.id] ?? []
-            for address in actions.map(\.path) + states.map(\.declaration.path) {
+            let events = eventsByApp[app.id] ?? []
+            for address in actions.map(\.path) + states.map(\.declaration.path) + events.map(\.path) {
                 let owner = address.module.isEmpty ? app.id : app.id + "." + address.module
                 guard docs[owner] != nil else { throw ActionCapabilityError.invalidNode(owner) }
             }
             let modules = try ActionCapabilityNode.modules(
-                for: app.id, actions: actions, states: states,
+                for: app.id, actions: actions, states: states, events: events,
                 localizedSummaries: docs, descriptions: descriptions, instructions: CompiledAppIndex.instructions)
-            guard !modules.isEmpty else { return nil }
+            guard !modules.isEmpty || !events.isEmpty else { return nil }
             return try ActionCapabilityNode(
                 path: app.id, summary: app.summary, localizedSummaries: app.nodeDefinition.summaries,
-                descriptions: app.nodeDefinition.descriptions,
+                descriptions: app.nodeDefinition.descriptions, events: events.filter { $0.path.module.isEmpty },
                 instructions: CompiledAppIndex.instructions[app.id] ?? [:], children: modules,
                 requiredChildren: app.requiredModules)
+        }
+        for domain in eventsByApp.keys where !domain.isEmpty && !identities.contains(domain) {
+            throw ActionCapabilityError.invalidNode(domain)
         }
         guard SystemActions.nodeDefinition.summaries["en"] != nil else {
             throw ActionCapabilityError.invalidNode("System")
@@ -226,7 +231,7 @@ extension CapabilityModules {
         return try ActionCapabilityNode(
             path: "", summary: SystemActionApp.summary, localizedSummaries: SystemActions.nodeDefinition.summaries,
             descriptions: SystemActions.nodeDefinition.descriptions,
-            actions: rootActions, states: rootStates,
+            actions: rootActions, states: rootStates, events: eventsByApp[""] ?? [],
             instructions: CompiledAppIndex.instructions[""] ?? [:], children: children,
             requiredChildren: requiredApps, sessionState: sessionState,
             actionTranslations: try ActionLocalization.translations(for: installedDeclarations + rootActions))

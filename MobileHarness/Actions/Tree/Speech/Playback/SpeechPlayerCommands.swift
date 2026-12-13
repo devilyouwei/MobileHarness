@@ -1,6 +1,7 @@
 import Foundation
 import FunctionContracts
 import PlatformKit
+import Synchronization
 
 /// Speech.Playback instance Action ownership and injected business effects.
 public final class SpeechPlayer: Sendable {
@@ -68,17 +69,20 @@ struct SpeechPlaybackExecution: ActionExecutable {
     let audioControl = AudioPlaybackControl()
     private var gain: Float = 1
     private var paused = false
+    var didPause: (Bool) -> Void = { _ in }
 
     func pause() async throws {
         paused = true
         audioControl.set(.paused)
         try await audioControl.waitUntilPlaying(false)
+        didPause(true)
     }
 
     func resume() async throws {
         paused = false
         audioControl.set(.playing(volume: gain))
         try await audioControl.waitUntilPlaying(true)
+        didPause(false)
     }
 
     func setVolume(_ value: Double) {
@@ -87,11 +91,97 @@ struct SpeechPlaybackExecution: ActionExecutable {
     }
 }
 
+public struct PlaybackIdentity: Sendable, Equatable {
+    public let executionID: String
+    public let audioID: String?
+}
+public struct PlaybackFailure: Sendable {
+    public let identity: PlaybackIdentity
+    public let message: String
+}
+@State(fields: .reflected)
+struct PlaybackStatus: ActionStateReflecting {
+    let phase: String
+    let position: Double
+    let bufferedDuration: Double
+}
+
 @Node(path: "Speech.Playback", doc: "Speech.Playback")
 public final class SpeechPlaybackNode: CapabilityModule {
-    private let source: SpeechPlayer?
-
-    init(source: SpeechPlayer?) { self.source = source }
+    private struct Facts: Sendable {
+        var source: SpeechPlayer?
+        var current: PlaybackIdentity?
+        var started: ContinuousClock.Instant?
+        var elapsed: Duration = .zero
+        var volume = 1.0
+        var stream: AudioStream?
+    }
+    private let facts = Mutex(Facts())
+    private let runtime: SpeechRuntime
+    private var source: SpeechPlayer? { facts.withLock { $0.source } }
+    init(source: SpeechPlayer?, runtime: SpeechRuntime = .init()) {
+        self.runtime = runtime
+        bind(source)
+    }
+    func bind(_ player: SpeechPlayer?) { facts.withLock { $0.source = player } }
+    @Event("started") private var started: Event<PlaybackIdentity>
+    @Event("paused") private var paused: Event<PlaybackIdentity>
+    @Event("resumed") private var resumed: Event<PlaybackIdentity>
+    @Event("completed") private var completed: Event<PlaybackIdentity>
+    @Event("cancelled") private var cancelled: Event<PlaybackIdentity>
+    @Event("failed") private var failed: Event<PlaybackFailure>
+    @State(name: "volume") var volume: Double { facts.withLock { $0.volume } }
+    @State(name: "status", type: PlaybackStatus.stateSchema)
+    func status() async throws -> MultimodalContextSnapshot {
+        let value = facts.withLock { $0 }
+        let elapsed = value.elapsed + (value.started?.duration(to: .now) ?? .zero)
+        return try ActionStateProjection.snapshot(
+            PlaybackStatus(
+                phase: value.current == nil ? "idle" : value.started == nil ? "paused" : "playing",
+                position: elapsed / .seconds(1), bufferedDuration: await value.stream?.bufferedDuration ?? 0))
+    }
+    func began(_ id: PlaybackIdentity, stream: AudioStream, time: ContinuousClock.Instant) {
+        facts.withLock {
+            $0.current = id
+            $0.started = time
+            $0.elapsed = .zero
+            $0.stream = stream
+        }
+        runtime.update { $0.playing = true }
+        started.emit(id)
+    }
+    func pauseChanged(_ id: PlaybackIdentity, isPaused: Bool) {
+        guard
+            facts.withLock({ state in
+                guard state.current == id, isPaused == (state.started != nil) else { return false }
+                if let time = state.started { state.elapsed += time.duration(to: .now) }
+                state.started = isPaused ? nil : .now
+                return true
+            })
+        else { return }
+        runtime.update { $0.playing = !isPaused }
+        (isPaused ? paused : resumed).emit(id)
+    }
+    func ended(_ id: PlaybackIdentity, error: (any Error)?) {
+        let active = facts.withLock { state in
+            guard state.current == id else { return false }
+            state.current = nil
+            state.started = nil
+            state.elapsed = .zero
+            state.stream = nil
+            return true
+        }
+        if active { runtime.update { $0.playing = false } }
+        if let error {
+            if error is CancellationError {
+                cancelled.emit(id)
+            } else {
+                failed.emit(.init(identity: id, message: String(String(describing: error).prefix(512))))
+            }
+        } else {
+            completed.emit(id)
+        }
+    }
 
     public var definitions: [ActionFunction] {
         guard source != nil else { return [] }
@@ -114,6 +204,7 @@ public final class SpeechPlaybackNode: CapabilityModule {
     public func setVolume(volume: Double) async throws {
         guard let source else { throw ActionExecutionError.invalidInvocation }
         try await source.setVolume(volume)
+        facts.withLock { $0.volume = volume }
     }
 
 }

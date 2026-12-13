@@ -1,10 +1,11 @@
-import AgentCore
 import Foundation
 import FunctionContracts
 import ModelKit
+import OSLog
 import PlatformKit
+import UI
 
-/// Bounded, low-frequency measurement. Raw PCM stays in the perception role.
+/// Bounded, low-frequency measurement. Raw PCM stays inside Speech.
 public struct MicrophoneObservation: Sendable {
     public let layout: MicrophoneChannelLayout
     public let sampleRate: Int
@@ -12,9 +13,9 @@ public struct MicrophoneObservation: Sendable {
     public let capturedAt: ContinuousClock.Instant
 }
 
-extension SpeechPerceptionAgent {
+extension SpeechInputSession {
     /// Attach to already admitted hardware; this read-only operation cannot open the microphone.
-    public func startInput(sessionID: String) async throws {
+    package func startInput(sessionID: String) async throws {
         guard nativeInput == nil, nativeInputEpoch == nil else { throw CapabilityError.inputBusy }
         guard let microphoneInput else { throw CapabilityError.unavailable("Microphone input was not injected") }
         _ = try admitsMicrophone(sessionID: sessionID)
@@ -36,13 +37,20 @@ extension SpeechPerceptionAgent {
             try Task.checkCancellation()
             guard nativeInputEpoch == epoch else { throw CancellationError() }
             bindMicrophoneGeneration(capture.generation, keywordDetection: keywordDetection)
+            features = .init(
+                voiceActivity: mode == .speechAndSoundSource, keyword: keywordDetection.enabled,
+                soundDirection: mode != .keywordTest, spectrum: microphoneSpectrum != nil,
+                enhancement: enhancementActive)
+            nodes.detection.open(capture.generation, features: features)
             await beginVADCapture()
             try Task.checkCancellation()
             guard nativeInputEpoch == epoch else { throw CancellationError() }
             nativeInput = Task {
+                defer { nodes.detection.close(capture.generation) }
                 do { try await self.consumeMicrophone(capture, sessionID: sessionID, epoch: epoch) } catch {
                     await capture.frames.cancel()
                     await capture.frames.join()
+                    nodes.detection.fail(capture.generation, error: error)
                     await self.endVADCapture()
                     throw error
                 }
@@ -51,6 +59,7 @@ extension SpeechPerceptionAgent {
                 await self.endVADCapture()
             }
         } catch {
+            if let id = nativeCaptureGeneration { nodes.detection.close(id) }
             await endVADCapture()
             await opened?.frames.cancel()
             await opened?.frames.join()
@@ -58,14 +67,15 @@ extension SpeechPerceptionAgent {
             throw error
         }
     }
-    public func waitForInput() async throws { try await nativeInput?.value }
-    public func stopInput() async {
+    package func waitForInput() async throws { try await nativeInput?.value }
+    package func stopInput() async {
         nativeInputEpoch = nil
+        resumeReader()
         let task = nativeInput
         // Half-duplex retirement joins accepted processing, including final transcription publication.
         if !nativeProcessing { task?.cancel() }
         _ = await task?.result
-        await retireMicrophonePublications()
+
         if nativeInputEpoch == nil {
             nativeInput = nil
             bindMicrophoneGeneration(nil)
@@ -119,6 +129,7 @@ extension SpeechPerceptionAgent {
     ) async throws {
         var lastObservation: ContinuousClock.Instant?
         for try await frame in capture.frames {
+            await awaitConfiguration()
             try Task.checkCancellation()
             guard nativeInputEpoch == epoch else { throw CancellationError() }
             // Listening policy and playback admission are actor-owned; no per-packet MainActor callback.
@@ -127,7 +138,7 @@ extension SpeechPerceptionAgent {
                 continue
             }
             meter?.yield(frame)
-            ContainerInputMetrics.record("PCM.Admit", since: frame.capturedAt)
+            nodes.detection.measure(frame.rms, generation: capture.generation, at: frame.capturedAt)
             // Process inline in this lifetime task; the native FIFO supplies the only pending PCM queue.
             try await processMicrophone(frame, sessionID: sessionID, captureGeneration: capture.generation)
             guard nativeInputEpoch == epoch else { throw CancellationError() }
@@ -158,6 +169,7 @@ extension SpeechPerceptionAgent {
                 samples.removeAll(keepingCapacity: true)
                 continue
             }
+            guard features.spectrum else { continue }
             if sampleRate != frame.sampleRate || lastSequence.map({ $0 &+ 1 != frame.sequence }) == true {
                 samples.removeAll(keepingCapacity: true)
             }
@@ -177,4 +189,71 @@ extension SpeechPerceptionAgent {
             try await presenter.present(bands, using: display)
         }
     }
+    package func processMicrophone(_ frame: MicrophoneFrame, sessionID: String, captureGeneration: String) async throws
+    {
+        guard !nativeProcessing else { throw CapabilityError.inputBusy }
+        guard try admitsMicrophone(sessionID: sessionID, capturedAt: frame.capturedAt) else {
+            throw CapabilityError.inputBusy
+        }
+        guard nativeCaptureGeneration == nil || nativeCaptureGeneration == captureGeneration else {
+            throw SpeechAdmissionError.scopeClosed
+        }
+        guard (8000...192000).contains(frame.sampleRate), !frame.samples.isEmpty, frame.samples.count <= 16000,
+            frame.samples.count.isMultiple(of: frame.layout.channelCount), frame.samples.allSatisfy(\.isFinite),
+            frame.timestamp.isFinite, frame.timestamp >= 0
+        else { throw CapabilityError.invalidRequest("Invalid native PCM") }
+        guard lastSequence.map({ frame.sequence > $0 }) ?? true,
+            lastTimestamp.map({ frame.timestamp >= $0 }) ?? true
+        else { throw SpeechAdmissionError.outOfOrder }
+        try Task.checkCancellation()
+        let input = SpeechInputContext(
+            sessionID: sessionID, generation: captureGeneration,
+            sequence: frame.sequence, turn: nil, timestamp: frame.timestamp, capturedAt: frame.capturedAt)
+        lastSequence = frame.sequence
+        lastTimestamp = frame.timestamp
+        nativeProcessing = true
+        defer {
+            nativeProcessing = false
+            let pending = nativePacketWaiters.values
+            nativePacketWaiters.removeAll()
+            for waiter in pending { waiter.resume() }
+        }
+        do { try await processAudio(frame, input: input) } catch is CancellationError {
+            if !Task.isCancelled, !acceptsRecognition(vadGeneration) { return }
+            throw CancellationError()
+        } catch {
+            if mode == .keywordTest { throw error }
+            guard lifecycle != .stopped else { throw CancellationError() }
+            await recoverRecognition(error)
+        }
+    }
+    func joinNativePacket() async throws {
+        guard nativeProcessing else { return }
+        guard nativePacketWaiters.count < 32 else { throw SpeechAdmissionError.capacityExceeded }
+        let id = UUID().uuidString
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (waiter: CheckedContinuation<Void, any Error>) in
+                if Task.isCancelled {
+                    waiter.resume(throwing: CancellationError())
+                } else {
+                    nativePacketWaiters[id] = waiter
+                }
+            }
+        } onCancel: {
+            Task { await self.cancelNativePacketWaiter(id) }
+        }
+        try Task.checkCancellation()
+    }
+    private func cancelNativePacketWaiter(_ id: String) {
+        nativePacketWaiters.removeValue(forKey: id)?.resume(throwing: CancellationError())
+    }
+    package func admitsMicrophone(sessionID: String, capturedAt: ContinuousClock.Instant? = nil) throws -> Bool {
+        guard lifecycle == .running else { throw SpeechAdmissionError.notRunning }
+        guard sessionID == self.sessionID else { throw SpeechAdmissionError.scopeClosed }
+        if let capturedAt, let microphoneAdmissionOpenedAt, capturedAt < microphoneAdmissionOpenedAt { return false }
+        return !recognitionSuspended
+            && (!residentListening
+                || (captureOpen && listeningPolicy.enabled))
+    }
+
 }

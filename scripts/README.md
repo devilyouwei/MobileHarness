@@ -21,6 +21,8 @@ The [pre-commit check](checks/pre-commit) rejects tracked root files matched by 
 
 Add repository Python regressions under checks using the test_*.py naming convention for discovery by check.sh.
 
+The boundary guard checks that Speech.Detection owns microphone subscription and audio preparation. SpeechPerception consumes semantic results and keeps provider dependencies outside the role.
+
 ## App build resources
 
 | File | Responsibility |

@@ -22,6 +22,9 @@ package struct SpeechRecognitionPipeline: Sendable {
         preparation = try SpeechPCMPreparation(enhancement: enhancement)
     }
 
+    func readiness() async -> (ready: Bool, buffered: Double) { await turn?.readiness ?? (false, 0) }
+    func cancelTurn() async { await turn?.cancel() }
+    func finishTurn() async throws -> String { try await turn?.finish() ?? "" }
     package var isOpen: Bool { segmenter != nil }
 
     package func open() async throws -> VoiceActivitySegmenter {
@@ -30,8 +33,10 @@ package struct SpeechRecognitionPipeline: Sendable {
 
     package mutating func install(_ session: VoiceActivitySegmenter) { segmenter = session }
 
-    package mutating func beginTurn(sessionID: String, preview: @escaping @Sendable (String) async throws -> Void) {
-        turn = SpeechRecognitionTurn(recognition: recognition, sessionID: sessionID, preview: preview)
+    package mutating func beginTurn(
+        sessionID: String, locale: String = "auto", preview: @escaping @Sendable (String) async throws -> Void
+    ) {
+        turn = SpeechRecognitionTurn(recognition: recognition, sessionID: sessionID, locale: locale, preview: preview)
     }
 
     package func configure(enabled: Bool) async throws { try await preparation.configure(enabled: enabled) }
@@ -90,11 +95,14 @@ package struct SpeechRecognitionPipeline: Sendable {
         return Observation(result: result, onset: onset, turn: turn)
     }
 
-    package static func transcribeRecording(_ pcm: [Float], using recognition: any SpeechRecognitionCapability)
+    package static func transcribeRecording(
+        _ pcm: [Float], using recognition: any SpeechRecognitionCapability, locale: String = "auto"
+    )
         async throws
         -> String
     {
-        let turn = SpeechRecognitionTurn(recognition: recognition, sessionID: UUID().uuidString, preview: { _ in })
+        let turn = SpeechRecognitionTurn(
+            recognition: recognition, sessionID: UUID().uuidString, locale: locale, preview: { _ in })
         do {
             let format = try AudioFormat(sampleRate: 16000, channels: 1, encoding: .float32)
             for offset in stride(from: 0, to: pcm.count, by: 2048) {

@@ -181,7 +181,7 @@ public struct BehaviorDefinitionMacro: PeerMacro {
 }
 @main struct BehaviorDefinitionPlugin: CompilerPlugin {
     let providingMacros: [Macro.Type] = [
-        NodeMacro.self, BehaviorDefinitionMacro.self, StateReaderMacro.self,
+        NodeMacro.self, NodeEventMacro.self, BehaviorDefinitionMacro.self, StateReaderMacro.self,
         StateObjectMacro.self,
     ]
 }
@@ -306,6 +306,58 @@ public struct StateObjectMacro: MemberMacro {
 }
 
 /// Collect only explicitly annotated members of this class. Service helpers stay private to Swift.
+private struct EventProperty {
+    let name: String
+    let leaf: String
+    let payload: String
+    let delivery: String
+
+    init(_ property: VariableDeclSyntax, _ attribute: AttributeSyntax) throws {
+        guard property.bindingSpecifier.text == "var", property.bindings.count == 1,
+            property.modifiers.contains(where: { $0.name.text == "private" }),
+            !property.modifiers.contains(where: { ["class", "static"].contains($0.name.text) }),
+            let binding = property.bindings.first, binding.initializer == nil, binding.accessorBlock == nil,
+            let identifier = binding.pattern.as(IdentifierPatternSyntax.self)?.identifier.text,
+            let type = binding.typeAnnotation?.type.as(IdentifierTypeSyntax.self), type.name.text == "Event",
+            let arguments = type.genericArgumentClause?.arguments, arguments.count == 1,
+            let value = arguments.first?.argument.trimmedDescription,
+            case .argumentList(let args) = attribute.arguments,
+            let literal = args.first?.expression.as(StringLiteralExprSyntax.self), literal.segments.count == 1,
+            let local = literal.segments.first?.as(StringSegmentSyntax.self)?.content.text,
+            local.wholeMatch(of: /[A-Za-z_][A-Za-z_0-9-]{0,63}/) != nil
+        else { throw StateMacroError("Use @Event(\"name\") private var event: Event<Payload> on a Node.") }
+        name = identifier
+        leaf = local
+        payload = value
+        delivery =
+            args.first(where: { $0.label?.text == "delivery" }).map {
+                ", delivery: " + $0.expression.trimmedDescription
+            } ?? ""
+    }
+}
+
+public struct NodeEventMacro: PeerMacro, AccessorMacro {
+    public static func expansion(
+        of node: AttributeSyntax, providingPeersOf declaration: some DeclSyntaxProtocol,
+        in context: some MacroExpansionContext
+    ) throws -> [DeclSyntax] {
+        guard let property = declaration.as(VariableDeclSyntax.self) else {
+            throw StateMacroError("@Event requires an instance property.")
+        }
+        let event = try EventProperty(property, node)
+        return ["private let _\(raw: event.name) = Event(Events.\(raw: event.name))"]
+    }
+
+    public static func expansion(
+        of node: AttributeSyntax, providingAccessorsOf declaration: some DeclSyntaxProtocol,
+        in context: some MacroExpansionContext
+    ) throws -> [AccessorDeclSyntax] {
+        guard let property = declaration.as(VariableDeclSyntax.self) else { return [] }
+        let event = try EventProperty(property, node)
+        return ["get { _\(raw: event.name) }"]
+    }
+}
+
 public struct NodeMacro: MemberMacro {
     public static func expansion(
         of node: AttributeSyntax, providingMembersOf declaration: some DeclGroupSyntax,
@@ -329,12 +381,23 @@ public struct NodeMacro: MemberMacro {
         var declarations: [String] = []
         var functions: [String] = []
         var states: [String] = []
+        var events: [EventProperty] = []
         func has(_ attributes: AttributeListSyntax, _ macro: String) -> Bool {
             attributes.contains { $0.as(AttributeSyntax.self)?.attributeName.trimmedDescription == macro }
         }
         for member in owner.memberBlock.members {
             if let child = member.decl.as(ClassDeclSyntax.self), has(child.attributes, "Node") {
                 children.append("[\(child.name.text).nodeDefinition] + \(child.name.text).childDefinitions")
+            }
+            if let property = member.decl.as(VariableDeclSyntax.self),
+                let attribute = property.attributes.compactMap({ $0.as(AttributeSyntax.self) })
+                    .first(where: { $0.attributeName.trimmedDescription == "Event" })
+            {
+                let event = try EventProperty(property, attribute)
+                guard !events.contains(where: { $0.leaf == event.leaf }),
+                    path.utf8.count + (path.isEmpty ? 0 : 1) + event.leaf.utf8.count <= 256
+                else { throw StateMacroError("Duplicate or oversized event path: \(event.leaf)") }
+                events.append(event)
             }
             if let property = member.decl.as(VariableDeclSyntax.self), has(property.attributes, "State"),
                 let name = property.bindings.first?.pattern.as(IdentifierPatternSyntax.self)?.identifier.text
@@ -351,7 +414,7 @@ public struct NodeMacro: MemberMacro {
             {
                 let args = try InstanceArguments(method)
                 let name = method.name.text
-                declarations.append(owner.name.text + "." + name + "Declaration")
+
                 let call: String
                 if args.keys.isEmpty {
                     call = "try await self.\(name)(\(args.invocation))"
@@ -364,6 +427,15 @@ public struct NodeMacro: MemberMacro {
                 let body = returnsVoid ? call + "; return .completed" : ".value(try ActionLocalization.result(\(call)))"
                 let attribute = method.attributes.compactMap { $0.as(AttributeSyntax.self) }
                     .first { $0.attributeName.trimmedDescription == "Action" }!
+                if case .argumentList(let options) = attribute.arguments,
+                    let native = options.first(where: { $0.label?.text == "native" })
+                {
+                    guard native.expression.trimmedDescription == "true" else {
+                        throw StateMacroError("Use native: true for a host-only Action or omit it.")
+                    }
+                } else {
+                    declarations.append(owner.name.text + "." + name + "Declaration")
+                }
                 var bindings = ""
                 if case .argumentList(let arguments) = attribute.arguments {
                     for argument in arguments {
@@ -396,6 +468,15 @@ public struct NodeMacro: MemberMacro {
                 stringLiteral: "public var nodeFunctions: [ActionFunction] { [\(functions.joined(separator: ", "))] }"),
             DeclSyntax(stringLiteral: "public var nodeStates: [BoundAppState] { [\(states.joined(separator: ", "))] }"),
         ]
+        if !events.isEmpty {
+            let keys = events.map {
+                let member = "\(owner.name.text).nodeDefinition.member(\"\($0.leaf)\")"
+                return "public static let \($0.name) = EventKey<\($0.payload)>(\(member)\($0.delivery))"
+            }
+            let bindings = events.map { "self.\($0.name).binding" }.joined(separator: ", ")
+            generated.append(DeclSyntax(stringLiteral: "public enum Events { \(keys.joined(separator: "\n")) }"))
+            generated.append(DeclSyntax(stringLiteral: "public var nodeEvents: [BoundNodeEvent] { [\(bindings)] }"))
+        }
         if !declaresChildren {
             generated.append(
                 DeclSyntax(

@@ -467,6 +467,7 @@ let nodeContractSources = [
     "Tree/Speech/Detection/AudioDetectionError.swift",
     "Tree/Speech/Detection/AudioDetectionReadiness.swift",
     "Tree/Speech/Detection/DetectionConnections.swift",
+    "Tree/Speech/Detection/SpeechObservations.swift",
     "Tree/Speech/SpeechTypes.swift",
     "Tree/Speech/VoiceOutputHandling.swift",
     "Tree/Speech/VoicePerceptionHandling.swift",

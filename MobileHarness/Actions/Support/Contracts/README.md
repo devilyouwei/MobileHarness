@@ -162,6 +162,38 @@ ActionsContainer.observeState(paths:) returns a cancellable observation alongsid
 
 The subscription uses installed App paths independently of any prompt selection. Unknown paths, paths without a source and capacity failures are distinct errors. The registry allows up to 64 active observations and 64 paths per observation. The returned handle detaches on cancellation and the container detaches all handles on stop. Readers own the State, and the notification registry holds only observation bindings.
 
+## Node events
+
+[NodeEvent.swift](NodeEvent.swift) defines Event, EventKey, BoundNodeEvent and EventStream. A trusted host that holds an installed Node can subscribe to that subtree. Subscribe before starting work. Each listener receives future payloads in publication order within its event. Independent streams can be consumed at different rates. Use payload identities and revisions to correlate them.
+
+~~~swift
+let node = try container.capabilityDirectory().node(at: "Speech.Recognition")
+let stream = try node.listen(SpeechRecognitionNode.Events.finalResult)
+defer { stream.cancel() }
+for try await result in stream {
+    consume(result.identity, result.text)
+}
+~~~
+
+Each instance source admits 64 listeners. Default ordered queues hold 32 values, configurable from 1 through 1,024. Overflow ends only the affected stream with NodeEventError.overflow after its buffered values. The latest policy replaces the one pending value. Synchronous emission never awaits consumers. An explicit cancel detaches immediately and allows buffered values to drain. Cancellation of a waiting consumer also detaches it. Container stop closes all installed sources and rejects new listeners through retained directories.
+
+The grouped `listen` overload accepts typed EventSelection mappings. One subscription installs 1–64 distinct keys into a shared FIFO (default 64, maximum 1,024). Overflow ends that listener with an error. Cancellation releases every registration. Mappers execute on the reader so consumer code cannot hold the event producer lock. [Speech observations](../../Tree/Speech/Detection/SpeechObservations.swift) share this contract target with the detection connection types.
+
+~~~swift
+enum RecognitionUpdate: Sendable {
+    case preview(RecognitionText)
+    case final(RecognitionText)
+    case failed(RecognitionFailure)
+}
+let events = try node.listen([
+    EventSelection(SpeechRecognitionNode.Events.partial, RecognitionUpdate.preview),
+    EventSelection(SpeechRecognitionNode.Events.finalResult, RecognitionUpdate.final),
+    EventSelection(SpeechRecognitionNode.Events.failed, RecognitionUpdate.failed)
+])
+defer { events.cancel() }
+for try await update in events { consume(update) }
+~~~
+
 ## Canonical reflection and authoring
 
 ToolRequest and FunctionRequest carry scalarArguments. ActionArguments reads matching native scalars directly and parses string values against the Swift signature. Integer inputs can widen exactly to Double. Invocation snapshots retain scalar types across archival. The parameters property provides a text projection for dictionary-based handlers. Missing required keys and malformed supplied values produce invalidArguments with a bounded report description identifying the parameter. Optional absence yields nil.

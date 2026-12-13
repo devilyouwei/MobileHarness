@@ -61,7 +61,16 @@ private func admit(
     let store = AudioCache()
     let model = PlaybackSynthesisFixture()
     let agent = AssistantSpeechOutput()
-    try await agent.configure(.init(synthesis: model, store: store))
+    let session = SpeechReplySession(synthesis: model, store: store)
+    let assembly = try BehaviorAssembly(capabilityModules: [SpeechActionApp(events: session.events)])
+    let directory = try ActionCapabilityDirectory(root: CapabilityModules.tree(for: assembly))
+    let node = try directory.node(at: "Speech.Synthesis")
+    let completed = try node.listen(SpeechSynthesisNode.Events.completed)
+    let progress = try node.listen(SpeechSynthesisNode.Events.progress)
+    #expect(throws: NodeEventError.unknown("Speech.Recognition.partial")) {
+        try node.listen(SpeechRecognitionNode.Events.partial)
+    }
+    try await agent.configure(session)
     let one = try await admit("one", agent: agent)
     let two = try await admit("two", agent: agent)
     let three = try await admit("three", agent: agent)
@@ -79,6 +88,20 @@ private func admit(
         }
     }
     #expect(await model.texts == ["one", "two", "three"])
+    completed.cancel()
+    progress.cancel()
+    var completions = completed.makeAsyncIterator()
+    for job in [one, two, three] {
+        let identity = try #require(try await completions.next())
+        #expect(identity.audioID == job.0)
+        #expect(identity.sessionID == job.1.session)
+        #expect(identity.inputID == job.1.input)
+    }
+    #expect(try await completions.next() == nil)
+    var frames = progress.makeAsyncIterator()
+    let latest = try #require(try await frames.next())
+    #expect(latest.identity.audioID == three.0)
+    #expect(latest.frameSequence == 1)
     await agent.stop()
     await store.shutdown()
 }
@@ -86,11 +109,18 @@ private func admit(
     let store = AudioCache(audioBytes: 16)
     let model = PlaybackSynthesisFixture()
     let agent = AssistantSpeechOutput()
-    try await agent.configure(.init(synthesis: model, store: store))
+    let session = SpeechReplySession(synthesis: model, store: store)
+    let node = try ActionCapabilityNode(
+        path: "Speech.Synthesis", summary: "", events: session.events.synthesis.nodeEvents)
+    let failures = try node.listen(SpeechSynthesisNode.Events.failed)
+    try await agent.configure(session)
     let one = try await admit("one", agent: agent)
     let two = try await admit("two", agent: agent)
     for _ in 0..<100 where await agent.snapshot().processed < 2 { try await Task.sleep(for: .milliseconds(2)) }
+    failures.cancel()
+    var reader = failures.makeAsyncIterator()
     for job in [one, two] {
+        #expect(try await reader.next()?.identity.audioID == job.0)
         await #expect(throws: AudioCacheError.capacityExceeded) { try await store.validate(job.0, owner: job.1) }
     }
     #expect(await model.texts == ["one", "two"])

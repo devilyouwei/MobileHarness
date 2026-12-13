@@ -1,6 +1,6 @@
-# Node, Action and State macros
+# Node, Action, State and Event macros
 
-The [Actions authoring API](../../MobileHarness/Actions/ActionMacros.swift) declares three self-description macros. BehaviorDefinitions implements them with SwiftSyntax 603.0.2. It has no UI, device, Agent or runtime service dependency.
+The [Actions authoring API](../../MobileHarness/Actions/ActionMacros.swift) declares the self-description macros. BehaviorDefinitions implements them with SwiftSyntax 603.0.2. It has no UI, device, Agent or runtime service dependency.
 
 ## Ownership and generated members
 
@@ -35,11 +35,29 @@ Typed String, Int, Double, Bool and optional scalar parameters derive their wire
 
 There is no explicit node override, static annotated adapter, manual tagForm attribute or ActionCatalog macro. Direct/scheduled routing, execution authority, feedback and resource admission belong to host/runtime interfaces rather than macro attributes.
 
+An instance `@Action(native: true)` contributes an execution function and omits its declaration from the model catalog. The handler checks the bound source, scope and any required host attachment.
+
 ## Lifecycle callbacks and validation
 
 Every Action has an ordinary run method. Without lifecycle callbacks it accepts self-closing calls. Supplying start: Self.startMethod and end: Self.endMethod additionally supports paired tags; neither callback may be omitted. Supplying pause and resume requires both. Each callback accepts one unlabeled FunctionInput and is async throws. Generated factories enforce these signatures and nodeFunctions binds callbacks to the owning instance. The scheduler supplies lexical execution identities; the class owns scoped business values and cleanup.
 
 Each method validates only the parameters it consumes before effects. The macro does not extract statements into admission validators or require all phases to consume the combined parameter inventory. Fixed and dynamic budgets pass unchanged to the runtime. Cancellation, cleanup and native failures retain their runtime contracts.
+
+## Event declarations
+
+Declare a private instance property inside a final Node. Use a literal local name and a Sendable payload. The Swift property name determines the generated key. The literal determines the address. The macro rejects duplicate local names and oversized paths.
+
+~~~swift
+@Event("partial", delivery: .latest) private var partial: Event<String>
+@Event("final") private var finalResult: Event<String>
+
+func publish(_ text: String, finished: Bool) {
+    let target = finished ? finalResult : partial
+    target.emit(text)
+}
+~~~
+
+The accessor returns an immutable per-instance source. NodeMacro creates the static Events keys and a nodeEvents list of subscription bindings. Event<Void> supports emit(). Emit after a state change, during an operation or from a callback. A State getter remains side-effect free. See the [runtime contract](../../MobileHarness/Actions/Support/Contracts/README.md#node-events).
 
 ## State declarations
 

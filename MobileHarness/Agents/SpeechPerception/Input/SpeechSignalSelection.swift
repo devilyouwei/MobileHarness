@@ -19,16 +19,3 @@ public struct SpeechPerceptionSignalPreprocessor: SignalPreprocessor {
         }
     }
 }
-
-public struct SpeechPerceptionContextBuilder: ContextBuilder {
-    public struct Request: Sendable {
-        public let input: AgentInput
-        public let state: SpeechPerceptionContextState
-        public let batch: SignalBatch
-    }
-    public init() {}
-    public func build(state: AgentDecisionContext<SpeechPerceptionContextState>, batch: SignalBatch) throws -> Request {
-        let input = try state.selected(by: batch)
-        return Request(input: input, state: state.snapshot.state, batch: batch)
-    }
-}

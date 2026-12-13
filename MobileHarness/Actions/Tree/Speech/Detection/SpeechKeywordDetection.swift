@@ -1,16 +1,10 @@
-import AgentCore
 import Foundation
 import FunctionContracts
 import ModelKit
 import OSLog
 import PlatformKit
-import UI
 
-import struct Actions.SpeechAcousticSession
-import struct Actions.SpeechKeywordProbe
-import struct Actions.VoiceSegmentation
-
-extension SpeechPerceptionAgent {
+extension SpeechInputSession {
     // MARK: - Streaming keyword probe
 
     private func retireKeywordProbe() {
@@ -82,7 +76,7 @@ extension SpeechPerceptionAgent {
 
     private func publishKeywordIfReady() async {
         guard lifecycle == .running, captureOpen, var probe = keywordProbe, let match = probe.match, !probe.delivered,
-            probe.generation == vadGeneration, let turn = currentTurn, let interactionSessionID,
+            probe.generation == vadGeneration, let turn = currentTurn, interactionSessionID != nil,
             let phrase = keywordLexicon?.phrase(for: match.result.label)
         else { return }
         probe.delivered = true
@@ -95,16 +89,12 @@ extension SpeechPerceptionAgent {
                 modelID: metadata.model.modelID, modelName: metadata.model.displayName,
                 inferenceDuration: metadata.inferenceDuration, completedAt: SpeechSignalClock.offset(at: .now)))
         interruptionHit = observation
-        let parent = AgentInput(
-            id: UUID().uuidString, sessionID: interactionSessionID, payload: .event("speech.keyword"), turn: turn)
-        do { try await communicate(observation.message(), parent: parent) } catch {
-            Logger(subsystem: "dev.mobileharness", category: "SpeechKeyword").error(
-                "Keyword match not published: \(String(describing: error), privacy: .public)")
-        }
+        nodes.detection.keyword(observation)
+        await deliver(.keyword(observation, turn))
     }
 }
 
-extension SpeechPerceptionAgent {
+extension SpeechInputSession {
     func closeWakeStream() async {
         let stream = wakeStream
         wakeStream = nil
@@ -122,7 +112,7 @@ extension SpeechPerceptionAgent {
         _ profile: WakeNameProfile, windows: [VoiceSegmentation.Window],
         capturedAt: ContinuousClock.Instant
     ) async throws {
-        guard let generation = vadGeneration, let interactionSessionID, let keywordSpotting else { return }
+        guard let generation = vadGeneration, interactionSessionID != nil, let keywordSpotting else { return }
         for window in windows {
             let start = SpeechSignalClock.offset(at: capturedAt + .nanoseconds(window.offset * 62_500))
             let end = start + .nanoseconds(window.pcm.count * 62_500)
@@ -187,11 +177,8 @@ extension SpeechPerceptionAgent {
                     wakeProfileRevision: name ? profile.revision : nil)
                 if name { wakeHit = match } else if interruptionHit == nil { interruptionHit = match }
                 wakePending = nil
-                try await communicate(
-                    match.message(),
-                    parent: AgentInput(
-                        id: UUID().uuidString,
-                        sessionID: interactionSessionID, payload: .event("speech.keyword"), turn: turn))
+                nodes.detection.keyword(match)
+                try await input.emit(.keyword(match, turn))
             }
         }
     }

@@ -1,11 +1,8 @@
 #if os(iOS)
 
+    import Actions
     import FunctionContracts
     import Foundation
-    import ModelKit
-    import ModelKitDefaults
-    import ModelKitRuntime
-    import PlatformKit
     import UI
 
     /// Resolves default capabilities once; consumers receive shared, managed capability instances.
@@ -16,13 +13,8 @@
         private var started = false
         private let voiceBindings: VoiceInteractionBindings
         private let stopDiagnostic: @MainActor () async throws -> Void
-        private let recognition: any SpeechRecognitionCapability
-        private let enhancement: any SpeechEnhancementCapability
-        private let endpointConfirmation: (any SpeechEndpointCapability)?
-        private let keywordSpotting: (any KeywordSpottingCapability)?
-        private let vad: any VoiceActivityCapability
+        private let resources: SpeechInputResources
         private let reportSpeechFailure: @Sendable (String, String, any Error) -> Void
-        private let voiceInput: any AudioCaptureObserving
         public let listeningRequests: UIRequests<ListeningInput, Void>
         func startInteraction() async throws {
             if started { return }
@@ -31,9 +23,7 @@
                 do {
                     let replies = lifecycle.makeReplies(report: reportSpeechFailure)
                     let perception = try await voiceBindings.start(
-                        recognition, vad: vad, enhancement: enhancement, keywordSpotting: keywordSpotting,
-                        endpointConfirmation: endpointConfirmation, replies: replies,
-                        input: voiceInput)
+                        resources, replies: replies)
                     try Task.checkCancellation()
                     try await lifecycle.start(perception: perception, replies: replies)
                     try await voiceBindings.startInteraction()
@@ -98,22 +88,16 @@
 
         init(
             home: UIHomeContainer, diagnostics: UIDiagnosticsContainer,
-            speech: any ModelSpeechProviding,
+            resources: SpeechInputResources, warmVAD: @escaping @Sendable () async throws -> Void,
+            warmWake: @escaping @Sendable () async throws -> Void,
             reportSpeechFailure: @escaping @Sendable (String, String, any Error) -> Void,
-            audio: AudioContainer, runtime: AgentRuntime,
+            runtime: AgentRuntime,
             perceptionContainer: SpeechPerceptionContainer,
             progress: @MainActor (String) -> Void
         ) async throws {
             audioDetectionState = diagnostics.audioDetection
-            let recognition = speech.recognition
-            let vad = speech.voiceActivity
-            self.recognition = recognition
-            self.enhancement = speech.enhancement
-            self.keywordSpotting = speech.keywordSpotting
-            self.endpointConfirmation = speech.endpointConfirmation
-            self.vad = vad
+            self.resources = resources
             self.reportSpeechFailure = reportSpeechFailure
-            voiceInput = audio.io(.voice)
             listeningRequests = home.listeningRequests
             let diagnosticState = diagnostics.speech
             self.diagnosticState = diagnosticState
@@ -126,20 +110,18 @@
                     sessionID: runtime.interactionSessionID,
                     cancelReply: runtime.voiceDependencies.cancelReply,
                     detection: AudioDetectionAgentSession.connections(
-                        recognition: recognition, vad: vad, keywordSpotting: speech.keywordSpotting,
+                        resources: resources,
                         keywordThreshold: { [settings = runtime.business.keywordDetection] in
                             try await settings().threshold
                         },
-                        enhancement: speech.enhancement, enhancementEnabled: runtime.business.speechEnhancementEnabled,
+                        enhancementEnabled: runtime.business.speechEnhancementEnabled,
                         interruptionWords: runtime.interruptionWords, enrollment: runtime.wakeNames,
                         enrollmentVAD: { [settings = runtime.business.speechDetection] in
-                            try await speech.warmup(.voiceActivity)
+                            try await warmVAD()
                             return try await settings()
                         },
-                        warmWakeModel: { try await speech.warmup(.keywordSpotting) },
-                        gateway: runtime.observations),
-                    preparePlayback: runtime.voiceDependencies.preparePlayback,
-                    playbackChanged: runtime.voiceDependencies.playbackChanged))
+                        warmWakeModel: warmWake,
+                        gateway: runtime.observations)))
             let spectrum = native.spectrum
             diagnostic = native.diagnostic
             stopDiagnostic = native.stopDiagnostic

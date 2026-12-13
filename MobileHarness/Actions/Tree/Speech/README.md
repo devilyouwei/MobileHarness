@@ -8,7 +8,9 @@ This directory owns [SpeechTypes](SpeechTypes.swift), [VoiceOutputHandling](Voic
 
 [SpeechAssembly](SpeechAssembly.swift) constructs the voice session and diagnostic execution from the injected audio, model, storage and presentation ports. Container shutdown cancels and joins their work.
 
-SpeechActionApp owns the root speaking and listening controls and their State readers. Loading `Speech` exposes those direct members. Its Playback child owns audio playback and gain, and its Detection child owns retained diagnostic observations. Child nodes are expanded on demand. The execution endpoint shares a single voice session across the root and children.
+SpeechActionApp owns the root speaking and listening controls and their State readers. Loading `Speech` exposes those direct members. Its Playback child owns audio playback and gain, and its Detection child owns microphone processing and retained measurements. Child nodes are expanded on demand. The execution endpoint shares a single voice session across the root and children.
+
+The live endpoint contributes [Recognition](Recognition/README.md) and [Synthesis](Synthesis/README.md) event bindings to the directory. Subscribe with the generated keys through [Node.listen](../../Support/Contracts/README.md#node-events). SpeechReplySession connects the same owners to the perception actor and the synthesis queue. A voice restart preserves subscriptions. Stopping the Actions container ends them.
 
 ```mermaid
 flowchart LR
@@ -33,19 +35,32 @@ flowchart TD
 
 Root Actions: `Speech.setSpeaking` and `Speech.setListening`. Playback Actions: `Speech.Playback.speak` and `Speech.Playback.setVolume`.
 
-Root States: `Speech.speaking` and `Speech.listening`. The Detection child owns `Speech.Detection.status`. Assistant preloads the root and can expand either child on demand.
+The root exposes `speaking`, `listening` and aggregate `status`. Policy commits emit `listeningChanged` and `speakingChanged`. Changes to capture, detection, recognition, synthesis, playback or duplex mode emit `statusChanged`. State reads have no side effects.
+
+| Child | Native operations | Observations |
+| --- | --- | --- |
+| [Detection](Detection/README.md) | start, configure, stop | status, activity, direction, level, features and acoustic events |
+| [Recognition](Recognition/README.md) | start, stop, transcribe | status, native transcript, session and utterance events |
+| [Synthesis](Synthesis/README.md) | synthesize, cancel, cancelAll, getJob | status and job events |
+| [Playback](Playback/README.md) | Scheduled speak and setVolume | status, volume and execution events |
+
+Native operations bind to the owning source and session. They are excluded from model Action declarations. A role can use the same services directly through its scoped input and output ports.
 
 The speaking policy binding supplies change notifications for Speech.speaking after model-directed or native policy changes commit.
 
-The root, Playback and Detection each own their localization catalog in their respective Resources directory. [Instructions](Resources/Instructions.en.md) contains the combined workflows. No startup loading policy is declared by this App. State readers observe existing owners and never activate native services for reflection. Host binding omits unavailable capabilities.
+The root and each child own their localization catalog in their respective Resources directory. [Instructions](Resources/Instructions.en.md) contains the combined workflows. No startup loading policy is declared by this App. State readers observe existing owners and never activate native services for reflection. Host binding omits unavailable capabilities.
 
 ## Source layout
 
-[Detection](Detection/) — Detection owns the diagnostic capture transaction, measurements and retained observations.
+[Detection](Detection/) — Detection owns live capture observation, preprocessing, spatial and keyword detection and diagnostics.
 
 [Playback](Playback/) — Playback owns the player commands, gain control and audio drain.
 
-SpeechActionApp.swift owns the root declaration and binds both children. Files ending in Commands.swift implement grouped business operations; files ending in Readings.swift implement observations and their reflected value types. Other source files retain the business services, native adapters, resources and algorithms named below. [Playback](Playback/) owns its Action declarations and catalog. [Detection](Detection/) owns its State declaration and catalog.
+[Recognition](Recognition/) owns recognition operations, session events and transcript snapshots.
+
+[Synthesis](Synthesis/) owns job commands, events and the scoped output port.
+
+SpeechActionApp.swift owns the root declaration and binds all four children. Files ending in Commands.swift implement grouped business operations; files ending in Readings.swift implement observations and their reflected value types. Each child owns its declarations and localization catalog.
 
 ## Business contracts
 
@@ -116,7 +131,7 @@ AudioDetectionSession coordinates a diagnostic capture. The execution and presen
 
 ### Responsibilities and interfaces
 
-Actions owns the native microphone scope and presentation task. SpeechPerception subscribes to PCM, calls Detection and publishes diagnostic observations. Each request has its own capacity-one readiness signal. For localization, keyword tests and wake-word enrollment, the tool returns when the first microphone frame arrives. Actions retains the capture task. ApplicationControl keeps its readiness handle and can cancel and join the capture after the tool returns. Capture and cleanup failures preserve their original errors. Permission, format, capacity, contention and interruption use the corresponding diagnostic errors. A media services reset ends the session with its native failure.
+Actions owns the native microphone scope and presentation task. Detection consumes PCM and sends typed measurements to the diagnostic observer. Each request has its own capacity-one readiness signal. For localization, keyword tests and wake-word enrollment, the tool returns when the first microphone frame arrives. Actions retains the capture task. ApplicationControl keeps its readiness handle and can cancel and join the capture after the tool returns. Capture and cleanup failures preserve their original errors. Permission, format, capacity, contention and interruption use the corresponding diagnostic errors. A media services reset ends the session with its native failure.
 
 ### Files
 
@@ -137,11 +152,11 @@ Sound source localization publishes acoustic observations until stopped. The key
 
 ### Listening implementation
 
-VoiceSessionCoordinator manages the native listening session across page changes. Actions starts and retires capture, and the perception role consumes the admitted PCM stream.
+VoiceSessionCoordinator manages the native listening session across page changes. Actions starts and retires capture, and Detection consumes the admitted PCM stream.
 
 ### Responsibilities and relationships
 
-The listening endpoint owns native microphone permission checks, capture startup and retirement, playback admission and startup feedback. The injected perception role subscribes to raw PCM and invokes [Detection](Detection/README.md). Speech publishes its Actions through ActionsContainer, which owns scheduling and resource arbitration. ActionsContainer retains the coordinator across page changes and joins native capture and playback cleanup before releasing shared audio.
+The listening endpoint owns native microphone permission checks, capture startup and retirement, playback admission and startup feedback. The injected perception role binds to semantic results from [Detection](Detection/README.md). Speech publishes its Actions through ActionsContainer, which owns scheduling and resource arbitration. ActionsContainer retains the coordinator across page changes and joins native capture and playback cleanup before releasing shared audio.
 
 | File | Responsibility |
 | --- | --- |
@@ -178,7 +193,7 @@ SpeechListening logs policy revisions, enabled and paused states, playback count
 
 ### Playback presentation
 
-VoiceNativeEffects reports activeChanged at the first valid PCM and at drain or failure cleanup. VoiceSessionCoordinator forwards audioID and logical activity through VoiceSessionConnections to Assistant's speech capability. The player owns, cancels and joins the spectrum worker. It updates and clears the UI display through its dedicated port. Listening activation joins actual cue, haptic and capture admission results. The six cue values and their durations are defined by [UI feedback](../Avatar/README.md).
+VoiceNativeEffects reports activeChanged at the first valid PCM and at drain or failure cleanup. VoiceSessionCoordinator reports activity directly to the bound Speech output. The Assistant observes changes to presentation phase. The player owns, cancels and joins the spectrum worker. It updates and clears the UI display through its dedicated port. Listening activation joins actual cue, haptic and capture admission results. The six cue values and their durations are defined by [UI feedback](../Avatar/README.md).
 
 <a id="采集故障隔离与受限恢复"></a>
 
@@ -194,4 +209,4 @@ Conversation requests set preferSpatial to false. startInput uses supportsFullDu
 
 ### Playback timing
 
-VoiceNativeEffects publishes playbackChanged(executionID, active, time) from the first scheduled PCM block in AudioInputOutput.playStream. VoiceSessionCoordinator registers a controller for each speak and registers the execution, optional cache ID, session and input before scheduling. Gateway routes ActionControl by executionID. Speech.Playback.setVolume accepts volume and applies the latest gain to current and subsequent speech. Pause retains logical playback identity and the audio lease. PlatformKit tracks actual audible intervals. Cleanup joins the start notification and reports the terminal outcome.
+VoiceNativeEffects publishes activeChanged(active, time) from the first scheduled PCM block in AudioInputOutput.playStream. VoiceSessionCoordinator registers a controller for each speak and registers the execution, optional cache ID, session and input before scheduling. Gateway routes ActionControl by executionID. Speech.Playback.setVolume accepts volume and applies the latest gain to current and subsequent speech. Pause retains logical playback identity and the audio lease. PlatformKit tracks actual audible intervals. Cleanup joins the start notification and reports the terminal outcome.

@@ -6,6 +6,16 @@ This directory owns [AudioDetectionError](AudioDetectionError.swift), [AudioDete
 
 The [localization catalog](Resources/Speech.Detection.xcstrings) describes the State and its fields. The [session](AudioDetectionSession.swift) and [execution owner](AudioDetectionExecution.swift) coordinate diagnostic capture on the shared Speech endpoint.
 
+## Live detection
+
+[SpeechInputSession](SpeechInputSession.swift) binds one authorized source and interaction session. [SpeechCapture](SpeechCapture.swift) is the sole ordered microphone consumer. PlatformKit retains hardware ownership. [Processing](SpeechInputProcessing.swift) validates sequence and format, samples level and direction, and submits enhanced mono audio to VAD, keyword and recognition services. [SpeechObservations](SpeechObservations.swift) compiles in FunctionContracts. The role receives acknowledged semantic events without PCM.
+
+Native `start` attaches to authorized capture and returns a detection ID. `configure` and `stop` require the current ID. Optional feature switches are voiceActivity, keyword, soundDirection, spectrum and enhancement. Configuration rejects unavailable services and changes during active processing. Stopping observation joins the reader. State exposes activity, level, direction and features alongside diagnostic status. The node emits started, stopped, failed, voiceStarted, voiceUpdated, voiceEnded, keywordDetected, directionChanged and levelChanged. A level update requires at least 100 ms between samples.
+
+SoundSourceEstimator retains scalar statistics for one 100 ms native-rate window (fractional rate rounding permits at most 101 ms). Correlate W with Y/Z/X: captured-field X front, Y left, Z up; azimuth/elevation are radians. RMS threshold is −50 dBFS and correlation quality threshold 0.6, a heuristic rather than probability. Quiet windows clear direction immediately and become inactive after 200 ms. No distance, identity, robot-frame or camera-mirror mapping is inferred.
+
+[WakeNameProfile](WakeNameProfile.swift) owns enrollment, alignment and matching. [SpeechKeywordDetection](SpeechKeywordDetection.swift) coordinates acoustic detection. [SpeechEnergyBands](SpeechEnergyBands.swift) tracks utterance energy.
+
 ## Capture and recognition
 
 [SpeechRecognitionPipeline](SpeechRecognitionPipeline.swift) retains the capture preprocessor, VAD segmenter and current [ASR turn](SpeechRecognitionTurn.swift). Observation and commit are separate so the caller can fence a stale capture before submitting audio. A duration split continues the same transcript. A silence or no-text endpoint seals the turn. A failed capture cancels the captured actors before replacement. ASR rejects more than 2,048 queued items or thirty seconds of queued audio.

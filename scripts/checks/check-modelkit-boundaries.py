@@ -1129,9 +1129,9 @@ for source in (ROOT / 'MobileHarness/Agents').rglob('*.swift'):
 if (speech_root / 'LiveSpeechInput.swift').exists():
     errors.append('Obsolete LiveSpeechInput must not duplicate SpeechRecognitionTurn')
 
-sound_estimator = ROOT / 'MobileHarness/Agents/SpeechPerception/Workflow/SoundSourceEstimator.swift'
-if not sound_estimator.exists() or set(re.findall(r'^import (\w+)', sound_estimator.read_text(), re.MULTILINE)) - {'Foundation'}:
-    errors.append('SoundSourceEstimator must remain pure Foundation-only Agent policy')
+sound_estimator = ROOT / 'MobileHarness/Actions/Tree/Speech/Detection/SoundSourceEstimator.swift'
+if not sound_estimator.exists() or set(re.findall(r'^import (\w+)', sound_estimator.read_text(), re.MULTILINE)) - {'Foundation', 'FunctionContracts'}:
+    errors.append('SoundSourceEstimator must remain independent of device and provider APIs')
 
 # Settings diagnostics delegates whole session work to Lifecycle; never duplicate capture or DSP here.
 audio_workflow = ROOT / 'MobileHarness/UI/Diagnostics/AudioDetectionWorkflow.swift'
@@ -1251,10 +1251,10 @@ for directory in ('ModelKit', 'PlatformKit'):
 if (ROOT / 'MobileHarness/Types/Audio/MicrophoneFrame.swift').exists():
     raise SystemExit('MicrophoneFrame must be owned by PlatformKit')
 for source in integration_sources:
-    if source.name in {'SpeechPerceptionAgent.swift', 'PoseInferenceWorkflow.swift'}:
+    if source.name == 'PoseInferenceWorkflow.swift' or source == ROOT / 'MobileHarness/Actions/Tree/Speech/Detection/SpeechInputSession.swift':
         continue
     if re.search(r'\bImageFrame\s*\(|\bStreamingMonoPCMResampler\s*\(', source.read_text()):
-        raise SystemExit(f'Model input preparation belongs to the calling Agent: {source.relative_to(ROOT)}')
+        raise SystemExit(f'Model input preparation belongs to VisionPerception or Speech.Detection: {source.relative_to(ROOT)}')
 if 'resolveImage:' in (ROOT / 'MobileHarness/Agents/AgentContainer.swift').read_text():
     raise SystemExit('App must not inject model image conversion into VisionPerception')
 print('SDK-owned values and caller-owned model input adaptation passed.')
@@ -1266,7 +1266,7 @@ for source in (ROOT / 'MobileHarness/Agents/Support/Core/Input').rglob('*.swift'
     if declared & domain_names:
         raise SystemExit(f'Agent-domain value in generic input contracts: {source.relative_to(ROOT)}')
 for name, path in [
-    ('SpeechPhase', 'Agents/SpeechPerception/Workflow/SpeechListeningPolicy.swift'),
+    ('SpeechPhase', 'Actions/Tree/Speech/Detection/SpeechInput.swift'),
     ('PoseObservation', 'Actions/Tree/NexArm/Tracking/PoseObservation.swift'),
 ]:
     source = ROOT / 'MobileHarness' / path
@@ -1654,21 +1654,26 @@ for path in (ROOT / 'MobileHarness/Agents').glob('*/Resources/*.bundle/Agent.jso
     for subscription in data['channels'].values():
         if set(subscription.get('sources', [])) & {'user', 'runtime', 'phone.camera', 'phone.microphone', 'model.resources', 'app.resources', 'app.environment'}:
             raise SystemExit(f'External Signal subscription remains: {path}')
-# Native input is consumed by the perception role, never by a host forwarding PCM.
+# Native input is consumed by Speech.Detection, never by a host forwarding PCM.
 for filename in ('VoiceSessionCoordinator.swift', 'Detection/AudioDetectionExecution.swift'):
     path = ROOT / 'MobileHarness/Actions/Tree/Speech' / filename
     source = path.read_text()
     if re.search(r'for\s+try\s+await\s+frame\b|MicrophoneFrame|\.listenCapture\(', source):
         errors.append(f'Native PCM forwarding returned in {filename}')
     if 'startInput(sessionID:' not in source or 'waitForInput()' not in source:
-        errors.append(f'Native execution owner must wait for the role-owned input in {filename}')
+        errors.append(f'Native execution owner must wait for the Speech-owned input in {filename}')
     if (support / filename).exists():
         errors.append(f'Native execution returned to Agents: {filename}')
 for filename in ('VoiceInteractionBindings.swift', 'AudioDetectionAgentSession.swift'):
     source = (ROOT / 'MobileHarness/Agents/SpeechPerception' / filename).read_text()
     if re.search(r'AudioInputOutput|\.(?:startCapture|stopCapture|requestPermissions|playStream|stopPlayback)\(|\.present\(', source):
         errors.append(f'Role session contains execution side effects: {filename}')
-perception = (ROOT / 'MobileHarness/Agents/SpeechPerception/Input/SpeechPerceptionMicrophone.swift').read_text()
+for path in (ROOT / 'MobileHarness/Agents/SpeechPerception').rglob('*.swift'):
+    if re.search(r'import (?:ModelKit|PlatformKit)|\.listenCapture\(|SpeechRecognitionPipeline|MicrophoneFrame', path.read_text()):
+        errors.append(f'Speech processing returned to the perception role: {path}')
+perception = (ROOT / 'MobileHarness/Actions/Tree/Speech/Detection/SpeechCapture.swift').read_text()
+if '.listenCapture(' not in perception:
+    errors.append('Speech.Detection must own native capture observation')
 if re.search(r'\.present\(|uiHome\.conversation', perception):
     # The injected Actions presentation service is the only allowed telemetry effect.
     if re.search(r'(?:state|uiHome|conversation)\.present\(|uiHome\.conversation', perception):
@@ -1676,7 +1681,6 @@ if re.search(r'\.present\(|uiHome\.conversation', perception):
 if (support / 'NativePerceptionInputs.swift').exists():
     errors.append('Native perception processing must belong to the owning role directory')
 for path, port in (
-    ('SpeechPerception/SpeechPerceptionAgent.swift', 'AudioCaptureObserving'),
     ('VisionPerception/Workflow/PoseInferenceWorkflow.swift', 'CameraFrameObserving'),
 ):
     if port not in (ROOT / 'MobileHarness/Agents' / path).read_text():

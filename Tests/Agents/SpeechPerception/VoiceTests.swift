@@ -664,10 +664,15 @@ func speechPerceptionRoutesOnlyFinalAndRejectsAfterStop() async throws {
     let assistant = ObservationRecorder(id: "assistant")
     let context = try AgentContextRepository(
         agent: AgentID(rawValue: "speechPerception"), scope: UUID().uuidString, state: SpeechPerceptionContextState())
+    let nodes = SpeechEventNodes()
     let speech = try SpeechPerceptionAgent(
         recognition: RecognitionFixture(text: "你好", includeFinal: true), vad: EndpointVAD(), sessionID: session,
-        speechDetection: { (3, 0.5) },
-        context: context)
+        speechDetection: { (3, 0.5) }, eventNodes: nodes, context: context)
+    let assembly = try BehaviorAssembly(capabilityModules: [SpeechActionApp(events: nodes)])
+    let root = try CapabilityModules.tree(for: assembly)
+    let partials = try root.listen(SpeechRecognitionNode.Events.partial)
+    let results = try root.listen(SpeechRecognitionNode.Events.finalResult)
+    let stops = try root.listen(SpeechRecognitionNode.Events.stopped)
     try await manager.register(assistant, sessionID: session)
     await assistant.start()
     try await manager.register(speech, sessionID: session)
@@ -761,6 +766,21 @@ func speechPerceptionRoutesOnlyFinalAndRejectsAfterStop() async throws {
     await speech.stop()
     try await outputTask.value
     let displayed = await captions.displayedText
+    partials.cancel()
+    results.cancel()
+    stops.cancel()
+    var interim = partials.makeAsyncIterator()
+    var finalReader = results.makeAsyncIterator()
+    var stopReader = stops.makeAsyncIterator()
+    let update = try #require(try await interim.next())
+    let result = try #require(try await finalReader.next())
+    #expect(update.identity == result.identity)
+    #expect(update.revision < result.revision)
+    #expect(result.text == "你好")
+    #expect(result.identity.utteranceID == finals.first?.turn?.id)
+    #expect(try await stopReader.next() == result.identity.recognitionID)
+    #expect(try await stopReader.next() == nil)
+    #expect(try await finalReader.next() == nil)
     #expect(displayed.contains("partial"))
     #expect(Array(displayed.suffix(2)) == ["你好", "sealed"])
     #expect(displayed.first == "")
@@ -1978,8 +1998,9 @@ func speechRolesOwnIndependentIslandsAndJoinShutdown(initiallyUnavailable: Bool)
     let firstInput = AgentInput(id: UUID().uuidString, sessionID: session, payload: .text("speak"))
     let first = try await synthesis.prepare(
         text: "第一段播报", input: firstInput)
-    try await synthesis.preparePlayback(execution: first, cachedID: first, session: session, input: firstInput.id)
-    await synthesis.playbackChanged(audioID: first, active: true)
+    try await synthesis.actions.queue.preparePlayback(
+        execution: first, cachedID: first, session: session, input: firstInput.id)
+    await synthesis.actions.queue.playbackChanged(audioID: first, active: true)
     try await wait { state.headerActivity?.owner.hasPrefix("assistant:") == true }
     #expect(state.headerActivity?.content.secondary == .spectrum)
     let secondInput = AgentInput(id: UUID().uuidString, sessionID: session, payload: .text("speak"))
@@ -1991,11 +2012,12 @@ func speechRolesOwnIndependentIslandsAndJoinShutdown(initiallyUnavailable: Bool)
     #expect(await synthesis.snapshot().processed == 2)
     #expect(state.headerActivity?.owner.hasPrefix("assistant:") == true)
     #expect(state.activities.contains { $0.id == resumed.id && $0.content.secondary == resumed.content.secondary })
-    try await synthesis.preparePlayback(execution: second, cachedID: second, session: session, input: secondInput.id)
-    await synthesis.playbackChanged(audioID: second, active: true)
-    await synthesis.playbackChanged(audioID: first, active: false)
+    try await synthesis.actions.queue.preparePlayback(
+        execution: second, cachedID: second, session: session, input: secondInput.id)
+    await synthesis.actions.queue.playbackChanged(audioID: second, active: true)
+    await synthesis.actions.queue.playbackChanged(audioID: first, active: false)
     #expect(state.headerActivity?.owner.hasPrefix("assistant:") == true)
-    await synthesis.playbackChanged(audioID: second, active: false)
+    await synthesis.actions.queue.playbackChanged(audioID: second, active: false)
     try await wait { state.headerActivity?.owner.hasPrefix("speechPerception:") == true }
     #expect(await perception.acquirePlaybackAdmission())
     try await wait { state.activities.isEmpty }
@@ -2004,15 +2026,16 @@ func speechRolesOwnIndependentIslandsAndJoinShutdown(initiallyUnavailable: Bool)
     let thirdInput = AgentInput(id: UUID().uuidString, sessionID: session, payload: .text("speak"))
     let third = try await synthesis.prepare(
         text: "第三段播报", input: thirdInput)
-    try await synthesis.preparePlayback(execution: third, cachedID: third, session: session, input: thirdInput.id)
-    await synthesis.playbackChanged(audioID: third, active: true)
+    try await synthesis.actions.queue.preparePlayback(
+        execution: third, cachedID: third, session: session, input: thirdInput.id)
+    await synthesis.actions.queue.playbackChanged(audioID: third, active: true)
     try await wait { state.headerActivity?.owner.hasPrefix("assistant:") == true }
     await perception.stop()
     #expect(!state.activities.contains { $0.owner.hasPrefix("speechPerception:") })
     #expect(state.activities.contains { $0.owner.hasPrefix("assistant:") })
     await synthesis.stop()
     #expect(state.activities.isEmpty)
-    await synthesis.playbackChanged(audioID: "late", active: true)
+    await synthesis.actions.queue.playbackChanged(audioID: "late", active: true)
     #expect(state.activities.isEmpty)
     #expect(await perception.presentationFailure == nil)
     #expect(await synthesis.snapshot().presentationFailure == nil)
@@ -2159,15 +2182,16 @@ func speechSuppressionPauseWaitsASecondBelowItsExitLevel(resume: SpeechActivity.
     let input = AgentInput(id: UUID().uuidString, sessionID: session, payload: .text("reply"))
     let (speech, store, _, invocation) = try await preparedSpeech(text: "reply", input: input, probe: VoiceProbe())
     let id = try #require(invocation.call.parameters["audioID"])
-    try await speech.preparePlayback(execution: id, cachedID: id, session: input.sessionID, input: input.id)
-    await speech.playbackChanged(audioID: id, active: true)
+    try await speech.actions.queue.preparePlayback(
+        execution: id, cachedID: id, session: input.sessionID, input: input.id)
+    await speech.actions.queue.playbackChanged(audioID: id, active: true)
     #expect(await speech.isPlaying(sessionID: session) == true)
     #expect(await speech.isPlaying(sessionID: "other") == false)
     await speech.cancel(input: input)
-    await speech.playbackChanged(audioID: id, active: false)
+    await speech.actions.queue.playbackChanged(audioID: id, active: false)
     #expect(await speech.isPlaying(sessionID: session) != true)
     await speech.endSession()
-    await speech.playbackChanged(audioID: id, active: true)
+    await speech.actions.queue.playbackChanged(audioID: id, active: true)
     #expect(await speech.isPlaying(sessionID: session) != true)
     await speech.stop()
     await store.shutdown()
@@ -2186,15 +2210,16 @@ func speechSuppressionPauseWaitsASecondBelowItsExitLevel(resume: SpeechActivity.
     let input = AgentInput(id: "old-reply", sessionID: "speech", payload: .text("reply"))
     let (speech, store, _, invocation) = try await preparedSpeech(text: "reply", input: input, probe: VoiceProbe())
     let id = try #require(invocation.call.parameters["audioID"])
-    try await speech.preparePlayback(execution: id, cachedID: id, session: input.sessionID, input: input.id)
+    try await speech.actions.queue.preparePlayback(
+        execution: id, cachedID: id, session: input.sessionID, input: input.id)
     await speech.cancel(input: input)
     let owner = AudioCache.Owner(source: "assistant", session: input.sessionID, input: input.id)
     #expect((try? await store.validate(id, owner: owner)) == nil)
     await #expect(throws: CancellationError.self) {
-        try await speech.preparePlayback(
+        try await speech.actions.queue.preparePlayback(
             execution: UUID().uuidString, cachedID: id, session: input.sessionID, input: input.id)
     }
-    await speech.playbackChanged(audioID: id, active: false)
+    await speech.actions.queue.playbackChanged(audioID: id, active: false)
     #expect(await speech.isPlaying(sessionID: input.sessionID) != true)
     await speech.stop()
 }
@@ -2361,7 +2386,7 @@ func perceptionPublishesKeywordFromIdleCaptureWhenEnabled(enabled: Bool) async t
         context: AgentContextRepository(
             agent: .speechPerception, scope: UUID().uuidString,
             state: SpeechPerceptionContextState()))
-    let observations = Mutex([SpeechKeywordMatch]())
+    let observations = Mutex([Agents.SpeechKeywordMatch]())
     let pump = Task {
         for await envelope in speech.outputs {
             if case .communication(let action) = envelope.output,
@@ -2730,4 +2755,75 @@ func wakeNameMicrophoneMatchesBeforeEndpointAndCarriesIdentityInFinal() async th
     let wrapped = NSError(
         domain: "Wrapper", code: 9, userInfo: [NSUnderlyingErrorKey: NSError(domain: "SFSpeechErrorDomain", code: 1)])
     #expect(SpeechRecognitionNotice(wrapped) == .unclear)
+}
+
+@Test(.actionCatalog, .timeLimit(.minutes(1)))
+func nativeSpeechOperationsRespectConsentSourceSessionAndGeneration() async throws {
+    let session = UUID().uuidString
+    let nodes = SpeechEventNodes()
+    let app = SpeechActionApp(events: nodes)
+    let assembly = try BehaviorAssembly(capabilityModules: [app])
+    let directory = try ActionCapabilityDirectory(root: CapabilityModules.tree(for: assembly))
+    let root = directory.root
+    #expect(!app.appStates.contains { $0.declaration.path.description == "Speech.Recognition.transcript" })
+    #expect(!SpeechActionApp.actions.contains { $0.path.description == "Speech.Synthesis.synthesize" })
+    let role = try SpeechPerceptionAgent(
+        recognition: RecognitionFixture(text: "hello", includeFinal: true), vad: EndpointVAD(), sessionID: session,
+        interactionSessionID: session, residentListening: true, microphoneInput: NativeMicrophoneFixture(),
+        eventNodes: nodes,
+        context: try AgentContextRepository(
+            agent: .speechPerception, scope: UUID().uuidString, state: SpeechPerceptionContextState()))
+    try await role.start()
+    let pump = Task { for await _ in role.outputs {} }
+    let parent = AgentInput(id: UUID().uuidString, sessionID: session, payload: .event("test"))
+    let call = ActionCall(
+        actionPath: ActionPath(domain: "Speech", module: "Detection", function: "start"), parameters: [:])
+    let owner = ActionInvocation(source: .speechPerception, input: parent, call: call, sequence: 1)
+    let other = ActionInvocation(source: .assistant, input: parent, call: call, sequence: 2)
+    let detection = nodes.detection
+    await #expect(throws: ActionHostError.unauthorized) {
+        _ = try await detection.start(
+            owner, voiceActivity: nil, keyword: nil, soundDirection: nil, spectrum: nil, enhancement: nil)
+    }
+    _ = try await role.setListening(enabled: true, sessionID: session)
+    try await role.openCapture(sessionID: UUID().uuidString)
+    let id = try await detection.start(
+        owner, voiceActivity: true, keyword: false, soundDirection: true, spectrum: false, enhancement: false)
+    #expect(app.status.capturing)
+    await #expect(throws: ActionHostError.unauthorized) { try await detection.stop(other, detectionID: id) }
+    await #expect(throws: ActionHostError.scopeClosed) { try await detection.stop(owner, detectionID: "stale") }
+    let first = try await nodes.recognition.start(owner, detectionID: id, locale: nil)
+    try await nodes.recognition.stop(owner, recognitionID: first, mode: "cancel")
+    #expect(!app.status.recognizing)
+    let next = try await nodes.recognition.start(owner, detectionID: id, locale: "en-US")
+    #expect(first != next)
+    await #expect(throws: ActionHostError.scopeClosed) {
+        try await nodes.recognition.stop(owner, recognitionID: first, mode: "finish")
+    }
+    try await nodes.recognition.stop(owner, recognitionID: next, mode: "finish")
+    try await detection.stop(owner, detectionID: id)
+    #expect(!app.status.capturing)
+    let replies = SpeechReplySession(
+        synthesis: SynthesisFixture(probe: VoiceProbe()), store: AudioCache(), events: nodes)
+    let output = AssistantSpeechOutput()
+    try await output.configure(replies)
+    let synthesis = nodes.synthesis
+    await #expect(throws: SpeechValidationError.unsupportedOptions) {
+        _ = try await synthesis.synthesize(other, text: "hello", locale: nil, voice: "unsupported", rate: nil)
+    }
+    let stream = try root.listen([
+        EventSelection(SpeechSynthesisNode.Events.queued) { _ in "queued" },
+        EventSelection(SpeechSynthesisNode.Events.started) { _ in "started" },
+        EventSelection(SpeechSynthesisNode.Events.audioReady) { _ in "ready" },
+        EventSelection(SpeechSynthesisNode.Events.completed) { _ in "completed" },
+    ])
+    let audio = try await synthesis.synthesize(other, text: "hello", locale: nil, voice: nil, rate: nil)
+    var iterator = stream.makeAsyncIterator()
+    for name in ["queued", "started", "ready", "completed"] { #expect(try await iterator.next() == name) }
+    stream.cancel()
+    #expect(try await synthesis.getJob(other, audioID: audio) == "completed")
+    await #expect(throws: ActionHostError.unauthorized) { try await synthesis.cancelJob(owner, audioID: audio) }
+    await output.stop()
+    await role.stop()
+    await pump.value
 }

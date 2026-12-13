@@ -697,3 +697,121 @@ func loadingEachAppStaysWithinItsStaticPromptBudget(language: String) throws {
         try scope.retire()
     }
 #endif
+
+@Node(path: "Fixture", doc: "Fixture")
+private final class EventFixture: CapabilityModule {
+    @Event("change", delivery: .ordered(capacity: 2))
+    private var changed: Event<Int>
+    @Event("preview", delivery: .latest)
+    private var preview: Event<Int>
+    @Event("closed")
+    private var closed: Event<Void>
+
+    var definitions: [ActionFunction] { nodeFunctions }
+
+    @Action(name: "set")
+    func set(value: Int, provisional: Bool) {
+        let output = provisional ? preview : changed
+        output.emit(value)
+    }
+
+    func end() { closed.emit() }
+}
+
+@Test func nodeEventsBindTypedAndDynamicListenersToOneInstance() async throws {
+    let fixture = EventFixture()
+    let assembly = try BehaviorAssembly(capabilityModules: [fixture])
+    let node = try ActionCapabilityNode(path: "Fixture", summary: "", events: assembly.nodeEvents)
+    #expect(node.events.map(\.path.function) == ["change", "preview", "closed"])
+    let key = EventFixture.Events.changed
+    let typed = try node.listen(key)
+    let dynamic = try node.listen("Fixture.change")
+    let end = try node.listen(EventFixture.Events.closed)
+    EventFixture().set(value: 99, provisional: false)
+    fixture.set(value: 42, provisional: false)
+    fixture.end()
+    typed.cancel()
+    dynamic.cancel()
+    end.cancel()
+    var first = typed.makeAsyncIterator()
+    var second = dynamic.makeAsyncIterator()
+    var last = end.makeAsyncIterator()
+    #expect(try await first.next() == 42)
+    #expect(try await first.next() == nil)
+    #expect(try await second.next() as? Int == 42)
+    #expect(try await last.next() != nil)
+    #expect(throws: NodeEventError.typeMismatch("Fixture.change")) { try node.listen(EventKey<String>(key.path)) }
+    #expect(throws: NodeEventError.unknown("Fixture.invalid")) { try node.listen("Fixture.invalid") }
+    #expect(throws: ActionExecutionError.duplicateDefinition(key.path)) {
+        try CapabilityCatalog(modules: [fixture, fixture])
+    }
+}
+
+@Test func nodeEventsIsolateSlowListenersAndClose() async throws {
+    let fixture = EventFixture()
+    let node = try ActionCapabilityNode(path: "Fixture", summary: "", events: fixture.nodeEvents)
+    let slow = try node.listen(EventFixture.Events.changed)
+    let fast = try node.listen(EventFixture.Events.changed)
+    let preview = try node.listen(EventFixture.Events.preview)
+    var reader = fast.makeAsyncIterator()
+    for value in 1...3 {
+        fixture.set(value: value, provisional: true)
+        fixture.set(value: value, provisional: false)
+        #expect(try await reader.next() == value)
+    }
+    for event in node.events { event.close() }
+    var pending = slow.makeAsyncIterator()
+    #expect(try await pending.next() == 1)
+    #expect(try await pending.next() == 2)
+    await #expect(throws: NodeEventError.overflow("Fixture.change")) { try await pending.next() }
+    var latest = preview.makeAsyncIterator()
+    #expect(try await latest.next() == 3)
+    #expect(try await latest.next() == nil)
+    #expect(try await reader.next() == nil)
+    #expect(throws: NodeEventError.closed) { try node.listen(EventFixture.Events.changed) }
+}
+
+@Test @MainActor func nodeEventsRespectCapacityAndContainerLifetime() async throws {
+    let nodes = SpeechEventNodes()
+    let host = ActionsContainer()
+    try host.configure(BehaviorAssembly(capabilityModules: [SpeechActionApp(events: nodes)]))
+    let root = try host.capabilityDirectory().root
+    let key = SpeechActionApp.Events.listeningChanged
+    let listeners = try (0..<64).map { _ in try root.listen(key) }
+    #expect(throws: NodeEventError.subscriberLimit) { try root.listen(key) }
+    listeners[0].cancel()
+    let replacement = try root.listen(key)
+    nodes.runtime.bindings.withLock { $0.root }?.applied(.init(enabled: true, paused: false, revision: 3))
+    try await host.stop()
+    var closed = listeners[0].makeAsyncIterator()
+    var updates = replacement.makeAsyncIterator()
+    #expect(try await closed.next() == nil)
+    #expect(try await updates.next()?.revision == 3)
+    #expect(try await updates.next() == nil)
+    #expect(throws: NodeEventError.closed) { try root.listen(key) }
+}
+
+@Test func nodeEventsPreserveMixedOrderAndReportGroupOverflow() async throws {
+    let fixture = EventFixture()
+    let node = try ActionCapabilityNode(path: "Fixture", summary: "", events: fixture.nodeEvents)
+    let selection: [EventSelection<String>] = [
+        .init(EventFixture.Events.changed) { "value-\($0)" },
+        .init(EventFixture.Events.closed) { "done" },
+    ]
+    let stream = try node.listen(selection, capacity: 2)
+    var values = stream.makeAsyncIterator()
+    fixture.set(value: 7, provisional: false)
+    fixture.end()
+    fixture.set(value: 8, provisional: false)
+    #expect(try await values.next() == "value-7")
+    #expect(try await values.next() == "done")
+    do {
+        _ = try await values.next()
+        Issue.record("Missing overflow")
+    } catch NodeEventError.overflow {}
+    stream.cancel()
+    let replacement = try node.listen(selection)
+    replacement.cancel()
+    var ended = replacement.makeAsyncIterator()
+    #expect(try await ended.next() == nil)
+}

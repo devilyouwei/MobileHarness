@@ -61,6 +61,11 @@ actor AudioCache {
         throw result.error
     }
 
+    func bufferedBytes() async -> Int {
+        var total = 0
+        for entry in entries.values { total += await entry.audio.bufferedBytes }
+        return total
+    }
     func begin(_ id: String) throws -> AudioStream {
         try checked("begin") {
             let entry = try lookup(id)

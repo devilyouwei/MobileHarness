@@ -136,7 +136,7 @@
                     providerDiscovery: discovery, providerSettings: providerSettings),
                 SpeechActionApp.bind(
                     speaking: request.speaking, ui: ui, listening: endpoints.speech, playback: endpoints.speech,
-                    listeningGesture: endpoints.speech, detection: endpoints.speech),
+                    listeningGesture: endpoints.speech, detection: endpoints.speech, events: endpoints.speech.events),
                 TaskActionApp.bind(foregroundTasks: request.foregroundTasks),
                 UIActionApp.bind(
                     windows: windowExecution, presentationInteraction: presentationInteraction, island: island,

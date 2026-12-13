@@ -10,7 +10,7 @@ The fixed-task adapter validates the scoped envelope and invokes the receiving r
 
 ## Native inputs and internal messages
 
-Native CameraFrame/PCM and typed UI/container observations reach their owning roles directly. This directory owns derived semantic messages and role-originated coordination, not a universal external-media Signal format. Perception and cognition use the same Agent communication boundary; neither denotes a new module or container. AgentPeerTransport binds peer endpoints, and AgentPeerOutputPort sends through Gateway. The [local execution port](../Execution/README.md) carries Actions calls and execution feedback in process. The cross-module view is maintained in the [overall input and Signal design](../../../README.md#native-input-and-internal-signals).
+Camera frames, typed Speech results and UI/container observations reach their owning roles directly. This directory owns derived semantic messages and role-originated coordination, not a universal external-media Signal format. Perception and cognition use the same Agent communication boundary; neither denotes a new module or container. AgentPeerTransport binds peer endpoints, and AgentPeerOutputPort sends through Gateway. The [local execution port](../Execution/README.md) carries Actions calls and execution feedback in process. The cross-module view is maintained in the [overall input and Signal design](../../../README.md#native-input-and-internal-signals).
 
 The sender creates a message UUID. The receiver uses it as the execution identity when admitting new work. Replies may carry a captured task and question address. Writer validates the address against its current assignment.
 

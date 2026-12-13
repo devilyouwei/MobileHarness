@@ -1,6 +1,6 @@
+import Actions
 import AgentCore
 import Foundation
-import ModelKit
 import StorageFiles
 import UI
 
@@ -68,8 +68,14 @@ struct SpeechKeywordLexicon: Codable, Sendable {
         }
     }
 
-    func keywords(threshold: Float = SpeechKeyword.defaultThreshold) -> [SpeechKeyword] {
-        keywords.map { .init(label: $0.label, tokens: $0.tokens, standalone: $0.standalone, threshold: threshold) }
+    var vocabulary: SpeechVocabulary {
+        SpeechVocabulary(
+            entries: keywords.map {
+                .init(label: $0.label, phrase: $0.phrase, tokens: $0.tokens, standalone: $0.standalone)
+            })
+    }
+    func keywords(threshold: Float = SpeechVocabulary.defaultThreshold) -> [SpeechVocabulary.Keyword] {
+        vocabulary.keywords(threshold: threshold)
     }
 
     func phrase(for label: String) -> String? {
