@@ -77,7 +77,7 @@ import StorageFiles
         func shutdown() async {
             containerFailures.disconnect()
             containerFailuresConnected = false
-            await output.shutdown(closeResources: false)
+            await output.shutdown()
             await runtimeLogWorkflow.shutdown()
             taskObservation?.cancel()
             await taskObservation?.value

@@ -124,6 +124,7 @@ extension AgentPeerTransport {
 /// Scenario engine over a test-owned scheduler, mirroring the production `ActionExecutionCoordinator` forwarding.
 struct FixtureRoundHooks: Sendable {
     var beforeAdmission: @Sendable () async throws -> Void = {}
+    var afterLeaseAcquisition: @Sendable () async throws -> Void = {}
     var boundary: @Sendable (ExecutionBoundary) async throws -> Void = { _ in }
 }
 
@@ -170,7 +171,10 @@ private struct FixtureExecutionEngine: ActionExecutionEngine {
     func acquireLease(resources requested: Set<ResourceID>, owner: ExecutionOwner, duration: Duration) async throws
         -> ResourceLease
     {
-        try await resources.acquire(resources: requested, owner: owner, duration: duration, cancelling: scheduler)
+        let lease = try await resources.acquire(
+            resources: requested, owner: owner, duration: duration, cancelling: scheduler)
+        try await hooks.afterLeaseAcquisition()
+        return lease
     }
     func renewLease(_ lease: ResourceLease, owner: ExecutionOwner, duration: Duration) async throws -> ResourceLease {
         try await resources.renew(lease, owner: owner, duration: duration)
@@ -218,7 +222,8 @@ extension AgentOutputRouter {
         let catalog = ActionCatalogSnapshot(revision: UUID(), entries: toolBindings.map(fixtureDescriptor))
         self.init(
             manager: manager, requests: requests,
-            catalog: catalog, ports: (ActionShell(engine: engine, revision: catalog.revision), engine),
+            actions: .init(
+                catalog: catalog, shell: ActionShell(engine: engine, revision: catalog.revision), direct: engine),
             policy: policy, observedContracts: observedContracts,
             observeEvent: observeEvent, admission: admission, sink: sink)
     }

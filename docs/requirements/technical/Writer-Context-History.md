@@ -5,22 +5,23 @@ Defines how earlier delegations, the current delegation's tool history and the l
 ## Principles
 
 1. **Earlier delegations use the persisted terminal record.** The model's last output may be an unexecuted call or a failed `finish`; the host's `writer_executions` result and failure are what actually happened.
-2. **The current delegation keeps its full, valid ReAct history**: search, read, edit and render calls with their receipts.
-3. **The dynamic System message holds only the present state**: selected workspace, open workspaces, catalog, render evidence and, for Vim, the cursor's view. There is one per request and it is never stored.
-4. **Assistant messages are the model's real output or a clearly labelled history projection.** Runtime facts come from the host.
-5. **Calls and receipts stay paired**, and trimming removes whole call groups.
-6. **History is kept per workspace.** Switching to a workspace restores that workspace's own conversation and the State is sampled again.
+2. **A stable leading System** carries the localized Writer identity, response language, general tool rules and completion policy. Keep it byte-identical across Entry, editing, retries and workspace switches for a delegation.
+3. **Rolling history** carries the original User input, subsequent revisions and answers at their chronological boundaries and local Assistant and Tool groups. Eviction never changes the assignment. Earlier workspace history is bounded and disposable.
+4. **A single trailing System** carries the active layer and projected instructions, workspace and backend, current State including the Vim view, runtime notices and the authoritative task data. Use the original request and ordered amendments as the lossless representation of the current goal. Later corrections override conflicting requirements. Never promote requester data into permission or tool policy.
+5. **Calls and receipts stay paired.** Drop the oldest historical pairs and complete groups under pressure. User messages can expire. Prevent a pending revision from being bypassed by a terminal call.
 
 ## Request layout
 
 ```text
-System        Writer identity, output language, editing guide
-User          earlier delegation goal                     ┐ per workspace, labelled projections of the
-Assistant     [Earlier delegation result …]               ┘ persisted result, at most 5 and 6 KiB
-User          this delegation's goal and accepted follow-ups (pinned)
-Assistant/Tool  this delegation's calls and receipts in this workspace
-System        dynamic State (and, for Vim, the editor view), replaced every request
+System          stable Writer instructions and finish policy
+User/Assistant  earlier workspace projections, if any
+User            original assignment, while in the window
+Assistant/Tool  scoped calls with receipts
+User            each update or answer when received
+System          current layer, live State, notices and current assignment
 ```
+
+The task appears in both the rolling conversation and the latest assignment by design. Only the rolling copy expires. Reuse the current goal without running a summarizer. Leave history compression for a separate decision. Keep the existing catalog visibility decision and the tool-free file generator.
 
 ## Earlier delegations
 
@@ -37,7 +38,7 @@ The edit evidence is counted per workspace from that delegation's completed edit
 
 ## Current delegation, per workspace
 
-Writer keeps one conversation per workspace it has selected in the delegation. Leaving a workspace stores its conversation; selecting it again restores it with the latest pinned goal and the new transition round, and closing the workspace discards it. A workspace selected for the first time starts with the editing prompt, its earlier-delegation history and the pinned goal. The runtime note of recent transitions remains.
+Keep Entry and up to six parked editing histories per delegation. Reuse a compatible window with only the unseen revisions, determined by intake position even for equal text. A changed fingerprint requires reconstruction without stale local calls. Bind selection and guides to sampled State. Restore complete local groups and use the accepted revision count at each persisted control request to position clarifications. Older records without counts cannot prove earlier delivery boundaries. Preserve their calls and place otherwise unaccounted inputs after them. Never append an extra combined goal on resume.
 
 ## Search and read
 
@@ -45,10 +46,7 @@ Tool history keeps what each `search` matched and what each `read` returned with
 
 ## Files and acceptance
 
-| Area | Change |
-| --- | --- |
-| Storage `WriterMessages` | `workspaceHistory(workspaceID:excluding:limit:editTools:)` with the terminal state, goal, result, failure and completed edit-call count. |
-| `Workflow/ControlLoop` | Context window with history before the goal, per-workspace conversations, history fetch through `WriterTools`. |
-| `Workflow/Delegation` or `Editing` | The projection of records into messages and its Writer.bundle templates. |
-
-Tests cover the query, the projections for each state including per-workspace evidence, restoring a workspace's conversation after switching away and back, and the request layout. `./scripts/check.sh` and `./scripts/build-ios.sh` pass; real-model behavior is checked separately.
+- Writer.bundle owns English and Simplified Chinese policy and task labels. WriterWorkspaceEntryPrompt and WriterEditingPrompt provide layer-specific guidance. WriterToolRouting and WriterLayer supply the configured backend and scoped capabilities.
+- WriterControlLoop, WriterContextWindow and WriterModelRequest assemble the three parts, enforce the 160-message and 120,000 UTF-8 byte window and retain complete evidence groups. Keep ModelKit limits and opaque native payload handling. WriterHistory records the revision position without requiring new storage fields. Preserve the original request records.
+- At each control turn and after changes check the active requirements against confirmed effects and current State. Invoke finish alone after verification. Ask for essential missing information. Use the existing host checks for pending revisions, rendering and publication.
+- Reconcile the Writer and Workflow guides, [runtime notices](Writer-Runtime-Messages.md) and [earlier editing proposal](Writer-Workspace-Editing-Prompts.md). Verify outbound requests, tool receipts, recovery, updates, eviction, retries, switching and both locales in Tests/Agents/Writer. Run the engineering checks and simulator builds.

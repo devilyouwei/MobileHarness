@@ -105,9 +105,7 @@ actor AssistantGenerationTransport {
     private func submit(_ envelope: OutputEnvelope) async throws {
         guard !closed else { throw CancellationError() }
         if let failure { throw failure }
-        if case .control(let value) = envelope.output,
-            value == "agent.cancelled" || value.hasPrefix("agent.error:") || value.hasPrefix("assistant.error:")
-        {
+        if let reason = envelope.output.terminalReason, reason != .completed {
             await cancelUnsealed(Input(envelope))
         }
         if case .roundAborted(let round, _) = envelope.output {
@@ -138,7 +136,7 @@ actor AssistantGenerationTransport {
                 || (call.path == AssistantAgent.playback.path.description && call.arguments["audioID"] != nil)):
             // Peer notices use direct Tools. Join them in presentation order before agent.finished retires audio.
             channel = ExecutionOutputLane.scheduled
-        case .actionCall, .roundFinished, .control("assistant.finished"), .control("agent.finished"):
+        case .actionCall, .roundFinished, .control("agent.finished"):
             channel = ExecutionOutputLane.scheduled
         case .rejectedCall(let rejection) where rejection.kind == .action:
             channel = ExecutionOutputLane.scheduled

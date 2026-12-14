@@ -44,43 +44,28 @@ actor WriterParkedContexts {
         let saved = windows.remove(at: index)
         guard observation.layer == .workspaceEntry || saved.fingerprint == observation.fingerprint else { return nil }
         var context = saved.context
-        if observation.layer == .workspaceEntry {
-            for text in requirements.dropFirst(saved.requirementCount) { context.appendRequirement(text) }
-        }
+        for text in requirements.dropFirst(saved.requirementCount) { context.appendRequirement(text) }
         return context
     }
 }
 
-/// The bounded message history of one layer. Requirement messages are pinned; native call groups are trimmed oldest
-/// first and always removed whole.
+/// Only conversational messages are parked. The two System messages are supplied at dispatch.
 struct WriterContextWindow {
     private(set) var messages: [ChatMessage]
-    private var pinned: Set<String>
-    /// Index of the goal message. Messages before it are earlier-delegation history and never trimmed.
-    let goalIndex: Int
+    private var historicalMessages: Int
 
-    init(_ messages: [ChatMessage], pinned: Set<String>, goalIndex: Int = 1) {
-        self.messages = messages
-        self.pinned = pinned
-        self.goalIndex = goalIndex
+    init(history: [ChatMessage], assignment: WriterAssignment, restored: WriterRestoredContext = .init()) {
+        messages = restored.trimmedPrefix ? [] : history
+        historicalMessages = messages.count
+        if !restored.trimmedPrefix { appendRequirement(assignment.original) }
+        messages.append(contentsOf: restored.messages)
+        for text in assignment.revisions.dropFirst(restored.revisionCount) { appendRequirement(text) }
     }
-
-    var goalMessage: ChatMessage { messages[goalIndex] }
-    /// The fixed head: system, earlier history and the goal.
-    var head: [ChatMessage] { Array(messages.prefix(goalIndex + 1)) }
 
     mutating func append(_ message: ChatMessage) { messages.append(message) }
-    mutating func append(contentsOf values: [ChatMessage]) { messages += values }
 
-    /// A requirement the model must keep seeing after compaction.
     mutating func appendRequirement(_ text: String) {
-        pinned.insert(text)
         messages.append(.init(role: .user, content: text))
-    }
-
-    mutating func replaceGoal(_ message: ChatMessage) {
-        pinned.insert(message.content)
-        messages[goalIndex] = message
     }
 
     /// Keeps only the newest screenshot so earlier images never accumulate in the request.
@@ -91,26 +76,32 @@ struct WriterContextWindow {
         messages.append(message)
     }
 
-    /// Drops the oldest complete assistant/tool groups and unpinned notes until the history fits its budgets.
-    mutating func trim() throws {
-        while messages.count > WriterBudget.contextMessages || Self.bytes(messages) > WriterBudget.context {
-            guard
-                let start = messages.indices.dropFirst(goalIndex + 1).first(where: {
-                    messages[$0].role != .user || !pinned.contains(messages[$0].content)
-                })
-            else { throw WriterFailure.capacity }
+    /// Remove old delegation pairs, individual User inputs and whole native rounds in chronological order.
+    /// Never send an incomplete receipt group or silently discard the latest result.
+    mutating func trim(reserving systemBytes: Int = 0) throws {
+        var retained = Self.bytes(messages) + systemBytes
+        var start = 0
+        while messages.count - start + 2 > WriterBudget.contextMessages || retained > WriterBudget.context {
+            guard start < messages.count else { throw WriterFailure.capacity }
             var end = start + 1
-            if messages[start].role == .assistant {
+            if start < historicalMessages {
+                end += 1
+            } else if messages[start].role == .assistant {
                 while end < messages.count, messages[end].role == .tool { end += 1 }
             }
             guard end < messages.count else { throw WriterFailure.capacity }
-            messages.removeSubrange(start..<end)
+            retained -= Self.bytes(messages[start..<end])
+            start = end
+        }
+        if start > 0 {
+            messages.removeFirst(start)
+            historicalMessages = max(0, historicalMessages - start)
         }
     }
 
-    static func bytes(_ messages: [ChatMessage]) -> Int {
+    static func bytes(_ messages: some Sequence<ChatMessage>) -> Int {
         messages.reduce(0) { total, message in
-            total + message.content.utf8.count
+            total + message.content.utf8.count + (message.toolCallID?.utf8.count ?? 0)
                 + message.toolCalls.reduce(0) { $0 + $1.id.utf8.count + $1.name.utf8.count }
         }
     }

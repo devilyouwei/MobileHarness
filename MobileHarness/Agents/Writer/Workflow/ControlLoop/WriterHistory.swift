@@ -7,6 +7,8 @@ import StorageCore
 /// A resumed delegation: whole call/result groups of the conversation, and host notices for `Writer.runtime`.
 struct WriterRestoredContext {
     var messages: [ChatMessage] = []
+    var revisionCount = 0
+    var trimmedPrefix = false
     var notices: [WriterRuntimeState.Kind: String] = [:]
 }
 
@@ -30,7 +32,8 @@ public actor WriterHistory {
         self.goal = goal
         self.toolPaths = toolPaths
     }
-    func restoredContext(domain: String? = nil, availableTools: Set<String>? = nil) async throws
+    func restoredContext(domain: String? = nil, availableTools: Set<String>? = nil, revisions: [String] = [])
+        async throws
         -> WriterRestoredContext
     {
         let archive = try await store.readCurrent()
@@ -42,7 +45,17 @@ public actor WriterHistory {
         guard let last = controls.last else { return WriterRestoredContext() }
         var messages: [ChatMessage] = []
         var evidenceNotes: [String] = []
+        var revisionCount = 0
         for record in controls {
+            // Retries share an intake position. Equal text at different positions represents distinct events.
+            if let raw = record.producerMetadata?["revisionCount"], let count = Int(raw),
+                count > revisionCount, count <= revisions.count
+            {
+                for text in revisions[revisionCount..<count] {
+                    messages.append(.init(role: .user, content: text))
+                }
+                revisionCount = count
+            }
             if let availableTools, record.toolCalls.contains(where: { !availableTools.contains($0.name) }) {
                 let evidence = record.toolCalls.filter { $0.state != .received }.map {
                     $0.name + " " + $0.argumentsJSON + "\n" + ($0.output ?? $0.error ?? "")
@@ -81,24 +94,27 @@ public actor WriterHistory {
                 try AgentPrompts.text("Writer/Recovery", "earlierTools") + evidenceNotes.joined(separator: "\n")
         }
         // Trim whole assistant/tool groups; never keep an orphan tool response.
-        while messages.count > 24
-            || messages.reduce(
-                0,
-                { total, message in
-                    total + message.content.utf8.count
-                        + message.toolCalls.reduce(0) {
-                            $0 + $1.argumentsJSON.utf8.count + $1.name.utf8.count + $1.id.utf8.count
-                        }
-                }) > 32000
+        var retained = messages.suffix(24)
+        while retained.first?.role == .tool { retained = retained.dropFirst() }
+        while retained.reduce(
+            0,
+            { total, message in
+                total + message.content.utf8.count
+                    + message.toolCalls.reduce(0) {
+                        $0 + $1.argumentsJSON.utf8.count + $1.name.utf8.count + $1.id.utf8.count
+                    }
+            }) > 32000
         {
-            guard !messages.isEmpty else { break }
-            messages.removeFirst()
-            while messages.first?.role == .tool { messages.removeFirst() }
+            retained = retained.dropFirst()
+            while retained.first?.role == .tool { retained = retained.dropFirst() }
         }
-        return WriterRestoredContext(messages: messages, notices: notices)
+        return WriterRestoredContext(
+            messages: Array(retained), revisionCount: revisionCount, trimmedPrefix: retained.count < messages.count,
+            notices: notices)
     }
     public func begin(
-        _ request: ChatRequest, phase: String, attempt: Int = 1, path: String? = nil, domain: String? = nil
+        _ request: ChatRequest, phase: String, attempt: Int = 1, path: String? = nil, domain: String? = nil,
+        revisionCount: Int? = nil
     ) async throws
         -> String
     {
@@ -176,6 +192,7 @@ public actor WriterHistory {
             ]
             record.producerMetadata?["path"] = path
             record.producerMetadata?["controlDomain"] = domain
+            if let revisionCount { record.producerMetadata?["revisionCount"] = String(revisionCount) }
             try await store.beginModelRequest(record, for: id, awaitingDispatch: true)
             try await store.checkpoint(inputID: id)
             return id

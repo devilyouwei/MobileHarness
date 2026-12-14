@@ -2,7 +2,7 @@
 
 ## Status
 
-Implemented; see the [validation report](../../validation/Writer-Runtime-Messages.md). The screenshot remains a `user` message because ModelKit requires images in that role. Repeated injection of follow-up requirements is a separate change.
+The [validation report](../../validation/Writer-Runtime-Messages.md) covers the original notice migration. The [current context layout](Writer-Context-History.md) also separates a durable goal from rolling User messages. ModelKit requires screenshots in the User role.
 
 ## Problem
 
@@ -10,9 +10,9 @@ Writer's own runtime notices entered the conversation as fake `user` or `assista
 
 ## Design
 
-Roles: fixed `system` holds Writer identity, guides and the workspace ID. The dynamic `system` holds the Actions State and `Writer.runtime`, rebuilt for every request and never stored. `user` holds delegation goals and follow-ups. `assistant` holds real model output, native tool calls and labelled earlier-delegation results. `tool` holds results, failures and refusals of a specific call.
+The first System carries only Writer identity, language and general policy. The last System contains the current guidance, live observations, any runtime notices and the assignment as delimited data. User messages hold requests, amendments and answers at their conversational positions until evicted. Assistant messages contain model output or labelled historical outcomes. A response to a specific tool call remains a Tool message.
 
-Goals and follow-up requirements stay `user` messages: they come from the requester and must not gain System authority. The Vim context, the workspace State and `Writer.runtime` are sections of one trailing dynamic `system` message, so a request has exactly two System messages. A notice that answers a specific tool call stays a `tool` message. Every other runtime notice becomes a field of `Writer.runtime`, a `WriterRuntimeState` value owned by the control loop and rendered as the last section:
+WriterRuntimeState holds other host notices. The control loop renders them in one Writer.runtime section before the current assignment and consumes them after a successful request.
 
 | Field | Set when | Cleared |
 | --- | --- | --- |

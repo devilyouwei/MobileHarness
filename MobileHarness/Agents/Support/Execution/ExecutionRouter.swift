@@ -1,44 +1,19 @@
 import AgentCore
 import FunctionContracts
 
-/// Classifies the current AgentCore output without executing side effects.
-enum ExecutionRouter {
-    enum Route {
-        case communication(OutgoingAgentMessage)
-        case actionsSubmitted(String)
-        case roundStarted
-        case roundFinished
-        case action(ActionCall)
-        case actionControl(ActionControl)
-        case tool(NodeInvocation)
-        case finish
-        case cancel
-        case observe
-    }
-
-    static func route(_ output: AgentOutput) throws -> Route {
-        switch output {
-        case .communication(let call): .communication(call)
-        case .rejectedCall(let rejection): throw rejection
-        case .actionsSubmitted(let id): .actionsSubmitted(id)
-        case .roundStarted: .roundStarted
-        case .roundFinished: .roundFinished
-        case .roundAborted: .cancel
-        case .actionCall(let token): .action(token)
-        case .actionControl(let control): .actionControl(control)
-        case .nodeRequest(let call): .tool(call)
-        case .control("assistant.finished"), .control("agent.finished"): .finish
-        case .control("agent.cancelled"): .cancel
-        case .control(let state) where state.hasPrefix("assistant.error:") || state.hasPrefix("agent.error:"): .cancel
-        case .control(let state)
-        where state.hasPrefix("assistant.historyError:") || state.hasPrefix("agent.historyError:"):
-            throw OutputRecordingError(description: state)
-        case .control: .observe
+extension AgentOutput {
+    /// Only lifecycle controls retire an input. A round can end while its input stays live.
+    var terminalReason: ExecutionEnd.Reason? {
+        switch self {
+        case .control("agent.finished"): .completed
+        case .control("agent.cancelled"): .cancelled
+        case .control(let state) where state.hasPrefix("agent.error:"): .failed
+        default: nil
         }
     }
 }
 
-private struct OutputRecordingError: Error, CustomStringConvertible {
+struct OutputRecordingError: Error, CustomStringConvertible {
     let description: String
 }
 

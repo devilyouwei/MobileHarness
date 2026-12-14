@@ -1,8 +1,5 @@
 import AgentCore
 import Foundation
-import Gateway
-import PlatformKit
-import StorageCore
 import UI
 
 /// Application-owned entry transport. Admission never waits for reasoning or child completion.
@@ -168,10 +165,7 @@ public actor AssistantExecutionSession {
                             } catch {
                                 await self.failDelivery(envelope, error: error, execution: execution)
                             }
-                            if case .control(let value) = envelope.output,
-                                value == "agent.finished" || value == "agent.cancelled"
-                                    || value.hasPrefix("agent.error:")
-                            {
+                            if envelope.output.terminalReason != nil {
                                 // The execution boundary has drained or rejected its effects. Retire orphaned handles too.
                                 await self.speech?.cancel(
                                     input: AgentInput(

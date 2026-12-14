@@ -1,9 +1,9 @@
 import AgentCore
 import Foundation
 
-/// The fixed System prompt of the workspace-entry layer and the State message shared by both layers.
+/// The dynamic guidance of the workspace-entry layer and the State message shared by both layers.
 enum WriterWorkspaceEntryPrompt {
-    static func system(instructions: String = "") throws -> String {
+    static func guidance(instructions: String) throws -> String {
         let entry = try AgentPrompts.load(named: "Writer").render("control.workspaceEntry")
         return [entry, instructions].filter { !$0.isEmpty }.joined(separator: "\n\n")
     }

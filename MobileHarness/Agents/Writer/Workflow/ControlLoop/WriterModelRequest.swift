@@ -24,24 +24,31 @@ extension WriterControlLoop {
     struct Response {
         var text = ""
         var calls: [ChatToolCall] = []
+        var systemBytes = 0
     }
-    /// Sends the conversation followed by one dynamic System message: the editor and workspace State sections, then
-    /// the runtime notices. A failed attempt is retried with a `retry` notice instead of extra conversation messages.
+    /// Only the rolling history survives the request. Recompute the trailing System on retries.
     func control(
-        _ request: ChatRequest, dynamic: [String], runtime: WriterRuntimeState, domain: String?,
+        context: inout WriterContextWindow, assignment: WriterAssignment, dynamic: [String],
+        runtime: WriterRuntimeState,
+        domain: String?, scope: String, definitions: [ChatToolDefinition],
         progress: @escaping @Sendable (String) async -> Void
     ) async throws -> Response {
         var runtime = runtime
         for attempt in 1...WriterRecovery.attempts {
             do {
-                let sections = dynamic + (try runtime.section().map { [$0] } ?? [])
-                let next = try ChatRequest(
-                    messages: request.messages
-                        + (sections.isEmpty ? [] : [.init(role: .system, content: sections.joined(separator: "\n\n"))]),
-                    context: request.context,
-                    maximumOutputTokens: request.maximumOutputTokens, temperature: request.temperature,
-                    tools: request.tools)
-                return try await controlAttempt(next, attempt: attempt, domain: domain)
+                var sections = dynamic
+                if let notices = try runtime.section() { sections.append(notices) }
+                sections.append(assignment.currentGoal)
+                let tail = ChatMessage(role: .system, content: sections.joined(separator: "\n\n"))
+                let reserved = assignment.policy.content.utf8.count + tail.content.utf8.count
+                try context.trim(reserving: reserved)
+                let request = try ChatRequest(
+                    messages: [assignment.policy] + context.messages + [tail],
+                    context: .init(scopeID: scope), temperature: 0.2, tools: definitions)
+                var response = try await controlAttempt(
+                    request, attempt: attempt, domain: domain, revisionCount: assignment.revisions.count)
+                response.systemBytes = reserved
+                return response
             } catch {
                 try Task.checkCancellation()
                 guard WriterRecovery.retryable(error) else { throw error }
@@ -59,8 +66,12 @@ extension WriterControlLoop {
         }
         throw WriterFailure.incomplete
     }
-    private func controlAttempt(_ request: ChatRequest, attempt: Int, domain: String?) async throws -> Response {
-        return try await recorded(request, phase: "Control request", attempt: attempt, domain: domain) {
+    private func controlAttempt(_ request: ChatRequest, attempt: Int, domain: String?, revisionCount: Int) async throws
+        -> Response
+    {
+        return try await recorded(
+            request, phase: "Control request", attempt: attempt, domain: domain, revisionCount: revisionCount
+        ) {
             record, request, evidence in
             let session = try await model.chat(request)
             return try await session.withCleanup {
@@ -100,6 +111,7 @@ extension WriterControlLoop {
     }
     func recorded<T: Sendable>(
         _ request: ChatRequest, phase: String, attempt: Int, path: String? = nil, domain: String? = nil,
+        revisionCount: Int? = nil,
         operation: @Sendable (String?, ChatRequest, AgentModelRequestRecording) async throws -> T
     ) async throws -> T {
         let started = ContinuousClock.now
@@ -112,7 +124,8 @@ extension WriterControlLoop {
         var id: String?
         var stage = "History write"
         do {
-            id = try await history?.begin(request, phase: phase, attempt: attempt, path: path, domain: domain)
+            id = try await history?.begin(
+                request, phase: phase, attempt: attempt, path: path, domain: domain, revisionCount: revisionCount)
             if let id {
                 request.onDispatch = { [history] in
                     if recordedRequest.metadata?.model == nil { try await history?.dispatched(id) }

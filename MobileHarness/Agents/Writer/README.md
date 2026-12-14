@@ -29,6 +29,8 @@ flowchart TB
 
 Writer receives the same installed CapabilityTree as Assistant. It projects the fixed Tool allowlist from that directory. Workspace and screenshot reads use typed Editor and Web Nodes with installation lifetime checks. The editor identity still scopes workspace data.
 
+Writer sends a stable policy, rolling conversation and one current System message for each control request. Entry and editing share the policy. The last message includes the active layer, applicable guidance, live State, host notices and the goal derived from the original request plus ordered revisions. [Control flow and history](Workflow/README.md#layers) describes eviction, recovery and tool pairing.
+
 Each dispatched model request gets its own history entry. A content request receives the validated file selection and emits source into a backpressured stream. Preview can display a safe checkpoint while writing continues. A completed file returns control to the parent request. Recoverable failures use a bounded retry path. An uncertain commit or failed cleanup remains visible to the caller.
 
 ## Delegation and scene lifecycle
@@ -49,7 +51,7 @@ Control retries append a structured runtime failure observation with category/co
 
 Resume reconstructs delegation-local user/reply and settled native call/result groups from the bounded recent business request window, retaining the last failed-request diagnosis. It does not depend on deletable debug prompt snapshots. Old system instructions are rebuilt; old read/stream/savepoint identities require fresh reads. Selection retains complete native groups under existing message/text budgets; complete historical evidence remains in SQLite.
 
-Accepted user revisions also update the pinned current goal before context selection, so removing an older group cannot silently lose an accepted requirement.
+The delegation owns its goal independently of message eviction. Each accepted revision updates the current assignment and enters the rolling history at its conversational boundary.
 
 Complete tool observations are checkpointed before model projection. Only model-visible oversized results are reduced to explicit UTF-8-safe head/tail excerpts under the existing text budget, with a notice that complete evidence is recorded and omitted content can be paged. This does not alter actual files/results or turn an executed operation into failure.
 

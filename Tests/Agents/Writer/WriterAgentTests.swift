@@ -106,6 +106,8 @@ private actor WriterNativeFixture: ChatCapability {
                 return pair.session
             }
             let policy = request.messages.first(where: { $0.role == .system })?.content ?? ""
+            #expect(policy.contains("At each control turn"))
+            #expect(!policy.contains("Workspace editing layer") && !policy.contains("Quickly select one workspace"))
             let names = Set(request.tools.map(\.name))
             let library = !names.contains("edit")
             #expect(!names.contains("workspace") && !names.contains("publish") && names.contains("finish"))
@@ -114,7 +116,7 @@ private actor WriterNativeFixture: ChatCapability {
             #expect(state?.role == .system)
             #expect(state?.content.contains("Editor.workspaceCatalog") == true)
             if library {
-                #expect(policy.contains("Quickly select one workspace"))
+                #expect(state?.content.contains("Quickly select one workspace") == true)
                 #expect(
                     names == [
                         "workspace.search", "workspace.page", "workspace.open", "workspace.create", "workspace.close",
@@ -125,7 +127,9 @@ private actor WriterNativeFixture: ChatCapability {
                 #expect(policy.contains("Own the creative loop through truthful completion"))
                 #expect(policy.contains("Your private workflow uses tools, never XML scheduling"))
                 #expect(policy.contains("Do not invent extra features"))
-                #expect(policy.contains("Workspace editing layer") && policy.contains("Active workspace: "))
+                #expect(
+                    state?.content.contains("Workspace editing layer") == true
+                        && state?.content.contains("Active workspace: ") == true)
                 #expect(names.contains("move") && names.contains("workspace.open") && names.contains("render"))
                 let edit = try #require(request.tools.first { $0.name == "edit" })
                 let schema = String(decoding: edit.declaration, as: UTF8.self)
@@ -164,8 +168,10 @@ private actor WriterNativeFixture: ChatCapability {
                         : ["command": "workspace.create", "title": "测试问候", "entry": "document.md"]
                 case 3:
                     if !library {
-                        // The editing layer starts from its own prompt and the State sample only.
-                        #expect(request.messages.count == 3 && !request.messages.contains { $0.role == .tool })
+                        // The new workspace has no Entry tool transcript.
+                        #expect(
+                            request.messages.count >= 3
+                                && request.messages.dropFirst().dropLast().allSatisfy { $0.role == .user })
                     }
                     command = ["command": "edit", "path": "document.md", "instruction": editInstruction]
                 case 5: command = ["command": "render"]
@@ -395,8 +401,8 @@ func writerBackgroundRoleUsesDirectGatewayAndPublishesActualArtifact(mode: Int)
     try await gateway.start()
     let failureOutput = WriterFailureOutputProbe()
     let output = AgentOutputRouter(
-        manager: manager, requests: input, catalog: try await actions.catalog(),
-        ports: try await actions.executionPorts, policy: policy, admission: transport.admission,
+        manager: manager, requests: input, actions: try await AgentActionPorts(actions), policy: policy,
+        admission: transport.admission,
         sink: { await failureOutput.append($0) })
     try await output.bindCommunications(records.agentMessages)
     let writerOutput = try await output.bindOutput(for: writer)
@@ -1498,6 +1504,41 @@ private actor WriterRenderProbe {
     try await reopened.shutdown()
 }
 
+@Test func writerResumesRevisionsAtTheirRecordedBoundariesWithoutPromptLogs() async throws {
+    let database = try SQLiteRepositories.temporary()
+    let store = WriterHistoryStore(
+        records: try WriterRecordStore(repository: database.writerMessages, logs: database.logs))
+    let task = try await database.seedDelegation(
+        workspaceID: nil, goal: "Design", input: "Design", sourceDialog: nil, agent: "writer")
+    let history = WriterHistory(store: store, delegateID: task.delegateID, goal: "Design")
+    let request = try ChatRequest(messages: [.init(role: .user, content: "Design")])
+    for (index, count) in [0, 1, 1].enumerated() {
+        let id = try await history.begin(request, phase: "Control request", revisionCount: count)
+        try await history.dispatched(id)
+        try await history.event(.text("Step \(index)"), id: id)
+        try await history.finish(id)
+    }
+    try await store.clearRequestLogs(requestID: nil)
+    let revisions = ["Keep it simple", "Keep it simple"]
+    let restored = try await history.restoredContext(revisions: revisions)
+    let assignment = try WriterAssignment(goal: "Design", revisions: revisions)
+    let window = WriterContextWindow(history: [], assignment: assignment, restored: restored)
+    #expect(
+        window.messages.map(\.content) == [
+            "Design", "Step 0", "Keep it simple", "Step 1", "Step 2", "Keep it simple",
+        ])
+    // If restoration clips the beginning, the original input must not reappear as a new user request.
+    let large = try await history.begin(request, phase: "Control request", revisionCount: 2)
+    try await history.dispatched(large)
+    try await history.event(.text(String(repeating: "x", count: 32001)), id: large)
+    try await history.finish(large)
+    let clipped = try await history.restoredContext(revisions: revisions)
+    let resumed = WriterContextWindow(history: [], assignment: assignment, restored: clipped)
+    #expect(resumed.messages.isEmpty)
+    #expect(assignment.currentGoal.contains("Design"))
+    try await database.shutdown()
+}
+
 @Test func writerHistoryRecordsActualImagesWithoutPublishingMediaFiles() async throws {
     let records = try SQLiteRepositories.temporary()
     let files = try MemoryFileStore()
@@ -2573,9 +2614,11 @@ private actor WriterCohesionModel: ChatCapability {
         }
         round += 1
         guard round < 14 else { throw WriterFailure.incomplete }
-        let prompt = try #require(request.messages.first?.content)
-        let state = try #require(
-            request.messages.last { $0.role == .system && $0.content.contains("Editor.workspaceContext") })
+        let policy = try #require(request.messages.first?.content)
+        let state = try #require(request.messages.last)
+        let prompt = state.content
+        #expect(policy.contains("At each control turn") && !policy.contains("Active workspace:"))
+        #expect(prompt.contains("Current goal for this assignment"))
         let names = Set(request.tools.map(\.name))
         let lastTool = request.messages.last { $0.role == .tool }?.content ?? ""
         // Both layers end every request with one State message; the tool set follows the selected workspace.
@@ -2633,8 +2676,9 @@ private actor WriterCohesionModel: ChatCapability {
             !mode.hasPrefix("switch-") || commands.last == "workspace.create",
             mode != "duplicate-create" || round == 3
         {
-            // Entering editing starts from the editing prompt, the pinned goal and the State message.
-            #expect(request.messages.count == 3 && !request.messages.contains { $0.role == .tool })
+            // Carry the original request and its separate revisions into the new workspace.
+            #expect(
+                request.messages.count >= 3 && request.messages.dropFirst().dropLast().allSatisfy { $0.role == .user })
         }
         if mode.hasPrefix("clarify-"), commands.last == "ask" {
             let receipt = try #require(request.messages.lastIndex { $0.role == .tool })
@@ -2645,6 +2689,9 @@ private actor WriterCohesionModel: ChatCapability {
                 })
             // The answer follows the question it resolves.
             #expect(answer > receipt)
+            #expect(
+                request.messages.filter { $0.role == .user && $0.content == request.messages[answer].content }.count
+                    == 1)
         }
         if mode == "switch-after-edit", commands.last == "workspace.open" {
             #expect(prompt.contains("Active workspace: " + target))

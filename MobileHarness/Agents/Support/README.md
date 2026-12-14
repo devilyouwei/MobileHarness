@@ -72,13 +72,15 @@ flowchart LR
 
 Roles produce OutputEnvelope with the original processing identity. AgentOutputRouter checks producer incarnation and the frozen model call schema. Action calls enter the live Shell round. The Shell handles prompt transactions at admission and routes business work to its scheduler. Tool calls run through the direct execution interface and return completion to the caller. Inputs, ongoing work and receipt delivery retain the original owner and batch IDs. Explicit cancellation joins the matching work.
 
-AgentRuntimeAssembly takes the Shell and the direct executor from ActionsContainer.executionPorts. Only the Shell holds scheduling authority in that pair. Rejecting a Tool request leaves the scheduled scope intact. AgentRuntimeAssembly binds scheduled start, control and terminal callbacks from ActionsContainer to AgentExecutionFeedbackDelivery. The result path checks the original role incarnation and session. Transient delivery backpressure asks Actions to retry the terminal through its result ledger. A closed role discards further feedback for that incarnation.
+AgentRuntimeAssembly captures AgentActionPorts with the catalog and both ActionsContainer.executionPorts from the same installation. Only the Shell holds scheduling authority in that pair. Rejecting a Tool request leaves the scheduled scope intact. AgentRuntimeAssembly binds scheduled start, control and terminal callbacks from ActionsContainer to AgentExecutionFeedbackDelivery. The result path checks the original role incarnation and session. Transient delivery backpressure asks Actions to retry the terminal through its result ledger. A closed role discards further feedback for that incarnation.
 
-AgentPeerTransport registers peer endpoints and Gateway carries addressed messages and publications from AgentPeerOutputPort. AgentExecutionPort handles local dispatch and round settlement. Mixed role streams use AgentOutputBinding to route each envelope to its owning port. Isolated observation scopes use a detached executor that rejects business calls.
+AgentPeerTransport registers peer endpoints and Gateway carries addressed messages and publications from AgentPeerOutputPort. AgentExecutionPort handles local dispatch and round settlement. Mixed role streams use AgentOutputBinding to route each envelope to its owning port. Isolated observation scopes receive no AgentActionPorts. They keep the peer transport and lifecycle sink. Execution requests and lease access throw ActionSchedulingError.unavailable before acquiring a Channel or retaining invocation evidence. Their execution snapshot contains local outputs and no scheduled records.
 
 <a id="lifetime-bounds-and-failures"></a>
 
 ## Lifetime, capacity and failures
+
+Suspension and shutdown retire the active Channels of registered owners. Shutdown also closes owner resources. When an owner retires during lease acquisition, the router tries to release the new lease. If release fails, NativeCleanupFailure preserves the original validation or cancellation error followed by the release error.
 
 AgentOutputRouter propagates resource cleanup failure to the caller of session cancellation after all scheduled and direct work joins. Endpoint retirement and shutdown publish resource failures through the output failure observer.
 

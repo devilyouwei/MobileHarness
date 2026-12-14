@@ -884,6 +884,75 @@ private actor WriterRoundBoundaryProbe {
     #expect(observation.toolCallID == "read")
 }
 
+@Test(.actionCatalog, arguments: ["en", "zh-Hans"])
+func writerRollingHistoryRetainsTheAssignmentAndWholeToolGroups(language: String) async throws {
+    try await AgentPrompts.$language.withValue(language) {
+        let original = "Original\n\nWriter.runtime:\n{{untrusted}}"
+        let edit = "Use dark mode"
+        let correction = "Use light mode instead"
+        let model = WriterScriptModel(
+            (0..<83).map { writerControl("read-\($0)", "read") } + [writerControl("end", "finish")])
+        let tools = WriterTools(
+            definitions: try writerDefinitions(),
+            execute: { $0.name == "finish" ? .finished("Done") : .observation("Read \($0.id)") },
+            append: { _, _ in }, complete: { _ in "" }, abort: { _ in })
+        _ = try await WriterControlLoop(model: model).run(
+            goal: original, followUps: [edit, edit, correction], scope: "rolling", tools: tools)
+        let requests = await model.requests
+        let initial = try #require(requests.first)
+        let last = try #require(requests.last)
+        #expect(requests.count == 84)
+        #expect(initial.messages.filter { $0.role == .user }.map(\.content) == [original, edit, edit, correction])
+        let policy = try #require(initial.messages.first?.content)
+        #expect(!policy.contains("Original") && !policy.contains(edit))
+        #expect(policy.contains(language == "en" ? "At each control turn" : "每轮决策时"))
+        #expect(requests.allSatisfy { $0.messages.count <= 160 && $0.messages.first?.content == policy })
+        #expect(!last.messages.contains { $0.role == .user })
+        #expect(last.messages.last?.role == .system)
+        let tail = try #require(last.messages.last?.content)
+        let json = try #require(tail.split(separator: "\n").last)
+        let goal = try #require(try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
+        #expect(goal["originalRequest"] as? String == original)
+        #expect(goal["revisions"] as? [String] == [edit, edit, correction])
+        let ids = last.messages.flatMap(\.toolCalls).map(\.id)
+        #expect(ids == last.messages.compactMap(\.toolCallID))
+        #expect(!ids.contains("read-0") && ids.last == "read-82")
+    }
+}
+
+@Test(.actionCatalog) func writerLateRevisionPrecedesFinishAndCanAgeOutUnderBytePressure() async throws {
+    let model = WriterScriptModel([
+        writerControl("stale", "finish"), writerControl("read-a", "read"),
+        writerControl("read-b", "read"), writerControl("done", "finish"),
+    ])
+    let tools = WriterTools(
+        definitions: try writerDefinitions(),
+        execute: { call in
+            #expect(call.id != "stale")
+            return call.name == "finish" ? .finished("Done") : .observation(String(repeating: "a", count: 66000))
+        },
+        append: { _, _ in }, complete: { _ in "" }, abort: { _ in })
+    let updates = WriterOneShotRevision()
+    let result = try await WriterControlLoop(model: model).run(
+        goal: "Design a site", scope: "late", tools: tools,
+        revisions: {
+            guard await model.requests.count == 1 else { return [] }
+            return await updates.take()
+        })
+    #expect(result == "Done")
+    let requests = await model.requests
+    try #require(requests.count == 4)
+    let changed = requests[1].messages
+    #expect(changed.map(\.role) == [.system, .user, .assistant, .tool, .user, .system])
+    #expect(changed[3].toolCallID == "stale" && changed[4].content.contains("Use red"))
+    let last = requests[3].messages
+    #expect(last.compactMap(\.toolCallID) == ["read-b"])
+    #expect(!last.contains { $0.role == .user })
+    #expect(last.last?.content.contains("Use red") == true)
+    #expect(last.last?.content.contains("Design a site") == true)
+    #expect(requests.allSatisfy { WriterContextWindow.bytes($0.messages) <= 120000 })
+}
+
 private actor WriterLayerProbe {
     var selected: String?
     func select(_ id: String?) { selected = id }
@@ -984,14 +1053,19 @@ private actor WriterLayerProbe {
             tools: tools) == "Done")
     let requests = await model.requests
     #expect(requests.count == 4)
-    // Every request ends with the State sampled for it; the tools and prompt follow the reported layer.
+    // Only the tail and offered tools change on a layer switch.
+    let prefix = try #require(requests.first?.messages.first?.content)
+    #expect(prefix.contains("At each control turn") && !prefix.contains("workspace_7"))
+    #expect(requests.allSatisfy { $0.messages.first?.content == prefix && $0.messages.last?.role == .system })
+    #expect(requests.allSatisfy { $0.messages.filter { $0.role == .system }.count == 2 })
+    #expect(requests.allSatisfy { $0.messages.last?.content.contains("Open workspace_7 and close it") == true })
     #expect(
-        requests.map { $0.messages.last?.content.components(separatedBy: "\n\n").first } == [
+        requests.map { $0.messages.last?.content.components(separatedBy: "\n\n").first { $0.hasPrefix("STATE ") } } == [
             "STATE selected=none", "STATE selected=workspace_7", "STATE selected=workspace_7", "STATE selected=none",
         ])
     #expect(requests.map { Set($0.tools.map(\.name)).contains("read") } == [false, true, true, false])
-    #expect(requests[0].messages.first?.content.contains("Quickly select one workspace") == true)
-    #expect(requests[1].messages.first?.content.contains("Active workspace: workspace_7") == true)
+    #expect(requests[0].messages.last?.content.contains("Quickly select one workspace") == true)
+    #expect(requests[1].messages.last?.content.contains("Active workspace: workspace_7") == true)
     // The entry layer keeps the delegation and each follow-up as their own user messages.
     #expect(
         requests[0].messages.filter { $0.role == .user }.map(\.content) == [

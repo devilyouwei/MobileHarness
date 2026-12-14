@@ -12,14 +12,91 @@ import Testing
 @testable import Agents
 @testable import Gateway
 
+@Test(.actionCatalog) func observationRouterRejectsExecutionAndPreservesControlObservations() async throws {
+    let manager = AgentManager()
+    let agent = ActionFeedbackReceiver()
+    let session = "observations"
+    try await manager.register(agent, sessionID: session)
+    let observed = GatewayCounter()
+    let output = AgentOutputRouter(
+        manager: manager, requests: AgentPeerTransport(manager: manager), actions: nil,
+        sink: { _ in await observed.increment() })
+    let input = AgentInput(id: "event", sessionID: session, payload: .event("fixture"))
+    func envelope(_ value: AgentOutput) -> OutputEnvelope {
+        .init(source: .assistant, context: input.context, output: value)
+    }
+    let requests: [AgentOutput] = [
+        .roundStarted("r"), .actionCall(.init(actionPath: gatewayPath)),
+        .nodeRequest(.init(id: "tool", fixturePath: gatewayPath.description)),
+        .actionControl(.init(executionID: "action", controlSequence: 1, command: .cancel)),
+        .actionsSubmitted("r"), .roundFinished("r"), .roundAborted("r"),
+    ]
+    for request in requests {
+        await #expect(throws: ActionSchedulingError.unavailable) {
+            try await output.execute(envelope(request))
+        }
+    }
+    await #expect(throws: ActionSchedulingError.unavailable) {
+        try await output.resourceControl(for: .assistant, sessionID: session)
+    }
+    #expect(await observed.count == 0)
+    let history = try await output.execute(envelope(.control("agent.historyError: failed write")))
+    #expect(history.failure == "agent.historyError: failed write")
+    for value in ["progress", "assistant.historyError: notice", "agent.finished"] {
+        let result = try await output.execute(envelope(.control(value)))
+        #expect(!result.isError)
+    }
+    #expect(await observed.count == 3)
+    let snapshot = await output.executionResults()
+    #expect(snapshot.outputs.count == 4)
+    #expect(snapshot.actions.records.isEmpty)
+    await output.shutdown()
+    await manager.stopAll()
+}
+
+@Test(.actionCatalog) func onlyCurrentAgentControlsTerminateInputs() {
+    #expect(AgentOutput.control("agent.finished").terminalReason == .completed)
+    #expect(AgentOutput.control("agent.cancelled").terminalReason == .cancelled)
+    #expect(AgentOutput.control("agent.error: failed").terminalReason == .failed)
+    for value in ["assistant.finished", "assistant.error: ignored", "agent.historyError: write", "agent.finishedLater"]
+    {
+        #expect(AgentOutput.control(value).terminalReason == nil)
+    }
+    #expect(AgentOutput.roundAborted("r").terminalReason == nil)
+}
+
+@Test(.actionCatalog) func leaseAcquisitionPreservesOwnerAndReleaseFailures() async throws {
+    let manager = AgentManager()
+    let session = "lease"
+    try await manager.register(ActionFeedbackReceiver(), sessionID: session)
+    let resource = ResourceID(rawValue: "test.lease")
+    let resources = try ResourceCoordinator(definitions: [
+        ResourceDefinition(id: resource, allowedOwners: [.assistant]) {}
+    ])
+    let output = await AgentOutputRouter(
+        manager: manager, requests: AgentPeerTransport(manager: manager), tools: DirectFixture(),
+        actions: ChannelScheduler(registry: ScheduledFixture(), resources: resources),
+        hooks: .init(afterLeaseAcquisition: { try await manager.stop(.assistant) }), sink: { _ in })
+    let control = try await output.resourceControl(for: .assistant, sessionID: session)
+    do {
+        _ = try await control.acquire([resource], .seconds(10))
+        Issue.record("An owner retired during acquisition must not receive the lease")
+    } catch let failure as NativeCleanupFailure {
+        try #require(failure.errors.count == 2)
+        #expect(failure.errors[0] as? CommunicationError == .staleIncarnation)
+        #expect(failure.errors[1] as? ResourceError == .staleLease)
+    }
+    await output.shutdown()
+    await manager.stopAll()
+}
+
 @Test(.actionCatalog) @MainActor func agentsSettleIdenticallyNamedRoundsIndependently() async throws {
     let harness = try await GatewayHarness()
     try await harness.root.start()
     let manager = AgentManager()
     let input = AgentPeerTransport(manager: manager)
     let output = AgentOutputRouter(
-        manager: manager, requests: input, catalog: try harness.actions.catalog(),
-        ports: try harness.actions.executionPorts, sink: { _ in })
+        manager: manager, requests: input, actions: try AgentActionPorts(harness.actions), sink: { _ in })
     let first = ActionFeedbackReceiver()
     let second = ActionFeedbackReceiver(id: .writer)
     let session = "shared-session"

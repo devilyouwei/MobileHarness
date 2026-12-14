@@ -218,8 +218,7 @@ final class VimWriterHost: @unchecked Sendable {
             manager: manager, policy: policy, signals: transport.signals, admission: transport.admission)
         try await gateway.start()
         let output = AgentOutputRouter(
-            manager: manager, requests: input, catalog: try await actions.catalog(),
-            ports: try await actions.executionPorts,
+            manager: manager, requests: input, actions: try await AgentActionPorts(actions),
             policy: policy,
             admission: transport.admission, sink: { _ in })
         try await output.bindCommunications(records.agentMessages)
@@ -776,7 +775,10 @@ private func runAfterCounter(_ steps: [VimWriterStep], goal: String, host: VimWr
         #expect(projection.content.contains("计数器已完成"))
         #expect(!messages[..<goal].contains { $0.role == .tool || !$0.toolCalls.isEmpty })
         // Shared workflows are projected against the registered aliases in the actual editing request.
-        let system = try #require(messages.first { $0.role == .system }).content
+        let policy = try #require(messages.first).content
+        let system = try #require(messages.last).content
+        #expect(!policy.contains("Vim editing guide") && !policy.contains("看一下计数器"))
+        #expect(system.contains("看一下计数器"))
         #expect(system.contains("Vim editing guide") && !system.contains("```xml") && !system.contains("<Vim."))
         #expect(system.contains("read(path=\"game.js\", line=1, count=40)") && system.contains("For replace use"))
         #expect(

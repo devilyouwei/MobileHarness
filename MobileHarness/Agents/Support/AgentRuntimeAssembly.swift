@@ -4,6 +4,14 @@ import Foundation
 import FunctionContracts
 import Gateway
 
+/// Capture the catalog and both execution paths from one installation.
+extension AgentActionPorts {
+    @MainActor init(_ actions: ActionsContainer) throws {
+        let ports = try actions.executionPorts
+        self.init(catalog: try actions.catalog(), shell: ports.shell, direct: ports.direct)
+    }
+}
+
 extension AgentObservationAccess {
     @MainActor public func open(
         policy: CommunicationPolicy, observedContracts: Set<String>,
@@ -14,10 +22,8 @@ extension AgentObservationAccess {
         let input = AgentPeerTransport(
             manager: manager, policy: policy, signals: scope.capabilities.signals,
             admission: scope.capabilities.admission)
-        let emptyCatalog = ActionCatalogSnapshot(revision: UUID(), entries: [])
         let output = AgentOutputRouter(
-            manager: manager, requests: input, catalog: emptyCatalog,
-            ports: nil, policy: policy,
+            manager: manager, requests: input, actions: nil, policy: policy,
             observedContracts: observedContracts, observeEvent: observeEvent, admission: scope.capabilities.admission,
             sink: { _ in })
         return AgentObservationSession(
@@ -30,7 +36,7 @@ extension AgentObservationAccess {
         for descriptor in await session.capabilities.manager.descriptors() {
             try await session.capabilities.manager.remove(descriptor.id)
         }
-        await session.capabilities.output.shutdown(closeResources: false)
+        await session.capabilities.output.shutdown()
         try await access.close(session.scope)
     }
 }
@@ -60,8 +66,7 @@ extension AgentObservationAccess {
         observations: GatewayObservationAccess, actions: ActionsContainer
     ) throws -> AgentRuntimePorts {
         let output = AgentOutputRouter(
-            manager: manager, requests: input, catalog: try actions.catalog(),
-            ports: try actions.executionPorts, policy: configuration.policy,
+            manager: manager, requests: input, actions: try AgentActionPorts(actions), policy: configuration.policy,
             observedContracts: configuration.observedContracts,
             observeEvent: configuration.observeEvent, admission: admission, sink: configuration.sink)
         let feedback = output.feedback
@@ -91,38 +96,4 @@ extension AgentObservationAccess {
             observations: .init(access: observations), manager: manager,
             output: output, actions: actions)
     }
-}
-
-/// Stand-in for isolated observation scopes that have no Actions attached: every invocation is rejected.
-struct DetachedActionExecution: ActionExecutionEngine {
-    func acquireRootChannel(for owner: ExecutionOwner) throws -> UUID { throw ActionSchedulingError.unavailable }
-    public init() {}
-    public func enqueue(invocation: ScheduledAction) async throws -> String {
-        throw ActionExecutionError.missingHandler(invocation.call.actionPath)
-    }
-    public func finish(scope: ExecutionScope, source: ExecutionSource) async throws {}
-    public func cancel(scope: ExecutionScope, source: ExecutionSource) async {}
-    public func cancel(sessionID: String) async {}
-    @discardableResult public func cancel(endpoint: String, incarnation: String, sessionID: String?) async -> Bool {
-        true
-    }
-    public func execute(_ input: FunctionInvocation, owner: ExecutionOwner) async throws -> ActionCompletion {
-        throw ActionExecutionError.missingHandler(input.call.actionPath)
-    }
-    public func finishBatchDelivery(_ batchID: String, owner: ExecutionOwner) async throws {}
-    public func executionSnapshot() async -> ActionExecutionSnapshot {
-        ActionExecutionSnapshot(revision: 0, records: [], evictedCount: 0)
-    }
-    public func lease(for owner: ExecutionOwner, resources: Set<ResourceID>) async -> ResourceLease? { nil }
-    public func acquireLease(resources: Set<ResourceID>, owner: ExecutionOwner, duration: Duration) async throws
-        -> ResourceLease
-    { throw ResourceError.unknownResource }
-    public func renewLease(_ lease: ResourceLease, owner: ExecutionOwner, duration: Duration) async throws
-        -> ResourceLease
-    { throw ResourceError.unknownResource }
-    public func releaseLease(_ lease: ResourceLease, owner: ExecutionOwner) async throws {
-        throw ResourceError.unknownResource
-    }
-    public func closeResources(endpoint: String, incarnation: String) async {}
-    public func closeResources(sessionID: String) async {}
 }

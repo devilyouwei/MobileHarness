@@ -1,3 +1,5 @@
+import AgentCore
+import Foundation
 import FunctionContracts
 import ModelKit
 
@@ -8,9 +10,56 @@ enum WriterLayer: Equatable, Sendable {
     /// Editing the selected workspace. A nil ID means a host without workspace State, such as a test harness.
     case editing(workspaceID: String?)
 
+    func guidance(using tools: WriterTools) throws -> String {
+        switch self {
+        case .workspaceEntry:
+            try WriterWorkspaceEntryPrompt.guidance(instructions: tools.entryInstructions)
+        case .editing(let id):
+            try WriterEditingPrompt.guidance(instructions: tools.editingInstructions, workspaceID: id)
+        }
+    }
+
     var workspaceID: String? {
         if case .editing(let id) = self { return id }
         return nil
+    }
+}
+
+/// The authoritative task outlives every layer's rolling history. Preserve corrections verbatim and in order.
+struct WriterAssignment {
+    let policy: ChatMessage
+    let original: String
+    private(set) var revisions: [String]
+    private(set) var currentGoal: String
+
+    init(goal: String, revisions: [String]) throws {
+        guard !goal.isEmpty, goal.utf8.count <= WriterBudget.goal else { throw WriterFailure.capacity }
+        let identity = try AgentConfigurations.identityInstructions(named: "Writer")
+        let language = try AgentPrompts.text(
+            "Writer/Prompts", "outputLanguage", ["default": AgentPrompts.defaultOutputLanguage])
+        policy = .init(role: .system, content: identity + "\n\n" + language)
+        original = goal
+        self.revisions = revisions
+        currentGoal = try Self.render(goal, revisions)
+    }
+
+    mutating func append(_ revision: String) throws {
+        revisions.append(revision)
+        currentGoal = try Self.render(original, revisions)
+    }
+
+    var contentGoal: String { ([original] + revisions).joined(separator: "\n") }
+
+    private static func render(_ original: String, _ revisions: [String]) throws -> String {
+        struct TaskData: Encodable {
+            let originalRequest: String
+            let revisions: [String]
+        }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        let data = try encoder.encode(TaskData(originalRequest: original, revisions: revisions))
+        guard data.count <= WriterBudget.context else { throw WriterFailure.capacity }
+        return try AgentPrompts.text("Writer/Prompts", "currentGoal") + "\n" + String(decoding: data, as: UTF8.self)
     }
 }
 
@@ -19,7 +68,7 @@ struct WriterStateObservation: Sendable {
     let layer: WriterLayer
     /// History domain of the layer; editing domains are scoped per backend so tool schemas never cross.
     let domain: String
-    /// Rendered State system message, appended last to the request.
+    /// Live State section of the trailing System message.
     let message: String
     /// Identity of the edited content, its render evidence and selection; nil outside the editing layer. A round that
     /// leaves it unchanged made no progress.

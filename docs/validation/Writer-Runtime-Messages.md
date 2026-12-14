@@ -8,6 +8,14 @@ Requirement: [Writer-Runtime-Messages.md](../requirements/technical/Writer-Runti
 | The Vim backend scripts assert one fixed and one trailing dynamic System message per request, with exactly one editor context section | Passed |
 | Real-model rerun, physical device behavior | Not run |
 
+## Writer control prompt and rolling history
+
+The [request layout](../requirements/technical/Writer-Context-History.md) was checked with scripted ChatCapability responses and SQLite. The 12 focused Swift tests passed across three test targets. The [workflow tests](../../Tests/Agents/Writer/WriterWorkflowTests.swift) captured 84 control requests per language, verified the fixed leading System, checked that both identical amendments survived in the current goal and observed full eviction of the original User messages. A separate case exercised the byte limit and a revision received during finish. Its initial fixture returned the same update on two polls. After switching to a one-shot input queue, the test verified one update at the boundary and no premature finish.
+
+The [Agent tests](../../Tests/Agents/Writer/WriterAgentTests.swift) exercised 19 background cases, 17 selection and completion cases, and revision recovery after deleting request logs. The [Vim test](../../Tests/Agents/Writer/WriterVimBackendTests.swift) checked earlier workspace outcomes and projected tools. Both language bundles passed resource verification. The simulator build passed for all five schemes. No additional language-model request was used for goal rewriting or summarization.
+
+The engineering check (`./scripts/check.sh`) exited successfully, including 28 Python checks and 224 live runtime tests. The native presentation suite stopped reporting results after two passes and the start of the Metal camera case. All 12 remaining cases passed individually with `swift test --skip-build --filter`, including that case and four WebKit tests. This accounts for all 14 native cases across runs. Research-tool regressions, real-model experiments, manual UI checks and physical-device acceptance were not run for the prompt change.
+
 ## Workspace repair loop
 
 One synthetic start-button repair was run twice with qwen4-max, temperature zero, a twelve-request limit and a 180-second case timeout. The configurations differed only in the requested thinking setting. Both runs made seven requests, changed only config.js and finished. Clicking the original button in Chromium changed the status to 运行中, with no page errors. See the [thinking-off trace](../../experiments/writer/results/20261212-start-repair-off.json) and [thinking-on trace](../../experiments/writer/results/20261212-start-repair-on.json). This single paired case does not measure relative model reliability. The synthetic runner does not exercise the production Writer control loop or iOS WebKit.

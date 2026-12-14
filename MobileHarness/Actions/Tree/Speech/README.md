@@ -180,7 +180,7 @@ The listening endpoint owns native microphone permission checks, capture startup
 
 Before publishing isReady, VoiceSessionCoordinator.start prepares the wake cue PCM at gain 0.85 and prepares haptics. Failure propagates and triggers shutdown. Preparation runs at the root and uses neither recording permission nor active capture. prepareListening reuses the cache. A successful long press then starts feedback, lighting and capture.
 
-FunctionContracts owns the voice output, presentation and perception interfaces. The coordinator checks the current session, generation and native resources. The injected host supplies Agent cancellation policy.
+FunctionContracts owns the voice output, presentation and perception interfaces. The coordinator checks the current session, generation and native resources. The injected host supplies Agent cancellation policy. A voice output observation carrying agent.cancelled or agent.error: cancels retained audio for its source, interaction session and input. Other status observations leave audio ownership unchanged.
 
 ### Starting and stopping listening
 

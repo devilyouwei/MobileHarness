@@ -44,28 +44,19 @@ public struct WriterControlLoop: Sendable {
         revisions: @escaping @Sendable () async throws -> [String] = { [] }
     ) async throws -> String {
         guard await model.supportsToolCalls else { throw WriterFailure.unsupportedModel }
-        guard !goal.isEmpty, goal.utf8.count <= WriterBudget.goal else { throw WriterFailure.capacity }
+        var assignment = try WriterAssignment(goal: goal, revisions: followUps)
         var observation = try await tools.observe?()
         var layer = observation?.layer ?? .editing(workspaceID: nil)
-        var requirements = followUps
-        var context = try Self.layerContext(
-            layer, goal: goal, requirements: requirements, tools: tools,
-            history: try await Self.earlierDelegations(layer, tools: tools))
-        var runtime = WriterRuntimeState()
+        var guidance = try layer.guidance(using: tools)
         let restored =
             try await history?.restoredContext(
-                domain: observation?.domain, availableTools: Set(tools.definitions(for: layer).map(\.name)))
+                domain: observation?.domain, availableTools: Set(tools.definitions(for: layer).map(\.name)),
+                revisions: followUps)
             ?? WriterRestoredContext()
+        var context = try await WriterContextWindow(
+            history: Self.earlierDelegations(layer, tools: tools), assignment: assignment, restored: restored)
+        var runtime = WriterRuntimeState()
         for (kind, text) in restored.notices { runtime.set(kind, text) }
-        if !restored.messages.isEmpty {
-            context.append(contentsOf: restored.messages)
-            // The latest requirement follows the restored calls, so an answer comes after its question.
-            if layer == .workspaceEntry, let latest = requirements.last {
-                context.appendRequirement(latest)
-            } else if layer != .workspaceEntry {
-                context.append(context.goalMessage)
-            }
-        }
         var failedCalls: [String: any Error] = [:]
         // At most one entry per failure in the bounded tool correction episode.
         var rejectedVimCommands: [String: WriterVimRejection] = [:]
@@ -92,13 +83,7 @@ public struct WriterControlLoop: Sendable {
             for text in revisions {
                 guard text.utf8.count <= WriterBudget.revision else { throw WriterFailure.capacity }
                 let requirement = try AgentPrompts.text("Writer/Prompts", "additionalRequirement", ["text": text])
-                requirements.append(requirement)
-                guard (goal + requirements.joined(separator: "\n")).utf8.count <= WriterBudget.context else {
-                    throw WriterFailure.capacity
-                }
-                if layer != .workspaceEntry {
-                    context.replaceGoal(.init(role: .user, content: Self.pinnedGoal(goal, requirements)))
-                }
+                try assignment.append(requirement)
                 context.appendRequirement(requirement)
             }
         }
@@ -108,22 +93,20 @@ public struct WriterControlLoop: Sendable {
             if let sampled = try await tools.observe?() {
                 if sampled.layer != layer {
                     if let observation {
-                        try await parked.park(context, observation: observation, requirements: requirements.count)
+                        try await parked.park(
+                            context, observation: observation, requirements: assignment.revisions.count)
                     }
                     layer = sampled.layer
                     runtime.clearLayerScoped()
                     rejectedVimCommands.removeAll()
                     cycles = .init()
                     pendingEdit = nil
-                    if let saved = await parked.take(sampled, requirements: requirements) {
+                    guidance = try layer.guidance(using: tools)
+                    if let saved = await parked.take(sampled, requirements: assignment.revisions) {
                         context = saved
-                        if layer != .workspaceEntry {
-                            context.replaceGoal(.init(role: .user, content: Self.pinnedGoal(goal, requirements)))
-                        }
                     } else {
-                        context = try Self.layerContext(
-                            layer, goal: goal, requirements: requirements, tools: tools,
-                            history: try await Self.earlierDelegations(layer, tools: tools))
+                        context = try await WriterContextWindow(
+                            history: Self.earlierDelegations(layer, tools: tools), assignment: assignment)
                     }
                     if let transitionFailure { runtime.set(.transitionFailure, transitionFailure) }
                     // The first transition is the one that entered this layer and needs no recap.
@@ -165,8 +148,7 @@ public struct WriterControlLoop: Sendable {
                 }
             }
             transitionFailure = nil
-            try context.trim()
-            var dynamic: [String] = []
+            var dynamic = [guidance]
             var editFocus = ""
             var vimReference: String?
             if case .editing = layer, let sample = tools.editingObservation {
@@ -180,11 +162,10 @@ public struct WriterControlLoop: Sendable {
                 vimScope = currentScope
             }
             if let observation { dynamic.append(observation.message) }
-            let request = try ChatRequest(
-                messages: context.messages, context: .init(scopeID: scope), temperature: 0.2,
-                tools: tools.definitions(for: layer))
             let response = try await control(
-                request, dynamic: dynamic, runtime: runtime, domain: observation?.domain, progress: progress)
+                context: &context, assignment: assignment, dynamic: dynamic, runtime: runtime,
+                domain: observation?.domain, scope: scope, definitions: tools.definitions(for: layer),
+                progress: progress)
             runtime.consume()
             context.append(.init(role: .assistant, content: response.text, toolCalls: response.calls))
             let terminalCandidate =
@@ -357,7 +338,7 @@ public struct WriterControlLoop: Sendable {
                                 .joined(separator: " · "), tools: tools)
                         steps.removeAll()
                         observation = try await write(
-                            call, initial: edit, goal: Self.pinnedGoal(goal, requirements), scope: scope,
+                            call, initial: edit, goal: assignment.contentGoal, scope: scope,
                             tools: tools, progress: progress)
                         generatedContent = true
                         failedCalls.removeAll()
@@ -385,7 +366,7 @@ public struct WriterControlLoop: Sendable {
                     pending.remove(call.id)
                     let observationBudget = max(
                         0,
-                        (WriterBudget.context - WriterContextWindow.bytes(context.head)
+                        (WriterBudget.context - response.systemBytes
                             - response.text.utf8.count - 2048) / max(1, response.calls.count))
                     context.append(
                         .init(
@@ -419,42 +400,10 @@ public struct WriterControlLoop: Sendable {
         }
     }
 
-    /// The goal followed by every accepted requirement, used where one pinned message carries all of them.
-    static func pinnedGoal(_ goal: String, _ requirements: [String]) -> String {
-        ([goal] + requirements).joined(separator: "\n")
-    }
-
     /// Earlier delegations of the workspace an editing layer starts in, as labelled history messages.
     private static func earlierDelegations(_ layer: WriterLayer, tools: WriterTools) async throws -> [ChatMessage] {
         guard case .editing(let workspaceID) = layer, let workspaceID else { return [] }
         return try await tools.workspaceHistory?(workspaceID) ?? []
-    }
-
-    /// The fixed prompt and pinned requirements of a layer. The entry layer keeps each requirement as its own
-    /// user message; the editing layer pins them into the goal message, after any earlier-delegation history.
-    private static func layerContext(
-        _ layer: WriterLayer, goal: String, requirements: [String], tools: WriterTools, history: [ChatMessage]
-    ) throws -> WriterContextWindow {
-        switch layer {
-        case .workspaceEntry:
-            let messages =
-                [
-                    ChatMessage(
-                        role: .system,
-                        content: try WriterWorkspaceEntryPrompt.system(instructions: tools.entryInstructions))
-                ]
-                + ([goal] + requirements).map { ChatMessage(role: .user, content: $0) }
-            return WriterContextWindow(messages, pinned: Set([goal] + requirements))
-        case .editing(let workspaceID):
-            let pinned = pinnedGoal(goal, requirements)
-            let system = ChatMessage(
-                role: .system,
-                content: try WriterEditingPrompt.system(
-                    instructions: tools.editingInstructions, workspaceID: workspaceID))
-            return WriterContextWindow(
-                [system] + history + [.init(role: .user, content: pinned)], pinned: [pinned],
-                goalIndex: 1 + history.count)
-        }
     }
 
     /// "workspace_2 opened" for a transition receipt, or nil when it names no workspace.

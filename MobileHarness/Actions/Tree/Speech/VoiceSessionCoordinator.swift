@@ -1045,7 +1045,7 @@ public enum VoiceReplyCancellation {
 
         public func show(_ envelope: ActionOutputObservation) async {
             if case .control(let value) = envelope.kind,
-                value == "agent.cancelled" || value.hasPrefix("agent.error:") || value.hasPrefix("assistant.error:")
+                value == "agent.cancelled" || value.hasPrefix("agent.error:")
             {
                 await speechAudioStore?.cancel(
                     owner: .init(

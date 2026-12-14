@@ -133,6 +133,29 @@ The native presentation suite lacked a final summary despite the successful proc
 
 </details>
 
+### Agents consumer review on 2026-12-14
+
+The [consumer review](../requirements/technical/Typed-Node-Client.md#agents-consumer-cleanup) scanned 220 Swift files and parsed all 37 JSON resources. The six Agent.json configurations use version 17. Assistant starts with Expression, Device, UI, Speech and Task. Writer starts with Editor. ApplicationControl, Memory, SpeechPerception and VisionPerception declare no startup prompt paths. These selections govern the initial prompt, independently of internal Tool grants.
+
+| Scope | Swift files | Contracts checked |
+| --- | ---: | --- |
+| Root | 8 | The installed tree and business directory must have the same identity. A single installation supplies Shell and direct execution. |
+| Support | 75 | The manager validates root acquisition. Scheduled calls use the round handle. Direct calls use a bound Node client with the original FunctionRequest. Observation scopes have no executor. |
+| Assistant | 38 | Generation freezes the selected capabilities, binds per-session dependencies, admits XML calls and retains ordered round receipts. Terminal cleanup uses generic Agent controls. |
+| Writer | 37 | The fixed Tool projection and typed State reads remain independent of Assistant prompt loads. |
+| ApplicationControl | 21 | Authorized direct Tools preserve local attachments and correlated receipts. |
+| Memory | 10 | History requests submit identified Node requests and consume direct results. |
+| SpeechPerception | 16 | Resident detection uses the installed Node. Isolated diagnostics only publish observations and controls. |
+| VisionPerception | 15 | Vision services own processing. The role coordinates semantic events and camera requests. |
+
+No production Agent imports CallRuntime or ExecutionRuntime, implements ActionExecutionEngine or invokes the low-level scheduler queue. The [assembly](../../MobileHarness/Agents/Support/AgentRuntimeAssembly.swift) captures one installation. The [router](../../MobileHarness/Agents/Support/AgentOutputRouter.swift) dispatches AgentOutput without translating it to a duplicate enum. The audit retained ActionShellPrompt for rendering the current Shell guide, historical journal recovery for persisted conversations, platform speech error classification, and the bounded XML normalization described in the [generation guide](../../MobileHarness/Agents/Support/Core/Generation/README.md).
+
+The five [focused execution tests](../../Tests/Actions/Execution/AgentExecutionBoundaryTests.swift) passed. They cover absent execution ports, input termination, combined lease acquisition and cleanup failures, same-name round isolation and correlated delivery. The final ./scripts/check.sh exited successfully. The boundary checks, strict formatting, 28 Python tests, the 1,341-test integration group, 224 LiveRuntimeTests and plist checks passed. The full log contained 2,305 named passes and 51 explicit skips.
+
+NativePresentationTests did not report a final summary. The full log and individual reruns confirmed 13 of 14 listed tests, including all four WebKit cases. cameraNativeMetalDrawStopAndLayerHandoff logged its start without a terminal result even in isolated and serial runs. The process exit code was zero. Its outcome remains unconfirmed.
+
+All five ./scripts/build-ios.sh schemes passed. The app resource check verified 58 assets across six roles. The [production composition test](../../scripts/simulator/test-composition.sh) passed on an isolated simulator. The installation inventory contained 30 Nodes, 177 Actions, 65 States and 17 host addresses. The test exercised prompt expansion, request validation, settings readback, lifecycle transitions and rejection after shutdown. Research-tool regressions, real-model experiments and physical-device testing were outside this run.
+
 ## Findings
 
 | Boundary | Evidence and decision |

@@ -515,9 +515,7 @@ extension AssistantChatWorker {
         _ output: AgentOutput, for input: AgentInput, callID: String? = nil, terminalRound: String? = nil,
         failure: AgentFailureDiagnostic? = nil, independentOfRound: Bool = false
     ) -> Bool {
-        if case .control(let value) = output,
-            value == "agent.finished" || value == "agent.cancelled" || value.hasPrefix("agent.error:")
-        {
+        if output.terminalReason != nil {
             replyInputs.remove(input.id)
         }
         outputSequence += 1
