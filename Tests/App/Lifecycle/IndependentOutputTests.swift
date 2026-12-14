@@ -1,11 +1,12 @@
 import Actions
 import AgentCore
-import Agents
 import Foundation
 import Gateway
 import PlatformKit
 import StorageCore
 import Testing
+
+@testable import Agents
 
 private actor OutputRecord {
     var accepted: [UInt64] = []
@@ -23,17 +24,22 @@ private enum TrackingUnavailable: Error { case offline }
         stream.continuation.yield(
             OutputEnvelope(
                 source: .visionPerception, context: input.context,
-                output: .toolCall(ToolCall(id: UUID().uuidString, toolPath: "NexArm.aim")),
+                output: .nodeRequest(
+                    NodeInvocation(
+                        id: UUID().uuidString,
+                        request: .init(actionPath: .init(domain: "NexArm", module: "", function: "aim")))),
                 sequence: sequence, taskScope: input.taskScope))
     }
     stream.continuation.finish()
     let record = OutputRecord()
-    try await IndependentOutputWorkflow.consume(
-        stream.stream,
-        dispatch: { envelope in
-            if envelope.sequence == 1 { throw TrackingUnavailable.offline }
+    try await IndependentOutputWorkflow.consumeOutputs(stream.stream) { envelope in
+        // An ordinary Tool rejection is a reported outcome, not a transport failure.
+        if envelope.sequence == 1 {
+            await record.reject(envelope.sequence)
+        } else {
             await record.accept(envelope.sequence)
-        }, rejected: { envelope, _ in await record.reject(envelope.sequence) })
+        }
+    }
     #expect(await record.accepted == [2])
     #expect(await record.rejected == [1])
 }
@@ -45,17 +51,15 @@ private enum TrackingUnavailable: Error { case offline }
     stream.continuation.yield(
         OutputEnvelope(
             source: .visionPerception, context: input.context,
-            output: .toolCall(ToolCall(id: UUID().uuidString, toolPath: "NexArm.aim")),
+            output: .nodeRequest(
+                NodeInvocation(
+                    id: UUID().uuidString,
+                    request: .init(actionPath: .init(domain: "NexArm", module: "", function: "aim")))),
             taskScope: input.taskScope))
     stream.continuation.finish()
-    let record = OutputRecord()
     await #expect(throws: CancellationError.self) {
-        try await IndependentOutputWorkflow.consume(
-            stream.stream,
-            dispatch: { _ in throw CancellationError() },
-            rejected: { envelope, _ in await record.reject(envelope.sequence) })
+        try await IndependentOutputWorkflow.consumeOutputs(stream.stream) { _ in throw CancellationError() }
     }
-    #expect(await record.rejected.isEmpty)
 }
 
 @Test func failedGenerationJoinsNativeWorkAndAcceptsNextInputAcrossRoundSeals() async throws {
@@ -68,10 +72,14 @@ private enum TrackingUnavailable: Error { case offline }
     outputs.continuation.yield(
         OutputEnvelope(
             source: .assistant, context: failedInput.context,
-            output: .toolCall(ToolCall(id: UUID().uuidString, toolPath: "Fixture.read")),
+            output: .nodeRequest(
+                NodeInvocation(
+                    id: UUID().uuidString,
+                    request: .init(actionPath: .init(domain: "Fixture", module: "", function: "read")))),
             sequence: 1, roundID: UUID().uuidString, taskScope: failedInput.taskScope))
     let consumer = Task {
-        try await IndependentOutputWorkflow.consumeGeneration(outputs.stream) { envelope in
+        try await AssistantGenerationTransport.consume(outputs.stream) { envelope in
+            if case .actionsSubmitted = envelope.output { return }
             if envelope.sequence == 1 {
                 await record.accept(1)
                 started.continuation.yield(())
@@ -97,7 +105,10 @@ private enum TrackingUnavailable: Error { case offline }
         outputs.continuation.yield(
             OutputEnvelope(
                 source: .assistant, context: nextInput.context,
-                output: .toolCall(ToolCall(id: UUID().uuidString, toolPath: "Fixture.read")),
+                output: .nodeRequest(
+                    NodeInvocation(
+                        id: UUID().uuidString,
+                        request: .init(actionPath: .init(domain: "Fixture", module: "", function: "read")))),
                 sequence: callSequence, roundID: round, taskScope: nextInput.taskScope))
         outputs.continuation.yield(
             OutputEnvelope(
@@ -110,7 +121,12 @@ private enum TrackingUnavailable: Error { case offline }
             taskScope: nextInput.taskScope))
     outputs.continuation.finish()
     try await consumer.value
-    #expect(await record.accepted == [1, 2, 3, 4, 5, 6, 7])
+    let accepted = await record.accepted
+    #expect(accepted.prefix(2) == [1, 2])
+    #expect(accepted.sorted() == [1, 2, 3, 4, 5, 6, 7])
+    for (call, seal) in [(UInt64(3), UInt64(4)), (5, 6)] {
+        #expect(accepted.filter { $0 == call || $0 == seal } == [call, seal])
+    }
     #expect(await record.rejected == [1])
 }
 
@@ -163,7 +179,9 @@ private actor ProtocolDispatchGate {
         outputs.continuation.yield(
             OutputEnvelope(
                 source: .assistant, context: input.context,
-                output: .toolCall(ToolCall(id: UUID().uuidString, toolPath: path)),
+                output: .nodeRequest(
+                    NodeInvocation(
+                        id: UUID().uuidString, request: .init(actionPath: try #require(ActionIdentifier(path: path))))),
                 sequence: sequence, roundID: round, taskScope: input.taskScope))
     }
     for (sequence, output) in [
@@ -190,7 +208,8 @@ private actor ProtocolDispatchGate {
     }
     outputs.continuation.finish()
     let consumer = Task {
-        try await IndependentOutputWorkflow.consumeGeneration(outputs.stream) { envelope in
+        try await AssistantGenerationTransport.consume(outputs.stream) { envelope in
+            if case .actionsSubmitted = envelope.output { return }
             try await gate.dispatch(envelope.sequence, hold: envelope.sequence <= 4)
         }
     }
@@ -205,7 +224,7 @@ private actor ProtocolDispatchGate {
     await gate.release()
     try await consumer.value
     #expect(await gate.maximum == 4)
-    #expect((await gate.accepted).suffix(2) == [9, 10])
+    #expect((await gate.accepted).filter { $0 >= 9 }.sorted() == [9, 10])
 }
 
 @Test(.timeLimit(.minutes(1))) func suspendedActionAdmissionDoesNotBlockToolsAndSealJoinsBoth() async throws {
@@ -226,7 +245,10 @@ private actor ProtocolDispatchGate {
     outputs.continuation.yield(
         OutputEnvelope(
             source: .assistant, context: input.context,
-            output: .toolCall(ToolCall(id: UUID().uuidString, toolPath: "Fixture.read")),
+            output: .nodeRequest(
+                NodeInvocation(
+                    id: UUID().uuidString,
+                    request: .init(actionPath: .init(domain: "Fixture", module: "", function: "read")))),
             sequence: 2, roundID: round, taskScope: input.taskScope))
     outputs.continuation.yield(
         OutputEnvelope(
@@ -238,7 +260,8 @@ private actor ProtocolDispatchGate {
             taskScope: input.taskScope))
     outputs.continuation.finish()
     let consumer = Task {
-        try await IndependentOutputWorkflow.consumeGeneration(outputs.stream) { envelope in
+        try await AssistantGenerationTransport.consume(outputs.stream) { envelope in
+            if case .actionsSubmitted = envelope.output { return }
             try await gate.dispatch(envelope.sequence, hold: envelope.sequence == 1)
         }
     }
@@ -249,7 +272,7 @@ private actor ProtocolDispatchGate {
     #expect(!(await gate.accepted).contains(3))
     await gate.release()
     try await consumer.value
-    #expect((await gate.accepted).suffix(2) == [3, 4])
+    #expect((await gate.accepted).suffix(2).sorted() == [3, 4])
 }
 
 @Test(.timeLimit(.minutes(1))) func independentConsumersCancelAndJoinBothBranches() async throws {
@@ -270,10 +293,14 @@ private actor ProtocolDispatchGate {
     outputs.continuation.yield(
         OutputEnvelope(
             source: .assistant, context: input.context,
-            output: .toolCall(ToolCall(id: UUID().uuidString, toolPath: "Fixture.read")),
+            output: .nodeRequest(
+                NodeInvocation(
+                    id: UUID().uuidString,
+                    request: .init(actionPath: .init(domain: "Fixture", module: "", function: "read")))),
             sequence: 2, roundID: round, taskScope: input.taskScope))
     let consumer = Task {
-        try await IndependentOutputWorkflow.consumeGeneration(outputs.stream) { envelope in
+        try await AssistantGenerationTransport.consume(outputs.stream) { envelope in
+            if case .actionsSubmitted = envelope.output { return }
             try await gate.dispatch(envelope.sequence, hold: true)
         }
     }
@@ -295,7 +322,10 @@ private actor ProtocolDispatchGate {
         outputs.continuation.yield(
             OutputEnvelope(
                 source: .assistant, context: input.context,
-                output: .toolCall(ToolCall(id: UUID().uuidString, toolPath: "Fixture.read")),
+                output: .nodeRequest(
+                    NodeInvocation(
+                        id: UUID().uuidString,
+                        request: .init(actionPath: .init(domain: "Fixture", module: "", function: "read")))),
                 sequence: sequence, roundID: round, taskScope: input.taskScope))
     }
     outputs.continuation.yield(
@@ -304,7 +334,8 @@ private actor ProtocolDispatchGate {
             taskScope: input.taskScope))
     outputs.continuation.finish()
     let record = OutputRecord()
-    try await IndependentOutputWorkflow.consumeGeneration(outputs.stream) { envelope in
+    try await AssistantGenerationTransport.consume(outputs.stream) { envelope in
+        if case .actionsSubmitted = envelope.output { return }
         await record.accept(envelope.sequence)
     }
     let accepted = await record.accepted
@@ -331,7 +362,8 @@ private actor ProtocolDispatchGate {
             ),
             sequence: 1, roundID: round, taskScope: input.taskScope))
     let consumer = Task {
-        try await IndependentOutputWorkflow.consumeGeneration(outputs.stream) { envelope in
+        try await AssistantGenerationTransport.consume(outputs.stream) { envelope in
+            if case .actionsSubmitted = envelope.output { return }
             if envelope.sequence == 2 { throw TrackingUnavailable.offline }
             try await gate.dispatch(envelope.sequence, hold: true)
         }
@@ -341,7 +373,10 @@ private actor ProtocolDispatchGate {
     outputs.continuation.yield(
         OutputEnvelope(
             source: .assistant, context: input.context,
-            output: .toolCall(ToolCall(id: UUID().uuidString, toolPath: "Fixture.read")),
+            output: .nodeRequest(
+                NodeInvocation(
+                    id: UUID().uuidString,
+                    request: .init(actionPath: .init(domain: "Fixture", module: "", function: "read")))),
             sequence: 2, roundID: round, taskScope: input.taskScope))
     // Keep the producer open: the failing consumer must wake the owner on its own.
     await #expect(throws: TrackingUnavailable.offline) { try await consumer.value }
@@ -357,7 +392,13 @@ private actor ProtocolDispatchGate {
     let outputs = AsyncStream<OutputEnvelope>.makeStream(bufferingPolicy: .bufferingOldest(8))
     let gate = ProtocolDispatchGate()
     for (sequence, output) in [
-        (UInt64(1), AgentOutput.toolCall(ToolCall(id: UUID().uuidString, toolPath: "Fixture.read"))),
+        (
+            UInt64(1),
+            AgentOutput.nodeRequest(
+                NodeInvocation(
+                    id: UUID().uuidString,
+                    request: .init(actionPath: .init(domain: "Fixture", module: "", function: "read"))))
+        ),
         (
             2,
             .actionCall(
@@ -372,7 +413,8 @@ private actor ProtocolDispatchGate {
                 taskScope: input.taskScope))
     }
     let consumer = Task {
-        try await IndependentOutputWorkflow.consumeGeneration(outputs.stream) { envelope in
+        try await AssistantGenerationTransport.consume(outputs.stream) { envelope in
+            if case .actionsSubmitted = envelope.output { return }
             if envelope.sequence == 3 { #expect(await gate.active == 0) }
             try await gate.dispatch(envelope.sequence, hold: envelope.sequence <= 2)
         }
@@ -389,7 +431,10 @@ private actor ProtocolDispatchGate {
     outputs.continuation.yield(
         OutputEnvelope(
             source: .assistant, context: next.context,
-            output: .toolCall(ToolCall(id: UUID().uuidString, toolPath: "Fixture.read")),
+            output: .nodeRequest(
+                NodeInvocation(
+                    id: UUID().uuidString,
+                    request: .init(actionPath: .init(domain: "Fixture", module: "", function: "read")))),
             sequence: 4, roundID: nextRound, taskScope: next.taskScope))
     outputs.continuation.yield(
         OutputEnvelope(
@@ -398,5 +443,6 @@ private actor ProtocolDispatchGate {
     outputs.continuation.finish()
     try await consumer.value
     #expect(await gate.active == 0)
-    #expect((await gate.accepted).suffix(3) == [3, 4, 5])
+    #expect((await gate.accepted).suffix(3).first == 3)
+    #expect((await gate.accepted).suffix(2).sorted() == [4, 5])
 }

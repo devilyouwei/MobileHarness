@@ -1,3 +1,4 @@
+import Actions
 import AgentCore
 import Foundation
 import StorageCore
@@ -10,26 +11,55 @@ struct CameraCaptureWorkflow {
     }
     private var pending: Pending?
     private(set) var lastResult: ToolResult?
-    private static let permissions = [
-        "open", "close", "flip", "retry", "takePhoto", "savePhoto", "configure",
-    ].map {
-        InternalTool(
-            path: "Camera." + $0, required: $0 == "flip" ? ["facing"] : [],
-            optional: $0 == "configure"
-                ? ["mode", "delaySeconds", "flash", "zoom", "durationSeconds"]
-                : $0 == "savePhoto" ? ["previewID"] : [])
-    }
-    private static let videoPermissions = ["startRecording", "stopRecording", "saveVideo", "ignoreVideo"].map {
-        InternalTool(
-            path: "Camera." + $0, required: $0 == "startRecording" ? [] : ["recordingID"],
-            optional: [])
-    }
-    private static let perceptionPermissions = ["open", "close", "flip", "retry"].map {
-        InternalTool(path: "Camera." + $0 + "Vision", required: $0 == "flip" ? ["facing"] : [])
-    }
     static func runtimeCapabilities(_ capabilities: CapabilityRegistry) throws -> CapabilityRegistry {
-        try capabilities.adding(internalTools: permissions + perceptionPermissions + videoPermissions)
+        typealias Camera = Nodes.Camera.Members
+        let permissions: [InternalTool] = [
+            .init(Camera.open), .init(Camera.close), .init(Camera.flip), .init(Camera.retry),
+            .init(Camera.takePhoto, optional: []), .init(Camera.savePhoto), .init(Camera.configure),
+            .init(Camera.startRecording, optional: []), .init(Camera.stopRecording),
+            .init(Camera.saveVideo), .init(Camera.ignoreVideo), .init(Camera.openVision),
+            .init(Camera.closeVision), .init(Camera.flipVision), .init(Camera.retryVision),
+        ]
+        return try capabilities.adding(internalTools: permissions)
     }
+
+    private func tool(_ intent: CameraCaptureIntent) throws -> NodeInvocation {
+        typealias Camera = Nodes.Camera
+        let id = intent.requestID
+        switch intent.operation {
+        case .open: return Camera.open().identified(id: id)
+        case .close: return Camera.close().identified(id: id)
+        case .retry: return Camera.retry().identified(id: id)
+        case .perceptionOpen: return Camera.openVision().identified(id: id)
+        case .perceptionClose: return Camera.closeVision().identified(id: id)
+        case .perceptionRetry: return Camera.retryVision().identified(id: id)
+        case .flip, .perceptionFlip:
+            guard let facing = intent.facing else { throw CommunicationError.invalidPayload }
+            return intent.operation == .flip
+                ? Camera.flip(facing: facing.rawValue).identified(id: id)
+                : Camera.flipVision(facing: facing.rawValue).identified(id: id)
+        case .takePhoto: return Camera.takePhoto().identified(id: id)
+        case .savePhoto:
+            guard let preview = intent.previewID else { throw CommunicationError.invalidPayload }
+            return Camera.savePhoto(previewID: preview).identified(id: id)
+        case .configure:
+            guard let settings = intent.settings else { throw CommunicationError.invalidPayload }
+            return Camera.configure(
+                mode: settings.mode, delaySeconds: settings.delaySeconds,
+                flash: settings.flash, zoom: settings.zoom, durationSeconds: settings.durationSeconds
+            ).identified(id: id)
+        case .startRecording: return Camera.startRecording().identified(id: id)
+        case .stopRecording, .saveVideo, .ignoreVideo:
+            guard let recording = intent.recordingID else { throw CommunicationError.invalidPayload }
+            if intent.operation == .stopRecording {
+                return Camera.stopRecording(recordingID: recording).identified(id: id)
+            }
+            if intent.operation == .saveVideo { return Camera.saveVideo(recordingID: recording).identified(id: id) }
+            return Camera.ignoreVideo(recordingID: recording).identified(id: id)
+        case .cancel: throw CommunicationError.invalidPayload
+        }
+    }
+
     var requestID: String? { pending?.requestID }
     mutating func reset() { pending = nil }
     mutating func retire(_ id: String) {
@@ -70,28 +100,9 @@ struct CameraCaptureWorkflow {
                 && input.metadata.source == AgentID.assistant.rawValue
             guard human || assistant else { throw CommunicationError.unauthorized }
             guard pending == nil else { throw CommunicationError.capacityExceeded }
-            guard
-                let permission = (Self.permissions + Self.perceptionPermissions + Self.videoPermissions).first(where: {
-                    $0.path == intent.operation.actionPath
-                })
-            else {
-                throw CommunicationError.invalidPayload
-            }
-            var arguments = intent.facing.map { ["facing": $0.rawValue] } ?? [:]
-            if let settings = intent.settings {
-                arguments = [
-                    "mode": settings.mode, "delaySeconds": String(settings.delaySeconds), "flash": settings.flash,
-                    "zoom": String(settings.zoom), "durationSeconds": String(settings.durationSeconds),
-                ]
-            }
-            // Interactive commands release the role/UI slot once native recording starts.
-            if let id = intent.recordingID { arguments["recordingID"] = id }
-            if let id = intent.previewID { arguments["previewID"] = id }
-            let permitted = try permission.call(arguments)
-            let call = ToolCall(
-                id: intent.requestID, toolPath: permitted.toolPath, scalarArguments: permitted.scalarArguments)
+            let call = try tool(intent)
             pending = Pending(requestID: intent.requestID, input: input)
-            return (.toolCall(call), input)
+            return (.nodeRequest(call), input)
         default: throw CommunicationError.invalidPayload
         }
     }

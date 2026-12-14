@@ -6,12 +6,14 @@ Shared chat code builds model requests, renders prompt resources, consumes provi
 
 ## Responsibilities and boundaries
 
+AgentChatContextBuilder receives one sampled snapshot. It derives the Markdown, manifest, State paths and provider media from the same values without looking up a role or sampling again.
+
 Shared Chat adapts ModelKit requests/events, records request evidence, renders immutable templates, validates communication projections and transforms neutral messages/results. It owns no Assistant conversation state, Decision policy, foreground Task, Writer notifications, role speech producer or role lifecycle. Those belong to [Assistant](../../Assistant/README.md) and other role owners.
 
 | File | Responsibility |
 | --- | --- |
 | [AgentChatDriver.swift](AgentChatDriver.swift) | Provider-session consumption, bounded text/native streams, timing and joined cleanup. |
-| [AgentChatContextBuilder.swift](AgentChatContextBuilder.swift) | actionTreeProjection renders a role's Actions publication, returning the tree Markdown, the call manifest and the State media manifests separately so the role can place its own sections between them. Also owns message budgeting, complete native call/result groups, State image projection and the Observations projection (`observationEntry`, `nativeToolObservation`, `observationFields`) for the Observations message. |
+| [AgentChatContextBuilder.swift](AgentChatContextBuilder.swift) | actionTreeProjection adapts a sampled Actions snapshot, returning the tree Markdown, the call manifest and the State media manifests separately so the role can place its own sections between them. Also owns message budgeting, complete native call/result groups, State image projection and the Observations projection (`observationEntry`, `nativeToolObservation`, `observationFields`) for the Observations message. |
 | [AgentModelRequestRecording.swift](AgentModelRequestRecording.swift) | Neutral request/event and HTTP transport evidence passed to an injected recorder. |
 | [AgentPrompts.swift](AgentPrompts.swift) | Locale-aware bundled template loading, rendering, caching and release. |
 

@@ -37,9 +37,7 @@ import UI
         let storage = registry.storage()
         let files = storage.files
         let uiContainer = registry.ui()
-        let presentation = registry.cameraPresentation()
         let platform = registry.platform()
-        let camera = platform.vision.camera
         let model = registry.model()
         let gateway = registry.gateway()
         let actionAssembly = ApplicationActionAssembly(language: language)
@@ -73,15 +71,14 @@ import UI
                         media: storage.database.media,
                         devices: storage.database.devices,
                         listeningDialogs: storage.database.listeningDialogs)
-                }, files: files, camera: camera,
-                cameraPresentation: presentation,
+                }, files: files,
                 cameraUI: uiContainer.camera, albumUI: uiContainer.album, windows: uiContainer.windows,
                 island: uiContainer.island,
                 cameraAccess: AppCameraAccess(hosts.camera),
                 deviceAccess: AppDeviceAccess(hosts.device),
                 facades: hosts.facades,
                 audio: platform.audio,
-                languageModels: model.language, speechModels: model.speech, visionModels: model.vision,
+                languageModels: model.language, speechModels: model.speech,
                 modelArtifacts: model.artifacts,
                 language: { language().rawValue })
         }

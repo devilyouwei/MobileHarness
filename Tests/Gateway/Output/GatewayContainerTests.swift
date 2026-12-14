@@ -35,6 +35,7 @@ enum GatewayTestError: Error { case cleanup }
 struct GatewayFixtureModule: CapabilityModule { let definitions: [ActionFunction] }
 
 actor ActionFeedbackReceiver: Agent {
+    init(descriptor: AgentDescriptor) { self.descriptor = descriptor }
     nonisolated let descriptor: AgentDescriptor
     init(id: AgentID = .assistant) {
         descriptor = .init(

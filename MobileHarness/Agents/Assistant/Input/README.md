@@ -1,6 +1,8 @@
 # Assistant input
 
-Assistant input admission groups eligible signals into batches and decides when to start, continue or interrupt a reply. Listening consent and quiet-mode exit have dedicated gates. A received terminal task publication closes its matched delegation. A send-time admission error returns to the calling workflow, as do local execution callbacks.
+Admission reads the installed Speech Node’s speaking policy independently of the role’s prompt selection.
+
+Assistant input admission groups eligible signals into batches and decides when to start, continue or interrupt a reply. Listening consent and quiet-mode exit have dedicated gates. Chat and signal admission open the bound Action session. The worker reads Speech.States.speaking from that session before generation. The sessionless provider fixture uses its listening controller when present. A received terminal task publication closes its matched delegation. A send-time admission error returns to the calling workflow, as do local execution callbacks.
 
 On UI listening revocation the Assistant removes undispatched speech finals, retires the capture and closes its continuation wait. After reopening, finals must match the current capture. Typed inputs remain eligible.
 
@@ -32,6 +34,8 @@ AssistantDecisionQueue retains at most 32 unsettled jobs, including the current 
 AssistantInputDecision owns at most one inference worker and one waiting attempt per local or cloud lane. A replacement waits for complete ModelKit cleanup within its deadline. Attempt IDs fence cancellation, timeout and late results. Model switching and root shutdown join the retained worker.
 
 ## Speech activity and listening Signals
+
+Wake matches must agree with the Speech.WakeName profile revision, live session, utterance and capture generation. A pending acknowledgement retains the revision across interruption cleanup. Before publishing independent playback the worker samples the profile again and verifies the revision, file ID and listening policy. The quiet timeout comes from a separate State so VAD progress does not load the stored templates.
 
 SpeechPerception publishes capture, recognition and keyword observations and committed listening policy through Gateway within the interaction session. Their contracts are defined in [Support/Communication](../../Support/Communication/README.md).
 

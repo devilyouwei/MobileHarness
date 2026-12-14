@@ -289,7 +289,7 @@ for retired in ('Tools', 'Actions/Compatibility'):
 for source in (ROOT / 'MobileHarness').rglob('*.swift'):
     if re.search(r'\bimport\s+(?:Tools|ToolRuntime)\b', source.read_text()):
         errors.append(f'Retired compatibility import: {source.relative_to(ROOT)}')
-for path in ('Actions/Support/Function/ActionDeadline.swift', 'Actions/Support/Call/ToolExecutor.swift'):
+for path in ('Actions/Support/Function/ActionDeadline.swift', 'Actions/ActionsContainer.swift'):
     content = (ROOT / 'MobileHarness' / path).read_text()
     if ('CooperativeExecution.run' not in content and 'FunctionExecutor.perform' not in content) or 'withThrowingTaskGroup' in content:
         errors.append(f'Execution lifetime must use the shared ActionRuntime mechanism: {path}')
@@ -553,20 +553,18 @@ for retired in ('ActionModules.swift', 'ToolModules.swift'):
     if (actions_root / retired).exists():
         errors.append(f'Production catalogs must use CapabilityModules instead of {retired}')
 assembly = (actions_root / 'Composition/BehaviorAssembly.swift').read_text()
-if 'CapabilityModules.builtIn' not in assembly or 'CapabilityCatalog(modules:' not in assembly or 'bindings.actions' not in assembly or 'bindings.tools' not in assembly or 'BehaviorProtocolBindings.bind' not in assembly:
-    errors.append('BehaviorAssembly must project both registries from one business-domain catalog')
+host_assembly = (actions_root / 'Composition/ActionsBusinessAssembly.swift').read_text()
+catalog_source = (actions_root / 'Composition/CapabilityModules.swift').read_text()
+if 'CapabilityModules.install(bindings)' not in host_assembly or 'func builtIn(' in catalog_source:
+    errors.append('Install compiled App bindings through the validated catalog')
+if 'CapabilityCatalog(modules:' not in assembly or 'FunctionRegistry(definitions: catalog.definitions)' not in assembly or 'exposed(as: [.tool])' not in assembly or 'BehaviorProtocolBindings.bind' not in assembly:
+    errors.append('BehaviorAssembly must project both routes from one business-domain catalog')
 policy_binding = (actions_root / 'Composition/BehaviorProtocolBindings.swift').read_text()
 if any(re.search(rf'\b{re.escape(entry.stem)}\b', policy_binding) for entry in tree_root.rglob('*ActionApp.swift')):
     errors.append('Tool result policies must be discovered without naming concrete Apps in the binder')
 navigation_observer = (tree_root / 'UI/Navigation/UINavigationObservation.swift').read_text()
 if re.search(r'\bUIContainer\b', navigation_observer):
     errors.append('The navigation State reader must receive only read access to approved facts')
-# Generic Support cannot depend on concrete production catalogs or own native services.
-for source in (actions_root / 'Support').rglob('*.swift'):
-    if 'Contracts' in source.relative_to(actions_root / 'Support').parts:
-        continue
-    if source.name != 'ActionLocalization.swift' and source.resolve() not in target_sources(targets['ExecutionRuntime']) | target_sources(targets['CallRuntime']):
-        errors.append(f'Business implementation in shared Action Support: {source.relative_to(ROOT)}')
 for relative in ('Composition/CapabilityModules.swift', 'Tree/Speech/SpeechActionApp.swift', 'Tree/UI/UIActionApp.swift'):
     if re.search(r'as\? any \w+Capability', (actions_root / relative).read_text()):
         errors.append(f'Catalog must inject capabilities explicitly: {relative}')
@@ -676,6 +674,21 @@ for source in (ROOT / 'MobileHarness').rglob('*.swift'):
     widget_entry = source == ROOT / 'MobileHarness/UI/Components/Island/IslandActivityWidget.swift'
     if len(owners) != (0 if host_source or widget_entry else 1):
         errors.append(f'Unexpected source owners {owners}: {source.relative_to(ROOT)}')
+# Only the localization reader needs the Actions bundle. Keep the other Support mechanisms isolated.
+support_root = actions_root / 'Support'
+support_targets = {
+    'ActionLocalization.swift': 'Actions',
+    'Call': 'CallRuntime',
+    'Contracts': 'FunctionContracts',
+    'Function': 'ExecutionRuntime',
+    'Execution': 'ExecutionRuntime',
+    'Shell': 'ExecutionRuntime',
+}
+for source in support_root.rglob('*.swift'):
+    expected = support_targets.get(source.relative_to(support_root).parts[0])
+    actual = source_owners.get(source.resolve(), [])
+    if not expected or actual != [expected]:
+        errors.append(f'Unexpected Actions Support target for {source.relative_to(ROOT)}: {actual}, expected {expected}')
 for root in ('UI', 'PlatformKit', 'ModelKit', 'Storage'):
     for source in (ROOT / 'MobileHarness' / root).rglob('*.swift'):
         if imported_modules(source.read_text()) & {'AgentBindings', 'ActionBindings', 'AppLifecycle'}:
@@ -725,10 +738,12 @@ for source in (ROOT / 'MobileHarness/Agents/Memory').rglob('*.swift'):
     if source.resolve() in integration_sources:
         continue
     imports = set(re.findall(r'\bimport\s+(\w+)', source.read_text()))
-    allowed = {'Foundation', 'AgentCore', 'ModelKit', 'StorageChat', 'StorageCore'} if source.name == 'ConversationTitleGenerator.swift' else {'Foundation', 'AgentCore', 'ModelKit', 'StorageChat', 'StorageCore'}
+    allowed = {'Foundation', 'AgentCore', 'ModelKit', 'StorageChat', 'StorageCore'}
+    if source.name == 'MemoryHistoryWorkflow.swift':
+        allowed.add('Actions')
     if imports - allowed:
         errors.append(f'Unexpected memory computation/coordination imports: {source.relative_to(ROOT)}')
-    if source.name == 'ConversationTitleGenerator.swift' and re.search(r'\.(?:setTitle|startNew|deleteArchived)\(|\b(?:Gateway|ActionCall|ToolCall)\b', source.read_text()):
+    if source.name == 'ConversationTitleGenerator.swift' and re.search(r'\.(?:setTitle|startNew|deleteArchived)\(|\b(?:Gateway|ActionCall|NodeInvocation)\b', source.read_text()):
         errors.append('Title computation cannot execute mutations or calls')
 # Typed history content belongs to business Agents; framework input stays domain-neutral.
 history_agent = '\n'.join(p.read_text() for p in (ROOT / 'MobileHarness/Agents/Memory').rglob('*.swift'))
@@ -782,7 +797,7 @@ runtime = (ROOT / 'MobileHarness/Agents/AgentRuntime.swift').read_text()
 if 'synchronizeAgentControl' in runtime or 'initiallyUnavailableResources' in runtime:
     errors.append('Bluetooth recovery must not bind scheduler admission or queue cleanup')
 # Resource takeover is generic execution policy; concrete tracking priority stays in composition.
-resource_coordinator = (ROOT / 'MobileHarness/Actions/Support/Shell/Resources/ResourceCoordinator.swift').read_text()
+resource_coordinator = (ROOT / 'MobileHarness/Actions/Support/Execution/ResourceCoordinator.swift').read_text()
 if re.search(r'\.(?:assistant|photographer)\b|nexarm\.', resource_coordinator):
     errors.append('ResourceCoordinator contains concrete Agent/device takeover policy')
 if re.search(r'\bfaulted\b|func recover\(', resource_coordinator):
@@ -813,8 +828,8 @@ if 'camera.shutdown()' in assembly or 'bluetooth.setForeground(' in assembly:
 app_scene = (ROOT / 'MobileHarness/App/Composition/AppComposition.swift').read_text()
 if 'actions.setCameraVisible(' in app_scene:
     errors.append('Home navigation must not control camera window capture')
-agent_gateway = (ROOT / 'MobileHarness/Agents/Support/AgentGatewayAssembly.swift').read_text()
-if 'GatewayContainer' in agent_gateway or '.configureExecution(' in agent_gateway:
+agent_runtime_assembly = (ROOT / 'MobileHarness/Agents/Support/AgentRuntimeAssembly.swift').read_text()
+if 'GatewayContainer' in agent_runtime_assembly or '.configureExecution(' in agent_runtime_assembly:
     errors.append('Agents must not configure Gateway roots')
 bluetooth_binding = (ROOT / 'MobileHarness/App/Composition/ServiceFactories.swift').read_text()
 # Composition supplies concrete camera/UI instances; consumers only use injected ports.
@@ -998,7 +1013,7 @@ for source in (ROOT / 'MobileHarness').rglob('*.swift'):
 support = ROOT / 'MobileHarness/Agents/Support'
 if not (support / 'AgentConfigurations.swift').is_file():
     errors.append('Missing Support configuration helper: AgentConfigurations.swift')
-for filename in ('AgentActionSessions.swift', 'AgentFixedTaskCoordinator.swift'):
+for filename in ('AgentPromptRegistry.swift', 'AgentFixedTaskCoordinator.swift'):
     if not (support / 'Context' / filename).is_file():
         errors.append(f'Task context/lifecycle must belong to Context: {filename}')
 for filename in ('AgentSkillLoader.swift', 'AgentTaskSkillState.swift'):
@@ -1007,7 +1022,7 @@ for filename in ('AgentSkillLoader.swift', 'AgentTaskSkillState.swift'):
 for source in (support / 'Communication').glob('*.swift'):
     if source.resolve() in integration_sources:
         continue
-    if re.search(r'\b(?:AgentContextRepository|AgentActionSessions|AgentFixedTaskCoordinator|AgentConfigurations)\b', source.read_text()):
+    if re.search(r'\b(?:AgentContextRepository|AgentPromptRegistry|AgentFixedTaskCoordinator|AgentConfigurations)\b', source.read_text()):
         errors.append(f'Communication content cannot own resources or context lifecycle: {source.name}')
 
 # Physical consolidation preserves distinct framework/contracts/capability/persistence layers.
@@ -1024,8 +1039,7 @@ for layer, allowed in {
         imports = set(re.findall(r'\bimport\s+(\w+)', source.read_text()))
         # The Actions adapter and the selection state over FunctionContracts directory types.
         context_extras = {
-            'AgentActionSessions.swift': {'Actions', 'FunctionContracts', 'Synchronization'},
-            'AgentPromptSelection.swift': {'FunctionContracts'},
+            'AgentPromptRegistry.swift': {'Actions', 'FunctionContracts', 'Synchronization'},
         }
         source_allowed = allowed | (context_extras.get(source.name, set()) if layer == 'Context' else set())
         if imports - source_allowed:
@@ -1038,7 +1052,7 @@ for source in (support / 'Chat').glob('*.swift'):
 for name in ('AgentConfigurations.swift', 'CapabilityCoverage.swift', 'RuntimeLogProjection.swift'):
     if re.search(r'\b(?:WriterLocalTools|InputDecision\w*|InputDisposition)\b', (support / name).read_text()):
         errors.append(f'Shared mechanism must receive role declarations/presentation externally: {name}')
-for name in ('AgentHostBindings.swift', 'AgentGatewayPorts.swift'):
+for name in ('AgentHostBindings.swift', 'AgentRuntimePorts.swift'):
     if not (ROOT / 'MobileHarness/Agents' / name).is_file() or (support / name).exists():
         errors.append(f'Module composition contract must belong to Agents root: {name}')
 
@@ -1124,7 +1138,9 @@ for name, filename in (
     if set(imports) - {'Foundation', 'ModelKit', 'OSLog'}:
         errors.append(f'{name} must not import transport, UI or device modules')
 for source in (ROOT / 'MobileHarness/Agents').rglob('*.swift'):
-    if re.search(r'\.(?:synthesize|transcribe|detectVoiceActivity|openAcousticStream|openKeywords)\s*\(', source.read_text()):
+    # Generated request factories only build typed arguments. Provider methods remain forbidden.
+    code = re.sub(r'\bSpeech\.(?:Synthesis\.synthesize|Recognition\.transcribe)\s*\(', 'node_request(', source.read_text())
+    if re.search(r'\.(?:synthesize|transcribe|detectVoiceActivity|openAcousticStream|openKeywords)\s*\(', code):
         errors.append(f'Speech provider sessions belong to Actions/Tree/Speech: {source.relative_to(ROOT)}')
 if (speech_root / 'LiveSpeechInput.swift').exists():
     errors.append('Obsolete LiveSpeechInput must not duplicate SpeechRecognitionTurn')
@@ -1156,9 +1172,12 @@ for source in tree_root.glob('*/Support/*Module.swift'):
     if ': CapabilityModule' in source.read_text() and 'public var definitions:' not in source.read_text():
         errors.append(f'Domain lacks canonical executable catalog: {source.relative_to(ROOT)}')
 
-for registry in ('ActionRegistry.swift', 'ToolRegistry.swift'):
-    if 'definition.validate()' not in (ROOT / 'MobileHarness/Actions/Support/Call' / registry).read_text():
-        errors.append(f'Registry must use shared executable metadata validation: {registry}')
+for retired in ('ActionRegistry', 'ToolRegistry', 'ActionExecutor', 'ToolExecutor', 'ActionInvocation',
+                'ActionRequest', 'ToolRequest', 'ActionBindingModule', 'ToolModule', 'ActionDispatcher'):
+    if any((ROOT / 'MobileHarness').rglob(retired + '.swift')):
+        errors.append(f'Retired call adapter recreated: {retired}')
+if 'function.validate()' not in (ROOT / 'MobileHarness/Actions/Support/Function/FunctionRegistry.swift').read_text():
+    errors.append('Function registration must validate executable metadata')
 if targets['Agents'].get('path') != 'MobileHarness/Agents':
     errors.append('Agents must own its sources and packaged assets under MobileHarness/Agents')
 agent_root = ROOT / 'MobileHarness/Agents'
@@ -1251,10 +1270,10 @@ for directory in ('ModelKit', 'PlatformKit'):
 if (ROOT / 'MobileHarness/Types/Audio/MicrophoneFrame.swift').exists():
     raise SystemExit('MicrophoneFrame must be owned by PlatformKit')
 for source in integration_sources:
-    if source.name == 'PoseInferenceWorkflow.swift' or source == ROOT / 'MobileHarness/Actions/Tree/Speech/Detection/SpeechInputSession.swift':
+    if source == ROOT / 'MobileHarness/Actions/Tree/Vision/Pose/PoseInferenceSession.swift' or source == ROOT / 'MobileHarness/Actions/Tree/Speech/Detection/SpeechInputSession.swift':
         continue
     if re.search(r'\bImageFrame\s*\(|\bStreamingMonoPCMResampler\s*\(', source.read_text()):
-        raise SystemExit(f'Model input preparation belongs to VisionPerception or Speech.Detection: {source.relative_to(ROOT)}')
+        raise SystemExit(f'Model input preparation belongs to Vision.Pose or Speech.Detection: {source.relative_to(ROOT)}')
 if 'resolveImage:' in (ROOT / 'MobileHarness/Agents/AgentContainer.swift').read_text():
     raise SystemExit('App must not inject model image conversion into VisionPerception')
 print('SDK-owned values and caller-owned model input adaptation passed.')
@@ -1267,7 +1286,7 @@ for source in (ROOT / 'MobileHarness/Agents/Support/Core/Input').rglob('*.swift'
         raise SystemExit(f'Agent-domain value in generic input contracts: {source.relative_to(ROOT)}')
 for name, path in [
     ('SpeechPhase', 'Actions/Tree/Speech/Detection/SpeechInput.swift'),
-    ('PoseObservation', 'Actions/Tree/NexArm/Tracking/PoseObservation.swift'),
+    ('PoseObservation', 'Actions/Tree/Vision/Pose/PoseObservation.swift'),
 ]:
     source = ROOT / 'MobileHarness' / path
     if not source.is_file() or not re.search(r'\b(?:struct|enum) ' + name + r'\b', source.read_text()):
@@ -1377,8 +1396,25 @@ if 'typealias FailureCode = ActionExecutionFailureCode' not in tool_contract or 
     raise SystemExit('Tools require independent bounded producer failure codes.')
 print('Latest Bluetooth status and independent Tool failure codes pass.')
 
+for retired in (actions_root / 'Support/Contracts/ActionSession.swift',
+                actions_root / 'Support/Contracts/ActionContext.swift',
+                ROOT / 'MobileHarness/Agents/Support/Context/AgentPromptSelection.swift'):
+    if retired.exists():
+        raise SystemExit(f'{retired.name} duplicates shared Actions ownership.')
+if 'func session(' in (actions_root / 'ActionsContainer.swift').read_text():
+    raise SystemExit('ActionsContainer exposes a shared root and Shell. Bind prompt context on the root Channel.')
+
 # Returning Tool feedback must not use the public external Signal entry point.
 tool_dispatch_source = (ROOT / 'MobileHarness/Agents/Support/Execution/ToolDispatcher.swift').read_text()
+if 'node.call(request)' not in tool_dispatch_source:
+    raise SystemExit('Authorized model and Swift requests must enter NodeClient.call.')
+for source in (ROOT / 'MobileHarness/Agents').rglob('*.swift'):
+    if re.search(r'\b(?:CapabilityTree|ActionShell)\s*\(', source.read_text()):
+        raise SystemExit(f'{source.name} must use the installed Actions tree and Shell.')
+    if re.search(r'\b(?:ActionContext|ActionSession|AgentActionSessions|runsInSession|sessionCommands)\b', source.read_text()):
+        raise SystemExit(f'{source.name} uses an obsolete Actions context or dispatch route.')
+    if re.search(r'\b(?:ToolCall|callTool|callInternalTool)\b|\bexecutor\.execute\s*\(|\bFunctionInvocation\s*\(', source.read_text()):
+        raise SystemExit(f'{source.name} bypasses scoped Node calls or uses a retired Tool interface.')
 if 'feedback.deliverToolResult(' not in tool_dispatch_source:
     raise SystemExit('Returning Tool feedback must use captured-owner runtime admission.')
 output_envelope_source = (ROOT / 'MobileHarness/Agents/Support/Core/Output/OutputEnvelope.swift').read_text()
@@ -1680,11 +1716,12 @@ if re.search(r'\.present\(|uiHome\.conversation', perception):
         errors.append('SpeechPerception must present microphone measurements through Actions')
 if (support / 'NativePerceptionInputs.swift').exists():
     errors.append('Native perception processing must belong to the owning role directory')
-for path, port in (
-    ('VisionPerception/Workflow/PoseInferenceWorkflow.swift', 'CameraFrameObserving'),
-):
-    if port not in (ROOT / 'MobileHarness/Agents' / path).read_text():
-        errors.append(f'Perception role must inject its read-only native capability: {path}')
+pose_session = ROOT / 'MobileHarness/Actions/Tree/Vision/Pose/PoseInferenceSession.swift'
+if 'CameraFrameObserving' not in pose_session.read_text():
+    errors.append('Vision.Pose must consume the read-only frame source')
+for source in (ROOT / 'MobileHarness/Agents/VisionPerception').rglob('*.swift'):
+    if re.search(r'\b(?:import (?:PlatformKit|ModelKit)|CameraFrameObserving|estimatePose|CVPixelBuffer)\b', source.read_text()):
+        errors.append(f'Native vision processing belongs to Actions: {source.relative_to(ROOT)}')
 # Direct input and execution ownership, including the previously exceptional entry points.
 if re.search(r'homeInputs|submitControl|startRoles|stopRoles|runtime\.startInteraction|func toggleVoice', coordinator):
     errors.append('Voice execution must not create roles or publish UI requests')
@@ -1772,17 +1809,17 @@ for owner, names in {
     'Memory/Input': ('MemoryHistoryIntent.swift', 'HistoryInputAdmission.swift'),
     'Memory/Output': ('HistoryOutputDispatch.swift',),
     'VisionPerception/Input': ('CameraCaptureInputs.swift',),
-    'VisionPerception/Workflow': ('CameraRequestContext.swift', 'PoseInferenceContext.swift'),
+    'VisionPerception/Workflow': ('CameraRequestContext.swift',),
     'SpeechPerception/Input': ('SpeechListeningInputs.swift',),
     'SpeechPerception': ('VoiceInteractionSession.swift', 'VoiceInteractionBindings.swift'),
     'Writer/Workflow': ('WriterToolProjection.swift', 'WriterToolRouting.swift', 'WriterLocalTools.swift'),
     'Writer/Workflow/ControlLoop': ('WriterControlLoop.swift', 'WriterLayer.swift'),
     'Writer/Workflow/Editing': ('WriterContentGeneration.swift', 'WriterEditingOperations.swift'),
     'Writer/Workflow/WorkspaceEntry': ('WriterWorkspaceTransitions.swift',),
-    'Support/Context': ('AgentActionSessions.swift', 'AgentPromptSelection.swift'),
+    'Support/Context': ('AgentPromptRegistry.swift',),
     'Support/Communication': ('AgentPeerOutput.swift', 'AgentPeerTransport.swift'),
     'Support/Execution': (
-        'ActionDispatcher.swift', 'AgentExecutionFeedbackDelivery.swift', 'AgentExecutionPort.swift',
+        'AgentExecutionFeedbackDelivery.swift', 'AgentExecutionPort.swift',
         'ExecutionProjections.swift', 'ExecutionRouter.swift', 'OutputExecutionResult.swift', 'ToolDispatcher.swift',
     ),
 }.items():
@@ -1810,7 +1847,7 @@ print('Support ownership, retired policies and fixed Memory commit confirmation 
 
 # Shared mechanisms never decode concrete role business schemas or construct the application graph.
 for source in support.glob('*.swift'):
-    if source.name not in {'ActionExecutionTransport.swift', 'AgentConfigurations.swift', 'AgentUIRequests.swift', 'ContainerInputMetrics.swift', 'AgentModelImage.swift', 'ContainerFailureChannel.swift', 'AgentContainerLifecycle.swift', 'RuntimeLogProjection.swift', 'AgentRuntimeLogWorkflow.swift', 'AgentGatewayAssembly.swift', 'AgentOutputRouter.swift', 'AgentTriggerRuntime.swift', 'CapabilityCoverage.swift', 'IndependentOutputWorkflow.swift'}:
+    if source.name not in {'AgentIslandPublication.swift', 'AgentConfigurations.swift', 'AgentUIRequests.swift', 'ContainerInputMetrics.swift', 'AgentModelImage.swift', 'ContainerFailureChannel.swift', 'AgentContainerLifecycle.swift', 'RuntimeLogProjection.swift', 'AgentRuntimeLogWorkflow.swift', 'AgentRuntimeAssembly.swift', 'AgentOutputRouter.swift', 'AgentTriggerRuntime.swift', 'CapabilityCoverage.swift', 'IndependentOutputWorkflow.swift'}:
         raise SystemExit(f'Concrete assembly in Agent Support: {source.relative_to(ROOT)}')
 for source in list((support / 'Chat').glob('*.swift')) + [(support / 'Communication/AgentTasks.swift')]:
     if re.search(r'\b(?:AssistantSessionControl|CameraCaptureIntent|MemoryHistoryIntent|AppInteractionIntent|ModelResourceIntent|ProviderSettingsIntent|ProviderDiscoveryIntent)\b', source.read_text()):

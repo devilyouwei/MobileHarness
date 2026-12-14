@@ -62,18 +62,17 @@ public struct InternalTool: Sendable {
     public let requiredParameters: Set<String>
     public let optionalParameters: Set<String>
 
+    package init(_ declaration: ActionDeclaration, required: Set<String>? = nil, optional: Set<String>? = nil) {
+        let keys = declaration.parameters
+        self.init(
+            path: declaration.path.description, required: required ?? Set(keys.filter(\.required).map(\.name)),
+            optional: optional ?? Set(keys.filter { !$0.required }.map(\.name)))
+    }
+
     public init(path: String, required: Set<String> = [], optional: Set<String> = []) {
         self.path = path
         requiredParameters = required
         optionalParameters = optional
     }
 
-    public func call(_ arguments: [String: String]) throws -> ToolCall {
-        try call(scalarArguments: arguments.mapValues(ActionArgumentValue.string))
-    }
-
-    public func call(scalarArguments: [String: ActionArgumentValue]) throws -> ToolCall {
-        try CapabilityRegistry.validate(scalarArguments, required: requiredParameters, optional: optionalParameters)
-        return ToolCall(id: UUID().uuidString, toolPath: path, scalarArguments: scalarArguments)
-    }
 }

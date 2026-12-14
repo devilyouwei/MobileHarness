@@ -39,7 +39,7 @@ States: `History.presentation`.
 
 [Reading](Reading/) — Read services project conversation records through injected history ports.
 
-[HistoryActionApp](HistoryActionApp.swift) declares the public members. [HistoryWorkflowBinding](HistoryWorkflowBinding.swift) configures the native workflow with the History page size, dialog identity parser and busy-error mapping. Composition supplies its request handlers.
+[HistoryActionApp](HistoryActionApp.swift) declares the public members and the private readFull Tool. The latter consumes the original native request attachment through HistoryReadAdapter. [HistoryWorkflowBinding](HistoryWorkflowBinding.swift) configures the native workflow with the History page size, dialog identity parser and busy-error mapping. Composition supplies its request handlers.
 
 ## Business contracts
 

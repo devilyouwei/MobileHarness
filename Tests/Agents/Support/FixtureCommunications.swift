@@ -1,5 +1,6 @@
 import AgentCore
 import Foundation
+import ModelKit
 import StorageChat
 import StorageCore
 
@@ -94,20 +95,22 @@ extension AssistantChatWorker {
 extension SpeechPerceptionAgent {
     func bind(_ port: AgentMessaging) async throws { try await FixtureCommunicationStreams.bind(self, port: port) }
 }
-// Only isolated transport fixtures register the pose worker as a synthetic producer.
-extension PoseInferenceWorkflow: Agent {
-    public nonisolated var descriptor: AgentDescriptor {
-        AgentDescriptor(
-            category: .perception, id: .visionPerception, name: "Pose fixture", inputs: [],
-            outputs: [.communication, .control, .toolCall],
-            capabilities: try! Self.runtimeCapabilities())
-    }
-
+extension VisionFixture {
     func bind(_ port: AgentMessaging) async throws { try await FixtureCommunicationStreams.bind(self, port: port) }
 }
 
 /// Explicit synthetic native-call role; its fixture catalog is independent of production Skill loading.
-struct FixtureNativeChatState: AssistantChatState {
+struct FixtureNativeChatState: AssistantChatState, AssistantProviderCatalog {
+    static func definitions(for registry: CapabilityRegistry, using chat: any ChatCapability) async throws
+        -> [ChatToolDefinition]
+    {
+        guard await chat.supportsToolCalls else { return [] }
+        return try registry.tools.compactMap { registration in
+            guard let definition = registration.definition else { return nil }
+            return try ChatToolDefinition(declaration: JSONEncoder().encode(definition))
+        }
+    }
+
     static let agentID = AgentID.assistant
     static let configurationName = "Assistant"
     static func runtimeCapabilities(_ capabilities: CapabilityRegistry) throws -> CapabilityRegistry {

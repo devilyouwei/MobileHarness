@@ -1,3 +1,4 @@
+import Actions
 import AgentCore
 import Foundation
 import FunctionContracts
@@ -10,7 +11,7 @@ import Testing
     let configuration = try AgentConfigurations.load(named: "Assistant")
     #expect(configuration.version == 17 && configuration.agentID == .assistant)
     #expect(configuration.capabilities.actions.isEmpty && configuration.capabilities.tools.isEmpty)
-    let startup = Set(try AgentConfigurations.actionContext(named: "Assistant").startup)
+    let startup = Set(try AgentConfigurations.promptConfiguration(named: "Assistant").startup)
     #expect(startup == ["Expression", "Device", "UI", "Speech", "Task"])
     let registry = try AssistantAgent.runtimeCapabilities(configuration.capabilities)
     #expect(
@@ -38,13 +39,13 @@ import Testing
     let other = try fixtureAgentConfiguration("other")
     #expect(throws: AgentConfigurationError.identityMismatch) {
         try AssistantAgent(
-            actionSessions: publicActionSessions(), chat: FixedTextChat(), configuration: other,
+            promptRegistry: publicPromptRegistry(), chat: FixedTextChat(), configuration: other,
             context: AgentContextRepository(agent: .assistant, scope: UUID().uuidString, state: AssistantContextState())
         )
     }
 }
 
-@Test func actionDeclarationsProvideScheduledChannelsAndRejectDuplicateBindings() throws {
+@Test func actionDeclarationsProvideCanonicalPathsAndRejectDuplicateBindings() throws {
     let action = ActionRegistration(
         alias: "render",
         declaration: .init(
@@ -52,7 +53,7 @@ import Testing
             parameters: [.init("text")], route: .scheduled))
     let registry = try CapabilityRegistry(actions: [action])
     let call = try registry.resolveAction("render", parameters: ["text": "Hi"])
-    #expect(call.channel == "Avatar")
+    #expect(call.actionPath.nodePath == "Avatar")
     #expect(registry.permits(call))
     #expect(!registry.permits(ActionCall(actionPath: call.actionPath, parameters: [:])))
     #expect(throws: GenerationError.duplicateAlias) { try CapabilityRegistry(actions: [action, action]) }
@@ -71,7 +72,7 @@ import Testing
     #expect(roundTrip.function.parameters.properties["query"]?.enum == ["one", "two"])
     #expect(roundTrip.function.parameters.required == ["query"])
     #expect(!roundTrip.function.parameters.additionalProperties)
-    #expect(try registry.resolveTool("lookup", arguments: ["query": "one"]).toolPath == path.description)
+    #expect(try registry.resolveTool("lookup", arguments: ["query": "one"]).path == path.description)
     #expect(throws: GenerationError.invalidParameters) {
         try registry.resolveTool("lookup", arguments: ["query": "three"])
     }
@@ -82,12 +83,12 @@ import Testing
 @Test(.actionCatalog) func internalToolsHavePermissionWithoutModelResolution() throws {
     let internalTool = InternalTool(path: "Camera.showPose", required: ["payload"])
     let registry = try CapabilityRegistry(internalTools: [internalTool])
-    let call = try internalTool.call(["payload": "{}"])
+    let call = Nodes.Camera.showPose(payload: "{}").identified()
     #expect(registry.permits(call))
     #expect(throws: GenerationError.unknownCapability) {
         try registry.resolveTool("Camera.showPose", arguments: ["payload": "{}"])
     }
-    #expect(!registry.permits(ToolCall(id: UUID().uuidString, toolPath: "Camera.showPose", arguments: [:])))
+    #expect(!registry.permits(NodeInvocation(id: UUID().uuidString, fixturePath: "Camera.showPose", arguments: [:])))
 }
 
 @Test(.actionCatalog) func codeOwnedTextMappingIsBoundedAndOptional() throws {
@@ -122,11 +123,9 @@ import Testing
 }
 
 @Test(.actionCatalog) func internalPermissionBoundsAndArgumentValidationRemainEnforced() throws {
-    let action = InternalAction(
-        domain: "Avatar", module: "", function: "print", required: ["text"])
-    #expect(throws: GenerationError.invalidParameters) { try action.call() }
+    let action = InternalAction(Nodes.Avatar.Members.print)
     let registry = try CapabilityRegistry(internalActions: [action])
-    #expect(registry.permits(try action.call(["text": "Hi"])))
+    #expect(registry.permits(ActionCall(Nodes.Avatar.print(text: "Hi"))))
     #expect(!registry.permits(ActionCall(actionPath: action.path, parameters: [:])))
     #expect(
         !registry.permits(
@@ -140,7 +139,7 @@ import Testing
 @Test(.actionCatalog) func threeLevelDomainsRemainDistinctAtPermissionBoundary() throws {
     let allowed = InternalAction(domain: "One", module: "Shared", function: "run")
     let registry = try CapabilityRegistry(internalActions: [allowed])
-    #expect(registry.permits(try allowed.call()))
+    #expect(registry.permits(ActionCall(actionPath: allowed.path)))
     let other = ActionCall(actionPath: .init(domain: "Two", module: "Shared", function: "run"))
     #expect(!registry.permits(other))
 }
@@ -177,8 +176,8 @@ import Testing
     )
     #expect(
         !runtime.descriptor.capabilities.permits(
-            ToolCall(
-                id: UUID().uuidString, toolPath: "UI.Navigation.open", arguments: ["destination": "settings"]
+            NodeInvocation(
+                id: UUID().uuidString, fixturePath: "UI.Navigation.open", arguments: ["destination": "settings"]
             )))
 }
 
@@ -309,7 +308,7 @@ func fixedWorkflowsRejectModelSkills(name: String) throws {
 @Test(.actionCatalog, arguments: [AgentCategory.perception, .cognition])
 func agentDescriptorsPreserveConfiguredCategory(category: AgentCategory) throws {
     let assistant = try AssistantAgent(
-        actionSessions: publicActionSessions(),
+        promptRegistry: publicPromptRegistry(),
         configuration: fixtureAgentConfiguration("assistant", category: category),
         context: AgentContextRepository(agent: .assistant, scope: UUID().uuidString, state: AssistantContextState()))
     #expect(assistant.descriptor.category == category)

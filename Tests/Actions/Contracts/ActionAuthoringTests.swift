@@ -16,13 +16,13 @@ private actor SpeechEntryProbe {
     private(set) var ids: [SpeechPlaybackSource] = []
     func accept(_ id: SpeechPlaybackSource) { ids.append(id) }
 }
-private func authoringInvocation(_ parameters: [String: String]) -> ActionInvocation {
-    ActionInvocation(
+private func authoringInvocation(_ parameters: [String: String]) -> FunctionInvocation {
+    FunctionInvocation(
         source: .assistant,
         input: AgentInput(
             id: UUID().uuidString, sessionID: UUID().uuidString, payload: .event("test")),
         call: ActionCall(
-            actionPath: ActionPath(domain: "Speech", module: "Playback", function: "speak"),
+            actionPath: ActionIdentifier(domain: "Speech", module: "Playback", function: "speak"),
             parameters: parameters))
 }
 
@@ -86,7 +86,7 @@ private enum AuthoringFailure: Error { case device }
     #expect(await probe.ids.count == 1)
 }
 
-private struct UnifiedAuthoringToolModule: ToolModule {
+private struct UnifiedAuthoringToolModule: FixtureRoutes {
     let definitions: [ActionBinding]
 }
 
@@ -152,20 +152,20 @@ private final class ReaderFixture: Sendable {
             .value(try ActionArguments(invocation.call.parameters).requiredString("value", maximumUTF8Bytes: 32))
         }), protocols: [.action, .tool], executionPolicy: .direct, directResultPolicy: .returning
     )
-    let actionRegistry = try ActionRegistry(definitions: [definition])
-    let nativeRegistry = try ToolRegistry(modules: [UnifiedAuthoringToolModule(definitions: [definition])])
+    let actionRegistry = try ScheduledFixture(definitions: [definition])
+    let nativeRegistry = try DirectFixture(modules: [UnifiedAuthoringToolModule(definitions: [definition])])
     let input = AgentInput(
         id: UUID().uuidString, sessionID: UUID().uuidString, payload: .event("authoring"))
-    let invocation = ActionInvocation(
+    let invocation = FunctionInvocation(
         source: .assistant, input: input,
         call: ActionCall(
             actionPath: .init(domain: "Fixture", module: "Control", function: "shared"),
             parameters: ["value": "same outcome"]))
-    let scheduled = try await ActionExecutor(registry: actionRegistry).execute(invocation)
+    let scheduled = try await FunctionExecutor(registry: actionRegistry).execute(invocation)
     let native = try #require(
-        try await ToolExecutor(registry: nativeRegistry).execute(
-            ToolRequest(
-                id: UUID().uuidString, toolPath: "Fixture.Control.shared",
+        try await nativeRegistry.execute(
+            NodeInvocation(
+                id: UUID().uuidString, fixturePath: "Fixture.Control.shared",
                 arguments: ["value": "same outcome"]),
             context: invocation.context))
     #expect(scheduled == .value("same outcome"))
@@ -195,8 +195,8 @@ private final class TypedArgumentFixture: Sendable {
         ])
     let binding = ActionBinding(
         function: function, protocols: [.action, .tool], executionPolicy: .direct, directResultPolicy: .returning)
-    let scheduler = ChannelScheduler(registry: try ActionRegistry(definitions: [binding]))
-    let tools = try ToolExecutor(registry: ToolRegistry(modules: [UnifiedAuthoringToolModule(definitions: [binding])]))
+    let scheduler = ChannelScheduler(registry: try ScheduledFixture(definitions: [binding]))
+    let tools = try DirectFixture(modules: [UnifiedAuthoringToolModule(definitions: [binding])])
     let input = AgentInput(id: UUID().uuidString, sessionID: UUID().uuidString, payload: .event("typed"))
     for (arguments, message): ([String: String], String) in [
         ([:], "Missing required Action argument 'count'."),
@@ -204,7 +204,7 @@ private final class TypedArgumentFixture: Sendable {
         (["count": "2", "enabled": "yes"], "Invalid value for Action argument 'enabled'."),
         (["count": "2", "unknown": "secret"], "Invalid Action argument keys."),
     ] {
-        let call = ActionInvocation(
+        let call = FunctionInvocation(
             source: .assistant, input: input,
             call: ActionCall(
                 actionPath: .init(domain: "Fixture", module: "Typed", function: "read"), parameters: arguments))
@@ -221,18 +221,19 @@ private final class TypedArgumentFixture: Sendable {
         #expect(report.executionFailure == .invalidArguments && report.failureDescription == message)
         let result = try #require(
             try await tools.execute(
-                ToolRequest(id: UUID().uuidString, toolPath: function.path.description, arguments: arguments),
+                NodeInvocation(id: UUID().uuidString, fixturePath: function.path.description, arguments: arguments),
                 context: call.context))
         #expect(result.isError && result.value == message)
     }
     #expect(owner.hits.withLock { $0 } == 0)
     for (arguments, expected) in [(["count": "3"], "false"), (["count": "3", "enabled": "true"], "true")] {
-        let call = ActionInvocation(
+        let call = FunctionInvocation(
             source: .assistant, input: input,
             call: ActionCall(
                 actionPath: .init(domain: "Fixture", module: "Typed", function: "read"), parameters: arguments))
         #expect(
-            try await ActionExecutor.perform(call, definition: function) == .value("Fixture.Typed.read:3:" + expected))
+            try await FunctionExecutor.perform(call, definition: function) == .value("Fixture.Typed.read:3:" + expected)
+        )
     }
     #expect(owner.hits.withLock { $0 } == 2)
     let catalog = try CapabilityRegistry(tools: [
@@ -248,7 +249,7 @@ private final class TypedArgumentFixture: Sendable {
             try ToolCallParser.parse(id: "bad", alias: "read", argumentsJSON: Data(invalid.utf8), capabilities: catalog)
         }
     }
-    let response = try await tools.execute(native.executionRequest, context: authoringInvocation([:]).context)
+    let response = try await tools.execute(native, context: authoringInvocation([:]).context)
     #expect(response?.value == "Fixture.Typed.read:3:true")
     let request = FunctionRequest(
         actionPath: function.path, scalarArguments: ["count": 3, "enabled": true, "gain": 1.0, "zero": .number(-0.0)])
@@ -361,19 +362,16 @@ private final class PausableOwner: Sendable {
 
 @Test @MainActor func systemUsesGeneratedInstanceFunctionsAndPropertyState() async throws {
     let node = SystemActions()
-    #expect(Set(node.nodeFunctions.map { $0.path.description }) == ["load", "unload", "set", "unset", "wait", "send"])
+    #expect(Set(node.nodeFunctions.map { $0.path.description }) == ["wait", "send"])
     #expect(SystemActions.nodeDefinition.declarations().count == 6)
     let state = try #require(node.nodeStates.first)
     #expect(node.nodeStates.count == 1)
     #expect(state.declaration.path.description == "GlobalState")
     let value = try await state.read()
     #expect(try JSONDecoder().decode([String: String].self, from: value.facts).isEmpty)
-    #expect(throws: ActionExecutionError.invalidInvocation) {
-        try node.loadFromArguments(ActionArguments(["path": ""]))
-    }
-    #expect(throws: ActionArguments.ValidationError.missing("value")) {
-        try node.setFromArguments(ActionArguments(["key": "missing-value"]))
-    }
+    #expect(SystemActions.loadDeclaration.route == .context)
+    #expect(SystemActions.loadDeclaration.parameters.map(\.name) == ["path"])
+    #expect(SystemActions.setDeclaration.parameters.map(\.name) == ["key", "value"])
 }
 
 @Node(path: "Fixture.Media", doc: .init(name: "Fixture", strings: [:]))
@@ -650,10 +648,10 @@ func loadingEachAppStaysWithinItsStaticPromptBudget(language: String) throws {
     let function = try #require(owner.definitions.first)
     let binding = ActionBinding(
         function: function, protocols: [.action, .tool], executionPolicy: .direct, directResultPolicy: .returning)
-    let tools = try ToolExecutor(registry: ToolRegistry(modules: [UnifiedAuthoringToolModule(definitions: [binding])]))
+    let tools = try DirectFixture(modules: [UnifiedAuthoringToolModule(definitions: [binding])])
     let result = try #require(
         try await tools.execute(
-            .init(id: "append", toolPath: function.path.description, arguments: [:]),
+            .init(id: "append", fixturePath: function.path.description, arguments: [:]),
             context: authoringInvocation([:]).context))
     #expect(!result.isError && result.value == "1")
     #expect(owner.document.append() == 2)
@@ -723,10 +721,10 @@ private final class EventFixture: CapabilityModule {
     let assembly = try BehaviorAssembly(capabilityModules: [fixture])
     let node = try ActionCapabilityNode(path: "Fixture", summary: "", events: assembly.nodeEvents)
     #expect(node.events.map(\.path.function) == ["change", "preview", "closed"])
-    let key = EventFixture.Events.changed
+    let key = EventFixture.Requests.Events.changed
     let typed = try node.listen(key)
     let dynamic = try node.listen("Fixture.change")
-    let end = try node.listen(EventFixture.Events.closed)
+    let end = try node.listen(EventFixture.Requests.Events.closed)
     EventFixture().set(value: 99, provisional: false)
     fixture.set(value: 42, provisional: false)
     fixture.end()
@@ -740,7 +738,9 @@ private final class EventFixture: CapabilityModule {
     #expect(try await first.next() == nil)
     #expect(try await second.next() as? Int == 42)
     #expect(try await last.next() != nil)
-    #expect(throws: NodeEventError.typeMismatch("Fixture.change")) { try node.listen(EventKey<String>(key.path)) }
+    #expect(throws: NodeEventError.typeMismatch("Fixture.change")) {
+        try node.listen(NodeEventKey<EventFixture.Requests, String>(key.path))
+    }
     #expect(throws: NodeEventError.unknown("Fixture.invalid")) { try node.listen("Fixture.invalid") }
     #expect(throws: ActionExecutionError.duplicateDefinition(key.path)) {
         try CapabilityCatalog(modules: [fixture, fixture])
@@ -750,9 +750,9 @@ private final class EventFixture: CapabilityModule {
 @Test func nodeEventsIsolateSlowListenersAndClose() async throws {
     let fixture = EventFixture()
     let node = try ActionCapabilityNode(path: "Fixture", summary: "", events: fixture.nodeEvents)
-    let slow = try node.listen(EventFixture.Events.changed)
-    let fast = try node.listen(EventFixture.Events.changed)
-    let preview = try node.listen(EventFixture.Events.preview)
+    let slow = try node.listen(EventFixture.Requests.Events.changed)
+    let fast = try node.listen(EventFixture.Requests.Events.changed)
+    let preview = try node.listen(EventFixture.Requests.Events.preview)
     var reader = fast.makeAsyncIterator()
     for value in 1...3 {
         fixture.set(value: value, provisional: true)
@@ -768,15 +768,15 @@ private final class EventFixture: CapabilityModule {
     #expect(try await latest.next() == 3)
     #expect(try await latest.next() == nil)
     #expect(try await reader.next() == nil)
-    #expect(throws: NodeEventError.closed) { try node.listen(EventFixture.Events.changed) }
+    #expect(throws: NodeEventError.closed) { try node.listen(EventFixture.Requests.Events.changed) }
 }
 
 @Test @MainActor func nodeEventsRespectCapacityAndContainerLifetime() async throws {
     let nodes = SpeechEventNodes()
     let host = ActionsContainer()
     try host.configure(BehaviorAssembly(capabilityModules: [SpeechActionApp(events: nodes)]))
-    let root = try host.capabilityDirectory().root
-    let key = SpeechActionApp.Events.listeningChanged
+    let root = try host.installedTree().directory.root
+    let key = Speech.Events.listeningChanged
     let listeners = try (0..<64).map { _ in try root.listen(key) }
     #expect(throws: NodeEventError.subscriberLimit) { try root.listen(key) }
     listeners[0].cancel()
@@ -795,8 +795,8 @@ private final class EventFixture: CapabilityModule {
     let fixture = EventFixture()
     let node = try ActionCapabilityNode(path: "Fixture", summary: "", events: fixture.nodeEvents)
     let selection: [EventSelection<String>] = [
-        .init(EventFixture.Events.changed) { "value-\($0)" },
-        .init(EventFixture.Events.closed) { "done" },
+        .init(EventFixture.Requests.Events.changed) { "value-\($0)" },
+        .init(EventFixture.Requests.Events.closed) { "done" },
     ]
     let stream = try node.listen(selection, capacity: 2)
     var values = stream.makeAsyncIterator()
@@ -814,4 +814,500 @@ private final class EventFixture: CapabilityModule {
     replacement.cancel()
     var ended = replacement.makeAsyncIterator()
     #expect(try await ended.next() == nil)
+}
+
+@Node(path: "Counter", doc: "Counter")
+private final class CounterNode: CapabilityModule {
+    private let count = Mutex(0)
+    @Event("changed") private var change: Event<Int>
+    @State(name: "value") var value: Int? { count.withLock { $0 == 0 ? nil : $0 } }
+
+    @Action(name: "add")
+    func add(delta: Int, input: ActionExecutionContext, twice: Bool?) throws -> Int {
+        guard !input.inputID.isEmpty else { throw ActionExecutionError.invalidInvocation }
+        guard delta >= 0 else { throw NodeError.unavailable }
+        let next = count.withLock {
+            $0 += delta * (twice == true ? 2 : 1)
+            return $0
+        }
+        change.emit(next)
+        return next
+    }
+    var definitions: [ActionFunction] { nodeFunctions }
+    var appStates: [BoundAppState] { nodeStates }
+}
+
+@Test(.timeLimit(.minutes(1))) @MainActor
+func shellRoundRetainsFailureAndRejectsDuplicateCorrelation() async throws {
+    let host = ActionsContainer()
+    let node = CounterNode()
+    try host.configure(BehaviorAssembly(capabilityModules: [], rootFunctions: node.nodeFunctions))
+    try host.configureExecution(resources: [])
+    try host.start()
+    let owner = ExecutionOwner(endpoint: "consumer", incarnation: "one", sessionID: "session")
+    let context = ActionExecutionContext(source: owner.endpoint, sessionID: owner.sessionID, inputID: "input")
+    let channel = try await host.shell.registerTrusted(owner: owner)
+    let round = try await channel.start(roundID: "mixed", context: context, batchID: UUID().uuidString)
+    let subscribers = (0..<8).map { _ in round.events }
+    var overflow = round.events.makeAsyncIterator()
+    do {
+        _ = try await overflow.next()
+        Issue.record("Expected bounded observer admission")
+    } catch NodeError.capacity {}
+    let envelope = ExecutionEnvelope(schedulingScope: .batch(round.batchID), callID: "one", context: context)
+    #expect(CounterNode.addDeclaration.parameters.map(\.name) == ["delta", "twice"])
+    let call = CounterNode.Requests.add(delta: 1).call
+    let scheduled = try ScheduledAction(envelope: envelope, call: call, owner: owner)
+    try await round.push(scheduled)
+    await #expect(throws: NodeError.self) {
+        try await round.push(ScheduledAction(envelope: envelope, call: call, owner: owner))
+    }
+    let failed = try await round.push(CounterNode.Requests.add(delta: -1))
+    let report = try await round.end().results()
+    #expect(report.status == .partialFailure)
+    #expect(report.executions.map(\.executionID) == [scheduled.executionID, failed.id])
+    #expect(report.executions.map(\.status) == [.succeeded, .failed])
+    #expect(node.value == 1)
+    for stream in subscribers {
+        var count = 0
+        for try await event in stream {
+            if case .settled = event { count += 1 }
+        }
+        #expect(count == 1)
+    }
+    try await host.stop()
+}
+
+@Test @MainActor func typedNodePreservesNativeValuesAndRejectsForeignXML() async throws {
+    let node = CounterNode()
+    let changes = ActionStateChanges()
+    let branch = try ActionCapabilityNode(
+        path: "Counter", summary: "Counter",
+        actions: [CounterNode.addDeclaration], states: node.nodeStates.map { $0.observing(changes) },
+        events: node.nodeEvents)
+    let directory = try ActionCapabilityDirectory(root: .init(path: "", summary: "System", children: [branch]))
+    let host = ActionsContainer()
+    try host.configure(BehaviorAssembly(capabilityModules: [], rootFunctions: node.nodeFunctions))
+    let engine = try host.configureExecution(resources: [])
+    try host.start()
+    let owner = ExecutionOwner(endpoint: "consumer", incarnation: "one", sessionID: "session")
+    let context = ActionExecutionContext(source: owner.endpoint, sessionID: owner.sessionID, inputID: "input")
+    let registry = ActionStateObservationRegistry()
+    let client = try NodeClient<CounterNode.Requests>(
+        directory: directory, validate: {},
+        attach: { try registry.observe([$0], in: directory.root) },
+        invoke: { request, results in
+            try await engine.invokeNode(
+                request, output: results, owner: owner, context: context,
+                executionID: UUID().uuidString, attachment: nil)
+        })
+    let channel = try await host.shell.registerTrusted(owner: owner)
+    let request: NodeRequest<CounterNode.Requests, Int> = CounterNode.Requests.add(delta: 2)
+    let stream = try await client.observe(CounterNode.Requests.States.value)
+    let events = try client.listen(CounterNode.Requests.Events.change)
+    var values = stream.makeAsyncIterator()
+    var emitted = events.makeAsyncIterator()
+    let first = try await values.next()
+    guard case .some(.none) = first else {
+        Issue.record("Expected optional nil State")
+        return
+    }
+    #expect(node.value == nil)
+    async let firstRound = channel.start(roundID: "roundA")
+    async let secondRound = channel.start(roundID: "roundB")
+    let (a, b) = try await (firstRound, secondRound)
+    #expect(a.rootChannelID == b.rootChannelID && a.batchID != b.batchID)
+    var live = a.events.makeAsyncIterator()
+    let execution = try await a.push(request)
+    guard case .started(let start) = try await live.next(),
+        case .finished(let terminal) = try await live.next()
+    else {
+        Issue.record("Missing live execution events")
+        return
+    }
+    #expect(start.executionID == execution.id && terminal.executionID == execution.id)
+    #expect(terminal.status == .succeeded)
+    #expect(try await execution.wait() == 2)
+    #expect(try await execution.wait() == 2)
+    #expect(try await emitted.next() == 2)
+    let settlement = try await a.end()
+    await #expect(throws: NodeError.self) { try await a.push(request) }
+    try await settlement.wait()
+    let summary = try await settlement.results()
+    #expect(summary.status == .succeeded && summary.cleanupConfirmed)
+    #expect(summary.executions.map(\.executionID) == [execution.id])
+    #expect(try await a.end().results().executions.map(\.executionID) == [execution.id])
+    guard case .settled(let settled) = try await live.next() else {
+        Issue.record("Missing settled event")
+        return
+    }
+    #expect(settled.round.id == a.id)
+    #expect(try await live.next() == nil)
+    let empty = try await channel.start(roundID: "empty")
+    let emptyEnd = try await empty.end()
+    var replay = empty.events.makeAsyncIterator()
+    guard case .settled(let none) = try await replay.next() else {
+        Issue.record("An empty round must settle without an explicit waiter")
+        return
+    }
+    #expect(none.executions.isEmpty)
+    try await emptyEnd.wait()
+    let cancelled = try await channel.start(roundID: "cancelled")
+    try await cancelled.cancel()
+    var cancelledEvents = cancelled.events.makeAsyncIterator()
+    guard case .settled(let stopped) = try await cancelledEvents.next() else {
+        Issue.record("Missing cancellation event")
+        return
+    }
+    #expect(stopped.status == .cancelled)
+    let manifest = try ActionTreePrompt(view: directory.project(.init(["Counter"]))).manifest
+    let catalog = try CapabilityRegistry(actions: [.init(alias: "inc", declaration: CounterNode.addDeclaration)])
+    var parser = AgentGenerator(capabilities: catalog, manifest: manifest)
+    #expect(try parser.append("<inc del").isEmpty)
+    let parsed = try parser.append("ta=\"3\"/>")
+    guard case .action(let call) = parsed.first else {
+        Issue.record("Missing XML call")
+        return
+    }
+    let resolved = try #require(call.resolved)
+    // A synthetic prompt installed separately cannot redirect its reference to the host.
+    await #expect(throws: (any Error).self) { try await b.push(resolved) }
+    let dynamic = try await b.push(CounterNode.Requests.add(delta: 3))
+    #expect(try await dynamic.wait() == 5)
+    #expect(try await emitted.next() == 5)
+    #expect(try parser.finish().isEmpty)
+    #expect(try await b.end().results().executions.map(\.executionID) == [dynamic.id])
+    let direct: Int = try await client.call(CounterNode.Requests.add(delta: 1, twice: true))
+    #expect(direct == 7)
+    changes.publish()
+    #expect(try await values.next() == .some(.some(7)))
+    #expect(try await client.read(CounterNode.Requests.States.value) == 7)
+    let replacement = try ActionCapabilityDirectory(root: directory.root)
+    #expect(throws: NodeError.self) { try replacement.action(resolved.member) }
+    var invalid = AgentGenerator(capabilities: catalog, manifest: manifest)
+    for xml in ["<inc delta=\"bad\"/>", "<inc delta=\"1\" extra=\"x\"/>", "<absent/>"] {
+        guard case .rejected = try invalid.append(xml).first else {
+            Issue.record("Invalid XML accepted")
+            continue
+        }
+    }
+    #expect(node.value == 7)
+    stream.cancel()
+    events.cancel()
+    try await host.stop()
+}
+
+@Test func generatedNavigationBuildsInertScalarRequests() {
+    let volume: NodeRequest<Speech.Playback, Void> = Speech.Playback.setVolume(volume: 0.8)
+    #expect(volume.call.scalarArguments == ["volume": .number(0.8)])
+    #expect(Speech.Playback.speak(audioID: "a").call.parameters == ["audioID": "a"])
+    #expect(Speech.Synthesis.synthesize(text: "hello").call.parameters == ["text": "hello"])
+    #expect(Nodes.Expression.express(emotion: "smile").call.actionPath.description == "Expression.express")
+    #expect(System.wait(time: 0.5).call.actionPath.description == "wait")
+}
+
+private actor VolumeProbe: SpeechPlaybackCapability {
+    private(set) var effects: [Double] = []
+    func play(source: SpeechPlaybackSource, invocation: any FunctionInput) async throws { throw NodeError.unsupported }
+    func setVolume(_ volume: Double) { effects.append(volume) }
+}
+
+@Test(arguments: [
+    (ResourceError.busy, ActionExecutionFailureCode.resourceBusy),
+    (.unauthorized, .permissionDenied), (.staleLease, .resourceUnavailable),
+    (.capacityExceeded, .resourceUnavailable),
+])
+func toolFailureReportsRetainResourceErrors(error: ResourceError, expected: ActionExecutionFailureCode) {
+    let report = ActionReport.failureReport(for: error)
+    #expect(ToolResponse.failureCode(.report(report), isError: true) == expected)
+    #expect(report.failureDescription == String(describing: error))
+}
+
+private actor OccupiedPlayback: SpeechPlaybackCapability {
+    nonisolated let started = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingOldest(1))
+    nonisolated let release = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingOldest(1))
+    private(set) var count = 0
+
+    func play(source: SpeechPlaybackSource, invocation: any FunctionInput) async throws {
+        count += 1
+        if count == 1 {
+            started.continuation.yield(())
+            var iterator = release.stream.makeAsyncIterator()
+            _ = await iterator.next()
+        }
+    }
+    func setVolume(_ volume: Double) {}
+}
+
+@Test(.actionCatalog, .timeLimit(.minutes(1))) @MainActor
+func directAndScheduledPlaybackShareOneResourcePermit() async throws {
+    let probe = OccupiedPlayback()
+    let host = ActionsContainer()
+    let app = SpeechActionApp(player: SpeechPlayer(playback: probe), events: SpeechEventNodes())
+    try host.configure(BehaviorAssembly(capabilityModules: [app], rootFunctions: SystemActionApp.functions))
+    let engine = try host.configureExecution(resources: [SpeechPlayer.resourceDefinition])
+    try host.start()
+    let owner = ExecutionOwner(endpoint: "assistant", incarnation: "one", sessionID: "session")
+    let client = try host.root.node(Speech.Playback.self)
+    let prompt = try host.root.makePromptTree()
+    let channel = try await host.shell.register(owner: owner, prompt: prompt)
+    let round = try await channel.start(roundID: "scheduled")
+    let request = Speech.Playback.speak(audioID: UUID().uuidString)
+    let first = try await round.push(request)
+    var started = probe.started.stream.makeAsyncIterator()
+    _ = await started.next()
+    defer { probe.release.continuation.finish() }
+    await #expect(throws: ResourceError.busy) { try await client.call(request) }
+
+    let tools = ToolDispatcher(
+        catalog: try host.catalog(), executor: engine, feedback: .init(manager: AgentManager()))
+    let input = AgentInput(id: "input", sessionID: owner.sessionID, payload: .text("play"))
+    let call = request.identified(id: "provider")
+    let envelope = OutputEnvelope(
+        source: .assistant, context: input.context, output: .nodeRequest(call), roundID: round.id)
+    let reply = try await AgentToolFeedbackDelivery.$returnsToCaller.withValue(true) {
+        try await tools.dispatch(call, envelope: envelope, owner: owner)
+    }
+    #expect(reply?.callID == call.id && reply?.isError == true && reply?.failureCode == .resourceBusy)
+    #expect(await probe.count == 1)
+    probe.release.continuation.finish()
+    try await first.wait()
+    let report = try await round.end().results()
+    #expect(report.status == .succeeded && report.executions.map(\.executionID) == [first.id])
+    try await client.call(request)
+    #expect(await probe.count == 2)
+    try await host.stop()
+}
+
+@Test(.actionCatalog, .timeLimit(.minutes(1))) @MainActor
+func directPlaybackBlocksConflictingScheduledExecutionWithoutJoiningItsRound() async throws {
+    let probe = OccupiedPlayback()
+    let host = ActionsContainer()
+    let app = SpeechActionApp(player: SpeechPlayer(playback: probe), events: SpeechEventNodes())
+    try host.configure(BehaviorAssembly(capabilityModules: [app], rootFunctions: SystemActionApp.functions))
+    // Exercise the fail-fast policy rather than the normal scheduled playback wait.
+    try host.configureExecution(resources: [
+        ResourceDefinition(id: SpeechPlayer.resourceDefinition.id, allowedOwners: Set<String>()) {}
+    ])
+    try host.start()
+    let client = try host.root.node(Speech.Playback.self)
+    let request = Speech.Playback.speak(audioID: UUID().uuidString)
+    async let direct: Void = client.call(request)
+    var started = probe.started.stream.makeAsyncIterator()
+    _ = await started.next()
+    defer { probe.release.continuation.finish() }
+    let owner = ExecutionOwner(endpoint: "fixture", incarnation: "one", sessionID: "session")
+    let channel = try await host.shell.register(owner: owner, prompt: host.root.makePromptTree())
+    let round = try await channel.start(roundID: "conflict")
+    try await round.push(request)
+    let report = try await round.end().results()
+    #expect(report.status == .failed && report.executions.count == 1)
+    #expect(report.executions.first?.failure == .resourceUnavailable)
+    #expect(await probe.count == 1)
+    probe.release.continuation.finish()
+    try await direct
+    let next = try await channel.start(roundID: "released")
+    try await next.push(request)
+    #expect(try await next.end().results().status == .succeeded)
+    #expect(await probe.count == 2)
+    try await host.stop()
+}
+
+@Test(.actionCatalog) @MainActor func sharedCapabilityTreeSeparatesDirectCallsFromChannelOwnership() async throws {
+    let host = ActionsContainer()
+    let volume = VolumeProbe()
+    let app = SpeechActionApp(player: SpeechPlayer(playback: volume), events: SpeechEventNodes())
+    try host.configure(BehaviorAssembly(capabilityModules: [app], rootFunctions: SystemActionApp.functions))
+    try host.configureExecution(resources: [SpeechPlayer.resourceDefinition])
+    try host.start()
+    let owner = ExecutionOwner(endpoint: "fixture", incarnation: "host", sessionID: "test")
+    let other = ExecutionOwner(endpoint: "writer", incarnation: "other", sessionID: "test")
+    let root = try host.root
+    let shell = try host.shell
+    #expect(try host.shell === shell)
+    let client = try root.node(Speech.Playback.self)
+    #expect(try client === root.node(Speech.self).node(Speech.Playback.self))
+    #expect(try client === root.node(at: "Speech.Playback"))
+    #expect(try root.children().items.contains { $0.path == "Speech" })
+    #expect(try client.docs().contains("setVolume"))
+    #expect(throws: ActionCapabilityError.self) { try client.node(Nodes.Vision.self) }
+    let request = Speech.Playback.setVolume(volume: 0.7)
+    try await client.call(request)
+    #expect(try await client.read(Speech.Playback.States.volume) == 0.7)
+    let prompt = try root.makePromptTree()
+    let another = try root.makePromptTree(startup: [Speech.Playback.self])
+    let channel = try await shell.register(owner: owner, prompt: prompt)
+    #expect(try await shell.register(owner: owner, prompt: prompt) === channel)
+    await #expect(throws: ActionExecutionError.invalidInvocation) {
+        try await shell.register(owner: owner, prompt: another)
+    }
+    await #expect(throws: ActionExecutionError.invalidInvocation) {
+        try await shell.register(owner: other, prompt: prompt)
+    }
+    let peer = try await shell.register(owner: other, prompt: another)
+    let round = try await channel.start(roundID: "shared")
+    let foreign = try await peer.start(roundID: "shared")
+    #expect(round.rootChannelID != foreign.rootChannelID)
+    #expect(round.batchID != foreign.batchID)
+    try await round.cancel()
+    try await foreign.push(request)
+    let report = try await foreign.end().results()
+    #expect(report.executions.count == 1)
+    #expect(await volume.effects == [0.7, 0.7])
+    try await channel.close()
+    await #expect(throws: NodeError.self) { try await channel.start(roundID: "closed") }
+    let replacement = try await shell.register(owner: owner, prompt: prompt)
+    #expect(replacement.id != channel.id)
+    try await host.stop()
+    #expect { try client.docs() } throws: { error in
+        if case NodeError.staleReference = error { return true }
+        return false
+    }
+    #expect { try prompt.docs() } throws: { error in
+        if case NodeError.staleReference = error { return true }
+        return false
+    }
+}
+
+@Test(.actionCatalog) @MainActor func typedSpeechAndXMLReachInstalledPlaybackOnceEach() async throws {
+    let volume = VolumeProbe()
+    let host = ActionsContainer()
+    let nodes = SpeechEventNodes()
+    let app = SpeechActionApp(player: SpeechPlayer(playback: volume), events: nodes)
+    try host.configure(BehaviorAssembly(capabilityModules: [app], rootFunctions: SystemActionApp.functions))
+    try host.configureExecution(resources: [SpeechPlayer.resourceDefinition])
+    try host.start()
+    let owner = ExecutionOwner(endpoint: "fixture", incarnation: "host", sessionID: "test")
+    let context = ActionExecutionContext(source: owner.endpoint, sessionID: owner.sessionID, inputID: "test")
+    let root = try host.root
+    let prompt = try root.makePromptTree()
+    let other = try root.makePromptTree()
+    #expect(prompt !== other)
+    let client = try root.node(Speech.Playback.self)
+    try prompt.load(Speech.Playback.self)
+    #expect(prompt.isLoaded(Speech.Playback.self) && !other.isLoaded(Speech.Playback.self))
+    let view = try prompt.node()
+    #expect(try prompt.docs().contains("Speech.Playback.setVolume"))
+    #expect(try prompt.instructions() == view.instructions(scope: .subtree))
+    try prompt.unload(Speech.Playback.self)
+    #expect(!prompt.isLoaded(Speech.Playback.self))
+    #expect(try client === root.node(Speech.Playback.self))
+    let channel = try await host.shell.register(owner: owner, prompt: prompt)
+    let manifest = try ActionTreePrompt(view: view).manifest
+    let registry = try CapabilityRegistry(
+        actions: view.declarations.map { .init(alias: $0.path.description, declaration: $0) })
+    let round = try await channel.start(roundID: "volume")
+    let wait = System.wait().call
+    let opening = try await round.push(manifest.resolve(wait, scope: .start))
+    let request = Speech.Playback.setVolume(volume: 0.2)
+    let nativeCall = ActionCall(request)
+    let scheduled = try ScheduledAction(
+        envelope: .init(source: .assistant, context: .init(sessionID: "test"), output: .actionCall(nativeCall)))
+    #expect(scheduled.call.scalarArguments["volume"] == .number(0.2))
+    #expect(try ActionInvocationSnapshot(scheduled.call).scalarArguments?["volume"] == .number(0.2))
+    #expect(nativeCall.parameters["volume"] == "0.2")
+    let typed = try await round.push(request)
+    var decoder = AgentGenerator(capabilities: registry, manifest: manifest)
+    for byte in #"<Speech.Playback.setVolume volume="0.8"/>"#.utf8 {
+        for event in try decoder.append(Data([byte])) {
+            guard case .action(let call) = event else {
+                Issue.record("Unexpected event")
+                return
+            }
+            #expect(call.functionRequest.scalarArguments["volume"] == .string("0.8"))
+            let handle = try await round.push(#require(call.resolved))
+            #expect(try await handle.wait() == .completed)
+        }
+    }
+    let closing = try await round.push(manifest.resolve(wait, scope: .end))
+    #expect(opening.id == closing.id)
+    #expect(try await closing.wait() == .completed)
+    #expect(try await opening.wait() == .completed)
+    try await typed.wait()
+    #expect(await volume.effects == [0.2, 0.8])
+    #expect(try decoder.finish().isEmpty)
+    let settlement = try await round.end()
+    let report = try await settlement.results()
+    #expect(report.executions.count == 3)
+    #expect(report.executions.map(\.executionID).prefix(2) == [opening.id, typed.id])
+    var finished: [String] = []
+    for try await event in round.events {
+        if case .finished(let result) = event { finished.append(result.executionID) }
+    }
+    #expect(finished.count == 3)
+    #expect(finished.last == opening.id)
+    #expect(Set(finished) == Set(report.executions.map(\.executionID)))
+    try await client.call(Speech.Playback.setVolume(volume: 0.4))
+    #expect(try await client.read(Speech.Playback.States.volume) == 0.4)
+    let status = try await client.read(Speech.Playback.States.status)
+    #expect(status.phase == "idle")
+    #expect(await volume.effects == [0.2, 0.8, 0.4])
+
+    let native = Speech.Playback.setVolume(volume: 0.6).identified(id: "provider")
+    let declaration = try #require(view.declarations.first { $0.path == native.functionRequest.actionPath })
+    let tools = try CapabilityRegistry(tools: [.init(alias: "volume", declaration: declaration)])
+    let model = try ToolCallParser.parse(
+        id: "provider", alias: "volume", argumentsJSON: Data(#"{"volume":0.6}"#.utf8),
+        capabilities: tools)
+    #expect(model == native)
+    let engine = try host.executionPorts.direct
+    let node = NodeClient<ActionIdentifier>(member: declaration.path) { request, output in
+        try await engine.invokeNode(
+            request, output: output, owner: owner, context: context,
+            executionID: model.id, attachment: nil)
+    }
+    await #expect(throws: NodeError.self) {
+        try await node.call(Speech.Playback.speak(audioID: "wrong-member").call)
+    }
+    #expect(try await node.call(model.functionRequest) == .completed)
+    #expect(await volume.effects == [0.2, 0.8, 0.4, 0.6])
+    try await host.stop()
+    await #expect(throws: NodeError.self) { try await client.read(Speech.Playback.States.volume) }
+    await #expect(throws: NodeError.self) { try await channel.start(roundID: "closed") }
+}
+
+// Compile each rejection flag separately against the built public modules.
+private func checkNodeTypes(
+    client: Node<Speech.Playback>, round: Round
+) async throws {
+    let request = Speech.Playback.setVolume(volume: 0.5)
+    let _: Void = try await client.call(request)
+    try await round.push(request)
+    #if REJECT_FOREIGN_NODE
+        try await client.call(Speech.Synthesis.cancel(audioID: "x"))
+    #elseif REJECT_EXECUTED_RESULT
+        try await round.push(try await client.call(request))
+    #elseif REJECT_MISSING_ARGUMENT
+        try await client.call(Speech.Playback.setVolume())
+    #elseif REJECT_WRONG_LABEL
+        try await client.call(Speech.Playback.setVolume(level: 1))
+    #elseif REJECT_WRONG_RESULT
+        let _: String = try await client.call(request)
+    #endif
+}
+
+@Test func installedCatalogBoundsExportsAndFencesDiscoveryCursors() throws {
+    let root = try ActionCapabilityNode(
+        path: "", summary: "System",
+        children: [
+            .init(
+                path: "First", summary: "First", localizedSummaries: ["zh": "第一个"], instructions: ["en": "First guide"]),
+            .init(path: "Second", summary: "Second", instructions: ["en": "Second guide"]),
+        ])
+    let directory = try ActionCapabilityDirectory(root: root)
+    let system = try directory.reference(at: "")
+    let page = try directory.children(of: system, language: "zh", limit: 1)
+    #expect(page.items.map(\.summary) == ["第一个"])
+    let cursor = try #require(page.next)
+    let last = try directory.children(of: system, language: "zh", after: cursor, limit: 1)
+    #expect(last.items.map(\.path) == ["Second"])
+    #expect(last.next == nil)
+    #expect(throws: NodeError.self) { try directory.children(of: system, after: cursor) }
+    let other = try ActionCapabilityDirectory(root: root)
+    #expect(throws: NodeError.self) { try other.children(of: other.reference(at: ""), language: "zh", after: cursor) }
+    let text = try directory.catalog(at: system, scope: .subtree, maximumBytes: 2048)
+    #expect(text.instructions == ["First guide", "Second guide"])
+    #expect(throws: ActionCapabilityError.self) {
+        try directory.catalog(at: system, scope: .subtree, maximumBytes: text.docs.utf8.count)
+    }
 }

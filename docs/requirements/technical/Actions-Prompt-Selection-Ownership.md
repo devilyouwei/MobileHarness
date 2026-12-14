@@ -2,25 +2,25 @@
 
 ## Goal and status
 
-Actions is a stateless capability service. It owns every Action, State and Instruction definition, including the root System commands and the GlobalState reader, and publishes them as structured metadata, Action call Markdown and Tool schemas. Every rendering operation takes an explicit selection from its caller and returns a self-describing result. Each Agent owns the selection, retention, budget and usage counting of the capability context supplied to its model, and chooses which call protocol to present. Shared prompt-management mechanisms live in Agents, with independent state per Agent and session. Actions keeps no Agent state.
+The [shared Capability Tree and Shell](Typed-Node-Client.md#shared-capability-tree-and-shell) belong to a single Actions installation. All Agents navigate the same System root. The directory projects explicit selections without retaining caller state. Actions provides the PromptTree implementation. Each caller owns an independent instance, defines startup policy, selects a model budget and chooses a presentation protocol. Loading or unloading prompt content leaves installed capabilities and grants unchanged.
 
 The capability tree and execution Channel tree belong to Actions. The prompt tree combines Agent-owned selection state with Actions-rendered content. The [Actions module design](../../../MobileHarness/Actions/README.md#three-trees), [capability directory](../../../MobileHarness/Actions/Support/Contracts/CapabilityTree/README.md) and [Agent context](../../../MobileHarness/Agents/Support/Context/README.md) describe the implementation.
 
-Actions and Agents stay decoupled through neutral FunctionContracts interfaces. Actions never reads Agent state, observes Agent counters or learns which model consumes its output. An Agent never reaches into handlers or Shell internals. It consumes rendered content, the structured manifest that accompanies it and the execution port.
+Actions publishes neutral contracts through FunctionContracts. The host retains no Agent registry or role selection in the shared tree or Shell. Agents consumes the public facade and package execution adapters, while Actions remains independent of Agents and its models.
 
 ## Implementation
 
 | Area | Implemented interface |
 | --- | --- |
-| Actions directory | `ActionCapabilityDirectory` browses, footprints and projects explicit `ActionCapabilitySelection` values, reads State, renders Markdown and measures selections. `ActionsContainer.capabilityDirectory()` exposes it. |
+| Actions directory | `ActionCapabilityDirectory` browses, footprints and projects explicit `ActionCapabilitySelection` values, reads State, renders Markdown and measures selections. Package adapters use the directory. Native callers navigate `actions.root`. |
 | Rendering | `ActionTreePrompt` returns Markdown, media, State samples and sizes, and an `ActionCallManifest`. `ActionCapabilitySnapshot` freezes one selection with its samples and answers subtree and alternative-selection queries. |
 | Verification | `ActionCallManifest.verify(_:scope:)` checks a resolved `FunctionRequest` against the presented declarations. |
-| System commands | `SystemActionApp.sessionCommands` declares `load`, `unload`, `set` and `unset` with the `.session` route. `SystemActionApp.perform(_:arguments:session:)` validates arguments and applies them through the caller's `SystemSession`. |
-| Agents selection | `AgentPromptSelection` in Agents/Support/Context holds startup residency, dynamic selections, the usage window, capacity eviction and the promptBytes tie-break. |
+| System commands | `SystemActionApp.contextCommands` declares `load`, `unload`, `set` and `unset` with the `.context` route. `SystemActionApp.apply(_:arguments:prompt:)` validates arguments and applies them through the caller's `PromptContext`. |
+| Caller-owned selection | [PromptSelection](../../../MobileHarness/Actions/Support/Contracts/CapabilityTree/PromptSelection.swift) implements residency, dynamic selections, usage windows, eviction and the promptBytes tie-break inside each [PromptTree](../../../MobileHarness/Actions/PromptTree.swift). |
 | Root Channels | Fixed hosts register at assembly. The Shell grants a bounded lease per endpoint, incarnation and session. [Registration and retirement](#root-channels). |
-| Agents sessions | `AgentActionSessions` owns the session/role registry, GlobalState storage, transactional session commands, publications, snapshots and `recordUse(of:manifest:publication:)`. |
+| Agents sessions | AgentPromptRegistry manages instances by session and role, publication identity, configuration changes, close and verified use attribution. |
 
-The former mount, Actions session registry, Shell admission observer and admission-ticket observation claim are removed. The selection state machine lives in Agents/Support/Context rather than AgentCore: it depends on directory footprints and measurements, and keeping it beside its only adapter avoids an opaque-key abstraction with no second user.
+ActionsContainer exposes the shared root and Shell. PromptTree is created by the caller. Register the owner and prompt together. Each Round captures its execution metadata. RootChannel registration reuses the lease of the live execution owner. No admission observer supplies prompt usage.
 
 ## Ownership
 
@@ -31,16 +31,16 @@ The former mount, Actions session registry, Shell admission observer and admissi
 | Directory lookup and subtree queries, projection of an explicit selection, State sampling | Actions |
 | Structured metadata, Action call Markdown, Tool schemas and the manifest of rendered declarations, all produced from one projection | Actions |
 | Call-protocol choice: Action call text, Tool calls or both | Agents |
-| Startup selections, explicit load/unload behavior, automatic selection, eviction and model-context budget | Agents |
-| Selection identities, usage counts, recency, usage windows and selection-dependent measurements | Agents |
-| GlobalState values and the `SystemSession` implementation that backs load, unload, set and unset | Agents |
+| Startup policy, explicit load/unload requests, automatic selection and model-context budget | Agents |
+| Selection identities, usage counts, recency, eviction, usage windows and selection-dependent measurements | Caller-owned PromptTree |
+| GlobalState values and the transactional PromptContext implementation for load, unload, set and unset | Caller-owned PromptTree |
 | Request snapshots, model token counts and provider encoding | Agents |
 | Root Channel capacity, lease lifetime and rejection | Actions |
 | Channel ordering, resource admission, execution, cleanup and result delivery | Actions |
 
-Actions declares load, unload and the other System commands with their names, arguments and teaching text. It does not decide when they apply. The Agent implements them through `SystemSession`. An Agent whose projection has no selection mechanism omits them, which reuses the proposed `hidden` control in [Actions open items](../../../MobileHarness/Actions/TODO.md).
+Actions declares the System commands and teaching text. PromptTree stages mutations through its private PromptContext adapter. A failed command or rejected candidate leaves the previous projection and dictionary intact. Agents decides when to present each command.
 
-Agents/Support/Context owns the selection state and retention algorithm, the Actions adapter, asynchronous context preparation and request assembly. Role code configures startup paths and policy and retains its own manager through the session owner. AgentCore keeps its existing dependency on FunctionContracts. See the [AgentCore boundary](../../../MobileHarness/Agents/Support/Core/README.md) and [Context responsibilities](../../../MobileHarness/Agents/Support/Context/README.md).
+Agents/Support/Context owns role instances, the Actions adapter, asynchronous context preparation and request assembly. Role code configures startup paths and policy and retains its own manager through the session owner. AgentCore keeps its existing dependency on FunctionContracts. See the [AgentCore boundary](../../../MobileHarness/Agents/Support/Core/README.md) and [Context responsibilities](../../../MobileHarness/Agents/Support/Context/README.md).
 
 Actions can cache immutable directory and rendering data by catalog revision, locale, selection and rendering options. The cache key never names an Agent, a model or a retained history. Agents owns measurements tied to a model, publication or private selection. Business State and media caches follow their existing capability-service owners. Subtree Action/State totals stay with the installed directory.
 
@@ -69,7 +69,7 @@ Actions supports both protocols from the same projection. Action call Markdown c
 
 ```mermaid
 flowchart TB
-    Role["Agent configuration and task"] --> Manager["Agents prompt manager<br/>selection, retention, budget, counting"]
+    Role["Agent configuration and task"] --> Manager["Agent-owned PromptTree<br/>selection and retention"]
     Manager -->|explicit selection| Projection["Actions projection and sampling"]
     Tree["Actions capability tree"] --> Projection
     Projection --> Render["Actions render<br/>Markdown, structured data, Tool schemas, manifest"]
@@ -89,17 +89,17 @@ flowchart TB
 
 ## Usage counting
 
-Counting is an Agent concern and uses no Actions callback. Actions does not know that counting, retention or eviction exist. It publishes the manifest and a public verification interface, and the Agent decides what to do with the result.
+Agents decides which calls count using the manifest. PromptTree records the supplied credit against live selection identities. No Shell callback observes model output.
 
 - Count a call once when the Agent parses it from native model output and the Actions verification interface confirms against the frozen manifest of the request that produced it that the path, scope and parameters exist and are valid.
 - Do not count an unresolved alias, an unknown path, invalid parameters or a call absent from that manifest. This excludes hallucinated calls.
 - Do not count calls the Agent or another component constructs itself, such as fixed-task, trigger or internal calls.
 - Count independently of Shell admission, rejection or later failure. A paired opening and its close count as one call.
 - Count a parsed and verified call even when its generation is cancelled or the call is never dispatched, because the model used the declaration.
-- Credit each selection that contributed the matched declaration to the original publication. The Agent owns the mapping from a path to its selections. A retry of the same publication does not count twice.
+- Credit each selection that contributed the matched declaration to the original publication. The publication captures the mapping from a path to contributing selections. A retry of the same publication does not count twice.
 - Drop a count when its publication, selection identity or session generation is no longer current.
 
-The Actions admission observer and the admission-ticket observation claim exist only for prompt accounting. They are removed once all callers use Agent-side counting.
+No admission-ticket observation or admission observer participates in usage counting.
 
 ## Root Channels
 
@@ -113,28 +113,22 @@ Root registration uses the complete execution owner.
 
 ## Commands, state and lifecycle
 
-Load and unload keep their model-facing names and argument behavior. Actions owns their declarations and teaching text. They dispatch to the `SystemSession` implementation supplied by the Agent, which applies them to its prompt manager. The Agent's context-navigation section may add guidance, and it decides whether a request exposes them. Reconcile the current System command bindings and frozen call registry together.
+Load and unload keep their model-facing names and argument behavior. System commands target only the current role’s PromptTree. The authenticated producer binds it to the root Channel. The Shell injects the transaction and records the outcome. A role decides whether to expose those commands to its model.
 
-GlobalState lives in Agent-owned session storage. Actions keeps the State declaration and the set/unset command declarations. Their values come from the `SystemSession` implementation. Preserve the existing set/unset and snapshot semantics. Business States continue to be sampled through Actions.
+GlobalState lives in the Agent-owned PromptTree. Actions owns the State declaration and set/unset commands. Sample values from the same publication as the projected declarations. Business States continue to be sampled through Actions.
 
 The Agent session owner retains the manager, preparation tasks, snapshots and caches. Closure cancels and joins owned preparations, releases retained publications and fences late completions. Carry forward the existing session/caller bounds, dynamic-selection capacity and overflow behavior. Bound cached measurements by selected members and retained request publications under the owning request limits. Configuration and preparation failures propagate to the owning request.
 
 ## Migration and affected owners
 
-First expose directory-level query, explicit projection, sampling and rendering through FunctionContracts and Actions, with the manifest and Action call Markdown, Tool schemas and structured data produced from one projection. Keep a single installed catalog as the source of capability facts. Separate pure projection and rendering from selection history in ActionCapabilityMount and ActionTreePrompt.
-
-Then move GlobalState storage and the `SystemSession` implementation to Agents. Move selection state, counters, replacement and selection-dependent caches into the shared Agents manager. Adapt AgentActionSessions to own publication and manifest-based counting. Preserve the existing startup, unload, usage-window and tie-breaker semantics for the first migration. Retire the Actions-owned caller retention registry, the admission observer and the admission-ticket observation claim after all callers use the new owner.
-
-Last, replace implicit root Channel creation with registration and leases.
-
-Update the owning designs and development guides together with the implementation, so each README describes the code as it works and each AGENTS.md states the rules the code follows. The guides and READMEs below currently describe the existing behavior and change in the migration step that moves the behavior. Affected areas include ActionsContainer, Actions/Composition, Actions/Support/Contracts/CapabilityTree, Actions/Support/Shell admission and root Channel handling, Agents/Support/Core, Agents/Support/Context and Agents/Support/Execution. Reconcile the [Actions guide](../../../MobileHarness/Actions/AGENTS.md), [Agents guide](../../../MobileHarness/Agents/AGENTS.md), both module READMEs, the nested contracts/Context/Core READMEs and the [cross-module design](../../../MobileHarness/README.md). Preserve the existing compiled-target boundaries.
+Keep directory descriptors, sparse projection and retention mechanics in Actions/Support/Contracts/CapabilityTree. Actions owns the root, PromptTree factory, context binding and Shell registry. Agents/Support/Context manages role lifetimes and verified usage. Agents/Support/Execution validates producers and correlates results. Preserve the existing compiled-target boundaries. See the [Actions guide](../../../MobileHarness/Actions/AGENTS.md), [Agents guide](../../../MobileHarness/Agents/AGENTS.md) and [cross-module design](../../../MobileHarness/README.md).
 
 The [tree discovery proposal](Actions-Tree-Discovery.md) previously assigned projection sessions and retention to Actions. Actions now exports static discovery records and search results as capability metadata, while the Agent chooses how discovered paths contribute to its prompt selection. External subtree publication and execution handoff follow the [external subtree requirements](Actions-External-Subtrees.md). Their published paths enter the same query and selection flow. Channel behavior follows the [Shell scheduling design](Shell-Channel-Tree-Scheduling.md).
 
 ## Acceptance criteria
 
 - Query an unloaded installed Node and obtain its structured subtree or rendered content without mutating any Agent state. Cover exact member paths, deep paths, State-only branches and unknown paths.
-- Actions holds no Agent selection, counter, GlobalState value or measurement. Two Agents using the same capability directory retain independent loads, counters, GlobalState, measurements and session lifetimes. Closing one leaves the other's publication usable.
+- The shared Capability Tree holds no Agent selection, counter, GlobalState value or measurement. Two Agents using the same capability directory retain independent loads, counters, GlobalState, measurements and session lifetimes. Closing one leaves the other's publication usable.
 - Render Action call Markdown, Tool schemas and structured metadata from one projection and verify they agree with the manifest.
 - Preserve startup residency, required content, overlapping selections, exact/recursive unload, the existing usage window and eviction tie-breakers under equivalent input traces.
 - Counting: a parsed native call that the Actions verification interface confirms against the manifest counts once, including when its generation is cancelled or it is never dispatched. Unknown aliases, unknown paths, invalid parameters, calls absent from the manifest and Agent-constructed calls do not count. Shell rejection does not change the count. A paired call counts once, and a retry of one publication does not double-count. A stale publication or session generation is dropped.

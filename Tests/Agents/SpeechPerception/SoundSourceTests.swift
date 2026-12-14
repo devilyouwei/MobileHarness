@@ -388,7 +388,7 @@ extension LiveRuntimeTests {
         await recorder.start()
         let input = AgentPeerTransport(manager: manager, policy: policy)
         let output = await AgentOutputRouter(
-            manager: manager, requests: input, tools: ToolRegistry(), policy: policy, sink: { _ in })
+            manager: manager, requests: input, tools: DirectFixture(), policy: policy, sink: { _ in })
         _ = try await output.bindOutput(for: recorder)
         try await speech.bind(output.messaging(for: .speechPerception))
         try await speech.start()
@@ -568,7 +568,7 @@ extension LiveRuntimeTests {
         try await manager.register(speech, sessionID: session)
         let input = AgentPeerTransport(manager: manager, policy: policy)
         let output = await AgentOutputRouter(
-            manager: manager, requests: input, tools: ToolRegistry(), policy: policy, sink: { _ in })
+            manager: manager, requests: input, tools: DirectFixture(), policy: policy, sink: { _ in })
         let port = try await output.messaging(for: .speechPerception)
         try await speech.bind(port)
         try await speech.start()
@@ -715,12 +715,12 @@ extension LiveRuntimeTests {
         var outputs = agent.outputs.makeAsyncIterator()
         try await ui.home.listeningRequests.submitControl(.setEnabled(true))
         let enabled = try #require(await outputs.next())
-        guard case .toolCall(let call) = enabled.output else {
+        guard case .nodeRequest(let call) = enabled.output else {
             Issue.record("Listening policy must select its protected Tool")
             await agent.stop()
             return
         }
-        #expect(call.toolPath == "Speech.update")
+        #expect(call.path == "Speech.update")
         #expect(call.arguments["enabled"] == "true")
         #expect(enabled.roundID == nil)
         #expect(enabled.inputMetadata.generation == ui.home.listeningRequests.generation.uuidString)
@@ -731,7 +731,7 @@ extension LiveRuntimeTests {
         try await agent.resume()
         try await ui.home.listeningRequests.submitControl(.setEnabled(false))
         let disabled = try #require(await outputs.next())
-        guard case .toolCall(let stopCall) = disabled.output else { throw HarnessError.invalidTransition }
+        guard case .nodeRequest(let stopCall) = disabled.output else { throw HarnessError.invalidTransition }
         #expect(stopCall.arguments["enabled"] == "false")
         let gestureUpdates = consent.withLock { $0 }
         #expect(gestureUpdates.map(\.enabled) == [true, false])
@@ -761,19 +761,19 @@ extension LiveRuntimeTests {
         var outputs = agent.outputs.makeAsyncIterator()
         try await ui.home.listeningRequests.submitControl(.setEnabled(true))
         let enabled = try #require(await outputs.next())
-        guard case .toolCall(let enableCall) = enabled.output else { throw HarnessError.invalidTransition }
-        #expect(enableCall.toolPath == "Speech.update")
+        guard case .nodeRequest(let enableCall) = enabled.output else { throw HarnessError.invalidTransition }
+        #expect(enableCall.path == "Speech.update")
         ui.invalidate()
         try await agent.pause()
         try await agent.stopListening(sessionID: "listening-revoke")
         var disabled = try #require(await outputs.next())
         while case .communication = disabled.output { disabled = try #require(await outputs.next()) }
-        guard case .toolCall(let call) = disabled.output else {
+        guard case .nodeRequest(let call) = disabled.output else {
             Issue.record("Revocation must select the protected listening Tool")
             await agent.stop()
             return
         }
-        #expect(call.toolPath == "Speech.update" && call.arguments["enabled"] == "false")
+        #expect(call.path == "Speech.update" && call.arguments["enabled"] == "false")
         await #expect(throws: UIRequestError.unavailable) {
             try await ui.home.listeningRequests.submitControl(.setEnabled(true))
         }
@@ -826,12 +826,12 @@ extension LiveRuntimeTests {
         try await ui.home.listeningRequests.submitControl(.setEnabled(false))
         var outputs = agent.outputs.makeAsyncIterator()
         let disabled = try #require(await outputs.next())
-        guard case .toolCall(let call) = disabled.output else {
+        guard case .nodeRequest(let call) = disabled.output else {
             Issue.record("The retired enable must not emit a listening Tool")
             await agent.stop()
             return
         }
-        #expect(call.toolPath == "Speech.update" && call.arguments["enabled"] == "false")
+        #expect(call.path == "Speech.update" && call.arguments["enabled"] == "false")
         await agent.stop()
         await ui.stop()
     }

@@ -14,15 +14,6 @@ public final class SpeechListener: Sendable {
         }
     }
 
-    public var updateFunction: ActionFunction {
-        let path = SpeechActionApp.nodeDefinition.member("update")
-        let doc: ActionDocTable = "Speech"
-        return ActionFunction(
-            path: path, displayName: ActionLocalization.title(path: path, table: doc),
-            kind: .finite, completion: ActionLocalization.completion(path: path, table: doc), timeout: .seconds(90),
-            handler: { input in try await self.update(input) })
-    }
-
     @MainActor public func listeningPolicy() throws -> SpeechActions.ListeningPolicy {
         guard let listening else { throw SpeechActionError.listeningUnavailable }
         return try listening.listeningPolicy()
@@ -68,28 +59,6 @@ enum SpeechListeningOperation {
             cue: UIActions.CueRequest(cue: cue, volume: volume),
             haptic: UIActions.HapticRequest(style: style, intensity: intensity))
         try await apply(enabled == "true", paused == "true", revision, feedback)
-    }
-}
-
-extension SpeechListeningOperation {
-    public static func prepareListeningFunction(using capability: any SpeechListeningGestureCapability)
-        -> ActionFunction
-    {
-        let path = SpeechActionApp.nodeDefinition.member("prepare")
-        let doc: ActionDocTable = "Speech"
-        return ActionFunction(
-            path: path, displayName: ActionLocalization.title(path: path, table: doc),
-            kind: .state, completion: ActionLocalization.completion(path: path, table: doc), timeout: .seconds(5),
-            handler: { invocation in
-                let arguments = ActionArguments(invocation.call.parameters)
-                try arguments.validateAllowedKeys(["pressed"])
-                let raw = try arguments.requiredString("pressed", maximumUTF8Bytes: 5)
-                guard ["true", "false"].contains(raw) else {
-                    throw ActionArguments.ValidationError.invalidValue("pressed")
-                }
-                let pressed = raw == "true"
-                try await capability.prepareListening(pressed: pressed, invocation: invocation)
-            })
     }
 }
 

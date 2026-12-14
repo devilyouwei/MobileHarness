@@ -1,0 +1,176 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "Speech.WakeName.summary": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Personal wake name, recording sessions and saved voice replies."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "个人唤醒词、录制会话和已保存的语音回复。"
+          }
+        }
+      }
+    },
+    "WakeName.profile.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saved name, wake and interruption settings, compatible recognition revision and reply metadata."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已保存的名称、唤醒与打断设置、兼容的识别版本以及回复信息。"
+          }
+        }
+      }
+    },
+    "WakeName.quietTimeoutSeconds.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seconds of silence before the assistant enters quiet mode."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "助手进入安静模式前的静音时长，单位为秒。"
+          }
+        }
+      }
+    },
+    "WakeName.open.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open a settings editor and discard any earlier recording draft."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开设置编辑器并丢弃之前的录音草稿。"
+          }
+        }
+      }
+    },
+    "WakeName.close.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Close the matching editor and finish recording cleanup."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关闭对应的编辑器并完成录音清理。"
+          }
+        }
+      }
+    },
+    "WakeName.beginEnrollment.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start a three-take draft and return its recording progress stream. Microphone access is separate."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "开始录制三次唤醒词并返回录制进度流。麦克风需单独开启。"
+          }
+        }
+      }
+    },
+    "WakeName.cancelEnrollment.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Discard the matching recording run and wait for validation to stop."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "丢弃对应的录制任务，等待校验停止。"
+          }
+        }
+      }
+    },
+    "WakeName.setQuietTimeout.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Set the silence timeout to 30, 60, 120 or 300 seconds."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "将静音超时设为 30、60、120 或 300 秒。"
+          }
+        }
+      }
+    },
+    "WakeName.save.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prepare the reply audio and save the name, templates and switches together."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "准备回复音频，并一并保存名称、声学模板和开关设置。"
+          }
+        }
+      }
+    },
+    "WakeName.delete.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove the saved wake name and its reply audio."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "删除已保存的唤醒词及其回复音频。"
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

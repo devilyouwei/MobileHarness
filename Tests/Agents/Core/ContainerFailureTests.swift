@@ -24,7 +24,7 @@ import Testing
 @testable import Agents
 @testable import UI
 
-private struct DiagnosticTools: ToolModule { let definitions: [ActionBinding] }
+private struct DiagnosticTools: FixtureRoutes { let definitions: [ActionBinding] }
 
 private enum InjectedContainerFailure: Error, Equatable {
     case operation(Int)
@@ -115,7 +115,7 @@ private actor FailedDiagnosticDatabase: DatabaseStorage {
             homeBluetooth: ui.home.conversation)
         output = await AgentOutputRouter(
             manager: manager, requests: input,
-            tools: try ToolRegistry(modules: [
+            tools: try DirectFixture(modules: [
                 DiagnosticTools(
                     definitions: try
                         (ExpressionActionApp(presentation: presentation, loading: presentation).definitions
@@ -222,7 +222,7 @@ private actor FailedDiagnosticDatabase: DatabaseStorage {
     let context = try AgentContextRepository(
         agent: .assistant, scope: "diagnostic-root", state: AssistantContextState())
     let chat = DiagnosticChat()
-    let agent = try AssistantAgent(actionSessions: try publicActionSessions(), chat: chat, context: context)
+    let agent = try AssistantAgent(promptRegistry: try publicPromptRegistry(), chat: chat, context: context)
     try await manager.register(agent, sessionID: "diagnostic-session")
     try await agent.start()
     let channel = ContainerFailureChannel()
@@ -239,7 +239,7 @@ private actor FailedDiagnosticDatabase: DatabaseStorage {
             if showsToast { notices.offerToast(issue) }
         }, context: controlContext)
     let output = await AgentOutputRouter(
-        manager: manager, requests: input, tools: try ToolRegistry(), policy: policy, sink: { _ in })
+        manager: manager, requests: input, tools: try DirectFixture(), policy: policy, sink: { _ in })
     let runtime = ApplicationControlExecutionSession(
         manager: manager, output: output, agent: control)
     try await runtime.prepareForInteraction()
@@ -404,7 +404,7 @@ private actor FailedDiagnosticDatabase: DatabaseStorage {
 
 @Test(.actionCatalog) @MainActor func containerFailureAssistantRejectsForgedSourceAndMalformedEvents() async throws {
     let agent = try AssistantAgent(
-        actionSessions: try publicActionSessions(),
+        promptRegistry: try publicPromptRegistry(),
         context: AgentContextRepository(agent: .assistant, scope: "fault-auth", state: AssistantContextState()))
     try await agent.start()
     let channel = ContainerFailureChannel()
@@ -1035,7 +1035,7 @@ func modelPreparationLoadingEyesCrossGatewayAgentAndExpressionAction(language: A
     let module = ExpressionActionApp(presentation: presentation, loading: presentation)
     let definition = try #require(module.definitions.first { $0.path.description == "Expression.setLoading" })
     let binding = try BehaviorProtocolBindings.bind(definition)
-    let registry = try ToolRegistry(modules: [DiagnosticTools(definitions: [binding])])
+    let registry = try DirectFixture(modules: [DiagnosticTools(definitions: [binding])])
     let cases: [(HomeModelPreparation, String, String, String, Bool, Bool)] = [
         (.preparing("language"), "true", "1", "applicationControl", false, true),
         (.preparing("language"), "false", "2", "applicationControl", false, false),
@@ -1052,11 +1052,11 @@ func modelPreparationLoadingEyesCrossGatewayAgentAndExpressionAction(language: A
     ]
     for (preparation, enabled, revision, source, rejected, showing) in cases {
         root.home.presentModelPreparation(preparation)
-        let call = ToolRequest(
-            id: UUID().uuidString, toolPath: "Expression.setLoading",
+        let call = NodeInvocation(
+            id: UUID().uuidString, fixturePath: "Expression.setLoading",
             arguments: ["enabled": enabled, "revision": revision])
         let response = try #require(
-            try await ToolExecutor(registry: registry).execute(
+            try await registry.execute(
                 call,
                 context: ActionExecutionContext(
                     source: source, sessionID: "loading-root", inputID: UUID().uuidString),

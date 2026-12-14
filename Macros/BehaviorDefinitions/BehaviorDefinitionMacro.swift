@@ -29,6 +29,7 @@ private struct InstanceArguments {
     var keys: [String] = []
     var requiredKeys: [String] = []
     var usesContext = false
+    var usesPrompt = false
 
     init(_ method: FunctionDeclSyntax) throws {
         let params = method.signature.parameterClause.parameters
@@ -59,6 +60,17 @@ private struct InstanceArguments {
                 guard !usesContext else { throw StateMacroError("Only one FunctionInput can be injected.") }
                 usesContext = true
                 args.append(prefix + "input")
+                continue
+            }
+            if type == "any PromptContext" {
+                guard !usesPrompt else { throw StateMacroError("Only one PromptContext can be injected.") }
+                usesPrompt = true
+                args.append(prefix + "prompt")
+                continue
+            }
+            if type == "ActionExecutionContext" {
+                usesContext = true
+                args.append(prefix + "input.context")
                 continue
             }
             let optional = type.hasSuffix("?")
@@ -101,6 +113,10 @@ public struct BehaviorDefinitionMacro: PeerMacro {
         let doc = values["doc"] ?? "Self.nodeDefinition.doc"
         let args = try InstanceArguments(function)
         let inferred = args.declaration
+        let route = args.usesPrompt ? ".routed(.context)" : ""
+        if args.usesPrompt && (args.usesContext || function.signature.effectSpecifiers?.asyncSpecifier != nil) {
+            throw StateMacroError("Prompt commands require a synchronous, isolated transaction.")
+        }
         let callbacks = ["start", "end", "pause", "resume"].filter { values[$0] != nil }
         for (first, second) in [("start", "end"), ("pause", "resume")] {
             guard (values[first] == nil) == (values[second] == nil) else {
@@ -125,11 +141,14 @@ public struct BehaviorDefinitionMacro: PeerMacro {
             resolvingResources: \(values["resolvingResources"] ?? "nil"), dynamicTimeout: \(values["dynamicTimeout"] ?? "nil")\(phaseArgument.isEmpty ? "" : ", " + String(phaseArgument.dropLast(2)))
             """
         var adapters: [DeclSyntax] = []
-        if !args.keys.isEmpty {
+        if !args.keys.isEmpty || args.usesPrompt {
             guard values["parameters"] == nil else {
                 throw StateMacroError("Typed Action parameters are declared by the Swift signature.")
             }
-            let input = args.usesContext ? "_ input: any FunctionInput" : "_ arguments: ActionArguments"
+            let input =
+                args.usesContext
+                ? "_ input: any FunctionInput"
+                : "_ arguments: ActionArguments" + (args.usesPrompt ? ", prompt: any PromptContext" : "")
             let setup = args.usesContext ? "let arguments = ActionArguments(input.call)" : ""
             let isAsync = function.signature.effectSpecifiers?.asyncSpecifier != nil
             let effects = (isAsync ? "async " : "") + "throws"
@@ -153,7 +172,7 @@ public struct BehaviorDefinitionMacro: PeerMacro {
                     public static var \(name)Declaration: ActionDeclaration {
                         ActionLocalization.declaration(path: \(path.identifier),
                             table: \(doc), parameters: \(values["parameters"] ?? inferred),
-                            tagForm: \(form), resultType: \(function.signature.returnClause.map { String(reflecting: $0.type.trimmedDescription) } ?? "nil"))\(reflectedControls)
+                            tagForm: \(form), resultType: \(function.signature.returnClause.map { String(reflecting: $0.type.trimmedDescription) } ?? "nil"))\(reflectedControls)\(route)
                     }
                     """),
             DeclSyntax(
@@ -226,21 +245,23 @@ public struct StateReaderMacro: PeerMacro {
         }
         guard !function.modifiers.contains(where: { ["static", "class"].contains($0.name.text) }),
             function.signature.parameterClause.parameters.isEmpty,
-            function.signature.returnClause?.type.trimmedDescription == "MultimodalContextSnapshot",
+            let result = function.signature.returnClause?.type.trimmedDescription,
             let owner = context.lexicalContext.compactMap({ $0.as(ClassDeclSyntax.self)?.name.text }).first
         else {
             throw StateMacroError(
-                "@State readers are instance methods with no arguments returning MultimodalContextSnapshot.")
+                "@State readers require a zero-argument instance method returning a typed value.")
         }
-        let reader = "{ owner in try await owner." + function.name.text + "() }"
+        let reader = "{ owner in try ActionStateProjection.snapshot(try await owner." + function.name.text + "()) }"
         let args = Dictionary(
             uniqueKeysWithValues: arguments.compactMap { arg in
                 arg.label.map { ($0.text, arg.expression.trimmedDescription) }
             })
         let path = try AppMemberPath(arguments)
         let doc = "Self.nodeDefinition.doc"
-        guard let schema = args["type"]
-        else { throw StateMacroError("Multimodal State readers require an explicit type schema.") }
+        guard result != "MultimodalContextSnapshot" || args["type"] != nil else {
+            throw StateMacroError("Multimodal State readers require an explicit type schema.")
+        }
+        let schema = args["type"] ?? "(\(result)).stateSchema"
         let name = function.name.text
         return [
             DeclSyntax(
@@ -345,7 +366,7 @@ public struct NodeEventMacro: PeerMacro, AccessorMacro {
             throw StateMacroError("@Event requires an instance property.")
         }
         let event = try EventProperty(property, node)
-        return ["private let _\(raw: event.name) = Event(Events.\(raw: event.name))"]
+        return ["private let _\(raw: event.name) = Event(Requests.Events.\(raw: event.name))"]
     }
 
     public static func expansion(
@@ -355,6 +376,70 @@ public struct NodeEventMacro: PeerMacro, AccessorMacro {
         guard let property = declaration.as(VariableDeclSyntax.self) else { return [] }
         let event = try EventProperty(property, node)
         return ["get { _\(raw: event.name) }"]
+    }
+}
+
+private struct RequestFactory {
+    var labels: [String] = []
+    var values: [String] = []
+    var custom = false
+
+    mutating func add(_ key: String, kind: String, optional: Bool) {
+        let types = ["string": "String", "number": "Double", "integer": "Int", "boolean": "Bool"]
+        guard let type = types[kind], key.wholeMatch(of: /[A-Za-z_][A-Za-z_0-9]*/) != nil else {
+            custom = true
+            return
+        }
+        let identifier = "\u{60}\(key)\u{60}"
+        labels.append("\(identifier): \(type)" + (optional ? "? = nil" : ""))
+        let encoded = optional ? "\(identifier).map(ActionArgumentValue.\(kind))" : ".\(kind)(\(identifier))"
+        values.append("\"\(key)\": \(encoded)")
+    }
+
+    init(_ method: FunctionDeclSyntax, options: LabeledExprListSyntax) {
+        if let inventory = options.first(where: { $0.label?.text == "parameters" }) {
+            guard let array = inventory.expression.as(ArrayExprSyntax.self) else {
+                custom = true
+                return
+            }
+            for element in array.elements {
+                guard let arguments = element.expression.as(FunctionCallExprSyntax.self)?.arguments,
+                    let literal = arguments.first?.expression.as(StringLiteralExprSyntax.self),
+                    let key = literal.segments.first?.as(StringSegmentSyntax.self)?.content.text
+                else {
+                    custom = true
+                    return
+                }
+                let kind = arguments.first { $0.label?.text == "type" }?.expression.trimmedDescription ?? ".string"
+                let required = arguments.first { $0.label?.text == "required" }?.expression.trimmedDescription ?? "true"
+                guard ["true", "false"].contains(required) else {
+                    custom = true
+                    return
+                }
+                add(key, kind: String(kind.dropFirst()), optional: required == "false")
+            }
+        } else {
+            for parameter in method.signature.parameterClause.parameters {
+                let type = parameter.type.trimmedDescription
+                if type.hasSuffix("FunctionInput") || type == "any PromptContext" || type == "ActionExecutionContext" {
+                    continue
+                }
+                let key = parameter.firstName.text == "_" ? parameter.secondName?.text ?? "" : parameter.firstName.text
+                let kinds = ["String": "string", "Double": "number", "Int": "integer", "Bool": "boolean"]
+                add(key, kind: kinds[type.replacingOccurrences(of: "?", with: "")] ?? "", optional: type.hasSuffix("?"))
+            }
+        }
+    }
+
+    func source(_ name: String, owner: String, output: String, access: String) -> String {
+        let signature = custom ? "arguments: [String: ActionArgumentValue]" : labels.joined(separator: ", ")
+        let dictionary = values.isEmpty ? "[:]" : "[" + values.joined(separator: ", ") + "]"
+        let input = custom ? "arguments" : dictionary
+        return """
+            \(access)static func \u{60}\(name)\u{60}(\(signature)) -> NodeRequest<Self, \(output)> {
+                NodeRequest(\(owner).nodeDefinition.member("\(name)"), \(input))
+            }
+            """
     }
 }
 
@@ -382,6 +467,26 @@ public struct NodeMacro: MemberMacro {
         var functions: [String] = []
         var states: [String] = []
         var events: [EventProperty] = []
+        var factories: [String] = []
+        var members: [String] = []
+        var keys: [String] = []
+        func key(_ name: String, type: String, attributes: AttributeListSyntax, exported: Bool) throws {
+            guard
+                let attribute = attributes.compactMap({ $0.as(AttributeSyntax.self) }).first(where: {
+                    $0.attributeName.trimmedDescription == "State"
+                }),
+                case .argumentList(let options) = attribute.arguments
+            else { return }
+            let leaf = try AppMemberPath(options).leaf
+            let access =
+                exported
+                    || ["String", "Int", "Double", "Bool", "UInt64", "MultimodalContextSnapshot"].contains(
+                        type.trimmingCharacters(in: CharacterSet(charactersIn: "?[]")))
+                ? "public " : ""
+            keys.append(
+                "\(access)static let \u{60}\(leaf)\u{60} = StateKey<Requests, \(type)>(\(owner.name.text).\(name)State.declaration.path)"
+            )
+        }
         func has(_ attributes: AttributeListSyntax, _ macro: String) -> Bool {
             attributes.contains { $0.as(AttributeSyntax.self)?.attributeName.trimmedDescription == macro }
         }
@@ -402,12 +507,21 @@ public struct NodeMacro: MemberMacro {
             if let property = member.decl.as(VariableDeclSyntax.self), has(property.attributes, "State"),
                 let name = property.bindings.first?.pattern.as(IdentifierPatternSyntax.self)?.identifier.text
             {
-                states.append("Self.\(name)State.bound(to: self)")
+                if let type = property.bindings.first?.typeAnnotation?.type.trimmedDescription {
+                    try key(
+                        name, type: type, attributes: property.attributes,
+                        exported: property.modifiers.contains { $0.name.text == "public" })
+                }
+                states.append("Self.\(name)State.bound(to: self).reading { self.\(name) }")
             }
             if let method = member.decl.as(FunctionDeclSyntax.self), has(method.attributes, "State"),
                 !method.modifiers.contains(where: { $0.name.text == "static" })
             {
-                states.append("Self.\(method.name.text)State.bound(to: self)")
+                try key(
+                    method.name.text, type: method.signature.returnClause?.type.trimmedDescription ?? "Void",
+                    attributes: method.attributes, exported: method.modifiers.contains { $0.name.text == "public" })
+                states.append(
+                    "Self.\(method.name.text)State.bound(to: self).reading { try await self.\(method.name.text)() }")
             }
             if let method = member.decl.as(FunctionDeclSyntax.self), has(method.attributes, "Action"),
                 !method.modifiers.contains(where: { $0.name.text == "static" })
@@ -424,7 +538,10 @@ public struct NodeMacro: MemberMacro {
                 }
                 let returnsVoid = ["Void", "()"].contains(
                     method.signature.returnClause?.type.trimmedDescription ?? "Void")
-                let body = returnsVoid ? call + "; return .completed" : ".value(try ActionLocalization.result(\(call)))"
+                let body =
+                    returnsVoid
+                    ? call + "; return .completed"
+                    : "let output = \(call); try NodeOutput.capture(output, for: input); return .value(try ActionLocalization.result(output))"
                 let attribute = method.attributes.compactMap { $0.as(AttributeSyntax.self) }
                     .first { $0.attributeName.trimmedDescription == "Action" }!
                 if case .argumentList(let options) = attribute.arguments,
@@ -438,6 +555,17 @@ public struct NodeMacro: MemberMacro {
                 }
                 var bindings = ""
                 if case .argumentList(let arguments) = attribute.arguments {
+                    let output = method.signature.returnClause?.type.trimmedDescription ?? "Void"
+                    let access =
+                        method.modifiers.contains { $0.name.text == "public" }
+                            || ["String", "Void", "Double", "Int", "Bool"].contains(output) ? "public " : ""
+                    let leaf = try AppMemberPath(arguments).leaf
+                    members.append(
+                        "public static var \u{60}\(leaf)\u{60}: ActionDeclaration { \(owner.name.text).\(name)Declaration }"
+                    )
+                    factories.append(
+                        RequestFactory(method, options: arguments).source(
+                            leaf, owner: owner.name.text, output: output, access: access))
                     for argument in arguments {
                         guard let key = argument.label?.text,
                             ["start", "end", "pause", "resume"].contains(key)
@@ -452,8 +580,10 @@ public struct NodeMacro: MemberMacro {
                             "\(key): { input in try await self.\(member)(input) }, "
                     }
                 }
+                if args.usesPrompt { continue }
                 functions.append(
-                    "Self.\(name)Definition(\(bindings)completing: { \(args.takesInput ? "input" : "_") in \(body) })")
+                    "Self.\(name)Definition(\(bindings)completing: { \(args.takesInput || !returnsVoid ? "input" : "_") in \(body) })"
+                )
             }
         }
         let declaresChildren = owner.memberBlock.members.contains {
@@ -468,13 +598,23 @@ public struct NodeMacro: MemberMacro {
                 stringLiteral: "public var nodeFunctions: [ActionFunction] { [\(functions.joined(separator: ", "))] }"),
             DeclSyntax(stringLiteral: "public var nodeStates: [BoundAppState] { [\(states.joined(separator: ", "))] }"),
         ]
+        let typedEvents = events.map {
+            let member = "\(owner.name.text).nodeDefinition.member(\"\($0.leaf)\")"
+            return "public static let \($0.name) = NodeEventKey<Requests, \($0.payload)>(\(member)\($0.delivery))"
+        }
+        generated.append(
+            DeclSyntax(
+                stringLiteral: """
+                    public enum Requests: NodeNamespace {
+                        public static let path = \(literal)
+                        \(factories.joined(separator: "\n"))
+                        public enum Members { \(members.joined(separator: "\n")) }
+                        public enum States { \(keys.joined(separator: "\n")) }
+                        public enum Events { \(typedEvents.joined(separator: "\n")) }
+                    }
+                    """))
         if !events.isEmpty {
-            let keys = events.map {
-                let member = "\(owner.name.text).nodeDefinition.member(\"\($0.leaf)\")"
-                return "public static let \($0.name) = EventKey<\($0.payload)>(\(member)\($0.delivery))"
-            }
             let bindings = events.map { "self.\($0.name).binding" }.joined(separator: ", ")
-            generated.append(DeclSyntax(stringLiteral: "public enum Events { \(keys.joined(separator: "\n")) }"))
             generated.append(DeclSyntax(stringLiteral: "public var nodeEvents: [BoundNodeEvent] { [\(bindings)] }"))
         }
         if !declaresChildren {

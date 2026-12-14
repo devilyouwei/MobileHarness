@@ -51,6 +51,22 @@ func bindSpeechRequests(_ agent: any Agent, probe: SpeechRequestProbe = .init())
     return probe
 }
 
+func openFixtureRound(_ agent: any Agent) async throws {
+    var outputs = fixtureOutputs(agent).makeAsyncIterator()
+    guard let start = await outputs.next(), case .roundStarted = start.output else {
+        throw HarnessError.invalidTransition
+    }
+    try await acknowledgeFixtureStart(start, agent: agent)
+}
+
+func acknowledgeFixtureStart(_ envelope: OutputEnvelope, agent: any Agent) async throws {
+    guard case .roundStarted(let id) = envelope.output else { return }
+    try await agent.receiveExecution(
+        .init(
+            sessionID: envelope.sessionID, causality: .init(envelope: envelope),
+            payload: .executionFeedback(.roundStarted(id))))
+}
+
 /// Synthetic execution adapter for Agent-only tests. Integration round tests use the real Gateways.
 struct FixtureGenerationOutputs: AsyncSequence {
     typealias Element = OutputEnvelope
@@ -100,6 +116,8 @@ struct FixtureGenerationOutputs: AsyncSequence {
                                     callID: envelope.callID, roundID: roundID)))
                     case .roundStarted:
                         payload = .executionFeedback(.roundStarted(roundID))
+                    case .roundAborted:
+                        payload = .executionFeedback(.roundFinished(.init(id: roundID, reason: .failed)))
                     case .roundFinished:
                         payload = .executionFeedback(.roundFinished(.init(id: roundID)))
                     default: payload = nil
@@ -116,7 +134,7 @@ struct FixtureGenerationOutputs: AsyncSequence {
                         }
                     }
                     switch envelope.output {
-                    case .roundStarted, .roundFinished: continue
+                    case .roundStarted, .roundFinished, .roundAborted: continue
                     default: break
                     }
                 }
@@ -144,5 +162,15 @@ extension AssistantChatWorker {
                 try await self.receiveExecution(receipt(.interruptionFinished(.init(id: id, reason: .interrupted))))
             }
         }
+    }
+}
+
+extension GenerationEvent {
+    /// Offline parser assertions compare the intended speech with the text restored by SpeechRequestProbe.
+    var previewCall: ActionCall? {
+        if case .presentationText(let text) = self {
+            return ActionCall(actionPath: AssistantAgent.playback.path, parameters: ["text": text])
+        }
+        return actionCall
     }
 }

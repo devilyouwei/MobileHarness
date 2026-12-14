@@ -27,7 +27,6 @@
         let workspaces: @Sendable () throws -> any WorkspaceRepository
         let media: @Sendable () throws -> any MediaRepository
         let devices: @Sendable () throws -> any DeviceRepository
-        let connectVision: @MainActor (String, Bool, any CameraOutputHandling) async throws -> Void
         public init(
             diagnostics: DiagnosticsSources? = nil,
             files: FilesContainer, model: ModelContainer,
@@ -35,8 +34,7 @@
             presentationLanguage: @escaping @Sendable () -> AppLanguage = { .english },
             workspaces: @escaping @Sendable () throws -> any WorkspaceRepository,
             media: @escaping @Sendable () throws -> any MediaRepository,
-            devices: @escaping @Sendable () throws -> any DeviceRepository,
-            connectVision: @escaping @MainActor (String, Bool, any CameraOutputHandling) async throws -> Void
+            devices: @escaping @Sendable () throws -> any DeviceRepository
         ) {
             self.diagnostics = diagnostics
             self.files = files
@@ -47,12 +45,11 @@
             self.workspaces = workspaces
             self.media = media
             self.devices = devices
-            self.connectVision = connectVision
         }
     }
     public typealias ActionsUIFacades = ActionUIFacades<
         any CameraControlling, any ConversationHistoryControlling, any ModelResourcesControlling,
-        any BluetoothControlling, any SettingsControlling, any ModelResourcesOperating, any SettingsOperating
+        any BluetoothControlling, any SettingsControlling, any ModelResourcesOperating
     >
 
     public typealias ActionsBusinessRequest = ActionAssemblyRequest<

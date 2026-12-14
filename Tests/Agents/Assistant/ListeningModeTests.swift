@@ -225,12 +225,12 @@ func modelCanEnterQuietAndSettleBeforeTheNextSpeechInput(literal: Bool) async th
     let otherStartupNodes = try ["Expression", "Device", "UI", "Task"].map {
         try ActionCapabilityNode(path: $0, summary: $0)
     }
-    let mounted = AgentActionSessions()
-    try mounted.bind(
-        ActionCapabilityDirectory(
-            root: .init(path: "", summary: "System", children: otherStartupNodes + [speechNode])))
+    let mounted = try AgentPromptRegistry(
+        fixtureCapabilityTree(
+            ActionCapabilityDirectory(
+                root: .init(path: "", summary: "System", children: otherStartupNodes + [speechNode]))))
     let agent = try AssistantAgent(
-        actionSessions: mounted, inputDecision: decision, fullDuplex: true, speechSessionID: "s",
+        promptRegistry: mounted, inputDecision: decision, fullDuplex: true, speechSessionID: "s",
         chat: model, listening: coordinator, context: context)
     link.bind(agent)
     let speech = try await bindSpeechRequests(agent)
@@ -250,7 +250,7 @@ func modelCanEnterQuietAndSettleBeforeTheNextSpeechInput(literal: Bool) async th
                     let roundID = envelope.roundID
                 else { return }
                 let invocation = FunctionInvocation(
-                    call: .init(actionPath: call.actionPath.executionIdentifier, parameters: call.parameters),
+                    call: .init(actionPath: call.actionPath, parameters: call.parameters),
                     context: .init(
                         source: "assistant", sessionID: envelope.sessionID, inputID: envelope.inputID,
                         replyRequestID: roundID),
@@ -393,8 +393,8 @@ func cancellingWakeJudgmentPreservesQuietState() async throws {
     let context = try AgentContextRepository(
         agent: .assistant, scope: UUID().uuidString, state: AssistantContextState())
     let agent = try AssistantAgent(
-        actionSessions: try publicActionSessions(), speechSessionID: "s", chat: model,
-        wakeIdentity: { ("小满", nil, false, false) }, context: context)
+        promptRegistry: try publicPromptRegistry(), speechSessionID: "s", chat: model,
+        wakeNames: try await fixtureWakeNames(name: "小满", wake: false, interrupt: false), context: context)
     _ = try await bindSpeechRequests(agent)
     try await agent.start()
     let output = Task { for try await _ in FixtureGenerationOutputs(agent: agent) {} }
@@ -415,8 +415,9 @@ func cancellingWakeJudgmentPreservesQuietState() async throws {
     let context = try AgentContextRepository(
         agent: .assistant, scope: UUID().uuidString, state: AssistantContextState())
     let agent = try AssistantAgent(
-        actionSessions: try publicActionSessions(), fullDuplex: true, speechSessionID: "s",
-        chat: ScriptedChat([]), listening: coordinator, wakeIdentity: { ("阿洛", revision, wake, true) }, context: context
+        promptRegistry: try publicPromptRegistry(), fullDuplex: true, speechSessionID: "s",
+        chat: ScriptedChat([]), listening: coordinator,
+        wakeNames: try await fixtureWakeNames(name: "阿洛", revision: revision, wake: wake), context: context
     )
     try await agent.start()
     try await agent.updateSpeakingFromHost(false)
@@ -449,15 +450,15 @@ func wakeNameFinalAndKeywordDeliverOneResponse(command: Bool) async throws {
     let context = try AgentContextRepository(
         agent: .assistant, scope: UUID().uuidString, state: AssistantContextState())
     let assistant = try AssistantAgent(
-        actionSessions: try publicActionSessions(), fullDuplex: true, speechSessionID: "s", chat: model,
-        listening: coordinator, wakeIdentity: { ("阿洛", version, true, true) }, savedWakeReply: { _ in ("我在", fileID) },
+        promptRegistry: try publicPromptRegistry(), fullDuplex: true, speechSessionID: "s", chat: model,
+        listening: coordinator, wakeNames: try await fixtureWakeNames(name: "阿洛", revision: version, reply: fileID),
         context: context, language: { "zh-Hans" }
     )
     let speech = try await bindSpeechRequests(assistant)
     try await assistant.start()
     let pump = Task {
         for try await envelope in FixtureGenerationOutputs(agent: assistant) {
-            if case .toolCall(let call) = envelope.output, let id = call.arguments["fileID"] {
+            if case .nodeRequest(let call) = envelope.output, let id = call.arguments["fileID"] {
                 plays.withLock { $0.append(id) }
             }
         }
@@ -514,10 +515,10 @@ func wakeNameOrEditedKeywordInterruptsTheReplyAlreadyInProgressOnce(personalName
     let context = try AgentContextRepository(
         agent: .assistant, scope: UUID().uuidString, state: AssistantContextState())
     let agent = try AssistantAgent(
-        actionSessions: try publicActionSessions(), fullDuplex: true, speechSessionID: "s", chat: model,
+        promptRegistry: try publicPromptRegistry(), fullDuplex: true, speechSessionID: "s", chat: model,
         listening: coordinator,
         allowsInterruptionKeyword: { label, phrase in try await words.lexicon().phrase(for: label) == phrase },
-        wakeIdentity: { ("Alo", revision, true, interrupt) }, context: context)
+        wakeNames: try await fixtureWakeNames(revision: revision, interrupt: interrupt), context: context)
     _ = try await bindSpeechRequests(agent)
     let interruptions = Mutex(0)
     let notices = Mutex<[String]>([])
@@ -568,8 +569,8 @@ func wakeNameOrEditedKeywordInterruptsTheReplyAlreadyInProgressOnce(personalName
     let context = try AgentContextRepository(
         agent: .assistant, scope: UUID().uuidString, state: AssistantContextState())
     let agent = try AssistantAgent(
-        actionSessions: try publicActionSessions(), speechSessionID: "s",
-        listening: coordinator, quietTimeout: { 30 }, context: context)
+        promptRegistry: try publicPromptRegistry(), speechSessionID: "s",
+        listening: coordinator, wakeNames: try await fixtureWakeNames(timeout: 30), context: context)
     try await agent.start()
     let input = AgentInput(id: "capture", sessionID: "s", payload: .event("capture"))
     try await agent.receiveSpeechActivity(input, .init(.captureStarted, generation: "one"))
@@ -599,21 +600,35 @@ func writerReportWakesAnIdleConversationOnce(fullDuplex: Bool) async throws {
     let summary = "The game is ready."
     let model = ScriptedChat([.success(summary)])
     let agent = try AssistantAgent(
-        actionSessions: try publicActionSessions(), fullDuplex: fullDuplex, speechSessionID: session,
-        presentsReply: true, chat: model, listening: coordinator, quietTimeout: { 1 }, context: context)
+        promptRegistry: try publicPromptRegistry(), fullDuplex: fullDuplex, speechSessionID: session,
+        presentsReply: true, chat: model, listening: coordinator, wakeNames: try await fixtureWakeNames(timeout: 30),
+        context: context)
     let speech = try await bindSpeechRequests(agent)
     try await agent.start()
     let captions = Mutex((policy: ConversationPresentation(), text: ""))
     let pump = Task {
         for try await envelope in FixtureGenerationOutputs(agent: agent) {
-            guard case .actionCall(let call) = envelope.output else { continue }
+            let path: String
+            let arguments: [String: String]
+            switch envelope.output {
+            case .actionCall(let call):
+                #expect(fullDuplex && envelope.roundID != nil)
+                path = call.actionPath.description
+                arguments = call.parameters
+            case .nodeRequest(let call):
+                guard call.path.hasPrefix("Avatar.") else { continue }
+                #expect(!fullDuplex && envelope.roundID == nil)
+                path = call.path
+                arguments = call.arguments
+            default: continue
+            }
             captions.withLock { state in
-                switch call.actionPath.description {
+                switch path {
                 case "Avatar.beginReplyTurn":
                     if state.policy.accept(envelope.executionContext, update: .beginReply) { state.text = "" }
                 case "Avatar.print":
                     if state.policy.accept(envelope.executionContext, update: .reply) {
-                        state.text += call.parameters["text"] ?? ""
+                        state.text += arguments["text"] ?? ""
                     }
                 default: break
                 }
@@ -639,7 +654,7 @@ func writerReportWakesAnIdleConversationOnce(fullDuplex: Bool) async throws {
     let old = try await report(origin: UUID().uuidString)
     let current = try await report(origin: dialog)
     try await agent.receiveSpeechActivity(parent, .init(.captureStarted, generation: "capture"))
-    try await agent.receiveSpeechActivity(parent, .init(.vadProgress, generation: "capture", sequence: 32))
+    try await agent.receiveSpeechActivity(parent, .init(.vadProgress, generation: "capture", sequence: 938))
     try #require(!coordinator.isSpeaking)
     try await agent.receive(old)
     #expect(!coordinator.isSpeaking)
@@ -650,7 +665,7 @@ func writerReportWakesAnIdleConversationOnce(fullDuplex: Bool) async throws {
     #expect(captions.withLock { $0.policy.replyTurn?.id } == current.id)
     #expect(coordinator.isSpeaking)
     #expect(try await context.snapshot().state.speakingPolicy.enabled)
-    try await agent.receiveSpeechActivity(parent, .init(.vadProgress, generation: "capture", sequence: 33))
+    try await agent.receiveSpeechActivity(parent, .init(.vadProgress, generation: "capture", sequence: 939))
     #expect(coordinator.isSpeaking)
     try await agent.updateSpeakingFromHost(false)
     try await agent.receive(current)

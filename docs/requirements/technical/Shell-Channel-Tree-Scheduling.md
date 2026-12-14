@@ -39,11 +39,11 @@ Per-source order is preserved at every Channel, lexical dependencies point only 
 | `Scheduling/PhaseExecution.swift` | Running a phase, instance controls, pair terminal composition |
 | `Scheduling/PhaseTerminal.swift` | One mapping from a phase outcome to the execution ledger, result ledger and diagnostics |
 | `Results/ScheduledResultDelivery.swift` | Event-driven delivery worker and batch waiters, without polling |
-| `ActionsAdmission.swift`, `ExecutionBatches.swift` | Admission gate and batch boundary state, moved out of the coordinator |
+| `../Execution/ActionsAdmission.swift`, `ExecutionBatches.swift` | Shared execution admission and Shell-only Action batch state |
 
 Naming: the source "main" becomes the root Channel; lanes become Channels; `markerCost` and the main/group phase counters become boundary phases (`ExecutionLimits.Scheduling.bufferedBoundaryPhases`, runtime fact `pendingBoundaryPhases`). Root Channels are typed instead of string-prefixed.
 
-No new directory is added. Diagnostics, the execution ledger and the result ledger keep their public interfaces because UI and Agents consume them.
+The [shared execution layer](Typed-Node-Client.md#direct-calls-and-scheduled-actions) owns direct calls and resource arbitration. Diagnostics, the execution ledger and the result ledger keep their public interfaces because UI and Agents consume them.
 
 ## Validation
 

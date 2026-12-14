@@ -16,6 +16,7 @@ public struct AgentGenerator: Sendable {
     }
 
     private let capabilities: CapabilityRegistry
+    private let manifest: ActionCallManifest?
     public typealias TextMapping = @Sendable (String) throws -> [GenerationEvent]
     private let mapTextCalls: TextMapping?
     private var parser: FunctionTokenParser
@@ -26,7 +27,7 @@ public struct AgentGenerator: Sendable {
     private var closed = false
 
     public init(
-        capabilities: CapabilityRegistry, textMapping: TextMapping? = nil,
+        capabilities: CapabilityRegistry, manifest: ActionCallManifest? = nil, textMapping: TextMapping? = nil,
         segmentation: TextSegmentationPolicy = .sentences,
         scopedActions: Set<String>? = nil
     ) {
@@ -34,6 +35,7 @@ public struct AgentGenerator: Sendable {
         parser = FunctionTokenParser(
             scopedActions: scopedActions ?? Set(capabilities.actions.filter { $0.tagForm.acceptsPair }.map(\.alias)))
         self.capabilities = capabilities
+        self.manifest = manifest
         self.mapTextCalls = textMapping
     }
 
@@ -70,12 +72,6 @@ public struct AgentGenerator: Sendable {
         }
     }
 
-    /// Literal tool results/demo text never become markup or executable model instructions.
-    public static func escapeText(_ value: String) -> String {
-        value.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;")
-            .replacingOccurrences(of: ">", with: "&gt;")
-    }
-
     private mutating func interpret(_ tokens: [FunctionTokenParser.LocatedToken]) throws -> [LocatedEvent] {
         var result: [LocatedEvent] = []
         for located in tokens {
@@ -90,21 +86,24 @@ public struct AgentGenerator: Sendable {
                 result += try flush()
                 if boundary == .start { try reserve(1) }
                 scopeDepth += boundary == .start ? 1 : -1
-                let call = try capabilities.resolveAction(alias, parameters: parameters, scope: boundary)
+                var call = try capabilities.resolveAction(alias, parameters: parameters, scope: boundary)
+                if let manifest { call = try call.resolving(manifest, parameters: parameters) }
                 result.append(.init(.action(call), source: located.source))
             case .action(let alias, let parameters):
                 result += try flush()
                 try reserve(1)
                 do {
-                    let call = try capabilities.resolveAction(alias, parameters: parameters)
-                    let runsInSession = capabilities.actions.first { $0.alias == alias }?.runsInSession == true
-                    guard !runsInSession || scopeDepth == 0 else { throw GenerationError.mountedActionInsideGroup }
+                    var call = try capabilities.resolveAction(alias, parameters: parameters)
+                    if let manifest { call = try call.resolving(manifest, parameters: parameters) }
+                    guard scopeDepth == 0 || capabilities.action(named: alias)?.route != .context else {
+                        throw GenerationError.contextCommandInsideGroup
+                    }
                     result.append(.init(.action(call), source: located.source))
                 } catch let error as GenerationError
                     where error == .unknownCapability || error == .invalidParameters
-                    || error == .mountedActionInsideGroup
+                    || error == .contextCommandInsideGroup
                 {
-                    let missing = capabilities.actions.first { $0.alias == alias }?.requiredParameters
+                    let missing = capabilities.action(named: alias)?.requiredParameters
                         .subtracting(parameters.keys).min()
                     result.append(
                         .init(.rejected(.init(kind: .action, alias: alias, reason: error, missingParameter: missing))))
@@ -132,7 +131,10 @@ public struct AgentGenerator: Sendable {
             }
             let source = first.lowerBound..<last.upperBound
             sentenceSources.removeFirst(span.count)
-            let actionCount = calls.count { $0.actionCall != nil }
+            let actionCount = calls.count { event in
+                if case .presentationText = event { return true }
+                return event.actionCall != nil
+            }
             output += calls.map { event in
                 if case .action(let call) = event {
                     return .init(.runtimeAction(call), source: source, actionCount: actionCount)

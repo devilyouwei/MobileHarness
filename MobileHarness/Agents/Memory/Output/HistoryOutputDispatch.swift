@@ -10,8 +10,8 @@ extension MemoryAgent {
     func executeHistoryOutput(_ envelope: OutputEnvelope, using consumer: AgentExecutionPort) async throws
         -> OutputExecutionResult
     {
-        guard case .toolCall = envelope.output else { return try await consumer.execute(envelope) }
-        let result = try await consumer.callTool(envelope)
+        guard case .nodeRequest = envelope.output else { return try await consumer.execute(envelope) }
+        let result = try await consumer.call(envelope)
         if result.isCancellationOnly { throw CancellationError() }
         try await settleToolReceipt(result.correlatedToolResult(for: envelope))
         return result

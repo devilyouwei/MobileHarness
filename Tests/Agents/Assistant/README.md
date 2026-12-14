@@ -12,7 +12,7 @@ PromptTemplateTests also checks the Assistant system message order: input, outpu
 
 ## Files
 
-- [AssistantChatTests.swift](AssistantChatTests.swift) checks the leading system message with Assistant instructions and the current Actions reflection.
+- [AssistantChatTests.swift](AssistantChatTests.swift) checks the leading system message with Assistant instructions and the current Actions reflection. In both duplex modes, missing and foreign round IDs must fail without consuming the valid native result. Late duplicates must also fail.
 - [ConversationHistoryTests.swift](ConversationHistoryTests.swift) verifies restored message order, retained replies, interruption markers and native tool pairing.
 - [FunctionTokenParserTests.swift](FunctionTokenParserTests.swift)
 - [HistoryIntentTests.swift](HistoryIntentTests.swift)
@@ -29,12 +29,12 @@ PromptTemplateTests also checks the Assistant system message order: input, outpu
 
 [AssistantCommunicationFixture.swift](AssistantCommunicationFixture.swift) provides synthetic endpoints for deterministic protocol tests and single-request smoke tests through the Assistant and Gateway.
 
-AssistantChatTests cover direct cancellation with a full paused queue and rejection of legacy control messages. InputDecisionTests verify that a local runtime observation cannot interrupt, an authorized Gateway publication reaches admission and an undeclared sender is rejected.
+AssistantChatTests, ConversationHistoryTests and InputDecisionTests acknowledge round opening before observing model work. Batch and retry tests run a synthetic output consumer across attempts. AssistantChatTests cover direct cancellation with a full paused queue and rejection of legacy control messages. InputDecisionTests verify that a local runtime observation cannot interrupt, an authorized Gateway publication reaches admission and an undeclared sender is rejected.
 
 InputDecisionTests use a Decision fixture with controlled cleanup to verify that replacement waits for cancellation, only the latest candidate reaches inference, stale results cannot interrupt, and input handling recovers after timeout or exit. Agent integration tests check that superseded inputs enter the next batch. Physical-device cancellation of Laya/CoreAI inference requires separate validation.
 
 Listening consent regressions cover stopping a reply with a gesture, revoking consent during a post-interruption wait, reopening before an old reply cancellation, rejecting stale consent, and dismissing a genuine capture recovery notice on stop. A synthetic chat verifies that queued text continues after cleanup. ListeningModeTests also exercise a Writer completion after the capture inactivity timeout in both duplex modes, including speech and rendered caption agreement, stale conversations and duplicate reports.
 
-Wake-name interruption coverage checks a command in one final or a separate final, an isolated call, delayed cleanup, withdrawal of listening consent, and microphone replacement. It observes model requests and saved playback file IDs through the Assistant output stream. A separate wake endpoint submits the internal playback Tool after cleanup and before the continuation window settles.
+Wake-name interruption coverage checks a command in one final or a separate final, an isolated call, delayed cleanup, deletion of the saved profile during cleanup, withdrawal of listening consent, and microphone replacement. It observes model requests and saved playback file IDs through the Assistant output stream. A separate wake endpoint submits the internal playback Tool after cleanup and before the continuation window settles.
 
 Interruption history regressions check that text tokens require both speech and caption receipts, incomplete middle tokens are omitted, and paired tokens preserve both boundaries after successful completion. They also inspect SQLite replies and model request logs before and after opening a database with legacy marker fields.

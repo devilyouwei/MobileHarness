@@ -44,11 +44,11 @@ flowchart LR
 - [Generation](Generation/README.md): incremental parsing, output interpretation and templates.
 - [Input](#local-media-values): local audio and image values.
 - [Output](Output/README.md): calls, envelopes, feedback, mailbox and passive failure observations.
-- [Runtime](Runtime/README.md): instances, private context, admission and round coordination.
+- [Runtime](Runtime/README.md): instances, private context, admission and task budgets.
 
 ## Input, identity and completion
 
-AgentManager validates the registered incarnation and session and synchronously acquires its root lease through ActionExecutionEngine. Keeping both operations in one actor turn fences incarnation replacement during registration.
+AgentManager validates the registered incarnation and session and synchronously acquires its root lease through ActionScheduling. Keeping both operations in one actor turn fences incarnation replacement during registration.
 
 Agent owns its actual workers and subscriptions. An effective catalog is immutable per round; deterministic roles may return nil. Core resolves calls against that catalog. Roles dispatch them to the bound Actions interfaces.
 

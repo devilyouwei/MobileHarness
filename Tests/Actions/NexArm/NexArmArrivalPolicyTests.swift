@@ -129,17 +129,17 @@ extension LiveRuntimeTests {
                 return .completed
             }))
         let call = ActionCall(
-            actionPath: ActionPath(
+            actionPath: ActionIdentifier(
                 domain: action.path.domain, module: action.path.module, function: action.path.function))
         #expect(action.displayName == "Generated action")
         #expect(
-            try action.requiredResources(for: call.executionRequest.functionRequest) == [.init(rawValue: "fixture")])
-        let invocation = ActionInvocation(
+            try action.requiredResources(for: call.functionRequest) == [.init(rawValue: "fixture")])
+        let invocation = FunctionInvocation(
             source: .assistant,
             input: .init(
                 id: UUID().uuidString, sessionID: UUID().uuidString, payload: .event("test")),
             call: call)
-        let result = try await ActionExecutor(registry: ActionRegistry(definitions: [action])).execute(invocation)
+        let result = try await FunctionExecutor(registry: ScheduledFixture(definitions: [action])).execute(invocation)
         guard case .report(let report) = result else {
             Issue.record("Missing timeout report")
             return
@@ -204,13 +204,13 @@ extension LiveRuntimeTests {
         let resources = try ResourceCoordinator(definitions: [
             .init(id: .init(rawValue: "fixture"), allowedOwners: [.assistant], stop: {})
         ])
-        let scheduler = ChannelScheduler(registry: try ActionRegistry(definitions: [action]), resources: resources)
+        let scheduler = ChannelScheduler(registry: try ScheduledFixture(definitions: [action]), resources: resources)
         let owner = ExecutionOwner(
             agent: .assistant, incarnation: UUID().uuidString, sessionID: UUID().uuidString)
         let input = AgentInput(id: UUID().uuidString, sessionID: owner.sessionID, payload: .event("deadline"))
         for quick in [false, true] {
             let call = ActionCall(
-                actionPath: ActionPath(
+                actionPath: ActionIdentifier(
                     domain: action.path.domain, module: action.path.module, function: action.path.function),
                 parameters: ["quick": String(quick)])
             let envelope = OutputEnvelope(
@@ -340,14 +340,14 @@ extension LiveRuntimeTests {
             call: .init(actionPath: function.path), context: context, executionID: UUID().uuidString,
             results: ActionReportStore())
         async let action = FunctionExecutor.perform(invocation, definition: function)
-        let tools = try ToolRegistry(modules: [
+        let tools = try DirectFixture(modules: [
             DefaultTimeoutTools(definitions: [
                 ActionBinding(
                     function: function, protocols: [.tool], executionPolicy: .direct, directResultPolicy: .returning)
             ])
         ])
-        async let tool = ToolExecutor(registry: tools).execute(
-            .init(id: UUID().uuidString, toolPath: function.path.description), context: context)
+        async let tool = tools.execute(
+            .init(id: UUID().uuidString, fixturePath: function.path.description), context: context)
         let (actionResult, toolResult) = try await (action, tool)
         guard case .report(let report) = actionResult else {
             Issue.record("Missing default timeout")
@@ -358,7 +358,7 @@ extension LiveRuntimeTests {
         #expect(await cleanup.count == 2)
     }
 }
-private struct DefaultTimeoutTools: ToolModule { let definitions: [ActionBinding] }
+private struct DefaultTimeoutTools: FixtureRoutes { let definitions: [ActionBinding] }
 
 extension LiveRuntimeTests {
     @Test(.actionCatalog) func aggregateDeadlineRetainsCleanupReportAndPreventsLaterEffects() async throws {

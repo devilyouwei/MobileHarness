@@ -44,7 +44,7 @@ final class PublicStateFixtureOwner: Sendable {
     let camera: FixtureFactCell<FixtureCameraFact>
     let application = FixtureFactCell(["scene": "active", "modelPreparation": "idle"])
     init(ready: Bool = false) { camera = FixtureFactCell(FixtureCameraFact(enabled: ready, running: ready)) }
-    func actionSessions() throws -> AgentActionSessions { try fixtureActionSessions(states: states()) }
+    func promptRegistry() throws -> AgentPromptRegistry { try fixturePromptRegistry(states: states()) }
     func states() -> [BoundAppState] {
         [
             fixtureState("Camera.presentation", schema: .object([])) { [camera] in camera.read() },
@@ -75,7 +75,7 @@ final class PublicStateFixtureOwner: Sendable {
         ]
     }
 }
-func publicActionSessions() throws -> AgentActionSessions { try PublicStateFixtureOwner().actionSessions() }
+func publicPromptRegistry() throws -> AgentPromptRegistry { try PublicStateFixtureOwner().promptRegistry() }
 
 /// Uses the compiled App declarations, with in-memory effects supplied by each fixture.
 func fixtureActionAssembly(
@@ -92,9 +92,9 @@ func fixtureActionAssembly(
     ]
     let declared = Set(states.map(\.declaration.path))
     let installedStates = states + fallbackStates.filter { !declared.contains($0.declaration.path) }
-    let sessionPaths = Set(SystemActionApp.sessionCommands.map(\.path))
+    let contextPaths = Set(SystemActionApp.contextCommands.map(\.path))
     let implementations = Dictionary(uniqueKeysWithValues: overrides.map { ($0.path, $0) })
-    let functions = CapabilityModules.declarations.filter { !sessionPaths.contains($0.path) }.map { declaration in
+    let functions = CapabilityModules.declarations.filter { !contextPaths.contains($0.path) }.map { declaration in
         implementations[declaration.path]
             ?? ActionFunction(
                 path: declaration.path, declaration: declaration, displayName: declaration.path.description,
@@ -111,7 +111,7 @@ private struct FixtureActionModule: CapabilityModule {
 
 func fixtureAssistantRegistry(loading paths: [String] = []) throws -> CapabilityRegistry {
     let directory = try ActionCapabilityDirectory(root: CapabilityModules.tree(for: fixtureActionAssembly()))
-    let startup = try AgentConfigurations.actionContext(named: "Assistant").startup
+    let startup = try AgentConfigurations.promptConfiguration(named: "Assistant").startup
     let view = try directory.project(ActionCapabilitySelection(startup + paths))
     let catalog = try CapabilityRegistry(
         actions: view.declarations.map { .init(alias: $0.path.description, declaration: $0) })
@@ -119,12 +119,13 @@ func fixtureAssistantRegistry(loading paths: [String] = []) throws -> Capability
 }
 
 /// Required apps are presented to every role, standing in for a host that always shows them.
-func fixtureActionSessions(states: [BoundAppState] = [], requiredApps: Set<String> = []) throws
-    -> AgentActionSessions
+func fixturePromptRegistry(states: [BoundAppState] = [], requiredApps: Set<String> = []) throws
+    -> AgentPromptRegistry
 {
-    let context = AgentActionSessions()
     let assembly = try fixtureActionAssembly(states: states)
-    try context.bind(ActionCapabilityDirectory(root: CapabilityModules.tree(for: assembly, requiredApps: requiredApps)))
+    let context = try AgentPromptRegistry(
+        fixtureCapabilityTree(
+            ActionCapabilityDirectory(root: CapabilityModules.tree(for: assembly, requiredApps: requiredApps))))
     return context
 }
 
@@ -133,12 +134,15 @@ func fixtureState<Value: Encodable & Sendable>(
     _ path: String, schema: ActionStateSchema,
     read: @escaping @Sendable () throws -> Value
 ) -> BoundAppState {
-    ReadOnlyAppState<Void>(path: ActionIdentifier(path: path)!, doc: "Synthetic test observation.", schema: schema) {
+    let state = ReadOnlyAppState<Void>(
+        path: ActionIdentifier(path: path)!, doc: "Synthetic test observation.", schema: schema
+    ) {
         _ in
         .init(facts: try JSONEncoder().encode(read()))
     }.bound(to: ())
+    return Value.self == SpeakingPolicySnapshot.self ? state.reading { try read() } : state
 }
-func fixtureAppContext(states: [BoundAppState]) throws -> AgentActionSessions {
+func fixtureAppContext(states: [BoundAppState]) throws -> AgentPromptRegistry {
     var states = states
     if !states.contains(where: { $0.declaration.path.description == "Speech.speaking" }) {
         states.append(
@@ -153,9 +157,16 @@ func fixtureAppContext(states: [BoundAppState]) throws -> AgentActionSessions {
             children: ActionCapabilityNode.modules(
                 for: app, actions: [], states: states.filter { $0.declaration.path.domain == app }))
     }
-    let context = AgentActionSessions()
-    try context.bind(
-        ActionCapabilityDirectory(
-            root: .init(path: "", summary: "System", children: children, requiredChildren: Set(apps))))
+    let context = try AgentPromptRegistry(
+        fixtureCapabilityTree(
+            ActionCapabilityDirectory(
+                root: .init(path: "", summary: "System", children: children, requiredChildren: Set(apps)))))
     return context
+}
+
+/// Synthetic directories have no host lifecycle. Activate their installation for typed reads.
+func fixtureCapabilityTree(_ directory: ActionCapabilityDirectory) -> CapabilityTree {
+    let tree = CapabilityTree(directory: directory)
+    tree.activate()
+    return tree
 }

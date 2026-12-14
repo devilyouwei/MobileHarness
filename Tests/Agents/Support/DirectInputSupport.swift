@@ -253,11 +253,14 @@ func syntheticCameraImage(
         sequence: sequence, timestamp: timestamp, rotation: rotation, capturedAt: capturedAt)
 }
 
-func processCameraFixture(_ input: AgentInput, using agent: PoseInferenceWorkflow) async throws {
+func processCameraFixture(_ input: AgentInput, using agent: VisionFixture) async throws {
     guard case .image(let image) = input.payload,
         let native = image.attachment as? CameraFrame
     else { throw ImageInputError.invalidFrame }
-    try await agent.handleCamera(native, context: input.context)
+    guard image.sequence == native.sequence, image.width == native.width, image.height == native.height,
+        image.rotation == native.rotation, image.timestamp == native.timestamp
+    else { throw ImageInputError.invalidFrame }
+    try await agent.source.receive(native, generation: input.sessionID, id: input.id)
 }
 
 actor NativeMicrophoneFixture: AudioCaptureObserving {
@@ -342,5 +345,53 @@ extension SpeechPerceptionAgent {
     func endVADCapture() async { await actions.endVADCapture() }
     func admitsMicrophone(sessionID: String, capturedAt: ContinuousClock.Instant? = nil) async throws -> Bool {
         try await actions.admitsMicrophone(sessionID: sessionID, capturedAt: capturedAt)
+    }
+}
+
+/// Connect the production native source to the same semantic consumer without requiring iOS composition.
+actor VisionFixture: Agent {
+    nonisolated let source: PoseInferenceSession
+    nonisolated let consumer: VisionEventInput
+    nonisolated let outputs: AsyncStream<OutputEnvelope>
+    nonisolated let descriptor: AgentDescriptor
+    init(
+        pose: any PoseCapability, sessionID: String, sampling: FrameSamplingConfiguration? = nil,
+        context: AgentContextRepository<VisionPublicationContext>
+    ) throws {
+        source = try PoseInferenceSession(pose: pose, sessionID: sessionID, sampling: sampling)
+        consumer = VisionEventInput(sessionID: sessionID, context: context)
+        outputs = consumer.outputs
+        descriptor = AgentDescriptor(
+            category: .perception, id: .visionPerception, name: "Pose fixture",
+            inputs: [], outputs: [.communication, .control, .nodeRequest],
+            capabilities: try VisionEventInput.runtimeCapabilities())
+    }
+    func start() async throws { try await source.start { [consumer] in try await consumer.receive($0) } }
+    func pause() async throws { try await source.pause() }
+    func resume() async throws { try await source.resume() }
+    func stop() async {
+        await source.stop()
+        await consumer.stop()
+    }
+    func receive(_ input: AgentInput) throws { throw HarnessError.unsupportedInput }
+    func status() async -> AgentStatus {
+        let snapshot = await source.status()
+        let lifecycle: AgentLifecycle =
+            switch snapshot.lifecycle {
+            case .registered: .registered
+            case .running: .running
+            case .paused: .paused
+            case .failed: .failed
+            case .stopped: .stopped
+            }
+        return AgentStatus(
+            lifecycle: lifecycle, queuedInputs: snapshot.queuedInputs, processedInputs: snapshot.processedInputs)
+    }
+}
+
+extension FrameCadence {
+    mutating func accepts(_ image: ImageInput, at now: ContinuousClock.Instant? = nil) throws -> Bool {
+        guard let frame = image.attachment as? CameraFrame else { throw VisionInputError.invalidFrame }
+        return try accepts(frame, at: now)
     }
 }

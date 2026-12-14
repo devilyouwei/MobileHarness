@@ -1,3 +1,5 @@
+import Actions
+import AgentCore
 import Foundation
 
 /// The Actions App Writer edits through. One backend is fixed for the lifetime of a Writer instance.
@@ -12,6 +14,60 @@ public enum WriterEditingBackend: String, Sendable, Codable, CaseIterable {
     var root: String { self == .editor ? "Editor" : "Vim" }
     var files: String { root + ".Files" }
     func path(_ function: String) -> String { root + "." + function }
+
+    func describe(subtitle: String) -> NodeInvocation {
+        switch self {
+        case .editor: Nodes.Editor.describeWorkspace(subtitle: subtitle).identified()
+        case .vim: Nodes.Vim.describeWorkspace(subtitle: subtitle).identified()
+        }
+    }
+    func close(workspaceID: String) -> NodeInvocation {
+        switch self {
+        case .editor: Nodes.Editor.closeWorkspace(workspaceID: workspaceID).identified()
+        case .vim: Nodes.Vim.closeWorkspace(workspaceID: workspaceID).identified()
+        }
+    }
+    func deselect() -> NodeInvocation {
+        switch self {
+        case .editor: Nodes.Editor.deselectWorkspace().identified()
+        case .vim: Nodes.Vim.deselectWorkspace().identified()
+        }
+    }
+    func publish(summary: String, description: String?) -> NodeInvocation {
+        switch self {
+        case .editor: Nodes.Editor.publishWorkspace(summary: summary, description: description).identified()
+        case .vim: Nodes.Vim.publishWorkspace(summary: summary, description: description).identified()
+        }
+    }
+    func save(description: String?) -> NodeInvocation {
+        switch self {
+        case .editor: Nodes.Editor.saveWorkspace(description: description).identified()
+        case .vim: Nodes.Vim.saveWorkspace(description: description).identified()
+        }
+    }
+    func enter(workspaceID: String, creating: Bool, ready: Bool, title: String?, entry: String?, subtitle: String)
+        -> NodeInvocation
+    {
+        let create = String(creating && !ready)
+        switch (self, creating) {
+        case (.editor, true):
+            return Nodes.Editor.createWorkspace(
+                workspaceID: workspaceID, createWorkspace: create, title: title, entry: entry, subtitle: subtitle
+            ).identified()
+        case (.editor, false):
+            return Nodes.Editor.resumeWorkspace(
+                workspaceID: workspaceID, createWorkspace: create, title: title, entry: entry, subtitle: subtitle
+            ).identified()
+        case (.vim, true):
+            return Nodes.Vim.createWorkspace(
+                workspaceID: workspaceID, createWorkspace: create, title: title, entry: entry, subtitle: subtitle
+            ).identified()
+        case (.vim, false):
+            return Nodes.Vim.resumeWorkspace(
+                workspaceID: workspaceID, createWorkspace: create, title: title, entry: entry, subtitle: subtitle
+            ).identified()
+        }
+    }
 
     /// Model-visible aliases of editing Actions shared by both backends.
     static let editingAliases: [String: String] = [
@@ -53,21 +109,16 @@ public enum WriterEditingBackend: String, Sendable, Codable, CaseIterable {
 
 /// Workspace directory and render-window Actions shared by both backends.
 enum WriterWorkspaceActions {
-    static let search = "Editor.searchWorkspaceCatalog"
-    static let page = "Editor.pageWorkspaceCatalog"
-    static let delete = "Editor.deleteWorkspace"
-    static let openRender = "Web.openWorkspace"
-    static let render = "Web.renderWorkspace"
-    static let preview = "Web.previewWorkspace"
-    static let closeRender = "Web.closeWorkspace"
-    static let snapshot = "Web.snapshot"
-    static let screenshot = "Web.screenshot"
+    static let search = Nodes.Editor.Members.searchWorkspaceCatalog.path.description
+    static let page = Nodes.Editor.Members.pageWorkspaceCatalog.path.description
+    static let delete = Nodes.Editor.Members.deleteWorkspace.path.description
+    static let openRender = Nodes.Web.Members.openWorkspace.path.description
+    static let render = Nodes.Web.Members.renderWorkspace.path.description
+    static let preview = Nodes.Web.Members.previewWorkspace.path.description
+    static let closeRender = Nodes.Web.Members.closeWorkspace.path.description
+    static let snapshot = Nodes.Web.Members.snapshot.path.description
     /// Web page Actions exposed for the render window while editing.
     static let webTools = ["Web.inspect": "web.inspect", "Web.navigate": "web.navigate"]
     static let internalPaths = [openRender, render, preview, closeRender, snapshot]
-    /// States sampled for every control request, in rendering order.
-    static let states = [
-        "Editor.workspaceContext", "Editor.workspaceCatalog", "Editor.openWorkspaces", "Web.workspaces",
-        "Editor.selectedWorkspace",
-    ]
+
 }

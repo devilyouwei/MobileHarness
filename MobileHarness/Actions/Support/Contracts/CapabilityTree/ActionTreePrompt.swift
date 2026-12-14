@@ -212,8 +212,10 @@ public struct ActionTreePrompt: Sendable {
             if !localActions.isEmpty { try append("\n**Actions**\n", depth: 0) }
             for action in localActions.sorted(by: { $0.path.description < $1.path.description }) {
                 let actionStart = bytes
+                guard let member = node.members[action.path] else { throw NodeError.unavailable }
                 defer {
-                    manifestActions.append(.init(declaration: action, node: node.path, utf8Bytes: bytes - actionStart))
+                    manifestActions.append(
+                        .init(member: member, declaration: action, node: node.path, utf8Bytes: bytes - actionStart))
                 }
                 let name = action.path.description
                 var signature = "`" + name + "`"

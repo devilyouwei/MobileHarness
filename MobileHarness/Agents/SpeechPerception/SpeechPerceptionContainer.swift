@@ -24,10 +24,8 @@
         @ObservationIgnored private var closed = false
         private var interaction: VoiceInteractionSession?
         private let home: UIHomeContainer
-        private let diagnostics: UIDiagnosticsContainer
-        init(home: UIHomeContainer, diagnostics: UIDiagnosticsContainer) {
+        init(home: UIHomeContainer) {
             self.home = home
-            self.diagnostics = diagnostics
         }
         func setInputAvailable(_ value: Bool) {
             home.listeningRequests.setAvailable(value)
@@ -69,8 +67,8 @@
                         value.outputs, publicationChannels: value.descriptor.publicationChannels
                     ) { envelope in
                         do {
-                            if case .toolCall = envelope.output {
-                                try await binding.execution.callTool(envelope)
+                            if case .nodeRequest = envelope.output {
+                                try await binding.execution.call(envelope)
                             } else {
                                 try await binding.route(envelope)
                             }

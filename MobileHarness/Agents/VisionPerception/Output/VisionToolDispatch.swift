@@ -8,7 +8,7 @@ extension VisionPerceptionAgent {
     func executeCameraTool(_ envelope: OutputEnvelope, using consumer: AgentExecutionPort) async throws
         -> OutputExecutionResult
     {
-        let result = try await consumer.callTool(envelope)
+        let result = try await consumer.call(envelope)
         try await settleToolReceipt(result.correlatedToolResult(for: envelope))
         return result
     }

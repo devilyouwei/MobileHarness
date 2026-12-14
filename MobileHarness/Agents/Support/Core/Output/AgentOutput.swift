@@ -22,19 +22,20 @@ public enum AgentOutput: Equatable, Sendable {
     case rejectedCall(CallRejection)
     case actionCall(ActionCall)
     case actionControl(ActionControl)
-    case toolCall(ToolCall)
+    case nodeRequest(NodeInvocation)
     case control(String)
-    case roundBranchSealed(CallLane, String)
+    case actionsSubmitted(String)
     case roundStarted(String)
     case roundFinished(String)
+    case roundAborted(String, failure: String? = nil)
     public var kind: OutputKind {
         switch self {
         case .communication: .communication
-        case .rejectedCall(let rejection): rejection.kind == .tool ? .toolCall : .actionCall
+        case .rejectedCall(let rejection): rejection.kind == .tool ? .nodeRequest : .actionCall
         case .actionCall: .actionCall
-        case .toolCall: .toolCall
+        case .nodeRequest: .nodeRequest
         case .control, .actionControl: .control
-        case .roundStarted, .roundBranchSealed, .roundFinished: .control
+        case .roundStarted, .actionsSubmitted, .roundFinished, .roundAborted: .control
         }
     }
 }
@@ -73,48 +74,76 @@ public enum ExecutionFeedback: Codable, Equatable, Sendable {
     }
     case actionStarted(
         roundID: String?, callID: String?, executionID: String? = nil, controlCapabilities: Set<String>? = nil,
-        path: ActionPath? = nil)
+        path: ActionIdentifier? = nil)
     case actionStateChanged(ActionExecutionStateChange)
     case actionControlReceipt(ActionControlReceipt)
     case actionFinished(ActionResult)
     case roundStarted(String)
-    case roundBranchFinished(CallLane, ExecutionEnd)
     case roundFinished(ExecutionEnd)
     case interruptionStarted(String)
     case interruptionFinished(ExecutionEnd)
 }
 
 public enum OutputKind: String, Codable, Sendable {
-    case communication, actionCall, toolCall, control
+    case communication, actionCall
+    case nodeRequest = "toolCall"
+    case control
 }
 
-/// Agent call intent for direct Actions execution. OutputEnvelope carries source, input and session correlation.
+/// Scheduled Action intent for Shell. OutputEnvelope carries source, input and session correlation.
 public struct ActionCall: Equatable, Sendable {
-    public let actionPath: ActionPath
-    public var channel: String { actionPath.nodePath }
-    public let parameters: [String: String]
+    package init<N, T>(_ request: NodeRequest<N, T>) {
+        original = request.call
+        scope = nil
+    }
+
+    private let original: FunctionRequest
+    public var functionRequest: FunctionRequest { resolved?.request ?? original }
+    package private(set) var resolved: ResolvedAction?
+
+    /// Equality describes the emitted token. Installation references are private execution metadata.
+    public static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.actionPath == rhs.actionPath && lhs.parameters == rhs.parameters && lhs.scope == rhs.scope
+    }
+
+    func resolving(_ manifest: ActionCallManifest, parameters: [String: String]) throws -> Self {
+        var copy = self
+        let path = actionPath
+        do {
+            copy.resolved = try manifest.resolve(.init(actionPath: path, parameters: parameters), scope: scope)
+        } catch ActionCallManifest.VerificationError.unknownAction { throw GenerationError.unknownCapability } catch {
+            throw GenerationError.invalidParameters
+        }
+        return copy
+    }
+    public var actionPath: ActionIdentifier { original.actionPath }
+    public var parameters: [String: String] { original.parameters }
     public let scope: CallScope?
-    public init(
-        actionPath: ActionPath, parameters: [String: String] = [:],
+    package init(
+        actionPath: ActionIdentifier, parameters: [String: String] = [:],
         scope: CallScope? = nil
     ) {
-        self.actionPath = actionPath
-        self.parameters = parameters
+        original = .init(actionPath: actionPath, parameters: parameters)
         self.scope = scope
     }
 }
 
-public struct ToolCall: Equatable, Sendable {
+/// A value only. The producer supplies correlation, never an execution owner or Channel.
+public struct NodeInvocation: Equatable, Sendable {
     public let id: String
-    public let toolPath: String
-    public let scalarArguments: [String: ActionArgumentValue]
-    public var arguments: [String: String] { scalarArguments.mapValues(\.text) }
-    public init(id: String, toolPath: String, arguments: [String: String] = [:]) {
-        self.init(id: id, toolPath: toolPath, scalarArguments: arguments.mapValues(ActionArgumentValue.string))
-    }
-    public init(id: String, toolPath: String, scalarArguments: [String: ActionArgumentValue]) {
+    public let functionRequest: FunctionRequest
+    public var path: String { functionRequest.actionPath.description }
+    public var scalarArguments: [String: ActionArgumentValue] { functionRequest.scalarArguments }
+    public var arguments: [String: String] { functionRequest.parameters }
+
+    package init(id: String, request: FunctionRequest) {
         self.id = id
-        self.toolPath = toolPath
-        self.scalarArguments = scalarArguments
+        functionRequest = request
+    }
+}
+
+extension NodeRequest {
+    package func identified(id: String = UUID().uuidString) -> NodeInvocation {
+        NodeInvocation(id: id, request: call)
     }
 }

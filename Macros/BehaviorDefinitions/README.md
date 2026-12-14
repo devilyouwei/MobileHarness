@@ -29,6 +29,10 @@ final class NotesEditor: Sendable {
 
 ## Action metadata and binding
 
+An injected `ActionExecutionContext` reads the invocation metadata from FunctionInput. An injected `any PromptContext` marks a synchronous System command with route `.context`. Its generated argument adapter accepts the staged prompt separately. Neither parameter is a wire key or a generated request argument. Context commands remain in the declaration and factory inventory but have no ordinary business handler. The System adapter supplies the transaction. Combining a prompt transaction with asynchronous work or FunctionInput injection is invalid.
+
+NodeMacro generates a nested Requests namespace. Requests.Members supplies declaration metadata for every member, including native-only operations. Only model-visible declarations enter the reflected inventory. Its factories build immutable NodeRequest values using the canonical member, scalar labels and optionality. Injected FunctionInput stays on the provider. Literal parameter inventories on custom handlers supply their external labels. Computed inventories use an explicit scalar dictionary. The factory performs no service work. Non-void handlers capture the original Sendable result in a native caller's output slot before creating the wire receipt. Ordinary model calls allocate no native slot.
+
 @Action(name:doc:parameters:...) applies to an instance method. Its local name joins the owning Node path. The optional doc table override selects atomic descriptions, parameter prose and return prose; otherwise the Node table supplies them. Action metadata contains structural parameters, return type, resources and fixed/dynamic execution budgets. App/module Instructions explain workflows separately.
 
 Typed String, Int, Double, Bool and optional scalar parameters derive their wire keys from Swift labels. A method can also receive one injected FunctionInput in any position. The generated throwing FromArguments method checks keys and decodes supplied values before invoking the method. Missing required keys and malformed values throw named argument errors. Only absent optional keys become nil. Synchronous mounted bindings can use the same generated adapter. A single FunctionInput or [String: String] argument uses an explicit parameter inventory and its method-owned decoder. Encodable return values produce text/JSON execution values. Generated static Declaration and Definition metadata factories remain available for explicit low-level binding; the business implementation is always an instance method. nodeFunctions captures that same instance.
@@ -57,11 +61,13 @@ func publish(_ text: String, finished: Bool) {
 }
 ~~~
 
-The accessor returns an immutable per-instance source. NodeMacro creates the static Events keys and a nodeEvents list of subscription bindings. Event<Void> supports emit(). Emit after a state change, during an operation or from a callback. A State getter remains side-effect free. See the [runtime contract](../../MobileHarness/Actions/Support/Contracts/README.md#node-events).
+The accessor returns an immutable per-instance source. NodeMacro creates the owner-typed Requests.Events keys and a nodeEvents list of subscription bindings. Event<Void> supports emit(). Emit after a state change, during an operation or from a callback. A State getter remains side-effect free. See the [runtime contract](../../MobileHarness/Actions/Support/Contracts/README.md#node-events).
 
 ## State declarations
 
-@State(name:type:) exposes an explicitly typed instance property, or a zero-argument instance method returning MultimodalContextSnapshot. Async and throwing readers are supported. Properties use ActionStateProjection to encode facts or preserve raw media. Multimodal readers require an explicit schema. Generated ReadOnlyAppState metadata binds to the same owner through nodeStates.
+Requests.States and Requests.Events carry the namespace in each key. A native State reader returns the original value, including optional absence, independently of the model projection.
+
+@State(name:type:) exposes an explicitly typed instance property, or a zero-argument instance method returning a typed Encodable value or MultimodalContextSnapshot. Async and throwing readers are supported. Properties use ActionStateProjection to encode facts or preserve raw media. Multimodal readers require an explicit schema. Generated ReadOnlyAppState metadata binds to the same owner through nodeStates.
 
 @State(fields: .reflected, limits: ...) derives field names, types and constraints from a projection struct. It rejects unknown field limits, untyped fields and private stored fields. Localized field descriptions come from the reader's documentation table.
 

@@ -732,6 +732,23 @@
         }
       }
     },
+    "performAlbum.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Execute the attached native photo album operation."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "执行附件指定的原生相册操作。"
+          }
+        }
+      }
+    },
     "performAlbum.title": {
       "extractionState": "manual",
       "localizations": {

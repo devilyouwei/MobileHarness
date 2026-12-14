@@ -52,6 +52,7 @@ def table(values):
 
 
 def generate(tree, sources=None, prompt_sources=()):
+    owners = {}
     entries = set()
     declared = set()
     guides = {}
@@ -67,6 +68,11 @@ def generate(tree, sources=None, prompt_sources=()):
             continue
         if source.suffix == '.swift':
             text = source.read_text(encoding='utf-8')
+            for path, owner in re.findall(r'@Node\(\s*path:\s*"([^"]*)"[^)]*\)\s*public final class (\w+)', text):
+                path = path or 'System'
+                if path in owners or not re.fullmatch(r'[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*', path):
+                    raise ValueError(f'Invalid or duplicate Node namespace: {path}')
+                owners[path] = owner
             chunks = re.split(r'@Node\(\s*path:\s*"([^"]*)"', text)
             for node, members in zip(chunks[1::2], chunks[2::2]):
                 for name in re.findall(r'@Action\(\s*name:\s*"([^"]+)"', members):
@@ -86,12 +92,23 @@ def generate(tree, sources=None, prompt_sources=()):
             unknown = set(refs) - declared
             if unknown or '[[' in rest or ']]' in rest:
                 raise ValueError(f'Invalid workflow references in {scope} ({language}): {sorted(unknown)}')
-    return ('// Generated from Actions/Tree and Actions/Support/Shell prompts.\n'
+    factories = ', '.join(f'{owner}.Requests.path: {owner}.Requests.self' for _, owner in sorted(owners.items()))
+    aliases = ['public enum Nodes {}']
+    for path, owner in sorted(owners.items()):
+        parent, _, leaf = path.rpartition('.')
+        if parent and parent not in owners:
+            raise ValueError(f'Missing Node parent: {parent}')
+        namespace = owners[parent] + '.Requests' if parent else 'Nodes'
+        aliases.append(f'extension {namespace} {{ public typealias {leaf} = {owner}.Requests }}')
+        if path in ('Speech', 'System'):
+            aliases.append(f'public typealias {path} = Nodes.{path}')
+    return ('// Generated from Actions/Tree and Actions/Support/Shell prompts.\nimport FunctionContracts\n'
             'enum CompiledAppIndex {\n'
+            f'    static let namespaces: [String: any NodeNamespace.Type] = [{factories or ":"}]\n'
             f'    static let apps: [any CompiledActionApp.Type] = [{", ".join(entry + ".self" for entry in sorted(entries))}]\n'
             f'    static let instructions: [String: [String: String]] = {table(guides)}\n'
             f'    static let prompts: [String: [String: String]] = {table(prompts)}\n'
-            '}\n')
+            '}\n' + '\n'.join(aliases) + '\n')
 
 
 if __name__ == '__main__':

@@ -10,7 +10,7 @@ Detailed implementation design belongs in the owning module and nested directory
 
 ## Part I — Architecture
 
-Actions owns the installed capability tree, every Action, State and Instruction definition including the root System commands, stateless projection, rendering, call verification and the model-facing description of Action calls in two independent parts: the Shell scheduling guide and the sampled tree. Its Shell retains bounded execution state, including root leases, pending calls and terminal results. Agents owns prompt selection, load/unload behavior, GlobalState values, usage counting and automatic eviction; it places Actions content in its request, renders the Observations data and submits calls. Both sides share `ActionCallLimits.callsPerScope`. See [Actions contracts](Actions/Support/Contracts/README.md).
+Actions owns the installed capability tree, every Action, State and Instruction definition including the root System commands, stateless projection, rendering, call verification and the model-facing description of Action calls in two independent parts: the Shell scheduling guide and the sampled tree. Its Shell retains bounded execution state, including root leases, pending calls and terminal results. Agents owns one PromptTree per session and role. Actions implements selection, load/unload, GlobalState and retention in that instance. Agents credits verified uses, assembles requests, renders observations and submits calls. Both sides share `ActionCallLimits.callsPerScope`. See [Actions contracts](Actions/Support/Contracts/README.md).
 
 ### 1. Biomimetic design
 
@@ -512,11 +512,11 @@ sequenceDiagram
     end
     UI->>A: request and original reply identity
     A->>A: validate the caller and the effective catalog
-    A->>X: canonical ActionCall or ToolCall with the bound owner
+    A->>X: round.push or node.call with the bound owner
     X->>X: prepare with the submitted call protocol (ticket / resources / budget)
     alt ActionCall
         X->>X: Channel FIFO / phase dependencies
-    else ToolCall
+    else Direct Node call
         X->>X: bounded direct execution slot
     end
     X->>X: arbitrate resources, obtain live permit and execute
@@ -534,6 +534,8 @@ Agents validates its effective catalog at admission and revokes ongoing authorit
 UI request sources, cognitive consumers and business owners are separate. Missing consumers, full capacity, closed roots and stale generations fail explicitly. Replies resolve the original request. Model-selected operations and deterministic UI requests use the same registered business functions and validators. Local navigation does not create an inference round. Full history and media use private typed attachments rather than model parameters. Root-owned mutations, title jobs and observations survive page lifetime. See [Actions](Actions/README.md), [execution Shell](Actions/Support/Shell/README.md) and [Agent adapters](Agents/Support/README.md).
 
 #### Two UI interaction paths
+
+ApplicationControl converts wake-name settings requests to native [Speech.WakeName](Actions/Tree/Speech/Detection/README.md) commands. Assistant receives a read-only Node client. Speech retains acoustic templates and persistent reply files. A confirmed isolated call uses direct playback outside the model round.
 
 UI interactions are classified by responsibility: **presentation-only interaction** changes local presentation, while **business interaction** requests business data or operations. Touch and voice are input methods, not the classification criterion.
 
@@ -679,7 +681,7 @@ flowchart LR
 
 App binds existing service instances through narrow interfaces and Actions-owned DiagnosticsSources callbacks. It holds no cross-module State registry. The caller's selection controls visibility; recursive Markdown includes expanded Nodes and unexpanded child summaries. Every loaded State uses the same typed sampling and reflection path. Reads do not start services, request permission, execute commands or confer execution authority. Native observation time and request sampling time remain distinct; cross-owner sampling is not atomic.
 
-AgentActionSessions owns role selections and publishes frozen Actions snapshots. AgentChatContextBuilder.actionTreeProjection consumes the complete ActionTreePrompt Markdown, manifest and media. Provider encoding, including any Base64 representation, belongs to the request adapter. Shared App images/audio have no session owner, State grant or dialog reset. App lifecycle clears shared media, such as Camera clearing previews on closure. Optional granular readers remain available.
+ActionsContainer exposes one System [root](Actions/CapabilityTree.swift) and [Shell](Actions/Support/Contracts/ActionShell.swift) per installation. Ordinary Node calls have no Agent identity. The [Channel prompt binding](Actions/Support/Contracts/ChannelPrompt.swift) supplies the transaction for System commands. AgentOutputRouter validates producers and opens rounds on owner-specific root Channels. ToolDispatcher binds one permitted member. AgentPromptRegistry manages a [PromptTree](Actions/PromptTree.swift) for each role and session using dynamic discovery. The role samples a frozen publication before building the request. Writer uses a fixed Tool projection and typed Node reads. AgentChatContextBuilder.actionTreeProjection consumes the complete ActionTreePrompt Markdown, manifest and media. Provider encoding, including any Base64 representation, belongs to the request adapter. Shared App images/audio have no session owner, State grant or dialog reset. App lifecycle clears shared media, such as Camera clearing previews on closure. Optional granular readers remain available.
 
 Actions Apps declare read-only State and implement changes through their Actions. Agents retain typed conversation and scheduling data for their internal workflows. Diagnostics.Agents exposes lifecycle and queue activity only. See [Actions context](Actions/Support/Contracts/README.md#multimodal-state-interface) and [Agent context](Agents/Support/Context/README.md).
 
@@ -738,8 +740,8 @@ flowchart TB
     P -->|"aliases / string<br/>parameters"| C
     C -->|"ActionCall and scope<br/>boundaries"| E
     M -->|"complete native call"| N
-    N -->|"ToolCall through the local port"| X
-    E -->|"identity-bound ActionCall"| X
+    N -->|"NodeInvocation through the local port"| X
+    E -->|"Assistant round · Round.push"| X
     classDef action fill:#ffecef,stroke:#b86178,color:#6b2b3d
     classDef agent fill:#f0eaff,stroke:#8261b5,color:#463065
     classDef model fill:#eeefff,stroke:#747bb8,color:#3c426d
@@ -751,7 +753,9 @@ flowchart TB
     linkStyle 5 stroke:#5078b8,stroke-width:1.5px
 ```
 
-ModelKit supplies output fragments. Agents interprets their protocol using the frozen decision catalog and translates authorized calls for the Actions endpoint.
+ModelKit supplies output fragments. AgentGenerator joins incomplete tags, indexes aliases in the request catalog and verifies complete XML against the rendered manifest. ActionCall retains the resolved member through the ordered role output. The bound ActionShell opens one Action batch under the owner lease, admits scheduled calls in order and returns a replayable settlement. ActionsContainer verifies the installed member before preparation. Native NodeRequest values reach the same execution machinery without a text round trip. System context commands use the Channel-bound PromptTree. Native Tool results return through the role adapter.
+
+Only Assistant generation admits scheduled Actions. Its live owner, input and open round must match. Natural text starts synthesis, then the round accepts `Speech.Playback.speak(audioID:)` and `Avatar.print(text:)` on their respective Channels. Native model calls and code-owned workflows such as peer notices execute as direct Tools. All roles share one installed function table and one canonical ActionIdentifier. Owner-typed State and Event keys select installed readers and streams.
 
 #### Direct Action and Tool execution
 
@@ -774,11 +778,11 @@ Paired Action and round boundaries keep the original execution identities. Contr
 | Boundary              | Contract                                                                                                                                                                                                                                                       |
 | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Function Token syntax | Natural text and restricted XML. The Action declaration authorizes a self-closing call, a start/end pair or both. Controls use self-closing tags outside groups. |
-| Session commands | System defines self-closing load, unload, set and unset and validates their arguments. Assistant applies them to its own selection and GlobalState in emission order. |
+| Context commands | System validates self-closing load, unload, set and unset commands. The Shell injects the registered prompt transaction and records each result in round order. |
 | FunctionToken         | An Agent-local text fragment, self-closing call or paired boundary. Its boundary is independent of provider tokenizer tokens and network fragments. Incremental parsing handles incomplete UTF-8 and markup across fragments.                                    |
-| ActionCall            | A resolved actionPath, channel and string parameter map. Agents resolves aliases and parameters against its effective catalog; text mapping, when configured, produces ordered calls through the same generation pipeline.                                     |
+| ActionCall            | A FunctionRequest and optional scope boundary. Swift calls preserve native scalars. Agents verifies XML attributes against the request manifest and retains the resolved member.                                     |
 | Paired Action boundaries | Start and end travel as ordered Action calls. The Shell matches instances, runs each phase on the selected lane, and delivers one logical terminal to the caller. |
-| Execution envelope    | OutputEnvelope supplies producer and processing correlation separately from ActionCall. Agents translates the resolved call into a direct Actions request. The Shell schedules it with the original execution owner. |
+| Execution envelope    | OutputEnvelope supplies producer and processing correlation separately from ActionCall. Agents forwards the verified or generated request to Shell with the original execution owner. |
 
 For example, when the current catalog includes the loaded Expression Action, permits the Expression Channel and the role configures natural-text mapping:
 
@@ -809,7 +813,7 @@ flowchart TB
         Calls["Actions endpoint"]:::action
         Main["Main FIFO per Agent incarnation<br/>phase dependencies"]:::action
         Queue["Shared business FIFO per Channel<br/>enqueue on main release"]:::action
-        Direct["ToolCall · bounded direct<br/>work"]:::action
+        Direct["node.call · bounded direct<br/>work"]:::action
         Resources["Resource arbitration / live<br/>permit"]:::action
         Join["Join actual completion /<br/>cancellation"]:::action
         Release["Release matching occupancy"]:::action
@@ -836,7 +840,7 @@ flowchart TB
     classDef gateway fill:#fff2d9,stroke:#bf842c,color:#694511
 ```
 
-One Actions Shell serves the App scope. Each registered owner (endpoint, incarnation and session) has its own leased root Channel and each owning node path has one shared Channel FIFO across Agents, sessions and rounds. The Shell owns the lexical scope stacks and resource arbitration, and Actions declares required resources and owns actual device operations. Agents selects role takeover policy and App injects opaque policy values and native stop callbacks. The Shell compares neutral endpoint identities without understanding role semantics.
+One Actions Shell serves the App scope. Each registered owner (endpoint, incarnation and session) has its own leased root Channel and each owning node path has one shared Channel FIFO across Agents, sessions and rounds. The Shell owns lexical scope stacks. Actions declares required resources and owns device operations. [Shared execution](Actions/Support/Execution/README.md) arbitrates those resources for scheduled Actions and direct Tools. Agents selects role takeover policy and App injects opaque policy values and native stop callbacks. The Shell compares neutral endpoint identities without understanding role semantics.
 
 Admission reserves bounded capacity. A binding with no business channel executes on its source root Channel. A named call traverses the shared FIFO at each prefix of its Node path in emission order. A start waits for earlier phases forwarded through its node, including other Agents' phases on shared nodes. Once start completes it releases the slot and enables the body. End waits at its destination until the body has finished; meanwhile later calls of the same source wait behind it there and other sources pass. A self-closing Wait sleeps when its handler starts on the root and holds later tokens from that source. A paired opening with `time` first joins earlier releases and then runs its timer before dispatching the group. Other sources can enter the same business Channel first. A trailing timer participates in round settlement. The return path uses the caller's dedicated result channel. [Shell scheduling algorithm and timing examples](Actions/Support/Shell/README.md#scheduling)
 
@@ -844,7 +848,7 @@ Different Channels may run concurrently subject to live resource permits. An ope
 
 Actions derives the shared scheduling FIFO from the full owning node path at admission. Camera.startRecording, Camera.takePhoto and Camera.stopRecording all use Camera. Root functions execute on the registered source root Channel. Gateway channels carry peer Signals.
 
-Owners, leases and revocable permits fence writes. Closing a session or endpoint joins selected stops and returns their native cleanup errors through the Actions management port. Unconfigured conflicts fail busy without an implicit resource queue. Configured takeover blocks new writes, stops and joins the old owner, then grants authority. A timeout is not completed cleanup; late cleanup cannot grant a revoked request or replay an effect. Occupancy does not become a replacement device-health state. See [Scheduling](Actions/Support/Shell/README.md#scheduling) and [Resources](Actions/Support/Shell/README.md#resources).
+Owners, leases and revocable permits fence writes. Closing a session or endpoint joins selected stops and returns their native cleanup errors through the Actions management port. Direct conflicts fail immediately. A scheduled Action can wait for a single resource when its definition explicitly allows waiting. Configured takeover blocks new writes, stops and joins the old owner, then grants authority. A timeout is not completed cleanup; late cleanup cannot grant a revoked request or replay an effect. Occupancy does not become a replacement device-health state. See [Scheduling](Actions/Support/Shell/README.md#scheduling) and [Resources](Actions/Support/Execution/README.md#resources).
 
 ### 10. ReACT continuation and execution feedback causality
 
@@ -857,50 +861,50 @@ sequenceDiagram
     box rgb(238,239,255) ModelKit · Inference
         participant M as Chat capability
     end
-    box rgb(255,242,217) Gateway · Signal channel
-        participant G as Signal / admission
-    end
     box rgb(255,236,239) Actions · Shell and execution
         participant X as Shell / ActionsContainer
     end
     A->>B: roundStarted
-    B->>G: start round on action.call and tool.call
-    G->>X: deliver typed boundary requests
-    X-->>G: boundary replies
-    G-->>B: return replies to caller
+    B->>X: RootChannel.start for scheduled Actions
+    X-->>B: bound round handle
     B-->>A: local round start feedback
     A->>M: frozen catalog, context and current input
     M-->>A: text fragments / native call events
     A->>A: parse, resolve, authorize and register calls
     A->>B: canonical output with call / round identity
-    B->>G: authorized invocation
-    G->>X: forward invocation to Actions Shell
-    X->>X: prepare, schedule / dispatch and execute under resource permit
+    alt Context command
+        B->>X: Round.push with a bound prompt
+        X->>X: validate and commit the prompt transaction
+    else Business call
+        B->>X: Round.push or direct Node call
+        X->>X: prepare and execute under resource permits
+    end
     par Generation closes
-        A->>A: seal the generated call set
-        A->>B: roundFinished
-        B->>G: end round on action.call and tool.call
-        G->>X: deliver typed boundary requests
-        X-->>G: return lane settlement handles
-        G-->>B: return handles to caller
+        alt Normal completion
+            A->>B: actionsSubmitted after ordered admissions
+            B->>X: Round.end
+            X-->>B: replayable Action settlement
+            A->>B: roundFinished after this generation's Tools return
+        else Fatal stream failure
+            A->>B: roundAborted
+            B->>X: cancel the round and join cleanup
+        end
     and Calls execute
         opt Scheduled Action starts
-            X-->>G: action.execution.event
-            G-->>B: deliver start to issuing role
+            X-->>B: execution start
         end
-        X-->>G: action.call.result or tool.call.result
-        G-->>B: deliver terminal to issuing role
+        X-->>B: Action feedback or direct Tool result
         B-->>A: role-local result handling
     end
-    B->>B: await both lane settlements
-    B-->>A: local round terminal feedback
-    A->>A: join round evidence and evaluate continuation
+    X-->>B: ordered RoundResult or joined cancellation evidence
+    B-->>A: local round terminal with scheduled Action facts
+    A->>A: merge Tool and local outcomes and evaluate continuation
     opt business output or real failure requires another decision
         A->>M: refreshed facts and execution observations
     end
 ```
 
-Agents submits a frozen request to ModelKit, resolves streamed output against its catalog, and submits the calls through its local Actions execution port. A round seal joins related calls and feedback for execution settlement. The full-duplex Assistant buffers incoming signals while execution settles. Before dispatching the next batch, it also finishes the same-session admissions already in progress when settlement started. See [Assistant full-duplex interaction](#assistant-full-duplex-interaction).
+After the Shell acknowledges the Action round, Agents submits a frozen request to ModelKit, resolves streamed output against its catalog, and submits the calls through its local Actions execution port. The Shell settles scheduled Actions and feedback independently of direct calls. Assistant waits for its own Tool results and the Action settlement before making a continuation decision. The full-duplex Assistant buffers incoming signals while execution settles. Before dispatching the next batch, it also finishes the same-session admissions already in progress when settlement started. See [Assistant full-duplex interaction](#assistant-full-duplex-interaction).
 
 Call completion, delivery, round closure and the next inference are separate boundaries. Results retain endpoint/incarnation/session/input/round/execution identity and opaque cognitive correlation; Agents interprets turn/Task semantics. Late results cannot target the latest chat or awaken a replacement owner. Reply barriers also join synthesis and playback before continuation.
 
@@ -1128,6 +1132,7 @@ sequenceDiagram
     end
     box rgb(255,236,239) Actions
         participant X as Camera and tracking
+        participant P as Vision.Pose and Gaze
     end
     box rgb(234,247,237) PlatformKit
         participant C as Native camera
@@ -1142,9 +1147,10 @@ sequenceDiagram
     X->>C: authorize and start capture
     C-->>X: preview frames
     X->>UI: independent native preview
-    C-->>V: direct read-only frames
-    V->>M: cadence-selected current frame
-    M-->>V: pose inference
+    C-->>P: direct read-only frames
+    P->>M: cadence-selected current frame
+    M-->>P: pose inference
+    P-->>V: paired observation, gaze and private presentation handle
     V->>X: direct presentation Tool request
     X->>X: check frame and UI generation
     X->>UI: matched frame / skeleton / gaze
@@ -1158,9 +1164,9 @@ Camera calls reach Actions through the local execution port. CameraCoordinator o
 
 Camera observations retain gravity-upright source orientation for inference and an independent native sensor-to-portrait reference for preview. Photo and movie capture use the rotation supplied from the active window. Actions forwards that immutable metadata; UI combines it with actual window interface orientation for shared video/skeleton/gaze geometry. Physical rotation does not force a portrait-locked preview into gravity-upright aspect-fill. Native capture ownership and the iPhone portrait interface policy remain unchanged. Detailed geometry belongs in [UI Camera](UI/Camera/README.md#interface-based-preview-geometry) and [Platform Vision](PlatformKit/Vision/README.md#capture-and-preview-orientation).
 
-VisionPerception owns cadence, motion evidence, target association and projection. The producer-bound execution port validates presentation calls. Actions validates frame sequence, freshness, orientation and UI generation. Model/overlay failure preserves valid native preview. NexArm selects tracking targets from fresh pose evidence under a live resource permit. See [Camera](Actions/Tree/Camera/README.md), [VisionPerception](Agents/VisionPerception/README.md) and [NexArm](Actions/Tree/NexArm/README.md).
+[Vision](Actions/Tree/Vision/README.md) owns cadence, motion evidence, target association and projection. The producer-bound execution port validates presentation calls. Actions validates frame sequence, freshness, orientation and UI generation. Model/overlay failure preserves valid native preview. NexArm selects tracking targets from fresh pose evidence under a live resource permit. See [Camera](Actions/Tree/Camera/README.md), [VisionPerception](Agents/VisionPerception/README.md) and [NexArm](Actions/Tree/NexArm/README.md).
 
-The VisionPerception container owns a capture-generation task with its own execution scope. The camera control request can complete while that session continues to submit presentation Tools and consume their correlated results. Suspension cancels and joins the session.
+Actions owns the capture-generation task. VisionPerception binds a scoped output consumer. The camera control request can complete while that session continues to submit presentation Tools and consume their correlated results. Suspension cancels and joins the session.
 
 #### Shared capture and lens authority
 
@@ -1184,11 +1190,8 @@ flowchart TB
         Context["Shared Chat · mounted Actions<br/>multimodal State per request"]:::agent
     end
     style Cognition fill:#f0eaff,stroke:#8261b5,color:#463065
-    subgraph Coordination["GATEWAY"]
-        G["Bound camera / album calls"]:::gateway
-    end
-    style Coordination fill:#fff2d9,stroke:#bf842c,color:#694511
     subgraph Execution["ACTIONS"]
+        G["Bound camera / album Tools"]:::action
         Camera["Capture / savePhoto"]:::action
         Cache["Bounded preview memory<br/>originals / prepared JPEG"]:::action
         Preview["CameraPreviewStore · latest /<br/>explicit selections"]:::action
@@ -1254,7 +1257,7 @@ flowchart TB
 
 Photo bytes ready, current preview, formal App album inclusion and a system Photos copy are four separate facts. `savePhoto` includes the photo in the App album without requesting system-library permission. Existing bytes do not prove user retention; closing the preview session does not delete an included photo.
 
-The settings album routes browse, import, export and delete through UI.album → VisionPerception authorization → Gateway → the internal album function. Original reads, thumbnails and mutations have separate bounds; imports retain per-item successes. The root owns admitted changes across navigation and joins them at shutdown. System export and album deletion follow the album UI's authorized flow.
+The settings album routes browse, import, export and delete through UI.album → VisionPerception authorization → the Camera.performAlbum Tool. Original reads, thumbnails and mutations have separate bounds; imports retain per-item successes. The root owns admitted changes across navigation and joins them at shutdown. System export and album deletion follow the album UI's authorized flow.
 
 The Home album window uses the same collected media IDs. Assistant can page through Album.list and issue Album commands through the loaded Actions interface. The browser retains its selection while minimized and pauses playback. Closing it releases the window session. [Album execution](Actions/Tree/Album/README.md) · [Album presentation](UI/Album/README.md)
 
@@ -1719,7 +1722,7 @@ UI, PlatformKit and ModelKit runtime `stopped` flags describe their admission fe
 | File/database publication | Real commit or explicit partial outcome   | Cross-backend atomicity or Photos synchronization |
 | Resource/session stop     | Joined owned work and cleanup             | Cooperative hardware stop or spatial safety       |
 
-Independent fences include UI generation, capture generation, endpoint incarnation/session, input/round, Agent Task grants, media ownership, resource lease/permit, settings revision and paging tickets. One fence cannot substitute for another; replacement owners cannot inherit stale writes. See [Input](Gateway/Input/README.md), [Scheduling](Actions/Support/Shell/README.md#scheduling), [Resources](Actions/Support/Shell/README.md#resources), [Results](Actions/Support/Shell/README.md#results-and-feedback) and [Context](Agents/Support/Context/README.md).
+Independent fences include UI generation, capture generation, endpoint incarnation/session, input/round, Agent Task grants, media ownership, resource lease/permit, settings revision and paging tickets. One fence cannot substitute for another; replacement owners cannot inherit stale writes. See [Input](Gateway/Input/README.md), [Scheduling](Actions/Support/Shell/README.md#scheduling), [Resources](Actions/Support/Execution/README.md#resources), [Results](Actions/Support/Shell/README.md#results-and-feedback) and [Context](Agents/Support/Context/README.md).
 
 #### Scene visibility versus execution lifetime
 

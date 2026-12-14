@@ -108,7 +108,7 @@ struct AssistantInputBatch {
             + NSRegularExpression.escapedPattern(for: lineTemplate.trimmingCharacters(in: .newlines))
             .replacingOccurrences(of: "__SOURCE__", with: "(?:" + (labels + [named]).joined(separator: "|") + ")")
             .replacingOccurrences(of: "__TIME__", with: "[0-9]{2}:[0-9]{2}:[0-9]{2}") + "$"
-        return try line.range(of: pattern, options: .regularExpression) != nil
+        return line.range(of: pattern, options: .regularExpression) != nil
     }
 }
 

@@ -49,7 +49,7 @@ public actor MemoryAgent: Agent {
             category: configuration.category, publicationChannels: configuration.communication.publicationChannels,
             id: .memory, name: "Memory", inputs: configuration.inputKinds,
             executionContracts: configuration.executionFeedback,
-            outputs: [.communication, .toolCall, .control],
+            outputs: [.communication, .nodeRequest, .control],
             capabilities: try Self.runtimeCapabilities())
         taskCoordinator = AgentFixedTaskCoordinator(context: self.contextRepository)
         self.sessionID = sessionID

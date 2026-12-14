@@ -1,3 +1,4 @@
+import Actions
 import AgentCore
 import Foundation
 import FunctionContracts
@@ -219,7 +220,7 @@ public actor AssistantChatWorker<State: AssistantChatState>: Agent {
         let requestID: String
         private var tokens: [Range<Int>: Token] = [:]
         private var openTokens: [Range<Int>] = []
-        private var actionPaths: [String: ActionPath] = [:]
+        private var actionPaths: [String: ActionIdentifier] = [:]
         private var completed: Set<String> = []
 
         init(requestID: String) { self.requestID = requestID }
@@ -229,7 +230,7 @@ public actor AssistantChatWorker<State: AssistantChatState>: Agent {
             tokens[source] = .init(actionCount: actionCount, paired: paired)
         }
 
-        mutating func append(id: String, path: ActionPath, source: Range<Int>, opensScope: Bool) {
+        mutating func append(id: String, path: ActionIdentifier, source: Range<Int>, opensScope: Bool) {
             actionPaths[id] = path
             tokens[source]?.callIDs.append(id)
             if opensScope { openTokens.append(source) }
@@ -329,19 +330,16 @@ public actor AssistantChatWorker<State: AssistantChatState>: Agent {
     }
     var continuationRounds: [String: ContinuationRound] = [:]
     var currentOrdinal = 0
-    var roundCoordinator: AgentRoundCoordinator?
 
     var processed = 0
     let capacity: Int
     let chatProvider: @Sendable () async throws -> any ChatCapability
     let communicationPolicy: CommunicationDeclaration
-    var modelCapabilities: CapabilityRegistry
-    let usesActionTree: Bool
+    let providerCatalog: (any AssistantProviderCatalog.Type)?
     var requestCatalog: CapabilityRegistry?
     /// The current request's Actions publication and the manifest of declarations it presented.
-    var requestActionContext: (publication: AgentActionSessions.Publication, manifest: ActionCallManifest)?
+    var requestPublication: (publication: PromptTree.Publication, manifest: ActionCallManifest)?
     let language: @Sendable () -> String
-    let prompt: @Sendable (CapabilityRegistry) throws -> String
     var hostCancellationInProgress = false
     var hostCancellationSession: String?
     var reportHostCancellationFailure = false
@@ -354,8 +352,6 @@ public actor AssistantChatWorker<State: AssistantChatState>: Agent {
     var begunRoundID: String?
     var outputSequence: UInt64 = 0
     let conversations: AssistantHistoryStore
-    let observations:
-        @Sendable ([AssistantChatObservation], AgentInput, any ChatCapability) async throws -> [ChatMessage]
     let modelName: @Sendable () async throws -> String
     var generationFinishReason: String?
     struct RoundCall {
@@ -379,14 +375,11 @@ public actor AssistantChatWorker<State: AssistantChatState>: Agent {
         let ordinal: Int
         let budget: AgentTaskBudget?
         let requestTaskID: String?
-        let catalog: CapabilityRegistry?
-        let capabilities: CapabilityRegistry
-        var coordinator: AgentRoundCoordinator?
+        let catalog: CapabilityRegistry
         var calls: [RoundCall]
         var receipt: ExecutionEnd?
         var resultBytes: Int
         let finishReason: String?
-        let imageIDs: Set<String>
         let language: String
         var cancelled = false
         var settling = false
@@ -399,6 +392,8 @@ public actor AssistantChatWorker<State: AssistantChatState>: Agent {
     var roundID: String?
     var roundCalls: [RoundCall] = []
     var roundReceipt: ExecutionEnd?
+    var openingRound: AsyncThrowingStream<Void, any Error>.Continuation?
+    var collectingRound: Task<String, any Error>?
     var generationCalls = 0
     var roundSuffixCount = 1
     var budget: AgentTaskBudget?
@@ -424,11 +419,8 @@ public actor AssistantChatWorker<State: AssistantChatState>: Agent {
     var peerNotices: [PeerTaskNotice] = []
     var activePeerTaskNoticeID: String?
 
-    // Beginning the model-generated reply must be scheduled before its captions on the Caption channel.
-    static var beginReply: InternalAction {
-        InternalAction(
-            domain: "Avatar", module: "", function: "beginReplyTurn")
-    }
+    // Beginning the model-generated reply must be scheduled before its captions on the Avatar channel.
+    static var beginReply: InternalAction { InternalAction(Nodes.Avatar.Members.beginReplyTurn) }
     var activeReplyWaitingID: String?
     var replyPresentation: (@Sendable (Bool) async -> Void)?
     /// Generic request-latency facts. The role owns content and calls its own presentation tools.
@@ -440,43 +432,28 @@ public actor AssistantChatWorker<State: AssistantChatState>: Agent {
         deliverWaitingTool = deliver
         replyPresentation = callback
     }
-    static var replyWaiting: InternalTool {
-        InternalTool(path: "Expression.setReplyWaiting", required: ["enabled", "requestID"])
-    }
-    // The Speech.Playback channel schedules model-generated reply audio after text-to-speech preparation.
-    static var playback: InternalAction {
-        InternalAction(
-            domain: "Speech", module: "Playback", function: "speak", required: ["audioID"])
-    }
+    static var replyWaiting: InternalTool { InternalTool(Nodes.Expression.Members.setReplyWaiting) }
+    static var playback: InternalAction { InternalAction(Speech.Playback.Members.speak, required: ["audioID"]) }
     static var wakePlayback: InternalTool {
-        InternalTool(path: "Speech.Playback.speak", required: ["fileID"])
+        InternalTool(Speech.Playback.Members.speak, required: ["fileID"], optional: [])
     }
-    static var playbackVolume: InternalTool {
-        InternalTool(path: "Speech.Playback.setVolume", required: ["volume"])
-    }
-    // Captions render model-generated text through the ordered Caption channel.
-    static var caption: InternalAction {
-        InternalAction(
-            domain: "Avatar", module: "", function: "print", required: ["text"])
-    }
+    static var playbackVolume: InternalTool { InternalTool(Speech.Playback.Members.setVolume) }
+    static var caption: InternalAction { InternalAction(Nodes.Avatar.Members.print) }
 
     let uiHome: UIHomeContainer?
     let uiSessionID: String?
     var uiTextOrdinal: UInt64 = 0
-    let actionSessions: AgentActionSessions?
-    let quietTimeout: @Sendable () -> Int
+    let promptRegistry: AgentPromptRegistry?
     var captureWindows: UInt64 = 0
     var lastRecognizedWindow: UInt64 = 0
-    let savedWakeReply: @Sendable (UUID?) async throws -> (text: String, fileID: UUID)?
-    let wakeIdentity: @Sendable () async throws -> (name: String?, revision: UUID?, wake: Bool, interrupt: Bool)
+    let wakeNames: NodeClient<Speech.WakeName>?
     var recentWakeUtterances: [(id: String, acknowledge: Bool)] = []
     let listening: (any ListeningControlling)?
     /// One speaking policy change can apply at a time.
     var speakingChangeInProgress = false
-    var ephemeralImageIDs: Set<String> = []
 
     public init(
-        actionSessions: AgentActionSessions? = nil,
+        promptRegistry: AgentPromptRegistry? = nil,
         speechOutput: (any AssistantSpeechProducing)? = nil,
         inputDecision: AssistantInputDecision? = nil, fullDuplex: Bool = false,
         decisionLog: (@MainActor @Sendable (InputDecisionSnapshot, InputDecisionOutcome, Duration) -> Void)? = nil,
@@ -493,22 +470,12 @@ public actor AssistantChatWorker<State: AssistantChatState>: Agent {
         communications: (any AgentMessageRepository)? = nil,
         listening: (any ListeningControlling)? = nil,
         allowsInterruptionKeyword: (@Sendable (String, String) async throws -> Bool)? = nil,
-        wakeIdentity:
-            @escaping @Sendable () async throws -> (name: String?, revision: UUID?, wake: Bool, interrupt: Bool) = {
-                (nil, nil, false, false)
-            },
-        quietTimeout: @escaping @Sendable () -> Int = { 60 },
-        savedWakeReply: @escaping @Sendable (UUID?) async throws -> (text: String, fileID: UUID)? = { _ in nil },
+        wakeNames: NodeClient<Speech.WakeName>? = nil,
         modelName: @escaping @Sendable () async throws -> String = { "Unspecified model" },
-        observations:
-            @escaping @Sendable ([AssistantChatObservation], AgentInput, any ChatCapability) async throws ->
-            [ChatMessage] =
-            { _, _, _ in [] },
         context: AgentContextRepository<State>,
         speakingPolicyChanges: ActionStateChanges? = nil,
         foregroundTaskChanges: ActionStateChanges? = nil,
         capabilities: CapabilityRegistry? = nil,
-        prompt: (@Sendable (CapabilityRegistry) throws -> String)? = nil,
         language: @escaping @Sendable () -> String = { "en" }
     ) throws {
         self.inputQueueStatus = inputQueueStatus
@@ -531,7 +498,7 @@ public actor AssistantChatWorker<State: AssistantChatState>: Agent {
         let taskStream = AsyncStream<ForegroundTaskJournal>.makeStream(bufferingPolicy: .bufferingNewest(1))
         taskUpdates = taskStream.stream
         taskContinuation = taskStream.continuation
-        self.actionSessions = actionSessions
+        self.promptRegistry = promptRegistry
         self.presentsReply = presentsReply
         queue = try SignalInbox(capacity: capacity + 1)
         self.contextRepository = context
@@ -544,7 +511,7 @@ public actor AssistantChatWorker<State: AssistantChatState>: Agent {
             id: configuration.agentID, name: State.configurationName,
             inputs: configuration.inputKinds,
             executionContracts: configuration.executionFeedback,
-            outputs: [.communication, .actionCall, .toolCall, .control],
+            outputs: [.communication, .actionCall, .nodeRequest, .control],
             capabilities: runtimeCapabilities)
         self.capacity = capacity
         self.chatProvider =
@@ -552,32 +519,28 @@ public actor AssistantChatWorker<State: AssistantChatState>: Agent {
                 guard let chat else { throw CapabilityError.unavailable("Chat capability not configured") }
                 return chat
             }
-        usesActionTree = State.usesActionTree
-        guard !usesActionTree || actionSessions != nil else {
+        let providerCatalog = promptRegistry == nil ? State.self as? any AssistantProviderCatalog.Type : nil
+        self.providerCatalog = providerCatalog
+        guard promptRegistry != nil || providerCatalog != nil else {
             throw AgentConfigurationError.invalidField("State context required")
         }
-        if usesActionTree, let communications {
+        if promptRegistry != nil, let communications {
             guard conversations.tasks.storageScope == communications.storageScope else {
                 throw RecordStorageError.invalidRecord
             }
         }
-        taskRecords = usesActionTree ? conversations.tasks : nil
+        taskRecords = promptRegistry != nil ? conversations.tasks : nil
         self.communicationPolicy = configuration.communication
         let labels = try InterruptionKeywordPolicy.load()
         self.allowsInterruptionKeyword = allowsInterruptionKeyword ?? { label, _ in labels.contains(label) }
-        self.quietTimeout = quietTimeout
-        self.savedWakeReply = savedWakeReply
-        self.wakeIdentity = wakeIdentity
+        self.wakeNames = wakeNames
         self.listening = listening
-        self.modelCapabilities = runtimeCapabilities
         let templates = try AgentPrompts.load(named: State.configurationName)
         let requiredTemplates: Set<String> = [
             "actionObservations", "historicalExecution", "replyInterruptedMarker", "toolFailure",
         ]
         guard requiredTemplates.isSubset(of: templates.names) else { throw PromptTemplateError.invalidDocument }
         self.language = language
-        self.prompt = prompt ?? State.systemPrompt
-        self.observations = observations
         self.conversations = conversations
         self.communications = communications
         self.modelName = modelName
@@ -603,7 +566,11 @@ public actor AssistantChatWorker<State: AssistantChatState>: Agent {
                 .filter { grant in
                     !model.internalActions.contains { $0.path == grant.path }
                 },
-            internalTools: [wakePlayback, playbackVolume, replyWaiting].filter { grant in
+            internalTools: [
+                wakePlayback, playbackVolume, replyWaiting,
+                InternalTool(Speech.Playback.Members.speak, required: ["audioID"], optional: []),
+                InternalTool(Nodes.Avatar.Members.beginReplyTurn), InternalTool(Nodes.Avatar.Members.print),
+            ].filter { grant in
                 !model.internalTools.contains { $0.path == grant.path }
             })
     }
@@ -618,9 +585,8 @@ public actor AssistantChatWorker<State: AssistantChatState>: Agent {
     /// Agent-owned text expansion. Speech text becomes an audioID before Actions admission.
     public nonisolated static func mapText(_ text: String) throws -> [GenerationEvent] {
         [
-            .action(
-                ActionCall(actionPath: playback.path, parameters: ["text": text])),
-            .action(try caption.call(["text": text])),
+            .presentationText(text),
+            .action(ActionCall(Nodes.Avatar.print(text: text))),
         ]
     }
 }

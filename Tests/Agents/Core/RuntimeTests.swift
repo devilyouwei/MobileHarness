@@ -13,7 +13,7 @@ import Testing
 
 @Test(.actionCatalog) func lifecycleAndBoundedQueue() async throws {
     let agent = try AssistantAgent(
-        actionSessions: try publicActionSessions(),
+        promptRegistry: try publicPromptRegistry(),
         capacity: 1, chat: FixedTextChat(),
         context: try AgentContextRepository(
             agent: AgentID(rawValue: "assistant"), scope: UUID().uuidString, state: AssistantContextState())
@@ -35,7 +35,7 @@ import Testing
 
 @Test(.actionCatalog) func outputOverflowFailsAgent() async throws {
     let agent = try AssistantAgent(
-        actionSessions: try publicActionSessions(),
+        promptRegistry: try publicPromptRegistry(),
         outputCapacity: 2,
         chat: FixedTextChat(text: "<express emotion=\"happy\"/><express emotion=\"sad\"/><express emotion=\"love\"/>"),
         context: try AgentContextRepository(
@@ -45,6 +45,7 @@ import Testing
     try await agent.receive(
         AgentInput(
             id: UUID().uuidString, sessionID: UUID().uuidString, payload: .text("overflow")))
+    try await openFixtureRound(agent)
     for _ in 0..<1000 {
         if await agent.status().lifecycle == .failed { break }
         try await Task.sleep(for: .milliseconds(2))
@@ -61,13 +62,13 @@ import Testing
 @Test(.actionCatalog) func capabilitiesRejectUndeclaredActions() throws {
     let descriptor = AgentDescriptor(
         category: .cognition, id: .assistant, name: "Mounted Assistant", inputs: [.text],
-        outputs: [.actionCall, .toolCall, .control], capabilities: try fixtureAssistantRegistry())
+        outputs: [.actionCall, .nodeRequest, .control], capabilities: try fixtureAssistantRegistry())
     #expect(throws: HarnessError.forbiddenFunction) {
         try OutputValidator.validate(.actionCall(expectedActionCall(name: "move")), descriptor: descriptor)
     }
     #expect(throws: HarnessError.forbiddenTool) {
         try OutputValidator.validate(
-            .toolCall(ToolCall(id: UUID().uuidString, toolPath: "Fixture.Control.deletePhotos")),
+            .nodeRequest(NodeInvocation(id: UUID().uuidString, fixturePath: "Fixture.Control.deletePhotos")),
             descriptor: descriptor)
     }
     try OutputValidator.validate(
@@ -100,8 +101,8 @@ private actor Recorder {
         id: "fixture.present.v1", maximumRequestBytes: 8, maximumReplyBytes: nil, requestSize: { _ in 8 })
     let recorder = Recorder()
     let island = AgentIslandPublication()
-    await island.bind { operation, _, _ in
-        guard operation == "UI.Island.present" else { return }
+    await island.bind { call, _ in
+        guard call.path == "UI.Island.present" else { return }
         _ = try await transport.request(source: producer, target: peer, using: present, request: 1)
         await recorder.act()
     }
@@ -154,7 +155,7 @@ private struct StatusRoundTripChat: ChatCapability {
     let speechRequests = try await bindSpeechRequests(agent)
     try await manager.start(.assistant)
     let requests = AgentPeerTransport(manager: manager)
-    let tools = ToolRegistry()
+    let tools = DirectFixture()
     try await tools.register("System.Runtime.runtimeInfo") { _ in
         if fails { throw ActionExecutionFailure(code: .init(rawValue: "busy"), message: "Fixture busy") }
         return "runtime healthy"
@@ -162,12 +163,12 @@ private struct StatusRoundTripChat: ChatCapability {
     let recorder = Recorder()
     let actions = ChannelScheduler(
         registry: try testActionRegistry(handlers: [
-            ActionPath(domain: "Speech", module: "Playback", function: "speak"): { _ in },
-            ActionPath(domain: "Avatar", module: "", function: "print"): { _ in },
+            ActionIdentifier(domain: "Speech", module: "Playback", function: "speak"): { _ in },
+            ActionIdentifier(domain: "Avatar", module: "", function: "print"): { _ in },
         ]))
     let responses = await AgentOutputRouter(manager: manager, requests: requests, tools: tools, actions: actions) {
         switch $0.output {
-        case .toolCall, .actionCall: await recorder.record($0)
+        case .nodeRequest, .actionCall: await recorder.record($0)
         default: break
         }
     }
@@ -182,12 +183,12 @@ private struct StatusRoundTripChat: ChatCapability {
     }
     try await responses.dispatch(start)
     let first = try #require(await iterator.next())
-    guard case .toolCall(let call) = first.output else {
+    guard case .nodeRequest(let call) = first.output else {
         Issue.record("Expected tool call")
         return
     }
     #expect(first.inputID == input.id)
-    let directResult = try #require(try await ToolExecutor(registry: tools).execute(call, envelope: first))
+    let directResult = try #require(try await tools.execute(call, envelope: first))
     #expect(directResult.callID == call.id)
     let delivered = try #require(try await responses.dispatch(first))
     #expect(delivered.isError == fails)
@@ -217,76 +218,93 @@ private struct StatusRoundTripChat: ChatCapability {
     await responses.shutdown()
 }
 
-@Test(.actionCatalog) func functionDispatchResolvesAgentTagThroughRegisteredPath() async throws {
+@Test(.actionCatalog, arguments: [AgentID.assistant, .writer])
+func functionDispatchResolvesAgentTagThroughRegisteredPath(source: AgentID) async throws {
     let manager = AgentManager()
-    try await manager.register(
-        FixtureNativeAgent(
-            chat: FixedTextChat(),
-            context: try AgentContextRepository(
-                agent: FixtureNativeChatState.agentID, scope: UUID().uuidString, state: FixtureNativeChatState())
-        ))
+    let fixture = try FixtureNativeAgent(
+        chat: FixedTextChat(),
+        context: try AgentContextRepository(
+            agent: FixtureNativeChatState.agentID, scope: UUID().uuidString, state: FixtureNativeChatState()))
+    let template = fixture.descriptor
+    let descriptor = AgentDescriptor(
+        category: template.category, id: source, name: template.name,
+        inputs: template.inputs, executionContracts: template.executionContracts,
+        outputs: template.outputs, capabilities: template.capabilities)
+    try await manager.register(ActionFeedbackReceiver(descriptor: descriptor))
+    let round = UUID().uuidString
     let requests = AgentPeerTransport(manager: manager)
     let recorder = Recorder()
-    let missing = await AgentOutputRouter(manager: manager, requests: requests, tools: ToolRegistry()) { _ in }
+    let missing = await AgentOutputRouter(manager: manager, requests: requests, tools: DirectFixture()) { _ in }
     let input = AgentInput(
         id: UUID().uuidString, sessionID: UUID().uuidString, payload: .event("test"))
     let envelope = OutputEnvelope(
-        source: .assistant, context: input.context,
+        source: source, context: input.context,
         output: .actionCall(expectedActionCall(name: "express", parameters: ["emotion": "smile"])),
-        taskScope: input.taskScope)
+        roundID: round, taskScope: input.taskScope)
     await #expect(throws: (any Error).self) { try await missing.dispatch(envelope) }
     let actions = ChannelScheduler(
         registry: try testActionRegistry(handlers: [
-            ActionPath(domain: "Expression", module: "", function: "express"): { _ in await recorder.act() }
-        ]))
+            ActionIdentifier(domain: "Expression", module: "", function: "express"): { _ in await recorder.act() }
+        ]), deliverResult: { _ in .accepted })
     let responses = await AgentOutputRouter(
-        manager: manager, requests: requests, tools: ToolRegistry(), actions: actions
+        manager: manager, requests: requests, tools: DirectFixture(), actions: actions
     ) {
         _ in
     }
+    await #expect(throws: HarnessError.forbiddenOutput) {
+        try await responses.dispatch(
+            OutputEnvelope(source: source, context: input.context, output: envelope.output))
+    }
+    try await responses.dispatch(
+        OutputEnvelope(source: source, context: input.context, output: .roundStarted(round), roundID: round))
     try await responses.dispatch(envelope)
     try await responses.dispatch(
+        OutputEnvelope(source: source, context: input.context, output: .roundFinished(round), roundID: round))
+    await #expect(throws: CancellationError.self) { try await responses.dispatch(envelope) }
+    try await responses.dispatch(
         OutputEnvelope(
-            source: .assistant, context: input.context, output: .control("agent.finished"), taskScope: input.taskScope))
+            source: source, context: input.context, output: .control("agent.finished"), roundID: round,
+            taskScope: input.taskScope))
     #expect(await recorder.actions == 1)
     // The path is not a public tag: callers must use the agent's declared alias.
     await #expect(throws: HarnessError.forbiddenFunction) {
         try await responses.dispatch(
             OutputEnvelope(
-                source: .assistant, context: input.context,
-                output: .actionCall(expectedActionCall(name: "Display.express")), taskScope: input.taskScope))
+                source: source, context: input.context,
+                output: .actionCall(expectedActionCall(name: "Display.express")), roundID: round,
+                taskScope: input.taskScope))
     }
     await responses.shutdown()
 }
 
 @Test(.actionCatalog) func unknownAndFailingToolsReturnCorrelatedErrors() async throws {
-    let registry = ToolRegistry()
-    let unknown = ToolCall(id: UUID().uuidString, toolPath: "Fixture.Control.unknown")
+    let registry = DirectFixture()
+    let unknown = NodeInvocation(id: UUID().uuidString, fixturePath: "Fixture.Control.unknown")
     let input = AgentInput(
         id: UUID().uuidString, sessionID: UUID().uuidString, payload: .text("tool"))
     let result = try #require(
-        try await ToolExecutor(registry: registry).execute(
+        try await registry.execute(
             unknown,
             envelope: OutputEnvelope(
-                source: .assistant, context: input.context, output: .toolCall(unknown), taskScope: input.taskScope)))
+                source: .assistant, context: input.context, output: .nodeRequest(unknown), taskScope: input.taskScope)))
     #expect(result.isError && result.callID == unknown.id)
     try await registry.register("Fixture.Control.broken") { _ in throw HarnessError.notRunning }
-    let broken = ToolCall(id: UUID().uuidString, toolPath: "Fixture.Control.broken")
+    let broken = NodeInvocation(id: UUID().uuidString, fixturePath: "Fixture.Control.broken")
     let failure = try #require(
-        try await ToolExecutor(registry: registry).execute(
+        try await registry.execute(
             broken,
             envelope: OutputEnvelope(
-                source: .assistant, context: input.context, output: .toolCall(broken), taskScope: input.taskScope)))
+                source: .assistant, context: input.context, output: .nodeRequest(broken), taskScope: input.taskScope)))
     #expect(failure.isError)
 }
 
 @Test(.actionCatalog) func completionToolsReturnFailureOutcomesAndPropagateCancellation() async throws {
-    let registry = ToolRegistry()
+    let registry = DirectFixture()
     let input = AgentInput(
         id: UUID().uuidString, sessionID: UUID().uuidString, payload: .text("tool"))
-    let call = ToolCall(id: UUID().uuidString, toolPath: "Camera.showPose")
+    let call = NodeInvocation(id: UUID().uuidString, fixturePath: "Camera.showPose")
     let envelope = OutputEnvelope(
-        source: .visionPerception, context: input.context, output: .toolCall(call), taskScope: input.taskScope)
+        source: .visionPerception, context: input.context, output: .nodeRequest(call), taskScope: input.taskScope)
     try await registry.registerCompletion("Camera.showPose") { invocation in
         let origin = invocation.context
         #expect(invocation.executionID == call.id)
@@ -294,42 +312,42 @@ private struct StatusRoundTripChat: ChatCapability {
         #expect(origin.sessionID == input.sessionID)
         #expect(origin.source == AgentID.visionPerception.rawValue)
     }
-    #expect(try await ToolExecutor(registry: registry).execute(call, envelope: envelope) == nil)
-    await #expect(throws: ToolRegistryError.duplicateHandler) {
+    #expect(try await registry.execute(call, envelope: envelope) == nil)
+    await #expect(throws: FixtureRouteError.duplicateHandler) {
         try await registry.register("Camera.showPose") { _ in "unexpected" }
     }
     try await registry.register("Fixture.Control.value") { _ in "" }
-    await #expect(throws: ToolRegistryError.duplicateHandler) {
+    await #expect(throws: FixtureRouteError.duplicateHandler) {
         try await registry.registerCompletion("Fixture.Control.value") { _ in }
     }
-    let value = ToolCall(id: UUID().uuidString, toolPath: "Fixture.Control.value")
-    let result = try #require(try await ToolExecutor(registry: registry).execute(value, envelope: envelope))
+    let value = NodeInvocation(id: UUID().uuidString, fixturePath: "Fixture.Control.value")
+    let result = try #require(try await registry.execute(value, envelope: envelope))
     #expect(result.value.isEmpty)  // Empty data is still a result, unlike Void completion.
     try await registry.registerCompletion("Fixture.Control.failure") { _ in throw HarnessError.notRunning }
     let failed = try #require(
-        try await ToolExecutor(registry: registry).execute(
-            ToolCall(id: UUID().uuidString, toolPath: "Fixture.Control.failure"), envelope: envelope))
+        try await registry.execute(
+            NodeInvocation(id: UUID().uuidString, fixturePath: "Fixture.Control.failure"), envelope: envelope))
     #expect(failed.isError)
     #expect(failed.value.contains("notRunning"))
     try await registry.registerCompletion("Fixture.Control.cancel") { _ in throw CancellationError() }
     let cancelled = try #require(
-        try await ToolExecutor(registry: registry).execute(
-            ToolCall(id: UUID().uuidString, toolPath: "Fixture.Control.cancel"), envelope: envelope))
+        try await registry.execute(
+            NodeInvocation(id: UUID().uuidString, fixturePath: "Fixture.Control.cancel"), envelope: envelope))
     #expect(cancelled.isError)
     #expect(cancelled.failureCode == .cancelled)
 }
 
 @Test(.actionCatalog) func gatewayForwardsWaitBoundariesAndRejectsUnbalancedCompletion() async throws {
     let manager = AgentManager()
-    try await manager.register(
-        FixtureNativeAgent(
-            chat: FixedTextChat(),
-            context: try AgentContextRepository(
-                agent: FixtureNativeChatState.agentID, scope: UUID().uuidString, state: FixtureNativeChatState())
-        ))
+    let fixture = try FixtureNativeAgent(
+        chat: FixedTextChat(),
+        context: try AgentContextRepository(
+            agent: FixtureNativeChatState.agentID, scope: UUID().uuidString, state: FixtureNativeChatState()))
+    try await manager.register(ActionFeedbackReceiver(descriptor: fixture.descriptor))
+    let round = UUID().uuidString
     let recorder = Recorder()
     let scheduler = ChannelScheduler(
-        registry: try ActionRegistry(definitions: [
+        registry: try ScheduledFixture(definitions: [
             ActionBinding(
                 path: .init(domain: "Expression", module: "", function: "express"), displayName: "Expression",
                 kind: .finite, completion: "Acknowledged",
@@ -337,54 +355,65 @@ private struct StatusRoundTripChat: ChatCapability {
                     if request.parameters["emotion"] == "missing" { throw ResourceError.busy }
                     return []
                 }, handler: { _ in await recorder.act() })
-        ]))
+        ]), deliverResult: { _ in .accepted })
     let gateway = await AgentOutputRouter(
-        manager: manager, requests: AgentPeerTransport(manager: manager), tools: ToolRegistry(),
+        manager: manager, requests: AgentPeerTransport(manager: manager), tools: DirectFixture(),
         actions: scheduler
     ) { _ in }
     let input = AgentInput(
         id: UUID().uuidString, sessionID: UUID().uuidString, payload: .text("groups"))
+    try await gateway.dispatch(
+        OutputEnvelope(source: .assistant, context: input.context, output: .roundStarted(round), roundID: round))
     for _ in 0..<2 {
         try await gateway.dispatch(
             OutputEnvelope(
                 source: .assistant, context: input.context,
                 output: .actionCall(.init(actionPath: ActionCall.waitPath, scope: .start)),
-                taskScope: input.taskScope)
+                roundID: round, taskScope: input.taskScope)
         )
         try await gateway.dispatch(
             OutputEnvelope(
                 source: .assistant, context: input.context,
                 output: .actionCall(expectedActionCall(name: "express", parameters: ["emotion": "smile"])),
-                taskScope: input.taskScope))
+                roundID: round, taskScope: input.taskScope))
         let rejection = try await gateway.execute(
             OutputEnvelope(
                 source: .assistant, context: input.context,
                 output: .rejectedCall(
                     CallRejection(kind: .action, alias: "unknown", reason: .unknownCapability)),
-                taskScope: input.taskScope))
+                roundID: round, taskScope: input.taskScope))
         #expect(rejection.isError)
         try await gateway.dispatch(
             OutputEnvelope(
                 source: .assistant, context: input.context,
                 output: .actionCall(.init(actionPath: ActionCall.waitPath, scope: .end)),
-                taskScope: input.taskScope))
+                roundID: round, taskScope: input.taskScope))
     }
     try await gateway.dispatch(
+        OutputEnvelope(source: .assistant, context: input.context, output: .roundFinished(round), roundID: round))
+    try await gateway.dispatch(
         OutputEnvelope(
-            source: .assistant, context: input.context, output: .control("agent.finished"), taskScope: input.taskScope))
+            source: .assistant, context: input.context, output: .control("agent.finished"), roundID: round,
+            taskScope: input.taskScope))
     #expect(await recorder.actions == 2)
     let malformed = AgentInput(
         id: UUID().uuidString, sessionID: UUID().uuidString, payload: .text("malformed"))
+    let badRound = UUID().uuidString
+    try await gateway.dispatch(
+        OutputEnvelope(
+            source: .assistant, context: malformed.context, output: .roundStarted(badRound), roundID: badRound))
     try await gateway.dispatch(
         OutputEnvelope(
             source: .assistant, context: malformed.context,
             output: .actionCall(.init(actionPath: ActionCall.waitPath, scope: .start)),
-            taskScope: malformed.taskScope))
-    await #expect(throws: ActionSchedulingError.invalidSchedule) {
+            roundID: badRound, taskScope: malformed.taskScope))
+    await #expect {
         try await gateway.dispatch(
             OutputEnvelope(
-                source: .assistant, context: malformed.context, output: .control("agent.finished"),
-                taskScope: malformed.taskScope))
+                source: .assistant, context: malformed.context, output: .roundFinished(badRound),
+                roundID: badRound, taskScope: malformed.taskScope))
+    } throws: { error in
+        error.localizedDescription == String(describing: ActionSchedulingError.invalidSchedule)
     }
     await gateway.shutdown()
 }
@@ -411,7 +440,7 @@ private struct StatusRoundTripChat: ChatCapability {
     let agent = try RuntimeToolFixture()
     try await manager.register(agent)
     try await manager.start(.assistant)
-    let registry = ToolRegistry()
+    let registry = DirectFixture()
     try await registry.registerCompletion("Avatar.print") { _ in throw HarnessError.notRunning }
     try await registry.registerCompletion("Avatar.beginReplyTurn") { _ in }
     let gateway = await AgentOutputRouter(
@@ -422,10 +451,10 @@ private struct StatusRoundTripChat: ChatCapability {
     #expect(await failureIterator.next()?.records.isEmpty == true)
     let input = AgentInput(
         id: UUID().uuidString, sessionID: UUID().uuidString, payload: .event("fixture"))
-    let failedCall = try InternalTool(path: "Avatar.print", required: ["text"]).call(["text": "hello"])
+    let failedCall = Nodes.Avatar.print(text: "hello").identified()
     let first = try await gateway.execute(
         OutputEnvelope(
-            source: .assistant, context: input.context, output: .toolCall(failedCall), taskScope: input.taskScope))
+            source: .assistant, context: input.context, output: .nodeRequest(failedCall), taskScope: input.taskScope))
     #expect(first.isError)
     let failureSnapshot = try #require(await failureIterator.next())
     #expect(failureSnapshot.records.count == 1)
@@ -434,10 +463,10 @@ private struct StatusRoundTripChat: ChatCapability {
     #expect(first.tool?.failureCode == .handlerFailed)
     #expect(failureSnapshot.records.first?.failureCode == "handlerFailed")
 
-    let nextCall = try InternalTool(path: "Avatar.beginReplyTurn").call([:])
+    let nextCall = Nodes.Avatar.beginReplyTurn().identified()
     let second = try await gateway.execute(
         OutputEnvelope(
-            source: .assistant, context: input.context, output: .toolCall(nextCall), taskScope: input.taskScope))
+            source: .assistant, context: input.context, output: .nodeRequest(nextCall), taskScope: input.taskScope))
     #expect(!second.isError)
     for kind in [CallRejection.Kind.action, .tool] {
         for reason in [GenerationError.unknownCapability, .invalidParameters] {
@@ -457,14 +486,15 @@ private struct StatusRoundTripChat: ChatCapability {
     #expect(historyFailure.isError)
     let continued = try await gateway.execute(
         OutputEnvelope(
-            source: .assistant, context: input.context, output: .toolCall(nextCall), taskScope: input.taskScope))
+            source: .assistant, context: input.context, output: .nodeRequest(nextCall), taskScope: input.taskScope))
     #expect(!continued.isError)
     #expect(await gateway.executionResults().outputs.count == 8)
     // Coalesced observations retain all bounded failures, independent of Tool-result delivery.
     for _ in 0..<100 {
         _ = try await gateway.execute(
             OutputEnvelope(
-                source: .assistant, context: input.context, output: .toolCall(failedCall), taskScope: input.taskScope))
+                source: .assistant, context: input.context, output: .nodeRequest(failedCall), taskScope: input.taskScope
+            ))
     }
     let latest = try #require(await failureIterator.next())
     #expect(latest.records.count == 100)
@@ -481,7 +511,7 @@ private struct StatusRoundTripChat: ChatCapability {
 }
 
 @Test(.actionCatalog) func toolDeadlineJoinsCleanupAndExplicitCancellationPropagates() async throws {
-    let registry = ToolRegistry()
+    let registry = DirectFixture()
     let cleanup = Recorder()
     try await registry.registerCompletion("Fixture.Control.slow", timeout: .milliseconds(10)) { _ in
         do { try await Task.sleep(for: .seconds(60)) } catch {
@@ -489,17 +519,17 @@ private struct StatusRoundTripChat: ChatCapability {
             throw error
         }
     }
-    let call = ToolRequest(id: UUID().uuidString, toolPath: "Fixture.Control.slow")
+    let call = NodeInvocation(id: UUID().uuidString, fixturePath: "Fixture.Control.slow")
     let context = ActionExecutionContext(
         source: "fixture", sessionID: UUID().uuidString, inputID: UUID().uuidString, sequence: 1)
     let result = try #require(
-        try await ToolExecutor(registry: registry).execute(
+        try await registry.execute(
             call, context: context))
     #expect(result.isError)
     #expect(result.value.contains("timed out"))
     #expect(result.failureCode == .timedOut)
     #expect(await cleanup.actions == 1)
-    let task = Task { try await ToolExecutor(registry: registry).execute(call, context: context) }
+    let task = Task { try await registry.execute(call, context: context) }
     task.cancel()
     await #expect(throws: CancellationError.self) { try await task.value }
 }
@@ -513,7 +543,7 @@ private struct StatusRoundTripChat: ChatCapability {
     let input = AgentInput(
         id: UUID().uuidString, sessionID: UUID().uuidString, payload: .text("occupied"))
     try await agent.receive(input)
-    let tools = ToolRegistry()
+    let tools = DirectFixture()
     try await tools.register("Avatar.print") { _ in "completed value" }
     let gateway = await AgentOutputRouter(
         manager: manager, requests: AgentPeerTransport(manager: manager), tools: tools,
@@ -521,8 +551,8 @@ private struct StatusRoundTripChat: ChatCapability {
     let result = try await gateway.execute(
         OutputEnvelope(
             source: .assistant, context: input.context,
-            output: .toolCall(
-                ToolCall(id: UUID().uuidString, toolPath: "Avatar.print", arguments: ["text": "fixture"])
+            output: .nodeRequest(
+                NodeInvocation(id: UUID().uuidString, fixturePath: "Avatar.print", arguments: ["text": "fixture"])
             ), taskScope: input.taskScope))
     #expect(result.isError)
     #expect(result.tool?.value == "completed value")
@@ -544,7 +574,7 @@ private final class ToolTimeoutFixture: Sendable {
         timeout: .milliseconds(10))
     func slow() {}
 }
-private struct ToolTimeoutModule: ToolModule {
+private struct ToolTimeoutModule: FixtureRoutes {
     let definitions: [ActionBinding]
 }
 @Test(.actionCatalog) func toolDefinitionTimeoutOverridesRuntimeDefaultAndRejectsInvalidDefinition() async throws {
@@ -553,16 +583,16 @@ private struct ToolTimeoutModule: ToolModule {
             try await Task.sleep(for: .seconds(60))
         }), protocols: [.tool], executionPolicy: .direct)
     #expect(definition.timeout == .milliseconds(10))
-    let registry = try ToolRegistry(modules: [ToolTimeoutModule(definitions: [definition])])
+    let registry = try DirectFixture(modules: [ToolTimeoutModule(definitions: [definition])])
     let result = try #require(
-        try await ToolExecutor(registry: registry).execute(
-            ToolRequest(id: UUID().uuidString, toolPath: "Fixture.Control.slow"),
+        try await registry.execute(
+            NodeInvocation(id: UUID().uuidString, fixturePath: "Fixture.Control.slow"),
             context: ActionExecutionContext(
                 source: "fixture", sessionID: UUID().uuidString, inputID: UUID().uuidString,
                 sequence: 1)))
     #expect(result.isError && result.value.contains("timed out"))
-    #expect(throws: ToolRegistrationError.invalidDefinition("Fixture.Control.bad")) {
-        try ToolRegistry(modules: [
+    #expect(throws: FixtureRouteError.invalidDefinition("Fixture.Control.bad")) {
+        try DirectFixture(modules: [
             ToolTimeoutModule(definitions: [
                 ActionBinding(path: "Fixture.Control.bad", timeout: .zero, completing: { _ in })
             ])
@@ -572,11 +602,11 @@ private struct ToolTimeoutModule: ToolModule {
 
 @Test(.actionCatalog) func toolFailureCapturesProducerDescriptionWithoutDeviceClassification() async throws {
     struct FixtureFailure: LocalizedError { var errorDescription: String? { String(repeating: "业务资源异常", count: 200) } }
-    let registry = ToolRegistry()
+    let registry = DirectFixture()
     try await registry.registerCompletion("Fixture.Control.failure") { _ in throw FixtureFailure() }
     let result = try #require(
-        try await ToolExecutor(registry: registry).execute(
-            ToolRequest(id: UUID().uuidString, toolPath: "Fixture.Control.failure"),
+        try await registry.execute(
+            NodeInvocation(id: UUID().uuidString, fixturePath: "Fixture.Control.failure"),
             context: ActionExecutionContext(
                 source: "Fixture", sessionID: UUID().uuidString, inputID: UUID().uuidString,
                 sequence: 1)))
@@ -586,7 +616,7 @@ private struct ToolTimeoutModule: ToolModule {
 }
 
 @Test(.actionCatalog) func toolProducerCodesPreserveAdmissionAndArgumentSemantics() async throws {
-    let registry = ToolRegistry()
+    let registry = DirectFixture()
     try await registry.registerCompletion("Fixture.Control.argument") { _ in
         _ = try ActionArguments([:]).requiredInt("count", range: 1...3)
     }
@@ -599,15 +629,15 @@ private struct ToolTimeoutModule: ToolModule {
         ("Fixture.Control.argument", "invalidArguments"), ("Fixture.Control.background", "background"),
         ("Fixture.Control.unknown", "unknownTool"),
     ] {
-        let call = ToolRequest(id: UUID().uuidString, toolPath: path)
-        let response = try #require(try await ToolExecutor(registry: registry).execute(call, context: context))
+        let call = NodeInvocation(id: UUID().uuidString, fixturePath: path)
+        let response = try #require(try await registry.execute(call, context: context))
         #expect(response.callID == call.id)
         #expect(response.isError && response.failureCode?.rawValue == code)
         #expect(response.deliveryFailure == nil)
     }
     let response = try #require(
-        try await ToolExecutor(registry: registry).execute(
-            ToolRequest(id: UUID().uuidString, toolPath: "Fixture.Control.background"), context: context))
+        try await registry.execute(
+            NodeInvocation(id: UUID().uuidString, fixturePath: "Fixture.Control.background"), context: context))
     #expect(response.value == "App must be foreground")
     let delivered = ToolResult(
         callID: response.callID, value: response.value, isError: response.isError,
@@ -625,7 +655,7 @@ private actor ToolResultRecorder: Agent {
         descriptor = AgentDescriptor(
             category: .cognition,
             id: .assistant, name: "Tool result fixture", inputs: [.text],
-            executionContracts: [ExecutionFeedback.toolResultContract], outputs: [.toolCall],
+            executionContracts: [ExecutionFeedback.toolResultContract], outputs: [.nodeRequest],
             capabilities: try CapabilityRegistry(internalTools: [InternalTool(path: "System.Runtime.runtimeInfo")]))
     }
     func start() { lifecycle = .running }
@@ -651,7 +681,7 @@ private actor ToolResultRecorder: Agent {
     let session = UUID().uuidString
     try await manager.register(agent, sessionID: session)
     await agent.start()
-    let registry = ToolRegistry()
+    let registry = DirectFixture()
     try await registry.register("System.Runtime.runtimeInfo") { _ in
         if fails { throw ActionExecutionFailure(code: .init(rawValue: "busy"), message: "Actual failure") }
         return "Actual value"
@@ -675,9 +705,10 @@ private actor ToolResultRecorder: Agent {
         metadata: InputMetadata(
             payload: payload, rootID: root, parentID: UUID().uuidString,
             deadline: .now.advanced(by: .seconds(-1))), turn: AgentTurn(id: UUID().uuidString, ordinal: 3))
-    let call = ToolCall(id: UUID().uuidString, toolPath: "System.Runtime.runtimeInfo", arguments: [:])
+    let call = NodeInvocation(id: UUID().uuidString, fixturePath: "System.Runtime.runtimeInfo", arguments: [:])
     let envelope = OutputEnvelope(
-        source: .assistant, context: parent.context, output: .toolCall(call), sequence: 7, taskScope: parent.taskScope)
+        source: .assistant, context: parent.context, output: .nodeRequest(call), sequence: 7,
+        taskScope: parent.taskScope)
     let result = try await gateway.execute(envelope)
     #expect(result.tool?.isError == fails)
     #expect(result.tool?.deliveryFailure == nil)
@@ -707,7 +738,7 @@ func directToolRejectionReturnsOnceWithoutInboxDelivery(hasRound: Bool) async th
     let session = UUID().uuidString
     try await manager.register(agent, sessionID: session)
     await agent.start()
-    let registry = ToolRegistry()
+    let registry = DirectFixture()
     try await registry.register("System.Runtime.runtimeInfo") { _ in
         Issue.record("An unauthorized call must not execute")
         return "unexpected"
@@ -719,10 +750,11 @@ func directToolRejectionReturnsOnceWithoutInboxDelivery(hasRound: Bool) async th
     }
     let consumer = try await gateway.bindOutput(for: agent)
     let input = AgentInput(id: UUID().uuidString, sessionID: session, payload: .text("runtime"))
-    let call = ToolCall(id: UUID().uuidString, toolPath: "System.Runtime.runtimeInfo", arguments: ["unexpected": "arg"])
-    let result = try await consumer.execution.callTool(
+    let call = NodeInvocation(
+        id: UUID().uuidString, fixturePath: "System.Runtime.runtimeInfo", arguments: ["unexpected": "arg"])
+    let result = try await consumer.execution.call(
         .init(
-            source: .assistant, context: input.context, output: .toolCall(call),
+            source: .assistant, context: input.context, output: .nodeRequest(call),
             roundID: hasRound ? UUID().uuidString : nil, callID: hasRound ? call.id : nil))
     #expect(result.isError && result.failureCode == .permissionDenied)
     #expect(await agent.inputs.isEmpty)
@@ -754,7 +786,7 @@ private actor HeldSignalTool {
     try await manager.register(original, sessionID: session)
     await original.start()
     let held = HeldSignalTool()
-    let registry = ToolRegistry()
+    let registry = DirectFixture()
     try await registry.register("System.Runtime.runtimeInfo") { _ in try await held.execute() }
     let gateway = await AgentOutputRouter(
         manager: manager, requests: AgentPeerTransport(manager: manager), tools: registry
@@ -764,8 +796,8 @@ private actor HeldSignalTool {
         try await gateway.execute(
             OutputEnvelope(
                 source: .assistant, context: parent.context,
-                output: .toolCall(
-                    ToolCall(id: UUID().uuidString, toolPath: "System.Runtime.runtimeInfo", arguments: [:])),
+                output: .nodeRequest(
+                    NodeInvocation(id: UUID().uuidString, fixturePath: "System.Runtime.runtimeInfo", arguments: [:])),
                 taskScope: parent.taskScope)
         )
     }
@@ -792,7 +824,7 @@ private actor HeldSignalTool {
     let session = UUID().uuidString
     try await manager.register(agent, sessionID: session)
     await agent.start()
-    let registry = ToolRegistry()
+    let registry = DirectFixture()
     let recorder = Recorder()
     try await registry.register("System.Runtime.runtimeInfo") { _ in
         await recorder.act()
@@ -803,9 +835,9 @@ private actor HeldSignalTool {
     ) { _ in }
     let execution = try await gateway.bindExecution(for: agent)
     let context = ProcessingContext(sessionID: session, source: "assistant")
-    let call = ToolCall(id: UUID().uuidString, toolPath: "System.Runtime.runtimeInfo", arguments: [:])
+    let call = NodeInvocation(id: UUID().uuidString, fixturePath: "System.Runtime.runtimeInfo", arguments: [:])
     let result = try await execution.execute(
-        OutputEnvelope(source: .assistant, context: context, output: .toolCall(call)))
+        OutputEnvelope(source: .assistant, context: context, output: .nodeRequest(call)))
     #expect(result.tool?.value == "Completed once")
     #expect(result.tool?.isError == false)
     #expect(result.tool?.deliveryFailure == nil)
@@ -830,7 +862,7 @@ private actor RuntimeToolFixture: Agent {
         descriptor = AgentDescriptor(
             category: .cognition,
             id: id, name: "Native fixture", inputs: [.text], executionContracts: [ExecutionFeedback.toolResultContract],
-            outputs: [.actionCall, .toolCall, .control],
+            outputs: [.actionCall, .nodeRequest, .control],
             capabilities: try CapabilityRegistry(
                 internalTools: [
                     InternalTool(path: "Avatar.print", required: ["text"]),
@@ -862,7 +894,7 @@ func interruptedVoiceStateIsCancelledWithoutHidingRealFailures(mode: String) asy
     let input = AgentInput(
         id: UUID().uuidString, sessionID: UUID().uuidString,
         payload: .text("interrupted recognition"))
-    let registry = ToolRegistry()
+    let registry = DirectFixture()
     if mode == "delivery" {
         // A cancelled handler plus failed feedback delivery remains a real incident.
         try await agent.pause()
@@ -886,10 +918,10 @@ func interruptedVoiceStateIsCancelledWithoutHidingRealFailures(mode: String) asy
     let gateway = await AgentOutputRouter(
         manager: manager, requests: AgentPeerTransport(manager: manager), tools: registry,
         sink: { _ in })
-    let call = try voiceState.call(["state": "processing"])
+    let call = Nodes.Avatar.setVoiceState(state: "processing").identified()
     let outcome = try await gateway.execute(
         OutputEnvelope(
-            source: .speechPerception, context: input.context, output: .toolCall(call), taskScope: input.taskScope))
+            source: .speechPerception, context: input.context, output: .nodeRequest(call), taskScope: input.taskScope))
     #expect(outcome.isError == (mode != "cancel"))  // Cancelled evidence is not a runtime incident.
     #expect(outcome.tool?.failureCode == (mode == "mixed" ? .handlerFailed : .cancelled))
     #expect(outcome.isCancellationOnly == (mode == "cancel"))
@@ -904,7 +936,8 @@ func interruptedVoiceStateIsCancelledWithoutHidingRealFailures(mode: String) asy
         let next = try await gateway.execute(
             OutputEnvelope(
                 source: .speechPerception, context: input.context,
-                output: .toolCall(try voiceState.call(["state": "listening"])), sequence: 2, taskScope: input.taskScope)
+                output: .nodeRequest(Nodes.Avatar.setVoiceState(state: "listening").identified()), sequence: 2,
+                taskScope: input.taskScope)
         )
         #expect(!next.isError && !next.isCancellationOnly)
     }

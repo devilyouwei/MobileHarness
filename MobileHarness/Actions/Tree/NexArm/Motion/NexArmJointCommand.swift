@@ -72,14 +72,6 @@ public enum NexArmJointCommand {
         try packet(positions: positions).bytes
     }
 
-    public static func aimPacket(base: Double, pitch: Double) throws -> NexArmPacket {
-        try packet(positions: try positions(base: base, pitch: pitch))
-    }
-
-    public static func aimFrame(base: Double, pitch: Double) throws -> [UInt8] {
-        try aimPacket(base: base, pitch: pitch).bytes
-    }
-
     private static func raw(_ center: Int, offset: Double, joint: Int) -> Int {
         let value = Double(center) + offset * countsPerRadian
         let limit = NexArmMotorCommands.positionLimits[joint]

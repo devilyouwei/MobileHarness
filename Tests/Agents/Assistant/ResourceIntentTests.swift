@@ -46,7 +46,7 @@ private actor ResourceFixture: ModelResourceCapability {
     func cancel(_ id: String) async throws { calls.append("cancel:\(id)") }
     func remove(_ id: String) async throws { calls.append("remove:\(id)") }
 }
-private struct ResourceTools: ToolModule { let definitions: [ActionBinding] }
+private struct ResourceTools: FixtureRoutes { let definitions: [ActionBinding] }
 func resourceFixturePolicy() throws -> CommunicationPolicy {
     return try CommunicationPolicy(
         contracts: AgentContracts.communication,
@@ -102,8 +102,8 @@ func resourceFixturePolicy() throws -> CommunicationPolicy {
     }
     let output = await AgentOutputRouter(
         manager: manager, requests: input,
-        tools: try ToolRegistry(modules: [ResourceTools(definitions: bindings)]),
-        actions: ChannelScheduler(registry: ActionRegistry()), policy: policy, sink: outputSink)
+        tools: try DirectFixture(modules: [ResourceTools(definitions: bindings)]),
+        actions: ChannelScheduler(registry: ScheduledFixture()), policy: policy, sink: outputSink)
     let host = ApplicationControlExecutionSession(
         manager: manager, output: output,
         agent: try ApplicationControlAgent(
@@ -300,12 +300,12 @@ private actor HeldResourceFixture: ModelResourceCapability {
 }
 @Test(.actionCatalog) func speechFunctionRejectsInvalidBooleansBeforeCallingNativeCapability() async throws {
     let fixture = ResourceFixture()
-    let invocation = ActionInvocation(
+    let invocation = FunctionInvocation(
         source: .applicationControl,
         input: AgentInput(
             id: UUID().uuidString, sessionID: UUID().uuidString, payload: .event("fixture")),
         call: ActionCall(
-            actionPath: ActionPath(domain: "Settings", module: "Models", function: "configureSpeech"),
+            actionPath: ActionIdentifier(domain: "Settings", module: "Models", function: "configureSpeech"),
             parameters: ["recognition": "TRUE", "synthesis": "false"]))
     await #expect(throws: ActionArguments.ValidationError.self) {
         try await ResourceModels(

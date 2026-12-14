@@ -1,3 +1,4 @@
+import Actions
 import AgentCore
 import Foundation
 import FunctionContracts
@@ -11,18 +12,13 @@ extension ApplicationControlAgent {
         }
         let consumer = try uiExecution.begin(context.requestID)
         defer { uiExecution.finish(context.requestID) }
-        guard
-            let permission = ApplicationControlFunctions.windows.first(where: {
-                $0.path == "UI.window"
-            })
-        else { throw CommunicationError.invalidPayload }
         guard windowCalls.count < 5 else { throw CommunicationError.capacityExceeded }
         guard let reference = await uiWindows?.reference(for: value.id) else { throw CommunicationError.scopeClosed }
-        let call = try permission.call(["windowID": reference, "command": value.command.rawValue])
+        let call = Nodes.UI.window(windowID: reference, command: value.command.rawValue).identified()
         windowCalls.insert(call.id)
         defer { windowCalls.remove(call.id) }
-        let result = try await consumer.callTool(
-            OutputEnvelope(source: descriptor.id, context: context, output: .toolCall(call)))
+        let result = try await consumer.call(
+            OutputEnvelope(source: descriptor.id, context: context, output: .nodeRequest(call)))
         try Task.checkCancellation()
         if result.isCancellationOnly { throw CancellationError() }
         if result.isError {
@@ -47,13 +43,13 @@ extension ApplicationControlAgent {
         let consumer = try uiExecution.begin(context.requestID)
         defer { uiExecution.finish(context.requestID) }
         let ready = AudioDetectionReadiness(keywordTest: keywordTest, wakeName: wakeRun != nil)
-        let call = try InternalTool(path: "Speech.runDetection").call([:])
+        let call = Speech.runDetection().identified()
         let envelope = OutputEnvelope(
-            source: descriptor.id, context: context, output: .toolCall(call), executionAttachment: ready)
+            source: descriptor.id, context: context, output: .nodeRequest(call), executionAttachment: ready)
         wakeDetectionRun = wakeRun
         detectionScope = ready
         let operation = Task {
-            let outcome = try await consumer.callTool(envelope)
+            let outcome = try await consumer.call(envelope)
             if outcome.isCancellationOnly { throw CancellationError() }
             if outcome.isError {
                 throw ApplicationControlIntentFailure.execution(

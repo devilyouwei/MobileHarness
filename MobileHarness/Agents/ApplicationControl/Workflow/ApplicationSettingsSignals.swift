@@ -1,3 +1,4 @@
+import Actions
 import AgentCore
 import Foundation
 
@@ -14,14 +15,14 @@ extension ApplicationControlAgent {
                 providerSettingsRequest == nil,
                 preferenceRequest == nil, configurationCall == nil
             else { throw CommunicationError.capacityExceeded }
-            let tool =
+            let call =
                 settings.operation == .restore
-                ? ApplicationControlFunctions.providerRestoration : ApplicationControlFunctions.providerSaving
-            let call = try tool.call(["requestID": settings.requestID])
+                ? Nodes.Settings.Provider.restoreSettings(requestID: settings.requestID).identified()
+                : Nodes.Settings.Provider.saveSettings(requestID: settings.requestID).identified()
             providerSettingsRequest = input.id
             pending[call.id] = input
             inputs.insert(input.id)
-            try emit(.toolCall(call), for: input)
+            try emit(.nodeRequest(call), for: input)
             processed += 1
             return
         }
@@ -34,12 +35,10 @@ extension ApplicationControlAgent {
             try input.validate(message)
             guard pending.count < ApplicationControlSignalPreprocessor.inputCapacity, !inputs.contains(input.id)
             else { throw CommunicationError.capacityExceeded }
-            let call = try ApplicationControlFunctions.providerDiscovery.call([
-                "requestID": discovery.requestID
-            ])
+            let call = Nodes.Settings.Provider.discoverModels(requestID: discovery.requestID).identified()
             pending[call.id] = input
             inputs.insert(input.id)
-            try emit(.toolCall(call), for: input)
+            try emit(.nodeRequest(call), for: input)
             processed += 1
             return
         }
@@ -71,31 +70,25 @@ extension ApplicationControlAgent {
         guard pending.count < ApplicationControlSignalPreprocessor.inputCapacity, !inputs.contains(input.id) else {
             throw CommunicationError.capacityExceeded
         }
-        let call: ToolCall
+        let call: NodeInvocation
         switch intent {
-        case .refreshResources: call = try ApplicationControlFunctions.inventory.call([:])
+        case .refreshResources: call = Nodes.Settings.Models.snapshotResources().identified()
         case .restoreSource, .saveSource:
             guard configurationCall == nil, preferenceRequest == nil, providerSettingsRequest == nil else {
                 throw CommunicationError.capacityExceeded
             }
             switch intent {
-            case .restoreSource: call = try ApplicationControlFunctions.restoration.call([:])
+            case .restoreSource: call = Nodes.Settings.Models.restoreSource().identified()
             case .saveSource(
                 let endpoint, let cellular, let recognition, let synthesis, let decision, let windows,
                 let threshold, let enhancement, let keywordInterrupt, let models, let voice, let keywordThreshold
             ):
-                var arguments = [
-                    "endpoint": endpoint, "allowsCellular": cellular ? "true" : "false",
-                    "recognition": recognition ? "true" : "false", "synthesis": synthesis ? "true" : "false",
-                    "decision": decision ? "true" : "false",
-                    "vadOnsetWindows": String(windows), "vadThreshold": String(threshold),
-                    "enhancement": enhancement ? "true" : "false",
-                    "keywordInterrupt": keywordInterrupt ? "true" : "false",
-                ]
-                if let models { arguments["speechModels"] = try Self.encodeSpeechModels(models) }
-                arguments["synthesisVoice"] = voice
-                if let keywordThreshold { arguments["keywordThreshold"] = String(keywordThreshold) }
-                call = try ApplicationControlFunctions.saving.call(arguments)
+                call = Nodes.Settings.Models.saveSource(
+                    endpoint: endpoint, allowsCellular: cellular, recognition: recognition, synthesis: synthesis,
+                    decision: decision, vadOnsetWindows: windows, vadThreshold: threshold, enhancement: enhancement,
+                    keywordInterrupt: keywordInterrupt, speechModels: try models.map(Self.encodeSpeechModels),
+                    synthesisVoice: voice, keywordThreshold: keywordThreshold
+                ).identified()
             default: throw CommunicationError.invalidPayload
             }
             preferenceRequest = input.id
@@ -104,21 +97,18 @@ extension ApplicationControlAgent {
             guard configurationCall == nil, preferenceRequest == nil, providerSettingsRequest == nil else {
                 throw CommunicationError.capacityExceeded
             }
-            call = try ApplicationControlFunctions.speechBinding.call([
-                "recognition": recognition ? "true" : "false", "synthesis": synthesis ? "true" : "false",
-            ])
+            call = Nodes.Settings.Models.configureSpeech(recognition: recognition, synthesis: synthesis).identified()
             configurationCall = call.id
         case .retire: throw CommunicationError.invalidPayload
         case .download(let id, let endpoint, let cellular):
-            call = try ApplicationControlFunctions.download.call([
-                "id": id, "endpoint": endpoint, "allowsCellular": cellular ? "true" : "false",
-            ])
-        case .cancel(let id): call = try ApplicationControlFunctions.cancellation.call(["id": id])
-        case .remove(let id): call = try ApplicationControlFunctions.removal.call(["id": id])
+            call = Nodes.Settings.Models.download(id: id, endpoint: endpoint, allowsCellular: String(cellular))
+                .identified()
+        case .cancel(let id): call = Nodes.Settings.Models.cancel(id: id).identified()
+        case .remove(let id): call = Nodes.Settings.Models.remove(id: id).identified()
         }
         pending[call.id] = input
         inputs.insert(input.id)
-        try emit(.toolCall(call), for: input)
+        try emit(.nodeRequest(call), for: input)
         processed += 1
     }
 }

@@ -25,7 +25,7 @@
                     try files.document(
                         ModelResourcePreferences.self, in: files.settings, name: "download-source.json",
                         maximumBytes: 4096)
-                }, validate: { try await SettingsModelResourcesAdapter.validatePreferences($0) },
+                }, validate: { try SettingsModelResourcesAdapter.validatePreferences($0) },
                 installed: {
                     let manager = try await maintenance.artifacts()
                     return Set(

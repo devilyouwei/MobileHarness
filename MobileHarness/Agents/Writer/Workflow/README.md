@@ -1,10 +1,10 @@
 # Writer workflow
 
-Each layer filters bilingual Actions workflow sections against its installed tool registrations and renders their callable aliases. Entry projects catalog guidance; editing projects backend, Files and render-window guidance. Writer owns selection, generation, recovery, render and completion policy. Shell XML examples belong to scheduled Action calls.
+Workspace sampling and screenshot reads use typed Nodes from the shared CapabilityTree. Each layer filters bilingual Actions workflow sections against its installed tool registrations and renders their callable aliases. Entry projects catalog guidance; editing projects backend, Files and render-window guidance. Writer owns selection, generation, recovery, render and completion policy. Shell XML examples belong to scheduled Action calls.
 
 [Development guide](../../AGENTS.md) · [Writer](../README.md)
 
-WriterControlLoop drives one delegation through native tool requests. Actions owns every workspace State: the catalog page, the workspaces open for Writer's editor, the one it has selected and the render evidence. Writer keeps no copy of it. Before every control request Writer samples those States, derives the layer and assembles that layer's prompt and tools. Writer owns the lifecycle: it sequences the editing backend, Editor catalog and Web render Actions and records history.
+WriterControlLoop drives one delegation through native tool requests. WriterToolRouting resolves provider IDs and scalar arguments against the active layer. Workspace operations share the NodeInvocation path with generated editing requests. Writer handles its local control decisions within the delegation. Actions owns every workspace State: the catalog page, the workspaces open for Writer's editor, the one it has selected and the render evidence. Writer keeps no copy of it. Before every control request Writer samples those States, derives the layer and assembles that layer's prompt and tools. Writer owns the lifecycle: it sequences the editing backend, Editor catalog and Web render Actions and records history.
 
 ```mermaid
 flowchart TD
@@ -100,6 +100,8 @@ flowchart TB
 | [WriterWorkspaceState.swift](WriterWorkspaceState.swift) | Samples the workspace States through Writer's editor identity and derives the layer, the open workspace IDs and whether the selected content has current render evidence. |
 
 ## Editing backends
+
+WriterEditingBackend constructs typed Editor or Vim requests for workspace lifecycle operations. Rendering, previews and snapshots use the generated Web namespace. Workspace reads use generated State keys.
 
 [WriterEditingBackend](Editing/WriterEditingBackend.swift) selects `vim` (Vim and Vim.Files) by default for the app runtime. Set `MH_WRITER_EDITING_BACKEND=editor` to select Editor and Editor.Files when the WriterAgent is constructed. The backend fixes the editing tools, the lifecycle Actions Writer calls itself and the streaming port. Both backends use Editor's catalog, open-workspace and selection States and Web's render windows. Writer edits through one fixed editor identity, `AgentTaskScope.writerEditorID`, so open sessions outlive a delegation.
 

@@ -366,7 +366,7 @@ extension LiveRuntimeTests {
     @Test(.actionCatalog) func nexArmChannelKeepsNextActionQueuedUntilFreshFinalHome() async throws {
         let link = ObservableArmFixture(.push)
         let controller = NexArmActionController(link: link)
-        let registry = try ActionRegistry(modules: [
+        let registry = try ScheduledFixture(modules: [
             NexArmGestureModule { request, _ in
                 try await controller.performGesture(
                     request.gesture == .celebrate ? .celebrate : .dance,
@@ -378,10 +378,10 @@ extension LiveRuntimeTests {
             id: UUID().uuidString, sessionID: UUID().uuidString, payload: .text("two gestures"))
         for (function, channel) in [("celebrate", "Robot"), ("dance", "Robot")] {
             try await scheduler.enqueue(
-                invocation: ActionInvocation(
+                invocation: FunctionInvocation(
                     source: .assistant, input: input,
                     call: ActionCall(
-                        actionPath: ActionPath(domain: "NexArm", module: "", function: function),
+                        actionPath: ActionIdentifier(domain: "NexArm", module: "", function: function),
                         parameters: ["cycles": "1"])))
         }
         try await scheduler.finish(scope: .input(input.id), source: AgentID(rawValue: "assistant"))

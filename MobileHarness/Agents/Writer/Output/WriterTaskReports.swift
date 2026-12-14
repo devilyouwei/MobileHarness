@@ -13,14 +13,14 @@ extension WriterAgent {
     func updateSubtitle(_ text: String, input: AgentInput) async {
         guard let run = input.taskScope?.id, delegations[run]?.lastWorkspaceID != nil else { return }
         // After `finish` or a close there is no selection, and a describe call would only fail.
-        let directory = actionDirectory
+        let tree = capabilityTree
         let selected = try? await EditorStatePublication.reading(editorID: AgentTaskScope.writerEditorID) {
-            try await directory.readState(path: "Editor.selectedWorkspace").facts
+            try await tree.node(Nodes.Editor.self).read(Nodes.Editor.States.selectedWorkspace).facts
         }
         guard let selected, String(decoding: selected, as: UTF8.self) != "null" else { return }
         do {
-            _ = try await callAction(
-                editingBackend.path("describeWorkspace"), args: ["subtitle": String(text.prefix(160))],
+            _ = try await runWorkspaceCommand(
+                editingBackend.describe(subtitle: String(text.prefix(160))),
                 command: "describe", input: input)
         } catch {
             guard !String(describing: error).contains("missingProject") else { return }
@@ -256,17 +256,16 @@ extension WriterAgent {
         let report = try AgentTaskResponse(content.signal(.progress, scope: scope))
         try await messaging.publish(report.message, parent: pending.input)
     }
-    func presentIsland(_ operation: String, parameters: [String: String], sessionID: String) async throws {
+    func presentIsland(_ call: NodeInvocation, sessionID: String) async throws {
         guard let executionPort else { throw WriterFailure.unavailable }
-        let call = ToolCall(id: UUID().uuidString, toolPath: operation, arguments: parameters)
         sequence += 1
-        let result = try await executionPort.callInternalTool(
+        let result = try await executionPort.call(
             .init(
                 source: .writer, context: ProcessingContext(sessionID: sessionID, source: "writer"),
-                output: .toolCall(call), sequence: sequence))
+                output: .nodeRequest(call), sequence: sequence), delivery: .internalCompletion)
         if result.isCancellationOnly { throw CancellationError() }
         guard !result.isError, result.tool != nil else {
-            throw WriterToolFailure(result.failure ?? "Island presentation rejected", context: ["tool": call.toolPath])
+            throw WriterToolFailure(result.failure ?? "Island presentation rejected", context: ["tool": call.path])
         }
     }
     private func sendReport(_ report: AgentTaskResponse, reference: String) async throws {
@@ -280,8 +279,8 @@ extension WriterAgent {
     /// The render window of the workspace the delegation opened last, read from the Web State.
     func renderWindowID(_ delegateID: String) async -> String? {
         guard let workspaceID = delegations[delegateID]?.lastWorkspaceID else { return nil }
-        let directory = actionDirectory
-        guard let facts = try? await directory.readState(path: "Web.workspaces").facts,
+        let tree = capabilityTree
+        guard let facts = try? await tree.node(Nodes.Web.self).read(Nodes.Web.States.workspaces).facts,
             let windows = try? JSONDecoder().decode([WriterRenderWindow].self, from: facts)
         else { return nil }
         return windows.first { $0.workspaceID == workspaceID }?.windowID
@@ -292,7 +291,7 @@ extension WriterAgent {
         guard let id = input.taskScope?.id, let workspaceID = delegations[id]?.lastWorkspaceID else {
             return #"{"status":"unavailable","reason":"closed"}"#
         }
-        return try await callAction(
-            WriterWorkspaceActions.preview, args: ["workspaceID": workspaceID], command: "preview", input: input)
+        return try await runWorkspaceCommand(
+            Nodes.Web.previewWorkspace(workspaceID: workspaceID).identified(), command: "preview", input: input)
     }
 }

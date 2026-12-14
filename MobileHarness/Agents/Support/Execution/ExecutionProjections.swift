@@ -50,7 +50,7 @@ extension OutputEnvelope {
         let kind: ActionOutputObservation.Kind
         switch output {
         case .control(let value): kind = .control(value)
-        case .toolCall(let call): kind = .tool(call.toolPath)
+        case .nodeRequest(let call): kind = .tool(call.path)
         default: kind = .other
         }
         return .init(kind: kind, source: source.rawValue, inputID: inputID)
@@ -64,7 +64,7 @@ extension ExecutionResult {
     public var agentValue: ActionResult {
         ActionResult(
             executionID: executionID, owner: owner,
-            path: .init(domain: path.domain, module: path.module, function: path.function),
+            path: path,
             causality: causality,
             status: status.agentValue, effect: effect.agentValue, completion: completion?.agentValue,
             failure: failure?.agentValue, callID: envelope.callID, roundID: envelope.agentCorrelation?.roundID,
@@ -106,12 +106,13 @@ extension ScheduledAction {
     ) throws {
         guard case .actionCall(let call) = envelope.output else { throw ActionExecutionError.invalidInvocation }
         try self.init(
-            envelope: envelope.schedulingEnvelope, call: call.executionRequest.functionRequest,
+            envelope: envelope.schedulingEnvelope,
+            call: call.functionRequest,
             owner: owner, feedback: feedback, lease: lease, scope: call.scope)
     }
 
 }
-extension ActionExecutionEngine {
+extension ActionExecutionManagement {
     @discardableResult public func cancel(agent: AgentID, incarnation: String, sessionID: String? = nil) async -> Bool {
         await cancel(endpoint: agent.rawValue, incarnation: incarnation, sessionID: sessionID)
     }
@@ -133,13 +134,6 @@ extension ResourceDefinition {
     }
 }
 
-extension ActionCall {
-    public var executionRequest: ActionRequest {
-        .init(
-            actionPath: .init(domain: actionPath.domain, module: actionPath.module, function: actionPath.function),
-            parameters: parameters)
-    }
-}
 extension OutputEnvelope {
     private var workspaceGrant: (id: String, access: WorkspaceAccess)? {
         switch source {
@@ -179,10 +173,6 @@ extension ActionReport {
             }, executionFailure: executionFailure?.agentValue, failureDescription: failureDescription)
     }
 }
-extension ToolCall {
-    public var executionRequest: ToolRequest { .init(id: id, toolPath: toolPath, scalarArguments: scalarArguments) }
-}
-
 extension ToolResponse {
     func agentResult(roundID: String?, invocation: ActionInvocationSnapshot?) -> ToolResult {
         .init(

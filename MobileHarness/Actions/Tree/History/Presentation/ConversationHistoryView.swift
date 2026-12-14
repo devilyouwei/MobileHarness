@@ -446,9 +446,9 @@ import Foundation
                         Text(verbatim: turn.outputSummary(appCopy)).font(.subheadline).lineLimit(2)
                             .foregroundStyle(.secondary)
                         HStack(spacing: 6) {
-                            (Text(verbatim: turn.dateReport + " · ").foregroundStyle(.secondary)
-                                + Text(verbatim: turn.stateReport(appCopy)).foregroundStyle(turn.state.color))
-                                .font(.caption)
+                            let date = Text(verbatim: turn.dateReport + " · ").foregroundStyle(.secondary)
+                            let status = Text(verbatim: turn.stateReport(appCopy)).foregroundStyle(turn.state.color)
+                            Text("\(date)\(status)").font(.caption)
                             if turn.coordination?.effectiveInterrupt == true || turn.replyTruncation?.cause != nil {
                                 typeBadge(appCopy.text("Interrupt decision"), color: .red)
                             }

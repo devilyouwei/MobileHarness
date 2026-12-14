@@ -1,4 +1,5 @@
 import Foundation
+import FunctionContracts
 import ModelKit
 
 /// One voice run shares its bounded PCM handles with the native playback consumer.
@@ -41,6 +42,19 @@ package actor SpeechSynthesisQueue {
         guard binding == nil, ending == nil else { throw SpeechQueueError.invalidTransition }
         binding = session
         session.events.runtime.bindings.withLock { $0.output = self }
+    }
+
+    struct Grant: Sendable {
+        let queue: SpeechSynthesisQueue
+        let generation: UUID
+    }
+
+    func client(_ scope: InputScope) throws -> NodeClient<Speech.Synthesis> {
+        guard !closed, let binding else { throw SpeechQueueError.notRunning }
+        return binding.events.client(
+            Speech.Synthesis.self,
+            context: .init(source: source, sessionID: scope.session, inputID: scope.input),
+            grant: Grant(queue: self, generation: binding.id))
     }
 
     package struct Snapshot: Sendable {
@@ -121,7 +135,8 @@ package actor SpeechSynthesisQueue {
         return .init(installed: binding != nil, active: active != nil, queuedCount: queue.count, bufferedBytes: bytes)
     }
 
-    func jobState(_ id: String, input: InputScope) throws -> String {
+    func jobState(_ id: String, input: InputScope, generation: UUID? = nil) throws -> String {
+        if let generation, generation != binding?.id { throw ActionHostError.scopeClosed }
         guard let job = handles[id], job.input == input, binding?.id == job.binding.id else {
             throw AudioCacheError.forbidden
         }
@@ -129,7 +144,10 @@ package actor SpeechSynthesisQueue {
         return queue.contains(where: { $0.id == id }) ? "queued" : "completed"
     }
 
-    package func prepare(text: String, input: InputScope, locale: String = "auto") async throws -> String {
+    package func prepare(text: String, input: InputScope, locale: String = "auto", generation: UUID? = nil) async throws
+        -> String
+    {
+        if let generation, generation != binding?.id { throw ActionHostError.scopeClosed }
         try Task.checkCancellation()
         try Self.validate(text: text)
         guard !locale.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, locale.utf8.count <= 64 else {
@@ -185,9 +203,14 @@ package actor SpeechSynthesisQueue {
             throw error
         }
     }
-    package func cancel(audioID: String, input: InputScope) async throws {
+    package func cancel(audioID: String, input: InputScope, generation: UUID? = nil) async throws {
+        if let generation, generation != binding?.id { throw ActionHostError.scopeClosed }
         guard let binding else { throw SpeechQueueError.notRunning }
         try await binding.store.cancel(audioID, owner: owner(input))
+    }
+    func cancel(input: InputScope, generation: UUID?) async throws {
+        if let generation, generation != binding?.id { throw ActionHostError.scopeClosed }
+        await cancel(input: input)
     }
     package func cancel(input: InputScope) async {
         let scope = input

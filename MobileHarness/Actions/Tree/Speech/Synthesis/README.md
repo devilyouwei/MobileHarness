@@ -1,5 +1,7 @@
 # Speech.Synthesis
 
+The native caller binds its input before requesting synthesis or cancelling a handle. The queue checks the binding generation at admission and cancellation. Native status reads return SynthesisStatus.
+
 [Speech](../README.md) installs one SpeechSynthesisNode per voice endpoint. The native `synthesize(text, locale?, voice?, rate?)` operation reserves a handle before production. The provider accepts a language. Specifying voice or rate fails explicitly. `cancel(audioID)` and `getJob(audioID)` require matching ownership. `cancelAll()` applies only to the current input. `status` exposes installation, worker activity, pending count and buffered bytes.
 
 Subscribe before admitting a reply. queued reports admission and audioReady marks the first buffered frame. Each identity contains audioID, sessionID and inputID. started denotes FIFO production. progress reports the latest accepted PCM frame sequence without copying audio. completed denotes finished synthesis and can precede playback drain. failed includes a bounded provider or stream error. cancelled also covers a queued job removed before production.

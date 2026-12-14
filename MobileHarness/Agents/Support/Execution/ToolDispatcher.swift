@@ -7,7 +7,7 @@ enum AgentToolFeedbackDelivery { @TaskLocal static var returnsToCaller = false }
 /// Native calls bypass Channel/wait. Results return directly from Actions.
 struct ToolDispatcher: Sendable {
     let catalog: ActionCatalogSnapshot
-    let executor: any ActionExecutionEngine
+    let executor: any DirectNodeExecuting
     let feedback: AgentExecutionFeedbackDelivery
 
     private static func executionAttachment(_ image: ImageInput?, sequence: UInt64) throws -> (any Sendable)? {
@@ -26,22 +26,24 @@ struct ToolDispatcher: Sendable {
         }
         return try executionAttachment(envelope.media, sequence: envelope.sequence)
     }
-    func dispatch(_ call: ToolCall, envelope: OutputEnvelope, owner: ExecutionOwner) async throws -> ToolResponse? {
-        let descriptor = catalog.entries.first(where: {
-            $0.path.description == call.toolPath && $0.protocols.contains(.tool)
-        })
-        let invocation = FunctionInvocation(tool: call.executionRequest, context: envelope.executionContext)
+    func dispatch(_ call: NodeInvocation, envelope: OutputEnvelope, owner: ExecutionOwner) async throws -> ToolResponse?
+    {
+        let request = call.functionRequest
+        let descriptor = catalog.descriptor(for: request.actionPath, route: .tool)
         let snapshot =
             try envelope.invocation
-            ?? (invocation.call.actionPath.isValid ? ActionInvocationSnapshot(invocation.call) : nil)
+            ?? (request.actionPath.isValid ? ActionInvocationSnapshot(request) : nil)
         let result: ToolResponse?
         if let descriptor {
             do {
-                let completion = try await executor.execute(
-                    FunctionInvocation(
-                        tool: call.executionRequest, context: envelope.executionContext,
-                        attachment: try Self.executionAttachment(envelope),
-                        batchID: envelope.roundID.map(ExecutionScope.batchID(forRound:))), owner: owner)
+                let attachment = try Self.executionAttachment(envelope)
+                let node = NodeClient<ActionIdentifier>(member: request.actionPath) { [executor] request, output in
+                    try await executor.invokeNode(
+                        request, output: output, owner: owner, context: envelope.executionContext,
+                        executionID: call.id, attachment: attachment,
+                        roundID: envelope.roundID)
+                }
+                let completion = try await node.call(request)
                 result = try ToolResponse.response(
                     completion,
                     policy: envelope.roundID != nil || AgentToolFeedbackDelivery.returnsToCaller
@@ -60,7 +62,7 @@ struct ToolDispatcher: Sendable {
             }
         } else {
             result = ToolResponse(
-                callID: call.id, value: "Unknown tool: \(call.toolPath)", isError: true, failureCode: .unknownTool)
+                callID: call.id, value: "Unknown tool: \(call.path)", isError: true, failureCode: .unknownTool)
         }
         guard let result else { return nil }
         if Task.isCancelled, result.completion?.hasExecutionFailure == true { return result }

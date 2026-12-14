@@ -63,7 +63,7 @@ extension AssistantChatWorker {
     func finishLocalDecision(
         input: AgentInput, finishRequested: Bool = true, interrupted: Bool = false, taskBoundaryOnly: Bool = false
     ) async throws {
-        guard usesActionTree else { return }
+        guard taskRecords != nil else { return }
         let completed = try await contextRepository.transaction { context -> ForegroundTaskJournal.TaskRecord? in
             guard var tasks = context.state.taskState,
                 tasks.activeTaskID == nil || tasks.taskID(for: input.id) == tasks.activeTaskID
@@ -95,12 +95,12 @@ extension AssistantChatWorker {
         -> AssistantDecisionMetadata?
     {
         guard let tasks else { return nil }
-        let registry = requestCatalog ?? modelCapabilities
+        guard let registry = requestCatalog else { throw HarnessError.invalidTransition }
         let catalog: [String: Any] = [
             "actions": registry.actions.map {
                 [
-                    "path": $0.path.description, "alias": $0.alias, "channel": $0.defaultChannel,
-                    "runsInSession": $0.runsInSession,
+                    "path": $0.path.description, "alias": $0.alias,
+                    "route": $0.route.rawValue,
                     "required": $0.requiredParameters.sorted(), "optional": $0.optionalParameters.sorted(),
                 ] as [String: Any]
             },

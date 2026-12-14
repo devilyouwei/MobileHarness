@@ -1,3 +1,4 @@
+import Actions
 import AgentCore
 import Foundation
 import FunctionContracts
@@ -10,7 +11,7 @@ extension AssistantChatWorker {
     fileprivate struct WakeAcknowledgement {
         let input: AgentInput
         let generation: String
-        let fileID: UUID
+        let revision: UUID
     }
 
     fileprivate struct SpeechInterruptionHistory {
@@ -259,26 +260,30 @@ extension AssistantChatWorker {
         drain()
     }
 
-    func submitWakeAcknowledgement(_ input: AgentInput, generation: String, fileID: UUID) throws {
+    func submitWakeAcknowledgement(_ input: AgentInput, generation: String, revision: UUID) async throws {
         guard lifecycle == .running, interruptionState.listeningEnabled,
             interruptionState.speechCaptureGeneration == generation
         else { return }
-        let acknowledgement = WakeAcknowledgement(input: input, generation: generation, fileID: fileID)
+        let acknowledgement = WakeAcknowledgement(input: input, generation: generation, revision: revision)
         if activeInterruption?.sessionID == input.sessionID {
             guard interruptionState.pendingWakeAcknowledgement == nil else { throw HarnessError.queueFull }
             interruptionState.pendingWakeAcknowledgement = acknowledgement
         } else {
-            try publishWakeAcknowledgement(acknowledgement)
+            try await publishWakeAcknowledgement(acknowledgement)
         }
     }
 
-    private func publishWakeAcknowledgement(_ acknowledgement: WakeAcknowledgement) throws {
+    private func publishWakeAcknowledgement(_ acknowledgement: WakeAcknowledgement) async throws {
+        guard let status = try await wakeNames?.read(Speech.WakeName.States.profile),
+            status.revision == acknowledgement.revision.uuidString, status.wake,
+            let fileID = status.replyFileID
+        else { return }
         guard lifecycle == .running, interruptionState.listeningEnabled, !hostCancellationInProgress,
             listening?.isSpeaking != false,
             interruptionState.speechCaptureGeneration == acknowledgement.generation
         else { return }
-        let call = try Self.wakePlayback.call(["fileID": acknowledgement.fileID.uuidString])
-        guard emit(.toolCall(call), for: acknowledgement.input, independentOfRound: true) else {
+        let call = Speech.Playback.speak(fileID: fileID).identified()
+        guard emit(.nodeRequest(call), for: acknowledgement.input, independentOfRound: true) else {
             throw HarnessError.queueFull
         }
     }
@@ -330,8 +335,11 @@ extension AssistantChatWorker {
                 if let recognized = activity.lastRecognitionWindow, recognized <= sequence {
                     lastRecognizedWindow = max(lastRecognizedWindow, recognized)
                 }
-                let seconds = quietTimeout()
-                if lifecycle == .running, listening?.isSpeaking == true, seconds > 0,
+                let seconds = try await wakeNames?.read(Speech.WakeName.States.quietTimeoutSeconds) ?? 60
+                guard activity.generation == speechCaptureGeneration, sequence == captureWindows,
+                    interruptionState.listeningEnabled
+                else { return }
+                if lifecycle == .running, listening?.isSpeaking == true, seconds > 0, sequence >= lastRecognizedWindow,
                     sequence - lastRecognizedWindow >= (UInt64(seconds) * 1000 + 31) / 32
                 {
                     lastRecognizedWindow = sequence
@@ -377,8 +385,8 @@ extension AssistantChatWorker {
             else { return }
             try pausePlaybackForSpeech(executionID: executionID, turn: turn)
         case .low, .medium:
-            let call = try Self.playbackVolume.call(["volume": energy == .low ? "1" : "0.35"])
-            guard emit(.toolCall(call), for: input, independentOfRound: true) else { throw HarnessError.queueFull }
+            let call = Speech.Playback.setVolume(volume: energy == .low ? 1 : 0.35).identified()
+            guard emit(.nodeRequest(call), for: input, independentOfRound: true) else { throw HarnessError.queueFull }
             interruptionState.pendingPlaybackVolume = interruptionState.playbackNeedsResume ? call.id : nil
         }
     }
@@ -549,7 +557,7 @@ extension AssistantChatWorker {
         let wakeAcknowledgement = interruptionState.pendingWakeAcknowledgement
         retireExecutionInterruption()
         if let wakeAcknowledgement {
-            do { try publishWakeAcknowledgement(wakeAcknowledgement) } catch {
+            do { try await publishWakeAcknowledgement(wakeAcknowledgement) } catch {
                 emitFailure(error, for: wakeAcknowledgement.input)
             }
         }

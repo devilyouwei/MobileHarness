@@ -24,11 +24,11 @@ public struct RecognitionFailure: Sendable {
 }
 
 @State(fields: .reflected)
-struct RecognitionStatus: ActionStateReflecting, Sendable {
-    var phase: String = "idle"
-    var bufferedDuration: Double = 0
-    var modelReady: Bool = false
-    var active: Bool = false
+public struct RecognitionStatus: ActionStateReflecting, Sendable {
+    public internal(set) var phase: String = "idle"
+    public internal(set) var bufferedDuration: Double = 0
+    public internal(set) var modelReady: Bool = false
+    public internal(set) var active: Bool = false
 }
 
 @Node(path: "Speech.Recognition", doc: "Speech.Recognition")
@@ -43,10 +43,10 @@ public final class SpeechRecognitionNode: Sendable {
     @Event("failed") private var failed: Event<RecognitionFailure>
     @Event("stopped") private var stopped: Event<String>
     @State(name: "status", type: RecognitionStatus.stateSchema)
-    func status() async throws -> MultimodalContextSnapshot {
+    public func status() async throws -> RecognitionStatus {
         let input = runtime.bindings.withLock { $0.input }
         let value = await input?.recognitionStatus() ?? .init()
-        return try ActionStateProjection.snapshot(value)
+        return value
     }
     /// Native snapshot only. The public model projection excludes text and identities.
     @State(name: "transcript")

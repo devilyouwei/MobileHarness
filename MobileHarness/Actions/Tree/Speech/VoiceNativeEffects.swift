@@ -71,7 +71,7 @@
         }
 
         func play(
-            _ stream: AudioStream, context: ActionExecutionContext, control: AudioPlaybackControl,
+            _ stream: AudioStream, control: AudioPlaybackControl,
             validate: @escaping @MainActor () throws -> Void,
             currentSession: @escaping @MainActor () -> Bool,
             activeChanged: @escaping @MainActor (Bool, ContinuousClock.Instant) async -> Void
@@ -116,7 +116,7 @@
                     },
                     next: { [weak self] in
                         try Task.checkCancellation()
-                        guard let self else { throw CancellationError() }
+                        guard self != nil else { throw CancellationError() }
                         try validate()
                         guard let frame = try await stream.next() else { return nil }
                         try Task.checkCancellation()

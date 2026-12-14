@@ -1,6 +1,8 @@
+import Actions
 import AgentCore
 import CallRuntime
 import Foundation
+import FunctionContracts
 import GRDB
 import ModelKit
 import ModelKitDefaults
@@ -129,6 +131,8 @@ func multiSourceBatchQueuesIdleUsersWithoutDecisionAndPersistsAttribution() asyn
         inputDecision: decision, fullDuplex: true,
         inputQueueStatus: { ready, classifying in await queueProbe.update(ready, classifying) }, chat: main,
         conversations: store, context: context)
+    let pump = Task { for try await _ in FixtureGenerationOutputs(agent: agent) {} }
+    defer { pump.cancel() }
     try await agent.start()
     try await agent.pause()
     let scope = AgentTaskScope(
@@ -238,6 +242,8 @@ func multiSourcePreparationFailureRetainsBatchWithoutCreatingMessageOrRetryLoop(
         context: try AgentContextRepository(
             agent: FixtureNativeChatState.agentID,
             scope: UUID().uuidString, state: FixtureNativeChatState()))
+    let pump = Task { for try await _ in FixtureGenerationOutputs(agent: agent) {} }
+    defer { pump.cancel() }
     try await agent.start()
     try await agent.receive(.init(id: "original", sessionID: "retry", payload: .text("原始输入不可丢失")))
     for _ in 0..<500 {
@@ -391,6 +397,8 @@ func idleMessageDispatchesWithoutDecisionAndCannotInterruptItself(speech: Bool) 
     let agent = try FixtureNativeAgent(
         inputDecision: decision, fullDuplex: true, speechSessionID: "s", chat: main, context: context)
     await agent.bindFixtureInputInterruption { _ in await probe.record() }
+    let pump = Task { for try await _ in FixtureGenerationOutputs(agent: agent) {} }
+    defer { pump.cancel() }
     try await agent.start()
     if speech {
         try await agent.receive(speechSignal(SpeechActivity(.captureStarted, generation: "capture")))
@@ -523,7 +531,7 @@ func keywordAndModelShareOneInterruptionAndLogTheWinningSignal(order: String) as
         for try await envelope in FixtureGenerationOutputs(agent: agent) {
             if case .actionControl = envelope.output {
                 adjustments.withLock { $0.append(envelope) }
-            } else if case .toolCall(let call) = envelope.output, call.toolPath == "Speech.Playback.setVolume" {
+            } else if case .nodeRequest(let call) = envelope.output, call.path == "Speech.Playback.setVolume" {
                 volumeCalls.withLock { $0.append(envelope) }
             }
         }
@@ -582,15 +590,15 @@ func keywordAndModelShareOneInterruptionAndLogTheWinningSignal(order: String) as
                 .energyChanged, generation: "capture", utterance: "command", energy: .medium)))
     for _ in 0..<500 where volumeCalls.withLock({ $0.isEmpty }) { try await Task.sleep(for: .milliseconds(2)) }
     let volume = try #require(volumeCalls.withLock { $0.first })
-    guard case .toolCall(let volumeCall) = volume.output else { throw HarnessError.invalidTransition }
-    #expect(volumeCall.arguments == ["volume": "0.35"])
+    guard case .nodeRequest(let volumeCall) = volume.output else { throw HarnessError.invalidTransition }
+    #expect(volumeCall.scalarArguments == ["volume": .number(0.35)])
     #expect(volume.roundID == nil && volume.callID == nil)
     try await agent.receive(
         speechSignal(SpeechActivity(.energyChanged, generation: "capture", utterance: "command", energy: .low)))
     for _ in 0..<500 where volumeCalls.withLock({ $0.count < 2 }) { try await Task.sleep(for: .milliseconds(2)) }
     let latestVolume = try #require(volumeCalls.withLock { $0.last })
-    guard case .toolCall(let latestCall) = latestVolume.output else { throw HarnessError.invalidTransition }
-    #expect(latestCall.arguments["volume"] == "1" && latestCall.id != volumeCall.id)
+    guard case .nodeRequest(let latestCall) = latestVolume.output else { throw HarnessError.invalidTransition }
+    #expect(latestCall.scalarArguments["volume"] == .number(1) && latestCall.id != volumeCall.id)
     #expect(adjustments.withLock { $0.count == 1 })
     try await agent.acceptDirectToolReply(
         .init(
@@ -652,13 +660,13 @@ func keywordAndModelShareOneInterruptionAndLogTheWinningSignal(order: String) as
     #expect(await interrupts.count == 1)
     #expect(adjustments.withLock({ $0.count }) == 3)
     let gains = volumeCalls.withLock { calls in
-        calls.compactMap { envelope -> String? in
-            guard case .toolCall(let call) = envelope.output else { return nil }
-            return call.arguments["volume"]
+        calls.compactMap { envelope -> ActionArgumentValue? in
+            guard case .nodeRequest(let call) = envelope.output else { return nil }
+            return call.scalarArguments["volume"]
         }
     }
     // A low-energy event restores gain even after the reply is interrupted.
-    #expect(gains == ["0.35", "1", "1"])
+    #expect(gains == [.number(0.35), .number(1), .number(1)])
     let keyword = log.decisions.first { $0.route == .keyword }
     let model = log.decisions.first { $0.id == "command-final" }
     if keywordWins {
@@ -971,7 +979,7 @@ private func speechSignal(_ activity: SpeechActivity, session: String = "s") -> 
     .actionCatalog, .timeLimit(.minutes(1)),
     arguments: [
         "splitCommand", "commandFinalFirst", "sameUtterance", "nameOnlyTranscript", "isolated", "revoked",
-        "captureReplaced",
+        "captureReplaced", "profileDeleted",
     ])
 func isolatedWakeAcknowledgementDispatchesAsSoonAsInterruptionCleanupSettles(scenario: String) async throws {
     let model = DeferredBooleanChat(blocksFirst: true)
@@ -979,16 +987,17 @@ func isolatedWakeAcknowledgementDispatchesAsSoonAsInterruptionCleanupSettles(sce
         agent: .assistant, scope: UUID().uuidString, state: AssistantContextState())
     let revision = UUID()
     let clip = UUID()
+    let names = try await fixtureWakeNode(name: "阿洛", revision: revision, reply: clip)
     let assistant = try AssistantAgent(
-        actionSessions: try publicActionSessions(), fullDuplex: true, speechSessionID: "s", chat: model,
-        wakeIdentity: { ("阿洛", revision, true, true) }, savedWakeReply: { _ in ("我在", clip) }, context: context)
+        promptRegistry: try publicPromptRegistry(), fullDuplex: true, speechSessionID: "s", chat: model,
+        wakeNames: try await names.client(), context: context)
     let speech = try await bindSpeechRequests(assistant)
     let playedClips = Mutex([String]())
     let pump = Task {
         for try await envelope in FixtureGenerationOutputs(agent: assistant) {
-            if case .toolCall(let call) = envelope.output, let fileID = call.arguments["fileID"] {
+            if case .nodeRequest(let call) = envelope.output, let fileID = call.arguments["fileID"] {
                 #expect(envelope.roundID == nil)
-                #expect(call.toolPath == "Speech.Playback.speak")
+                #expect(call.path == "Speech.Playback.speak")
                 playedClips.withLock { $0.append(fileID) }
             }
         }
@@ -1052,6 +1061,12 @@ func isolatedWakeAcknowledgementDispatchesAsSoonAsInterruptionCleanupSettles(sce
         try await assistant.updateListeningConsent(enabled: false, cancelsReply: false, sessionID: "s", changedAt: .now)
     } else if scenario == "captureReplaced" {
         try await assistant.receive(speechSignal(.init(.captureStarted, generation: "replacement")))
+    } else if scenario == "profileDeleted" {
+        let editor = try await names.client(editorSession: "settings")
+        let id = UUID().uuidString
+        try await editor.call(Speech.WakeName.open(editor: id))
+        try await editor.call(Speech.WakeName.delete(editor: id))
+        #expect(try await editor.read(Speech.WakeName.States.profile).name == nil)
     }
     releaseCleanup.continuation.yield(())
     let expectsClip = ["splitCommand", "commandFinalFirst", "isolated"].contains(scenario)
@@ -1628,12 +1643,12 @@ func modelInterruptObservesVADWhilePlaybackActionCleansUp(keyword: Bool) async t
     var reply = FixtureNativeAgent.ReplyActions(requestID: "round")
     let speech = FixtureNativeAgent.playback.path
     let caption = FixtureNativeAgent.caption.path
-    let expression = ActionPath(domain: "Expression", module: "", function: "express")
+    let expression = ActionIdentifier(domain: "Expression", module: "", function: "express")
     let opening = 0..<10
     let text = 10..<20
     let closing = 20..<30
 
-    func terminal(_ id: String, path: ActionPath) -> ActionResult {
+    func terminal(_ id: String, path: ActionIdentifier) -> ActionResult {
         let input = AgentInput(id: "input", sessionID: "session", payload: .text("reply"))
         let envelope = OutputEnvelope(
             source: .assistant, context: input.context, output: .actionCall(.init(actionPath: path)),
@@ -1686,6 +1701,7 @@ func interruptedReplyPersistsCompletedFunctionTokensAcrossTracks(keepCompleted: 
     let calls = AsyncStream<OutputEnvelope>.makeStream(bufferingPolicy: .bufferingOldest(16))
     let pump = Task {
         for await envelope in fixtureOutputs(agent) where envelope.inputID == "first-reply" {
+            try await acknowledgeFixtureStart(envelope, agent: agent)
             calls.continuation.yield(envelope)
             if case .roundFinished = envelope.output { break }
         }
@@ -2235,7 +2251,7 @@ func unifiedInterruptGatewayRequiresDeclaredSenderPermission() async throws {
     }
     let input = AgentPeerTransport(manager: manager, policy: policy)
     let output = await AgentOutputRouter(
-        manager: manager, requests: input, tools: ToolRegistry(), policy: policy, sink: { _ in })
+        manager: manager, requests: input, tools: DirectFixture(), policy: policy, sink: { _ in })
     _ = try await output.bindOutput(for: agent)
     _ = try await output.bindOutput(for: source)
     let port = try await output.messaging(for: source.descriptor.id)
@@ -2424,15 +2440,15 @@ func idleSpeechVolumeChangesAreAppliedInOrderWithoutARound() async throws {
                     .energyChanged, generation: "capture", utterance: "one", energy: energy)))
     }
     await agent.stop()
-    let volumes = Mutex([String]())
+    let volumes = Mutex([ActionArgumentValue]())
     try await AssistantGenerationTransport.consume(agent.outputs) { envelope in
-        guard case .toolCall(let call) = envelope.output, call.toolPath == FixtureNativeAgent.playbackVolume.path else {
+        guard case .nodeRequest(let call) = envelope.output, call.path == FixtureNativeAgent.playbackVolume.path else {
             return
         }
         #expect(envelope.roundID == nil && call.arguments.keys.sorted() == ["volume"])
-        let volume = try #require(call.arguments["volume"])
-        if volume == "0.35" { try await Task.sleep(for: .milliseconds(30)) }
+        let volume = try #require(call.scalarArguments["volume"])
+        if volume == .number(0.35) { try await Task.sleep(for: .milliseconds(30)) }
         volumes.withLock { $0.append(volume) }
     }
-    #expect(volumes.withLock { $0 } == ["0.35", "1"])
+    #expect(volumes.withLock { $0 } == [.number(0.35), .number(1)])
 }

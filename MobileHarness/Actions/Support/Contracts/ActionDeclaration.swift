@@ -30,9 +30,6 @@ public enum ActionTagForm: String, Codable, Sendable {
 
 /// A handler sees its own phase and lexical owners. Direct invocations use the single-call defaults.
 public struct ActionTagRuntime: Sendable {
-    /// Empty is outside the grammar for a named business channel.
-    public static let sourceMain = ""
-
     @TaskLocal public static var current = ActionTagRuntime()
     public let boundary: CallScope?
     public let owner: String?
@@ -49,11 +46,10 @@ public struct ActionTagRuntime: Sendable {
 
 /// Immutable atomic metadata of the owning @Action. Nodes supply paths; Instructions teach workflows.
 public struct ActionDeclaration: Codable, Sendable, Equatable {
-    /// Installed dispatch route. Scheduled Actions use their node path at admission. Session commands act on the
-    /// caller's session and are never scheduled.
+    /// Installed dispatch route. Scheduled Actions use their node path at admission. Context commands use the channel's prompt transaction.
     public enum Route: String, Codable, Sendable, Equatable {
         case scheduled
-        case session
+        case context
     }
 
     public let path: ActionIdentifier

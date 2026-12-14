@@ -196,11 +196,12 @@ final class VimWriterHost: @unchecked Sendable {
         ])
         let actions = await ActionsContainer()
         try await actions.configure(assembly)
-        let engine = try await actions.configureExecution(resources: [])
+        try await actions.configureExecution(resources: [])
         try await actions.start()
-        let directory = try ActionCapabilityDirectory(root: CapabilityModules.tree(for: assembly))
+        let tree = try await actions.installedTree()
         let writer = try WriterAgent(
-            directory: directory, model: { ChatModel(capability: model, modelName: "vim-script") },
+            capabilityTree: tree,
+            model: { ChatModel(capability: model, modelName: "vim-script") },
             streaming: vim,
             history: WriterHistoryStore(
                 records: try WriterRecordStore(repository: records.writerMessages, logs: records.logs)),
@@ -216,8 +217,10 @@ final class VimWriterHost: @unchecked Sendable {
         let input = AgentPeerTransport(
             manager: manager, policy: policy, signals: transport.signals, admission: transport.admission)
         try await gateway.start()
-        let output = await AgentOutputRouter(
-            manager: manager, requests: input, catalog: try await actions.catalog(), execution: engine, policy: policy,
+        let output = AgentOutputRouter(
+            manager: manager, requests: input, catalog: try await actions.catalog(),
+            ports: try await actions.executionPorts,
+            policy: policy,
             admission: transport.admission, sink: { _ in })
         try await output.bindCommunications(records.agentMessages)
         let writerOutput = try await output.bindOutput(for: writer)

@@ -1,8 +1,18 @@
 import Foundation
 
-public enum ResourceError: Error, Equatable, Sendable {
+public enum ResourceError: ActionExecutionFailureProviding, Equatable, Sendable {
     case invalidDefinition, unknownResource, unauthorized, busy, staleLease, staleUse, capacityExceeded
     case invalidDuration, shutdown
+
+    public var executionFailureCode: ActionExecutionFailureCode {
+        switch self {
+        case .busy: .resourceBusy
+        case .unauthorized: .permissionDenied
+        case .invalidDefinition, .unknownResource, .staleLease, .staleUse, .capacityExceeded, .invalidDuration,
+            .shutdown:
+            .resourceUnavailable
+        }
+    }
 }
 
 public struct ResourceDefinition: Sendable {
@@ -54,4 +64,9 @@ extension ResourceDefinition {
             id: policy.id, allowedOwners: policy.allowedOwners, requiresLease: policy.requiresLease,
             executionGroup: policy.executionGroup, preempts: policy.preempts, stop: stop)
     }
+}
+
+public struct ActionResource: RawRepresentable, Hashable, Sendable {
+    public let rawValue: String
+    public init(rawValue: String) { self.rawValue = rawValue }
 }

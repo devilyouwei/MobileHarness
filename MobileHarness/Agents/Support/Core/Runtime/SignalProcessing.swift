@@ -29,7 +29,7 @@ public struct SignalBatch: Codable, Sendable, Equatable {
         guard !signalIDs.isEmpty, signalIDs.count <= 128, Set(signalIDs).count == signalIDs.count,
             admissionSequence > 0
         else { throw CommunicationError.invalidPayload }
-        self.id = try id ?? UUID().uuidString
+        self.id = id ?? UUID().uuidString
         self.taskID = taskID
         self.signalIDs = signalIDs
         self.admissionSequence = admissionSequence

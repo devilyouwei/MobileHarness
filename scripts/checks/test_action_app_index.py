@@ -11,6 +11,20 @@ generate = runpy.run_path(str(Path(__file__).resolve().parents[1] / 'resources/i
 
 
 class ActionAppIndexTests(unittest.TestCase):
+    def test_qualified_node_namespaces_are_stable_and_unique(self):
+        root = self.put('Speech.swift', '@Node(path: "Speech", doc: "Speech")\npublic final class SpeechRoot {}')
+        child = self.put('Playback.swift', '@Node(path: "Speech.Playback", doc: "Speech.Playback")\npublic final class Player {}')
+        code = generate(self.tree, [root, child])
+        self.assertEqual(code, generate(self.tree, [child, root]))
+        self.assertIn('extension SpeechRoot.Requests { public typealias Playback = Player.Requests }', code)
+        self.assertIn('SpeechRoot.Requests.path: SpeechRoot.Requests.self', code)
+        self.assertIn('Player.Requests.path: Player.Requests.self', code)
+        with self.assertRaisesRegex(ValueError, 'Missing Node parent'):
+            generate(self.tree, [child])
+        self.put('Duplicate.swift', child.read_text())
+        with self.assertRaisesRegex(ValueError, 'duplicate Node'):
+            generate(self.tree)
+
     def setUp(self):
         temp = TemporaryDirectory()
         self.addCleanup(temp.cleanup)
@@ -243,6 +257,20 @@ class NodeResourceAndGuideTests(unittest.TestCase):
             catalog = catalogs[table]
             resources = catalog.parent
             owner = (self.actions / 'Tree').joinpath(*path.split('.'))
+            # The enrollment editor has a private host directory outside the installed System tree.
+            if path == 'Speech.WakeName':
+                owner = self.actions / 'Tree/Speech/Detection'
+                self.assertEqual(source, owner / 'WakeNameProfile.swift')
+                self.assertEqual(table, path)
+                actions = [swift_arguments(text, m.end() - 1) for m in re.finditer(r'@Action\(', text)]
+                self.assertTrue(actions)
+                for declaration in actions:
+                    self.assertIn('native: true', declaration)
+                entries = json.loads(catalog.read_text())['strings']
+                for name in re.findall(r'@(?:Action|State)\(name: "([^"]+)"', text):
+                    translations = entries[f'WakeName.{name}.doc']['localizations']
+                    for language in ('en', 'zh-Hans'):
+                        self.assertTrue(translations[language]['stringUnit']['value'].strip())
             self.assertEqual(source.parent, owner)
             self.assertEqual(resources, owner / 'Resources')
             self.assertTrue(catalog.is_file(), catalog)

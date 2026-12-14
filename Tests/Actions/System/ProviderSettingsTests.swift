@@ -172,12 +172,12 @@ private final class ProviderTransactionFixture: ProviderSettingsPersistence {
     let input = try intent.input(sessionID: session)
     try await agent.receive(input)
     var iterator = agent.outputs.makeAsyncIterator()
-    guard case .toolCall(let call) = await iterator.next()?.output else {
+    guard case .nodeRequest(let call) = await iterator.next()?.output else {
         Issue.record("Missing save call")
         return
     }
     #expect(call.arguments == ["requestID": intent.requestID])
-    #expect(call.toolPath == "Settings.Provider.saveSettings")
+    #expect(call.path == "Settings.Provider.saveSettings")
     await #expect(throws: CommunicationError.self) {
         try await agent.receive(
             ModelResourceIntent.configureSpeech(recognition: true, synthesis: false).input(sessionID: session))

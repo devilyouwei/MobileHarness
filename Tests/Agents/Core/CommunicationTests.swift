@@ -22,7 +22,7 @@ import Testing
 
 @Test func outgoingEvidenceIdentifiesTheProducingAgentAndKeepsThePhysicalInputAsParent() async throws {
     let repository = try AgentContextRepository(
-        agent: .visionPerception, scope: UUID().uuidString, state: PoseInferenceContext())
+        agent: .visionPerception, scope: UUID().uuidString, state: VisionPublicationContext())
     let parent = AgentInput(id: "frame", sessionID: "camera", payload: .event("frame"))
     let message = try OutgoingAgentMessage(
         message: AgentMessage(contract: "fixture.pose", content: "standing", validate: { _ in }), target: .assistant)
@@ -94,7 +94,7 @@ import Testing
                 message: AgentMessage(contract: "fixture.message.v1", content: "hello", validate: { _ in }))))
     let local = OutputEnvelope(
         source: source, context: context,
-        output: .toolCall(.init(id: "tool", toolPath: "Fixture.run", arguments: [:])))
+        output: .nodeRequest(.init(id: "tool", fixturePath: "Fixture.run", arguments: [:])))
     let binding = AgentOutputBinding(
         execution: .init { envelope, _ in
             .init(source: envelope.source, inputID: envelope.inputID, sequence: 1, tool: nil, failure: nil)
@@ -227,7 +227,7 @@ extension LiveRuntimeTests {
         }
         let input = AgentPeerTransport(manager: manager, policy: policy)
         let output = await AgentOutputRouter(
-            manager: manager, requests: input, tools: ToolRegistry(), policy: policy, sink: { _ in })
+            manager: manager, requests: input, tools: DirectFixture(), policy: policy, sink: { _ in })
         for descriptor in await manager.descriptors() {
             _ = try await output.bindOutput(for: manager.agent(descriptor.id))
         }
@@ -277,7 +277,7 @@ func publicationSettlementReportsActualRecipients(scenario: String) async throws
         manager: manager, policy: policy, signals: SignalTransport(),
         publicationSettled: { _, delivered, rejected in outcomes.continuation.yield((delivered, rejected)) })
     let output = await AgentOutputRouter(
-        manager: manager, requests: input, tools: ToolRegistry(), policy: policy, sink: { _ in })
+        manager: manager, requests: input, tools: DirectFixture(), policy: policy, sink: { _ in })
     for descriptor in await manager.descriptors() {
         _ = try await output.bindOutput(for: manager.agent(descriptor.id))
     }
@@ -315,7 +315,7 @@ private func directFixture(blockText: String? = nil, reject: Bool = false) async
     }
     let input = AgentPeerTransport(manager: manager, policy: policy)
     let output = await AgentOutputRouter(
-        manager: manager, requests: input, tools: ToolRegistry(), policy: policy, sink: { _ in })
+        manager: manager, requests: input, tools: DirectFixture(), policy: policy, sink: { _ in })
     for descriptor in await manager.descriptors() { _ = try await output.bindOutput(for: manager.agent(descriptor.id)) }
     return (manager, input, output, try await output.messaging(for: source.descriptor.id), direct, session)
 }
@@ -426,7 +426,7 @@ extension LiveRuntimeTests {
         }
         let input = AgentPeerTransport(manager: manager, policy: policy)
         let output = await AgentOutputRouter(
-            manager: manager, requests: input, tools: ToolRegistry(), policy: policy, sink: { _ in })
+            manager: manager, requests: input, tools: DirectFixture(), policy: policy, sink: { _ in })
         for descriptor in await manager.descriptors() {
             _ = try await output.bindOutput(for: manager.agent(descriptor.id))
         }
@@ -600,7 +600,7 @@ extension LiveRuntimeTests {
         }
         let gateway = AgentPeerTransport(manager: manager, policy: policy)
         let output = await AgentOutputRouter(
-            manager: manager, requests: gateway, tools: ToolRegistry(), policy: policy, sink: { _ in })
+            manager: manager, requests: gateway, tools: DirectFixture(), policy: policy, sink: { _ in })
         for descriptor in await manager.descriptors() {
             _ = try await output.bindOutput(for: manager.agent(descriptor.id))
         }
@@ -683,7 +683,7 @@ extension LiveRuntimeTests {
         }
         let input = AgentPeerTransport(manager: manager, policy: policy)
         let output = await AgentOutputRouter(
-            manager: manager, requests: input, tools: ToolRegistry(), policy: policy, sink: { _ in })
+            manager: manager, requests: input, tools: DirectFixture(), policy: policy, sink: { _ in })
         for descriptor in await manager.descriptors() {
             _ = try await output.bindOutput(for: manager.agent(descriptor.id))
         }
@@ -729,7 +729,7 @@ extension LiveRuntimeTests {
         let observed = AsyncStream<String>.makeStream(bufferingPolicy: .bufferingOldest(1))
         let input = AgentPeerTransport(manager: manager, policy: policy)
         let output = await AgentOutputRouter(
-            manager: manager, requests: input, tools: ToolRegistry(), policy: policy,
+            manager: manager, requests: input, tools: DirectFixture(), policy: policy,
             observedContracts: ["user.input.speech.v1"],
             observeEvent: { value in
                 observed.continuation.yield(value.id)
@@ -777,7 +777,7 @@ extension LiveRuntimeTests {
             manager: manager, policy: policy,
             publicationFailure: { _, _, error in diagnostics.continuation.yield(String(describing: error)) })
         let output = await AgentOutputRouter(
-            manager: manager, requests: input, tools: ToolRegistry(), policy: policy,
+            manager: manager, requests: input, tools: DirectFixture(), policy: policy,
             observedContracts: ["user.input.speech.v1"],
             observeEvent: { _ in
                 try await Task.sleep(for: .seconds(30))
@@ -837,7 +837,7 @@ extension LiveRuntimeTests {
     let signals = SignalTransport()
     let input = AgentPeerTransport(manager: manager, policy: policy, signals: signals)
     let output = await AgentOutputRouter(
-        manager: manager, requests: input, tools: ToolRegistry(), policy: policy, sink: { _ in })
+        manager: manager, requests: input, tools: DirectFixture(), policy: policy, sink: { _ in })
     for role in [requester, executor, other] { _ = try await output.bindOutput(for: role) }
     let requesting = try await output.messaging(for: requester.descriptor.id)
     let publishing = try await output.messaging(for: executor.descriptor.id)

@@ -189,11 +189,12 @@ actor QwenEffects {
             calls.append(
                 .init(
                     alias: aliases[path] ?? path, path: path, kind: "action", parameters: parameters,
-                    channel: call.channel, round: output.roundID, input: output.inputID, waitPath: waitPath))
-        case .toolCall(let call):
+                    channel: call.actionPath.nodePath, round: output.roundID, input: output.inputID, waitPath: waitPath)
+            )
+        case .nodeRequest(let call):
             calls.append(
                 .init(
-                    alias: aliases[call.toolPath] ?? call.toolPath, path: call.toolPath, kind: "tool",
+                    alias: aliases[call.path] ?? call.path, path: call.path, kind: "tool",
                     parameters: call.arguments, channel: nil, round: output.roundID, input: output.inputID,
                     waitPath: waitPath))
         case .rejectedCall(let rejection): failures.append(String(describing: rejection))
@@ -450,10 +451,10 @@ func qwenRun(_ scenario: QwenCase, provider: OpenAIChat, requestLimit: Int = 32)
         states: facts.states() + task.appStates,
         overrides: task.definitions + SystemActionApp.functions(messenger: actions)
     ) { try await effects.perform($0) }
-    let state = AgentActionSessions()
-    try state.bind(
-        ActionCapabilityDirectory(
-            root: CapabilityModules.tree(for: assembly, requiredApps: Set(scenario.startupApps ?? []))))
+    let state = try AgentPromptRegistry(
+        fixtureCapabilityTree(
+            ActionCapabilityDirectory(
+                root: CapabilityModules.tree(for: assembly, requiredApps: Set(scenario.startupApps ?? [])))))
     let history = AssistantHistoryStore()
     var initial = AssistantContextState()
     if let goal = scenario.taskGoal {
@@ -465,7 +466,7 @@ func qwenRun(_ scenario: QwenCase, provider: OpenAIChat, requestLimit: Int = 32)
     }
     let repository = try AgentContextRepository(agent: .assistant, scope: UUID().uuidString, state: initial)
     let model = QwenBoundedChat(provider, requestLimit: requestLimit)
-    let agent = try AssistantAgent(actionSessions: state, chat: model, conversations: history, context: repository)
+    let agent = try AssistantAgent(promptRegistry: state, chat: model, conversations: history, context: repository)
     actions.bind(agent)
     let speechRequests = try await bindSpeechRequests(agent)
     let manager = AgentManager()
@@ -477,12 +478,12 @@ func qwenRun(_ scenario: QwenCase, provider: OpenAIChat, requestLimit: Int = 32)
     }
     let gateway = await AgentOutputRouter(
         manager: manager, requests: inputGateway,
-        tools: assembly.tools, actions: scheduler, actionFeedback: .terminal, sink: { _ in })
+        tools: assembly.tools, actions: scheduler, sink: { _ in })
     try await agent.start()
     let consumer = try await gateway.bindOutput(for: agent)
     let pump = Task {
         do {
-            try await IndependentOutputWorkflow.consumeGeneration(fixtureOutputs(agent)) { output in
+            try await AssistantGenerationTransport.consume(fixtureOutputs(agent)) { output in
                 let restored = await speechRequests.restored(output.output)
                 let speechText: String?
                 if case .actionCall(let call) = restored, call.actionPath.description == "Speech.Playback.speak" {
@@ -513,14 +514,15 @@ func qwenRun(_ scenario: QwenCase, provider: OpenAIChat, requestLimit: Int = 32)
             let current = snapshot.state.taskState
             let calls = await effects.calls.filter { $0.input == input.id }
             let task = current?.tasks.first { $0.id == current?.activeTaskID }
-            let configuration = try AgentConfigurations.actionContext(named: "Assistant")
-            let view = try state.view(
-                session: session, role: agent.descriptor.id.rawValue, configuration: configuration)
+            let configuration = try AgentConfigurations.promptConfiguration(named: "Assistant")
+            let view = try state.tree(
+                session: session, role: agent.descriptor.id.rawValue, configuration: configuration
+            ).node()
             func loadedPaths(_ node: ActionCapabilityView) -> [String] {
                 guard node.expanded else { return [] }
                 return [node.path] + node.children.flatMap(loadedPaths)
             }
-            let loaded = view.map(loadedPaths)?.filter { !$0.isEmpty } ?? []
+            let loaded = loadedPaths(view).filter { !$0.isEmpty }
             results.append(
                 .init(
                     input: input.id, calls: calls,

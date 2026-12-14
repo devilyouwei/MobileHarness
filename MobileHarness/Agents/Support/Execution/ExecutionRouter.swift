@@ -5,12 +5,12 @@ import FunctionContracts
 enum ExecutionRouter {
     enum Route {
         case communication(OutgoingAgentMessage)
-        case roundBranchSealed(CallLane, String)
+        case actionsSubmitted(String)
         case roundStarted
         case roundFinished
         case action(ActionCall)
         case actionControl(ActionControl)
-        case tool(ToolCall)
+        case tool(NodeInvocation)
         case finish
         case cancel
         case observe
@@ -20,12 +20,13 @@ enum ExecutionRouter {
         switch output {
         case .communication(let call): .communication(call)
         case .rejectedCall(let rejection): throw rejection
-        case .roundBranchSealed(let lane, let id): .roundBranchSealed(lane, id)
+        case .actionsSubmitted(let id): .actionsSubmitted(id)
         case .roundStarted: .roundStarted
         case .roundFinished: .roundFinished
+        case .roundAborted: .cancel
         case .actionCall(let token): .action(token)
         case .actionControl(let control): .actionControl(control)
-        case .toolCall(let call): .tool(call)
+        case .nodeRequest(let call): .tool(call)
         case .control("assistant.finished"), .control("agent.finished"): .finish
         case .control("agent.cancelled"): .cancel
         case .control(let state) where state.hasPrefix("assistant.error:") || state.hasPrefix("agent.error:"): .cancel
@@ -42,13 +43,13 @@ private struct OutputRecordingError: Error, CustomStringConvertible {
 }
 
 public enum OutputValidator {
-    public static func validate(_ output: AgentOutput, descriptor: AgentDescriptor) throws {
+    public static func validate(_ output: AgentOutput, descriptor: AgentDescriptor, allowContext: Bool = false) throws {
         guard descriptor.outputs.contains(output.kind) else { throw HarnessError.forbiddenOutput }
         switch output {
         case .actionCall(let token):
-            guard descriptor.capabilities.permits(token)
+            guard descriptor.capabilities.permits(token, allowContext: allowContext)
             else { throw HarnessError.forbiddenFunction }
-        case .toolCall(let call):
+        case .nodeRequest(let call):
             guard descriptor.capabilities.permits(call) else { throw HarnessError.forbiddenTool }
         default: break
         }

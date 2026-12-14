@@ -34,24 +34,27 @@ private actor ActionTestLog {
 }
 
 private let actionTestAgent = AgentID.assistant
-private let sayPath = ActionPath(domain: "Speech", module: "Playback", function: "speak")
-private let printPath = ActionPath(domain: "Avatar", module: "", function: "print")
+private let sayPath = ActionIdentifier(domain: "Speech", module: "Playback", function: "speak")
+private let printPath = ActionIdentifier(domain: "Avatar", module: "", function: "print")
 
 private func actionInvocation(
-    _ text: String, input: AgentInput, source: AgentID = actionTestAgent, path: ActionPath = sayPath
-) -> ActionInvocation {
+    _ text: String, input: AgentInput, source: AgentID = actionTestAgent, path: ActionIdentifier = sayPath
+) -> FunctionInvocation {
     let token = ActionCall(actionPath: path, parameters: ["text": text])
-    return ActionInvocation(source: source, input: input, call: token)
+    return FunctionInvocation(source: source, input: input, call: token)
 }
 
 @Test(.actionCatalog, .timeLimit(.minutes(1))) func captionsFinishInOrderWhileAnExpressionIsRunning() async throws {
     let catalog = try fixtureAssistantRegistry()
     let smile = try catalog.resolveAction("Expression.express", parameters: ["emotion": "smile"])
-    let begin = try AssistantAgent.beginReply.call()
-    let printText = try AssistantAgent.caption.call(["text": "hello"])
-    try #require(smile.channel == "Expression" && begin.channel == "Avatar" && printText.channel == begin.channel)
+    let begin = ActionCall(Nodes.Avatar.beginReplyTurn())
+    let printText = ActionCall(Nodes.Avatar.print(text: "hello"))
+    try #require(
+        smile.actionPath.nodePath == "Expression" && begin.actionPath.nodePath == "Avatar"
+            && printText.actionPath.nodePath == begin.actionPath.nodePath)
     #expect(
-        try catalog.resolveAction("Expression.setExpression", parameters: ["emotion": "clear"]).channel == smile.channel
+        try catalog.resolveAction("Expression.setExpression", parameters: ["emotion": "clear"]).actionPath.nodePath
+            == smile.actionPath.nodePath
     )
     let started = ActionTestGate()
     let release = ActionTestGate()
@@ -72,10 +75,10 @@ private func actionInvocation(
             },
         ]))
     let input = AgentInput(id: UUID().uuidString, sessionID: UUID().uuidString, payload: .text("hello"))
-    try await scheduler.enqueue(invocation: ActionInvocation(source: .assistant, input: input, call: smile))
+    try await scheduler.enqueue(invocation: FunctionInvocation(source: .assistant, input: input, call: smile))
     await started.wait()
     for call in [begin, printText] {
-        try await scheduler.enqueue(invocation: ActionInvocation(source: .assistant, input: input, call: call))
+        try await scheduler.enqueue(invocation: FunctionInvocation(source: .assistant, input: input, call: call))
     }
     await printed.wait()
     #expect(await log.values == ["expression started", "begin caption", "print caption"])
@@ -144,7 +147,7 @@ private func actionInvocation(
     ) {
         try await executor.enqueue(
             invocation: actionInvocation(
-                "three", input: second, path: ActionPath(domain: "Device", module: "Control", function: "move")))
+                "three", input: second, path: ActionIdentifier(domain: "Device", module: "Control", function: "move")))
     }
 }
 
@@ -474,10 +477,10 @@ func resourceConflictFailsWithoutWaitingAndAdvancesItsChannel(sharedWriterGroup:
                 executionGroup: sharedWriterGroup ? ResourceID(rawValue: "fixture.writer") : nil
             ) {}
         })
-    let firstPath = ActionPath(domain: "Fixture", module: "First", function: "first")
-    let secondPath = ActionPath(domain: "Fixture", module: "Work", function: "second")
-    let followingPath = ActionPath(domain: "Fixture", module: "Work", function: "following")
-    let registry = try ActionRegistry(definitions: [
+    let firstPath = ActionIdentifier(domain: "Fixture", module: "First", function: "first")
+    let secondPath = ActionIdentifier(domain: "Fixture", module: "Work", function: "second")
+    let followingPath = ActionIdentifier(domain: "Fixture", module: "Work", function: "following")
+    let registry = try ScheduledFixture(definitions: [
         ActionBinding(
             path: firstPath, displayName: "First", kind: .finite, completion: "Joined", resources: [firstResource]
         ) { _ async throws -> Void in
@@ -974,7 +977,7 @@ func registeredMainIsSharedAcrossItsInputsAndIsolatedFromReplacementIncarnations
     }
     func job(_ name: String, incarnation: String) throws -> ScheduledAction {
         try ScheduledAction(
-            envelope: envelope(name), call: .init(actionPath: sayPath.executionIdentifier, parameters: ["text": name]),
+            envelope: envelope(name), call: .init(actionPath: sayPath, parameters: ["text": name]),
             owner: owner(incarnation))
     }
     let wait = try ScheduledAction(
@@ -1084,7 +1087,7 @@ private func threeSecondWaitWithFiveSecondAction(_ order: WaitTiming) async thro
     let port = fixtureExecutionPort(actions: [], tools: [binding])
     let input = AgentInput(id: "direct", sessionID: "session", payload: .text("fixture"))
     let invocation = FunctionInvocation(
-        tool: .init(id: "direct-wait", toolPath: binding.path.description, arguments: ["time": "0.005"]),
+        tool: .init(id: "direct-wait", fixturePath: binding.path.description, arguments: ["time": "0.005"]),
         context: boundary(input).context)
     let ticket = try await port.prepare(invocation, .tool)
     let started = ContinuousClock.now
@@ -1505,7 +1508,7 @@ func sharedParentStartJoinsForwardedPeerPhaseWhileOrdinaryParentCanOverlap() asy
 
 @Test(.actionCatalog, .timeLimit(.minutes(1)))
 func cancellingTransitAtParentReturnsPrefixCapacityAndNeverRunsTheLeaf() async throws {
-    let parent = ActionPath(domain: "Speech", module: "", function: "hold")
+    let parent = ActionIdentifier(domain: "Speech", module: "", function: "hold")
     let running = ActionTestGate()
     let release = ActionTestGate()
     let log = ActionTestLog()

@@ -31,3 +31,18 @@ public struct ActionExecutionFailure: LocalizedError, Sendable, ActionExecutionF
         errorDescription = String(message.prefix(512))
     }
 }
+
+public enum ActionExecutionError: Error, Equatable, Sendable {
+    case missingHandler(ActionIdentifier)
+    case duplicateDefinition(ActionIdentifier)
+    case invalidDefinition(ActionIdentifier)
+    case definitionCapacityExceeded
+    case invalidCompletion
+    case invalidInvocation
+}
+
+/// Original module cleanup errors are retained individually; lifecycle adapters do not fabricate success.
+public struct NativeCleanupFailure: Error {
+    public let errors: [any Error]
+    public init(errors: [any Error]) { self.errors = errors }
+}

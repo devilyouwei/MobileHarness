@@ -4,11 +4,39 @@
 
 ## Responsibilities and boundaries
 
+Speech binds [wake-name settings](Tree/Speech/Detection/README.md) in a private host directory. This keeps enrollment commands, user settings and audio references out of model discovery.
+
 Actions organizes business capabilities, reflected model context and scheduled execution around canonical Node paths. The capability tree defines the installed inventory, the prompt tree projects it for each caller, and the Channel tree routes Action calls to their owning Nodes.
 
-ActionsContainer is the single App-scoped execution root. Each App binds its own functions, State readers and native Event sources. ActionsBusinessAssembly supplies connected Apps with their typed dependencies. CapabilityModules installs those bindings and builds self-contained Apps from the generated index. Missing or duplicate connected bindings fail configuration. An App can contribute its own worker and shutdown hook with the module instance. Configuration counts these against the container limits, and stop joins them before returning. The root retains the business services and compiled capability tree. It owns function registration, immutable catalog metadata, effect-free input preparation, budgets/resources, actual execution, output validation and joined business/native cleanup. Its execution Shell owns source roots and business Channel FIFOs, concurrent direct Tool calls, resource arbitration and the result ledger. App constructs and manages it. Callers submit Action, Tool and Control requests directly to the container. See the [execution Shell](Support/Shell/README.md).
+ActionsContainer is the single App-scoped execution root. Package assembly binds its coordinator and execution port. The public entry points are `root` and `shell`. The package-only `executionPorts` pair lets the host bind a scheduling Shell and an authenticated direct executor from that same installation. [CapabilityTree](CapabilityTree.swift) interns one Node per installed path. A role holds a sparse [PromptTree](PromptTree.swift) and uses its own RootChannel on the shared Shell. Each App binds its own functions, State readers and native Event sources. ActionsBusinessAssembly supplies connected Apps with their typed dependencies. CapabilityModules installs those bindings and builds self-contained Apps from the generated index. Missing or duplicate connected bindings fail configuration. An App can contribute its own worker and shutdown hook with the module instance. Configuration counts these against the container limits, and stop joins them before returning. The root retains the business services and compiled capability tree. It owns function registration, immutable catalog metadata, effect-free input preparation, budgets/resources, actual execution, output validation and joined business/native cleanup. Its Shell owns source roots, business Channel FIFOs and the scheduled Action ledger. [Execution](Support/Execution/README.md) dispatches direct Tool calls and arbitrates resources for both paths. App constructs and manages it. Callers submit Action, Tool and Control requests directly to the container. See the [execution Shell](Support/Shell/README.md).
 
 Actions assembles capability context from bound declarations, Node-owned documentation and State readers. Agents consumes that context and owns model-request assembly, provider encoding and role policy. Domain services use injected foundation capabilities. Actions imports neither AgentCore, Agents, Gateway nor App.
+
+Ordinary Node operations require only the live installation. Native calls bypass Channel scheduling and have no Agent identity, inherited lease or workspace permission. Provider Tools retain their authenticated execution boundary. A RootChannel binds one owner and one [prompt reference](Support/Contracts/ChannelPrompt.swift). It captures execution correlation at round start. Suspension revokes existing subscriptions and round admission. Stop invalidates navigation.
+
+~~~swift
+let root = try actions.root
+let shell = try actions.shell
+let prompt = try root.makePromptTree()
+try prompt.load(Speech.Playback.self)
+let playback = try root.node(Speech.Playback.self)
+let channel = try await shell.register(owner: owner, prompt: prompt)
+try await playback.call(Speech.Playback.setVolume(volume: 0.4))
+let volume = try await playback.read(Speech.Playback.States.volume)
+let docs = try prompt.docs()
+let round = try await channel.start(roundID: roundID)
+let report: RoundResult
+do {
+    try await round.push(Speech.Playback.setVolume(volume: 0.7))
+    try await round.push(System.load(path: "Camera"))
+    report = try await round.end().results()
+} catch {
+    try await round.cancel()
+    throw error
+}
+~~~
+
+Reuse the prompt and channel across inputs until the role closes. Agent routing checks the producer with the manager before it installs a lease.
 
 ## Direct relationships
 
@@ -16,7 +44,7 @@ Actions assembles capability context from bound declarations, Node-owned documen
 flowchart LR
     App -->|makeBusiness, configureBusiness, start, stop| Root[ActionsContainer]
     Agents -->|directory queries, projection, rendering, State reads and observation| Root
-    Agents -->|enqueue, execute, control, scope and lease management| Engine[Actions execution engine]
+    Agents -->|authorized Node calls, Shell rounds, controls and leases| Engine[Actions execution engine]
     Root -->|owns| Engine
     Engine -->|start, control and terminal feedback or direct completion| Agents
     Root -->|bound business services| Ports[UI, PlatformKit, ModelKit and Storage capabilities]
@@ -26,13 +54,13 @@ flowchart LR
 | --- | --- |
 | [Business assembly](Composition/ActionsBusinessAssembly.swift) | App calls `makeBusiness` to obtain the root and native host capabilities. After foundation startup, `configureBusiness` returns [business bindings](Composition/ActionsBusinessBindings.swift) for the host, including settings, voice, artifacts and presentation. |
 | [Installed execution catalog](ActionsContainer.swift) | `catalog()` describes the functions registered in this host, including native-only handlers. Callers receive descriptors. |
-| [Capability directory](Support/Contracts/CapabilityTree/README.md) | `capabilityDirectory()` returns the stateless `ActionCapabilityDirectory` over the installed Actions, State readers and System commands, assembled by [CapabilityModules](Composition/CapabilityModules.swift). See the [App capability tree](Tree/README.md#app-capability-tree) and [System root](Tree/README.md#root-capability-tree) for canonical addresses. |
-| [State observation](ActionsContainer.swift) | `observeState` reports committed changes of installed State paths. The directory reads any installed State with `readState(path:)`. Callers own prompt selection, retention and usage counting; Actions keeps no caller state. |
+| [Capability directory](Support/Contracts/CapabilityTree/README.md) | Package adapters use `installedTree().directory` for the stateless `ActionCapabilityDirectory` over the installed Actions, State readers and System commands, assembled by [CapabilityModules](Composition/CapabilityModules.swift). See the [App capability tree](Tree/README.md#app-capability-tree) and [System root](Tree/README.md#root-capability-tree) for canonical addresses. |
+| [State observation](ActionsContainer.swift) | Package inspection through `observeState` reports committed changes of installed State paths. The directory reads any installed State with `readState(path:)`. A caller retains its own PromptTree. The shared directory stores no selection or usage history. |
 | [Model-facing prompts](Composition/ActionPrompts.swift) | Two independent parts that the caller places: `ActionShellPrompt` (call forms, Channel scheduling, wait, failures and limits) and `ActionTreePrompt` (the sampled collapsible tree with State media). The Shell text describes the tree that follows it. `ActionCallLimits.callsPerScope` is the call bound shared with callers. |
 | [Execution engine](Support/Contracts/ActionExecutionEngine.swift) | Agents binds feedback and uses the engine for scheduled calls, direct calls, controls, batch settlement, cancellation and resource leases. |
-| [Preparation port](Support/Contracts/ActionsExecutionPort.swift) | The Shell calls `prepare`, consumes the single-use credential with `execute`, or releases it with `discard`. |
+| [Preparation port](Support/Contracts/ActionsExecutionPort.swift) | Each path calls `prepare`, consumes the single-use credential with `execute`, or releases it with `discard`. |
 
-Scheduled calls return an execution ID at admission. Bind execution feedback before submitting scheduled work to receive starts, control updates and terminal results. Tools return their ActionCompletion directly. The execution engine retains its batch boundaries, cancellation, resource leases and result ledger. A scheduled call derives its Channel from its owning Node path. System marks its session commands with the `.session` route; the caller applies them through `SystemActionApp.perform` with its own `SystemSession`.
+Scheduled calls return an execution ID at admission. Bind execution feedback before submitting scheduled work to receive starts, control updates and terminal results. Tools return their ActionCompletion directly. The execution engine retains its batch boundaries, cancellation, resource leases and result ledger. A scheduled call derives its Channel from its owning Node path. The Shell applies `.context` commands to the registered PromptTree in round admission order and records their results without entering a business queue.
 
 ## Three trees
 
@@ -41,14 +69,16 @@ All three structures use the same canonical addresses. For `Speech.Playback.spea
 | Tree | Owning implementation | State and lifetime |
 | --- | --- | --- |
 | Capability tree | `CapabilityModules.tree` and `ActionCapabilityNode` | Immutable inventory of bound Actions, State readers, Node metadata and Instructions retained by ActionsContainer. |
-| Prompt tree | `ActionCapabilityDirectory`, `ActionTreePrompt`, `ActionCallManifest` and `ActionCapabilitySnapshot` | A caller-supplied selection projected into a localized view, sampled request snapshot and manifest. Actions retains no selection between requests. |
+| Prompt tree | `ActionCapabilityDirectory`, `ActionTreePrompt`, `ActionCallManifest` and `ActionCapabilitySnapshot` | A caller-supplied selection projected into a localized view, sampled request snapshot and manifest. Each PromptTree retains its own selection across requests. |
 | Channel scheduling tree | `ChannelScheduler` and `ChannelTree` | Live phase queues, running slots and forwarded-phase tracking owned by the Shell actor. Business Channels are shared across sources. |
 
 ### Capability tree
 
+The directory indexes installation-scoped Node and Action references once. The [typed client](Support/Contracts/NodeClient.swift) binds a namespace to permitted direct work and observations. [ActionShell](Support/Contracts/ActionShell.swift) handles scheduled requests and rounds. The [round result](Support/Contracts/RoundResult.swift) preserves logical admission order across Channels. The live stream follows execution order. Direct Tools keep their own return path. Before preparation ActionsContainer checks a published member against the current directory and its canonical address. Suspension and shutdown revoke container clients. A resumed installation issues fresh bindings. Native command grants remain distinct from model discovery.
+
 Each shipped App publishes a root `@Node(path:doc:)`, explicit child definitions and module factories. `@Action` and `@State` generate the declarations, bound methods and readers collected by the Node. The @Event macro provides typed subscription keys and private emitters. A host subscribes through the installed [Node](Support/Contracts/README.md#node-events). A Node path establishes capability ownership. `Editor` owns workspace operations, `Editor.Files` owns file operations, and `Speech.Playback` owns audio playback. The source layout under `Tree/` follows that ownership. Ordinary command, observation and service classes implement the Node's behavior, while the App composes their definitions and retains their services. See the [instance authoring pattern](Tree/README.md#instance-authoring-pattern) and [Node template](AGENTS.md#node-template).
 
-Composition binds compiled definitions to this host's services. `CapabilityModules.tree` selects discoverable bound members and constructs an immutable `ActionCapabilityNode` hierarchy. System has the empty root path and directly owns bare commands such as `wait` and the `GlobalState` reader. Business Nodes attach beneath it. The builder groups members by the complete owning path and stores each Action or State as a terminal directory entry. Explicitly declared child Nodes can extend this hierarchy through further path components. The diagram shows a subset of the installed directory. See the [tree builder](Composition/CapabilityModules.swift) and [tree representation](Support/Contracts/CapabilityTree/ActionCapabilityNode.swift).
+ActionsBusinessAssembly binds compiled definitions to the host’s services. CapabilityModules.install validates the complete binding set against the compiled index before BehaviorAssembly creates the registry. Missing connected Apps, duplicate bindings and unused bindings fail installation. Self-contained Apps construct their own modules. `CapabilityModules.tree` selects discoverable bound members and constructs an immutable `ActionCapabilityNode` hierarchy. System has the empty root path and directly owns bare commands such as `wait` and the `GlobalState` reader. Business Nodes attach beneath it. The builder groups members by the complete owning path and stores each Action or State as a terminal directory entry. Explicitly declared child Nodes can extend this hierarchy through further path components. The diagram shows a subset of the installed directory. See the [tree builder](Composition/CapabilityModules.swift) and [tree representation](Support/Contracts/CapabilityTree/ActionCapabilityNode.swift).
 
 ```mermaid
 flowchart TB
@@ -70,11 +100,11 @@ flowchart TB
 
 Each Node owns its string catalog and optional bilingual Instructions in its Resources. Declarations supply the Action signatures and State schemas. Bound readers supply live observations. Guides teach workflows at their owning paths. State-only branches participate in the same hierarchy. Action and State counts are computed over the whole subtree from declarations. See the [resource layout](Tree/README.md#node-owned-resources) and [complete App inventory](Tree/README.md#app-capability-tree).
 
-Production assembly indexes canonical function paths and projects each installed function into Action and Tool bindings over the same handler. Native-only functions can also appear in that catalog. ActionsContainer and its domain services own execution lifetime and cleanup. Prompt selections independently determine the reflected inventory. See [registration and validation](#registration-and-validation).
+BehaviorAssembly builds a single FunctionRegistry from the installed catalog. Production assembly indexes canonical function paths and projects each installed function into Action and Tool bindings over the same handler. The descriptor index stores a separate Tool position for each path. Native-only functions have generated request factories and private member metadata. The model projection omits them. ActionsContainer and its domain services own execution lifetime and cleanup. Prompt selections independently determine the reflected inventory. See [registration and validation](#registration-and-validation).
 
 ### Prompt tree
 
-The prompt tree is a caller's projection of the capability tree. The caller passes an explicit `ActionCapabilitySelection`; the root is always presented, and required children follow their selected parent. The directory keeps no selection, load history, usage count or GlobalState value between calls. Agents owns startup residency, load and unload, retention and counting. See the [directory design](Support/Contracts/CapabilityTree/README.md) and [Agent context](../Agents/Support/Context/README.md).
+The prompt tree is a caller's projection of the capability tree. The caller passes an explicit `ActionCapabilitySelection`; the root is always presented, and required children follow their selected parent. The directory keeps no selection, load history, usage count or GlobalState value between calls. Agents supplies role configuration and verified usage. PromptTree owns residency, retention, usage counts and transactional System commands. See the [directory design](Support/Contracts/CapabilityTree/README.md) and [Agent context](../Agents/Support/Context/README.md).
 
 Selecting a Node exposes its direct bound Actions, States and Instructions and lists its child summaries. Selecting `Web`, for example, exposes its operations and screenshot State. An exact member or deep Node path includes its ancestors as navigation context. Overlapping paths merge once, so removing one path keeps members another path still presents. Selection changes prompt visibility only. Business services follow the execution root's lifetime, and installed functions remain independently callable.
 
@@ -95,7 +125,7 @@ flowchart TB
 
 The same frozen snapshot exposes structured declarations, `view.toolContexts(under:)`, scoped Instructions and Markdown subtree, alternative-selection and size queries. Tool contexts contain canonical paths, localized descriptions and scalar parameter schemas. Actions therefore supports both Action call text and native Tool definitions from one projection, and the caller chooses which to present. Agents selects provider names, assembles its request and encodes media. Actions supplies a separate `ActionShellPrompt` describing call forms, ordering, wait and failures for the tree that follows. See the [prompt interfaces](Composition/ActionPrompts.swift).
 
-The manifest lists the Nodes, Actions and States a rendering presented with their UTF-8 cost. `verify(_:scope:)` checks that a resolved call names a presented Action with a supported form and well-typed arguments. Callers use it to verify model calls and to budget their selections; Actions never learns the outcome. See [manifest and verification](Support/Contracts/CapabilityTree/README.md#manifest-and-verification).
+The manifest lists the Nodes, Actions and States a rendering presented with their UTF-8 cost. `verify(_:scope:)` checks that a resolved call names a presented Action with a supported form and well-typed arguments. Agents uses it to verify model calls and budget selections. It credits verified use to the originating PromptTree independently of execution. See [manifest and verification](Support/Contracts/CapabilityTree/README.md#manifest-and-verification).
 
 ### Channel scheduling tree
 
@@ -130,7 +160,7 @@ Lexical readiness is checked at the destination. Body phases can reach their que
 
 The scheduler's `PairFrame` records the opening state, reserved close and unfinished body count for each pair. A nested pair remains one unit of its parent's body until its close finishes. The lexical body may span sibling branches such as Expression, Speech.Playback and Avatar. Its close joins all of those body units. The completed opening frees its local Channel slot while the pair frame remains active. The frame stack matches closing tags to the innermost open call. See the [scope representation](Support/Shell/Scheduling/SchedulingScope.swift).
 
-Phase completion clears forwarded marks along its route and triggers another drain. Failed openings discard their queued body and release cleanup. Cancellation joins running work and the required closes, retaining execution and cleanup failures. Channels are pruned after their queue, running slot and forwarded set are empty. Admission bounds live Channels and pending work and reports overflow explicitly. The Shell owns resource permits and the result ledger. ToolCall uses the direct dispatcher with the same preparation, resource and cleanup contracts. See [phase execution](Support/Shell/Scheduling/PhaseExecution.swift) and [Shell lifecycle and bounds](Support/Shell/README.md).
+Phase completion clears forwarded marks along its route and triggers another drain. Failed openings discard their queued body and release cleanup. Cancellation joins running work and the required closes, retaining execution and cleanup failures. Channels are pruned after their queue, running slot and forwarded set are empty. Admission bounds live Channels and pending work and reports overflow explicitly. The Shell owns resource permits and the result ledger. NodeClient.call uses the direct dispatcher with the same preparation, resource and cleanup contracts. See [phase execution](Support/Shell/Scheduling/PhaseExecution.swift) and [Shell lifecycle and bounds](Support/Shell/README.md).
 
 ## Directory layout
 
@@ -145,13 +175,14 @@ The module root owns the [Node, Action and State macros](ActionMacros.swift), Ac
 | ActionsContainer / ActionsFailure | Unique root, admission state, preparation credentials, execution workers, execution Shell and structured lifecycle errors. |
 | Composition: ActionsBusinessAssembly / ActionsBusinessBindings / ActionsUIFacades | Actions-owned service construction, makeBusiness factory and App State input binding; narrow public binding ports; helper objects retained by the root, not peer containers. |
 | Composition: CapabilityModules / Composition: BehaviorProtocolBindings / BehaviorAssembly | Generated app index, app-owned declarations, canonical function assembly, dual call projections and Tool receipt rules obtained from each generated App metatype. Connected surface installation travels with the binding created by the owning App assembly. |
-| [ActionLocalization](Support/Localization/ActionLocalization.swift) | Loads and validates per-language translations of declared function prose from the app-owned [string catalogs](Tree/README.md#static-resources). The build plugin packages native strings tables in the Actions target. State schemas and presentation text select the caller’s language from the same package. |
+| [ActionLocalization](Support/ActionLocalization.swift) | Loads and validates per-language translations of declared function prose from the app-owned [string catalogs](Tree/README.md#static-resources). The build plugin packages native strings tables in the Actions target. State schemas and presentation text select the caller’s language from the same package. |
 | Composition: ActionEndpoints | Instance-level composition of presentation, speech, camera and Task ports; no capability lookup/downcast. |
 | [Album](Tree/Album/README.md) | Collected media lookup, photo presentation and video playback in a Home window. |
 | [Camera](Tree/Camera/README.md) | Capture, camera control and the attachment-based settings album operation. |
 | [History](Tree/History/README.md) | Record queries, full reads, mutations, title jobs and archive change notifications. |
+| [Vision](Tree/Vision/README.md) | Native frame admission, single-flight pose inference, gaze, typed observations and joined session cleanup. |
 | [NexArm](Tree/NexArm/README.md) | Connection recovery, finite motion, manual control, person following from published pose observations, motor arbitration and actual feedback. |
-| [System root app](Tree/README.md) | Declares the App directory and GlobalState schema. The caller supplies GlobalState and applies set and unset through the session port. Wait runs on the source root Channel. Load and unload validate their arguments in Actions and apply them to the caller's session. `send` delivers peer messages through an injected port. The [execution Shell](Support/Shell/README.md) owns ordering, cancellation and settlement for scheduled Actions. |
+| [System root app](Tree/README.md) | Declares the App directory and GlobalState schema. The Channel supplies the PromptContext transaction for load, unload, set and unset. Wait runs on the source root Channel. `send` delivers peer messages through an injected port. The [execution Shell](Support/Shell/README.md) owns ordering, cancellation and settlement for scheduled Actions. |
 | [Speech](Tree/Speech/README.md) | Speaking policy, playback, listening, detection and native voice sessions. |
 | [Task](Tree/Task/README.md) | Foreground task State, lifecycle, recovery and task progress presentation. |
 | [UI](Tree/UI/README.md) | Callable presentation and interaction facades using UI-owned protocols. Generic GUI observations remain app-owned; feature observations live with their feature Apps. |
@@ -174,10 +205,19 @@ flowchart TB
     Assembly --> Catalog["Installed execution catalog"]
     Assembly --> Tree["CapabilityModules.tree · capability tree"]
     Tree --> Directory["ActionCapabilityDirectory · stateless projection"]
-    Caller["Caller"] -->|explicit selection and GlobalState| Directory
+    Directory --> Root["Canonical System root and Nodes"]
+    Caller["Caller"] -->|owns| Prompt["PromptTree"]
+    Prompt -->|explicit selection and GlobalState| Directory
+    Caller -->|navigate| Root
     Directory --> Context["Snapshot · sampled ActionTreePrompt, manifest and Tool contexts"]
     Context --> Caller
-    Caller -->|ActionCall or ToolCall| Prepare["Shell admission · ActionsContainer.prepare"]
+    Caller -->|register owner| Shell["Shared ActionShell"]
+    Shell --> Channel["RootChannel"]
+    Channel -->|retain prompt reference| Prompt
+    Channel -->|start| Round["Round"]
+    Round -->|context command| Prompt
+    Round -->|push| Prepare["Shell admission · ActionsContainer.prepare"]
+    Root -->|direct call| Prepare
     Catalog --> Prepare
     Prepare -->|scheduled phase and credential| Channels["ChannelTree · route and wait for readiness"]
     Prepare -->|direct call and credential| Direct["Direct Tool dispatcher"]
@@ -197,7 +237,7 @@ The [UI app entry](Tree/UI/UIActionApp.swift) publishes its identity, bundled in
 
 Macros emit canonical declarations and factories. CapabilityModules explicitly binds compiled business functions; there is no hot discovery/update. BehaviorAssembly validates definitions and canonical address uniqueness and projects every installed function into both Action and Tool registries. Both routes use the same implementation and catalog capacity of 256 functions. Missing required bindings, duplicate definitions, invalid metadata and capacity excess prevent configuration. Optional app capabilities are absent from the catalog when unbound. Catalog readers receive descriptors only, without handlers or mutation access. Every installed function is callable through the container. Actions owns scheduling, resources and business validation. The [overall lifecycle matrix](../README.md#action-lifecycle-responsibilities) describes their complete interaction.
 
-`prepare` resolves the call view, validates envelope shape and any explicitly supplied pure validator, resolves dynamic resources and budget, and retains the invocation behind a single-use PreparedAction. The credential is bound to the root's catalog revision. The [execution Shell](Support/Shell/README.md) owns Channel ordering, paired-phase dependencies and resource arbitration and supplies the resource execution context. `execute` consumes the credential, verifies a live permit for declared resources and rechecks current business conditions through the actual handler. The same FunctionExecutor validates inputs, deadlines, completion/report/value output and cancellation for both call protocols.
+`prepare` resolves the call view, validates envelope shape and any explicitly supplied pure validator, resolves dynamic resources and budget, and retains the invocation behind a single-use PreparedAction. The credential is bound to the root's catalog revision. The [execution Shell](Support/Shell/README.md) owns Channel ordering and paired-phase dependencies. Shared Execution arbitrates resources and supplies the resource execution context. `execute` consumes the credential, verifies a live permit for declared resources and rechecks current business conditions through the actual handler. The same FunctionExecutor validates inputs, deadlines, completion/report/value output and cancellation for both call protocols.
 
 Actions checks service availability, execution session/generation, native ownership, business preconditions and permits; it does not authorize role names. App State is shared and has no media-owner or per-State grant filter.
 
@@ -226,7 +266,7 @@ Effect-only handlers return Void and the execution layer emits a typed `.complet
 
 ## Limits and defaults
 
-[Root configuration](Config.swift) owns the per-container lifecycle limits above. [FunctionContracts configuration](Support/Contracts/Config.swift) owns the shared name, argument, snapshot, catalog and execution budget limits. [Execution Shell configuration](Support/Shell/Config.swift) owns scheduling capacity, resource budgets, result retention and observation defaults. Domain argument ranges and deadlines are defined by their capability declarations and validators, including the [Camera argument ranges](Tree/Camera/README.md#capture-settings-and-recording).
+[Root configuration](Config.swift) owns the per-container lifecycle limits above. [FunctionContracts configuration](Support/Contracts/Config.swift) owns the shared name, argument, snapshot, catalog and execution budget limits. [Execution configuration](Support/Execution/Config.swift) owns direct call and scheduling capacity, resource budgets, result retention and observation defaults. Domain argument ranges and deadlines are defined by their capability declarations and validators, including the [Camera argument ranges](Tree/Camera/README.md#capture-settings-and-recording).
 
 ## State summaries and detail queries
 

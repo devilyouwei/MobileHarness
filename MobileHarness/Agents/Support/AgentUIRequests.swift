@@ -150,7 +150,7 @@ struct AgentUIExecution {
     mutating func next(_ id: String, maximumCalls: Int) throws -> OutputEnvelope? {
         guard outputs[id]?.isEmpty == false else { return nil }
         guard let envelope = outputs[id]?.removeFirst() else { return nil }
-        if case .toolCall(let call) = envelope.output {
+        if case .nodeRequest(let call) = envelope.output {
             guard (callIDs[id]?.count ?? 0) < maximumCalls,
                 callIDs[id]?.insert(call.id).inserted == true
             else { throw CommunicationError.capacityExceeded }

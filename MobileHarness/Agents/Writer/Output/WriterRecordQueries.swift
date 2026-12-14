@@ -15,9 +15,9 @@ extension WriterAgent {
             let selectedWorkspaceID: String?
             let items: [WriterWorkspaceActivity.OpenWorkspace]
         }
-        let directory = actionDirectory
+        let tree = capabilityTree
         let facts = try await EditorStatePublication.reading(editorID: AgentTaskScope.writerEditorID) {
-            try await directory.readState(path: "Editor.openWorkspaces").facts
+            try await tree.node(Nodes.Editor.self).read(Nodes.Editor.States.openWorkspaces).facts
         }
         let state = try JSONDecoder().decode(OpenState.self, from: facts)
         let id = requests.keys.first

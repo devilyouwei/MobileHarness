@@ -100,10 +100,10 @@ public struct PlaybackFailure: Sendable {
     public let message: String
 }
 @State(fields: .reflected)
-struct PlaybackStatus: ActionStateReflecting {
-    let phase: String
-    let position: Double
-    let bufferedDuration: Double
+public struct PlaybackStatus: ActionStateReflecting {
+    public let phase: String
+    public let position: Double
+    public let bufferedDuration: Double
 }
 
 @Node(path: "Speech.Playback", doc: "Speech.Playback")
@@ -132,13 +132,12 @@ public final class SpeechPlaybackNode: CapabilityModule {
     @Event("failed") private var failed: Event<PlaybackFailure>
     @State(name: "volume") var volume: Double { facts.withLock { $0.volume } }
     @State(name: "status", type: PlaybackStatus.stateSchema)
-    func status() async throws -> MultimodalContextSnapshot {
+    public func status() async throws -> PlaybackStatus {
         let value = facts.withLock { $0 }
         let elapsed = value.elapsed + (value.started?.duration(to: .now) ?? .zero)
-        return try ActionStateProjection.snapshot(
-            PlaybackStatus(
-                phase: value.current == nil ? "idle" : value.started == nil ? "paused" : "playing",
-                position: elapsed / .seconds(1), bufferedDuration: await value.stream?.bufferedDuration ?? 0))
+        return PlaybackStatus(
+            phase: value.current == nil ? "idle" : value.started == nil ? "paused" : "playing",
+            position: elapsed / .seconds(1), bufferedDuration: await value.stream?.bufferedDuration ?? 0)
     }
     func began(_ id: PlaybackIdentity, stream: AudioStream, time: ContinuousClock.Instant) {
         facts.withLock {

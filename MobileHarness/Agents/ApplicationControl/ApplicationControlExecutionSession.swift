@@ -44,7 +44,7 @@ public actor ApplicationControlExecutionSession {
                             agent.outputs, publicationChannels: agent.descriptor.publicationChannels
                         ) { envelope in
                             do {
-                                if case .toolCall = envelope.output {
+                                if case .nodeRequest = envelope.output {
                                     _ = try await self.agent.executeTool(envelope, using: binding.execution)
                                 } else {
                                     _ = try await binding.route(envelope)

@@ -16,10 +16,10 @@ public enum NodeEventError: Error, Equatable {
 }
 
 /// A key carries no authority to publish on the installed instance.
-public struct EventKey<Value: Sendable>: Sendable {
+public struct NodeEventKey<Owner: NodeNamespace, Value: Sendable>: Sendable {
     public let path: ActionIdentifier
     public let delivery: EventDelivery
-    public init(_ path: ActionIdentifier, delivery: EventDelivery = .ordered(capacity: 32)) {
+    package init(_ path: ActionIdentifier, delivery: EventDelivery = .ordered(capacity: 32)) {
         self.path = path
         self.delivery = delivery
     }
@@ -31,14 +31,17 @@ public struct EventStream<Value: Sendable>: AsyncSequence, Sendable {
     fileprivate typealias Queue = AsyncThrowingStream<@Sendable () -> Value, any Error>
     public struct AsyncIterator: AsyncIteratorProtocol {
         fileprivate var base: Queue.Iterator
+        fileprivate var validate: (@Sendable () throws -> Void)?
         public mutating func next() async throws -> Value? {
             guard let makeValue = try await base.next() else { return nil }
+            try validate?()
             return makeValue()
         }
     }
     fileprivate let stream: Queue
     fileprivate let finish: @Sendable () -> Void
-    public func makeAsyncIterator() -> AsyncIterator { .init(base: stream.makeAsyncIterator()) }
+    var validate: (@Sendable () throws -> Void)?
+    public func makeAsyncIterator() -> AsyncIterator { .init(base: stream.makeAsyncIterator(), validate: validate) }
     public func cancel() { finish() }
 }
 
@@ -48,12 +51,12 @@ public final class Event<Value: Sendable>: Sendable {
         let yield: @Sendable (Value) -> Void
         let finish: @Sendable () -> Void
     }
-    private let key: EventKey<Value>
+    private let key: (path: ActionIdentifier, delivery: EventDelivery)
     private let sinks = Mutex<[UUID: Sink]?>([:])
     // Serialize producers separately so synchronous onTermination can safely detach a sink.
     private let sending = Mutex<Void>(())
 
-    public init(_ key: EventKey<Value>) { self.key = key }
+    public init<N>(_ key: NodeEventKey<N, Value>) { self.key = (key.path, key.delivery) }
 
     public func emit(_ value: Value) {
         sending.withLock { _ in
@@ -148,7 +151,7 @@ extension ActionCapabilityNode {
         return event
     }
 
-    public func listen<T>(_ key: EventKey<T>) throws -> EventStream<T> {
+    public func listen<N, T>(_ key: NodeEventKey<N, T>) throws -> EventStream<T> {
         let address = key.path.description
         let binding = try event(at: address)
         guard let source = binding.source as? Event<T> else {
@@ -157,7 +160,7 @@ extension ActionCapabilityNode {
         return try source.subscribe { $0 }
     }
 
-    public func listen(_ address: String) throws -> EventStream<any Sendable> {
+    package func listen(_ address: String) throws -> EventStream<any Sendable> {
         try event(at: address).erased()
     }
 }
@@ -170,7 +173,7 @@ public struct EventSelection<Output: Sendable>: Sendable {
             ActionCapabilityNode, EventStream<Output>.Queue.Continuation
         ) throws -> @Sendable () -> Void
 
-    public init<T>(_ key: EventKey<T>, _ wrap: @escaping @Sendable (T) -> Output) {
+    public init<N, T>(_ key: NodeEventKey<N, T>, _ wrap: @escaping @Sendable (T) -> Output) {
         let address = key.path.description
         path = address
         connect = { node, continuation in

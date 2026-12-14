@@ -13,8 +13,8 @@ public enum FunctionToken: Equatable, Sendable {
 public enum GenerationError: Error, Equatable, Sendable {
     case malformedMarkup, invalidUTF8, invalidEntity, incompleteDocument, closed, limitExceeded
     case unknownCapability, duplicateAlias, invalidParameters
-    /// A mount mutation must finish in emission order outside scheduled Action groups.
-    case mountedActionInsideGroup
+    /// A context command must finish in emission order outside scheduled Action groups.
+    case contextCommandInsideGroup
 }
 
 /// A rejected model invocation carries no executable path or arguments.
@@ -46,7 +46,9 @@ public enum GenerationEvent: Equatable, Sendable {
     case action(ActionCall)
     /// Code-generated execution, including natural-text presentation. Never model feedback.
     case runtimeAction(ActionCall)
-    case tool(ToolCall)
+    /// Literal presentation content. The role prepares a playback handle before creating an executable call.
+    case presentationText(String)
+    case tool(NodeInvocation)
 
     public var actionCall: ActionCall? {
         switch self {

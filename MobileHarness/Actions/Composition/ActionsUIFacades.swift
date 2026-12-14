@@ -20,7 +20,6 @@
             return ActionsUIFacades(
                 camera: camera, history: history, resources: controls.resources, bluetooth: controls.bluetooth,
                 settings: controls.settings, resourceOperations: controls.resourceOperations,
-                settingsOperations: controls.settingsOperations,
                 resourcesPresented: { controls.resources.acceptPresentedSnapshot() })
         }
     }

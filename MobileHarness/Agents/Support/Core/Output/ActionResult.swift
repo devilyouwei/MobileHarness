@@ -62,6 +62,9 @@ public struct ExecutionReceipt: Sendable {
         }
     }
 
+    /// Local-only delivery metadata. The journal already retains each terminal separately.
+    package var roundActions: [ActionResult] = []
+    package var isShellProgress = false
     public let payload: Payload
     public let sessionID: String
     public let causality: ExecutionCausality
@@ -89,7 +92,7 @@ public struct ActionResult: Codable, Sendable, Equatable {
     public let causality: ExecutionCausality
     public var inputID: String { causality.inputID }
     public var turn: AgentTurn? { causality.turn }
-    public let path: ActionPath
+    public let path: ActionIdentifier
     public let status: Status
     public let effect: Effect
     public let completion: AgentActionCompletion?
@@ -101,7 +104,7 @@ public struct ActionResult: Codable, Sendable, Equatable {
     }
 
     public init(
-        executionID: String?, owner: ExecutionOwner, path: ActionPath, causality: ExecutionCausality,
+        executionID: String?, owner: ExecutionOwner, path: ActionIdentifier, causality: ExecutionCausality,
         status: Status, effect: Effect, completion: AgentActionCompletion? = nil, failure: Failure? = nil,
         callID: String? = nil, roundID: String? = nil, invocation: ActionInvocationSnapshot? = nil
     ) {

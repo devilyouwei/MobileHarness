@@ -6,7 +6,7 @@
         let resources: ModelResourceInteractionWorkflow
         let resourceOperations: ModelResourcesClient
         let settings: SettingsFormController
-        let settingsOperations: ProviderSettingsClient
+        private let settingsOperations: ProviderSettingsClient
         let bluetooth: BluetoothInteractionWorkflow
         private let resourcesUI: UIModelResourcesContainer
 

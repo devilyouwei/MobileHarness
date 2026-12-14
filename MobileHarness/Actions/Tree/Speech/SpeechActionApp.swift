@@ -1,3 +1,4 @@
+import ExecutionRuntime
 import Foundation
 import FunctionContracts
 import PlatformKit
@@ -21,6 +22,8 @@ package final class SpeechEventNodes: Sendable {
     let synthesis: SpeechSynthesisNode
     let playback: SpeechPlaybackNode
     let runtime: SpeechRuntime
+    let nativeFunctions: [ActionFunction]
+    private let commands: Result<FunctionRegistry, any Error>
     package init() {
         let runtime = SpeechRuntime()
         self.runtime = runtime
@@ -28,6 +31,23 @@ package final class SpeechEventNodes: Sendable {
         playback = SpeechPlaybackNode(source: nil, runtime: runtime)
         synthesis = SpeechSynthesisNode(runtime: runtime)
         recognition = SpeechRecognitionNode(runtime: runtime)
+        let functions = recognition.nodeFunctions + synthesis.nodeFunctions + detection.nodeFunctions
+        nativeFunctions = functions
+        commands = Result { try FunctionRegistry(definitions: functions) }
+    }
+
+    /// Only the voice owner can bind the in-process grant. These handlers manage their own queues
+    /// and cannot claim scheduled resources through this direct path.
+    func client<N: NodeNamespace>(_ node: N.Type, context: ActionExecutionContext, grant: any Sendable) -> NodeClient<N>
+    {
+        NodeClient { [commands] request, output in
+            let function = try commands.get().definition(for: request.actionPath)
+            guard try function.requiredResources(for: request).isEmpty else { throw NodeError.unsupported }
+            let invocation = FunctionInvocation(
+                call: request, context: context, executionID: UUID().uuidString,
+                results: output, attachment: grant)
+            return try await FunctionExecutor.perform(invocation, definition: function)
+        }
     }
     func setDuplex(_ full: Bool) { runtime.update { $0.duplex = full ? "full" : "half" } }
 }
@@ -57,6 +77,9 @@ final class SpeechRuntime: Sendable {
             guard invocation.context.source == $0.inputSource,
                 invocation.context.sessionID == $0.session, let session = $0.input
             else { throw ActionHostError.unauthorized }
+            if let grant = invocation.attachment as? SpeechInputSession, grant !== session {
+                throw ActionHostError.scopeClosed
+            }
             return session
         }
     }
@@ -97,7 +120,7 @@ public final class SpeechActionApp: CapabilityModule, CompiledActionApp {
             + events.synthesis.nodeEvents
     }
     @State(name: "status")
-    var status: SpeechStatus { events?.runtime.status ?? .init() }
+    public var status: SpeechStatus { events?.runtime.status ?? .init() }
 
     private let policy: (any SpeakingPolicyAccess)?
     private let detection: SpeechDetectionNode
@@ -134,14 +157,37 @@ public final class SpeechActionApp: CapabilityModule, CompiledActionApp {
 
     public var definitions: [ActionFunction] {
         nodeFunctions.filter { function in
-            function.path == Self.setSpeakingDeclaration.path ? policy != nil : listenerSource != nil
-        } + playback.definitions
-            + (events.map { $0.recognition.nodeFunctions + $0.synthesis.nodeFunctions + detection.nodeFunctions } ?? [])
-            + [
-                SpeechListeningOperation.prepareListeningFunction(
-                    using: nativeGesture ?? UnavailableListeningGesture()),
-                SpeechDetectionOperation.detectionFunction(using: nativeDetection ?? UnavailableAudioDetection()),
-            ] + (listenerSource.map { [$0.updateFunction] } ?? [])
+            switch function.path.function {
+            case "setSpeaking": return policy != nil
+            case "setListening", "update": return listenerSource != nil
+            default: return true
+            }
+        } + playback.definitions + (events?.nativeFunctions ?? [])
+    }
+
+    @Action(name: "prepare", native: true, kind: .state, timeout: .seconds(5))
+    public func prepare(_ input: any FunctionInput, pressed: Bool) async throws {
+        guard let nativeGesture else { throw SpeechActionError.listeningUnavailable }
+        try await nativeGesture.prepareListening(pressed: pressed, invocation: input)
+    }
+
+    @Action(name: "runDetection", native: true, timeout: .seconds(120))
+    public func runDetection(_ input: any FunctionInput) async throws {
+        try ActionArguments(input.call).validateAllowedKeys([])
+        guard let nativeDetection else { throw SpeechActionError.listeningUnavailable }
+        try await nativeDetection.runDetection(invocation: input)
+    }
+
+    @Action(
+        name: "update", native: true,
+        parameters: [
+            .init("enabled", type: .boolean), .init("paused", type: .boolean), .init("revision"),
+            .init("cue", required: false), .init("volume", type: .number, required: false),
+            .init("hapticStyle", required: false), .init("hapticIntensity", type: .number, required: false),
+        ], timeout: .seconds(90))
+    public func update(_ input: any FunctionInput) async throws {
+        guard let listenerSource else { throw SpeechActionError.listeningUnavailable }
+        try await listenerSource.update(input)
     }
 
     public var appStates: [BoundAppState] {
@@ -168,9 +214,9 @@ public final class SpeechActionApp: CapabilityModule, CompiledActionApp {
             .init(name: "enabled", doc: "", type: .boolean),
             .init(name: "wakeCondition", doc: "", type: .optional(.string)),
         ]))
-    public func speaking() async throws -> MultimodalContextSnapshot {
+    public func speaking() async throws -> SpeakingPolicySnapshot {
         guard let policy else { throw ActionExecutionError.invalidInvocation }
-        return try await ActionStateProjection.snapshot(policy.speakingPolicy())
+        return try await policy.speakingPolicy()
     }
 
     @Action(
@@ -192,9 +238,9 @@ public final class SpeechActionApp: CapabilityModule, CompiledActionApp {
             .init(name: "paused", doc: "", type: .boolean),
             .init(name: "revision", doc: "", type: .integer),
         ]))
-    public func listening() async throws -> MultimodalContextSnapshot {
+    public func listening() async throws -> SpeechActions.ListeningPolicy {
         guard let listenerSource else { throw SpeechActionError.listeningUnavailable }
-        return try await ActionStateProjection.snapshot(listenerSource.listeningPolicy())
+        return try await listenerSource.listeningPolicy()
     }
 
     @Action(
@@ -203,13 +249,4 @@ public final class SpeechActionApp: CapabilityModule, CompiledActionApp {
         guard let listenerSource else { throw SpeechActionError.listeningUnavailable }
         try await listenerSource.setListening(invocation)
     }
-}
-
-private struct UnavailableListeningGesture: SpeechListeningGestureCapability {
-    func prepareListening(pressed: Bool, invocation: any FunctionInput) throws {
-        throw SpeechActionError.listeningUnavailable
-    }
-}
-private struct UnavailableAudioDetection: AudioDetectionCapability {
-    func runDetection(invocation: any FunctionInput) throws { throw SpeechActionError.listeningUnavailable }
 }

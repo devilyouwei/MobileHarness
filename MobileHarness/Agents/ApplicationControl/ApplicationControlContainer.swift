@@ -105,7 +105,6 @@
             environmentInputs.report(category, value: value, modelName: modelName)
         }
         var modelResourcesWorkflow: any ModelResourcesOperating { facades.resourceOperations }
-        var settingsWorkflow: any SettingsOperating { facades.settingsOperations }
         public var modelResources: ModelResourcesState { resourcesUI.state }
         public var modelResourceControls: any ModelResourcesControlling { facades.resources }
         public var settings: SettingsState { settingsUI.state }

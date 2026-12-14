@@ -11,19 +11,19 @@ extension AssistantChatWorker {
     func executeNativeTool(_ envelope: OutputEnvelope, using consumer: AgentExecutionPort) async throws
         -> OutputExecutionResult
     {
-        let outcome = try await consumer.callTool(envelope)
+        let outcome = try await consumer.call(envelope)
         try await acceptDirectToolReply(outcome, envelope: envelope)
         return outcome
     }
 
     func acceptDirectToolReply(_ outcome: OutputExecutionResult, envelope: OutputEnvelope) async throws {
-        guard case .toolCall(let call) = envelope.output,
+        guard case .nodeRequest(let call) = envelope.output,
             envelope.source == descriptor.id, outcome.source == envelope.source,
             outcome.inputID == envelope.inputID, outcome.sequence == envelope.sequence,
             outcome.tool.map({ $0.callID == call.id }) ?? (outcome.failure != nil)
         else { throw CommunicationError.unauthorized }
         guard let round = envelope.roundID else {
-            if call.toolPath == Self.playbackVolume.path {
+            if call.path == Self.playbackVolume.path {
                 try settlePlaybackVolume(callID: call.id, outcome: outcome, envelope: envelope)
             }
             return

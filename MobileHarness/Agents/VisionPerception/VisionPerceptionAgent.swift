@@ -1,3 +1,4 @@
+import Actions
 import AgentCore
 import Foundation
 import Gateway
@@ -36,9 +37,9 @@ public actor VisionPerceptionAgent: Agent {
     // MARK: - Registration
 
     public static func runtimeCapabilities() throws -> CapabilityRegistry {
-        try CameraCaptureWorkflow.runtimeCapabilities(PoseInferenceWorkflow.runtimeCapabilities()).adding(
+        try CameraCaptureWorkflow.runtimeCapabilities(VisionEventInput.runtimeCapabilities()).adding(
             internalTools: [
-                InternalTool(path: "Camera.performAlbum")
+                InternalTool(Nodes.Camera.Members.performAlbum)
             ])
     }
 
@@ -59,7 +60,7 @@ public actor VisionPerceptionAgent: Agent {
             category: configuration.category, publicationChannels: configuration.communication.publicationChannels,
             id: configuration.agentID, name: "VisionPerception",
             inputs: configuration.inputKinds, executionContracts: configuration.executionFeedback,
-            outputs: [.communication, .toolCall, .control],
+            outputs: [.communication, .nodeRequest, .control],
             capabilities: try Self.runtimeCapabilities())
         taskCoordinator = AgentFixedTaskCoordinator(context: self.contextRepository)
         self.sessionID = sessionID

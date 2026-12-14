@@ -286,11 +286,12 @@ func albumUIRequestsExecuteThroughPhotographerAndGateway() async throws {
     let policy = try CommunicationPolicy(
         contracts: AgentContracts.communication, configurations: AgentConfigurations.all())
     let inputs = AgentPeerTransport(manager: manager, policy: policy)
-    let binding = try BehaviorProtocolBindings.bind(PhotoAlbumActions.function(using: service))
+    let binding = try BehaviorProtocolBindings.bind(
+        #require(CameraActionApp(nativeAlbum: service).definitions.first { $0.path.function == "performAlbum" }))
     let gateway = await AgentOutputRouter(
         manager: manager, requests: inputs,
-        tools: try ToolRegistry(modules: [AlbumTools(definitions: [binding])]),
-        actions: ChannelScheduler(registry: try ActionRegistry(definitions: [])),
+        tools: try DirectFixture(modules: [AlbumTools(definitions: [binding])]),
+        actions: ChannelScheduler(registry: try ScheduledFixture(definitions: [])),
         policy: policy, sink: { _ in })
     let session = VisionPerceptionExecutionSession(
         manager: manager, output: gateway,
@@ -311,7 +312,7 @@ func albumUIRequestsExecuteThroughPhotographerAndGateway() async throws {
     try await records.shutdown()
 }
 
-private struct AlbumTools: ToolModule { let definitions: [ActionBinding] }
+private struct AlbumTools: FixtureRoutes { let definitions: [ActionBinding] }
 
 @Test @MainActor func albumVoicePagesFilterBeforeCountingAndBindCursorToKind() async throws {
     struct Page: Decodable {

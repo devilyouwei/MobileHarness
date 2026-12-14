@@ -96,9 +96,7 @@ public enum AgentConfigurations {
     }
 
     /// The role's Actions prompt selection: startup paths, dynamic capacity and eviction tie-break.
-    typealias ActionContext = AgentPromptSelection.Configuration
-
-    static func actionContext(named role: String) throws -> ActionContext {
+    static func promptConfiguration(named role: String) throws -> PromptSelection.Configuration {
         try resource(named: role).actions
     }
 
@@ -108,7 +106,7 @@ public enum AgentConfigurations {
         let id: String
         let category: AgentCategory
         let communication: CommunicationDeclaration
-        let actions: ActionContext
+        let actions: PromptSelection.Configuration
         fileprivate struct Key: CodingKey {
             let stringValue: String
             var intValue: Int? { nil }
@@ -135,7 +133,7 @@ public enum AgentConfigurations {
                 channels: fields.decode([String: AgentChannelBinding].self, forKey: .channels),
                 contracts: AgentContracts.communication)
             try AgentContracts.validateBundledPeerChannels(communication, role: role)
-            actions = try fields.decode(ActionContext.self, forKey: .actions)
+            actions = try fields.decode(PromptSelection.Configuration.self, forKey: .actions)
             guard ActionIdentifier.validName(id) else { throw AgentConfigurationError.invalidFormat }
             try communication.validate(contracts: AgentContracts.communication, agentID: .init(rawValue: id))
         }

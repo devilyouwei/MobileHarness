@@ -68,6 +68,7 @@ public final class ActionAdmissionTicket: Sendable {
 
 /// Agent → Action invocation admitted through the Actions execution engine.
 public struct ScheduledAction: Sendable {
+    package var roundResults: RoundResults?
     public let scope: CallScope?
     public var channel: String { call.actionPath.nodePath }
     public let execution: FunctionInvocation
@@ -116,6 +117,7 @@ public struct ScheduledAction: Sendable {
             scope: scope,
             admissionTicket: admissionTicket)
         copy.rootChannelID = rootChannelID
+        copy.roundResults = roundResults
         return copy
     }
 }

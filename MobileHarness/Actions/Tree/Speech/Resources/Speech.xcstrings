@@ -357,6 +357,57 @@
           }
         }
       }
+    },
+    "prepare.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prepare or release listening for a press gesture."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "根据按压手势准备或释放监听。"
+          }
+        }
+      }
+    },
+    "runDetection.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Run the attached speech detection session."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "执行所附的语音检测会话。"
+          }
+        }
+      }
+    },
+    "update.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apply the current listening revision and optional sound and haptic feedback."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "应用当前版本的监听状态及可选的声音和触觉反馈。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

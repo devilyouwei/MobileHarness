@@ -80,18 +80,18 @@ private func preparedSpeech(
         .init(synthesis: SynthesisFixture(probe: probe, producesAudio: producesAudio), store: store))
     let audioID = try await agent.prepare(text: text, input: input)
     let call = ActionCall(
-        actionPath: ActionPath(domain: "Speech", module: "Playback", function: "speak"),
+        actionPath: ActionIdentifier(domain: "Speech", module: "Playback", function: "speak"),
         parameters: ["audioID": audioID])
     return (
         agent, store, SpeechPlayback(store: store),
-        ActionInvocation(source: .assistant, input: input, call: call)
+        FunctionInvocation(source: .assistant, input: input, call: call)
     )
 }
 
 @Test(.actionCatalog) func voiceGatewaysRoundTripThroughSayAndPrint() async throws {
     let manager = AgentManager()
     let agent = try AssistantAgent(
-        actionSessions: try publicActionSessions(),
+        promptRegistry: try publicPromptRegistry(),
         chat: FixedTextChat(text: "固定回复"),
         context: try AgentContextRepository(
             agent: AgentID(rawValue: "assistant"), scope: UUID().uuidString, state: AssistantContextState())
@@ -112,19 +112,19 @@ private func preparedSpeech(
     let playback = SpeechPlayback(store: store)
     let scheduler = ChannelScheduler(
         registry: try testActionRegistry(handlers: [
-            ActionPath(domain: "Speech", module: "Playback", function: "speak"): { invocation in
+            ActionIdentifier(domain: "Speech", module: "Playback", function: "speak"): { invocation in
                 try await playback.play(invocation) { audio, _ in
                     while let frame = try await audio.next() { await probe.played(frame) }
                 }
             },
-            ActionPath(domain: "Avatar", module: "", function: "print"): { invocation in
+            ActionIdentifier(domain: "Avatar", module: "", function: "print"): { invocation in
                 try await CaptionControl(
                     updates: ClosureAvatarUpdates(onText: { text, _ in await probe.displayed(text) })
                 ).print(invocation: invocation)
             },
         ])
     ) { await resultDelivery.deliverActionResult($0) }
-    let tools = ToolRegistry()
+    let tools = DirectFixture()
     let response = await AgentOutputRouter(
         manager: manager, requests: gateway, tools: tools, actions: scheduler, policy: policy
     ) { _ in }
@@ -144,7 +144,7 @@ private func preparedSpeech(
     for await envelope in fixtureOutputs(agent) {
         #expect(envelope.sessionID == sessionID)
         if case .actionCall(let token) = envelope.output { tokens.append(token.actionPath.function) }
-        if case .toolCall(let token) = envelope.output { tokens.append(token.toolPath) }
+        if case .nodeRequest(let token) = envelope.output { tokens.append(token.path) }
         try await response.dispatch(envelope)
         if envelope.output == .control("agent.finished") { break }
     }
@@ -162,7 +162,7 @@ private func preparedSpeech(
 @Test(.actionCatalog) func partialRecognitionNeverSubmitsAgentInput() async throws {
     let manager = AgentManager()
     let agent = try AssistantAgent(
-        actionSessions: try publicActionSessions(),
+        promptRegistry: try publicPromptRegistry(),
         chat: FixedTextChat(),
         context: try AgentContextRepository(
             agent: AgentID(rawValue: "assistant"), scope: UUID().uuidString, state: AssistantContextState())
@@ -195,13 +195,12 @@ private func preparedSpeech(
 
 @Test(.actionCatalog) func cancellingDuringPlaybackDoesNotDeliverLaterAudio() async throws {
     let manager = AgentManager()
-    try await manager.register(
-        AssistantAgent(
-            actionSessions: try publicActionSessions(),
-            chat: FixedTextChat(),
-            context: try AgentContextRepository(
-                agent: AgentID(rawValue: "assistant"), scope: UUID().uuidString, state: AssistantContextState())
-        ))
+    let fixture = try AssistantAgent(
+        promptRegistry: try publicPromptRegistry(),
+        chat: FixedTextChat(),
+        context: try AgentContextRepository(
+            agent: AgentID(rawValue: "assistant"), scope: UUID().uuidString, state: AssistantContextState()))
+    try await manager.register(ActionFeedbackReceiver(descriptor: fixture.descriptor))
     let probe = VoiceProbe()
     let input = AgentInput(
         id: UUID().uuidString, sessionID: UUID().uuidString, payload: .text("你好"))
@@ -209,7 +208,7 @@ private func preparedSpeech(
     let entered = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingOldest(1))
     let actions = ChannelScheduler(
         registry: try testActionRegistry(handlers: [
-            ActionPath(domain: "Speech", module: "Playback", function: "speak"): { invocation in
+            ActionIdentifier(domain: "Speech", module: "Playback", function: "speak"): { invocation in
                 try await playback.play(invocation) { audio, _ in
                     while let frame = try await audio.next() {
                         entered.continuation.yield(())
@@ -218,12 +217,18 @@ private func preparedSpeech(
                     }
                 }
             }
-        ]))
+        ]), deliverResult: { _ in .accepted })
     let responses = await AgentOutputRouter(
         manager: manager, requests: AgentPeerTransport(manager: manager),
-        tools: ToolRegistry(), actions: actions
+        tools: DirectFixture(), actions: actions
     ) { _ in }
-    try await responses.dispatch(invocation.testEnvelope)
+    let original = invocation.testEnvelope
+    let round = UUID().uuidString
+    try await responses.dispatch(
+        .init(source: .assistant, context: original.context, output: .roundStarted(round), roundID: round))
+    let scheduled = OutputEnvelope(
+        source: .assistant, context: original.context, output: original.output, roundID: round)
+    try await responses.dispatch(scheduled)
     var iterator = entered.stream.makeAsyncIterator()
     _ = await iterator.next()
     await store.cancel(sessionID: input.sessionID)
@@ -237,7 +242,7 @@ private func preparedSpeech(
 @Test(.actionCatalog) func longVoiceTurnRecognizesChunksButSubmitsOnlyOnce() async throws {
     let manager = AgentManager()
     let agent = try AssistantAgent(
-        actionSessions: try publicActionSessions(),
+        promptRegistry: try publicPromptRegistry(),
         chat: FixedTextChat(),
         context: try AgentContextRepository(
             agent: AgentID(rawValue: "assistant"), scope: UUID().uuidString, state: AssistantContextState())
@@ -350,7 +355,7 @@ private struct LiveRecognitionFixture: SpeechRecognitionCapability {
 @Test(.actionCatalog) func livePreviewArrivesBeforeEndpointAndDoesNotTriggerAgent() async throws {
     let manager = AgentManager()
     let agent = try AssistantAgent(
-        actionSessions: try publicActionSessions(),
+        promptRegistry: try publicPromptRegistry(),
         chat: FixedTextChat(),
         context: try AgentContextRepository(
             agent: AgentID(rawValue: "assistant"), scope: UUID().uuidString, state: AssistantContextState())
@@ -479,9 +484,9 @@ func textActionsRejectInvalidParametersBeforeSideEffects(_ text: String?) async 
     let input = AgentInput(
         id: UUID().uuidString, sessionID: UUID().uuidString, payload: .text("request"))
     let call = ActionCall(
-        actionPath: ActionPath(domain: "Avatar", module: "", function: "print"),
+        actionPath: ActionIdentifier(domain: "Avatar", module: "", function: "print"),
         parameters: text.map { ["text": $0] } ?? [:])
-    let invocation = ActionInvocation(source: .assistant, input: input, call: call)
+    let invocation = FunctionInvocation(source: .assistant, input: input, call: call)
     await #expect(throws: UIActions.PresentationError.invalidText) {
         try await CaptionControl(
             updates: ClosureAvatarUpdates(onText: { value, _ in await probe.displayed(value)
@@ -508,7 +513,7 @@ func textActionsRejectInvalidParametersBeforeSideEffects(_ text: String?) async 
         while let frame = try await audio.next() { await probe.played(frame) }
     }
     let call = expectedActionCall(name: "print", parameters: ["text": text])
-    let display = ActionInvocation(source: .assistant, input: input, call: call)
+    let display = FunctionInvocation(source: .assistant, input: input, call: call)
     try await CaptionControl(updates: ClosureAvatarUpdates(onText: { value, _ in await probe.displayed(value) })).print(
         invocation: uiActionInvocation(display))
     #expect(await probe.spokenText == [text])
@@ -524,9 +529,9 @@ func expressionsRejectInvalidEmotionBeforePresentation(_ emotion: String?) async
     let input = AgentInput(
         id: UUID().uuidString, sessionID: UUID().uuidString, payload: .text("request"))
     let call = ActionCall(
-        actionPath: ActionPath(domain: "Expression", module: "", function: "express"),
+        actionPath: ActionIdentifier(domain: "Expression", module: "", function: "express"),
         parameters: emotion.map { ["emotion": $0] } ?? [:])
-    let invocation = ActionInvocation(source: .assistant, input: input, call: call)
+    let invocation = FunctionInvocation(source: .assistant, input: input, call: call)
     await #expect(throws: UIActions.ExpressionError.invalidEmotion) {
         try await ExpressionActionApp(
             presentation: ClosureExpressionPort(onPresent: { value, _ in
@@ -541,9 +546,9 @@ func expressionsRejectInvalidEmotionBeforePresentation(_ emotion: String?) async
     let input = AgentInput(
         id: UUID().uuidString, sessionID: UUID().uuidString, payload: .text("request"))
     let call = ActionCall(
-        actionPath: ActionPath(domain: "Expression", module: "", function: "express"),
+        actionPath: ActionIdentifier(domain: "Expression", module: "", function: "express"),
         parameters: ["emotion": "happy"])
-    let invocation = ActionInvocation(source: .assistant, input: input, call: call)
+    let invocation = FunctionInvocation(source: .assistant, input: input, call: call)
     await #expect(throws: CancellationError.self) {
         try await ExpressionActionApp(
             presentation: ClosureExpressionPort(onPresent: { _, _ in throw CancellationError() }, onRestore: { _ in })
@@ -557,7 +562,7 @@ func expressionPreservesSemanticIdentifier(_ emotion: UIActions.Emotion) async t
     let input = AgentInput(
         id: UUID().uuidString, sessionID: UUID().uuidString, payload: .text("request"))
     let call = expectedActionCall(name: "express", parameters: ["emotion": emotion.rawValue])
-    let invocation = ActionInvocation(source: .assistant, input: input, call: call)
+    let invocation = FunctionInvocation(source: .assistant, input: input, call: call)
     try await ExpressionActionApp(
         presentation: ClosureExpressionPort(onSet: { value, _ in await probe.displayed(value.rawValue) })
     ).setExpression(invocation: invocation)
@@ -670,9 +675,9 @@ func speechPerceptionRoutesOnlyFinalAndRejectsAfterStop() async throws {
         speechDetection: { (3, 0.5) }, eventNodes: nodes, context: context)
     let assembly = try BehaviorAssembly(capabilityModules: [SpeechActionApp(events: nodes)])
     let root = try CapabilityModules.tree(for: assembly)
-    let partials = try root.listen(SpeechRecognitionNode.Events.partial)
-    let results = try root.listen(SpeechRecognitionNode.Events.finalResult)
-    let stops = try root.listen(SpeechRecognitionNode.Events.stopped)
+    let partials = try root.listen(Speech.Recognition.Events.partial)
+    let results = try root.listen(Speech.Recognition.Events.finalResult)
+    let stops = try root.listen(Speech.Recognition.Events.stopped)
     try await manager.register(assistant, sessionID: session)
     await assistant.start()
     try await manager.register(speech, sessionID: session)
@@ -680,7 +685,7 @@ func speechPerceptionRoutesOnlyFinalAndRejectsAfterStop() async throws {
     let observed = AsyncStream<AgentInput>.makeStream(bufferingPolicy: .bufferingOldest(8))
     let captions = VoiceProbe()
     let scheduler = ChannelScheduler(registry: try testActionRegistry(handlers: [:]))
-    let tools = ToolRegistry()
+    let tools = DirectFixture()
     try await tools.registerCompletion("Avatar.setVoiceState") { invocation in
         try await VoiceIndicator(updates: ClosureAvatarUpdates(onVoiceState: { _, _ in })).setVoiceState(
             invocation: invocation)
@@ -823,7 +828,7 @@ func speechPerceptionRoutesOnlyFinalAndRejectsAfterStop() async throws {
     let call = ActionCall(
         actionPath: .init(domain: "Avatar", module: "", function: "setTranscript"),
         parameters: ["text": ""])
-    let invocation = ActionInvocation(source: .speechPerception, input: input, call: call)
+    let invocation = FunctionInvocation(source: .speechPerception, input: input, call: call)
     try await CaptionControl(
         updates: ClosureAvatarUpdates(onTranscript: { value, _ in
             await probe.displayed(value)
@@ -845,7 +850,8 @@ func speechPerceptionRoutesOnlyFinalAndRejectsAfterStop() async throws {
                     Issue.record("Invalid caption reached presentation")
                 })
             ).setTranscript(
-                invocation: uiActionInvocation(ActionInvocation(source: .speechPerception, input: input, call: invalid))
+                invocation: uiActionInvocation(
+                    FunctionInvocation(source: .speechPerception, input: input, call: invalid))
             )
         }
     }
@@ -1348,17 +1354,17 @@ func speechRecognitionFailureReportsAndNextUtteranceStillPublishes(failsAtFinish
                 failed = true
                 events.continuation.yield("error")
             }
-            if case .toolCall(let call) = envelope.output {
-                if call.toolPath == "Avatar.finishTranscript" { observed.withLock { $0.sealed += 1 } }
-                if call.toolPath == "UI.Toast.show", let text = call.arguments["text"] {
+            if case .nodeRequest(let call) = envelope.output {
+                if call.path == "Avatar.finishTranscript" { observed.withLock { $0.sealed += 1 } }
+                if call.path == "UI.Toast.show", let text = call.arguments["text"] {
                     observed.withLock { $0.notices.append(text) }
                     failed = true
                     events.continuation.yield("notice")
                 }
-                if call.toolPath == "Expression.express", let emotion = call.arguments["emotion"] {
+                if call.path == "Expression.express", let emotion = call.arguments["emotion"] {
                     observed.withLock { $0.expressions.append(emotion) }
                 }
-                if call.toolPath == "Avatar.setVoiceState", let state = call.arguments["state"] {
+                if call.path == "Avatar.setVoiceState", let state = call.arguments["state"] {
                     observed.withLock { $0.displays.append(state) }
                     if failed && state == "listening" {
                         failed = false
@@ -1455,8 +1461,8 @@ private actor PerceptionListeningProbe {
         {
             finalRoots.append(envelope.inputMetadata.rootID)
         }
-        guard case .toolCall(let call) = envelope.output,
-            call.toolPath == "Speech.update",
+        guard case .nodeRequest(let call) = envelope.output,
+            call.path == "Speech.update",
             let enabled = call.arguments["enabled"].flatMap(Bool.init),
             let paused = call.arguments["paused"].flatMap(Bool.init),
             let revision = call.arguments["revision"].flatMap(UInt64.init)
@@ -1966,7 +1972,7 @@ func speechRolesOwnIndependentIslandsAndJoinShutdown(initiallyUnavailable: Bool)
     try await synthesis.configure(.init(synthesis: SynthesisFixture(probe: VoiceProbe()), store: AudioCache()))
     try await manager.register(perception)
     let assistant = try AssistantAgent(
-        actionSessions: publicActionSessions(), speechOutput: synthesis, chat: FixedTextChat(),
+        promptRegistry: publicPromptRegistry(), speechOutput: synthesis, chat: FixedTextChat(),
         context: AgentContextRepository(agent: .assistant, scope: UUID().uuidString, state: AssistantContextState()))
     try await manager.register(assistant)
     try await manager.start(perception.descriptor.id)
@@ -2452,7 +2458,7 @@ func speechFactsTravelOneWayThroughGatewayEvents() async throws {
     let input = AgentPeerTransport(manager: manager, policy: policy)
     let scheduler = ChannelScheduler(registry: try testActionRegistry(handlers: [:]))
     let output = await AgentOutputRouter(
-        manager: manager, requests: input, tools: ToolRegistry(), actions: scheduler, policy: policy, sink: { _ in })
+        manager: manager, requests: input, tools: DirectFixture(), actions: scheduler, policy: policy, sink: { _ in })
     _ = try await output.bindOutput(for: assistant)
     try await speech.bind(output.messaging(for: .speechPerception))
     try await speech.start()
@@ -2518,20 +2524,56 @@ private actor WakeTranscriptionFixture: SpeechRecognitionCapability {
     }
 }
 
-@Test func wakeNameThreeTakesCorrectSpellingCancelAndRestore() async throws {
+func fixtureWakeNames(
+    name: String = "Alo", revision: UUID = UUID(), wake: Bool = true, interrupt: Bool = true,
+    reply: UUID? = nil, timeout: Int = 60
+) async throws -> NodeClient<Speech.WakeName> {
+    try await fixtureWakeNode(
+        name: name, revision: revision, wake: wake, interrupt: interrupt, reply: reply, timeout: timeout
+    ).client()
+}
+
+func fixtureWakeNode(
+    name: String, revision: UUID, wake: Bool = true, interrupt: Bool = true,
+    reply: UUID?, timeout: Int = 60
+) async throws -> SpeechWakeNameNode {
+    let store = try MemoryDocumentStore<WakeNameProfile?>(maximumBytes: 2 * 1024 * 1024)
+    let frame = [Float(1)] + Array(repeating: Float.zero, count: 319)
+    var profile = WakeNameProfile(
+        name: name, wakeWhenCalled: wake, interruptWhenCalled: interrupt,
+        templates: Array(repeating: Array(repeating: frame, count: 8), count: 3))
+    profile.revision = revision
+    if let reply { profile.reply = .init(text: "I'm here.", fileID: reply) }
+    _ = try await store.replace(profile)
+    let settings = try MemoryDocumentStore<Int>(maximumBytes: 256)
+    _ = try await settings.replace(timeout)
+    let node = await SpeechWakeNameNode(
+        WakeNameEnrollment(store: store, recognition: WakeTranscriptionFixture(), provider: nil, timeoutStore: settings)
+    )
+    try await node.recoverReplyFiles()
+    return node
+}
+
+@Test(.timeLimit(.minutes(1))) func wakeNameThreeTakesCorrectSpellingCancelAndRestore() async throws {
     let store = try MemoryDocumentStore<WakeNameProfile?>(maximumBytes: 2 * 1024 * 1024)
     let recognition = WakeTranscriptionFixture()
     let files = try MemoryFileStore()
     let owner = WakeNameEnrollment(
         store: store, recognition: recognition, provider: WakeEncoderFixture(),
         synthesis: SynthesisFixture(probe: VoiceProbe()), files: files)
+    let names = await SpeechWakeNameNode(owner)
+    let settings = try await names.client(editorSession: "editor")
+    let reader = try await names.client()
+    let profileChanges = try await reader.observe(Speech.WakeName.States.profile)
+    var profiles = profileChanges.makeAsyncIterator()
+    #expect(try await profiles.next()?.name == nil)
     let id = UUID()
-    _ = try await owner.handle(.open(id))
+    _ = try await SpeechWakeNameNode.submit(.open(id), using: settings)
     await #expect(throws: WakeNameFailure.self) {
-        try await owner.handle(.save(id, "Alo", wake: true, interrupt: true))
+        try await SpeechWakeNameNode.submit(.save(id, "Alo", wake: true, interrupt: true), using: settings)
     }
     let token = UUID()
-    let updates = try #require(try await owner.handle(.begin(id, run: token)).updates)
+    let updates = try #require(try await SpeechWakeNameNode.submit(.begin(id, run: token), using: settings).updates)
     let observed = Mutex([WakeNameProgress]())
     let observer = Task {
         for try await update in updates { observed.withLock { $0.append(update) } }
@@ -2575,9 +2617,13 @@ private actor WakeTranscriptionFixture: SpeechRecognitionCapability {
     #expect(observed.withLock { $0.contains { $0.pending > 0 && $0.accepted == 1 } })
     #expect(observed.withLock { $0.last?.suggestion == "Aloe" })
     #expect(try await owner.profile() == nil)
-    _ = try await owner.handle(.save(id, "Alo", wake: true, interrupt: true))
+    _ = try await SpeechWakeNameNode.submit(.save(id, "Alo", wake: true, interrupt: true), using: settings)
     let original = try #require(try await owner.profile())
     let originalReply = try #require(original.reply)
+    let published = try #require(try await profiles.next())
+    #expect(published.name == "Alo" && published.revision == original.revision.uuidString)
+    #expect(published.replyFileID == originalReply.fileID.uuidString)
+    await profileChanges.cancel()
     #expect(try await PersistentAudioFile.read(originalReply.fileID, from: files).sampleRate == 16000)
     #expect(original.templates.count == 3 && original.templates.allSatisfy { (9...11).contains($0.count) })
     for previous in [false, true] {
@@ -2591,34 +2637,37 @@ private actor WakeTranscriptionFixture: SpeechRecognitionCapability {
     let restored = WakeNameEnrollment(
         store: store, recognition: recognition, provider: nil, synthesis: SynthesisFixture(probe: VoiceProbe()),
         files: files)
-    let opening = try await restored.handle(.open(id))
+    let restoredSettings = try await SpeechWakeNameNode(restored).client(editorSession: "restored")
+    let opening = try await SpeechWakeNameNode.submit(.open(id), using: restoredSettings)
     #expect(opening.name == "Alo" && opening.wakeWhenCalled && opening.interruptWhenCalled)
     let replacement = UUID()
-    _ = try await restored.handle(.begin(id, run: replacement))
-    _ = try await restored.handle(.cancel(id, run: replacement))
+    _ = try await SpeechWakeNameNode.submit(.begin(id, run: replacement), using: restoredSettings)
+    _ = try await SpeechWakeNameNode.submit(.cancel(id, run: replacement), using: restoredSettings)
     await #expect(throws: WakeNameFailure.self) { try await restored.activeRun() }
     await #expect(throws: WakeNameFailure.self) {
-        try await restored.handle(.save(id, "Partial", wake: true, interrupt: false))
+        try await SpeechWakeNameNode.submit(.save(id, "Partial", wake: true, interrupt: false), using: restoredSettings)
     }
-    _ = try await restored.handle(.close(id))
+    _ = try await SpeechWakeNameNode.submit(.close(id), using: restoredSettings)
     #expect(try await restored.profile()?.revision == original.revision)
-    _ = try await restored.handle(.open(id))
+    _ = try await SpeechWakeNameNode.submit(.open(id), using: restoredSettings)
     for (wake, interrupt) in [(false, true), (true, false), (false, false)] {
-        _ = try await restored.handle(.save(id, "Alo", wake: wake, interrupt: interrupt))
+        _ = try await SpeechWakeNameNode.submit(
+            .save(id, "Alo", wake: wake, interrupt: interrupt), using: restoredSettings)
         let profile = try #require(try await restored.profile())
         #expect(profile.reply?.fileID == originalReply.fileID)
         #expect(profile.name == "Alo" && profile.templates == original.templates)
         #expect(profile.wakeWhenCalled == wake && profile.interruptWhenCalled == interrupt)
         #expect(profile.matchesName == (wake || interrupt))
-        _ = try await restored.handle(.open(id))
+        _ = try await SpeechWakeNameNode.submit(.open(id), using: restoredSettings)
     }
     #expect(try await restored.profile()?.matchesName == false)
-    _ = try await restored.handle(.save(id, "Alo", wake: true, interrupt: true, replyText: "Ready"))
+    _ = try await SpeechWakeNameNode.submit(
+        .save(id, "Alo", wake: true, interrupt: true, replyText: "Ready"), using: restoredSettings)
     let replacementReply = try #require(try await restored.profile()?.reply)
     #expect(replacementReply.fileID != originalReply.fileID && replacementReply.text == "Ready")
     #expect(try await files.info(originalReply.fileID.uuidString + ".wav") == nil)
-    _ = try await restored.handle(.open(id))
-    _ = try await restored.handle(.delete(id))
+    _ = try await SpeechWakeNameNode.submit(.open(id), using: restoredSettings)
+    _ = try await SpeechWakeNameNode.submit(.delete(id), using: restoredSettings)
     #expect(try await files.info(replacementReply.fileID.uuidString + ".wav") == nil)
     #expect(try await restored.profile() == nil)
 }
@@ -2628,10 +2677,12 @@ private actor WakeTranscriptionFixture: SpeechRecognitionCapability {
     let owner = WakeNameEnrollment(
         store: store, recognition: RecognitionFixture(text: "Alo", includeFinal: true), provider: WakeEncoderFixture(),
         synthesis: SynthesisFixture(probe: VoiceProbe()), files: try MemoryFileStore())
+    let settings = try await SpeechWakeNameNode(owner).client(editorSession: "editor")
     let editor = UUID()
-    _ = try await owner.handle(.open(editor))
+    _ = try await SpeechWakeNameNode.submit(.open(editor), using: settings)
     let first = UUID()
-    let abandoned = try #require(try await owner.handle(.begin(editor, run: first)).updates)
+    let abandoned = try #require(
+        try await SpeechWakeNameNode.submit(.begin(editor, run: first), using: settings).updates)
     let old = try await WakeNameCapture(
         owner: owner, run: first, vad: EndpointPCMVoiceActivity(), windows: 3, threshold: 0.65)
     func speak(_ capture: WakeNameCapture) async throws {
@@ -2640,13 +2691,13 @@ private actor WakeTranscriptionFixture: SpeechRecognitionCapability {
         }
     }
     try await speak(old)
-    _ = try await owner.handle(.cancel(editor, run: first))
+    _ = try await SpeechWakeNameNode.submit(.cancel(editor, run: first), using: settings)
     for try await _ in abandoned {}
     let next = UUID()
-    let updates = try #require(try await owner.handle(.begin(editor, run: next)).updates)
+    let updates = try #require(try await SpeechWakeNameNode.submit(.begin(editor, run: next), using: settings).updates)
     try await speak(old)
     await old.stop()
-    _ = try await owner.handle(.cancel(editor, run: first))
+    _ = try await SpeechWakeNameNode.submit(.cancel(editor, run: first), using: settings)
     let current = try await WakeNameCapture(
         owner: owner, run: next, vad: EndpointPCMVoiceActivity(), windows: 3, threshold: 0.65)
     try await speak(current)
@@ -2656,15 +2707,15 @@ private actor WakeTranscriptionFixture: SpeechRecognitionCapability {
     for try await update in updates where update.accepted > (counts.last ?? 0) { counts.append(update.accepted) }
     #expect(counts == [1, 2, 3])
     await current.stop()
-    _ = try await owner.handle(.cancel(editor, run: next))
+    _ = try await SpeechWakeNameNode.submit(.cancel(editor, run: next), using: settings)
     await #expect(throws: WakeNameFailure.self) {
-        try await owner.handle(.save(editor, "Alo", wake: true, interrupt: true))
+        try await SpeechWakeNameNode.submit(.save(editor, "Alo", wake: true, interrupt: true), using: settings)
     }
     #expect(try await owner.profile() == nil)
     let restart = UUID()
-    _ = try await owner.handle(.begin(editor, run: restart))
+    _ = try await SpeechWakeNameNode.submit(.begin(editor, run: restart), using: settings)
     #expect(try await owner.activeRun() == restart)
-    _ = try await owner.handle(.close(editor))
+    _ = try await SpeechWakeNameNode.submit(.close(editor), using: settings)
 }
 
 @Test(.actionCatalog)
@@ -2683,7 +2734,11 @@ func wakeNameMicrophoneMatchesBeforeEndpointAndCarriesIdentityInFinal() async th
     let profile = WakeNameProfile(
         name: "Alo", wakeWhenCalled: true, interruptWhenCalled: true,
         templates: Array(repeating: Array(repeating: frame, count: 8), count: 3))
-    await speech.bindWakeProfile { profile }
+    let store = try MemoryDocumentStore<WakeNameProfile?>(maximumBytes: 2 * 1024 * 1024)
+    _ = try await store.replace(profile)
+    let names = await SpeechWakeNameNode(
+        WakeNameEnrollment(store: store, recognition: WakeTranscriptionFixture(), provider: nil))
+    await speech.bindWakeNames(names)
     let events = Mutex([AgentMessage]())
     let pump = Task {
         for await envelope in speech.outputs {
@@ -2723,21 +2778,45 @@ func wakeNameMicrophoneMatchesBeforeEndpointAndCarriesIdentityInFinal() async th
     #expect(finals.first?.wakeMatch == matches.first && finals.first?.nameOnly == false)
 }
 
-@Test func quietTimeoutPersistsWithoutWakeEnrollment() async throws {
+@Test(.actionCatalog) func wakeNameEditorRemainsOutsideTheModelDirectory() throws {
+    let directory = try ActionCapabilityDirectory(root: CapabilityModules.tree(for: fixtureActionAssembly()))
+    _ = try directory.reference(at: Speech.path)
+    #expect(throws: ActionCapabilityError.self) { try directory.reference(at: Speech.WakeName.path) }
+    #expect(!CapabilityModules.declarations.contains { $0.path.nodePath == Speech.WakeName.path })
+}
+
+@Test(.timeLimit(.minutes(1))) func quietTimeoutPersistsWithoutWakeEnrollment() async throws {
     let profile = try MemoryDocumentStore<WakeNameProfile?>(maximumBytes: 2000)
     let settings = try MemoryDocumentStore<Int>(maximumBytes: 256)
     func owner() -> WakeNameEnrollment {
         WakeNameEnrollment(
             store: profile, recognition: WakeTranscriptionFixture(), provider: nil, timeoutStore: settings)
     }
-    let first = owner()
+    let first = await SpeechWakeNameNode(owner())
+    let editor = try await first.client(editorSession: "settings")
+    let reader = try await first.client()
+    let timeout = try await reader.observe(Speech.WakeName.States.quietTimeoutSeconds)
+    var values = timeout.makeAsyncIterator()
+    #expect(try await values.next() == 60)
     let id = UUID()
-    #expect(try await first.handle(.open(id)).quietTimeoutSeconds == 60)
-    #expect(try await first.handle(.setQuietTimeout(id, seconds: 120)).quietTimeoutSeconds == 120)
-    let restored = owner()
+    #expect(try await SpeechWakeNameNode.submit(.open(id), using: editor).quietTimeoutSeconds == 60)
+    #expect(
+        try await SpeechWakeNameNode.submit(.setQuietTimeout(id, seconds: 120), using: editor).quietTimeoutSeconds
+            == 120)
+    #expect(try await values.next() == 120)
+    await timeout.cancel()
+    await #expect(throws: ActionHostError.self) {
+        try await reader.call(Speech.WakeName.setQuietTimeout(editor: id.uuidString, seconds: 30))
+    }
+    #expect(try await reader.read(Speech.WakeName.States.quietTimeoutSeconds) == 120)
+    await #expect(throws: WakeNameFailure.self) {
+        try await editor.call(Speech.WakeName.setQuietTimeout(editor: UUID().uuidString, seconds: 30))
+    }
+    let restored = await SpeechWakeNameNode(owner())
+    let restoredSettings = try await restored.client()
     try await restored.recoverReplyFiles()
-    #expect(try await restored.handle(.read).quietTimeoutSeconds == 120)
-    #expect(try await restored.profile() == nil)
+    #expect(try await SpeechWakeNameNode.submit(.read, using: restoredSettings).quietTimeoutSeconds == 120)
+    #expect(try await restoredSettings.read(Speech.WakeName.States.profile).name == nil)
 }
 
 @Test func speechRecognitionNoticesClassifyRejectedUtterancesAndKeepFaultsAsErrors() {
@@ -2777,9 +2856,9 @@ func nativeSpeechOperationsRespectConsentSourceSessionAndGeneration() async thro
     let pump = Task { for await _ in role.outputs {} }
     let parent = AgentInput(id: UUID().uuidString, sessionID: session, payload: .event("test"))
     let call = ActionCall(
-        actionPath: ActionPath(domain: "Speech", module: "Detection", function: "start"), parameters: [:])
-    let owner = ActionInvocation(source: .speechPerception, input: parent, call: call, sequence: 1)
-    let other = ActionInvocation(source: .assistant, input: parent, call: call, sequence: 2)
+        actionPath: ActionIdentifier(domain: "Speech", module: "Detection", function: "start"), parameters: [:])
+    let owner = FunctionInvocation(source: .speechPerception, input: parent, call: call, sequence: 1)
+    let other = FunctionInvocation(source: .assistant, input: parent, call: call, sequence: 2)
     let detection = nodes.detection
     await #expect(throws: ActionHostError.unauthorized) {
         _ = try await detection.start(
@@ -2812,10 +2891,10 @@ func nativeSpeechOperationsRespectConsentSourceSessionAndGeneration() async thro
         _ = try await synthesis.synthesize(other, text: "hello", locale: nil, voice: "unsupported", rate: nil)
     }
     let stream = try root.listen([
-        EventSelection(SpeechSynthesisNode.Events.queued) { _ in "queued" },
-        EventSelection(SpeechSynthesisNode.Events.started) { _ in "started" },
-        EventSelection(SpeechSynthesisNode.Events.audioReady) { _ in "ready" },
-        EventSelection(SpeechSynthesisNode.Events.completed) { _ in "completed" },
+        EventSelection(Speech.Synthesis.Events.queued) { _ in "queued" },
+        EventSelection(Speech.Synthesis.Events.started) { _ in "started" },
+        EventSelection(Speech.Synthesis.Events.audioReady) { _ in "ready" },
+        EventSelection(Speech.Synthesis.Events.completed) { _ in "completed" },
     ])
     let audio = try await synthesis.synthesize(other, text: "hello", locale: nil, voice: nil, rate: nil)
     var iterator = stream.makeAsyncIterator()

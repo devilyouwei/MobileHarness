@@ -65,13 +65,7 @@ final class ApplicationActionAssembly {
             files: storage.files, model: model, platform: platform, ui: ui,
             presentationLanguage: language,
             workspaces: { try storage.database.workspaces },
-            media: { try storage.database.media }, devices: { try storage.database.devices },
-            connectVision: { [weak self] session, mirrored, endpoint in
-                guard let agents = self?.agents else { throw ActionsContainerError.unavailable }
-                try await agents.connectVision(
-                    sessionID: session, mirrored: mirrored,
-                    status: { message, session in endpoint.visionStatus(message, sessionID: session) })
-            })
+            media: { try storage.database.media }, devices: { try storage.database.devices })
     }
     private func diagnosticsSources(
         storage: StorageContainer, model: ModelContainer, platform: PlatformContainer, ui: UIContainer

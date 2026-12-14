@@ -1,6 +1,6 @@
 # Visual follow target switching
 
-The visual follow feature uses YOLO body pose. The Face display can estimate gaze direction from pose landmarks, and Photographer can use recent pose observations to drive device following. This requirement adds spoken target selection and switching during a follow session. [Current vision flow](../../MobileHarness/README.md#13-camera-preview-vision-and-tracking) · [Current Photographer flow](../../MobileHarness/Agents/Photographer/README.md)
+The visual follow feature uses YOLO body pose. The Face display can estimate gaze direction from pose landmarks, and NexArm can use recent pose observations to drive device following. This requirement adds spoken target selection and switching during a follow session. [Current vision flow](../../MobileHarness/README.md#13-camera-preview-vision-and-tracking) · [Current tracking flow](../../MobileHarness/Actions/Tree/NexArm/README.md)
 
 ## User scenarios
 
@@ -25,7 +25,7 @@ The visual follow feature uses YOLO body pose. The Face display can estimate gaz
 
 - Keep the existing pose model and register capabilities for hands, faces, people and supported animal categories. One model may support several targets. Verify candidate models on device for recognition quality, latency and resource usage.
 - The catalog exposes model identity, version, targets and supported categories alongside installation and readiness. Observations carry the target type, confidence, position or landmarks, frame identity and association ID when the model supplies one. ModelKit owns model-specific coordinate conversion. Business code owns target locks and action policy. [Vision model registration](../../MobileHarness/ModelKit/Support/Management/VisionDefaults.swift)
-- Vision settings groups compatible models by target and shows selection and resource state. One model can appear for several targets. Existing body pose configurations remain valid. When no matching model is ready, report the missing capability and let the user open Settings to install or select it. [Vision settings](../../MobileHarness/UI/Settings/ModelResourcesView.swift) · [Navigation boundaries](Manual-Navigation-and-Agent-Interaction.md)
+- Vision settings groups compatible models by target and shows selection and resource state. One model can appear for several targets. Existing body pose configurations remain valid. When no matching model is ready, report the missing capability and let the user open Settings to install or select it. [Vision settings](../../MobileHarness/UI/Settings/ModelResourcesState.swift) · [Navigation boundaries](Manual-Navigation-and-Agent-Interaction.md)
 
 ### Phase 1 model integration
 
@@ -36,6 +36,6 @@ The visual follow feature uses YOLO body pose. The Face display can estimate gaz
 
 ## Follow behavior and acceptance
 
-- VisionPerception consumes frames according to the mode and publishes fresh observations. Keep one inference in flight and overwrite pending input with the latest frame. Filter by effective target and lock one candidate under explicit association rules. A short occlusion can recover only when association is reliable. Loss, expiry or ambiguity withdraws control output while the feature searches or waits for a new selection.
-- Face gaze and authorized device following use the same effective target. Mode and lens switches, stop, backgrounding, permission revocation, and device disconnect clear stale targets. Late frames and commands cannot restore old output. Reuse device authorization, resource leases, motion limits and manual takeover. Record both perception lock and actual device response. [VisionPerception](../../MobileHarness/Agents/VisionPerception/README.md) · [Photographer](../../MobileHarness/Agents/Photographer/README.md)
+- Actions Vision consumes frames according to the mode. VisionPerception publishes fresh observations. Keep one inference in flight and overwrite pending input with the latest frame. Filter by effective target and lock one candidate under explicit association rules. A short occlusion can recover only when association is reliable. Loss, expiry or ambiguity withdraws control output while the feature searches or waits for a new selection.
+- Face gaze and authorized device following use the same effective target. Mode and lens switches, stop, backgrounding, permission revocation, and device disconnect clear stale targets. Late frames and commands cannot restore old output. Reuse device authorization, resource leases, motion limits and manual takeover. Record both perception lock and actual device response. [VisionPerception](../../MobileHarness/Agents/VisionPerception/README.md) · [NexArm](../../MobileHarness/Actions/Tree/NexArm/README.md)
 - Engineering acceptance covers all four voice intents and synonyms through Action completion, legacy pose configuration, failure receipts, switch races, target loss, late results, missing models and camera reuse. Device acceptance covers Settings, real recognition and following for each target, switching, stop and takeover. Record time to lock, time to withdraw output after target loss, and false follow events. Separate software and physical-device evidence.

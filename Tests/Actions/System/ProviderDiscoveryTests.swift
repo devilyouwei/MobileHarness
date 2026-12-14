@@ -149,11 +149,11 @@ private func providerDiscoveryRejectsMalformedModelLists(value: InvalidProviderM
     let intent = ProviderDiscoveryIntent(requestID: UUID().uuidString)
     try await agent.receive(intent.input(sessionID: session))
     var iterator = agent.outputs.makeAsyncIterator()
-    guard case .toolCall(let call) = await iterator.next()?.output else {
+    guard case .nodeRequest(let call) = await iterator.next()?.output else {
         Issue.record("Missing discovery call")
         return
     }
-    #expect(call.toolPath == "Settings.Provider.discoverModels")
+    #expect(call.path == "Settings.Provider.discoverModels")
     #expect(call.arguments == ["requestID": intent.requestID])
     await agent.stop()
 }

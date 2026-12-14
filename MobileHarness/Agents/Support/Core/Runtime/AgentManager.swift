@@ -161,7 +161,7 @@ public actor AgentManager {
         guard sessions[id].map({ $0 == sessionID }) ?? true else { throw CommunicationError.scopeClosed }
     }
     /// Validate and grant without yielding to incarnation replacement between the two operations.
-    public func acquireRootChannel(for owner: ExecutionOwner, execution: any ActionExecutionEngine) throws -> UUID {
+    public func acquireRootChannel(for owner: ExecutionOwner, execution: any ActionScheduling) throws -> UUID {
         try validate(owner.agent, incarnation: owner.incarnation, sessionID: owner.sessionID)
         return try execution.acquireRootChannel(for: owner)
     }

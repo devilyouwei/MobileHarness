@@ -11,7 +11,7 @@ import Testing
 @testable import Gateway
 
 extension ActionCall {
-    static let waitPath = ActionPath(domain: "", module: "", function: "wait")
+    static let waitPath = ActionIdentifier(domain: "", module: "", function: "wait")
     var isWait: Bool { actionPath == Self.waitPath }
 }
 
@@ -20,8 +20,8 @@ extension ActionRegistration {
         alias: "wait", path: ActionCall.waitPath, optionalParameters: ["time"], tagForm: .both)
 }
 
-private struct FixtureActionModule: ActionModule { let definitions: [ActionBinding] }
-private struct FixtureToolModule: ToolModule { let definitions: [ActionBinding] }
+private struct FixtureActionModule: FixtureRoutes { let definitions: [ActionBinding] }
+private struct FixtureToolModule: FixtureRoutes { let definitions: [ActionBinding] }
 
 func fixtureDescriptor(_ binding: ActionBinding) -> ActionExecutionDescriptor {
     .init(
@@ -59,7 +59,16 @@ func fixtureExecutionPort(actions: [ActionBinding], tools: [ActionBinding] = [])
         prepare: { input, callProtocol in
             let root = try await instance.value
             let port = await root.execution
-            return try await port.prepare(input, callProtocol)
+            // These role fixtures author a synthetic prompt separately from their recording handlers.
+            // Cross that test-only boundary by wire address. Real installed references are covered by
+            // the container integration tests, including rejection across generations.
+            guard input.call.member != nil else { return try await port.prepare(input, callProtocol) }
+            let wire = FunctionRequest(actionPath: input.call.actionPath, scalarArguments: input.call.scalarArguments)
+            let local = FunctionInvocation(
+                call: wire, context: input.context, executionID: input.executionID,
+                results: input.results, attachment: input.attachment, executionOwner: input.executionOwner,
+                roundID: input.roundID)
+            return try await port.prepare(local, callProtocol)
         },
         execute: { ticket in
             let root = try await instance.value
@@ -75,7 +84,7 @@ func fixtureExecutionPort(actions: [ActionBinding], tools: [ActionBinding] = [])
 
 extension ChannelScheduler {
     init(
-        registry: ActionRegistry, fixedHostSources: Set<String> = ["assistant", "writer", "fixture"],
+        registry: ScheduledFixture, fixedHostSources: Set<String> = ["assistant", "writer", "fixture"],
         capacityPerChannel: Int = 32, maximumTrackedScopes: Int = 64,
         maximumChannels: Int = 16, diagnosticCapacity: Int = 256, resources: ResourceCoordinator? = nil,
         resultCapacity: Int = 512, resultDeliveryTimeout: Duration = .seconds(60), admission: ActionsAdmission? = nil,
@@ -112,15 +121,21 @@ extension AgentPeerTransport {
 }
 
 /// Scenario engine over a test-owned scheduler, mirroring the production `ActionExecutionCoordinator` forwarding.
+struct FixtureRoundHooks: Sendable {
+    var beforeAdmission: @Sendable () async throws -> Void = {}
+    var boundary: @Sendable (ExecutionBoundary) async throws -> Void = { _ in }
+}
+
 private struct FixtureExecutionEngine: ActionExecutionEngine {
+    let hooks: FixtureRoundHooks
     func acquireRootChannel(for owner: ExecutionOwner) throws -> UUID { try scheduler.acquireRootChannel(for: owner) }
     let scheduler: ChannelScheduler
     let direct: DirectExecutionDispatcher
     let resources: ResourceCoordinator
-    func scopeBoundary(_ boundary: ExecutionBoundary, lane: CallLane, owner: ExecutionOwner) async throws
+    func scopeBoundary(_ boundary: ExecutionBoundary, owner: ExecutionOwner) async throws
         -> ExecutionSettlement?
     {
-        guard lane == .action else { return boundary.scope == .end ? .init(task: Task {}) : nil }
+        try await hooks.boundary(boundary)
         if boundary.scope == .start {
             try await scheduler.openBatch(boundary.batchID, owner: owner)
             return nil
@@ -128,7 +143,8 @@ private struct FixtureExecutionEngine: ActionExecutionEngine {
         return .init(task: Task { try await settleBatch(boundary.batchID, owner: owner) })
     }
     func enqueue(invocation: ScheduledAction) async throws -> String {
-        try await scheduler.enqueue(invocation: invocation)
+        try await hooks.beforeAdmission()
+        return try await scheduler.enqueue(invocation: invocation)
     }
     func finish(scope: ExecutionScope, source: ExecutionSource) async throws {
         try await scheduler.finish(scope: scope, source: source)
@@ -170,11 +186,11 @@ private struct FixtureExecutionEngine: ActionExecutionEngine {
 
 extension AgentOutputRouter {
     init(
-        manager: AgentManager, requests: AgentPeerTransport, tools: ToolRegistry,
+        manager: AgentManager, requests: AgentPeerTransport, tools: DirectFixture,
         actions: ChannelScheduler? = nil, policy: CommunicationPolicy? = nil,
-        actionFeedback: ActionFeedback = .failuresOnly, observedContracts: Set<String> = [],
+        observedContracts: Set<String> = [],
         observeEvent: (@Sendable (AgentInput) async throws -> Void)? = nil,
-        admission: GatewayAdmission? = nil, sink: @escaping Sink
+        admission: GatewayAdmission? = nil, hooks: FixtureRoundHooks = .init(), sink: @escaping Sink
     ) async {
         let toolBindings = await tools.bindings()
         let executor = fixtureExecutionPort(actions: [], tools: toolBindings)
@@ -195,19 +211,20 @@ extension AgentOutputRouter {
                 fixedHostSources: ["assistant", "writer", "fixture"], executor: fixtureExecutionPort(actions: []),
                 admission: fence)
         let engine = FixtureExecutionEngine(
-            scheduler: scheduler,
+            hooks: hooks, scheduler: scheduler,
             direct: DirectExecutionDispatcher(executor: executor, resources: coordinator, admission: fence),
             resources: coordinator)
+        let catalog = ActionCatalogSnapshot(revision: UUID(), entries: toolBindings.map(fixtureDescriptor))
         self.init(
             manager: manager, requests: requests,
-            catalog: .init(revision: UUID(), entries: toolBindings.map(fixtureDescriptor)), execution: engine,
-            policy: policy, actionFeedback: actionFeedback, observedContracts: observedContracts,
+            catalog: catalog, ports: (ActionShell(engine: engine, revision: catalog.revision), engine),
+            policy: policy, observedContracts: observedContracts,
             observeEvent: observeEvent, admission: admission, sink: sink)
     }
 }
 
 extension CapabilityCoverage {
-    static func validate(actions: ActionRegistry, toolPaths: Set<String>, capabilities: [CapabilityRegistry]) throws {
+    static func validate(actions: ScheduledFixture, toolPaths: Set<String>, capabilities: [CapabilityRegistry]) throws {
         var entries = actions.bindings.map(fixtureDescriptor)
         for path in toolPaths {
             guard let identifier = ActionIdentifier(path: path) else { throw HarnessError.forbiddenTool }
@@ -225,16 +242,44 @@ extension CapabilityCoverage {
 
 func == (lhs: String, rhs: AgentID) -> Bool { lhs == rhs.rawValue }
 func == (lhs: AgentID, rhs: String) -> Bool { lhs.rawValue == rhs }
-func == (lhs: ActionIdentifier, rhs: ActionPath) -> Bool { lhs == rhs.executionIdentifier }
-func == (lhs: ActionPath, rhs: ActionIdentifier) -> Bool { lhs.executionIdentifier == rhs }
 
-extension ActionRegistry {
+extension ScheduledFixture {
     func validate(capabilities: CapabilityRegistry) throws {
         for path in capabilities.actions.map(\.path) + capabilities.internalActions.map(\.path) {
-            _ = try definition(for: path.executionIdentifier)
+            _ = try definition(for: path)
         }
     }
 }
 extension ExecutionResult {
     var report: ActionReport? { if case .report(let value) = completion { value } else { nil } }
+}
+
+/// Bounded receipt history for fixture agents.
+struct FixtureActionReceipts: Sendable {
+    private var values: [ActionResult] = []
+    private let capacity: Int
+    private(set) var evictedCount: UInt64 = 0
+
+    init(capacity: Int = 128) {
+        precondition((1...512).contains(capacity))
+        self.capacity = capacity
+    }
+
+    @discardableResult
+    mutating func accept(_ result: ActionResult) -> Bool {
+        let duplicate = values.contains { existing in
+            if let executionID = result.executionID { return existing.executionID == executionID }
+            return existing.executionID == nil && result.callID != nil && existing.callID == result.callID
+                && existing.roundID == result.roundID && existing.owner == result.owner
+        }
+        guard !duplicate else { return false }
+        if values.count == capacity {
+            values.removeFirst()
+            evictedCount &+= 1
+        }
+        values.append(result)
+        return true
+    }
+
+    var results: [ActionResult] { values }
 }

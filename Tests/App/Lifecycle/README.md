@@ -1,9 +1,9 @@
 # Lifecycle tests
 
-应用工作流与组合中本目录能力的测试。测试通过真实接口及显式替身验证可观察行为、失败、取消和清理；真实模型及设备用例保留显式 gate。
+App workflow and composition tests exercise observable behavior, failures, cancellation and cleanup through production interfaces and explicit fixtures. Real models and devices require explicit opt-in.
 
-## 文件归属
+## File ownership
 
 - [ApplicationEnvironmentInputsTests.swift](ApplicationEnvironmentInputsTests.swift)
 - [ApplicationLifecycleTests.swift](ApplicationLifecycleTests.swift)
-- [IndependentOutputTests.swift](IndependentOutputTests.swift)
+- [IndependentOutputTests.swift](IndependentOutputTests.swift) exercises independent deliveries and the production Assistant transport, including Tool failure before generation completion, cancellation and ordered Action submission.

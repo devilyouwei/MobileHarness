@@ -1,4 +1,6 @@
+import ExecutionRuntime
 import Foundation
+import FunctionContracts
 import ModelKit
 import StorageFiles
 import Synchronization
@@ -337,94 +339,97 @@ package actor WakeNameEnrollment {
         await work?.value
     }
 
-    private func close(_ id: UUID) async {
+    fileprivate func close(_ id: UUID) async {
         guard id == editor else { return }
         editor = nil
         replacing = false
         await clearRun()
     }
 
-    package func handle(_ input: WakeNameInput) async throws -> WakeNameViewValue {
-        var stream: AsyncThrowingStream<WakeNameProgress, any Error>?
-        switch input {
-        case .setQuietTimeout(let id, let seconds):
-            guard editor == id, WakeNameViewValue.quietTimeoutOptions.contains(seconds), let timeoutStore else {
-                throw WakeNameFailure.draftChanged
-            }
-            _ = try await timeoutStore.replace(seconds)
-            quietTimeoutSeconds.withLock { $0 = seconds }
-        case .read: break
-        case .open(let id):
-            editor = id
-            replacing = false
-            await clearRun()
-            guard editor == id else { throw WakeNameFailure.draftChanged }
-        case .close(let id): await close(id)
-        case .begin(let id, let token):
-            try Task.checkCancellation()
-            guard editor == id, run == nil else { throw WakeNameFailure.draftChanged }
-            let channel = AsyncThrowingStream<WakeNameProgress, any Error>.makeStream(
-                bufferingPolicy: .bufferingNewest(32))
-            replacing = true
-            run = token
-            updates = channel.continuation
-            stream = channel.stream
-        case .cancel(let id, let token):
-            if editor == id, run == token { await clearRun() }
-        case .save(let id, let rawName, let wake, let interrupt, let rawReply):
-            guard !saving else { throw WakeNameFailure.draftChanged }
-            guard let files else { throw FileStorageError.invalidFile }
-            saving = true
-            defer { saving = false }
-            let snapshot = try await store.load()
-            guard editor == id, !replacing || recorded.count == 3 else { throw WakeNameFailure.draftChanged }
-            let name = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard (1...40).contains(name.count), name.utf8.count <= 128,
-                !name.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains)
-            else { throw WakeNameFailure.invalidName }
-            let old = snapshot?.value
-            let templates = replacing ? recorded : old?.templates ?? []
-            guard templates.count == 3 else { throw WakeNameFailure.recordAgain }
-            var updated = WakeNameProfile(
-                name: name, wakeWhenCalled: wake, interruptWhenCalled: interrupt, templates: templates)
-            if !replacing, let old {
-                updated.version = old.version
-                if old.name == name, old.wakeWhenCalled == wake, old.interruptWhenCalled == interrupt {
-                    updated.revision = old.revision
-                }
-            }
-            let text = rawReply.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !text.isEmpty, text.utf8.count <= 2000 else { throw SpeechValidationError.invalidRequest }
-            let reply = try await prepareReply(text, previous: old?.reply, files: files)
-            updated.reply = reply
-            do {
-                try Task.checkCancellation()
-                guard editor == id else { throw WakeNameFailure.draftChanged }
-                _ = try await store.save(updated, expecting: snapshot?.revision)
-            } catch {
-                if reply.fileID != old?.reply?.fileID { try await files.remove(reply.fileID.uuidString + ".wav") }
-                throw error
-            }
-            if let previous = old?.reply, previous.fileID != reply.fileID {
-                try await files.remove(previous.fileID.uuidString + ".wav")
-            }
-            await close(id)
-        case .delete(let id):
-            guard !saving else { throw WakeNameFailure.draftChanged }
-            saving = true
-            defer { saving = false }
-            let snapshot = try await store.load()
-            guard editor == id else { throw WakeNameFailure.draftChanged }
-            _ = try await store.save(nil, expecting: snapshot?.revision)
-            if let reply = snapshot?.value?.reply { try await files?.remove(reply.fileID.uuidString + ".wav") }
-            await close(id)
+    fileprivate func setQuietTimeout(_ id: UUID, seconds: Int) async throws {
+        guard editor == id, WakeNameViewValue.quietTimeoutOptions.contains(seconds), let timeoutStore else {
+            throw WakeNameFailure.draftChanged
         }
-        let saved = try await profile()
-        return .init(
-            name: saved?.name, wakeWhenCalled: saved?.wakeWhenCalled ?? true,
-            interruptWhenCalled: saved?.interruptWhenCalled ?? true,
-            updates: stream, needsNewRecordings: saved?.compatible == false, replyText: saved?.reply?.text,
-            quietTimeoutSeconds: quietTimeoutSeconds.withLock { $0 })
+        _ = try await timeoutStore.replace(seconds)
+        quietTimeoutSeconds.withLock { $0 = seconds }
+    }
+
+    fileprivate func open(_ id: UUID) async throws {
+        editor = id
+        replacing = false
+        await clearRun()
+        guard editor == id else { throw WakeNameFailure.draftChanged }
+    }
+
+    fileprivate func begin(_ id: UUID, token: UUID) throws -> AsyncThrowingStream<WakeNameProgress, any Error> {
+        try Task.checkCancellation()
+        guard editor == id, run == nil else { throw WakeNameFailure.draftChanged }
+        let channel = AsyncThrowingStream<WakeNameProgress, any Error>.makeStream(
+            bufferingPolicy: .bufferingNewest(32))
+        replacing = true
+        run = token
+        updates = channel.continuation
+        return channel.stream
+    }
+
+    fileprivate func cancel(_ id: UUID, token: UUID) async {
+        if editor == id, run == token { await clearRun() }
+    }
+
+    fileprivate func save(
+        _ id: UUID, name rawName: String, wake: Bool, interrupt: Bool, reply rawReply: String,
+        changes: ActionStateChanges
+    ) async throws {
+        guard !saving else { throw WakeNameFailure.draftChanged }
+        guard let files else { throw FileStorageError.invalidFile }
+        saving = true
+        defer { saving = false }
+        let snapshot = try await store.load()
+        guard editor == id, !replacing || recorded.count == 3 else { throw WakeNameFailure.draftChanged }
+        let name = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard (1...40).contains(name.count), name.utf8.count <= 128,
+            !name.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains)
+        else { throw WakeNameFailure.invalidName }
+        let old = snapshot?.value
+        let templates = replacing ? recorded : old?.templates ?? []
+        guard templates.count == 3 else { throw WakeNameFailure.recordAgain }
+        var updated = WakeNameProfile(
+            name: name, wakeWhenCalled: wake, interruptWhenCalled: interrupt, templates: templates)
+        if !replacing, let old {
+            updated.version = old.version
+            if old.name == name, old.wakeWhenCalled == wake, old.interruptWhenCalled == interrupt {
+                updated.revision = old.revision
+            }
+        }
+        let text = rawReply.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, text.utf8.count <= 2000 else { throw SpeechValidationError.invalidRequest }
+        let reply = try await prepareReply(text, previous: old?.reply, files: files)
+        updated.reply = reply
+        do {
+            try Task.checkCancellation()
+            guard editor == id else { throw WakeNameFailure.draftChanged }
+            _ = try await store.save(updated, expecting: snapshot?.revision)
+        } catch {
+            if reply.fileID != old?.reply?.fileID { try await files.remove(reply.fileID.uuidString + ".wav") }
+            throw error
+        }
+        await changes.publish()
+        if let previous = old?.reply, previous.fileID != reply.fileID {
+            try await files.remove(previous.fileID.uuidString + ".wav")
+        }
+        await close(id)
+    }
+
+    fileprivate func delete(_ id: UUID, changes: ActionStateChanges) async throws {
+        guard !saving else { throw WakeNameFailure.draftChanged }
+        saving = true
+        defer { saving = false }
+        let snapshot = try await store.load()
+        guard editor == id else { throw WakeNameFailure.draftChanged }
+        _ = try await store.save(nil, expecting: snapshot?.revision)
+        await changes.publish()
+        if let reply = snapshot?.value?.reply { try await files?.remove(reply.fileID.uuidString + ".wav") }
+        await close(id)
     }
 
     private func prepareReply(_ text: String, previous: WakeNameProfile.Reply?, files: any FileStore) async throws
@@ -476,5 +481,161 @@ package actor WakeNameEnrollment {
         } catch {
             return nil
         }
+    }
+}
+
+/// Host projection only. Acoustic templates stay with the detector.
+@State(fields: .reflected)
+public struct WakeNameStatus: ActionStateReflecting {
+    public let name: String?
+    public let revision: String?
+    public let wake: Bool
+    public let interrupt: Bool
+    public let replyFileID: String?
+    let replyText: String?
+    let needsNewRecordings: Bool
+}
+
+/// The native caller receives the stream. Only its correlation ID can be serialized.
+public struct WakeNameRecording: Encodable, Sendable {
+    let run: String
+    let updates: AsyncThrowingStream<WakeNameProgress, any Error>
+    private enum CodingKeys: CodingKey { case run }
+}
+
+@Node(path: "Speech.WakeName", doc: "Speech.WakeName")
+public final class SpeechWakeNameNode: Sendable {
+    let enrollment: WakeNameEnrollment
+    private let profileChanges: ActionStateChanges
+    private let timeoutChanges: ActionStateChanges
+    @MainActor package convenience init(
+        storage: FilesContainer, recognition: any SpeechRecognitionCapability,
+        provider: (any KeywordSpottingCapability)?, synthesis: (any SpeechSynthesisCapability)?,
+        loadSynthesis: @escaping @Sendable () async throws -> Void
+    ) throws {
+        self.init(
+            WakeNameEnrollment(
+                store: try storage.document(
+                    WakeNameProfile?.self, in: storage.settings, name: "wake-name.json",
+                    maximumBytes: 2 * 1024 * 1024),
+                recognition: recognition, provider: provider, synthesis: synthesis,
+                files: try storage.file(storage.audioResources),
+                timeoutStore: try storage.document(Int.self, in: storage.settings, name: "quiet-timeout.json"),
+                loadSynthesis: loadSynthesis))
+    }
+
+    @MainActor init(_ enrollment: WakeNameEnrollment) {
+        self.enrollment = enrollment
+        profileChanges = ActionStateChanges()
+        timeoutChanges = ActionStateChanges()
+    }
+
+    @State(name: "profile")
+    public func profile() async throws -> WakeNameStatus {
+        let saved = try await enrollment.profile()
+        return .init(
+            name: saved?.name, revision: saved?.matchesName == true ? saved?.revision.uuidString : nil,
+            wake: saved?.wakeWhenCalled ?? true, interrupt: saved?.interruptWhenCalled ?? true,
+            replyFileID: saved?.reply?.fileID.uuidString, replyText: saved?.reply?.text,
+            needsNewRecordings: saved?.compatible == false)
+    }
+
+    @State(name: "quietTimeoutSeconds")
+    public var quietTimeoutSeconds: Int { enrollment.quietTimeoutSeconds.withLock { $0 } }
+
+    private func id(_ raw: String) throws -> UUID {
+        guard let id = UUID(uuidString: raw) else { throw WakeNameFailure.draftChanged }
+        return id
+    }
+
+    @Action(name: "open", native: true, timeout: .seconds(10))
+    func open(editor: String) async throws { try await enrollment.open(id(editor)) }
+
+    @Action(name: "close", native: true, timeout: .seconds(10))
+    func close(editor: String) async throws { try await enrollment.close(id(editor)) }
+
+    @Action(name: "beginEnrollment", native: true, timeout: .seconds(10))
+    public func beginEnrollment(editor: String, run: String) async throws -> WakeNameRecording {
+        try await .init(run: run, updates: enrollment.begin(id(editor), token: id(run)))
+    }
+
+    @Action(name: "cancelEnrollment", native: true, timeout: .seconds(10))
+    func cancelEnrollment(editor: String, run: String) async throws {
+        try await enrollment.cancel(id(editor), token: id(run))
+    }
+
+    @Action(name: "setQuietTimeout", native: true, timeout: .seconds(10))
+    func setQuietTimeout(editor: String, seconds: Int) async throws {
+        try await enrollment.setQuietTimeout(id(editor), seconds: seconds)
+        await timeoutChanges.publish()
+    }
+
+    @Action(name: "save", native: true, timeout: .seconds(60))
+    func save(editor: String, name: String, wake: Bool, interrupt: Bool, replyText: String) async throws {
+        try await enrollment.save(
+            id(editor), name: name, wake: wake, interrupt: interrupt, reply: replyText,
+            changes: profileChanges)
+    }
+
+    @Action(name: "delete", native: true, timeout: .seconds(10))
+    func delete(editor: String) async throws { try await enrollment.delete(id(editor), changes: profileChanges) }
+
+    package func recoverReplyFiles() async throws {
+        try await enrollment.recoverReplyFiles()
+        await timeoutChanges.publish()
+    }
+
+    /// This directory is private to the voice host. A reader cannot acquire editor authority from a key.
+    @MainActor package func client(editorSession: String? = nil) throws -> NodeClient<Requests> {
+        let states = nodeStates.map { state in
+            state.observing(state.declaration.path == Requests.States.profile.path ? profileChanges : timeoutChanges)
+        }
+        let leaf = try ActionCapabilityNode(path: Requests.path, summary: "Wake name", states: states)
+        let speech = try ActionCapabilityNode(path: Speech.path, summary: "Speech", children: [leaf])
+        let directory = try ActionCapabilityDirectory(root: .init(path: "", summary: "System", children: [speech]))
+        let registry = ActionStateObservationRegistry()
+        let commands = try FunctionRegistry(definitions: nodeFunctions)
+        return try NodeClient(
+            directory: directory, validate: {},
+            attach: { try registry.observe([$0], in: directory.root) },
+            invoke: { request, output in
+                guard let editorSession, !editorSession.isEmpty else { throw ActionHostError.unauthorized }
+                try Task.checkCancellation()
+                let context = ActionExecutionContext(
+                    source: "settings", sessionID: editorSession, inputID: UUID().uuidString)
+                let invocation = FunctionInvocation(
+                    call: request, context: context, executionID: UUID().uuidString,
+                    results: output)
+                return try await FunctionExecutor.perform(
+                    invocation, definition: commands.definition(for: request.actionPath))
+            })
+    }
+
+    package static func submit(_ input: WakeNameInput, using node: NodeClient<Requests>) async throws
+        -> WakeNameViewValue
+    {
+        var updates: AsyncThrowingStream<WakeNameProgress, any Error>?
+        switch input {
+        case .read: break
+        case .open(let editor): try await node.call(Requests.open(editor: editor.uuidString))
+        case .close(let editor): try await node.call(Requests.close(editor: editor.uuidString))
+        case .begin(let editor, let run):
+            updates = try await node.call(Requests.beginEnrollment(editor: editor.uuidString, run: run.uuidString))
+                .updates
+        case .cancel(let editor, let run):
+            try await node.call(Requests.cancelEnrollment(editor: editor.uuidString, run: run.uuidString))
+        case .setQuietTimeout(let editor, let seconds):
+            try await node.call(Requests.setQuietTimeout(editor: editor.uuidString, seconds: seconds))
+        case .save(let editor, let name, let wake, let interrupt, let reply):
+            try await node.call(
+                Requests.save(editor: editor.uuidString, name: name, wake: wake, interrupt: interrupt, replyText: reply)
+            )
+        case .delete(let editor): try await node.call(Requests.delete(editor: editor.uuidString))
+        }
+        let status = try await node.read(Requests.States.profile)
+        return try await .init(
+            name: status.name, wakeWhenCalled: status.wake, interruptWhenCalled: status.interrupt,
+            updates: updates, needsNewRecordings: status.needsNewRecordings, replyText: status.replyText,
+            quietTimeoutSeconds: node.read(Requests.States.quietTimeoutSeconds))
     }
 }

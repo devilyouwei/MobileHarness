@@ -30,10 +30,10 @@ extension AssistantChatWorker {
     }
 
     public func effectiveCapabilities(for id: String) throws -> CapabilityRegistry? {
-        guard usesActionTree else { return nil }
+        guard promptRegistry != nil else { return nil }
         if let parked = pendingRounds[id] {
-            guard !parked.cancelled, let catalog = parked.catalog else { throw CommunicationError.scopeClosed }
-            return catalog
+            guard !parked.cancelled else { throw CommunicationError.scopeClosed }
+            return parked.catalog
         }
         guard id == roundID, let requestCatalog else { throw CommunicationError.scopeClosed }
         return requestCatalog
@@ -97,12 +97,13 @@ extension AssistantChatWorker {
     }
 
     func acceptToolFeedback(_ result: ToolResult, input: ExecutionReceipt) async throws {
+        guard let id = result.roundID else { throw CommunicationError.unauthorized }
         if try await acceptPendingFeedback(input) { return }
         if let activeInput, let receiptRound = roundID,
             let index = roundCalls.firstIndex(where: { $0.id == result.callID && $0.tool })
         {
             try validateFeedback(input)
-            guard result.roundID == nil || result.roundID == receiptRound else { throw CommunicationError.unauthorized }
+            guard id == receiptRound else { throw CommunicationError.unauthorized }
             if let previous = roundCalls[index].result {
                 guard previous == result else { throw CommunicationError.unauthorized }
                 return
@@ -125,7 +126,7 @@ extension AssistantChatWorker {
             }
             return
         }
-        guard let id = result.roundID, ownsExecutionRound(id, input: input), id != roundID || activeInput == nil
+        guard ownsExecutionRound(id, input: input), id != roundID || activeInput == nil
         else { throw CommunicationError.unauthorized }
         try await persistFeedback(input)
     }
@@ -148,12 +149,11 @@ extension AssistantChatWorker {
             return
         }
         guard let id = result.roundID else { throw CommunicationError.unauthorized }
-        if try await acceptPendingFeedback(input) { return }
         if hasClosedExecutionRound(id) { return }
         guard ownsExecutionRound(id, input: input) else { throw CommunicationError.unauthorized }
-
-        if id == roundID, activeInput != nil {
-            guard let call = roundCalls.first(where: { $0.id == callID && !$0.tool }),
+        // Cancellation may retire the transcript while its execution scope still owns cleanup.
+        if let calls = pendingRounds[id]?.calls ?? (id == roundID && activeInput != nil ? roundCalls : nil) {
+            guard let call = calls.first(where: { $0.id == callID && !$0.tool }),
                 call.path == result.path.description
             else { throw CommunicationError.unauthorized }
             if let previous = call.actionResult {
@@ -163,17 +163,50 @@ extension AssistantChatWorker {
         }
         recordReplyActionCompletion(result)
         try await persistFeedback(input)
-        // The running generation can park while history persists the feedback.
-        if try await acceptPendingFeedback(input, persisted: true) { return }
-        if id == roundID, activeInput != nil, let index = roundCalls.firstIndex(where: { $0.id == callID && !$0.tool })
-        {
-            if let previous = roundCalls[index].actionResult {
-                guard previous == result else { throw CommunicationError.unauthorized }
-                return
-            }
-            try acceptResult(observation(result, callID: callID, roundID: id), at: index)
-            roundCalls[index].actionResult = result
+        // Scheduled Actions join once at settlement. Direct rejections have no Shell slot.
+        guard !input.isShellProgress else { return }
+        if var parked = pendingRounds[id] {
+            try mergeActions([result], id: id, input: input, calls: &parked.calls, bytes: &parked.resultBytes)
+            pendingRounds[id] = parked
+        } else if roundID == id {
+            try mergeActions([result], id: id, input: input, calls: &roundCalls, bytes: &resultBytes)
         }
+    }
+
+    /// Project Shell facts onto the mixed model transcript, retaining Tool and local command positions.
+    private func mergeActions(
+        _ actions: [ActionResult], id: String, input: ExecutionReceipt,
+        calls: inout [RoundCall], bytes: inout Int
+    ) throws {
+        guard !actions.isEmpty else { return }
+        var indices: [String: Int] = [:]
+        for index in calls.indices where !calls[index].tool {
+            guard indices.updateValue(index, forKey: calls[index].id) == nil else {
+                throw CommunicationError.unauthorized
+            }
+        }
+        var projected = calls
+        var total = bytes
+        for action in actions {
+            guard let callID = action.callID, let index = indices.removeValue(forKey: callID),
+                action.roundID == id, action.owner.agent == descriptor.id, action.owner.sessionID == input.sessionID,
+                action.causality.inputID == input.causality.inputID, action.causality.rootID == input.causality.rootID,
+                action.causality.turn == input.causality.turn, action.causality.taskScope == input.causality.taskScope,
+                calls[index].path == action.path.description
+            else { throw CommunicationError.unauthorized }
+            if let previous = calls[index].actionResult {
+                guard previous == action else { throw CommunicationError.unauthorized }
+                continue
+            }
+            guard calls[index].result == nil else { throw CommunicationError.unauthorized }
+            let result = try observation(action, callID: callID, roundID: id)
+            total += try Self.observationText(result).utf8.count
+            guard total <= 65_536 else { throw CommunicationError.invalidPayload }
+            projected[index].actionResult = action
+            projected[index].result = result
+        }
+        calls = projected
+        bytes = total
     }
 
     func acceptPendingFeedback(_ input: ExecutionReceipt, persisted: Bool = false, toolOutcomeRecorded: Bool = false)
@@ -182,10 +215,7 @@ extension AssistantChatWorker {
         let key: String?
         switch input.payload {
         case .executionFeedback(.roundFinished(let value)): key = value.id
-        case .executionFeedback(.actionFinished(let value)): key = value.roundID
-        case .toolResult(let value):
-            key =
-                value.roundID ?? pendingRounds.first(where: { $0.value.calls.contains { $0.id == value.callID } })?.key
+        case .toolResult(let value): key = value.roundID
         default: return false
         }
         guard let key, let pending = pendingRounds[key] else { return false }
@@ -194,18 +224,6 @@ extension AssistantChatWorker {
             input.causality.taskScope == pending.input.taskScope
         else {
             throw CommunicationError.unauthorized
-        }
-        if case .executionFeedback(.actionFinished(let result)) = input.payload {
-            guard result.causality == input.causality, result.owner.agent == descriptor.id,
-                result.owner.sessionID == input.sessionID,
-                let call = pending.calls.first(where: { !$0.tool && $0.id == result.callID }),
-                call.path == result.path.description
-            else { throw CommunicationError.unauthorized }
-            if let previous = call.actionResult {
-                guard previous == result else { throw CommunicationError.unauthorized }
-                return true
-            }
-            recordReplyActionCompletion(result)
         }
         if case .toolResult(let value) = input.payload {
             guard let call = pending.calls.first(where: { $0.tool && $0.id == value.callID }) else {
@@ -228,6 +246,8 @@ extension AssistantChatWorker {
                 guard previous == value else { throw CommunicationError.unauthorized }
                 return true
             }
+            try mergeActions(
+                input.roundActions, id: key, input: input, calls: &current.calls, bytes: &current.resultBytes)
             current.receipt = value
             retireExecutionFeedback(key)
         case .toolResult(let value):
@@ -245,20 +265,7 @@ extension AssistantChatWorker {
                 guard previous == value else { throw CommunicationError.unauthorized }
                 return true
             }
-            try current.coordinator?.accept(value, roundID: key)
             current.calls[index].result = value
-        case .executionFeedback(.actionFinished(let value)):
-            guard let index = current.calls.firstIndex(where: { !$0.tool && $0.id == value.callID }) else {
-                throw CommunicationError.unauthorized
-            }
-            if let previous = current.calls[index].actionResult {
-                guard previous == value else { throw CommunicationError.unauthorized }
-                return true
-            }
-            let result = try observation(value, callID: current.calls[index].id, roundID: key)
-            try current.coordinator?.accept(result, roundID: key)
-            current.calls[index].result = result
-            current.calls[index].actionResult = value
         default: return false
         }
         current.resultBytes = try current.calls.compactMap(\.result).reduce(0) {
@@ -282,6 +289,11 @@ extension AssistantChatWorker {
         case .roundStarted(let id):
             guard ownsExecutionRound(id, input: input) else { return hasClosedExecutionRound(id) }
             try await persistFeedback(input)
+            if id == roundID {
+                openingRound?.yield(())
+                openingRound?.finish()
+                openingRound = nil
+            }
         case .actionStarted(let roundID, let callID, let executionID, let controlCapabilities, let path):
             if let roundID {
                 guard ownsExecutionRound(roundID, input: input) else { return hasClosedExecutionRound(roundID) }
@@ -312,15 +324,17 @@ extension AssistantChatWorker {
             }
         case .actionControlReceipt:
             try await persistFeedback(input)
-        case .roundBranchFinished(_, let end):
-            guard ownsExecutionRound(end.id, input: input) else { return hasClosedExecutionRound(end.id) }
-            try await persistFeedback(input)
         case .roundFinished(let end):
             if hasClosedExecutionRound(end.id) { return true }
             guard ownsExecutionRound(end.id, input: input) else { return false }
             try await persistFeedback(input)
             if try await acceptPendingFeedback(input, persisted: true) { return true }
-            if end.id == roundID, roundReceipt == nil { roundReceipt = end }
+            if end.id == roundID, roundReceipt == nil {
+                try mergeActions(input.roundActions, id: end.id, input: input, calls: &roundCalls, bytes: &resultBytes)
+                roundReceipt = end
+                openingRound?.finish(throwing: CapabilityError.unavailable(end.failure ?? "Round closed before start"))
+                if end.reason == .failed { collectingRound?.cancel() }
+            }
             retireExecutionFeedback(end.id)
         case .interruptionStarted(let id):
             guard activeInterruption?.id == id, activeInterruption?.sessionID == input.sessionID else {
@@ -362,12 +376,33 @@ extension AssistantChatWorker {
             feedbackFailure = "Generation feedback exceeds 64 KiB"
             throw CommunicationError.invalidPayload
         }
-        guard let roundID else { throw CommunicationError.scopeClosed }
-        try roundCoordinator?.accept(result, roundID: roundID)
+        guard let roundID, result.roundID == roundID else {
+            throw CommunicationError.scopeClosed
+        }
         resultBytes += bytes
         roundCalls[index].result = result
     }
+    // Last resort when the execution adapter cannot deliver its own terminal receipt.
+    func failRoundDelivery(_ envelope: OutputEnvelope, failure: String) {
+        guard let id = envelope.roundID, let source = executionRoundSources[id],
+            source.sessionID == envelope.sessionID, source.requestID == envelope.inputID
+        else { return }
+        let end = ExecutionEnd(id: id, reason: .failed, cleanupConfirmed: false, failure: failure)
+        if pendingRounds[id] != nil {
+            pendingRounds[id]?.receipt = end
+            scheduleSettlement(id)
+            if lifecycle == .running { drain() }
+        } else if roundID == id {
+            roundReceipt = end
+            openingRound?.finish(throwing: CapabilityError.unavailable(failure))
+            collectingRound?.cancel()
+        }
+        retireExecutionFeedback(id)
+    }
+
     func retireRound() {
+        requestCatalog = nil
+        requestPublication = nil
         roundCalls.removeAll()
         roundReceipt = nil
     }

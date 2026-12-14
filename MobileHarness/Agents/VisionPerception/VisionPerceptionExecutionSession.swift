@@ -88,7 +88,7 @@ public actor VisionPerceptionExecutionSession {
         guard !closed, envelope.source == .visionPerception else { return }
         do {
             let binding = try boundOutput()
-            if case .toolCall = envelope.output {
+            if case .nodeRequest = envelope.output {
                 _ = try await agent.executeCameraTool(envelope, using: binding.execution)
             } else {
                 _ = try await binding.route(envelope)

@@ -115,7 +115,7 @@
                             try await settings().threshold
                         },
                         enhancementEnabled: runtime.business.speechEnhancementEnabled,
-                        interruptionWords: runtime.interruptionWords, enrollment: runtime.wakeNames,
+                        interruptionWords: runtime.interruptionWords, wakeNames: runtime.wakeNames,
                         enrollmentVAD: { [settings = runtime.business.speechDetection] in
                             try await warmVAD()
                             return try await settings()

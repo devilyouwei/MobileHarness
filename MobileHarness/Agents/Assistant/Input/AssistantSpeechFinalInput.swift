@@ -1,3 +1,4 @@
+import Actions
 import AgentCore
 import Foundation
 import UI
@@ -22,8 +23,8 @@ extension AssistantChatWorker {
             if recognition.nameOnly == true && !hasAddressPrefix && !hasExtraWords {
                 defer { if let turn = input.turn { speechEnded(turn.id) } }
                 guard acknowledge, listening?.isSpeaking != false else { return true }
-                guard let reply = try await savedWakeReply(match.wakeProfileRevision) else { return true }
-                try submitWakeAcknowledgement(input, generation: match.generation, fileID: reply.fileID)
+                guard let revision = match.wakeProfileRevision else { return true }
+                try await submitWakeAcknowledgement(input, generation: match.generation, revision: revision)
                 return true
             }
         }
@@ -68,10 +69,10 @@ extension AssistantChatWorker {
 
     /// A valid match returns whether its isolated call should be acknowledged. Stale matches return nil.
     private func acceptWakeName(_ input: AgentInput, match: SpeechKeywordMatch) async throws -> Bool? {
-        let policy = try await wakeIdentity()
-        guard policy.wake || policy.interrupt, let revision = match.wakeProfileRevision,
+        guard let policy = try await wakeNames?.read(Speech.WakeName.States.profile), policy.wake || policy.interrupt,
+            let revision = match.wakeProfileRevision,
             input.sessionID == speechSessionID,
-            input.turn?.id == match.utterance, policy.revision == revision,
+            input.turn?.id == match.utterance, policy.revision == revision.uuidString,
             lifecycle == .running, speechCaptureGeneration == match.generation
         else { return nil }
         if let receipt = recentWakeUtterances.first(where: { $0.id == match.utterance }) { return receipt.acknowledge }

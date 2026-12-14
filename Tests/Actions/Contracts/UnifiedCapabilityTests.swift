@@ -11,7 +11,7 @@ import Testing
 @testable import Actions
 @testable import Agents
 
-private struct UnifiedFixtureModule: ActionBindingModule {
+private struct UnifiedFixtureModule: FixtureRoutes {
     let definitions: [ActionBinding]
 }
 private actor UnifiedFixtureLog {
@@ -41,16 +41,16 @@ private actor UnifiedFixtureLog {
     let actionBinding = ActionBinding(function: function)
     let toolBinding = ActionBinding(
         function: function, protocols: [.tool], executionPolicy: .direct, directResultPolicy: .returning)
-    let actionRegistry = try ActionRegistry(definitions: [actionBinding])
-    let toolRegistry = try ToolRegistry(modules: [UnifiedFixtureModule(definitions: [toolBinding]).tools])
-    let scheduled = ActionInvocation(
+    let actionRegistry = try ScheduledFixture(definitions: [actionBinding])
+    let toolRegistry = try DirectFixture(modules: [UnifiedFixtureModule(definitions: [toolBinding]).tools])
+    let scheduled = FunctionInvocation(
         call: .init(actionPath: path, parameters: ["target": "one"]),
         context: context, executionID: UUID().uuidString)
-    #expect(try await ActionExecutor(registry: actionRegistry).execute(scheduled) == .value("one"))
-    let call = ToolRequest(id: UUID().uuidString, toolPath: path.description, arguments: ["target": "one"])
+    #expect(try await FunctionExecutor(registry: actionRegistry).execute(scheduled) == .value("one"))
+    let call = NodeInvocation(id: UUID().uuidString, fixturePath: path.description, arguments: ["target": "one"])
     #expect(try await toolRegistry.resources(for: call) == [ActionResource(rawValue: "fixture.one")])
     #expect(try await toolRegistry.timeout(for: call) == .seconds(2))
-    let result = try await ToolExecutor(registry: toolRegistry).execute(
+    let result = try await toolRegistry.execute(
         call,
         context: .init(
             source: "fixture", sessionID: session, inputID: input, sequence: 4,
@@ -74,17 +74,17 @@ private actor UnifiedFixtureLog {
         }), protocols: [.action, .tool], executionPolicy: .direct
     ).exposed(as: [.action, .tool])
     let module = UnifiedFixtureModule(definitions: [definition])
-    let scheduler = ChannelScheduler(registry: try ActionRegistry(modules: [module.actions]))
+    let scheduler = ChannelScheduler(registry: try ScheduledFixture(modules: [module.actions]))
     let input = AgentInput(
         id: UUID().uuidString, sessionID: UUID().uuidString, payload: .event("fixture"))
     let call = ActionCall(
         actionPath: .init(domain: "Avatar", module: "", function: "moveEyes"), parameters: ["x": "0.2", "y": "0.3"])
     let agent = AgentID(rawValue: "fixture")
-    try await scheduler.enqueue(invocation: ActionInvocation(source: agent, input: input, call: call, sequence: 7))
+    try await scheduler.enqueue(invocation: FunctionInvocation(source: agent, input: input, call: call, sequence: 7))
     try await scheduler.finish(scope: .input(input.id), source: agent)
-    let tool = ToolRequest(
-        id: UUID().uuidString, toolPath: definition.path.description, arguments: ["x": "0.2", "y": "0.3"])
-    let result = try await ToolExecutor(registry: ToolRegistry(modules: [module.tools])).execute(
+    let tool = NodeInvocation(
+        id: UUID().uuidString, fixturePath: definition.path.description, arguments: ["x": "0.2", "y": "0.3"])
+    let result = try await DirectFixture(modules: [module.tools]).execute(
         tool,
         context: .init(source: "fixture", sessionID: input.sessionID, inputID: input.id, sequence: 8))
     #expect(result == nil)
@@ -92,7 +92,7 @@ private actor UnifiedFixtureLog {
 }
 
 @Test(.actionCatalog) func implementationProtocolAvailabilityDoesNotGrantAgentPermission() throws {
-    let path = ActionPath(domain: "Fixture", module: "Query", function: "read")
+    let path = ActionIdentifier(domain: "Fixture", module: "Query", function: "read")
     let module = UnifiedFixtureModule(definitions: [
         ActionBinding(path: path.description, handler: { _ in "ok" })
     ])
@@ -101,10 +101,10 @@ private actor UnifiedFixtureLog {
     ])
     #expect(throws: HarnessError.forbiddenFunction) {
         try CapabilityCoverage.validate(
-            actions: ActionRegistry(modules: [module.actions]),
+            actions: ScheduledFixture(modules: [module.actions]),
             toolPaths: [path.description], capabilities: [permissions])
     }
-    #expect(!permissions.permits(ToolCall(id: UUID().uuidString, toolPath: path.description)))
+    #expect(!permissions.permits(NodeInvocation(id: UUID().uuidString, fixturePath: path.description)))
 }
 
 private actor UnifiedGate {
@@ -129,7 +129,7 @@ private actor UnifiedReceiptAgent: Agent {
         descriptor = .init(
             category: .cognition, id: .init(rawValue: "fixture"), name: "Unified fixture", inputs: [],
             executionContracts: [ExecutionFeedback.toolResultContract],
-            outputs: [.actionCall, .toolCall], capabilities: capabilities)
+            outputs: [.actionCall, .nodeRequest], capabilities: capabilities)
     }
     func start() { lifecycle = .running }
     func pause() { lifecycle = .paused }
@@ -180,7 +180,7 @@ private actor UnifiedReceiptAgent: Agent {
     let resources = try ResourceCoordinator(definitions: [
         ResourceDefinition(id: .init(rawValue: "fixture.work"), allowedOwners: [.init(rawValue: "fixture")]) {}
     ])
-    let scheduler = ChannelScheduler(registry: try ActionRegistry(modules: [module.actions]), resources: resources)
+    let scheduler = ChannelScheduler(registry: try ScheduledFixture(modules: [module.actions]), resources: resources)
     let permissions = try CapabilityRegistry(
         tools: [ToolRegistration(alias: "run", path: path.description, requiredParameters: ["mode"])],
         internalActions: [
@@ -193,23 +193,23 @@ private actor UnifiedReceiptAgent: Agent {
     try await manager.start(agent.descriptor.id)
     let gateway = await AgentOutputRouter(
         manager: manager, requests: AgentPeerTransport(manager: manager),
-        tools: try ToolRegistry(modules: [module.tools]), actions: scheduler, sink: { _ in })
+        tools: try DirectFixture(modules: [module.tools]), actions: scheduler, sink: { _ in })
     let first = AgentInput(id: UUID().uuidString, sessionID: session, payload: .event("fixture"))
-    try await gateway.dispatch(
-        .init(
-            source: agent.descriptor.id, context: first.context,
-            output: .actionCall(
-                .init(
-                    actionPath: .init(domain: path.domain, module: path.module, function: path.function),
-                    parameters: ["mode": "first"])), sequence: 1))
-    await started.wait()
     let executionOwner = ExecutionOwner(
         agent: agent.descriptor.id, incarnation: try await manager.identity(agent.descriptor.id), sessionID: session)
+    let scheduled = OutputEnvelope(
+        source: agent.descriptor.id, context: first.context,
+        output: .actionCall(.init(actionPath: path, parameters: ["mode": "first"])), sequence: 1)
+    await #expect(throws: HarnessError.forbiddenOutput) { try await gateway.dispatch(scheduled) }
+    // Occupy the scheduler resource directly. Only Assistant generation can submit through the router.
+    try await scheduler.enqueueFixture(
+        invocation: ScheduledAction(envelope: scheduled, owner: executionOwner, feedback: .none))
+    await started.wait()
     let native = AgentInput(id: UUID().uuidString, sessionID: session, payload: .event("native"))
-    let call = ToolCall(id: UUID().uuidString, toolPath: path.description, arguments: ["mode": "second"])
+    let call = NodeInvocation(id: UUID().uuidString, fixturePath: path.description, arguments: ["mode": "second"])
     let work = Task {
         try await gateway.execute(
-            .init(source: agent.descriptor.id, context: native.context, output: .toolCall(call), sequence: 2))
+            .init(source: agent.descriptor.id, context: native.context, output: .nodeRequest(call), sequence: 2))
     }
     let rejected = try await work.value
     #expect(rejected.isError == true)
@@ -219,8 +219,8 @@ private actor UnifiedReceiptAgent: Agent {
     let result = try await gateway.dispatch(
         .init(
             source: agent.descriptor.id, context: native.context,
-            output: .toolCall(
-                ToolCall(id: UUID().uuidString, toolPath: path.description, arguments: call.arguments)),
+            output: .nodeRequest(
+                NodeInvocation(id: UUID().uuidString, fixturePath: path.description, arguments: call.arguments)),
             sequence: 2))
     #expect(result?.completion == .value("second"))
     #expect(await log.values == ["first:" + first.id, "second:" + native.id])
@@ -232,8 +232,8 @@ private actor UnifiedReceiptAgent: Agent {
         try await gateway.dispatch(
             .init(
                 source: agent.descriptor.id, context: held.context,
-                output: .toolCall(
-                    .init(id: UUID().uuidString, toolPath: path.description, arguments: ["mode": "hold"])),
+                output: .nodeRequest(
+                    .init(id: UUID().uuidString, fixturePath: path.description, arguments: ["mode": "hold"])),
                 sequence: 3))
     }
     await nativeStarted.wait()
@@ -251,11 +251,11 @@ private actor UnifiedReceiptAgent: Agent {
         path: path, displayName: "Run", kind: .finite, completion: "Completed.", handler: { _ in })
     let native = ActionBinding(path: path.description, completing: { _ in })
     #expect(throws: ActionExecutionError.duplicateDefinition(path)) {
-        try ActionBindingCatalog(definitions: [scheduled, native])
+        try FixtureCatalog(definitions: [scheduled, native])
     }
     let hidden = scheduled.exposed(as: [])
     #expect(throws: ActionExecutionError.invalidDefinition(path)) {
-        try ActionBindingCatalog(definitions: [hidden])
+        try FixtureCatalog(definitions: [hidden])
     }
 }
 
@@ -285,8 +285,9 @@ func normalizedNativeInvocationRetainsFailurePrecedenceValueAndCallIdentity(_ ou
         })
     let module = UnifiedFixtureModule(definitions: [definition])
     let response = try #require(
-        try await ToolExecutor(registry: ToolRegistry(modules: [module.tools])).execute(
-            ToolRequest(id: id, toolPath: "Fixture.Query.read", arguments: ["value": "native"]), context: context))
+        try await DirectFixture(modules: [module.tools]).execute(
+            NodeInvocation(id: id, fixturePath: "Fixture.Query.read", arguments: ["value": "native"]), context: context)
+    )
     #expect(response.callID == id && response.isError == (outcome != "success"))
     #expect(response.completion == (outcome == "success" ? .value("actual result") : .report(report)))
 }
@@ -320,12 +321,12 @@ private struct PureFunctionFixture: CapabilityModule {
             invocation: invocation)
     })
     let path = function.path
-    let invocation = ActionInvocation(
+    let invocation = FunctionInvocation(
         call: .init(actionPath: path, parameters: ["x": "2", "y": "0"]),
         context: .init(
             source: "fixture", sessionID: UUID().uuidString, inputID: UUID().uuidString),
         executionID: UUID().uuidString)
-    let action = try ActionExecutor(registry: ActionRegistry(definitions: [ActionBinding(function: function)]))
+    let action = try FunctionExecutor(registry: ScheduledFixture(definitions: [ActionBinding(function: function)]))
     do {
         _ = try await action.execute(invocation)
         Issue.record("Invalid arguments executed")
@@ -333,10 +334,10 @@ private struct PureFunctionFixture: CapabilityModule {
         #expect(ActionReport.code(for: error).rawValue == "invalidArguments")
     }
     let binding = ActionBinding(function: function, protocols: [.tool], executionPolicy: .direct)
-    let native = try ToolExecutor(registry: ToolRegistry(modules: [UnifiedFixtureModule(definitions: [binding]).tools]))
+    let native = try DirectFixture(modules: [UnifiedFixtureModule(definitions: [binding]).tools])
     let response = try await native.execute(
-        ToolRequest(
-            id: UUID().uuidString, toolPath: path.description, arguments: invocation.call.parameters),
+        NodeInvocation(
+            id: UUID().uuidString, fixturePath: path.description, arguments: invocation.call.parameters),
         context: invocation.context)
     #expect(response?.failureCode == .invalidArguments && response?.isError == true)
     #expect(await log.values.isEmpty)
@@ -360,21 +361,21 @@ private struct PureFunctionFixture: CapabilityModule {
             Issue.record("Registration must not replace the canonical handler")
             return .value("shadow")
         })
-    let actions = try ActionRegistry(definitions: [ActionBinding(function: shadow)], functions: functions)
+    let actions = try ScheduledFixture(definitions: [ActionBinding(function: shadow)], functions: functions)
     let native = ActionBinding(
         function: shadow, protocols: [.tool], executionPolicy: .direct, directResultPolicy: .returning)
-    let tools = try ToolRegistry(modules: [UnifiedFixtureModule(definitions: [native]).tools], functions: functions)
-    let invocation = ActionInvocation(
+    let tools = try DirectFixture(modules: [UnifiedFixtureModule(definitions: [native]).tools], functions: functions)
+    let invocation = FunctionInvocation(
         call: .init(actionPath: path),
         context: .init(
             source: "fixture", sessionID: UUID().uuidString, inputID: UUID().uuidString),
         executionID: UUID().uuidString)
     #expect(try actions.definition(for: path).resources == function.resources)
-    let call = ToolRequest(id: UUID().uuidString, toolPath: path.description)
+    let call = NodeInvocation(id: UUID().uuidString, fixturePath: path.description)
     #expect(try await tools.resources(for: call) == function.resources)
     #expect(try await tools.timeout(for: call) == .seconds(2))
-    #expect(try await ActionExecutor(registry: actions).execute(invocation) == .value("canonical"))
-    #expect(try await ToolExecutor(registry: tools).execute(call, context: invocation.context)?.value == "canonical")
+    #expect(try await FunctionExecutor(registry: actions).execute(invocation) == .value("canonical"))
+    #expect(try await tools.execute(call, context: invocation.context)?.value == "canonical")
     #expect(await log.values == ["fixture", "fixture"])
 }
 
@@ -404,16 +405,16 @@ private struct PureFunctionFixture: CapabilityModule {
     let session = UUID().uuidString
     try await manager.register(agent, sessionID: session)
     try await manager.start(agent.descriptor.id)
-    let scheduler = ChannelScheduler(registry: try ActionRegistry(modules: [module.actions]))
+    let scheduler = ChannelScheduler(registry: try ScheduledFixture(modules: [module.actions]))
     let gateway = await AgentOutputRouter(
         manager: manager, requests: AgentPeerTransport(manager: manager),
-        tools: try ToolRegistry(modules: [module.tools]), actions: scheduler, sink: { _ in })
+        tools: try DirectFixture(modules: [module.tools]), actions: scheduler, sink: { _ in })
     let failed = try await gateway.dispatch(
         .init(
             source: agent.descriptor.id,
             context: AgentInput(id: UUID().uuidString, sessionID: session, payload: .event("failure")).context,
-            output: .toolCall(
-                .init(id: UUID().uuidString, toolPath: path.description, arguments: ["mode": "fail"])),
+            output: .nodeRequest(
+                .init(id: UUID().uuidString, fixturePath: path.description, arguments: ["mode": "fail"])),
             sequence: 1))
     #expect(failed?.isError == true && failed?.failureCode?.rawValue == "disconnected")
     guard case .report(let returned) = failed?.completion else {
@@ -426,8 +427,8 @@ private struct PureFunctionFixture: CapabilityModule {
         .init(
             source: agent.descriptor.id,
             context: AgentInput(id: UUID().uuidString, sessionID: session, payload: .event("next")).context,
-            output: .toolCall(
-                .init(id: UUID().uuidString, toolPath: path.description, arguments: ["mode": "next"])),
+            output: .nodeRequest(
+                .init(id: UUID().uuidString, fixturePath: path.description, arguments: ["mode": "next"])),
             sequence: 2))
     #expect(next?.completion == .value("next completed"))
     let receipts = await agent.receipts
@@ -474,14 +475,14 @@ private struct PureFunctionFixture: CapabilityModule {
     try await manager.start(agent.descriptor.id)
     let gateway = await AgentOutputRouter(
         manager: manager, requests: AgentPeerTransport(manager: manager),
-        tools: try ToolRegistry(modules: [module.tools]),
+        tools: try DirectFixture(modules: [module.tools]),
         sink: { _ in })
     let input = AgentInput(id: UUID().uuidString, sessionID: session, payload: .event("fixture"))
     let execution = Task {
         try await gateway.execute(
             .init(
                 source: agent.descriptor.id, context: input.context,
-                output: .toolCall(.init(id: UUID().uuidString, toolPath: path.description)), sequence: 1))
+                output: .nodeRequest(.init(id: UUID().uuidString, fixturePath: path.description)), sequence: 1))
     }
     await started.wait()
     execution.cancel()
@@ -520,30 +521,33 @@ private struct PureFunctionFixture: CapabilityModule {
     try await manager.start(agent.descriptor.id)
     let gateway = await AgentOutputRouter(
         manager: manager, requests: AgentPeerTransport(manager: manager),
-        tools: try ToolRegistry(modules: [UnifiedFixtureModule(definitions: [binding]).tools]),
-        actions: ChannelScheduler(registry: ActionRegistry()), sink: { _ in })
+        tools: try DirectFixture(modules: [UnifiedFixtureModule(definitions: [binding]).tools]),
+        actions: ChannelScheduler(registry: ScheduledFixture()), sink: { _ in })
     let consumer = try await gateway.bindOutput(for: agent)
     func envelope(_ mode: String = "ok", round: String? = nil, path value: String? = nil) -> OutputEnvelope {
         .init(
             source: agent.descriptor.id,
             context: .init(sessionID: session, source: "fixture"),
-            output: .toolCall(
-                .init(id: UUID().uuidString, toolPath: value ?? path.description, arguments: ["mode": mode])),
+            output: .nodeRequest(
+                .init(id: UUID().uuidString, fixturePath: value ?? path.description, arguments: ["mode": mode])),
             roundID: round)
     }
-    let success = try await consumer.execution.callInternalTool(envelope())
+    let success = try await consumer.execution.call(envelope(), delivery: .internalCompletion)
     #expect(!success.isError && success.tool?.value == "accepted")
-    let failure = try await consumer.execution.callInternalTool(envelope("fail"))
+    let failure = try await consumer.execution.call(envelope("fail"), delivery: .internalCompletion)
     #expect(failure.isError && failure.tool?.isError == true)
     #expect(await agent.receipts.isEmpty)
     await #expect(throws: AgentExecutionPort.AdmissionError.internalCallRequired) {
-        try await consumer.execution.callInternalTool(envelope(round: UUID().uuidString))
+        try await consumer.execution.call(envelope(round: UUID().uuidString), delivery: .internalCompletion)
     }
     await #expect(throws: AgentExecutionPort.AdmissionError.internalCallRequired) {
-        try await consumer.execution.callInternalTool(envelope(path: "Fixture.Other.run"))
+        try await consumer.execution.call(envelope(path: "Fixture.Other.run"), delivery: .internalCompletion)
     }
     #expect(await log.values.count == 2)
-    let ordinary = try await consumer.execution.executeReturning(envelope())
+    await #expect(throws: AgentExecutionPort.AdmissionError.toolCallRequired) {
+        try await consumer.execution.call(envelope().replacingOutput(.control("agent.finished")))
+    }
+    let ordinary = try await consumer.execution.execute(envelope())
     #expect(!ordinary.isError)
     #expect(await agent.receipts.count == 1)
     await gateway.shutdown()

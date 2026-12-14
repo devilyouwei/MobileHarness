@@ -4,12 +4,12 @@ Agent lifecycle, role and evaluation tests use real interfaces and explicit fixt
 
 ## File ownership
 
-- [ContainerExecutionFixtures.swift](ContainerExecutionFixtures.swift)
+- [ContainerExecutionFixtures.swift](ContainerExecutionFixtures.swift) bridges synthetic role prompts to separately installed test handlers by canonical wire address. FixtureRoundHooks can suspend scheduled admission or reject an Action batch boundary inside the real ActionShell. FixtureActionReceipts keeps bounded terminal evidence for lifecycle and observation tests, deduplicating execution IDs and counting evictions. Real installation identity and stale-reference rejection are exercised in Actions contract tests.
 - [DirectInputSupport.swift](DirectInputSupport.swift)
-- [FixedTextChat.swift](FixedTextChat.swift)
-- [FixtureCommunications.swift](FixtureCommunications.swift) provides peer bindings and a native chat fixture that uses the worker’s direct lifecycle operations.
-- [SpeechRequestProbe.swift](SpeechRequestProbe.swift)
+- [FixedTextChat.swift](FixedTextChat.swift) supplies synthetic prompt fixtures. Only tests construct and activate a standalone CapabilityTree when no live host exists.
+- [FixtureCommunications.swift](FixtureCommunications.swift) provides peer bindings and a native chat fixture that uses the worker’s direct lifecycle operations. FixtureNativeChatState supplies provider definitions from the fixed registry for sessionless tests.
+- [SpeechRequestProbe.swift](SpeechRequestProbe.swift) supplies speech handles and synthetic start, finish and abort receipts for isolated workers.
 
 [WorkflowCatalogFixture.swift](WorkflowCatalogFixture.swift) installs production Action declarations for the original AppWorkflowTests target. IntegrationTests uses ActionCatalogFixture from Actions/Support. Each target initializes independently of other processes.
 
-DirectInputSupport builds isolated Speech sessions for deterministic PCM fixtures. Production roles receive typed Speech results.
+VisionFixture binds the Actions inference actor to the production semantic consumer for deterministic frame delivery. DirectInputSupport builds isolated Speech sessions for deterministic PCM fixtures. Production roles receive typed Speech results.

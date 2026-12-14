@@ -1,3 +1,4 @@
+import Actions
 import AgentCore
 import Foundation
 
@@ -76,16 +77,14 @@ extension ApplicationControlAgent {
         let preferenceFunction = preferenceCalls.remove(result.callID) != nil
         if preferenceFunction, !result.isError {
             let value = try ApplicationControlResourcePolicy.preferenceValue(result.value)
-            var arguments = [
-                "recognition": value.useCustomRecognition ? "true" : "false",
-                "synthesis": value.useCustomSynthesis ? "true" : "false",
-            ]
-            if let models = value.speechModels { arguments["speechModels"] = try Self.encodeSpeechModels(models) }
-            arguments["synthesisVoice"] = value.synthesisVoice
-            let call = try ApplicationControlFunctions.speechBinding.call(arguments)
+            let call = Nodes.Settings.Models.configureSpeech(
+                recognition: value.useCustomRecognition, synthesis: value.useCustomSynthesis,
+                speechModels: try value.speechModels.map(Self.encodeSpeechModels),
+                synthesisVoice: value.synthesisVoice
+            ).identified()
             configurationCall = call.id
             pending[call.id] = original
-            try emit(.toolCall(call), for: original)
+            try emit(.nodeRequest(call), for: original)
             processed += 1
             return
         }

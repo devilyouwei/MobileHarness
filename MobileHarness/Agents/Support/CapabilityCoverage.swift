@@ -9,15 +9,12 @@ public enum CapabilityCoverage {
         guard capabilities.count <= 128, locallyExecutedTools.count <= 128 else { throw HarnessError.queueFull }
         for capability in capabilities {
             for action in capability.actions.map(\.path) + capability.internalActions.map(\.path) {
-                guard
-                    catalog.entries.contains(where: {
-                        $0.path.description == action.description && $0.protocols.contains(.action)
-                    })
+                guard catalog.descriptor(for: action, route: .action) != nil
                 else { throw HarnessError.forbiddenFunction }
             }
             for path in capability.tools.map(\.path) + capability.internalTools.map(\.path) {
                 if locallyExecutedTools.contains(path) { continue }
-                guard catalog.entries.contains(where: { $0.path.description == path && $0.protocols.contains(.tool) })
+                guard let member = ActionIdentifier(path: path), catalog.descriptor(for: member, route: .tool) != nil
                 else { throw HarnessError.forbiddenTool }
             }
         }

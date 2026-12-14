@@ -24,11 +24,11 @@ public actor SpeechPerceptionAgent: Agent, VoicePerceptionHandling {
 
     typealias Mode = SpeechInputSession.Mode
     let mode: Mode
-    static let transcript = InternalTool(path: "Avatar.setTranscript", required: ["text"])
-    static let voiceState = InternalTool(path: "Avatar.setVoiceState", required: ["state"])
-    static let finishTranscript = InternalTool(path: "Avatar.finishTranscript")
-    static let toast = InternalTool(path: "UI.Toast.show", required: ["text"])
-    static let expression = InternalTool(path: "Expression.express", required: ["emotion"])
+    static let transcript = InternalTool(Nodes.Avatar.Members.setTranscript)
+    static let voiceState = InternalTool(Nodes.Avatar.Members.setVoiceState)
+    static let finishTranscript = InternalTool(Nodes.Avatar.Members.finishTranscript)
+    static let toast = InternalTool(Nodes.UI.Toast.Members.show)
+    static let expression = InternalTool(Nodes.Expression.Members.express)
     private let island = AgentIslandPublication()
     private var islandListeningStart: Date?
     public var presentationFailure: String? { get async { await island.lastFailure } }
@@ -63,8 +63,8 @@ public actor SpeechPerceptionAgent: Agent, VoicePerceptionHandling {
     func bindKeywordSettings(_ settings: InterruptionKeywordSettings) async {
         await actions.bindVocabulary { try await settings.lexicon().vocabulary }
     }
-    func bindWakeProfile(_ read: @escaping @Sendable () async throws -> WakeNameProfile?) async {
-        await actions.bindWakeProfile(read)
+    func bindWakeNames(_ names: SpeechWakeNameNode) async {
+        await actions.bindWakeNames(names)
     }
     var sessionID: String
     let interactionSessionID: String?
@@ -86,8 +86,7 @@ public actor SpeechPerceptionAgent: Agent, VoicePerceptionHandling {
             policyPublicationFailure(error)
         }
     }
-    private static let listeningUpdate = InternalTool(
-        path: "Speech.update", required: ["enabled", "paused", "revision"])
+    private static let listeningUpdate = InternalTool(Speech.Members.update, optional: [])
     var lifecycle: AgentLifecycle = .registered
     var recognitionSuspended = false
     var outputSequence: UInt64 = 0
@@ -130,7 +129,7 @@ public actor SpeechPerceptionAgent: Agent, VoicePerceptionHandling {
             id: configuration.agentID, name: "Speech Perception",
             inputs: configuration.inputKinds, executionContracts: configuration.executionFeedback,
             outputs: mode == .speechAndSoundSource
-                ? [.communication, .toolCall, .control] : [.communication, .control],
+                ? [.communication, .nodeRequest, .control] : [.communication, .control],
             capabilities: try mode == .speechAndSoundSource
                 ? Self.runtimeCapabilities() : CapabilityRegistry())
         let stream = AsyncStream<OutputEnvelope>.makeStream(
@@ -142,7 +141,7 @@ public actor SpeechPerceptionAgent: Agent, VoicePerceptionHandling {
         try CapabilityRegistry(
             internalTools: [
                 transcript, voiceState, finishTranscript, listeningUpdate, toast, expression,
-                InternalTool(path: "Speech.prepare", required: ["pressed"]),
+                InternalTool(Nodes.Speech.Members.prepare),
             ] + AgentIslandPublication.permissions)
     }
 
@@ -262,10 +261,9 @@ public actor SpeechPerceptionAgent: Agent, VoicePerceptionHandling {
             sessionID: interactionSessionID, generation: parent.context.generation, source: descriptor.id.rawValue,
             rootID: parent.metadata.rootID, parentID: parent.id)
         try emit(
-            .toolCall(
-                Self.listeningUpdate.call([
-                    "enabled": String(enabled), "paused": "false", "revision": String(revision),
-                ])), context: context)
+            .nodeRequest(
+                Speech.update(enabled: enabled, paused: false, revision: String(revision)).identified()),
+            context: context)
         await refreshIsland()
     }
 

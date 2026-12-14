@@ -1,3 +1,4 @@
+import Actions
 import AgentCore
 import Foundation
 import StorageCore
@@ -10,11 +11,11 @@ struct MemoryHistoryWorkflow {
     }
     private enum Step { case list, deletion, archive, title }
     private var pending: (input: AgentInput, callID: String, step: Step)?
-    private static let archive = InternalTool(path: "History.startNew")
-    private static let title = InternalTool(path: "History.summarize", required: ["id"])
-    private static let deletion = InternalTool(path: "History.delete", required: ["id"])
-    private static let clearLogs = InternalTool(path: "History.clearLogs", optional: ["requestID"])
-    private static let list = InternalTool(path: "History.list", required: ["offset", "limit"])
+    private static let archive = InternalTool(Nodes.History.Members.startNew)
+    private static let title = InternalTool(Nodes.History.Members.summarize)
+    private static let deletion = InternalTool(Nodes.History.Members.delete)
+    private static let clearLogs = InternalTool(Nodes.History.Members.clearLogs)
+    private static let list = InternalTool(Nodes.History.Members.list)
     static func runtimeCapabilities() throws -> CapabilityRegistry {
         try CapabilityRegistry(internalTools: [
             list, deletion, archive, title, clearLogs,
@@ -97,39 +98,38 @@ struct MemoryHistoryWorkflow {
                 throw CommunicationError.invalidPayload
             }
             guard pending == nil else { throw CommunicationError.capacityExceeded }
-            let call = try Self.list.call(["offset": "0", "limit": "5"])
+            let call = Nodes.History.list(offset: "0", limit: "5").identified()
             pending = (input, call.id, .list)
-            outputs.append(StepOutput(output: .toolCall(call), input: input))
+            outputs.append(StepOutput(output: .nodeRequest(call), input: input))
         case .startNew:
             guard fromUser || AgentFixedTaskInput.isTrusted(input) else {
                 throw CommunicationError.invalidPayload
             }
             guard pending == nil else { throw CommunicationError.capacityExceeded }
-            let call = try Self.archive.call([:])
+            let call = Nodes.History.startNew().identified()
             pending = (input, call.id, .archive)
-            outputs.append(StepOutput(output: .toolCall(call), input: input))
+            outputs.append(StepOutput(output: .nodeRequest(call), input: input))
         case .summarize(let id):
             guard fromUser || AgentFixedTaskInput.isTrusted(input) else {
                 throw CommunicationError.invalidPayload
             }
             guard pending == nil else { throw CommunicationError.capacityExceeded }
-            let call = try Self.title.call(["id": id])
+            let call = Nodes.History.summarize(id: id).identified()
             pending = (input, call.id, .title)
-            outputs.append(StepOutput(output: .toolCall(call), input: input))
+            outputs.append(StepOutput(output: .nodeRequest(call), input: input))
         case .clearLogs(let id):
             guard fromUser, pending == nil else { throw CommunicationError.unauthorized }
-            let call = try Self.clearLogs.call(
-                id.map { ["requestID": $0] } ?? [:])
+            let call = Nodes.History.clearLogs(requestID: id).identified()
             pending = (input, call.id, .deletion)
-            outputs.append(StepOutput(output: .toolCall(call), input: input))
+            outputs.append(StepOutput(output: .nodeRequest(call), input: input))
         case .delete(let id):
             guard fromUser || AgentFixedTaskInput.isTrusted(input) else {
                 throw CommunicationError.invalidPayload
             }
             guard pending == nil else { throw CommunicationError.capacityExceeded }
-            let call = try Self.deletion.call(["id": id])
+            let call = Nodes.History.delete(id: id).identified()
             pending = (input, call.id, .deletion)
-            outputs.append(StepOutput(output: .toolCall(call), input: input))
+            outputs.append(StepOutput(output: .nodeRequest(call), input: input))
         }
         return outputs
     }

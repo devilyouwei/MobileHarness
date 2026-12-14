@@ -14,16 +14,16 @@ import UI
 @testable import PlatformKit
 
 /// Reuse scheduler fixtures in argument validation tests while constructing a genuine immediate Tool envelope.
-func uiActionInvocation(_ invocation: any FunctionInput) -> ActionInvocation {
-    let call = ToolCall(
+func uiActionInvocation(_ invocation: any FunctionInput) -> FunctionInvocation {
+    let call = NodeInvocation(
         id: UUID().uuidString,
-        toolPath: "Fixture.Control.UI." + invocation.call.actionPath.function, arguments: invocation.call.parameters)
+        fixturePath: "Fixture.Control.UI." + invocation.call.actionPath.function, arguments: invocation.call.parameters)
     let e = invocation.testEnvelope
     let envelope = OutputEnvelope(
         source: e.source,
         context: AgentInput(id: e.inputID, sessionID: e.sessionID, payload: .event("fixture"), turn: e.turn).context,
-        output: .toolCall(call), sequence: e.sequence)
-    return ActionInvocation(call: call, envelope: envelope)
+        output: .nodeRequest(call), sequence: e.sequence)
+    return FunctionInvocation(call: call, envelope: envelope)
 }
 
 private actor CaptionEndpoint {
@@ -50,15 +50,15 @@ private actor CaptionEndpoint {
     let input = AgentInput(
         id: UUID().uuidString, sessionID: UUID().uuidString, payload: .event("fixture"),
         turn: AgentTurn(id: UUID().uuidString, ordinal: 1))
-    func invocation(_ function: String, text: String? = nil, source: AgentID, sequence: UInt64) -> ActionInvocation {
-        let call = ToolCall(
-            id: UUID().uuidString, toolPath: "Fixture.Control.UI." + function,
+    func invocation(_ function: String, text: String? = nil, source: AgentID, sequence: UInt64) -> FunctionInvocation {
+        let call = NodeInvocation(
+            id: UUID().uuidString, fixturePath: "Fixture.Control.UI." + function,
             arguments: text.map { ["text": $0] } ?? [:])
-        return ActionInvocation(
+        return FunctionInvocation(
             call: call,
             envelope: OutputEnvelope(
                 source: source, context: input.context,
-                output: .toolCall(call), sequence: sequence, taskScope: input.taskScope))
+                output: .nodeRequest(call), sequence: sequence, taskScope: input.taskScope))
     }
     try await AvatarActionApp(
         captions: CaptionControl(
@@ -170,13 +170,13 @@ private actor CaptionEndpoint {
     var outputs = role.outputs.makeAsyncIterator()
     try await ui.home.listeningRequests.submitControl(.setEnabled(true))
     let envelope = try #require(await outputs.next())
-    guard case .toolCall(let call) = envelope.output else {
+    guard case .nodeRequest(let call) = envelope.output else {
         Issue.record("Consent must produce an authorized listening Tool")
         await role.stop()
         await ui.stop()
         return
     }
-    #expect(call.toolPath == "Speech.update")
+    #expect(call.path == "Speech.update")
     let rawRevision = try #require(call.arguments["revision"])
     let revision = try #require(UInt64(rawRevision))
     try await perception.captureEnded(revision: revision + 1, sessionID: "voice-root")
@@ -387,7 +387,7 @@ private enum DetectionFactoryFailure: Error { case unavailable }
     #expect(audio.stopCount == 1)
 }
 
-private struct DetectionFunctionModule: ToolModule { let definitions: [ActionBinding] }
+private struct DetectionFunctionModule: FixtureRoutes { let definitions: [ActionBinding] }
 @MainActor private final class HeldDetectionCapability: AudioDetectionCapability {
     let entered = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingOldest(1))
     var joined = false
@@ -416,13 +416,14 @@ func diagnosticContainerRequestsReachTheAgentAndStopJoinsProtectedExecution() as
         contracts: AgentContracts.communication, configurations: AgentConfigurations.all())
     let input = AgentPeerTransport(manager: manager, policy: policy)
     let capability = HeldDetectionCapability()
-    let function = SpeechDetectionOperation.detectionFunction(using: capability)
-    let tools = try ToolRegistry(modules: [
+    let function = try #require(
+        SpeechActionApp(nativeDetection: capability).definitions.first { $0.path.function == "runDetection" })
+    let tools = try DirectFixture(modules: [
         DetectionFunctionModule(definitions: [BehaviorProtocolBindings.bind(function)])
     ])
     let output = await AgentOutputRouter(
         manager: manager, requests: input, tools: tools,
-        actions: ChannelScheduler(registry: ActionRegistry()), policy: policy, sink: { _ in })
+        actions: ChannelScheduler(registry: ScheduledFixture()), policy: policy, sink: { _ in })
     try await manager.register(agent)
     let consumer = try await output.bindOutput(for: agent)
     await agent.bindUIExecution(consumer.execution)
@@ -473,11 +474,11 @@ func listeningPressIsDirectTypedInputAndDoesNotGrantCaptureConsent() async throw
     for pressed in [true, false] {
         try await ui.home.listeningRequests.submitControl(.press(pressed))
         let envelope = try #require(await outputs.next())
-        guard case .toolCall(let call) = envelope.output else {
+        guard case .nodeRequest(let call) = envelope.output else {
             Issue.record("Expected private feedback execution")
             break
         }
-        #expect(call.toolPath == "Speech.prepare")
+        #expect(call.path == "Speech.prepare")
         #expect(call.arguments == ["pressed": String(pressed)])
         #expect(envelope.inputMetadata.origin == .local)
         #expect(envelope.context.generation == ui.home.listeningRequests.generation.uuidString)

@@ -6,6 +6,8 @@ This directory owns [ModelMaintenancePorts](ModelMaintenancePorts.swift). These 
 
 ## Public interface and ownership
 
+SettingsControls owns the provider request client through joined shutdown. ApplicationControl receives the settings controller and the model resource operations it needs.
+
 SettingsActionApp aggregates the following Nodes. Loading Settings lists its children. Loading one child samples only its visible States and leaves the others collapsed.
 
 | Node | Model Actions | States |

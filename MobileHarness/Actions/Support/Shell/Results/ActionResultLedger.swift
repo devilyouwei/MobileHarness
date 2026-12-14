@@ -153,6 +153,13 @@ struct ActionResultLedger {
     }
 
     mutating func started(_ invocation: ScheduledAction) {
+        if let collector = invocation.roundResults, let owner = invocation.owner {
+            collector.started(
+                .init(
+                    executionID: invocation.executionID, owner: owner,
+                    envelope: invocation.envelope, path: invocation.call.actionPath,
+                    controlCapabilities: invocation.prepared?.descriptor.controlCapabilities ?? []))
+        }
         guard invocation.feedback == .terminal,
             invocation.envelope.callID != nil || invocation.prepared?.descriptor.controlCapabilities.isEmpty == false
         else { return }
@@ -165,21 +172,19 @@ struct ActionResultLedger {
     ) {
         let batch = batchKey(invocation)
         if let batch, completion?.cleanupConfirmed == false { batches[batch]?.cleanupFailed = true }
-        if invocation.feedback == .none {
-            if let batch { settledOne(in: batch) }
+        if invocation.feedback == .none, let batch { settledOne(in: batch) }
+        guard invocation.feedback == .terminal || invocation.roundResults != nil, let owner = invocation.owner else {
             return
         }
-        guard var entry = entries[invocation.executionID], let owner = invocation.owner else { return }
-        if invocation.feedback == .failuresOnly && status == .succeeded {
-            entries[invocation.executionID] = nil
-            if let batch { settledOne(in: batch) }
-            return
-        }
-        entry.result = ExecutionResult(
+        let reserved = entries[invocation.executionID]
+        let result = ExecutionResult(
             executionID: invocation.executionID, owner: owner, path: invocation.call.actionPath,
-            envelope: invocation.envelope,
-            status: status, effect: effect, completion: completion, failure: failure,
-            invocation: entry.snapshot)
+            envelope: invocation.envelope, status: status, effect: effect, completion: completion, failure: failure,
+            invocation: reserved?.snapshot ?? invocation.envelope.invocationSnapshot)
+        invocation.roundResults?.finished(result)
+        // Closing a session can retire the reservation before the worker finishes.
+        guard var entry = reserved else { return }
+        entry.result = result
         entry.completedAt = .now
         entries[invocation.executionID] = entry
     }

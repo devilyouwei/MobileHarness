@@ -389,7 +389,7 @@ private actor HistoryModel: ChatCapability {
     let store = AssistantHistoryStore()
     let model = HistoryModel("<wait x='1'>")
     let agent = try AssistantAgent(
-        actionSessions: try publicActionSessions(),
+        promptRegistry: try publicPromptRegistry(),
         chat: model, conversations: store,
         context: try AgentContextRepository(
             agent: AgentID(rawValue: "assistant"), scope: UUID().uuidString, state: AssistantContextState())
@@ -417,7 +417,7 @@ private actor HistoryModel: ChatCapability {
 @Test(.actionCatalog) func cancellationPersistsReceivedTextBeforeStoppingProducer() async throws {
     let store = AssistantHistoryStore()
     let agent = try AssistantAgent(
-        actionSessions: try publicActionSessions(),
+        promptRegistry: try publicPromptRegistry(),
         chat: HistoryModel("partial", leaveOpen: true), conversations: store,
         context: try AgentContextRepository(
             agent: AgentID(rawValue: "assistant"), scope: UUID().uuidString, state: AssistantContextState())
@@ -426,6 +426,7 @@ private actor HistoryModel: ChatCapability {
     try await agent.receive(
         AgentInput(
             id: UUID().uuidString, sessionID: UUID().uuidString, payload: .text("original")))
+    try await openFixtureRound(agent)
     for _ in 0..<10000 {
         if let snapshot = try? await store.snapshot(), snapshot.current.turns.first?.raw == "partial" { break }
         await Task.yield()
@@ -496,7 +497,7 @@ func assistantLoadsSQLiteHistoryWithFreshRuntimeWithoutReplayingActions(interrup
     )
     let restored = try fixtureAssistantStore(repository: repository, directory: directory)
     let agent = try AssistantAgent(
-        actionSessions: try publicActionSessions(), chat: model, conversations: restored, context: repository)
+        promptRegistry: try publicPromptRegistry(), chat: model, conversations: restored, context: repository)
     try await agent.start()
     try await agent.receive(
         AgentInput(
@@ -613,12 +614,15 @@ private struct NativeRuntimeHistoryChat: ChatCapability {
     try await agent.receive(input)
     var outputs = FixtureGenerationOutputs(agent: agent).makeAsyncIterator()
     var observedAction = false
-    var native: ToolCall?
+    var native: NodeInvocation?
+    var emittedRound: String?
     while !observedAction || native == nil {
         let output = try #require(try await outputs.next())
         switch output.output {
         case .actionCall: observedAction = true
-        case .toolCall(let call): native = call
+        case .nodeRequest(let call):
+            native = call
+            emittedRound = output.roundID
         default:
             Issue.record("Unexpected generation output: \(output.output)")
             await agent.stop()
@@ -626,8 +630,9 @@ private struct NativeRuntimeHistoryChat: ChatCapability {
         }
     }
     let call = try #require(native)
-    #expect(call.toolPath == "System.Runtime.runtimeInfo")
-    let feedbackPayload = ExecutionReceipt.Payload.toolResult(.init(callID: call.id, value: "completed"))
+    #expect(call.path == "System.Runtime.runtimeInfo")
+    let feedbackPayload = ExecutionReceipt.Payload.toolResult(
+        .init(callID: call.id, value: "completed", roundID: try #require(emittedRound)))
     try await agent.receiveExecution(
         ExecutionReceipt(
             sessionID: input.sessionID, causality: .init(inputID: input.id, rootID: input.metadata.rootID),
@@ -746,7 +751,7 @@ extension AssistantHistoryStore {
     let store = AssistantHistoryStore()
     let model = HistoryModel("should not run")
     let agent = try AssistantAgent(
-        actionSessions: try publicActionSessions(),
+        promptRegistry: try publicPromptRegistry(),
         chat: model, conversations: store,
         modelName: {
             _ = try await store.startNew()
@@ -786,7 +791,7 @@ extension AssistantHistoryStore {
     )
     let model = HistoryModel("should not run")
     let agent = try AssistantAgent(
-        actionSessions: try publicActionSessions(), chat: model, conversations: store, context: repository)
+        promptRegistry: try publicPromptRegistry(), chat: model, conversations: store, context: repository)
     try await agent.start()
     await #expect(throws: DocumentStorageError.capacityExceeded) {
         try await agent.receive(
@@ -957,7 +962,7 @@ extension AssistantHistoryStore {
     )
     let firstStore = try fixtureAssistantStore(repository: first, directory: root)
     let agent = try AssistantAgent(
-        actionSessions: try publicActionSessions(),
+        promptRegistry: try publicPromptRegistry(),
         chat: HistoryModel("<Expression.express emotion=\"happy\"/>"), conversations: firstStore, context: first)
     try await agent.start()
     try await agent.receive(
@@ -974,7 +979,7 @@ extension AssistantHistoryStore {
     )
     let secondStore = try fixtureAssistantStore(repository: second, directory: root)
     let restarted = try AssistantAgent(
-        actionSessions: try publicActionSessions(), chat: HistoryModel("unused"), conversations: secondStore,
+        promptRegistry: try publicPromptRegistry(), chat: HistoryModel("unused"), conversations: secondStore,
         context: second)
     try await restarted.start()
     let restored = try await second.snapshot()

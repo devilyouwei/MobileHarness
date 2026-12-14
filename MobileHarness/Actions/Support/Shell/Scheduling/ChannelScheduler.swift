@@ -141,6 +141,16 @@ public actor ChannelScheduler {
         }
     }
 
+    /// Release only the drained lease. Direct calls for the same owner have independent lifetimes.
+    package nonisolated func releaseRootChannel(_ owner: ExecutionOwner, id: UUID) {
+        roots.withLock { pool in
+            guard let registration = pool.registrations[owner], registration.id == id,
+                registration.retiring == 0
+            else { return }
+            pool.registrations[owner] = nil
+        }
+    }
+
     private func checkRoot(_ request: ScheduledAction) throws {
         if let owner = request.owner {
             guard

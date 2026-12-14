@@ -15,10 +15,8 @@ extension SpeechPerceptionAgent {
             case .setEnabled(let value): enabled = value
             case .toggle: enabled = nil
             case .press(let pressed):
-                let call = try InternalTool(path: "Speech.prepare", required: ["pressed"]).call([
-                    "pressed": String(pressed)
-                ])
-                try await agent.emit(.toolCall(call), context: context)
+                let call = Speech.prepare(pressed: pressed).identified()
+                try agent.emit(.nodeRequest(call), context: context)
                 return
             }
             let intent = ListeningIntent(enabled: enabled)

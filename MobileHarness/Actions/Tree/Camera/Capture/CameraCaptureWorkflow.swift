@@ -14,7 +14,7 @@ enum CameraCaptureWorkflow {
             throw ActionExecutionError.missingHandler(CameraActionApp.openDeclaration.path)
         }
         let child = FunctionInvocation(
-            call: .init(actionPath: open.path, parameters: [:]), context: invocation.context,
+            call: CameraActionApp.Requests.open().call, context: invocation.context,
             executionID: UUID().uuidString, results: ActionReportStore())
         let preparation = try ActionComposition(.action(function: open, invocation: child))
         return try await preparation.run(

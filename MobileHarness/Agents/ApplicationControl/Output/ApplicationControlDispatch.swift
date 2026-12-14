@@ -11,11 +11,11 @@ extension ApplicationControlAgent {
     func executeTool(_ envelope: OutputEnvelope, using consumer: AgentExecutionPort) async throws
         -> OutputExecutionResult
     {
-        if case .toolCall(let call) = envelope.output, statePresentationCalls.contains(call.id) {
+        if case .nodeRequest(let call) = envelope.output, statePresentationCalls.contains(call.id) {
             defer { statePresentationCalls.remove(call.id) }
-            return try await consumer.callTool(envelope)
+            return try await consumer.call(envelope)
         }
-        let result = try await consumer.callTool(envelope)
+        let result = try await consumer.call(envelope)
         try await acceptToolReply(result, for: envelope)
         return result
     }

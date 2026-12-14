@@ -62,7 +62,7 @@ private func containerInput(_ parameters: [String: String] = [:], path: ActionId
     _ functions: [ActionFunction], cleanup: [@MainActor @Sendable () async throws -> Void] = []
 ) throws -> ActionsContainer {
     let root = ActionsContainer()
-    let bindings = try ActionBindingCatalog(
+    let bindings = try FixtureCatalog(
         definitions: functions.map {
             ActionBinding(function: $0, protocols: [.action, .tool], executionPolicy: .direct)
         })
@@ -253,8 +253,8 @@ private func containerInput(_ parameters: [String: String] = [:], path: ActionId
             await counter.record(2)
             return .value("alternate")
         })
-    struct Calls: ActionModule { let definitions: [ActionBinding] }
-    struct Tools: ToolModule { let definitions: [ActionBinding] }
+    struct Calls: FixtureRoutes { let definitions: [ActionBinding] }
+    struct Tools: FixtureRoutes { let definitions: [ActionBinding] }
     let assembly = try BehaviorAssembly(
         actionModules: [Calls(definitions: [.init(function: alternate)])],
         toolModules: [Tools(definitions: [.init(function: alternate, protocols: [.tool], executionPolicy: .direct)])],
@@ -465,7 +465,7 @@ func scheduledNodeOrdersActionsWhileDirectToolsRunConcurrently() async throws {
 
     func tool(_ value: String) -> FunctionInvocation {
         FunctionInvocation(
-            tool: .init(id: UUID().uuidString, toolPath: containerPath.description, arguments: ["value": value]),
+            tool: .init(id: UUID().uuidString, fixturePath: containerPath.description, arguments: ["value": value]),
             context: first.envelope.context)
     }
     let pending = Task { try await harness.engine.execute(tool("3"), owner: owner) }
@@ -644,7 +644,7 @@ func actionsEngineReservesChannelCapacityBeforePreparation() async throws {
         ]))
     let engine = try root.configureExecution(resources: [], fixedHostSources: ["caller"])
     try root.start()
-    let directory = try root.capabilityDirectory()
+    let directory = try root.installedTree().directory
     #expect(try !directory.project(.init()).declarations.contains { $0.path == path })
     let scheduled = try ScheduledAction(
         envelope: .init(

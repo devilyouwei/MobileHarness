@@ -11,6 +11,7 @@ public struct ActionCallManifest: Sendable {
     }
 
     public struct Action: Sendable {
+        public let member: ActionMemberRef
         public let declaration: ActionDeclaration
         /// The Node section that presented the Action.
         public let node: String
@@ -48,6 +49,16 @@ public struct ActionCallManifest: Sendable {
 
     /// Confirm that a resolved call names a presented Action with a supported form and well-typed arguments.
     /// A closing phase carries no arguments. Reads no caller state.
+    public func resolve(_ request: FunctionRequest, scope: CallScope? = nil) throws -> ResolvedAction {
+        try verify(request, scope: scope)
+        guard let entry = action(at: request.actionPath) else {
+            throw VerificationError.unknownAction(request.actionPath.description)
+        }
+        var bound = request
+        bound.member = entry.member
+        return ResolvedAction(member: entry.member, request: bound, scope: scope, route: entry.declaration.route)
+    }
+
     public func verify(_ request: FunctionRequest, scope: CallScope? = nil) throws {
         let name = request.actionPath.description
         guard let declaration = action(at: request.actionPath)?.declaration else {
@@ -94,5 +105,21 @@ extension ActionParameter {
             literal = value.text
         }
         return values.isEmpty || values.contains(literal)
+    }
+}
+
+/// Immutable proof of resolution against one rendered publication. Live dispatch still checks authority.
+public struct ResolvedAction: Sendable, Equatable {
+    public let member: ActionMemberRef
+    public let request: FunctionRequest
+    public let scope: CallScope?
+    public let route: ActionDeclaration.Route?
+    fileprivate init(
+        member: ActionMemberRef, request: FunctionRequest, scope: CallScope?, route: ActionDeclaration.Route?
+    ) {
+        self.route = route
+        self.member = member
+        self.request = request
+        self.scope = scope
     }
 }

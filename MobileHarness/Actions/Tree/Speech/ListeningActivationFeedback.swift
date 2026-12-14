@@ -14,24 +14,21 @@ public enum ListeningActivationFeedback {
         capture: @escaping @Sendable () async throws -> Void
     ) async throws {
         let definitions = AvatarActionApp(feedback: FeedbackControl(feedback: feedback)).nodeFunctions
-        guard let haptic = definitions.first(where: { $0.path.function == "vibrate" }),
-            let cue = definitions.first(where: { $0.path.function == "playCue" })
+        let vibration = AvatarActionApp.Requests.vibrate(
+            style: configuration.haptic.style.rawValue, intensity: configuration.haptic.intensity,
+            count: configuration.haptic.count, intervalMS: configuration.haptic.intervalMS
+        ).call
+        let sound = AvatarActionApp.Requests.playCue(
+            cue: configuration.cue.cue.rawValue, volume: configuration.cue.volume
+        ).call
+        guard let haptic = definitions.first(where: { $0.path == vibration.actionPath }),
+            let cue = definitions.first(where: { $0.path == sound.actionPath })
         else { throw UIActions.FeedbackError.unavailable }
-        func child(_ function: ActionFunction, parameters: [String: String]) throws -> FunctionInvocation {
+        func child(_ request: FunctionRequest) -> FunctionInvocation {
             FunctionInvocation(
-                call: FunctionRequest(actionPath: function.path, parameters: parameters),
-                context: invocation.context, executionID: UUID().uuidString,
+                call: request, context: invocation.context, executionID: UUID().uuidString,
                 results: ActionReportStore())
         }
-        let hapticInput = try child(
-            haptic,
-            parameters: [
-                "style": configuration.haptic.style.rawValue,
-                "intensity": String(configuration.haptic.intensity), "count": String(configuration.haptic.count),
-                "intervalMS": String(configuration.haptic.intervalMS),
-            ])
-        let cueInput = try child(
-            cue, parameters: ["cue": configuration.cue.cue.rawValue, "volume": String(configuration.cue.volume)])
         let stages: [(String, ActionComposition)] = [
             (
                 "preparation",
@@ -53,8 +50,8 @@ public enum ListeningActivationFeedback {
                 "feedback",
                 try ActionComposition(
                     .parallel([
-                        .action(function: cue, invocation: cueInput),
-                        .action(function: haptic, invocation: hapticInput),
+                        .action(function: cue, invocation: child(sound)),
+                        .action(function: haptic, invocation: child(vibration)),
                     ]))
             ),
         ]

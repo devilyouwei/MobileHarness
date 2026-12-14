@@ -131,12 +131,13 @@ package struct SpeechInputResources: Sendable {
         )
     }
 
-    package func wakeCapture(owner: WakeNameEnrollment, run: UUID, settings: (windows: Int, threshold: Double))
+    package func wakeCapture(names: SpeechWakeNameNode, settings: (windows: Int, threshold: Double))
         async throws -> WakeNameCapture
     {
         guard case .available = await keywordSpotting?.availability else { throw WakeNameFailure.unavailable }
+        let run = try await names.enrollment.activeRun()
         return try await WakeNameCapture(
-            owner: owner, run: run, vad: vad, windows: settings.windows, threshold: settings.threshold)
+            owner: names.enrollment, run: run, vad: vad, windows: settings.windows, threshold: settings.threshold)
     }
 
     @MainActor package func diagnostic(

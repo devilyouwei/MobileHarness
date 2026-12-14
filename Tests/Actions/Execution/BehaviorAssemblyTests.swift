@@ -62,19 +62,19 @@ private actor BehaviorEndpoint: ExpressionPresentationCapability, AvatarPresenta
     func present(_ overlay: Actions.PoseOverlay, sessionID: String) async throws { pose = overlay }
 }
 
-private struct FixtureActionModule: ActionModule {
+private struct FixtureActionModule: FixtureRoutes {
     let definitions: [ActionBinding]
 }
-private struct FixtureToolModule: ToolModule {
+private struct FixtureToolModule: FixtureRoutes {
     let definitions: [ActionBinding]
 }
-private func behaviorInvocation(_ function: String, parameters: [String: String] = [:]) -> ActionInvocation {
-    ActionInvocation(
+private func behaviorInvocation(_ function: String, parameters: [String: String] = [:]) -> FunctionInvocation {
+    FunctionInvocation(
         source: .assistant,
         input: AgentInput(
             id: UUID().uuidString, sessionID: UUID().uuidString, payload: .event("fixture")),
         call: ActionCall(
-            actionPath: ActionPath(domain: "Expression", module: "", function: function),
+            actionPath: ActionIdentifier(domain: "Expression", module: "", function: function),
             parameters: parameters))
 }
 
@@ -96,7 +96,51 @@ private func behaviorInvocation(_ function: String, parameters: [String: String]
     }
 }
 
-@Test(.actionCatalog) func builtInBehaviorAssemblyCoversAllAgentCatalogsAndPreservesTypedValidation() async throws {
+private func fixtureAssembly(_ endpoint: BehaviorEndpoint, interaction: PresentationInteraction? = nil) throws
+    -> BehaviorAssembly
+{
+    let device = UnusedDeviceControl()
+    let store = AssistantHistoryStore()
+    let bindings: [ActionAppBinding] = [
+        AlbumActionApp.bind(ui: nil, albumWindow: nil),
+        AvatarActionApp.bind(presentation: endpoint, ui: nil, feedback: nil),
+        CameraActionApp.bind(
+            vision: nil, ui: nil, cameraActivity: nil, cameraExecution: nil,
+            camera: endpoint, pose: endpoint, album: nil),
+        DeviceActionApp.bind(nativeDevice: nil, applicationLanguage: { nil }),
+        DiagnosticsActionApp.bind(diagnostics: nil),
+        EditorActionApp.bind(artifacts: endpoint),
+        ExpressionActionApp.bind(presentation: endpoint, loading: nil, ui: nil),
+        HistoryActionApp.bind(
+            history: HistoryQueryService(store: store),
+            historyMutations: HistoryMutationService(store: store, summarizeTitle: { _ in "Unused fixture title" }),
+            ui: nil, fullHistory: nil),
+        NexArmActionApp.bind(
+            arm: nil, gesture: { _, _ in throw CancellationError() }, device: device,
+            shakeBase: { _, _ in throw CancellationError() },
+            aim: { _, _, _ in
+                throw ActionExecutionFailure(code: .handlerFailed, message: "Fixture dependency unavailable")
+            }),
+        SettingsActionApp.bind(
+            ui: nil, device: device, bluetoothStatus: nil,
+            modelResources: UnusedModelResourceCapability(),
+            resourcePreferences: UnusedModelResourcePreferencesCapability(),
+            resourceInventory: UnusedResourceInventory(), providerDiscovery: UnusedProviderDiscovery(),
+            providerSettings: UnusedProviderSettings()),
+        SpeechActionApp.bind(
+            speaking: nil, ui: nil, listening: nil, playback: endpoint, listeningGesture: nil, detection: nil),
+        TaskActionApp.bind(foregroundTasks: nil),
+        UIActionApp.bind(windows: endpoint, presentationInteraction: interaction, island: endpoint, ui: nil),
+        VimActionApp.bind(vim: nil),
+        .init(VisionActionApp.self, []),
+        WebActionApp.bind(web: endpoint, ui: nil, workspaceRenderer: nil),
+    ]
+    return try BehaviorAssembly(
+        capabilityModules: CapabilityModules.install(bindings),
+        rootFunctions: SystemActionApp.functions(messenger: nil))
+}
+
+@Test(.actionCatalog) func installedBehaviorAssemblyCoversAllAgentCatalogsAndPreservesTypedValidation() async throws {
     let endpoint = BehaviorEndpoint()
     // The app host always binds presentation interaction, which installs UI.Toast for SpeechPerception notices.
     let interaction = await MainActor.run {
@@ -105,20 +149,7 @@ private func behaviorInvocation(_ function: String, parameters: [String: String]
             windows: windows, navigation: NavigationState(),
             windowExecution: WindowExecutionService(state: windows, lifecycles: [:]))
     }
-    let assembly = try BehaviorAssembly(
-        presentation: endpoint, playback: endpoint, pose: endpoint, camera: endpoint,
-        history: HistoryQueryService(store: AssistantHistoryStore()),
-        historyMutations: HistoryMutationService(
-            store: AssistantHistoryStore(), summarizeTitle: { _ in "Unused fixture title" }),
-        windows: endpoint, presentationInteraction: interaction, web: endpoint, artifacts: endpoint, island: endpoint,
-        modelResources: UnusedModelResourceCapability(),
-        resourcePreferences: UnusedModelResourcePreferencesCapability(), resourceInventory: UnusedResourceInventory(),
-        providerDiscovery: UnusedProviderDiscovery(),
-        providerSettings: UnusedProviderSettings(), device: UnusedDeviceControl(),
-        gesture: { _, _ in throw CancellationError() },
-        shakeBase: { _, _ in throw CancellationError() },
-        aim: { _, _, _ in throw ActionExecutionFailure(code: .handlerFailed, message: "Fixture dependency unavailable")
-        })
+    let assembly = try fixtureAssembly(endpoint, interaction: interaction)
     let scheduledPaths = Set(assembly.actions.bindings.map { $0.path.description })
     #expect(!scheduledPaths.isEmpty)
     #expect(assembly.toolPaths == scheduledPaths)
@@ -148,25 +179,25 @@ private func behaviorInvocation(_ function: String, parameters: [String: String]
             ).descriptor.capabilities,
             MemoryAgent.runtimeCapabilities(),
         ])
-    let executor = ActionExecutor(registry: assembly.actions)
+    let executor = FunctionExecutor(registry: assembly.actions)
     await #expect(throws: UIActions.ExpressionError.invalidEmotion) {
         try await executor.execute(behaviorInvocation("express", parameters: ["emotion": "invalid"]))
     }
     #expect(await endpoint.emotion == nil)
     try await executor.execute(behaviorInvocation("express", parameters: ["emotion": "smile"]))
     #expect(await endpoint.emotion == .smile)
-    let tool = ToolCall(
-        id: UUID().uuidString, toolPath: "History.list", arguments: ["offset": "0", "limit": "1"])
-    let result = try await ToolExecutor(registry: assembly.tools).execute(
+    let tool = NodeInvocation(
+        id: UUID().uuidString, fixturePath: "History.list", arguments: ["offset": "0", "limit": "1"])
+    let result = try await assembly.tools.execute(
         tool, envelope: behaviorInvocation("express").testEnvelope)
     #expect(result?.callID == tool.id)
     #expect(result?.isError == false)
-    let show = ToolCall(
+    let show = NodeInvocation(
         id: UUID().uuidString,
-        toolPath: "Camera.showPose",
+        fixturePath: "Camera.showPose",
         arguments: ["payload": "{\"sequence\":1,\"timestamp\":0,\"rotation\":0,\"people\":[]}"]
     )
-    let completion = try await ToolExecutor(registry: assembly.tools).execute(
+    let completion = try await assembly.tools.execute(
         show, envelope: behaviorInvocation("express").testEnvelope)
     #expect(completion?.callID == show.id)
     #expect(completion?.isError == false && completion?.completion == .completed)
@@ -184,16 +215,16 @@ private func behaviorInvocation(_ function: String, parameters: [String: String]
 
 @Test(.actionCatalog) func behaviorModulesRejectDuplicatesInvalidPathsAndExcessCapacity() throws {
     let tool = FixtureToolModule(definitions: [ActionBinding(path: "Fixture.Control.fixture", handler: { _ in "ok" })])
-    #expect(throws: ToolRegistryError.duplicateHandler) { try ToolRegistry(modules: [tool, tool]) }
-    #expect(throws: ToolRegistrationError.invalidDefinition("bad path")) {
-        try ToolRegistry(modules: [
+    #expect(throws: FixtureRouteError.duplicateHandler) { try DirectFixture(modules: [tool, tool]) }
+    #expect(throws: FixtureRouteError.invalidDefinition("bad path")) {
+        try DirectFixture(modules: [
             FixtureToolModule(definitions: [ActionBinding(path: "bad path", handler: { _ in "" })])
         ])
     }
-    #expect(throws: ToolRegistryError.queueFull) { try ToolRegistry(modules: Array(repeating: tool, count: 33)) }
+    #expect(throws: FixtureRouteError.queueFull) { try DirectFixture(modules: Array(repeating: tool, count: 33)) }
     let action = FixtureActionModule(definitions: [
         ActionBinding(
-            path: ActionPath(domain: "Fixture", module: "Control", function: "apply"), displayName: "测试动作",
+            path: ActionIdentifier(domain: "Fixture", module: "Control", function: "apply"), displayName: "测试动作",
             kind: .state,
             completion: "Committed.",
             handler: { _ in })
@@ -202,13 +233,13 @@ private func behaviorInvocation(_ function: String, parameters: [String: String]
         throws: ActionExecutionError.duplicateDefinition(
             ActionIdentifier(domain: "Fixture", module: "Control", function: "apply"))
     ) {
-        try ActionRegistry(modules: [action, action])
+        try ScheduledFixture(modules: [action, action])
     }
 }
 
 @Test(.actionCatalog) func additionalBehaviorModulesExecuteWithoutAnApplicationHost() async throws {
     let endpoint = BehaviorEndpoint()
-    let path = ActionPath(domain: "Fixture", module: "Control", function: "smile")
+    let path = ActionIdentifier(domain: "Fixture", module: "Control", function: "smile")
     let resource = ResourceID(rawValue: "fixture.output")
     let action = FixtureActionModule(definitions: [
         ActionBinding(
@@ -231,31 +262,30 @@ private func behaviorInvocation(_ function: String, parameters: [String: String]
         ).resources == [ActionResource(rawValue: resource.rawValue)])
     #expect(
         await assembly.tools.resources(for: "Fixture.Control.read") == [ActionResource(rawValue: resource.rawValue)])
-    let invocation = ActionInvocation(
+    let invocation = FunctionInvocation(
         source: .assistant,
         input: AgentInput(
             id: UUID().uuidString, sessionID: UUID().uuidString, payload: .event("fixture")),
         call: ActionCall(actionPath: path))
-    try await ActionExecutor(registry: assembly.actions).execute(invocation)
-    let result = try await ToolExecutor(registry: assembly.tools).execute(
-        ToolCall(id: UUID().uuidString, toolPath: "Fixture.Control.read", arguments: [:]),
+    try await FunctionExecutor(registry: assembly.actions).execute(invocation)
+    let result = try await assembly.tools.execute(
+        NodeInvocation(id: UUID().uuidString, fixturePath: "Fixture.Control.read", arguments: [:]),
         envelope: invocation.testEnvelope)
     #expect(result?.value == "smile")
 }
 
 @Test(.actionCatalog) func cameraToolsValidateBeforeEffectsAndKeepCompletionSemantics() async throws {
     let endpoint = BehaviorEndpoint()
-    let executor = ToolExecutor(
-        registry: try ToolRegistry(modules: [
-            CameraActionApp(
-                capture: CameraCapture(camera: endpoint), perception: CameraPerception(camera: endpoint),
-                video: CameraVideo(camera: endpoint), nativeAlbum: nil)
-        ]))
+    let executor = try DirectFixture(modules: [
+        CameraActionApp(
+            capture: CameraCapture(camera: endpoint), perception: CameraPerception(camera: endpoint),
+            video: CameraVideo(camera: endpoint), nativeAlbum: nil)
+    ])
     let envelope = behaviorInvocation("express").testEnvelope
     for name in ["open", "close", "flip"] {
         let result = try await executor.execute(
-            ToolCall(
-                id: UUID().uuidString, toolPath: "Camera." + name,
+            NodeInvocation(
+                id: UUID().uuidString, fixturePath: "Camera." + name,
                 arguments: name == "flip" ? ["facing": "front"] : [:]),
             envelope: envelope)
         #expect(result == nil)
@@ -263,21 +293,21 @@ private func behaviorInvocation(_ function: String, parameters: [String: String]
     #expect(await endpoint.cameraCalls == ["open", "close", "flip:front"])
     let invalid = try #require(
         try await executor.execute(
-            ToolCall(
-                id: UUID().uuidString, toolPath: "Camera.flip", arguments: ["facing": "front", "unexpected": "yes"]),
+            NodeInvocation(
+                id: UUID().uuidString, fixturePath: "Camera.flip", arguments: ["facing": "front", "unexpected": "yes"]),
             envelope: envelope))
     #expect(invalid.isError)
     #expect(invalid.value == ActionArguments.ValidationError.invalidKeys.errorDescription)
     for arguments in [[:], ["facing": "rear"], ["facing": ""], ["facing": "Front"]] {
         let rejected = try #require(
             try await executor.execute(
-                ToolCall(id: UUID().uuidString, toolPath: "Camera.flip", arguments: arguments),
+                NodeInvocation(id: UUID().uuidString, fixturePath: "Camera.flip", arguments: arguments),
                 envelope: envelope))
         #expect(rejected.isError)
     }
     #expect(await endpoint.cameraCalls == ["open", "close", "flip:front"])
     _ = try await executor.execute(
-        ToolCall(id: UUID().uuidString, toolPath: "Camera.flip", arguments: ["facing": "back"]),
+        NodeInvocation(id: UUID().uuidString, fixturePath: "Camera.flip", arguments: ["facing": "back"]),
         envelope: envelope)
     #expect(await endpoint.cameraCalls.last == "flip:back")
 
@@ -286,7 +316,7 @@ private func behaviorInvocation(_ function: String, parameters: [String: String]
         try Task.checkCancellation()
         try await Task.sleep(for: .seconds(30))
         return try await executor.execute(
-            ToolCall(id: UUID().uuidString, toolPath: "Camera.open", arguments: [:]),
+            NodeInvocation(id: UUID().uuidString, fixturePath: "Camera.open", arguments: [:]),
             envelope: envelope)
     }
     cancelled.cancel()
@@ -304,22 +334,21 @@ private struct UnavailableCameraEndpoint: CameraControlCapability {
 }
 
 @Test(.actionCatalog) func cameraToolsRecordHostFailureWithoutSuccessFeedback() async throws {
-    let executor = ToolExecutor(
-        registry: try ToolRegistry(modules: [
-            CameraActionApp(
-                capture: CameraCapture(camera: UnavailableCameraEndpoint()),
-                perception: CameraPerception(camera: UnavailableCameraEndpoint()),
-                video: CameraVideo(camera: UnavailableCameraEndpoint()), nativeAlbum: nil)
-        ]))
+    let executor = try DirectFixture(modules: [
+        CameraActionApp(
+            capture: CameraCapture(camera: UnavailableCameraEndpoint()),
+            perception: CameraPerception(camera: UnavailableCameraEndpoint()),
+            video: CameraVideo(camera: UnavailableCameraEndpoint()), nativeAlbum: nil)
+    ])
     let envelope = behaviorInvocation("express").testEnvelope
     let open = try #require(
         try await executor.execute(
-            ToolCall(id: UUID().uuidString, toolPath: "Camera.open", arguments: [:]),
+            NodeInvocation(id: UUID().uuidString, fixturePath: "Camera.open", arguments: [:]),
             envelope: envelope))
     #expect(open.isError && open.failureCode == .permissionDenied)
     let flip = try #require(
         try await executor.execute(
-            ToolCall(id: UUID().uuidString, toolPath: "Camera.flip", arguments: ["facing": "back"]),
+            NodeInvocation(id: UUID().uuidString, fixturePath: "Camera.flip", arguments: ["facing": "back"]),
             envelope: envelope))
     #expect(flip.isError && flip.failureCode?.rawValue == "disabled")
 }
@@ -331,19 +360,19 @@ private struct UnavailableCameraEndpoint: CameraControlCapability {
     ])
     let actions = assembly.actions
     let tools = assembly.tools
-    try await ActionExecutor(registry: actions).execute(
+    try await FunctionExecutor(registry: actions).execute(
         behaviorInvocation("setExpression", parameters: ["emotion": "smile"]))
     let envelope = behaviorInvocation("setExpression").testEnvelope
-    let response = try await ToolExecutor(registry: tools).execute(
-        ToolCall(
-            id: UUID().uuidString, toolPath: "Avatar.moveEyes", arguments: ["x": "0.25", "y": "-0.5"]),
+    let response = try await tools.execute(
+        NodeInvocation(
+            id: UUID().uuidString, fixturePath: "Avatar.moveEyes", arguments: ["x": "0.25", "y": "-0.5"]),
         envelope: envelope)
     #expect(response == nil)
     #expect(await endpoint.emotion == .smile)
     let accepted = await endpoint.gaze
     #expect(accepted?.x == 0.25 && accepted?.y == -0.5)
-    let invalid = try await ToolExecutor(registry: tools).execute(
-        ToolCall(id: UUID().uuidString, toolPath: "Avatar.moveEyes", arguments: ["x": "1.1", "y": "0"]),
+    let invalid = try await tools.execute(
+        NodeInvocation(id: UUID().uuidString, fixturePath: "Avatar.moveEyes", arguments: ["x": "1.1", "y": "0"]),
         envelope: envelope)
     #expect(invalid?.isError == true && invalid?.failureCode == .invalidArguments)
     #expect(await endpoint.gaze == accepted)
@@ -412,17 +441,7 @@ private func endpointInvocation(source: String, session: String)
 
 @Test(.actionCatalog) func actionsDoNotDeclareAgentTaskControls() throws {
     let endpoint = BehaviorEndpoint()
-    let assembly = try BehaviorAssembly(
-        presentation: endpoint, playback: endpoint, pose: endpoint, camera: endpoint,
-        history: HistoryQueryService(store: AssistantHistoryStore()),
-        historyMutations: HistoryMutationService(
-            store: AssistantHistoryStore(), summarizeTitle: { _ in "fixture" }),
-        modelResources: UnusedModelResourceCapability(),
-        resourcePreferences: UnusedModelResourcePreferencesCapability(),
-        resourceInventory: UnusedResourceInventory(),
-        providerDiscovery: UnusedProviderDiscovery(),
-        providerSettings: UnusedProviderSettings(), device: UnusedDeviceControl(),
-        gesture: { _, _ in }, shakeBase: { _, _ in }, aim: { _, _, _ in })
+    let assembly = try fixtureAssembly(endpoint)
     // Task and Skill controls belong to Agents and are never registered as Actions.
     let path = ActionIdentifier(domain: "Agent", module: "Task", function: "startTask")
     #expect(assembly.functions.find(path) == nil)
@@ -533,7 +552,7 @@ private func endpointInvocation(source: String, session: String)
     for enabled in ["true", "false"] {
         let path = ActionIdentifier(domain: "Speech", module: "", function: "setListening")
         let binding = try #require(registry.actions.first { $0.path.description == path.description })
-        #expect(binding.alias == path.description && binding.defaultChannel == "Speech")
+        #expect(binding.alias == path.description && binding.path.nodePath == "Speech")
         let definition = try #require(module.definitions.first { $0.path == path })
         let input = FunctionInvocation(
             call: .init(actionPath: path, parameters: ["enabled": enabled]),

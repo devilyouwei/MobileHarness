@@ -172,8 +172,8 @@ extension SpeechInputSession {
             keywordLexicon = try await keywordSettings()
             guard acceptsRecognition(captureGeneration) else { return }
         }
-        if checkProfile, let readWakeProfile {
-            let saved = try await readWakeProfile()
+        if checkProfile, let wakeNames {
+            let saved = try await wakeNames.enrollment.profile()
             if saved?.revision != wakeProfile?.revision {
                 wakeProfile = saved?.matchesName == true ? saved : nil
             }

@@ -231,12 +231,12 @@ extension LiveRuntimeTests {
             ["cycles": "1", "degrees": "90"],
         ] {
             await #expect(throws: NexArmActions.ShakeError.invalidCycles) {
-                let invocation = ActionInvocation(
+                let invocation = FunctionInvocation(
                     source: .assistant,
                     input: AgentInput(
                         id: UUID().uuidString, sessionID: UUID().uuidString, payload: .event("test")),
                     call: ActionCall(
-                        actionPath: ActionPath(domain: "NexArm", module: "", function: "shakeBase"),
+                        actionPath: ActionIdentifier(domain: "NexArm", module: "", function: "shakeBase"),
                         parameters: parameters))
                 try await NexArmActionApp(
                     motion: NexArmMotion(
@@ -292,11 +292,11 @@ extension LiveRuntimeTests {
     }
 }
 
-struct NexArmAssistantUIModule: ActionModule {
+struct NexArmAssistantUIModule: FixtureRoutes {
     var definitions: [ActionBinding] {
         ["express", "setExpression", "setReplyWaiting", "beginReplyTurn", "print"].map {
             ActionBinding(
-                path: ActionPath(
+                path: ActionIdentifier(
                     domain: ["beginReplyTurn", "print"].contains($0) ? "Avatar" : "Expression",
                     module: "",
                     function: $0), displayName: "测试动作",
@@ -304,11 +304,12 @@ struct NexArmAssistantUIModule: ActionModule {
                 completion: "Test presentation accepted.", handler: { _ in })
         } + [
             ActionBinding(
-                path: ActionPath(domain: "Speech", module: "Playback", function: "speak"), displayName: "测试动作",
+                path: ActionIdentifier(domain: "Speech", module: "Playback", function: "speak"), displayName: "测试动作",
                 kind: .finite,
                 completion: "Test must never request speech.", handler: { _ in Issue.record("Unexpected speech") }),
             ActionBinding(
-                path: ActionPath(domain: "Speech", module: "Playback", function: "setVolume"), displayName: "测试动作",
+                path: ActionIdentifier(domain: "Speech", module: "Playback", function: "setVolume"),
+                displayName: "测试动作",
                 kind: .state,
                 completion: "Test must never change speech volume.",
                 handler: { _ in Issue.record("Unexpected speech volume change") }),
@@ -355,7 +356,7 @@ private func runNexArmAssistantMarkup(
     }
 ) async throws {
     let assistant = try AssistantChatWorker<AssistantContextState>(
-        actionSessions: try fixtureActionSessions(requiredApps: ["NexArm"]),
+        promptRegistry: try fixturePromptRegistry(requiredApps: ["NexArm"]),
         chat: FixedTextChat(text: markup),
         context: try AgentContextRepository(
             agent: AgentID(rawValue: "assistant"), scope: UUID().uuidString, state: loadedRobotAssistantContext())
@@ -384,7 +385,7 @@ private func runNexArmAssistantMarkup(
     }
     let output = await AgentOutputRouter(
         manager: manager, requests: input, tools: assembly.tools, actions: scheduler, policy: policy,
-        actionFeedback: .terminal, sink: { _ in })
+        sink: { _ in })
     do {
         try await assistant.bind(output.messaging(for: .assistant))
         try await assistant.start()
@@ -631,21 +632,21 @@ extension LiveRuntimeTests {
             function == "tiltWrist"
             ? [[:], ["direction": "up"], ["direction": "left", "speed": "0"]]
             : [[:], [key: "0"], [key: "4"], [key: "1.5"], [key: "nan"], [key: "1", "speed": "0"]]
-        let registry = try ActionRegistry(modules: [
+        let registry = try ScheduledFixture(modules: [
             NexArmGestureModule { _, _ in
                 Issue.record("Invalid gesture reached physical binding")
             }
         ])
         for parameters in invalid {
-            let invocation = ActionInvocation(
+            let invocation = FunctionInvocation(
                 source: .assistant,
                 input: AgentInput(
                     id: UUID().uuidString, sessionID: UUID().uuidString, payload: .event("fixture")),
                 call: ActionCall(
-                    actionPath: ActionPath(
+                    actionPath: ActionIdentifier(
                         domain: "NexArm", module: "", function: function), parameters: parameters))
             await #expect(throws: (any Error).self) {
-                try await ActionExecutor(registry: registry).execute(invocation)
+                try await FunctionExecutor(registry: registry).execute(invocation)
             }
         }
     }
@@ -1085,18 +1086,18 @@ extension LiveRuntimeTests {
 
 extension LiveRuntimeTests {
     @Test(.actionCatalog) func nexArmInvalidDanceArgumentsReportValidationWithoutDeviceEffects() async throws {
-        let registry = try ActionRegistry(modules: [
+        let registry = try ScheduledFixture(modules: [
             NexArmGestureModule { _, _ in Issue.record("Invalid parameters must not reach the device") }
         ])
-        let call = ActionInvocation(
+        let call = FunctionInvocation(
             source: .assistant,
             input: AgentInput(
                 id: UUID().uuidString, sessionID: UUID().uuidString, payload: .event("fixture")),
             call: ActionCall(
-                actionPath: ActionPath(domain: "NexArm", module: "", function: "dance"),
+                actionPath: ActionIdentifier(domain: "NexArm", module: "", function: "dance"),
                 parameters: ["cycles": "4"]))
         do {
-            _ = try await ActionExecutor(registry: registry).execute(call)
+            _ = try await FunctionExecutor(registry: registry).execute(call)
             Issue.record("Expected invalid repetitions")
         } catch {
             #expect((error as? any ActionReportFailureProviding)?.actionExecutionFailure == .invalidArguments)
@@ -1399,7 +1400,7 @@ extension LiveRuntimeTests {
 
 extension LiveRuntimeTests {
     @Test(.actionCatalog) func motorActionRejectsAmbiguousAndInvalidTargetsBeforeEffects() async throws {
-        let registry = try ActionRegistry(modules: [
+        let registry = try ScheduledFixture(modules: [
             NexArmGestureModule { _, _ in Issue.record("Invalid motor request reached device binding") }
         ])
         for parameters in [
@@ -1408,14 +1409,15 @@ extension LiveRuntimeTests {
             ["motor": "1", "deltaDegrees": "361"], ["motor": "7", "deltaDegrees": "10"],
             ["motor": "1", "deltaDegrees": "90", "speed": "2000"],
         ] {
-            let invocation = ActionInvocation(
+            let invocation = FunctionInvocation(
                 source: .assistant,
                 input: AgentInput(id: UUID().uuidString, sessionID: UUID().uuidString, payload: .event("fixture")),
                 call: ActionCall(
-                    actionPath: ActionPath(domain: "NexArm", module: "", function: "moveMotor"), parameters: parameters)
+                    actionPath: ActionIdentifier(domain: "NexArm", module: "", function: "moveMotor"),
+                    parameters: parameters)
             )
             await #expect(throws: (any Error).self) {
-                try await ActionExecutor(registry: registry).execute(invocation)
+                try await FunctionExecutor(registry: registry).execute(invocation)
             }
         }
     }
@@ -1436,19 +1438,19 @@ extension LiveRuntimeTests {
 
 extension LiveRuntimeTests {
     @Test(.actionCatalog) func motorActionDispatchesRelativeDegreesWithoutInventingTarget() async throws {
-        let registry = try ActionRegistry(modules: [
+        let registry = try ScheduledFixture(modules: [
             NexArmGestureModule { request, _ in
                 #expect(request.gesture == .moveMotor)
                 #expect(request.motor == 1 && request.target == nil && request.deltaDegrees == -45)
                 #expect(request.speed == 400 && request.acceleration == 30)
             }
         ])
-        let invocation = ActionInvocation(
+        let invocation = FunctionInvocation(
             source: .assistant,
             input: AgentInput(id: UUID().uuidString, sessionID: UUID().uuidString, payload: .event("fixture")),
             call: ActionCall(
-                actionPath: ActionPath(domain: "NexArm", module: "", function: "moveMotor"),
+                actionPath: ActionIdentifier(domain: "NexArm", module: "", function: "moveMotor"),
                 parameters: ["motor": "1", "deltaDegrees": "-45", "speed": "400", "acceleration": "30"]))
-        try await ActionExecutor(registry: registry).execute(invocation)
+        try await FunctionExecutor(registry: registry).execute(invocation)
     }
 }

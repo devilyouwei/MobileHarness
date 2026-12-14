@@ -1,6 +1,6 @@
 # Writer tests
 
-The scripted Vim workflow verifies that three visible files appear together in the next control request. The opt-in `writerLiveCSSAndJSSplitComparison` case uses the existing `MH_SMOKE_API_URL`, `MH_SMOKE_API_KEY` and `MH_SMOKE_MODEL` provider configuration with `MH_WRITER_SPLIT_SMOKE=1`. It records a synthetic CSS/JS delegation in a temporary directory and checks the system message following the split.
+WriterAgentTests and WriterVimBackendTests bind the same installation’s Shell and direct Tool port through ActionsContainer.executionPorts. The scripted Vim workflow verifies that three visible files appear together in the next control request. The opt-in `writerLiveCSSAndJSSplitComparison` case uses the existing `MH_SMOKE_API_URL`, `MH_SMOKE_API_KEY` and `MH_SMOKE_MODEL` provider configuration with `MH_WRITER_SPLIT_SMOKE=1`. It records a synthetic CSS/JS delegation in a temporary directory and checks the system message following the split.
 
 Tests for the Agent lifecycle, role and evaluation capabilities of this directory. Tests verify observable behavior, failures, cancellation and cleanup through real interfaces and explicit stand-ins; real-model and device cases keep explicit gates.
 

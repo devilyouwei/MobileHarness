@@ -15,13 +15,6 @@ public struct ActionBinding: Sendable {
     public var path: ActionIdentifier { function.path }
     public var displayName: String { function.displayName }
     public var kind: Kind { function.kind }
-    public var completion: String { function.completion }
-    public var resources: Set<ActionResource> { function.resources }
-    public var timeout: Duration { function.timeout }
-    public var handler: ActionCompletionHandler { function.handler }
-    public var dynamicTimeout: (@Sendable (FunctionRequest) throws -> ActionExecutionBudget)? {
-        function.dynamicTimeout
-    }
     public func requiredResources(for call: FunctionRequest) throws -> Set<ActionResource> {
         try function.requiredResources(for: call)
     }
@@ -67,65 +60,4 @@ public struct ActionBinding: Sendable {
             function: function, protocols: protocols, executionPolicy: executionPolicy,
             directResultPolicy: resultPolicy ?? directResultPolicy)
     }
-    public init(
-        path: ActionIdentifier, displayName: String, kind: Kind, completion: String,
-        protocols: Set<CallProtocol> = [.action], executionPolicy: ExecutionPolicy = .scheduled,
-        directResultPolicy: DirectResultPolicy = .completionOnly,
-        resources: Set<ActionResource> = [], timeout: Duration? = nil,
-        resolvingResources: (@Sendable (FunctionRequest) throws -> Set<ActionResource>)? = nil,
-        dynamicTimeout: (@Sendable (FunctionRequest) throws -> ActionExecutionBudget)? = nil,
-        handler: @escaping ActionHandler
-    ) {
-        self.init(
-            path: path, displayName: displayName, kind: kind, completion: completion,
-            protocols: protocols, executionPolicy: executionPolicy,
-            directResultPolicy: directResultPolicy, resources: resources,
-            timeout: timeout,
-            resolvingResources: resolvingResources, dynamicTimeout: dynamicTimeout,
-            completing: { invocation in
-                try await handler(invocation)
-                return .completed
-            })
-    }
-    public init(
-        path: ActionIdentifier, displayName: String, kind: Kind, completion: String,
-        protocols: Set<CallProtocol> = [.action], executionPolicy: ExecutionPolicy = .scheduled,
-        directResultPolicy: DirectResultPolicy = .completionOnly,
-        resources: Set<ActionResource> = [], timeout: Duration? = nil,
-        resolvingResources: (@Sendable (FunctionRequest) throws -> Set<ActionResource>)? = nil,
-        dynamicTimeout: (@Sendable (FunctionRequest) throws -> ActionExecutionBudget)? = nil,
-        completing: @escaping ActionCompletionHandler
-    ) {
-        self.init(
-            function: ActionFunction(
-                path: path, displayName: displayName, kind: kind, completion: completion,
-                resources: resources, timeout: timeout,
-                resolvingResources: resolvingResources, dynamicTimeout: dynamicTimeout, completing: completing),
-            protocols: protocols, executionPolicy: executionPolicy, directResultPolicy: directResultPolicy)
-    }
-    public init(
-        path: String, displayName: String? = nil, resources: Set<ActionResource> = [], timeout: Duration? = nil,
-        handler: @escaping ActionValueHandler
-    ) {
-        self.init(
-            path: Self.address(path), displayName: displayName ?? path, kind: .finite,
-            completion: "Return after joined execution.",
-            protocols: [.tool], executionPolicy: .direct, directResultPolicy: .returning,
-            resources: resources,
-            timeout: timeout, completing: { .value(try await handler($0)) })
-    }
-    public init(
-        path: String, displayName: String? = nil, resources: Set<ActionResource> = [], timeout: Duration? = nil,
-        completing: @escaping ActionHandler
-    ) {
-        self.init(
-            path: Self.address(path), displayName: displayName ?? path, kind: .finite,
-            completion: "Complete after joined execution.",
-            protocols: [.tool], executionPolicy: .direct, resources: resources,
-            timeout: timeout, handler: completing)
-    }
-    private static func address(_ path: String) -> ActionIdentifier {
-        ActionIdentifier(path: path) ?? .init(domain: "", module: "", function: path)
-    }
 }
-public protocol ActionModule: Sendable { var definitions: [ActionBinding] { get } }

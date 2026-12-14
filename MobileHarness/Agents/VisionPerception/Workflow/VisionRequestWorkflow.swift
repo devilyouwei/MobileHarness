@@ -74,7 +74,7 @@ extension VisionPerceptionAgent {
             guard lifecycle == .running else { throw HarnessError.notRunning }
             camera = next
             do { try emit(result, input: original, sequence: input.metadata.sequence) } catch {
-                if case .toolCall(let call) = result { camera.retire(call.id) }
+                if case .nodeRequest(let call) = result { camera.retire(call.id) }
                 throw error
             }
             processed += 1

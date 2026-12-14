@@ -4,6 +4,8 @@ Tests exercise role lifecycle, observable behavior, failure, cancellation and cl
 
 ## Files
 
+VoiceTests uses a native Speech.WakeName Node with in-memory stores and synthetic speech providers. It checks exclusion from model discovery, editor and reader authority, State updates, enrollment cancellation, reply replacement, timeout recovery and the revision carried by recognition. Assistant tests use the same fixture for profile reads.
+
 - [SoundSourceTests.swift](SoundSourceTests.swift)
 - [SpeechEnhancementWorkflowTests.swift](SpeechEnhancementWorkflowTests.swift)
 - [VoiceTests.swift](VoiceTests.swift) checks installed Recognition event identity and revision order against the final peer observation, the local execution identity of listening updates, correlation with gesture and capture-end requests, and rejection of stale capture revisions after reopening. Speech output tests submit invalid text through the adapter and register playback using the production execution, session and input identities.

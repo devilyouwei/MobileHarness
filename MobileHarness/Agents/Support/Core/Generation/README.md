@@ -33,7 +33,7 @@ flowchart LR
 | [FunctionTokenParser.swift](FunctionTokenParser.swift) | Incremental UTF-8/XML lexing, entities, limits and raw byte ranges |
 | [SentenceFunctionBuffer.swift](SentenceFunctionBuffer.swift) | Sentence and safe-word boundaries with separate first and later soft length limits |
 | [AgentGenerator.swift](AgentGenerator.swift) | Text mapping, catalog resolution and ordered events with original UTF-8 ranges and Action counts for token correlation |
-| [ToolCallParser.swift](ToolCallParser.swift) | Validates complete native calls with JSON scalar arguments |
+| [ToolCallParser.swift](ToolCallParser.swift) | Validates native provider JSON and produces a NodeInvocation through the frozen registry |
 | [GenerationTrace.swift](GenerationTrace.swift) | Bounded raw fragments, error locations and parsed event evidence |
 | [PromptTemplates.swift](PromptTemplates.swift) | Template parsing, compilation and single-pass substitution |
 
@@ -79,7 +79,9 @@ The generator admits at most `ActionCallLimits.callsPerScope` calls per response
 
 Literal `<` and `&` in natural text must be escaped. Quoted attributes support the five predefined XML entities and valid numeric character references; decoded markup is not parsed again. Duplicate attributes, comments, DOCTYPE, CDATA and processing instructions reject. Internal permissions never create XML aliases. Model tokens, received fragments, parsed FunctionTokens and emitted calls have independent boundaries.
 
-Each boundary flushes preceding text. The generator resolves Actions against the current declaration catalog and uses an injected text mapping. A declaration without a business channel selects the main channel. The parser emits completed tags as fragments arrive. Actions owns execution ordering and completion.
+Each boundary flushes preceding text. The generator resolves Actions against the current declaration catalog and uses an injected text mapping. The generator preserves the canonical path. Actions selects the scheduling Channel when it admits that path. The parser emits completed tags as fragments arrive. Actions owns execution ordering and completion.
+
+A presentationText event carries literal text pending role-owned preparation. It counts toward the expected Actions for its source span, but it has no executable ActionCall. GenerationTrace.calls therefore omits pending presentation text. Literal peer transfers use TextSegmentationPolicy.literalSegments directly, preserving XML-looking content as text.
 
 ## Bounds and errors
 
@@ -125,6 +127,6 @@ Known multi-step output can include consecutive waits. Actions on different Chan
 
 SentenceFunctionBuffer preserves the first-segment state across XML and scope flushes. It flushes at sentence or safe word boundaries using explicit length limits. Chat configures speech segmentation.
 
-AgentGenerator marks code-expanded text mappings as runtimeAction and explicit XML calls as action. The actionCall accessor reads both. GenerationTrace and history previews preserve their origin so shared Chat can select model observations.
+AgentGenerator preserves presentationText for role-owned audio preparation, marks the generated caption as runtimeAction and emits explicit XML calls as action. The actionCall accessor reads both kinds of executable call. GenerationTrace and history previews preserve their origin so shared Chat can select model observations.
 
-AgentGenerator resolves Action Calls from the fixed XML catalog. Each ActionCall carries its canonical function path, arguments and optional start/end boundary. Actions resolves its scheduling node at admission. Session commands (`runsInSession`) support a single call outside paired groups. An attempt inside a paired group produces the stable feedback code `mountedActionInsideGroup`. A closing tag has no arguments. The originating role tracks one logical call for a pair.
+AgentGenerator resolves Action Calls using the fixed alias index. When supplied with a rendered manifest it verifies the original attributes, including undeclared keys, before returning a resolved member. Invalid single calls yield a rejection. Invalid paired boundaries abort the stream. Each ActionCall carries its canonical function path, arguments and optional start/end boundary. Actions resolves its scheduling node at admission. Context commands (`route == .context`) support a single call outside paired groups. An attempt inside a paired group produces the stable feedback code `mountedActionInsideGroup`. A closing tag has no arguments. The originating role tracks one logical call for a pair.

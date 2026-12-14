@@ -1,3 +1,4 @@
+import Actions
 import AgentCore
 import Foundation
 import FunctionContracts
@@ -59,7 +60,7 @@ public actor WriterAgent: AgentReportingOnStop {
     var workspaceOutcomes: [String: WriterWorkspaceActivity.Outcome] = [:]
     var processedInputs = 0
     var sequence: UInt64 = 0
-    let actionDirectory: ActionCapabilityDirectory
+    let capabilityTree: CapabilityTree
     public nonisolated let editingBackend: WriterEditingBackend
 
     /// Every installed Action Writer may call: both layers' model tools and the lifecycle Actions it calls itself.
@@ -90,13 +91,10 @@ public actor WriterAgent: AgentReportingOnStop {
             tools: tools,
             internalTools: lifecycle.tools.map {
                 .init(path: $0.path, required: $0.requiredParameters, optional: $0.optionalParameters)
-            } + [
-                .init(path: "UI.Island.present", required: ["activityID", "revision", "content"]),
-                .init(path: "UI.Island.end", required: ["activityID", "revision"]),
-            ])
+            } + AgentIslandPublication.permissions)
     }
-    public init(
-        directory: ActionCapabilityDirectory, model: @escaping @Sendable () async throws -> ChatModel,
+    init(
+        capabilityTree: CapabilityTree, model: @escaping @Sendable () async throws -> ChatModel,
         streaming: any ArtifactStreaming,
         history: WriterHistoryStore? = nil, executions: any WriterExecutionRepository,
         communications: any AgentMessageRepository, startBackground: WriterBackgroundExecution.Start? = nil,
@@ -112,7 +110,7 @@ public actor WriterAgent: AgentReportingOnStop {
         self.language = language
         island = WriterIslandPresentation(language: language)
         self.history = history
-        actionDirectory = directory
+        self.capabilityTree = capabilityTree
         self.editingBackend = editingBackend
         self.model = model
         self.streaming = streaming
@@ -120,8 +118,8 @@ public actor WriterAgent: AgentReportingOnStop {
         descriptor = AgentDescriptor(
             category: config.category, publicationChannels: config.communication.publicationChannels,
             id: .writer, name: "Writer", inputs: config.inputKinds, executionContracts: config.executionFeedback,
-            outputs: [.toolCall, .communication, .control],
-            capabilities: try Self.capabilities(directory: directory, backend: editingBackend))
+            outputs: [.nodeRequest, .communication, .control],
+            capabilities: try Self.capabilities(directory: capabilityTree.directory, backend: editingBackend))
         let pair = AsyncStream<OutputEnvelope>.makeStream(bufferingPolicy: .bufferingOldest(16))
         outputs = pair.stream
         continuation = pair.continuation
@@ -130,9 +128,9 @@ public actor WriterAgent: AgentReportingOnStop {
         executionPort = execution
         peerOutput = peer
         self.messaging = messaging
-        await island.bind { [weak self] operation, parameters, session in
+        await island.bind { [weak self] call, session in
             guard let self else { throw WriterFailure.unavailable }
-            try await self.presentIsland(operation, parameters: parameters, sessionID: session)
+            try await self.presentIsland(call, sessionID: session)
         }
     }
     public func start() async throws {

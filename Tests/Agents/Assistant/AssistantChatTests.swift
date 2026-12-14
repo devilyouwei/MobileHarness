@@ -56,7 +56,7 @@ private func completedTurn(_ outputs: inout FixtureGenerationOutputs.Iterator) a
 @Test(.actionCatalog) func assistantUsesCapabilityAndRetainsConversationAcrossVoiceSessions() async throws {
     let model = ChatFixture()
     let agent = try AssistantAgent(
-        actionSessions: try publicActionSessions(),
+        promptRegistry: try publicPromptRegistry(),
         chat: model,
         context: try AgentContextRepository(
             agent: AgentID(rawValue: "assistant"), scope: UUID().uuidString, state: AssistantContextState())
@@ -107,7 +107,7 @@ private func completedTurn(_ outputs: inout FixtureGenerationOutputs.Iterator) a
 @Test(.actionCatalog) func directCancellationInterruptsFullPausedAssistantWithoutStaleReply() async throws {
     let model = ChatFixture()
     let agent = try AssistantAgent(
-        actionSessions: try publicActionSessions(),
+        promptRegistry: try publicPromptRegistry(),
         capacity: 1, chat: model,
         context: try AgentContextRepository(
             agent: AgentID(rawValue: "assistant"), scope: UUID().uuidString, state: AssistantContextState())
@@ -119,6 +119,7 @@ private func completedTurn(_ outputs: inout FixtureGenerationOutputs.Iterator) a
     let session = UUID().uuidString
     try await manager.publishLocally(
         AgentInput(id: UUID().uuidString, sessionID: session, payload: .text("wait")), to: .assistant)
+    try await openFixtureRound(agent)
     await model.waitForPending()
     _ = try #require(await model.pending)
     try await agent.pause()
@@ -178,7 +179,7 @@ private actor MalformedChatFixture: ChatCapability {
 func assistantInvalidOutputTerminatesWithoutRetryAndAcceptsNextTurn(_ malformed: String) async throws {
     let model = MalformedChatFixture(malformed)
     let agent = try AssistantAgent(
-        actionSessions: try publicActionSessions(),
+        promptRegistry: try publicPromptRegistry(),
         chat: model,
         context: try AgentContextRepository(
             agent: AgentID(rawValue: "assistant"), scope: UUID().uuidString, state: AssistantContextState())
@@ -229,7 +230,7 @@ private struct LongReplyChat: ChatCapability {
     async throws
 {
     let agent = try AssistantAgent(
-        actionSessions: try publicActionSessions(),
+        promptRegistry: try publicPromptRegistry(),
         chat: LongReplyChat(),
         context: try AgentContextRepository(
             agent: AgentID(rawValue: "assistant"), scope: UUID().uuidString, state: AssistantContextState())
@@ -259,7 +260,7 @@ private struct LongReplyChat: ChatCapability {
 func assistantCompletesTurnAfterRejectedAction(_ markup: String) async throws {
     let model = MalformedChatFixture(markup)
     let agent = try AssistantAgent(
-        actionSessions: try publicActionSessions(),
+        promptRegistry: try publicPromptRegistry(),
         chat: model,
         context: try AgentContextRepository(
             agent: AgentID(rawValue: "assistant"), scope: UUID().uuidString, state: AssistantContextState())
@@ -320,7 +321,7 @@ private actor RejectedToolChatFixture: ChatCapability {
             })
     )
     let agent = try AssistantAgent(
-        actionSessions: try publicActionSessions(),
+        promptRegistry: try publicPromptRegistry(),
         chat: RejectedToolChatFixture(name: "unknown", arguments: "{}", emitsText: false), context: repository)
     try await agent.start()
     var iterator = agent.outputs.makeAsyncIterator()
@@ -329,6 +330,7 @@ private actor RejectedToolChatFixture: ChatCapability {
     )
     var outputs: [AgentOutput] = []
     while let output = await iterator.next() {
+        try await acknowledgeFixtureStart(output, agent: agent)
         outputs.append(output.output)
         if case .control(let message) = output.output, message.hasPrefix("agent.error:") { break }
     }
@@ -336,7 +338,7 @@ private actor RejectedToolChatFixture: ChatCapability {
         outputs.contains { if case .control(let message) = $0 { message.hasPrefix("agent.error:") } else { false } }
     )
     #expect(!outputs.contains { if case .rejectedCall = $0 { true } else { false } })
-    #expect(!outputs.contains { if case .toolCall = $0 { true } else { false } })
+    #expect(!outputs.contains { if case .nodeRequest = $0 { true } else { false } })
     #expect(try await repository.snapshot().state.history.current.turns.last?.state == .failed)
     await agent.stop()
 }
@@ -345,7 +347,7 @@ private actor RejectedToolChatFixture: ChatCapability {
 func assistantContinuesAfterRejectedNativeTool(_ arguments: String) async throws {
     let model = RejectedToolChatFixture(name: "unknown", arguments: arguments)
     let agent = try AssistantAgent(
-        actionSessions: try publicActionSessions(),
+        promptRegistry: try publicPromptRegistry(),
         chat: model,
         context: try AgentContextRepository(
             agent: AgentID(rawValue: "assistant"), scope: UUID().uuidString, state: AssistantContextState())
@@ -374,7 +376,7 @@ func assistantContinuesAfterRejectedNativeTool(_ arguments: String) async throws
 
 @Test(.actionCatalog) func assistantControlCancellationPreservesOtherSessionWork() async throws {
     let agent = try AssistantAgent(
-        actionSessions: try publicActionSessions(),
+        promptRegistry: try publicPromptRegistry(),
         capacity: 2, chat: ChatFixture(),
         context: try AgentContextRepository(
             agent: AgentID(rawValue: "assistant"), scope: UUID().uuidString, state: AssistantContextState())
@@ -401,7 +403,7 @@ func assistantContinuesAfterRejectedNativeTool(_ arguments: String) async throws
 @Test(.actionCatalog, arguments: ["legacy", "foreign", "local", "user", "agent", "runtime", "incarnation", "expired"])
 func invalidAssistantControlCannotCancelQueuedWork(_ kind: String) async throws {
     let agent = try AssistantAgent(
-        actionSessions: try publicActionSessions(),
+        promptRegistry: try publicPromptRegistry(),
         capacity: 1, chat: ChatFixture(),
         context: try AgentContextRepository(
             agent: AgentID(rawValue: "assistant"), scope: UUID().uuidString, state: AssistantContextState())
@@ -455,13 +457,13 @@ private actor ContinuationChatFixture: ChatCapability {
         return pair.session
     }
 }
-@Test(.actionCatalog, .timeLimit(.minutes(1)))
-func assistantContinuesFromCorrelatedNativeResultsWithoutParsingResultAsActions()
+@Test(.actionCatalog, .timeLimit(.minutes(1)), arguments: [false, true])
+func assistantContinuesFromCorrelatedNativeResultsWithoutParsingResultAsActions(fullDuplex: Bool)
     async throws
 {
     let model = ContinuationChatFixture()
     let agent = try FixtureNativeAgent(
-        chat: model,
+        fullDuplex: fullDuplex, chat: model,
         context: try AgentContextRepository(
             agent: FixtureNativeChatState.agentID, scope: UUID().uuidString, state: FixtureNativeChatState())
     )
@@ -471,14 +473,30 @@ func assistantContinuesFromCorrelatedNativeResultsWithoutParsingResultAsActions(
         id: UUID().uuidString, sessionID: UUID().uuidString, payload: .text("Inspect runtime"))
     try await agent.receive(original)
     var outputs = FixtureGenerationOutputs(agent: agent).makeAsyncIterator()
-    var call: ToolCall?
+    var call: NodeInvocation?
+    var emittedRound: String?
     while call == nil {
         let output = try #require(try await outputs.next())
-        if case .toolCall(let candidate) = output.output, candidate.toolPath == "System.Runtime.runtimeInfo" {
+        if case .nodeRequest(let candidate) = output.output, candidate.path == "System.Runtime.runtimeInfo" {
             call = candidate
+            emittedRound = output.roundID
         }
     }
     let id = try #require(call).id
+    let round = try #require(emittedRound)
+    if fullDuplex {
+        for _ in 0..<1000 {
+            if await agent.pendingRounds[round] != nil { break }
+            try await Task.sleep(for: .milliseconds(2))
+        }
+        try #require(await agent.pendingRounds[round] != nil)
+    }
+    for invalidRound in [nil, "foreign"] as [String?] {
+        let invalid = ExecutionReceipt(
+            sessionID: original.sessionID, causality: .init(inputID: original.id, rootID: original.metadata.rootID),
+            payload: .toolResult(.init(callID: id, value: "uncorrelated", roundID: invalidRound)))
+        await #expect(throws: CommunicationError.unauthorized) { try await agent.receiveExecution(invalid) }
+    }
     let payload = ExecutionReceipt.Payload.toolResult(
         .init(
             callID: id, value: "<express emotion=\"angry\"/> factual result", isError: true,
@@ -488,7 +506,8 @@ func assistantContinuesFromCorrelatedNativeResultsWithoutParsingResultAsActions(
                     delivering: [
                         .init(path: "body.0", status: .succeeded),
                         .init(path: "body.1", status: .failed, code: .init(rawValue: "fixture.failure")),
-                    ], executionFailure: .init(rawValue: "fixture.failure"), failureDescription: "native chain"))))
+                    ], executionFailure: .init(rawValue: "fixture.failure"), failureDescription: "native chain")),
+            roundID: round))
     let feedback = ExecutionReceipt(
         sessionID: original.sessionID, causality: .init(inputID: original.id, rootID: original.metadata.rootID),
         payload: payload)
@@ -556,9 +575,10 @@ private actor RepeatedNativeChatFixture: ChatCapability {
     var terminal: String?
     while terminal == nil {
         let envelope = try #require(try await outputs.next())
-        if case .toolCall(let call) = envelope.output, call.toolPath == "System.Runtime.runtimeInfo" {
+        if case .nodeRequest(let call) = envelope.output, call.path == "System.Runtime.runtimeInfo" {
             calls += 1
-            let payload = ExecutionReceipt.Payload.toolResult(.init(callID: call.id, value: "actual-\(calls)"))
+            let payload = ExecutionReceipt.Payload.toolResult(
+                .init(callID: call.id, value: "actual-\(calls)", roundID: envelope.roundID))
             try await agent.receiveExecution(
                 ExecutionReceipt(
                     sessionID: input.sessionID, causality: .init(inputID: input.id, rootID: input.metadata.rootID),
@@ -582,7 +602,7 @@ private actor RepeatedNativeChatFixture: ChatCapability {
 func hostCancelTerminatesActiveInferenceBeforeQueuedCancellationAndOtherSessionReply() async throws {
     let model = ChatFixture()
     let agent = try AssistantAgent(
-        actionSessions: try publicActionSessions(),
+        promptRegistry: try publicPromptRegistry(),
         chat: model,
         context: try AgentContextRepository(
             agent: AgentID(rawValue: "assistant"), scope: UUID().uuidString, state: AssistantContextState())
@@ -595,6 +615,7 @@ func hostCancelTerminatesActiveInferenceBeforeQueuedCancellationAndOtherSessionR
     let retained = AgentInput(
         id: UUID().uuidString, sessionID: UUID().uuidString, payload: .text("next"))
     try await agent.receive(active)
+    try await openFixtureRound(agent)
     await model.waitForPending()
     _ = try #require(await model.pending)
     try await agent.receive(queued)
@@ -637,11 +658,12 @@ func closingSessionStopsExecutionAndKeepsRunningOrWaitingForegroundTask(_ runnin
         agent: .assistant, scope: UUID().uuidString, state: initial
     )
     let model = ChatFixture()
-    let agent = try AssistantAgent(actionSessions: try publicActionSessions(), chat: model, context: repository)
+    let agent = try AssistantAgent(promptRegistry: try publicPromptRegistry(), chat: model, context: repository)
     _ = try await bindSpeechRequests(agent)
     try await agent.start()
     if running {
         try await agent.receive(original)
+        try await openFixtureRound(agent)
         await model.waitForPending()
         _ = try #require(await model.pending)
     }
@@ -676,19 +698,17 @@ func executionInterruptionPreservesTaskAndMountedApps(control: String, mode: Str
     var initial = AssistantContextState()
     initial.taskState = task
     let repository = try AgentContextRepository(agent: .assistant, scope: UUID().uuidString, state: initial)
-    let publicContext = try fixtureActionSessions()
+    let publicContext = try fixturePromptRegistry()
     try publicContext.open(session: session)
-    let configuration = try AgentConfigurations.actionContext(named: "Assistant")
-    _ = try publicContext.perform(
-        try #require(ActionIdentifier(path: "load")), arguments: ["path": "Camera"], session: session,
-        role: "assistant",
-        configuration: configuration)
+    let configuration = try AgentConfigurations.promptConfiguration(named: "Assistant")
+    try publicContext.tree(session: session, role: "assistant", configuration: configuration).load(path: "Camera")
     let model = ChatFixture()
-    let agent = try AssistantAgent(actionSessions: publicContext, chat: model, context: repository)
+    let agent = try AssistantAgent(promptRegistry: publicContext, chat: model, context: repository)
     _ = try await bindSpeechRequests(agent)
     try await agent.start()
     if mode == "running" {
         try await agent.receive(original)
+        try await openFixtureRound(agent)
         await model.waitForPending()
     }
     if control == "pause" {
@@ -713,8 +733,8 @@ func executionInterruptionPreservesTaskAndMountedApps(control: String, mode: Str
     let request = try #require(await model.requests.last)
     #expect(request.messages.contains { $0.role == .system && $0.content.contains("Camera.close") })
     try await agent.applySessionControl(.cancelSession, sessionID: session)
-    await #expect(throws: AgentActionSessions.SessionError.closed) {
-        try await publicContext.snapshot(session: session, role: "assistant")
+    await #expect(throws: PromptTree.SessionError.closed) {
+        try await publicContext.existing(session, "assistant").snapshot()
     }
     await agent.stop()
 }
@@ -724,7 +744,7 @@ func executionInterruptionPreservesTaskAndMountedApps(control: String, mode: Str
         agent: .assistant, scope: UUID().uuidString, state: AssistantContextState())
     let usage = try ChatTokenUsage(input: 100, generated: 3, total: 103, cachedInput: 80, cacheWriteInput: 10)
     let agent = try AssistantAgent(
-        actionSessions: publicActionSessions(), chat: FixedTextChat(text: "reply", usage: usage), context: repository)
+        promptRegistry: publicPromptRegistry(), chat: FixedTextChat(text: "reply", usage: usage), context: repository)
     _ = try await bindSpeechRequests(agent)
     try await agent.start()
     try await agent.receive(.init(id: UUID().uuidString, sessionID: UUID().uuidString, payload: .text("hello")))
@@ -761,7 +781,7 @@ func modelProtocolFailureKeepsAgentClassificationHistoryAndGatewayCorrelation() 
     let model = DiagnosticFailureChat()
     let history = AssistantHistoryStore()
     let agent = try AssistantAgent(
-        actionSessions: try publicActionSessions(), chat: model, conversations: history,
+        promptRegistry: try publicPromptRegistry(), chat: model, conversations: history,
         context: try AgentContextRepository(agent: .assistant, scope: UUID().uuidString, state: AssistantContextState())
     )
     _ = try await bindSpeechRequests(agent)
@@ -770,7 +790,7 @@ func modelProtocolFailureKeepsAgentClassificationHistoryAndGatewayCorrelation() 
     try await manager.register(agent, sessionID: session)
     try await agent.start()
     let gateway = await AgentOutputRouter(
-        manager: manager, requests: AgentPeerTransport(manager: manager), tools: ToolRegistry(), sink: { _ in })
+        manager: manager, requests: AgentPeerTransport(manager: manager), tools: DirectFixture(), sink: { _ in })
     let consumer = try await gateway.bindOutput(for: agent)
     let stream = try await gateway.observeFailures()
     var failures = stream.makeAsyncIterator()
@@ -786,7 +806,7 @@ func modelProtocolFailureKeepsAgentClassificationHistoryAndGatewayCorrelation() 
     #expect(terminal.inputID == input.id && terminal.sessionID == session && terminal.roundID != nil)
     #expect(
         !events.contains {
-            if case .toolCall = $0.output { return true }
+            if case .nodeRequest = $0.output { return true }
             return false
         })
     #expect(await model.calls == 1)
@@ -847,14 +867,14 @@ private actor ReplyWaitingChat: ChatCapability {
 {
     let model = ReplyWaitingChat(failsOpening: false)
     let agent = try AssistantAgent(
-        actionSessions: try publicActionSessions(), presentsReply: true, chat: model,
+        promptRegistry: try publicPromptRegistry(), presentsReply: true, chat: model,
         context: try AgentContextRepository(
             agent: .assistant, scope: UUID().uuidString, state: AssistantContextState()))
     let updates = AsyncStream<Bool>.makeStream(bufferingPolicy: .bufferingOldest(2))
     let admission = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingOldest(1))
     await agent.bindReplyWaiting(
         deliver: { envelope in
-            guard case .toolCall(let call) = envelope.output else { return }
+            guard case .nodeRequest(let call) = envelope.output else { return }
             let enabled = call.arguments["enabled"] == "true"
             #expect(envelope.turn == nil && envelope.taskScope == nil && envelope.roundID == nil)
             #expect(!Task.isCancelled)
@@ -866,6 +886,7 @@ private actor ReplyWaitingChat: ChatCapability {
         }, { _ in })
     try await agent.start()
     try await agent.receive(.init(id: UUID().uuidString, sessionID: UUID().uuidString, payload: .text("hello")))
+    try await openFixtureRound(agent)
     var iterator = updates.stream.makeAsyncIterator()
     #expect(await iterator.next() == true)
     #expect(await model.hasOpened == false)
@@ -883,7 +904,7 @@ func assistantReplyWaitingSpansStreamingAndEndsOnAllRequestTerminations(outcome:
     let model = ReplyWaitingChat(failsOpening: outcome == "openFailure")
     let store = AssistantHistoryStore()
     let agent = try AssistantAgent(
-        actionSessions: try publicActionSessions(), presentsReply: true, chat: model, conversations: store,
+        promptRegistry: try publicPromptRegistry(), presentsReply: true, chat: model, conversations: store,
         context: try AgentContextRepository(
             agent: .assistant, scope: UUID().uuidString, state: AssistantContextState()))
     let waiting = Mutex([Bool]())
@@ -896,11 +917,12 @@ func assistantReplyWaitingSpansStreamingAndEndsOnAllRequestTerminations(outcome:
             turn: .init(id: UUID().uuidString, ordinal: 1)))
     var started: String?
     while let envelope = await outputs.next() {
+        try await acknowledgeFixtureStart(envelope, agent: agent)
         if case .actionCall(let call) = envelope.output {
             #expect(call.actionPath.description != "Avatar.beginReplyTurn")
         }
-        if case .toolCall(let call) = envelope.output,
-            call.toolPath == "Expression.setReplyWaiting"
+        if case .nodeRequest(let call) = envelope.output,
+            call.path == "Expression.setReplyWaiting"
         {
             #expect(call.arguments["enabled"] == "true")
             #expect(envelope.roundID == nil)
@@ -937,8 +959,8 @@ func assistantReplyWaitingSpansStreamingAndEndsOnAllRequestTerminations(outcome:
         if case .actionCall(let call) = envelope.output, call.actionPath.description == "Avatar.beginReplyTurn" {
             captionBegins += 1
         }
-        if case .toolCall(let call) = envelope.output,
-            call.toolPath == "Expression.setReplyWaiting"
+        if case .nodeRequest(let call) = envelope.output,
+            call.path == "Expression.setReplyWaiting"
         {
             #expect(call.arguments == ["enabled": "false", "requestID": requestID])
             #expect(envelope.roundID == nil)
@@ -955,7 +977,7 @@ func assistantReplyWaitingSpansStreamingAndEndsOnAllRequestTerminations(outcome:
 @Test(.actionCatalog, .timeLimit(.minutes(1))) func assistantReplyWaitingEmitsOneExitForAStreamingAnswer() async throws
 {
     let agent = try AssistantAgent(
-        actionSessions: try publicActionSessions(), presentsReply: true, chat: ChatFixture(),
+        promptRegistry: try publicPromptRegistry(), presentsReply: true, chat: ChatFixture(),
         context: try AgentContextRepository(
             agent: .assistant, scope: UUID().uuidString, state: AssistantContextState()))
     _ = try await bindSpeechRequests(agent)
@@ -975,9 +997,9 @@ func assistantReplyWaitingSpansStreamingAndEndsOnAllRequestTerminations(outcome:
             break
         }
     }
-    let markers = answer.compactMap { envelope -> ToolCall? in
-        guard case .toolCall(let call) = envelope.output,
-            call.toolPath == "Expression.setReplyWaiting"
+    let markers = answer.compactMap { envelope -> NodeInvocation? in
+        guard case .nodeRequest(let call) = envelope.output,
+            call.path == "Expression.setReplyWaiting"
         else { return nil }
         return call
     }
@@ -992,7 +1014,7 @@ func internalCaptionAcknowledgmentAndFailureNeverTriggerModelReACT(_ failed: Boo
     let model = ChatFixture()
     let store = AssistantHistoryStore()
     let agent = try AssistantAgent(
-        actionSessions: publicActionSessions(), chat: model, conversations: store,
+        promptRegistry: publicPromptRegistry(), chat: model, conversations: store,
         context: AgentContextRepository(agent: .assistant, scope: UUID().uuidString, state: AssistantContextState()))
     _ = try await bindSpeechRequests(agent)
     try await agent.start()

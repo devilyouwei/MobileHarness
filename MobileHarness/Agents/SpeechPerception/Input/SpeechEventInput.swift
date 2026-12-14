@@ -5,7 +5,12 @@ import Foundation
 extension SpeechPerceptionAgent {
     public func startInput(sessionID: String) async throws {
         guard lifecycle == .running else { throw HarnessError.notRunning }
-        try await actions.startInput(sessionID: sessionID)
+        if let detection = try await actions.detection(for: sessionID) {
+            _ = try await detection.call(Speech.Detection.start())
+        } else {
+            // Isolated diagnostics have no resident listening grant.
+            try await actions.startInput(sessionID: sessionID)
+        }
     }
     public func waitForInput() async throws { try await actions.waitForInput() }
     public func stopInput() async {

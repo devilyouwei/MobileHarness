@@ -32,7 +32,7 @@ extension SpeechInputSession {
             try await configureEnhancement()
             let keywordDetection = await readKeywordDetection()
             unavailableWakeRevision = nil
-            let savedName = try await readWakeProfile?()
+            let savedName = try await wakeNames?.enrollment.profile()
             wakeProfile = savedName?.matchesName == true ? savedName : nil
             try Task.checkCancellation()
             guard nativeInputEpoch == epoch else { throw CancellationError() }

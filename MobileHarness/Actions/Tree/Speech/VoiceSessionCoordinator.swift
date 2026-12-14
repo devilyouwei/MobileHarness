@@ -984,7 +984,7 @@ public enum VoiceReplyCancellation {
                 execution: executionID, cachedID: cachedID, session: envelope.sessionID, input: envelope.inputID)
             var started = false
             try await nativeEffects.play(
-                stream, context: envelope, control: control,
+                stream, control: control,
                 validate: { [weak self] in
                     guard let self, self.acceptsPlayback(envelope), !self.videoAudioHeld else {
                         throw CancellationError()

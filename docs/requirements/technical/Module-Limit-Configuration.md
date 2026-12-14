@@ -12,7 +12,7 @@ A limit belongs in this migration only if the code already enforces it as a stat
 | --- | --- |
 | Gateway | Add `MobileHarness/Gateway/Config.swift`. SignalTransport and SignalRequest use the configuration for registration, envelope validation, addressed capacity and deadlines. Ordinary delivery derives its allowance from total capacity less the control and cleanup reserve. SignalEvents uses separate event schema, binding and retention limits and supplies the existing SignalEventConfiguration initializer with its standard defaults. GatewayContainer retains the structurally single observation scope. |
 | FunctionContracts | Add `MobileHarness/Actions/Support/Contracts/Config.swift` for name, argument, snapshot, execution budget and canonical catalog bounds. ActionIdentifier, ActionDeclaration, ActionFunction, ActionArguments, FunctionRequest and ActionExecutionBudget consume those limits. Preserve the public snapshot and budget constants. ActionsContainer, the function registry and Action/Tool binding projections use the same canonical function count. |
-| ExecutionRuntime | Add `MobileHarness/Actions/Support/Shell/Config.swift`. ChannelScheduler, ActionExecutionCoordinator, DirectExecutionDispatcher, ResourceCoordinator, ActionResultLedger and the diagnostic and execution ledgers use separate limits for scheduling, resource ownership, results and observation. Compose separate limits for admission work, pending main/group phases and direct work. Keep resource cleanup and successful retention policies in their existing owners. |
+| ExecutionRuntime | Add `MobileHarness/Actions/Support/Execution/Config.swift`. ChannelScheduler, ActionExecutionCoordinator, DirectExecutionDispatcher, ResourceCoordinator, ActionResultLedger and the diagnostic and execution ledgers use separate limits for scheduling, resource ownership, results and observation. Compose separate limits for admission work, pending main/group phases and direct work. Keep resource cleanup and successful retention policies in their existing owners. |
 | Build and documentation | Retain the current package target paths and dependencies. Add source navigation to the existing Xcode groups. Index the files in the Actions and Gateway READMEs and explain their defaults in the owning Support, Shell, Contracts and Gateway Input READMEs. |
 
 Agents generation counts within a generation, while Shell admits logical scheduled Actions within a scope. Keep these budgets independent. The Actions/Tool typed request descriptor already references the invocation snapshot's advertised maximum. Gateway independently caps generic descriptor size. Its in-process request measurement counts UTF-8 fields, while the snapshot validator counts encoded JSON and the function path. Preserve both checks and their failure points.
@@ -37,7 +37,7 @@ Unify the existing static values below while preserving validation sites, defaul
 
 | Owner | Existing rule and affected files |
 | --- | --- |
-| ExecutionRuntime | ActionsContainer and the Shell construction paths use the existing 60-second result delivery timeout in Shell/Config.swift. Keep caller overrides. |
+| ExecutionRuntime | ActionsContainer and the Shell construction paths use the existing 60-second result delivery timeout in Execution/Config.swift. Keep caller overrides. |
 | PlatformKit Core | NativeInputBroadcast.swift uses one 64-value ordered capacity for state and media listener metadata and the actual buffer. NativeSystemState.swift uses one 8 KiB per-source limit for native JSON encoding and resident collection. |
 | UI Shared | UIRequests.swift uses the existing ordinary capacity of 64 and control capacity of one for the buffer, listener metadata and outstanding receipt admission. |
 | AgentCore Runtime | AgentContext.swift uses independent capacities for records and consumed batches (8,192 each) and work entries (256). Mutation, retention and restored snapshot validation use the appropriate capacity. |
@@ -53,7 +53,7 @@ Restore separate ownership for three existing rules. Retain all numeric values, 
 | --- | --- |
 | Gateway | Define the 8 MiB single-envelope limit in `Gateway/Config.swift` under Envelope and use it from shared envelope validation in `Input/SignalTransport.swift`. Addressed admission continues to use the existing 8 MiB aggregate delivery budget and derives the ordinary allowance from the cleanup and control reserve. |
 | Camera | Restore the standalone 600-second default in the `CameraCaptureSettings` initializer in `Actions/Tree/Camera/CameraCapabilities.swift`. The argument range and native recording capability retain their existing limits. |
-| ExecutionRuntime | Define the existing eight-resource standalone lease request limit under Resources in `Actions/Support/Shell/Config.swift` and use it for `ResourceCoordinator.acquire`. Invocation declaration, composition and resource admission continue to use the existing FunctionContracts invocation limit. |
+| ExecutionRuntime | Define the existing eight-resource standalone lease request limit under Resources in `Actions/Support/Execution/Config.swift` and use it for `ResourceCoordinator.acquire`. Invocation declaration, composition and resource admission continue to use the existing FunctionContracts invocation limit. |
 
 Update the Gateway transport, Camera contracts and Shell resource documentation. Verify the envelope byte boundary, reserved addressed capacity, Camera default and accepted ranges, and lease acquisition at and above capacity. Run the repository check and iOS simulator build scripts.
 
@@ -63,7 +63,7 @@ Index the current definitions in the source README and link each entry to its ow
 
 ## Scheduler admission capacity
 
-Remove the separate 128-preparation guard and constant from ChannelScheduler and Shell/Config.swift. Every preparation runs within an enqueue admission task that already counts against the 128-task outer limit until it returns. Keep the preparation count for the runtime snapshot and preserve per-Channel reservation, cancellation and joined cleanup. Update the Actions and Shell READMEs and verify the existing admission, preparation and cancellation tests.
+Remove the separate 128-preparation guard and constant from ChannelScheduler and Execution/Config.swift. Every preparation runs within an enqueue admission task that already counts against the 128-task outer limit until it returns. Keep the preparation count for the runtime snapshot and preserve per-Channel reservation, cancellation and joined cleanup. Update the Actions and Shell READMEs and verify the existing admission, preparation and cancellation tests.
 
 ## Acceptance
 

@@ -10,7 +10,7 @@ The failure fixture checks the error string under its State path, the healthy si
 
 Manifest fixtures check that a rendering lists exactly its presented Nodes, Actions and States, that Node section sizes sum to the rendering size, and that verification accepts typed, scoped and closing calls while rejecting unpresented Actions, unsupported scopes, closing arguments, missing, undeclared and mistyped arguments and unaccepted literals.
 
-Run the directory suite independently with `swift test --filter ActionCapabilityDirectoryTests`. Selection, retention and usage counting are Agent behavior covered by [AgentPromptSelectionTests](../../../Agents/Core/AgentPromptSelectionTests.swift).
+A duplicate root GlobalState declaration must fail installation. Run the directory suite independently with `swift test --filter ActionCapabilityDirectoryTests`. Selection, retention and usage counting are Agent behavior covered by [PromptTreeTests](../../../Agents/Core/PromptTreeTests.swift).
 
 Multimodal contract fixtures cover original image/audio bytes and descriptions, ordinary property conversion and the association between full Markdown and the separate media collection. Synthetic fixture bytes do not establish native image/audio acceptance.
 

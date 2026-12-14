@@ -169,7 +169,9 @@ private func islandInput(_ function: String, parameters: [String: String], sourc
         try #require(condition())
     }
     let writer = WriterIslandPresentation(terminalDuration: .seconds(1))
-    await writer.bind { operation, parameters, session in
+    await writer.bind { call, session in
+        let operation = call.path
+        let parameters = call.arguments
         let input = FunctionInvocation(
             call: .init(actionPath: try #require(ActionIdentifier(path: operation)), parameters: parameters),
             context: .init(source: "writer", sessionID: session, inputID: "display"),
@@ -238,7 +240,9 @@ private actor WriterIslandPublicationProbe {
     let service = IslandPresentationService(state: state)
     let probe = WriterIslandPublicationProbe()
     let writer = WriterIslandPresentation()
-    await writer.bind { operation, parameters, session in
+    await writer.bind { call, session in
+        let operation = call.path
+        let parameters = call.arguments
         try await probe.accept()
         let input = FunctionInvocation(
             call: .init(actionPath: try #require(ActionIdentifier(path: operation)), parameters: parameters),
@@ -311,7 +315,9 @@ private actor WriterIslandPublicationProbe {
     state.setAvailable(true)
     let service = IslandPresentationService(state: state)
     let writer = WriterIslandPresentation(terminalDuration: .milliseconds(250))
-    await writer.bind { operation, parameters, session in
+    await writer.bind { call, session in
+        let operation = call.path
+        let parameters = call.arguments
         let input = FunctionInvocation(
             call: .init(actionPath: try #require(ActionIdentifier(path: operation)), parameters: parameters),
             context: .init(source: "writer", sessionID: session, inputID: "display"),

@@ -99,7 +99,7 @@ func compactPartialFailureRetainsActualEffectAndAllLeafOutcomes(effect: ActionRe
 
 @Test func rejectedActionsKeepCallIdentityWithoutAnExecutionInstance() {
     let owner = ExecutionOwner(agent: .assistant, incarnation: "incarnation", sessionID: "session")
-    let path = ActionPath(domain: "Camera", module: "", function: "takePhoto")
+    let path = ActionIdentifier(domain: "Camera", module: "", function: "takePhoto")
     let causality = ExecutionCausality.root(id: "input")
     let rejected = ActionResult(
         executionID: nil, owner: owner, path: path, causality: causality, status: .failed, effect: .notStarted,
@@ -110,7 +110,7 @@ func compactPartialFailureRetainsActualEffectAndAllLeafOutcomes(effect: ActionRe
     let unconfirmed = ActionResult(
         executionID: nil, owner: owner, path: path, causality: causality, status: .failed, effect: .unknown,
         failure: .handlerFailed, callID: "first", roundID: "round")
-    var inbox = ActionResultInbox()
+    var inbox = FixtureActionReceipts()
     let admitted = inbox.accept(rejected)
     let duplicate = inbox.accept(rejected)
     let admittedAnother = inbox.accept(another)

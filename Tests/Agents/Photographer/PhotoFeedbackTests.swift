@@ -86,10 +86,10 @@ private actor PreviewPersistenceProbe {
     #expect(try store.snapshot().revision == beforeHistoryRead.revision)
     try store.unload(a)
     let secondAgent = try cameraPreviewContext(store)
-    #expect(try await secondAgent.readState(path: "Camera.preview").images.map(\.id) == [b])
+    #expect(try await secondAgent.capabilities.directory.readState(path: "Camera.preview").images.map(\.id) == [b])
     try await store.load(a)
     for consumer in [context, secondAgent] {
-        let snapshot = try await consumer.readState(path: "Camera.preview")
+        let snapshot = try await consumer.capabilities.directory.readState(path: "Camera.preview")
         #expect(snapshot.images.map(\.id) == [a, b])
         #expect(snapshot.images.map(\.data) == [Data([1, 2]), Data([3, 4])])
     }
@@ -128,7 +128,7 @@ private actor PreviewPersistenceProbe {
     let selected = Array(ids.prefix(5))
     try await store.load(selected)
     let state = try cameraPreviewContext(store)
-    #expect(try await state.readState(path: "Camera.preview").images.map(\.id) == selected)
+    #expect(try await state.capabilities.directory.readState(path: "Camera.preview").images.map(\.id) == selected)
     await #expect(throws: CameraControlError.self) {
         try await store.load([ids[5], "preview_99"])
     }
@@ -153,13 +153,13 @@ private actor PreviewPersistenceProbe {
     #expect(retained.contains(bytes.base64EncodedString()))
 }
 
-@MainActor private func cameraPreviewContext(_ store: CameraPreviewStore) throws -> AgentActionSessions {
+@MainActor private func cameraPreviewContext(_ store: CameraPreviewStore) throws -> AgentPromptRegistry {
     let preview = ReadOnlyAppState<CameraPreviewStore>(
         path: ActionIdentifier(path: "Camera.preview")!, doc: "Shared camera preview images.", schema: .array(.image)
     ) { store in
         try await store.snapshot()
     }.bound(to: store)
-    return try fixtureActionSessions(states: [preview])
+    return try fixturePromptRegistry(states: [preview])
 }
 
 @Test @MainActor func invalidCaptureKeepsPreviousSharedPreviewsIntact() async throws {

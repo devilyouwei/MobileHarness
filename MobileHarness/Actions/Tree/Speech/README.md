@@ -6,6 +6,10 @@ This directory owns [SpeechTypes](SpeechTypes.swift), [VoiceOutputHandling](Voic
 
 ## Public interface and ownership
 
+VoiceSessionCoordinator validates the playback session and supplies the live checks used by VoiceNativeEffects before and after each frame read. The native player consumes the stream without retaining a separate execution context.
+
+SpeechEventNodes binds one set of Detection, Recognition and Synthesis functions for the endpoint. Its scoped command clients use those same instance functions. Speech status readers preserve their typed facts for native callers and project them into model snapshots separately.
+
 [SpeechAssembly](SpeechAssembly.swift) constructs the voice session and diagnostic execution from the injected audio, model, storage and presentation ports. Container shutdown cancels and joins their work.
 
 SpeechActionApp owns the root speaking and listening controls and their State readers. Loading `Speech` exposes those direct members. Its Playback child owns audio playback and gain, and its Detection child owns microphone processing and retained measurements. Child nodes are expanded on demand. The execution endpoint shares a single voice session across the root and children.
@@ -35,18 +39,21 @@ flowchart TD
 
 Root Actions: `Speech.setSpeaking` and `Speech.setListening`. Playback Actions: `Speech.Playback.speak` and `Speech.Playback.setVolume`.
 
+The native root members are prepare(pressed:), runDetection() with a detection attachment and update with the listening revision, policy and optional feedback.
+
 The root exposes `speaking`, `listening` and aggregate `status`. Policy commits emit `listeningChanged` and `speakingChanged`. Changes to capture, detection, recognition, synthesis, playback or duplex mode emit `statusChanged`. State reads have no side effects.
 
 | Child | Native operations | Observations |
 | --- | --- | --- |
+| [WakeName](Detection/README.md#personal-wake-name) | open, close, beginEnrollment, cancelEnrollment, save, delete, setQuietTimeout | private profile and quietTimeoutSeconds |
 | [Detection](Detection/README.md) | start, configure, stop | status, activity, direction, level, features and acoustic events |
 | [Recognition](Recognition/README.md) | start, stop, transcribe | status, native transcript, session and utterance events |
 | [Synthesis](Synthesis/README.md) | synthesize, cancel, cancelAll, getJob | status and job events |
-| [Playback](Playback/README.md) | Scheduled speak and setVolume | status, volume and execution events |
+| [Playback](Playback/README.md) | speak by audioID or fileID, setVolume | status, volume and execution events |
 
 Native operations bind to the owning source and session. They are excluded from model Action declarations. A role can use the same services directly through its scoped input and output ports.
 
-The speaking policy binding supplies change notifications for Speech.speaking after model-directed or native policy changes commit.
+Typed readers preserve SpeakingPolicySnapshot and ListeningPolicy for callers. The speaking policy binding supplies change notifications for Speech.speaking after model-directed or native policy changes commit.
 
 The root and each child own their localization catalog in their respective Resources directory. [Instructions](Resources/Instructions.en.md) contains the combined workflows. No startup loading policy is declared by this App. State readers observe existing owners and never activate native services for reflection. Host binding omits unavailable capabilities.
 
@@ -140,9 +147,9 @@ Actions owns the native microphone scope and presentation task. Detection consum
 | [AudioDetectionCapabilities.swift](Detection/AudioDetectionCapabilities.swift) | Execution ports and measurements produced by the role |
 | [AudioDetectionPresentation.swift](Detection/AudioDetectionPresentation.swift) | Readiness, UI generation and completion |
 | [AudioDetectionExecution.swift](Detection/AudioDetectionExecution.swift) | Preparation, capture facts and cleanup |
-| [SpeechDetectionOperation.swift](Detection/SpeechDetectionOperation.swift) | Function arguments, execution and completion values |
+| [SpeechActionApp.swift](SpeechActionApp.swift) | Native prepare, update and runDetection requests alongside public policy operations |
 
-The owning Speech app binds the standard function input. The Actions Shell schedules work and arbitrates resources; native microphone permission remains a platform concern. Peer-to-peer Agent messaging remains a Gateway concern and does not pass through Speech. [Speech app](SpeechActionApp.swift) · [Actions module](../../README.md)
+The owning Speech app binds the standard function input. The Shell schedules Actions. [Shared execution](../../Support/Execution/README.md) arbitrates playback for scheduled Actions and direct calls. Native microphone permission remains a platform concern. Peer-to-peer Agent messaging remains a Gateway concern and does not pass through Speech. [Speech app](SpeechActionApp.swift) · [Actions module](../../README.md)
 
 ### Execution ownership and lifecycle
 
@@ -161,7 +168,7 @@ The listening endpoint owns native microphone permission checks, capture startup
 | File | Responsibility |
 | --- | --- |
 | [SpeechListenerCommands.swift](SpeechListenerCommands.swift) | Validate inputs, invoke listening capabilities and return execution results. |
-| [ListeningActivationFeedback.swift](ListeningActivationFeedback.swift) | Combine the actual results of activation feedback. |
+| [ListeningActivationFeedback.swift](ListeningActivationFeedback.swift) | Run preparation and capture in order, then combine parallel generated Avatar vibrate and playCue requests with native numeric arguments. |
 | [VoiceNativeEffects.swift](VoiceNativeEffects.swift) | Play the startup cue, haptics and speech. |
 | [VoiceOutputHandling.swift](VoiceOutputHandling.swift) | Declare the native speech endpoint and its independent presentation port. |
 | [VoiceSessionConnections.swift](VoiceSessionConnections.swift) | Connect the upstream perception lifecycle and execution dependencies. |

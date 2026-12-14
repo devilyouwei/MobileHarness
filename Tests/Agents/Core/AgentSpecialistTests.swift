@@ -46,7 +46,7 @@ private func specialistEventually(_ predicate: @Sendable () async throws -> Bool
     try verify(ApplicationControlContextState())
 }
 
-private struct SpecialistTools: ToolModule { let definitions: [ActionBinding] }
+private struct SpecialistTools: FixtureRoutes { let definitions: [ActionBinding] }
 @Test(.actionCatalog, .timeLimit(.minutes(1)))
 @MainActor func specialistTypedUIBypassesAssistantAndCompletesWithoutModels() async throws {
     let ui = UIContainer()
@@ -68,12 +68,12 @@ private struct SpecialistTools: ToolModule { let definitions: [ActionBinding] }
         })
     let gateway = await AgentOutputRouter(
         manager: manager, requests: input,
-        tools: try ToolRegistry(modules: [SpecialistTools(definitions: [definition])]),
-        actions: ChannelScheduler(registry: ActionRegistry()), policy: policy, sink: { _ in })
+        tools: try DirectFixture(modules: [SpecialistTools(definitions: [definition])]),
+        actions: ChannelScheduler(registry: ScheduledFixture()), policy: policy, sink: { _ in })
     let repository = try AgentContextRepository(
         agent: AgentID.assistant, scope: UUID().uuidString, state: AssistantContextState()
     )
-    let parent = try AssistantAgent(actionSessions: try publicActionSessions(), context: repository)
+    let parent = try AssistantAgent(promptRegistry: try publicPromptRegistry(), context: repository)
     let camera = VisionPerceptionExecutionSession(
         manager: manager, output: gateway,
         agent: try VisionPerceptionAgent(
@@ -134,7 +134,7 @@ private actor SpecialistPendingModel: ChatCapability {
         agent: .assistant, scope: UUID().uuidString, state: AssistantContextState()
     )
     let model = SpecialistPendingModel()
-    let failing = try AssistantAgent(actionSessions: try publicActionSessions(), chat: model, context: context)
+    let failing = try AssistantAgent(promptRegistry: try publicPromptRegistry(), chat: model, context: context)
     try await failing.bind(
         AgentMessaging(
             subscribe: { _ in AgentEventSubscription(cancel: {}) },
@@ -151,6 +151,7 @@ private actor SpecialistPendingModel: ChatCapability {
     }
     let input = AgentInput(id: UUID().uuidString, sessionID: session, payload: .text("pending inference"))
     try await failing.receive(input)
+    try await openFixtureRound(failing)
     try await specialistEventually { await model.requests == 1 }
     await #expect(throws: CommunicationError.unavailableTarget) { try await failing.pause() }
     #expect(await failing.status().lifecycle == .paused)
@@ -183,7 +184,7 @@ extension LiveRuntimeTests {
         )
         let model = SpecialistRobotModel()
         let assistant = try AssistantAgent(
-            actionSessions: try publicActionSessions(), chat: model, context: context)
+            promptRegistry: try publicPromptRegistry(), chat: model, context: context)
         let manager = AgentManager()
         let policy = try CommunicationPolicy(
             contracts: AgentContracts.communication,
@@ -209,18 +210,19 @@ extension LiveRuntimeTests {
                 return .completed
             })
         let scheduler = ChannelScheduler(
-            registry: try ActionRegistry(definitions: [binding]), resources: resources,
+            registry: try ScheduledFixture(definitions: [binding]), resources: resources,
             deliverResult: { await resultDelivery.deliverActionResult($0) },
             deliverStart: { await resultDelivery.deliverActionStart($0) })
         let gateway = await AgentOutputRouter(
-            manager: manager, requests: input, tools: ToolRegistry(), actions: scheduler, policy: policy, sink: { _ in }
+            manager: manager, requests: input, tools: DirectFixture(), actions: scheduler, policy: policy,
+            sink: { _ in }
         )
         try await manager.register(assistant)
         try await assistant.start()
         let consumer = try await gateway.bindOutput(for: assistant)
         let pump = Task {
             do {
-                try await IndependentOutputWorkflow.consumeGeneration(assistant.outputs) { envelope in
+                try await AssistantGenerationTransport.consume(assistant.outputs) { envelope in
                     let result = try await consumer.route(envelope)
                     if case .control("agent.finished") = envelope.output { await effects.finish(envelope.source) }
                     if let failure = result.failure { await effects.fail(failure) }
@@ -303,10 +305,11 @@ extension LiveRuntimeTests {
     let manager = AgentManager()
     let input = AgentPeerTransport(manager: manager)
     let gateway = await AgentOutputRouter(
-        manager: manager, requests: input, tools: ToolRegistry(), actions: ChannelScheduler(registry: ActionRegistry()),
+        manager: manager, requests: input, tools: DirectFixture(),
+        actions: ChannelScheduler(registry: ScheduledFixture()),
         sink: { _ in })
     let parent = try AssistantAgent(
-        actionSessions: try publicActionSessions(),
+        promptRegistry: try publicPromptRegistry(),
         context: try AgentContextRepository(
             agent: AgentID(rawValue: "assistant"), scope: UUID().uuidString, state: AssistantContextState())
     )
@@ -418,15 +421,15 @@ func perceptionRoutesHomeRequestsAndPreservesUIRequestGenerationAndTurn() async 
     let ui = UIContainer()
     try ui.start()
     let agent = try AssistantAgent(
-        actionSessions: publicActionSessions(), uiHome: ui.home, uiSessionID: "assistant-ui", chat: FixedTextChat(),
+        promptRegistry: publicPromptRegistry(), uiHome: ui.home, uiSessionID: "assistant-ui", chat: FixedTextChat(),
         context: AgentContextRepository(agent: .assistant, scope: UUID().uuidString, state: AssistantContextState()))
     let manager = AgentManager()
     let policy = try CommunicationPolicy(
         contracts: AgentContracts.communication, configurations: AgentConfigurations.all())
     let peer = AgentPeerTransport(manager: manager, policy: policy)
     let router = await AgentOutputRouter(
-        manager: manager, requests: peer, tools: try ToolRegistry(modules: []),
-        actions: ChannelScheduler(registry: ActionRegistry()), policy: policy, sink: { _ in })
+        manager: manager, requests: peer, tools: try DirectFixture(modules: []),
+        actions: ChannelScheduler(registry: ScheduledFixture()), policy: policy, sink: { _ in })
     try await manager.register(agent)
     try await agent.start()
     let controls = try ApplicationControlExecutionSession(
@@ -472,7 +475,7 @@ private actor ReplyOccupancyBlockedModel: ChatCapability {
 func directIslandResultMustNotBecomeAssistantInputDuringAReply() async throws {
     let session = UUID().uuidString
     let agent = try AssistantAgent(
-        actionSessions: publicActionSessions(), presentsReply: true, chat: ReplyOccupancyBlockedModel(),
+        promptRegistry: publicPromptRegistry(), presentsReply: true, chat: ReplyOccupancyBlockedModel(),
         context: AgentContextRepository(agent: .assistant, scope: UUID().uuidString, state: AssistantContextState()))
     let manager = AgentManager()
     try await manager.register(agent)
@@ -484,20 +487,20 @@ func directIslandResultMustNotBecomeAssistantInputDuringAReply() async throws {
         completing: { _ in .value("presented") })
     let gateway = await AgentOutputRouter(
         manager: manager, requests: AgentPeerTransport(manager: manager),
-        tools: try ToolRegistry(modules: [SpecialistTools(definitions: [binding])]),
-        actions: ChannelScheduler(registry: ActionRegistry()), sink: { _ in })
+        tools: try DirectFixture(modules: [SpecialistTools(definitions: [binding])]),
+        actions: ChannelScheduler(registry: ScheduledFixture()), sink: { _ in })
     let consumer = try await gateway.bindOutput(for: agent)
     try await agent.receive(.init(id: UUID().uuidString, sessionID: session, payload: .text("Photo review pending")))
     try await specialistEventually { await agent.status().queuedInputs == 0 }
-    let result = try await consumer.execution.callInternalTool(
+    let result = try await consumer.execution.call(
         .init(
             source: .assistant, context: .init(sessionID: "independent-island", source: "assistant"),
-            output: .toolCall(
+            output: .nodeRequest(
                 .init(
-                    id: UUID().uuidString, toolPath: path.description,
+                    id: UUID().uuidString, fixturePath: path.description,
                     arguments: [
                         "activityID": UUID().uuidString, "revision": "1", "content": "{}",
-                    ]))))
+                    ]))), delivery: .internalCompletion)
     #expect(!result.isError && result.tool?.value == "presented")
     #expect(await agent.status().queuedInputs == 0)
     await agent.stop()
@@ -508,7 +511,7 @@ func directIslandResultMustNotBecomeAssistantInputDuringAReply() async throws {
 @Test(.actionCatalog, .timeLimit(.minutes(1)))
 func wakePlaybackBusyReturnsOnlyToTheCaller() async throws {
     let agent = try AssistantAgent(
-        actionSessions: publicActionSessions(), chat: FixedTextChat(),
+        promptRegistry: publicPromptRegistry(), chat: FixedTextChat(),
         context: AgentContextRepository(agent: .assistant, scope: UUID().uuidString, state: AssistantContextState()))
     let manager = AgentManager()
     try await manager.register(agent)
@@ -518,22 +521,22 @@ func wakePlaybackBusyReturnsOnlyToTheCaller() async throws {
     let binding = try BehaviorProtocolBindings.bind(SpeechPlaybackNode.speakDefinition(handler: { _ in }))
     let gateway = await AgentOutputRouter(
         manager: manager, requests: AgentPeerTransport(manager: manager),
-        tools: try ToolRegistry(modules: [SpecialistTools(definitions: [binding])]),
-        actions: ChannelScheduler(registry: ActionRegistry(), resources: coordinator), sink: { _ in })
+        tools: try DirectFixture(modules: [SpecialistTools(definitions: [binding])]),
+        actions: ChannelScheduler(registry: ScheduledFixture(), resources: coordinator), sink: { _ in })
     let consumer = try await gateway.bindOutput(for: agent)
     func wake() throws -> OutputEnvelope {
         .init(
             source: .assistant, context: .init(sessionID: "wake", source: "assistant"),
-            output: .toolCall(try AssistantAgent.wakePlayback.call(["fileID": UUID().uuidString])))
+            output: .nodeRequest(Speech.Playback.speak(fileID: UUID().uuidString).identified()))
     }
     let attempt = try wake()
     let busy = try await coordinator.run(resources: [resource.id], owner: nil, lease: nil) {
-        try await consumer.execution.callInternalTool(attempt, ifAvailable: true)
+        try await consumer.execution.call(attempt, delivery: .internalIfAvailable)
     }
     #expect(busy.isError && busy.isResourceBusy)
     var failures = try await gateway.observeFailures().makeAsyncIterator()
     #expect(await failures.next()?.records.isEmpty == true)
-    #expect(try await !consumer.execution.callInternalTool(wake(), ifAvailable: true).isError)
+    #expect(try await !consumer.execution.call(wake(), delivery: .internalIfAvailable).isError)
     await agent.stop()
     await gateway.shutdown()
     await manager.stopAll()

@@ -30,11 +30,11 @@ System ("")
 | `wait` | Delay or join scheduled work on the current source. The [execution scheduler](../Support/Shell/README.md) owns ordering, cancellation and settlement. |
 | `send` | Deliver text to a peer Agent through the injected messaging port. This Action is present only when the host binds that port; Gateway remains the peer transport. |
 
-[SystemActions](SystemActions.swift) implements the root commands. The wait declaration directly names startWait and endWait. Its macro builds the internal phase adapter. startWait delegates directly to wait, which owns duration parsing and sleeping. The initializer injects the clock once; generated run and start callbacks capture the same Node instance. Both a single call and an opening accept an optional duration. An absent duration completes immediately; a supplied value is validated inside wait. The matching closing joins that frame's descendants without delaying a second time. The root schedules wait. `SystemActionApp.sessionCommands` marks `load`, `unload`, `set` and `unset` with the `.session` route, and the Shell never schedules them. `SystemActionApp.perform(_:arguments:session:)` decodes and validates their arguments through the generated typed adapters, then applies them through SystemSession, a port the caller implements. Actions stores neither selections nor GlobalState values; the caller decides how to commit or reject the effect. A Node without a bound session can wait but rejects session mutations. `send` delegates to a host-injected peer messaging port and preserves the original FunctionInput for reply correlation. [System.xcstrings](Resources/System.xcstrings) supplies their English and Chinese documentation.
+[SystemActions](SystemActions.swift) implements the root commands. The wait declaration directly names startWait and endWait. Its macro builds the internal phase adapter. startWait delegates directly to wait, which owns duration parsing and sleeping. The initializer injects the clock once; generated run and start callbacks capture the same Node instance. Both a single call and an opening accept an optional duration. An absent duration completes immediately; a supplied value is validated inside wait. The matching closing joins that frame's descendants without delaying a second time. The root schedules wait. The macro marks `load`, `unload`, `set` and `unset` as `.context` from their injected PromptContext parameter. These commands appear in the declaration inventory and stay outside nodeFunctions. The internal SystemActionApp.apply validates the wire arguments against a transaction supplied by the bound PromptTree. Round admission records their results. Bare Node calls cannot supply this transaction. `send` delegates to a host-injected peer messaging port and preserves the original FunctionInput for reply correlation. [System.xcstrings](Resources/System.xcstrings) supplies their English and Chinese documentation.
 
 The directory renders an explicit selection. The Markdown hierarchy represents expanded and available branches directly, without a duplicate tree State. A deep path retains ancestors as context.
 
-The root exposes `GlobalState` as one dictionary State. The directory lists its canonical name and map schema. Sampling adds the dictionary value the caller supplies at projection, including an empty object for a new session. GlobalState is the caller's free-form string cache. Set and unset are its writers. Cache keys can have the same names as tree nodes or States. SystemActions validates keys of 1–64 UTF-8 bytes and values up to 1,024 bytes. The Agents store limits the map to 32 keys and 4,096 encoded bytes and leaves previous values intact on rejection. Agent-owned state and app-owned read-only projections have their own declarations.
+The root exposes `GlobalState` as one dictionary State. Native code reads `try prompt.globalState`. The shared System Node has no role dictionary. The directory lists its canonical name and map schema. Sampling adds the dictionary value the caller supplies at projection, including an empty object for a new session. GlobalState is the caller's free-form string cache. Set and unset are its writers. Cache keys can have the same names as tree nodes or States. SystemActions validates keys of 1–64 UTF-8 bytes and values up to 1,024 bytes. PromptTree limits the map to 32 keys and 4,096 encoded bytes and leaves previous values intact on rejection. Agent-owned state and app-owned read-only projections have their own declarations.
 
 [Root instructions](Resources/Instructions.en.md)
 
@@ -43,6 +43,8 @@ The root exposes `GlobalState` as one dictionary State. The directory lists its 
 Use this Node as the root example: constructor-injected services, computed State properties, instance Action methods and private lifecycle/helpers. @Node collects the annotated members into nodeFunctions, nodeStates and the static declaration inventory. Do not write per-Action Function properties or manual State encoders. Source callbacks use Self.method; generated code captures the owning instance. Session lifetime and scheduling selection belong to the app entry. The empty path and the session-command port are specific to System; child apps use their own stable paths and injected business services.
 
 ## App capability tree
+
+The generated Swift namespace follows the declared hierarchy. For example, `Speech.Playback.setVolume(volume: 0.8)` creates an inert typed request. Use `Nodes.Task` for the Task App and `System.wait(time: 0.5)` for a root command. The Swift namespace has no effect on XML addresses.
 
 Read each address from its App down to its leaf, for example `Editor.Files.viewLines`. The diagram follows the compiled App entries and their explicit child definitions. The permanent root also has its own [System members](#root-capability-tree).
 
@@ -265,6 +267,16 @@ System ("")
 │   │   ├── started  [event]
 │   │   ├── status  [state]
 │   │   └── synthesize  [host]
+│   ├── WakeName  [host only]
+│   │   ├── beginEnrollment  [host]
+│   │   ├── cancelEnrollment  [host]
+│   │   ├── close  [host]
+│   │   ├── delete  [host]
+│   │   ├── open  [host]
+│   │   ├── profile  [native state]
+│   │   ├── quietTimeoutSeconds  [native state]
+│   │   ├── save  [host]
+│   │   └── setQuietTimeout  [host]
 │   ├── listening  [state]
 │   ├── listeningChanged  [event]
 │   ├── prepare  [host]

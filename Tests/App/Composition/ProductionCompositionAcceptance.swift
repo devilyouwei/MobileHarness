@@ -102,13 +102,13 @@
                 let localStates = node.states.map { $0.declaration.path.description }
                 commands += localActions
                 states += localStates
-                if let state = node.sessionState { states.append(state.declaration.path.description) }
+                if let state = node.globalStateProjection { states.append(state.declaration.path.description) }
                 if !node.path.isEmpty && !localActions.contains(node.path) && !localStates.contains(node.path) {
                     nodes.append(node.path)
                 }
                 for child in node.children { collect(child) }
             }
-            collect(try actions.capabilityDirectory().root)
+            collect(try actions.installedTree().directory.root)
             let installed = try actions.catalog().entries.map { $0.path.description }
             return [
                 "node": nodes.sorted(), "action": commands.sorted(), "state": states.sorted(),
@@ -118,7 +118,7 @@
 
         private func verifyProvider(_ services: ServiceFactories.Services) async throws {
             let path = "Settings.Provider.saveSettings"
-            let directory = try services.actions.capabilityDirectory()
+            let directory = try services.actions.installedTree().directory
             let provider = ActionCapabilitySelection(["Settings.Provider"])
             let context = try await directory.snapshot(provider).prompt
             let text = context.markdown

@@ -1,5 +1,9 @@
 # Speech capture and recognition
 
+The resident role binds Home input. A press emits the typed Speech.prepare request on the role actor. Diagnostic subscriptions belong to ApplicationControl and use separate observation scopes without a Shell.
+
+Resident input binds its acknowledged semantic handler before using Speech.Detection.start through a scoped client. The capture owner starts compatible recognition automatically. Nonresident diagnostics retain dedicated input admission. Stop and revocation join the capture owner even when listening consent is already gone.
+
 A committed listening change publishes speech.listening.policy.v1 on Gateway with its originating monotonic time. Capture applies the policy independently of subscribers and reports local publication failures.
 
 UI listening revocation fences the active recognition generation before policy publication and microphone cleanup. Late previews, completed ASR text and failure finals for that generation are discarded.
@@ -51,7 +55,7 @@ The live keyword detector uses the saved interruption lexicon and threshold. A h
 | UI.Toast.show / Expression.express | Internal calls for a recognition notice: the localized "say it again" text and the transient `confused` emotion |
 | Speech.update | Independent internal Tool that applies the resident producer's listening policy to the root recording session |
 
-For a button press, `Speech.prepare` uses the UI request's processing context directly. For a consent change, [SpeechPerceptionAgent](SpeechPerceptionAgent.swift) checks the revision after publication and creates a local context for `Speech.update`. The call has a fresh request ID and carries the interaction session, generation, root ID and originating request ID as its parent. The Tool arguments carry the policy revision. [SpeechSignalPublication](Output/SpeechSignalPublication.swift) emits both calls through the same bounded output stream and preserves task scope for outputs tied to an existing input.
+Speech grants use generated declarations. Identified commands retain their native scalar values through the Node client. For a button press, `Speech.prepare` uses the UI request's processing context directly. For a consent change, [SpeechPerceptionAgent](SpeechPerceptionAgent.swift) checks the revision after publication and creates a local context for `Speech.update`. The call has a fresh request ID and carries the interaction session, generation, root ID and originating request ID as its parent. The Tool arguments carry the policy revision. [SpeechSignalPublication](Output/SpeechSignalPublication.swift) emits both calls through the same bounded output stream and preserves task scope for outputs tied to an existing input.
 
 Consent applies to the current interaction session. Revocation or pause advances the admission epoch. The role revalidates the UI generation after asynchronous admission. The native host revokes consent through `stopListening(sessionID:)`. The public listening Actions update the same policy through `setListening(enabled:sessionID:)` and receive its monotonic revision. SpeechPerception submits the committed snapshot for best-effort publication before emitting or returning the native policy. The snapshot includes its commit time and whether the host stop intends to cancel the current reply. The execution owner applies the policy and joins native completion.
 
@@ -84,6 +88,8 @@ The six default phrases and acoustic labels come from [ZipformerKeywords.json](R
 The diagnostic Speech session snapshots the saved lexicon and confidence threshold and feeds preprocessed 16 kHz PCM to a dedicated decoder. Each hit reports the phrase and its silent-tail measurement. The next voiced packet starts a fresh decoder so the same or a different word can match within the same capture. A 600 ms quiet gap also resets the decoder with up to 100 ms of preroll. Diagnostic capture never publishes Assistant interruption signals. Conversational spotting uses the saved phrases and retains its own confirmed-onset and silent-tail gates.
 
 ## Personal wake name
+
+The resident session and enrollment diagnostics share the host Speech.WakeName Node. SpeechInputSession reads the acoustic profile inside Actions. The perception role binds the owner and publishes matches with their capture and profile identities.
 
 [WakeNameEnrollment](../../Actions/Tree/Speech/Detection/WakeNameProfile.swift) receives 16 kHz mono utterances from a capture-scoped VoiceActivitySegmenter using the selected VAD and configured onset and probability thresholds. Sixteen consecutive quiet 32 ms windows end a repetition. The capture owner reports VAD activity separately while one ordered worker validates candidates. Accepted and pending samples occupy up to three slots. Once all slots are occupied, extra utterances are ignored until a rejection opens a slot. Each candidate holds up to 64,000 samples. Checks cover duration, clipping, dynamic range, peak power against endpoint background power (minimum ratio 8) and bidirectional feature alignment against every earlier accepted take. A rejection releases the provisional slot. Valid samples retain the existing amplitude-trimmed 40 ms encoder frames. ASR suggests the spelling of the latest accepted take. A stream buffers the newest 32 cumulative progress snapshots. Cancellation invalidates the run, discards buffered audio and joins its validation worker. Save atomically persists the text, three validated templates and the separate action settings. Legacy profiles apply their enabled flag to both switches.
 

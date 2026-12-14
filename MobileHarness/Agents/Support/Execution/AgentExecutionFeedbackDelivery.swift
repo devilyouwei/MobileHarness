@@ -24,13 +24,18 @@ public actor AgentExecutionFeedbackDelivery {
         try await receiveReceipt(input, owner: owner, agent: agent, retryHandlerFailure: false)
     }
 
-    func deliverExecutionFeedback(_ feedback: ExecutionFeedback, owner: ExecutionOwner, causality: ExecutionCausality)
+    func deliverExecutionFeedback(
+        _ feedback: ExecutionFeedback, owner: ExecutionOwner, causality: ExecutionCausality,
+        roundActions: [ActionResult] = []
+    )
         async throws
     {
         let clock = ContinuousClock()
         let deadline = clock.now + .seconds(5)
         repeat {
-            switch await deliverFeedback(.executionFeedback(feedback), owner: owner, causality: causality) {
+            switch await deliverFeedback(
+                .executionFeedback(feedback), owner: owner, causality: causality, roundActions: roundActions)
+            {
             case .accepted: return
             case .closed: throw CommunicationError.scopeClosed
             case .retry: try await clock.sleep(for: .milliseconds(20))
@@ -60,8 +65,10 @@ public actor AgentExecutionFeedbackDelivery {
         guard !closed else { throw CommunicationError.scopeClosed }
         guard input.deadline.map({ $0 > .now }) ?? true else { throw CommunicationError.expired }
         guard input.sessionID == owner.sessionID else { throw CommunicationError.unauthorized }
+        var input = input
         switch input.payload {
         case .executionFeedback(.actionFinished(let result)):
+            input.isShellProgress = result.executionID != nil && result.roundID != nil
             guard result.owner == owner, result.owner.agent.rawValue.utf8.count <= 64,
                 result.path.domain.utf8.count <= 64, result.path.module.utf8.count <= 64,
                 result.path.function.utf8.count <= 64,
@@ -108,7 +115,7 @@ public actor AgentExecutionFeedbackDelivery {
                 .actionStarted(
                     roundID: started.envelope.agentCorrelation?.roundID, callID: started.envelope.callID,
                     executionID: started.executionID, controlCapabilities: started.controlCapabilities,
-                    path: started.path.map { .init(domain: $0.domain, module: $0.module, function: $0.function) })),
+                    path: started.path)),
             owner: started.owner, causality: causality
         )
     }
@@ -129,13 +136,14 @@ public actor AgentExecutionFeedbackDelivery {
     }
 
     private func deliverFeedback(
-        _ payload: ExecutionReceipt.Payload, owner: ExecutionOwner, causality: ExecutionCausality
+        _ payload: ExecutionReceipt.Payload, owner: ExecutionOwner, causality: ExecutionCausality,
+        roundActions: [ActionResult] = []
     ) async -> ActionResultDelivery {
         do {
             let agent = try await manager.agent(owner.agent)
-            try await receiveReceipt(
-                .init(sessionID: owner.sessionID, causality: causality, payload: payload),
-                owner: owner, agent: agent)
+            var receipt = ExecutionReceipt(sessionID: owner.sessionID, causality: causality, payload: payload)
+            receipt.roundActions = roundActions
+            try await receiveReceipt(receipt, owner: owner, agent: agent)
             return .accepted
         } catch CommunicationError.capacityExceeded { return .retry } catch { return .closed }
     }

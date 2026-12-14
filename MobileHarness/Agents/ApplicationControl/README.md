@@ -97,6 +97,8 @@ flowchart TB
 
 ## Request and completion contracts
 
+[ApplicationControlUI](Input/ApplicationControlUI.swift) submits wake-name requests through the editor client for Speech.WakeName. The Node adapter maps the UI request to a typed call and reads back the saved profile and timeout. Recording progress stays on its native stream. The existing diagnostic start and stop requests retain microphone ownership.
+
 - **Settings and Provider.** The role coordinates restore, save, and model discovery using private request IDs. Provider drafts, including credentials, stay in the session's private request service. Store, restore, and discovery belong to [Provider Actions and its request client](../../Actions/Tree/Settings/README.md). Save and restore advance on structured completion, and the registered request port supplies form values. Discovery returns its result as a business value. Writer's independent reasoning selection and Decision's local mode, provider ID, and model selection travel through the same typed configuration path.
 - **Model resources.** The role coordinates inventory reads, downloads, cancellation, removal, and source or speech preferences. A ModelKit artifact revision invalidates the inventory and triggers a fresh snapshot through [ModelResources Actions and its request client](../../Actions/Tree/Settings/README.md). The observer processes each artifact revision while its foreground epoch is active. A failed inventory read reaches the UI and the observer continues with the next revision. Cancellation closes and joins the artifact listener. Preference changes persist before speech binding, so a later binding error preserves the effects already committed. The resource preference transaction forwards the optional synthesis voice ID with the model map through save, restore, and binding.
 
@@ -126,7 +128,7 @@ Resource save and restore use the same request-scoped Tool calls for the capabil
 
 ## Directory ownership
 
-Business Tools run through the bound role port and return to the original caller independently of model rounds. The role keeps pending requests, environment revisions and lifecycle status in private context.
+The workflow identifies generated requests and keeps private attachments outside scalar arguments. The execution port binds them to the authorized node.call and returns the original correlated receipt. Business Tools run through the bound role port and return to the original caller independently of model rounds. The role keeps pending requests, environment revisions and lifecycle status in private context.
 
 [Input](Input/) owns UI subscriptions, signal selection and admission. [Workflow](Workflow/) owns request sequencing and result handling. [Output](Output/) declares fixed tools and dispatches calls through the bound execution port.
 

@@ -85,7 +85,7 @@ Each name states which part it returns. Types with the same purpose are merged.
 | `ActionsContainer.context(language:)` | `.treePrompt(language:)` |
 | — | `ActionShellPrompt(language:).markdown` |
 | Literal `120` in Shell and four Agents sites | `ActionCallLimits.callsPerScope` (FunctionContracts) |
-| `AgentActionsContext` (`context`, `sampledContext`, `promptSnapshot`), properties named `stateContext` | `AgentActionSessions` (`treePrompt`, `treeSnapshot`), properties named `actionSessions` |
+| `AgentActionsContext` (`context`, `sampledContext`, `promptSnapshot`), properties named `stateContext` | `AgentPromptRegistry` (`tree`, `snapshot(of:)`), properties named `promptRegistry` |
 | `AgentChatContextBuilder.actionsPromptContext(...)` → `ActionsPromptContext` (`paths`, `prompt`) | `.actionTreeProjection(...)` → `ActionTreeProjection` (`statePaths`, `markdown`) |
 | `actionObservation`, `nativeObservation`, `compactResult` | `observationEntry`, `nativeToolObservation`, `observationFields` |
 
@@ -102,10 +102,10 @@ System message 0: role (with name) → input format → output format (lexical r
    - Rename the tree interfaces as listed above and add `ActionShellPrompt`.
    - Render the numeric bounds from `ExecutionLimits` through `{{name}}` placeholders so text and enforcement cannot drift. Publish the call maximum as `ActionCallLimits.callsPerScope`.
 2. **Agents**
-   - `OutputProtocol.*` shrinks to the lexical rules. `AgentGenerator`, `AssistantChatInput`, `AssistantChatEmission` and `AgentRoundCoordinator` read one call maximum, supplied from `ActionCallLimits` at the Agents root; `AgentCore` still does not import Actions.
+   - `OutputProtocol.*` shrinks to the lexical rules. `AgentGenerator`, `AssistantChatInput` and `AssistantChatEmission` read one call maximum, supplied from `ActionCallLimits` at the Agents root; `AgentCore` still does not import Actions.
    - `AssistantModelContext.systemPrompt` and `actionsPromptContext` place the three parts in the order above.
 3. **Contract tests** (`Tests/Agents`): every XML example in the call guide and root Instructions parses with the real `FunctionTokenParser` and resolves against the frozen catalog. A mismatch between Actions' described syntax and Agents' parser fails the test.
-4. **Scripts, experiments and tests**: update `check-modelkit-boundaries.py` (the Context file allowlist names `AgentActionSessions.swift`), the Xcode navigator references, the index generator test and the prompt tests. The `experiments/assistant` snapshots are frozen historical inputs and stay unchanged; a new real-model regression freezes the current prompt when it runs.
+4. **Scripts, experiments and tests**: update `check-modelkit-boundaries.py` (the Context file allowlist names `AgentPromptRegistry.swift`), the Xcode navigator references, the index generator test and the prompt tests. The `experiments/assistant` snapshots are frozen historical inputs and stay unchanged; a new real-model regression freezes the current prompt when it runs.
 5. **Documentation**: update `Actions/README.md`, `Actions/Tree/README.md`, `Actions/Support/Contracts/CapabilityTree/README.md`, `Agents/Assistant/README.md`, `Agents/Support/Core/Generation/README.md` and `Assistant-Prompt-Layout.md`.
 
 ## Risks and open points
@@ -120,7 +120,7 @@ System message 0: role (with name) → input format → output format (lexical r
 Implemented as designed. Interfaces and files:
 
 - Actions: `ActionTreePrompt` (`CapabilityTree/ActionTreePrompt.swift`, with `ActionTreeMedia`), `ActionShellPrompt` (`Composition/ActionPrompts.swift`), `ActionCallLimits` (`Support/Contracts/Config.swift`). State reader values moved to `Support/Contracts/ActionStateSnapshot.swift`. The prompt source is `Support/Shell/ShellPrompt.*.md`, compiled by the existing index plugin.
-- Agents: `AgentActionSessions` (`Support/Context/AgentActionSessions.swift`), `AgentChatContextBuilder.actionTreeProjection`, the observation helpers, and the four call-bound sites using `ActionCallLimits.callsPerScope`. `AssistantModelContext.systemPrompt` ends with the Shell guide; `executeRound` appends the tree directly after it.
+- Agents: `AgentPromptRegistry` (`Support/Context/AgentPromptRegistry.swift`), `AgentChatContextBuilder.actionTreeProjection`, the observation helpers, and the four call-bound sites using `ActionCallLimits.callsPerScope`. `AssistantModelContext.systemPrompt` ends with the Shell guide; `executeRound` appends the tree directly after it.
 - Text: the System Instructions keep `load`, `set`, `unset`, `send` and `unload`; `wait` and call syntax moved to the Shell guide; the `wait` catalog entries point to it. `OutputProtocol.*` keeps only lexical rules.
 
 Static text that describes calls (output protocol, System Instructions, Shell guide) grew from 4,069 to 4,896 UTF-8 bytes in English and from 3,811 to 4,865 in Simplified Chinese. The growth is the scheduling rules and examples, which the model did not see before.

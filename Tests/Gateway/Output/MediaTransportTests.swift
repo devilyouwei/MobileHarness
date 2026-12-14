@@ -1,3 +1,4 @@
+import Actions
 import AgentCore
 import Foundation
 import Gateway
@@ -232,8 +233,8 @@ private func visualStateOutput(_ sequence: UInt64, broadcast: Bool) throws -> Ou
             width: 4, height: 4, sequence: sequence, timestamp: Double(sequence), rotation: 0, people: [])
         output = .communication(try OutgoingAgentMessage(message: .pose(pose)))
     } else {
-        output = .toolCall(
-            ToolCall(id: "gaze-\(sequence)", toolPath: "Avatar.moveEyes", arguments: ["x": "0", "y": "0"]))
+        output = .nodeRequest(
+            NodeInvocation(id: "gaze-\(sequence)", fixturePath: "Avatar.moveEyes", arguments: ["x": "0", "y": "0"]))
     }
     return OutputEnvelope(
         source: AgentID(rawValue: "visionPerception"), context: input.context, output: output, sequence: sequence,
@@ -250,10 +251,10 @@ private func visualStateOutput(_ sequence: UInt64, broadcast: Bool) throws -> Ou
     let recorded = VisualStateRecording()
     let task = Task {
         try await IndependentOutputWorkflow.consumeOutputs(
-            source.stream, replacementKey: { PoseInferenceWorkflow.outputReplacementKey($0.output) },
+            source.stream, replacementKey: { VisionEventInput.outputReplacementKey($0.output) },
             dispatch: { value in
                 switch value.output {
-                case .toolCall:
+                case .nodeRequest:
                     await recorded.tool(value.sequence)
                     if value.sequence == 0 {
                         await gazeStarted.release()
@@ -302,7 +303,7 @@ private func visualStateOutput(_ sequence: UInt64, broadcast: Bool) throws -> Ou
     source.continuation.yield(try visualStateOutput(1, broadcast: false))
     await #expect(throws: CommunicationError.unauthorized) {
         try await IndependentOutputWorkflow.consumeOutputs(
-            source.stream, replacementKey: { PoseInferenceWorkflow.outputReplacementKey($0.output) },
+            source.stream, replacementKey: { VisionEventInput.outputReplacementKey($0.output) },
             dispatch: { _ in throw CommunicationError.unauthorized })
     }
     source.continuation.finish()
@@ -355,7 +356,7 @@ private func visualStateOutput(_ sequence: UInt64, broadcast: Bool) throws -> Ou
             taskScope: input.taskScope),
         OutputEnvelope(
             source: .assistant, context: input.context,
-            output: .toolCall(ToolCall(id: "fixture", toolPath: "Avatar.moveEyes")), roundID: "round",
+            output: .nodeRequest(NodeInvocation(id: "fixture", fixturePath: "Avatar.moveEyes")), roundID: "round",
             taskScope: input.taskScope),
     ]
     for envelope in invalid {
@@ -380,13 +381,14 @@ private func visualStateOutput(_ sequence: UInt64, broadcast: Bool) throws -> Ou
         OutputEnvelope(
             source: AgentID(rawValue: "visionPerception"),
             context: AgentInput(id: "input-\(sequence)", sessionID: session, payload: .event("fixture")).context,
-            output: .toolCall(ToolCall(id: "gaze-\(sequence)", toolPath: "Avatar.moveEyes")), sequence: sequence)
+            output: .nodeRequest(NodeInvocation(id: "gaze-\(sequence)", fixturePath: "Avatar.moveEyes")),
+            sequence: sequence)
     }
     let task = Task {
         try await IndependentOutputWorkflow.consumeOutputs(
-            source.stream, replacementKey: { PoseInferenceWorkflow.outputReplacementKey($0.output) },
+            source.stream, replacementKey: { VisionEventInput.outputReplacementKey($0.output) },
             dispatch: { value in
-                if case .toolCall = value.output {
+                if case .nodeRequest = value.output {
                     await recorded.tool(value.sequence)
                     if value.sequence == 0 {
                         await first.release()

@@ -191,10 +191,10 @@ func fullDuplexTaskEndPersistsAndFoldsWhileGenerationAndAnotherChannelAreRunning
         }
         return .completed
     }
-    let mounted = AgentActionSessions()
-    try mounted.bind(ActionCapabilityDirectory(root: CapabilityModules.tree(for: assembly)))
+    let mounted = try AgentPromptRegistry(
+        fixtureCapabilityTree(ActionCapabilityDirectory(root: CapabilityModules.tree(for: assembly))))
     let agent = try AssistantAgent(
-        actionSessions: mounted, fullDuplex: true, chat: model, conversations: store, context: context)
+        promptRegistry: mounted, fullDuplex: true, chat: model, conversations: store, context: context)
     bindings.bind(agent)
     let manager = AgentManager()
     try await manager.register(agent)
@@ -205,7 +205,7 @@ func fullDuplexTaskEndPersistsAndFoldsWhileGenerationAndAnotherChannelAreRunning
     }
     let gateway = await AgentOutputRouter(
         manager: manager, requests: input, tools: assembly.tools, actions: scheduler,
-        actionFeedback: .terminal, sink: { _ in })
+        sink: { _ in })
     try await agent.start()
     let consumer = try await gateway.bindOutput(for: agent)
     let pump = Task {
@@ -321,10 +321,11 @@ func fullDuplexInterruptedReplyPreservesPhotographyTaskAndPersistsSummary() asyn
         }
         return .completed
     }
-    let mounted = AgentActionSessions()
-    try mounted.bind(ActionCapabilityDirectory(root: CapabilityModules.tree(for: assembly, requiredApps: ["Camera"])))
+    let mounted = try AgentPromptRegistry(
+        fixtureCapabilityTree(
+            ActionCapabilityDirectory(root: CapabilityModules.tree(for: assembly, requiredApps: ["Camera"]))))
     let agent = try AssistantAgent(
-        actionSessions: mounted, inputDecision: decision, fullDuplex: true,
+        promptRegistry: mounted, inputDecision: decision, fullDuplex: true,
         chat: InterruptedPhotographyModel(), conversations: store, context: context)
     bindings.bind(agent)
     let manager = AgentManager()
@@ -336,7 +337,7 @@ func fullDuplexInterruptedReplyPreservesPhotographyTaskAndPersistsSummary() asyn
     let emittedErrors = Mutex<[String]>([])
     let gateway = await AgentOutputRouter(
         manager: manager, requests: input, tools: assembly.tools, actions: scheduler,
-        actionFeedback: .terminal,
+
         sink: { envelope in
             if case .control(let value) = envelope.output, value.hasPrefix("agent.error:") {
                 emittedErrors.withLock { $0.append(envelope.inputID + " " + value) }
@@ -521,10 +522,10 @@ private func photographyAcceptance(
         }
         return .completed
     }
-    let publicContext = AgentActionSessions()
-    try publicContext.bind(ActionCapabilityDirectory(root: CapabilityModules.tree(for: assembly)))
+    let publicContext = try AgentPromptRegistry(
+        fixtureCapabilityTree(ActionCapabilityDirectory(root: CapabilityModules.tree(for: assembly))))
     let agent = try AssistantAgent(
-        actionSessions: publicContext, chat: model, conversations: store,
+        promptRegistry: publicContext, chat: model, conversations: store,
         communications: persistentRecords?.agentMessages, context: context)
     bindings.bind(agent)
     _ = try await bindSpeechRequests(agent)
@@ -537,11 +538,11 @@ private func photographyAcceptance(
     }
     let gateway = await AgentOutputRouter(
         manager: manager, requests: input, tools: assembly.tools, actions: scheduler,
-        actionFeedback: .terminal, sink: { _ in })
+        sink: { _ in })
     try await agent.start()
     let consumer = try await gateway.bindOutput(for: agent)
     let pump = Task {
-        try await IndependentOutputWorkflow.consumeGeneration(fixtureOutputs(agent)) { output in
+        try await AssistantGenerationTransport.consume(fixtureOutputs(agent)) { output in
             let result = try await consumer.route(output)
             if result.isError {
                 await effects.fail(result.failure ?? result.tool?.value ?? "execution failed")
@@ -734,7 +735,7 @@ private func photographyAcceptance(
         #expect(
             queryRequests.contains { $0.response.contains("<History.list") && $0.state == .completed })
         #expect(
-            try await publicContext.snapshot(session: session, role: "assistant").markdown.contains("History.list"))
+            try await publicContext.existing(session, "assistant").snapshot().markdown.contains("History.list"))
         #expect(await effects.failures == [])
         #expect(requests.contains { $0.response.contains("<Task.begin") })
         if run == 0 {
@@ -867,7 +868,7 @@ private func photographyAcceptance(
         agent: AgentID.assistant, scope: UUID().uuidString, state: initial
     )
     let model = PhotographyModel(mediaID: "preview_1")
-    let agent = try AssistantAgent(actionSessions: try publicActionSessions(), chat: model, context: context)
+    let agent = try AssistantAgent(promptRegistry: try publicPromptRegistry(), chat: model, context: context)
     try await agent.start()
     let session = UUID().uuidString
     let turn = AgentTurn(id: UUID().uuidString, ordinal: 1)
@@ -927,7 +928,7 @@ private func photographyAcceptance(
 
 @Test(.actionCatalog) func unstartedAssistantRejectsInputWithoutEmittingRuntimeError() async throws {
     let agent = try AssistantAgent(
-        actionSessions: try publicActionSessions(),
+        promptRegistry: try publicPromptRegistry(),
         chat: PhotographyModel(mediaID: "preview_1"),
         context: try AgentContextRepository(
             agent: AgentID(rawValue: "assistant"), scope: UUID().uuidString, state: AssistantContextState())
@@ -1191,10 +1192,10 @@ func writerFeedbackUpdatesAssistantStateWithoutModelTurns(foreground: Bool, outc
     let model = PeerNoticeModel(delegate: true, retryRejected: outcome == "rejectedRetry")
     let bindings = await AssistantActionBindings()
     let assembly = try fixtureActionAssembly(overrides: SystemActionApp.functions(messenger: bindings))
-    let mounted = AgentActionSessions()
-    try mounted.bind(ActionCapabilityDirectory(root: CapabilityModules.tree(for: assembly)))
+    let mounted = try AgentPromptRegistry(
+        fixtureCapabilityTree(ActionCapabilityDirectory(root: CapabilityModules.tree(for: assembly))))
     let assistant = try AssistantAgent(
-        actionSessions: mounted,
+        promptRegistry: mounted,
         presentsReply: true, chat: model, conversations: history, communications: database.agentMessages,
         context: context)
     bindings.bind(assistant)
@@ -1215,7 +1216,7 @@ func writerFeedbackUpdatesAssistantStateWithoutModelTurns(foreground: Bool, outc
     }
     let output = await AgentOutputRouter(
         manager: manager, requests: input, tools: assembly.tools, actions: scheduler, policy: policy,
-        actionFeedback: .terminal, sink: { _ in })
+        sink: { _ in })
     try await assistant.start()
     await child.start()
     let log = WriterOutputLog()
@@ -1228,7 +1229,7 @@ func writerFeedbackUpdatesAssistantStateWithoutModelTurns(foreground: Bool, outc
     #expect(await signals.statistics().eventSubscriptions == subscriptionCount)
     let collection = Task {
         do {
-            try await IndependentOutputWorkflow.consumeGeneration(assistant.outputs) { envelope in
+            try await AssistantGenerationTransport.consume(assistant.outputs) { envelope in
                 await log.append(envelope)
                 _ = try await consumer.route(envelope)
             }
@@ -1655,7 +1656,9 @@ private actor WriterOutputLog {
     var writerPlaybackCount: Int {
         let ids = Set(writerSpeech.map(\.audioID))
         return values.filter {
-            guard case .actionCall(let call) = $0.output, let audioID = call.parameters["audioID"] else { return false }
+            guard case .nodeRequest(let call) = $0.output, call.path == Speech.Playback.Members.speak.path.description,
+                let audioID = call.arguments["audioID"]
+            else { return false }
             return ids.contains(audioID) && $0.roundID == nil
         }.count
     }
@@ -1698,10 +1701,10 @@ private func fixtureEventPublication(
     let signals = SignalTransport()
     let input = AgentPeerTransport(manager: manager, policy: policy, signals: signals)
     let output = await AgentOutputRouter(
-        manager: manager, requests: input, tools: ToolRegistry(), policy: policy, sink: { _ in })
+        manager: manager, requests: input, tools: DirectFixture(), policy: policy, sink: { _ in })
     for _ in 0..<2 {
         let assistant = try AssistantAgent(
-            actionSessions: publicActionSessions(), presentsReply: false,
+            promptRegistry: publicPromptRegistry(), presentsReply: false,
             context: AgentContextRepository(agent: .assistant, scope: UUID().uuidString, state: AssistantContextState())
         )
         try await manager.register(assistant, sessionID: UUID().uuidString)

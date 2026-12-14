@@ -223,7 +223,7 @@ public actor ModelResourcePreferencesService: ModelResourcePreferencesCapability
             || valid.synthesisVoice != value.synthesisVoice
             || (value.speechModels != nil && valid.speechModels != value.speechModels)
         {
-            try await persistence().save(valid, expecting: record?.revision)
+            _ = try await persistence().save(valid, expecting: record?.revision)
         }
         return valid
     }
@@ -243,7 +243,7 @@ public actor ModelResourcePreferencesService: ModelResourcePreferencesCapability
         if !impact.roles.isEmpty { try await beginModelChange?(impact) }
         do {
             try Task.checkCancellation()
-            try await persistence().save(value, expecting: current?.revision)
+            _ = try await persistence().save(value, expecting: current?.revision)
         } catch {
             if !impact.roles.isEmpty { await endModelChange?() }
             throw error

@@ -1,9 +1,5 @@
 import Foundation
 
-public enum CallLane: String, Codable, Sendable, Hashable {
-    case action, tool
-}
-
 public struct ExecutionBoundary: Sendable {
     public let batchID: String
     public let scope: CallScope
@@ -62,15 +58,32 @@ public protocol ActionExecutionManagement: Sendable {
 }
 
 /// Actions-owned execution and the corresponding caller port.
-public protocol ActionExecutionEngine: ActionExecutionManagement {
+public protocol ActionScheduling: ActionExecutionManagement {
     /// Trusted host operation. Submit the returned generation with calls from this owner.
     func acquireRootChannel(for owner: ExecutionOwner) throws -> UUID
     func scopeBoundary(
-        _ boundary: ExecutionBoundary, lane: CallLane, owner: ExecutionOwner
+        _ boundary: ExecutionBoundary, owner: ExecutionOwner
     ) async throws -> ExecutionSettlement?
     func control(_ control: ActionControl, owner: ExecutionOwner) async throws -> ActionControlReceipt?
     func enqueue(invocation: ScheduledAction) async throws -> String
+}
+
+public protocol DirectNodeExecuting: Sendable {
     func execute(_ input: FunctionInvocation, owner: ExecutionOwner) async throws -> ActionCompletion
+}
+
+public protocol ActionExecutionEngine: ActionScheduling, DirectNodeExecuting {}
+
+extension DirectNodeExecuting {
+    package func invokeNode(
+        _ request: FunctionRequest, output: NodeOutput, owner: ExecutionOwner, context: ActionExecutionContext,
+        executionID: String, attachment: (any Sendable)?, roundID: String? = nil
+    ) async throws -> ActionCompletion {
+        try await execute(
+            FunctionInvocation(
+                call: request, context: context, executionID: executionID, results: output, attachment: attachment,
+                executionOwner: owner, roundID: roundID), owner: owner)
+    }
 }
 
 public protocol ActionExecutionHost: ActionExecutionEngine {
@@ -102,16 +115,14 @@ extension ActionExecutionManagement {
     }
 }
 
-extension ActionExecutionEngine {
+extension ActionScheduling {
     public func scopeBoundary(
-        _ boundary: ExecutionBoundary, lane: CallLane, owner: ExecutionOwner
+        _ boundary: ExecutionBoundary, owner: ExecutionOwner
     ) async throws -> ExecutionSettlement? {
         guard boundary.scope == .end else { return nil }
         return ExecutionSettlement(
             task: Task {
-                if lane == .action {
-                    try await self.settleBatch(boundary.batchID, owner: owner)
-                }
+                try await self.settleBatch(boundary.batchID, owner: owner)
             })
     }
 

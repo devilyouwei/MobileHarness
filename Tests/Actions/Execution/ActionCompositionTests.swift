@@ -56,7 +56,7 @@ private actor CompositionCounter {
 
 @Test(.actionCatalog) func reportedPartialFailureReleasesWaitAndDeliversAllIssues() async throws {
     let counter = CompositionCounter()
-    let path = ActionPath(domain: "Composite", module: "Control", function: "run")
+    let path = ActionIdentifier(domain: "Composite", module: "Control", function: "run")
     let owner = ExecutionOwner(
         agent: .assistant, incarnation: UUID().uuidString, sessionID: UUID().uuidString)
     let input = AgentInput(id: UUID().uuidString, sessionID: owner.sessionID, payload: .event("composition"))
@@ -64,7 +64,7 @@ private actor CompositionCounter {
         .init(path: "first", status: .failed, code: .feedbackLost),
         .init(path: "second", status: .succeeded),
     ])
-    let registry = try ActionRegistry(definitions: [
+    let registry = try ScheduledFixture(definitions: [
         ActionBinding(
             path: path, displayName: "组合", kind: .finite, completion: "Terminal report",
             completing: { invocation in

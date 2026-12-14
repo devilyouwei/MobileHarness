@@ -4,6 +4,8 @@
 
 ## Public interface and ownership
 
+The applicationLanguage State projects the current optional selection from the bound locale source without starting observation.
+
 DeviceActionApp is the only public Node for this App. Its annotated instance methods expose direct `Device.member` addresses. Loading `Device` exposes its direct Actions and States, with no intermediate module. Private implementation services receive the same injected business/native owners and retain their original resource, cancellation and cleanup responsibilities. They publish no second Node or declaration catalog.
 
 ```mermaid

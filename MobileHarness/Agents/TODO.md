@@ -2,16 +2,6 @@
 
 Review one numbered item at a time with the user. Each item is a proposal awaiting a decision. Keep its number stable while other items are removed. Remove an item once its agreed change has been implemented and verified, or once the user explicitly discards it. Delete this file when the last item is removed. Deletion of the file marks completion of the review.
 
-## Scheduling metadata and file ownership
-
-- **09. Agent-side channel mirrors and old caption terminology remain.** Review `ActionRegistration.defaultChannel`, `InternalAction.channel`, `ActionCall.channel`, the registry's channel set and the channel written into Assistant capability snapshots. Update the references to a Caption lane and registration-owned lanes. Preserve old history readability, sender ordering, completed function-token tracking and diagnostics for the actual lane selected by Actions. [Registration](Support/Core/Capability/ActionRegistration.swift) · [Registry](Support/Core/Capability/CapabilityRegistry.swift) · [Call](Support/Core/Output/AgentOutput.swift) · [Snapshot](Assistant/Workflow/AssistantConversationPersistence.swift) · [Caption comments](Assistant/Workflow/AssistantChatWorker.swift) · [Module guide](README.md)
-
-- **10. Gateway-named composition also owns execution bindings.** The Gateway ports and assembly expose the peer transport alongside the Actions execution engine and feedback router. Review names and placement so callers can identify the direct execution boundary. Verify peer delivery and local execution separately. [Ports](AgentGatewayPorts.swift) · [Assembly](Support/AgentGatewayAssembly.swift)
-
-## Cleanup candidates
-
-- **13. Verify consumers of the public `ActionResultInbox`.** Only tests instantiate it in this repository. Decide whether it supports external custom Agents or belongs in test support. Preserve the receipt deduplication behavior exercised by those clients. [Inbox](Support/Core/Runtime/ActionResultInbox.swift) · [Lifecycle test](../../Tests/Actions/Execution/ActionLifecycleTests.swift)
-
 ## Writer editing context
 
 - **14. Separate Writer editing prompts, live State and delegation history.** Work through E01–E08 first, including the D11 catalog decision and tests for switching, terminal outcomes and paired tool receipts. Track presentation and content generation separately in E09–E11. [Writer workspace editing prompts](../../docs/requirements/technical/Writer-Workspace-Editing-Prompts.md)

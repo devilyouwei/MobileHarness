@@ -19,7 +19,7 @@ import Testing
     let input = AgentPeerTransport(manager: manager)
     let output = AgentOutputRouter(
         manager: manager, requests: input, catalog: try harness.actions.catalog(),
-        execution: harness.engine, sink: { _ in })
+        ports: try harness.actions.executionPorts, sink: { _ in })
     let first = ActionFeedbackReceiver()
     let second = ActionFeedbackReceiver(id: .writer)
     let session = "shared-session"
@@ -35,7 +35,7 @@ import Testing
         try await manager.register(receiver, sessionID: session)
         try await dispatch(.roundStarted(round), from: receiver)
     }
-    try await dispatch(.roundBranchSealed(.action, round), from: first)
+    try await dispatch(.actionsSubmitted(round), from: first)
     try await dispatch(.roundFinished(round), from: second)
     #expect(await first.finishedRounds.isEmpty)
     #expect(await second.finishedRounds == [round])
@@ -62,14 +62,14 @@ func directActionFeedbackPreservesIdentityAndRetriesTheRole() async throws {
                     })
             ])
         ]))
-    try actions.configureExecution(resources: [])
+    let engine = try actions.configureExecution(resources: [])
     try actions.start()
     let root = GatewayContainer()
     let ports = try root.configure()
-    let assembly = AgentGatewayAssembly(
+    let assembly = AgentRuntimeAssembly(
         signals: ports.signals, admission: ports.admission,
-        configuration: .init(catalog: try actions.catalog(), policy: try bundledExecutionPolicy()))
-    let agents = try assembly.bind(ports: ports, observations: root.observations, actions: actions)
+        configuration: .init(policy: try bundledExecutionPolicy()))
+    let agents = try assembly.bind(observations: root.observations, actions: actions)
     let agent = ActionFeedbackReceiver()
     let session = UUID().uuidString
     try await agents.manager.register(agent, sessionID: session)
@@ -89,10 +89,10 @@ func directActionFeedbackPreservesIdentityAndRetriesTheRole() async throws {
             correlation: AgentExecutionCorrelation(
                 causality: .root(id: context.inputID), roundID: modelRoundID)),
         call: .init(actionPath: path), owner: owner, feedback: .terminal)
-    _ = try await agents.execution.scopeBoundary(.init(batchID: round, scope: .start), lane: .action, owner: owner)
-    let executionID = try await agents.execution.enqueueFixture(invocation: job)
+    _ = try await engine.scopeBoundary(.init(batchID: round, scope: .start), owner: owner)
+    let executionID = try await engine.enqueueFixture(invocation: job)
     let settlement = try #require(
-        try await agents.execution.scopeBoundary(.init(batchID: round, scope: .end), lane: .action, owner: owner))
+        try await engine.scopeBoundary(.init(batchID: round, scope: .end), owner: owner))
     try await settlement.wait()
 
     #expect(await executions.count == 1)
@@ -106,18 +106,14 @@ func directActionFeedbackPreservesIdentityAndRetriesTheRole() async throws {
     } else {
         Issue.record("Expected an adapted Action terminal")
     }
-    let tool = ToolRequest(id: UUID().uuidString, toolPath: path.description)
-    let failingTool = ToolRequest(id: UUID().uuidString, toolPath: path.description, arguments: ["fail": "true"])
-    let toolInvocation = FunctionInvocation(tool: tool, context: context, batchID: round)
-    _ = try await agents.execution.scopeBoundary(.init(batchID: round, scope: .start), lane: .tool, owner: owner)
-    let receipt = try await agents.execution.execute(toolInvocation, owner: owner)
+    let tool = NodeInvocation(id: UUID().uuidString, fixturePath: path.description)
+    let failingTool = NodeInvocation(id: UUID().uuidString, fixturePath: path.description, arguments: ["fail": "true"])
+    let toolInvocation = FunctionInvocation(tool: tool, context: context, roundID: round)
+    let receipt = try await engine.execute(toolInvocation, owner: owner)
     #expect(receipt == .completed)
     await #expect(throws: GatewayTestError.cleanup) {
-        try await agents.execution.execute(.init(tool: failingTool, context: context, batchID: round), owner: owner)
+        try await engine.execute(.init(tool: failingTool, context: context, roundID: round), owner: owner)
     }
-    let toolSettlement = try #require(
-        try await agents.execution.scopeBoundary(.init(batchID: round, scope: .end), lane: .tool, owner: owner))
-    try await toolSettlement.wait()
     #expect(await executions.count == 3)
     #expect(await agent.inputs.count == 1)
 
@@ -165,20 +161,17 @@ func directExecutionAdmitsCallsBehindTimerAndCancelsBeforeEffect(timedOpening: B
     }
     stream.continuation.finish()
     let execution = harness.execution
-    let dispatcher = ActionDispatcher(executor: execution)
+    let shell = ActionShell(engine: execution, revision: UUID())
+    let channel = try await shell.registerTrusted(owner: owner)
+    let handle = try await channel.start(
+        roundID: round, context: action.envelope.context, batchID: ExecutionScope.batchID(forRound: round))
     try await AssistantGenerationTransport.consume(stream.stream, publicationChannels: [:]) { envelope in
         switch envelope.output {
-        case .roundStarted:
-            for lane in [CallLane.action, .tool] {
-                _ = try await execution.scopeBoundary(
-                    .init(batchID: ExecutionScope.batchID(forRound: round), scope: .start), lane: lane, owner: owner)
-            }
-        case .actionCall(let call):
-            try await dispatcher.dispatch(
-                call, envelope: envelope, owner: owner, root: execution.acquireRootChannel(for: owner), feedback: .none)
-        case .roundBranchSealed(let lane, _):
-            _ = try await execution.scopeBoundary(
-                .init(batchID: ExecutionScope.batchID(forRound: round), scope: .end), lane: lane, owner: owner)
+        case .roundStarted: break
+        case .actionCall:
+            try await handle.push(ScheduledAction(envelope: envelope, owner: owner))
+        case .actionsSubmitted:
+            _ = try await handle.end()
         case .roundFinished: break
         default: throw GatewayTestError.cleanup
         }
@@ -191,8 +184,8 @@ func directExecutionAdmitsCallsBehindTimerAndCancelsBeforeEffect(timedOpening: B
         await harness.engine.executionSnapshot().records.contains {
             $0.path.description == "wait" && $0.phase == .running
         })
-    let first = ToolRequest(id: UUID().uuidString, toolPath: gatewayPath.description)
-    let second = ToolRequest(id: UUID().uuidString, toolPath: gatewayPath.description)
+    let first = NodeInvocation(id: UUID().uuidString, fixturePath: gatewayPath.description)
+    let second = NodeInvocation(id: UUID().uuidString, fixturePath: gatewayPath.description)
     async let firstResult = execution.execute(.init(tool: first, context: action.envelope.context), owner: owner)
     await firstEntered.wait()
     let secondResult = try await execution.execute(.init(tool: second, context: action.envelope.context), owner: owner)
@@ -207,15 +200,45 @@ func directExecutionAdmitsCallsBehindTimerAndCancelsBeforeEffect(timedOpening: B
         await harness.execution.cancel(
             endpoint: owner.endpoint, incarnation: owner.incarnation, sessionID: owner.sessionID))
     #expect(await harness.engine.executionSnapshot().records.first { $0.id == job.id }?.phase == .cancelled)
-    let settlement = try #require(
-        try await execution.scopeBoundary(
-            .init(batchID: ExecutionScope.batchID(forRound: round), scope: .end), lane: .action, owner: owner))
+    let settlement = try await handle.end()
     await #expect(throws: CancellationError.self) { try await settlement.wait() }
     #expect(await effects.count == 2)
     try await harness.stop()
 }
 
-@Test(.actionCatalog) @MainActor func directRoundBoundariesArePerCallLaneAndRejectLateActions() async throws {
+@Test(.actionCatalog, .timeLimit(.minutes(1))) @MainActor
+func directCallCanOutliveAnActionRoundWithoutJoiningItsLedger() async throws {
+    let entered = GatewayTestGate()
+    let release = GatewayTestGate()
+    let harness = try await GatewayHarness { _ in
+        await entered.release()
+        await release.wait()
+    }
+    try await harness.root.start()
+    let job = try gatewayJob(id: "input")
+    let owner = try #require(job.owner)
+    let context = job.envelope.context
+    let shell = ActionShell(engine: harness.execution, revision: UUID())
+    let channel = try await shell.registerTrusted(owner: owner)
+    let round = try await channel.start(roundID: "correlation")
+    let call = NodeInvocation(id: "native", fixturePath: gatewayPath.description)
+    let execution = harness.execution
+    async let direct = execution.execute(.init(tool: call, context: context, roundID: round.id), owner: owner)
+    await entered.wait()
+    do {
+        let report = try await round.end().results()
+        #expect(report.status == .succeeded && report.executions.isEmpty)
+        await release.release()
+        let result = try await direct
+        #expect(result == .completed)
+    } catch {
+        await release.release()
+        throw error
+    }
+    try await harness.stop()
+}
+
+@Test(.actionCatalog) @MainActor func sealedActionBatchRejectsLateActionsAndReplaysSettlement() async throws {
     let entered = GatewayTestGate()
     let release = GatewayTestGate()
     let harness = try await GatewayHarness { _ in
@@ -234,23 +257,19 @@ func directExecutionAdmitsCallsBehindTimerAndCancelsBeforeEffect(timedOpening: B
     await #expect(throws: ActionSchedulingError.invalidSchedule) {
         _ = try await execution.enqueueFixture(invocation: action)
     }
-    _ = try await execution.scopeBoundary(.init(batchID: round, scope: .start), lane: .action, owner: owner)
-    _ = try await execution.scopeBoundary(.init(batchID: round, scope: .start), lane: .tool, owner: owner)
+    _ = try await execution.scopeBoundary(.init(batchID: round, scope: .start), owner: owner)
     _ = try await execution.enqueueFixture(invocation: action)
     await entered.wait()
     do {
         let sealedAction = try #require(
-            try await execution.scopeBoundary(.init(batchID: round, scope: .end), lane: .action, owner: owner))
-        let sealedTool = try #require(
-            try await execution.scopeBoundary(.init(batchID: round, scope: .end), lane: .tool, owner: owner))
-        try await sealedTool.wait()
+            try await execution.scopeBoundary(.init(batchID: round, scope: .end), owner: owner))
         await #expect(throws: ActionSchedulingError.invalidSchedule) {
             _ = try await execution.enqueueFixture(invocation: action)
         }
         await release.release()
         try await sealedAction.wait()
         let repeatedEnd = try #require(
-            try await execution.scopeBoundary(.init(batchID: round, scope: .end), lane: .action, owner: owner))
+            try await execution.scopeBoundary(.init(batchID: round, scope: .end), owner: owner))
         try await repeatedEnd.wait()
         try await harness.stop()
     } catch {
@@ -293,7 +312,7 @@ func directToolCallsPreserveLargeResultsAndCheckTheBoundOwner(secondRole: Bool) 
     let execution = try actions.configureExecution(resources: [])
     try actions.start()
     let owner = ExecutionOwner(endpoint: "writer", incarnation: "one", sessionID: "session")
-    let tool = ToolRequest(id: UUID().uuidString, toolPath: path.description)
+    let tool = NodeInvocation(id: UUID().uuidString, fixturePath: path.description)
     let foreign = FunctionInvocation(
         tool: tool, context: .init(source: owner.endpoint, sessionID: "other", inputID: "input"))
     await #expect(throws: ActionExecutionError.invalidInvocation) { try await execution.execute(foreign, owner: owner) }
@@ -305,25 +324,20 @@ func directToolCallsPreserveLargeResultsAndCheckTheBoundOwner(secondRole: Bool) 
     let secondRound = secondRole ? UUID().uuidString : firstRound
     let secondContext = ActionExecutionContext(
         source: secondOwner.endpoint, sessionID: secondOwner.sessionID, inputID: context.inputID)
-    _ = try await execution.scopeBoundary(.init(batchID: firstRound, scope: .start), lane: .tool, owner: owner)
-    if secondRole {
-        _ = try await execution.scopeBoundary(
-            .init(batchID: secondRound, scope: .start), lane: .tool, owner: secondOwner)
-    }
-    let firstTool = ToolRequest(id: tool.id, toolPath: tool.toolPath, arguments: ["marker": "1"])
-    let secondTool = ToolRequest(
-        id: secondRole ? tool.id : UUID().uuidString, toolPath: tool.toolPath, arguments: ["marker": "2"])
-    async let first = execution.execute(.init(tool: firstTool, context: context, batchID: firstRound), owner: owner)
+    let firstTool = NodeInvocation(id: tool.id, fixturePath: tool.path, arguments: ["marker": "1"])
+    let secondTool = NodeInvocation(
+        id: secondRole ? tool.id : UUID().uuidString, fixturePath: tool.path, arguments: ["marker": "2"])
+    async let first = execution.execute(.init(tool: firstTool, context: context, roundID: firstRound), owner: owner)
     let admissionDeadline = ContinuousClock.now + .seconds(3)
     while await calls.count == 0 {
         guard .now < admissionDeadline else { throw GatewayTestError.cleanup }
         try await Task.sleep(for: .milliseconds(5))
     }
     await #expect(throws: ActionExecutionError.invalidInvocation) {
-        try await execution.execute(.init(tool: firstTool, context: context, batchID: firstRound), owner: owner)
+        try await execution.execute(.init(tool: firstTool, context: context, roundID: firstRound), owner: owner)
     }
     async let second = execution.execute(
-        .init(tool: secondTool, context: secondContext, batchID: secondRound), owner: secondOwner)
+        .init(tool: secondTool, context: secondContext, roundID: secondRound), owner: secondOwner)
     let secondResult = try await second
     await firstMayFinish.increment()
     if case (.value(let firstValue), .value(let secondValue)) = (try await first, secondResult) {
@@ -365,10 +379,10 @@ func visionSessionCallsPresentationToolsAfterCameraRequestReturns() async throws
     let owner = ExecutionOwner(endpoint: AgentID.visionPerception.rawValue, incarnation: "one", sessionID: "vision")
     let context = ActionExecutionContext(source: owner.endpoint, sessionID: owner.sessionID, inputID: "frame")
     let pose = FunctionInvocation(
-        tool: .init(id: "pose", toolPath: posePath.description), context: context)
+        tool: .init(id: "pose", fixturePath: posePath.description), context: context)
     let gaze = FunctionInvocation(
-        tool: .init(id: "gaze", toolPath: gazePath.description), context: context)
-    let vision = VisionCaptureSessionHost()
+        tool: .init(id: "gaze", fixturePath: gazePath.description), context: context)
+    let vision = VisionSession()
     let frames = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingOldest(1))
     let presented = AsyncStream<Bool>.makeStream(bufferingPolicy: .bufferingOldest(1))
     let open = try SignalRequestProtocol<Bool, Task<Void, any Error>>(

@@ -1,3 +1,4 @@
+import Actions
 import AgentCore
 
 extension ApplicationControlAgent {
@@ -47,26 +48,36 @@ extension ApplicationControlAgent {
         guard pending.count < ApplicationControlSignalPreprocessor.inputCapacity, !inputs.contains(input.id)
         else { throw CommunicationError.capacityExceeded }
         guard let operation = interaction.operation else { throw CommunicationError.invalidPayload }
-        let binding =
-            operation.isConnectionOperation
-            ? ApplicationControlFunctions.deviceControl : ApplicationControlFunctions.armControl
-        let call = try binding.call(interaction.parameters)
+        let parameters = interaction.parameters
+        let call: NodeInvocation
+        if operation.isConnectionOperation {
+            guard parameters["value"] == nil, parameters["action"] == nil else {
+                throw CommunicationError.invalidPayload
+            }
+            call = Nodes.Settings.Bluetooth.control(
+                operation: operation.rawValue, id: parameters["id"], fence: parameters["fence"]
+            ).identified()
+        } else {
+            call = Nodes.NexArm.control(
+                operation: operation.rawValue, id: parameters["id"],
+                value: parameters["value"], action: parameters["action"], fence: parameters["fence"]
+            ).identified()
+        }
         pending[call.id] = input
         inputs.insert(input.id)
-        try emit(.toolCall(call), for: input)
+        try emit(.nodeRequest(call), for: input)
         processed += 1
     }
     private func presentLoading(_ fact: AppEnvironmentFact, input: AgentInput) throws {
         let enabled = fact.value == "loading"
         guard statePresentationCalls.count < 128 else { throw CommunicationError.capacityExceeded }
-        let call = try ApplicationControlFunctions.loadingExpression.call([
-            "enabled": enabled ? "true" : "false", "revision": String(fact.sequence),
-        ])
+        guard let revision = Int(exactly: fact.sequence) else { throw CommunicationError.capacityExceeded }
+        let call = Nodes.Expression.setLoading(enabled: enabled, revision: revision).identified()
         sequence &+= 1
         guard
             case .enqueued = continuation.yield(
                 OutputEnvelope(
-                    source: descriptor.id, context: input.context, output: .toolCall(call), sequence: sequence,
+                    source: descriptor.id, context: input.context, output: .nodeRequest(call), sequence: sequence,
                     taskScope: input.taskScope))
         else { throw CommunicationError.capacityExceeded }
         statePresentationCalls.insert(call.id)
@@ -78,13 +89,13 @@ extension ApplicationControlAgent {
             throw CommunicationError.capacityExceeded
         }
         bluetoothRevision += 1
-        let parameters = ["phase": state.rawValue, "revision": String(bluetoothRevision)]
-        let call = try ApplicationControlFunctions.bluetoothHome.call(parameters)
+        guard let revision = Int(exactly: bluetoothRevision) else { throw CommunicationError.capacityExceeded }
+        let call = Nodes.Settings.Bluetooth.showBluetoothHome(phase: state.rawValue, revision: revision).identified()
         sequence &+= 1
         guard
             case .enqueued = continuation.yield(
                 OutputEnvelope(
-                    source: descriptor.id, context: input.context, output: .toolCall(call), sequence: sequence,
+                    source: descriptor.id, context: input.context, output: .nodeRequest(call), sequence: sequence,
                     taskScope: input.taskScope))
         else { throw CommunicationError.capacityExceeded }
         statePresentationCalls.insert(call.id)

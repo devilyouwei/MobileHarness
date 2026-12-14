@@ -124,6 +124,7 @@ struct ChannelTree {
     ) {
         guard var channel = channels[id], channel.running == nil else { return }
         var waitingSources: Set<SourceIdentity> = []
+        var deferred: Set<ChannelID> = []
         var receivers: [ChannelID] = []
         var index = 0
         scan: while index < channel.queue.count {
@@ -131,6 +132,19 @@ struct ChannelTree {
             if waitingSources.contains(phase.route.source) {
                 index += 1
                 continue
+            }
+            // A blocked body or close must not reserve a shared descendant ahead of
+            // the peer opening that can release it. Keep its ordering at the source.
+            if case .root = id {
+                if phase.boundary == .start && phase.destination == id && !deferred.isEmpty { break scan }
+                if phase.destination != id {
+                    let branch = phase.route.path[1]
+                    if deferred.contains(branch) || readiness(phase) == .waiting {
+                        deferred.insert(branch)
+                        index += 1
+                        continue
+                    }
+                }
             }
             guard phase.destination == id else {
                 let child = phase.route.path[phase.route.path.firstIndex(of: id)! + 1]

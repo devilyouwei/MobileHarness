@@ -37,8 +37,12 @@ public final class HistoryActionApp: CapabilityModule, CompiledActionApp {
     }
 
     public var definitions: [ActionFunction] {
-        (conversationSource == nil ? [] : nodeFunctions)
-            + [HistoryReadAdapter.fullReadFunction(using: nativeFullReads ?? UnavailableHistoryRead())]
+        nodeFunctions.filter { conversationSource != nil || $0.path == Self.readFullDeclaration.path }
+    }
+
+    @Action(name: "readFull", native: true, timeout: .seconds(120))
+    public func readFull(_ input: any FunctionInput) async throws {
+        try await HistoryReadAdapter.perform(input, using: nativeFullReads ?? UnavailableHistoryRead())
     }
 
     public var appStates: [BoundAppState] { viewSource == nil ? [] : nodeStates }

@@ -439,7 +439,7 @@ func writerPromptCase(
     let assembly = try BehaviorAssembly(capabilityModules: modules)
     let streaming: any ArtifactStreaming = if let vim { vim } else { artifacts }
     let writer = try WriterAgent(
-        directory: ActionCapabilityDirectory(root: CapabilityModules.tree(for: assembly)),
+        capabilityTree: fixtureCapabilityTree(ActionCapabilityDirectory(root: CapabilityModules.tree(for: assembly))),
         model: { ChatModel(capability: model, modelName: modelID) }, streaming: streaming, history: journal,
         executions: records.writerExecutions, communications: records.agentMessages, editingBackend: editingBackend)
     let sink = WriterEvaluationSink()

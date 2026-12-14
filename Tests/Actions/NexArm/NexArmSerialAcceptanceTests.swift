@@ -235,7 +235,7 @@ import Testing
         _ markup: String, workflow: BluetoothWorkflow, expected: ActionExecutionRecord.Phase
     ) async throws {
         let assistant = try AssistantChatWorker<AssistantContextState>(
-            actionSessions: try fixtureActionSessions(requiredApps: ["NexArm"]),
+            promptRegistry: try fixturePromptRegistry(requiredApps: ["NexArm"]),
             chat: FixedTextChat(text: markup),
             context: try AgentContextRepository(
                 agent: AgentID(rawValue: "assistant"), scope: UUID().uuidString, state: loadedRobotAssistantContext())
@@ -298,7 +298,7 @@ import Testing
         ) { await resultDelivery.deliverActionResult($0) }
         let output = await AgentOutputRouter(
             manager: manager, requests: input, tools: assembly.tools, actions: scheduler, policy: policy,
-            actionFeedback: .terminal, sink: { _ in })
+            sink: { _ in })
         do {
             try await assistant.bind(output.messaging(for: .assistant))
             try await assistant.start()

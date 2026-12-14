@@ -64,13 +64,14 @@ public enum ActionArgumentValue: Equatable, Sendable, Codable, ExpressibleByStri
 
 /// Resolved business address and parameters; scheduling remains outside the function contract.
 public struct FunctionRequest: Equatable, Sendable {
+    package internal(set) var member: ActionMemberRef?
     public let actionPath: ActionIdentifier
     public let scalarArguments: [String: ActionArgumentValue]
     public var parameters: [String: String] { scalarArguments.mapValues(\.text) }
-    public init(actionPath: ActionIdentifier, parameters: [String: String] = [:]) {
+    package init(actionPath: ActionIdentifier, parameters: [String: String]) {
         self.init(actionPath: actionPath, scalarArguments: parameters.mapValues(ActionArgumentValue.string))
     }
-    public init(actionPath: ActionIdentifier, scalarArguments: [String: ActionArgumentValue]) {
+    public init(actionPath: ActionIdentifier, scalarArguments: [String: ActionArgumentValue] = [:]) {
         self.actionPath = actionPath
         self.scalarArguments = scalarArguments
     }

@@ -1,10 +1,14 @@
 import AgentCore
+import CallRuntime
 import CoreVideo
+import ExecutionRuntime
 import Foundation
+import FunctionContracts
 import ModelKit
 import StorageCore
 import Testing
 
+@testable import Actions
 @testable import Agents
 @testable import PlatformKit
 
@@ -120,22 +124,20 @@ extension LiveRuntimeTests {
         let source = DirectCameraFrames()
         let observations = AsyncStream<InferenceContext>.makeStream(bufferingPolicy: .bufferingOldest(4))
         var inferred = observations.stream.makeAsyncIterator()
-        let context = try AgentContextRepository(
-            agent: .visionPerception, scope: "direct-camera-test", state: PoseInferenceContext())
-        let role = try PoseInferenceWorkflow(
+        let role = try PoseInferenceSession(
             pose: DirectPose(observed: observations.continuation), sessionID: "generation",
-            cameraInput: source, sampling: FrameSamplingConfiguration(initialInterval: 0), context: context)
+            cameraInput: source, sampling: FrameSamplingConfiguration(initialInterval: 0))
         #expect(await source.subscriptions == 0)
-        try await role.start()
+        try await role.start { _ in }
         #expect(await source.subscriptions == 1)
         let frame = CameraFrame(
             width: 16, height: 16, pixels: try #require(pixels), gray64: Data(repeating: 0, count: 4096), sequence: 1,
             timestamp: 1, capturedAt: .now, rotation: 0)
-        await #expect(throws: CommunicationError.scopeClosed) { try await role.receive(frame, generation: "previous") }
+        await #expect(throws: VisionInputError.scopeClosed) { try await role.receive(frame, generation: "previous") }
         let expired = CameraFrame(
             width: 16, height: 16, pixels: try #require(pixels), gray64: Data(repeating: 0, count: 4096),
             sequence: 1, timestamp: 1, capturedAt: .now.advanced(by: .seconds(-1)), rotation: 0)
-        await #expect(throws: CommunicationError.expired) {
+        await #expect(throws: VisionInputError.expired) {
             try await role.receive(expired, generation: "generation")
         }
         #expect(await role.expiredInputs == 1)
@@ -158,7 +160,7 @@ extension LiveRuntimeTests {
         #expect(try #require(await inferred.next()).scopeID == "generation")
         await role.stop()
         #expect(await role.status().lifecycle == .stopped)
-        await #expect(throws: HarnessError.notRunning) { try await role.receive(frame, generation: "generation") }
+        await #expect(throws: VisionInputError.notRunning) { try await role.receive(frame, generation: "generation") }
     }
 }
 
@@ -283,4 +285,65 @@ extension LiveRuntimeTests {
     await listener.cancel()
     await listener.join()
     #expect(try await values.next() == nil)
+}
+
+extension LiveRuntimeTests {
+    @Test(.actionCatalog, .timeLimit(.minutes(1))) @MainActor
+    func typedLiveSensingNodesPairResultsAndRetireSessions() async throws {
+        let host = ActionsContainer()
+        let vision = host.vision
+        try host.configure(BehaviorAssembly(capabilityModules: [vision.app], rootFunctions: SystemActionApp.functions))
+        _ = try host.configureExecution(resources: [])
+        try host.start()
+        let pose = try host.root.node(Nodes.Vision.Pose.self)
+        let gaze = try host.root.node(Nodes.Vision.Gaze.self)
+        var starts = try pose.listen(Nodes.Vision.Pose.Events.started).makeAsyncIterator()
+        var stops = try pose.listen(Nodes.Vision.Pose.Events.stopped).makeAsyncIterator()
+        var results = try pose.listen(Nodes.Vision.Pose.Events.detected).makeAsyncIterator()
+        var targets = try gaze.listen(Nodes.Vision.Gaze.Events.changed).makeAsyncIterator()
+        let camera = DirectCameraFrames()
+        let observations = AsyncStream<InferenceContext>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        try vision.listen { session, _ in
+            try await session.run(
+                receive: { _ in }, output: { try await Task.sleep(for: .seconds(60)) },
+                monitor: { try await Task.sleep(for: .seconds(60)) })
+        }
+        let task = Task {
+            try await vision.capture(
+                id: "capture", mirrored: false, camera: camera,
+                model: DirectPose(observed: observations.continuation), status: { _, _ in })
+        }
+        defer { task.cancel() }
+        let first = try #require(try await starts.next())
+        let state = try await pose.read(Nodes.Vision.Pose.States.status)
+        #expect(first == state.sessionID)
+        let current = try await pose.call(Nodes.Vision.Pose.start(sourceID: state.sourceID))
+        #expect(first == current)
+        await #expect(throws: VisionInputError.scopeClosed) { try await vision.start(sourceID: "other") }
+        var pixels: CVPixelBuffer?
+        #expect(CVPixelBufferCreate(nil, 16, 16, kCVPixelFormatType_32BGRA, nil, &pixels) == kCVReturnSuccess)
+        let frame = CameraFrame(
+            width: 16, height: 16, pixels: try #require(pixels),
+            gray64: Data(repeating: 0, count: 4096), sequence: 1, timestamp: 1, capturedAt: .now, rotation: 0)
+        #expect(await camera.send(frame))
+        let result = try #require(try await results.next())
+        let target = try #require(try await targets.next())
+        #expect(result.sessionID == first && target.sessionID == first)
+        #expect(result.observation.sequence == target.sequence)
+        let people = try await pose.read(Nodes.Vision.Pose.States.people)
+        #expect(people.observed && people.count == 0)
+        try await pose.call(Nodes.Vision.Pose.stop(sessionID: first))
+        #expect(try await stops.next() == first)
+        let next = try await pose.call(Nodes.Vision.Pose.start(sourceID: state.sourceID))
+        #expect(next != first)
+        #expect(try await starts.next() == next)
+        await #expect(throws: VisionInputError.scopeClosed) { try await vision.stop(sessionID: first) }
+        try await vision.suspend()
+        await #expect(throws: CancellationError.self) { try await task.value }
+        #expect(try await stops.next() == next)
+        #expect(await camera.subscriptions == 1)
+        #expect(await !camera.send(frame))
+        #expect(try await pose.read(Nodes.Vision.Pose.States.status).phase == "idle")
+        try await host.stop()
+    }
 }

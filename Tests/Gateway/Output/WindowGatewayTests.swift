@@ -10,7 +10,7 @@ import UI
 @testable import Actions
 @testable import Agents
 
-private struct WindowToolsFixture: ToolModule { let definitions: [ActionBinding] }
+private struct WindowToolsFixture: FixtureRoutes { let definitions: [ActionBinding] }
 @MainActor private func waitForWindowGateway(_ predicate: () -> Bool) async throws {
     let deadline = ContinuousClock.now + .seconds(3)
     while !predicate() {
@@ -36,8 +36,9 @@ private struct WindowToolsFixture: ToolModule { let definitions: [ActionBinding]
     let input = AgentPeerTransport(manager: manager, policy: policy)
     let output = await AgentOutputRouter(
         manager: manager, requests: input,
-        tools: try ToolRegistry(modules: [WindowToolsFixture(definitions: bindings)]),
-        actions: ChannelScheduler(registry: try ActionRegistry(definitions: bindings)), policy: policy, sink: { _ in })
+        tools: try DirectFixture(modules: [WindowToolsFixture(definitions: bindings)]),
+        actions: ChannelScheduler(registry: try ScheduledFixture(definitions: bindings)), policy: policy, sink: { _ in }
+    )
     let host = ApplicationControlExecutionSession(
         manager: manager, output: output,
         agent: try ApplicationControlAgent(
@@ -76,10 +77,10 @@ private struct WindowToolsFixture: ToolModule { let definitions: [ActionBinding]
     for name in ["openVision", "closeVision", "flipVision", "retryVision"] {
         let action = try #require(camera.actions.first { $0.alias == "Camera." + name })
         #expect(action.path.description == "Camera." + name)
-        #expect(action.defaultChannel == "Camera")
+        #expect(action.path.nodePath == "Camera")
     }
     let capture = try #require(camera.actions.first { $0.alias == "Camera.open" })
-    #expect(capture.defaultChannel == "Camera")
+    #expect(capture.path.nodePath == "Camera")
     #expect(camera.actions.contains { $0.alias == "Camera.takePhoto" })
 }
 
@@ -91,5 +92,5 @@ private struct WindowToolsFixture: ToolModule { let definitions: [ActionBinding]
             "Album.list", "Album.open", "Album.openPhoto", "Album.playVideo", "Album.zoomPhoto",
             "Album.pause", "Album.resume", "Album.back",
         ])
-    #expect(album.allSatisfy { $0.defaultChannel == "Album" })
+    #expect(album.allSatisfy { $0.path.nodePath == "Album" })
 }

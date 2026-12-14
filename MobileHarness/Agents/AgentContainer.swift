@@ -27,14 +27,13 @@ import StorageFiles
         @ObservationIgnored private let containerFailures: ContainerFailureChannel
         @ObservationIgnored private let repositories: @Sendable () throws -> AgentRepositories
         @ObservationIgnored private let audio: AudioContainer
-        @ObservationIgnored private let cameraDevice: any CameraCapturing
+        @ObservationIgnored private weak var vision: VisionSession?
         private let albumUI: UIAlbumContainer
         public let island: IslandState
         public let windows: WindowState
         private let cameraUI: UICameraContainer
         @ObservationIgnored private let languageModels: any ModelLanguageProviding
         @ObservationIgnored private let speechModels: any ModelSpeechProviding
-        @ObservationIgnored private let visionModels: any ModelVisionProviding
         @ObservationIgnored private let modelArtifacts: any ModelArtifactsManaging
         public var onModelConfigurationChanged: (@MainActor () -> Void)?
         public var beginModelConfigurationChange: @MainActor @Sendable (ModelSettingsChange) async throws -> Void = {
@@ -58,17 +57,16 @@ import StorageFiles
             diagnostics: UIDiagnosticsContainer, runtimeLog: (any RuntimeLogWriting)? = nil,
             repositories: @escaping @Sendable () throws -> AgentRepositories,
             files: FilesContainer,
-            camera: any CameraCapturing, cameraPresentation: any CameraPresenting,
             cameraUI: UICameraContainer, albumUI: UIAlbumContainer, windows: WindowState, island: IslandState,
             cameraAccess: any AgentCameraAccess, deviceAccess: any AgentDeviceAccess, facades: AgentUIFacades,
             audio: AudioContainer,
             languageModels: any ModelLanguageProviding, speechModels: any ModelSpeechProviding,
-            visionModels: any ModelVisionProviding, modelArtifacts: any ModelArtifactsManaging,
+            modelArtifacts: any ModelArtifactsManaging,
             language: @escaping @Sendable () -> String = { "en" }
         ) {
             self.containerFailures = containerFailures
             assistant = AssistantContainer(home: home)
-            speechPerception = SpeechPerceptionContainer(home: home, diagnostics: diagnostics)
+            speechPerception = SpeechPerceptionContainer(home: home)
             applicationControl = ApplicationControlContainer(
                 history: history, settings: settings, resources: modelResources, diagnostics: diagnostics,
                 devices: devices, deviceAccess: deviceAccess, facades: facades, failures: containerFailures)
@@ -84,7 +82,6 @@ import StorageFiles
             self.audio = audio
             self.filesStorage = files
             self.repositories = repositories
-            cameraDevice = camera
             self.albumUI = albumUI
             self.cameraUI = cameraUI
             self.windows = windows
@@ -92,7 +89,6 @@ import StorageFiles
             self.camera = cameraAccess
             self.languageModels = languageModels
             self.speechModels = speechModels
-            self.visionModels = visionModels
             self.modelArtifacts = modelArtifacts
             self.language = language
         }
@@ -135,8 +131,8 @@ import StorageFiles
             guard !isolatedPresentation else { return }
             reportEnvironment(.scene, value: value ? "active" : "background")
             if !value {
-                visionPerception.capture.invalidate()
-                try await visionPerception.capture.suspend()
+                vision?.invalidate()
+                try await vision?.suspend()
             }
         }
 
@@ -154,23 +150,6 @@ import StorageFiles
         private func artifactManager() async throws -> any ModelArtifactsManaging {
             try await modelArtifacts.prepare()
             return modelArtifacts
-        }
-
-        /// App binds the native presentation endpoint before starting this cognitive receive loop.
-        public func connectVision(
-            sessionID: String, mirrored: Bool,
-            status: @escaping @MainActor @Sendable (String?, String) -> Void
-        ) async throws {
-            do {
-                try lifecycle.requireAvailable()
-                try await visionPerception.capture.run(
-                    runtime: runtime(), pose: visionModels, camera: cameraDevice,
-                    sessionID: sessionID, mirrored: mirrored, status: status)
-            } catch is CancellationError { throw CancellationError() } catch {
-                containerFailures.report(
-                    module: "agents", component: "visionPerception", operation: "session", error: error)
-                throw error
-            }
         }
 
         private func makeHistoryChat() async throws -> any ChatCapability {
@@ -259,14 +238,9 @@ import StorageFiles
             }
             return try AgentRuntime.prepare(
                 makeInputDecision: makeDecision,
-                wakeNames: WakeNameEnrollment(
-                    store: try filesStorage.document(
-                        WakeNameProfile?.self, in: filesStorage.settings, name: "wake-name.json",
-                        maximumBytes: 2 * 1024 * 1024), recognition: speechModels.recognition,
+                wakeNames: try SpeechWakeNameNode(
+                    storage: filesStorage, recognition: speechModels.recognition,
                     provider: speechModels.keywordSpotting, synthesis: speechModels.synthesis,
-                    files: try filesStorage.file(filesStorage.audioResources),
-                    timeoutStore: try filesStorage.document(
-                        Int.self, in: filesStorage.settings, name: "quiet-timeout.json"),
                     loadSynthesis: { [speechModels] in try await speechModels.load(.synthesis) }),
                 interruptionWords: InterruptionKeywordSettings(
                     store: try filesStorage.document(
@@ -276,7 +250,6 @@ import StorageFiles
                 containerFailures: containerFailures, home: homeUI, log: runtimeLog,
                 assistantContainer: assistant, applicationControlContainer: applicationControl,
                 memoryContainer: memory, visionContainer: visionPerception, writerContainer: writer,
-                actionSessions: AgentActionSessions(),
                 repositories: try repositories(),
                 cameraUI: cameraUI, albumUI: albumUI, windowsUI: windows, settingsUI: settingsUI,
                 resourcesUI: resourcesUI, devicesUI: devicesUI, historyUI: historyUI, diagnosticsUI: diagnosticsUI,
@@ -309,10 +282,17 @@ import StorageFiles
         ) throws {
             guard !lifecycle.isStopped else { throw AgentContainerError.stopped }
             guard connectExecution == nil, runtimeValue == nil else { throw AgentContainerError.busy }
+            let vision = actions.vision
+            self.vision = vision
+            try vision.listen { [weak self] source, status in
+                guard let self else { throw AgentContainerError.unavailable }
+                try self.lifecycle.requireAvailable()
+                try await VisionAgentSession(runtime: self.runtime()).run(source: source, status: status)
+            }
             connectExecution = {
-                let assembly = AgentGatewayAssembly(
+                let assembly = AgentRuntimeAssembly(
                     signals: ports.signals, admission: ports.admission, configuration: binding.configuration)
-                let facilities = try assembly.bind(ports: ports, observations: observations, actions: actions)
+                let facilities = try assembly.bind(observations: observations, actions: actions)
                 return try binding.finish(facilities)
             }
         }
@@ -330,10 +310,6 @@ import StorageFiles
 
         @ObservationIgnored private var preparation: Task<Void, Error>?
         private var foreground = true
-        public func foregroundDecisionModelID() async throws -> String? {
-            guard let configuration = try runtime().business.decisionConfiguration else { return nil }
-            return try await configuration().0
-        }
         private var voiceModelChangeHeld = false
         private var assistantModelChangeHeld = false
         public func cancelWorkForModelChange(_ roles: Set<ModelSettingsChange.Role>) async throws {
@@ -435,7 +411,7 @@ import StorageFiles
             _ = await preparation?.result
             var cleanupErrors: [any Error] = []
             do { try await speechPerception.stop() } catch { cleanupErrors.append(error) }
-            do { try await visionPerception.capture.stop() } catch { cleanupErrors.append(error) }
+            do { try await vision?.stop() } catch { cleanupErrors.append(error) }
             if !cleanupErrors.isEmpty { throw NativeCleanupFailure(errors: cleanupErrors) }
         }
         private func stopAgents() async throws {
@@ -471,13 +447,13 @@ import StorageFiles
             preparation?.cancel()
             setInputAvailable(false)
             invalidateNative()
-            visionPerception.capture.invalidate()
+            vision?.invalidate()
         }
         private func applyForeground(_ value: Bool) async throws {
             if !value {
                 var errors: [any Error] = []
                 await speechPerception.suspend()
-                do { try await visionPerception.capture.suspend() } catch { errors.append(error) }
+                do { try await vision?.suspend() } catch { errors.append(error) }
                 do { try await applicationControl.setForeground(false) } catch { errors.append(error) }
                 do { try await visionPerception.setForeground(false) } catch { errors.append(error) }
                 do { try await writer.setForeground(false) } catch { errors.append(error) }

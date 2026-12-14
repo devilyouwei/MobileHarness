@@ -23,6 +23,8 @@ App injects the configured ActionsContainer into AgentContainer. The Agents runt
 
 ## Wiring and order
 
+ApplicationActionAssembly supplies platform and model capabilities to ActionsBusinessAssembly. Camera starts live Vision within Actions. ServiceFactories binds Agents to Actions without a native camera or pose model callback.
+
 ```mermaid
 flowchart LR
     subgraph Foundation["FOUNDATIONS READY"]

@@ -180,10 +180,10 @@ private enum RootCompositionFailure: Error { case startup }
                 await #expect(throws: SignalTransportError.staleEndpoint) {
                     try await ports.signals.endpoint(address: "actions.execution")
                 }
-                let assembly = AgentGatewayAssembly(
+                let assembly = AgentRuntimeAssembly(
                     signals: ports.signals, admission: ports.admission,
-                    configuration: .init(catalog: try root.catalog()))
-                _ = try assembly.bind(ports: ports, observations: gateway.observations, actions: root)
+                    configuration: .init())
+                _ = try assembly.bind(observations: gateway.observations, actions: root)
                 await #expect(throws: SignalTransportError.staleEndpoint) {
                     try await ports.signals.endpoint(address: "actions.execution")
                 }
@@ -222,10 +222,10 @@ private enum RootCompositionFailure: Error { case startup }
             id: "agents", dependencies: ["gateway"],
             start: {
                 let ports = try gateway.capabilities
-                let assembly = AgentGatewayAssembly(
+                let assembly = AgentRuntimeAssembly(
                     signals: ports.signals, admission: ports.admission,
-                    configuration: .init(catalog: try actions.catalog()))
-                _ = try assembly.bind(ports: ports, observations: gateway.observations, actions: actions)
+                    configuration: .init())
+                _ = try assembly.bind(observations: gateway.observations, actions: actions)
                 throw RootCompositionFailure.startup
             }, stop: {}),
     ])

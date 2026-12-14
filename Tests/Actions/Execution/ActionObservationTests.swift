@@ -37,7 +37,7 @@ private actor ObservationGate {
 }
 
 private func observationCall(
-    _ path: ActionPath, input: AgentInput, parameters: [String: String] = [:]
+    _ path: ActionIdentifier, input: AgentInput, parameters: [String: String] = [:]
 ) -> ScheduledAction {
     ScheduledAction(
         source: .assistant, input: input, call: ActionCall(actionPath: path, parameters: parameters),
@@ -50,9 +50,9 @@ func actionObservationTracksParallelChannelsAndQueuedWorkWithoutFeedbackOptIn()
 {
     let arm = ObservationGate()
     let speech = ObservationGate()
-    let armPath = ActionPath(domain: "NexArm", module: "", function: "dance")
-    let speechPath = ActionPath(domain: "Speech", module: "Playback", function: "speak")
-    let registry = try ActionRegistry(definitions: [
+    let armPath = ActionIdentifier(domain: "NexArm", module: "", function: "dance")
+    let speechPath = ActionIdentifier(domain: "Speech", module: "Playback", function: "speak")
+    let registry = try ScheduledFixture(definitions: [
         ActionBinding(path: armPath, displayName: "测试动作", kind: .finite, completion: "Fixture gate.") { _ in
             await arm.wait()
         },
@@ -91,9 +91,9 @@ func actionObservationTracksParallelChannelsAndQueuedWorkWithoutFeedbackOptIn()
     async throws
 {
     let gate = ObservationGate()
-    let path = ActionPath(domain: "NexArm", module: "", function: "dance")
+    let path = ActionIdentifier(domain: "NexArm", module: "", function: "dance")
     let scheduler = ChannelScheduler(
-        registry: try ActionRegistry(definitions: [
+        registry: try ScheduledFixture(definitions: [
             ActionBinding(path: path, displayName: "测试动作", kind: .finite, completion: "Committed fixture is joined.") {
                 _ in
                 await gate.wait()
@@ -129,7 +129,7 @@ func actionObservationTracksParallelChannelsAndQueuedWorkWithoutFeedbackOptIn()
     var ledger = ActionExecutionLedger(terminalCapacity: 2)
     let input = AgentInput(
         id: UUID().uuidString, sessionID: UUID().uuidString, payload: .event("bounds"))
-    let path = ActionPath(domain: "Fixture", module: "Control", function: "work")
+    let path = ActionIdentifier(domain: "Fixture", module: "Control", function: "work")
     let active = observationCall(path, input: input)
     ledger.admit(active, kind: .finite)
     ledger.transition(active.executionID, to: .running)
@@ -152,9 +152,9 @@ func actionObservationTracksParallelChannelsAndQueuedWorkWithoutFeedbackOptIn()
 }
 
 @Test(.actionCatalog) func actionObservationPublishesStructuredFailureAndRejectsExcessSubscribers() async throws {
-    let path = ActionPath(domain: "NexArm", module: "", function: "dance")
+    let path = ActionIdentifier(domain: "NexArm", module: "", function: "dance")
     let scheduler = ChannelScheduler(
-        registry: try ActionRegistry(definitions: [
+        registry: try ScheduledFixture(definitions: [
             ActionBinding(path: path, displayName: "测试动作", kind: .finite, completion: "Failure fixture.") {
                 _ async throws -> Void in
                 throw NexArmExecutionError.feedbackTimeout
@@ -183,10 +183,10 @@ func actionObservationTracksParallelChannelsAndQueuedWorkWithoutFeedbackOptIn()
     async throws
 {
     // Explicit test-only behavior: no device, model or media access.
-    let path = ActionPath(domain: "NewDomain", module: "Control", function: "newOperation")
+    let path = ActionIdentifier(domain: "NewDomain", module: "Control", function: "newOperation")
     let long = String(repeating: "汉", count: 800)
     let parameters = ["text": "实际输入", "empty": "", "api_key": "fixture-secret", "long": long]
-    let registry = try ActionRegistry(definitions: [
+    let registry = try ScheduledFixture(definitions: [
         ActionBinding(
             path: path, displayName: "新领域操作", kind: .finite, completion: "Fixture acknowledged.",
             completing: { invocation in
@@ -224,7 +224,7 @@ func actionObservationTracksParallelChannelsAndQueuedWorkWithoutFeedbackOptIn()
     #expect(item.output == "实际输出")
     #expect(item.channel == "NewDomain.Control")
     #expect(item.status == "Completed")
-    #expect(snapshot.records.first?.path == path.executionIdentifier)
+    #expect(snapshot.records.first?.path == path)
     #expect(await scheduler.resultSnapshot().isEmpty)
     await scheduler.shutdown()
     snapshots.continuation.finish()
@@ -258,9 +258,9 @@ func actionObservationTracksParallelChannelsAndQueuedWorkWithoutFeedbackOptIn()
                 try ActionReport(entries: [.init(path: "motor", status: .failed, code: .handlerFailed)])
                     .recordingFailure(FixtureFailure.failed))
         })
-    let path = ActionPath(domain: "Fixture", module: "Control", function: "failure")
+    let path = ActionIdentifier(domain: "Fixture", module: "Control", function: "failure")
     let scheduler = ChannelScheduler(
-        registry: try ActionRegistry(definitions: [
+        registry: try ScheduledFixture(definitions: [
             ActionBinding(
                 path: path, displayName: "Fixture", kind: .finite, completion: "Preserved error",
                 completing: { _ in .report(try await composition.run()) })

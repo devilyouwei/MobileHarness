@@ -1,5 +1,6 @@
 import AgentCore
 import Foundation
+import FunctionContracts
 import ModelKit
 import StorageCore
 import Testing
@@ -85,13 +86,13 @@ private func generator() throws -> AgentGenerator {
     actual += try bytewise.finish()
     #expect(normalizeToolIDs(actual) == normalizeToolIDs(expected))
     #expect(
-        expected.compactMap(\.actionCall).filter { !$0.isWait }.map(\.channel) == [
+        expected.compactMap(\.previewCall).filter { !$0.isWait }.map(\.actionPath.nodePath) == [
             "Speech.Playback", "Avatar", "Speech.Playback", "Avatar", "Expression", "Expression", "Speech.Playback",
             "Avatar", "Speech.Playback",
             "Avatar",
         ])
-    #expect((expected.compactMap(\.actionCall).filter { !$0.isWait })[2].parameters["text"] == "你好 & 世界")
-    #expect((expected.compactMap(\.actionCall).filter { !$0.isWait })[5].parameters["emotion"] == "a>b \"引号\"")
+    #expect((expected.compactMap(\.previewCall).filter { !$0.isWait })[2].parameters["text"] == "你好 & 世界")
+    #expect((expected.compactMap(\.previewCall).filter { !$0.isWait })[5].parameters["emotion"] == "a>b \"引号\"")
 }
 
 @Test(.actionCatalog) func functionTokenParserStreamsCompleteActionsWithoutWaitingForWaitClose() throws {
@@ -103,9 +104,9 @@ private func generator() throws -> AgentGenerator {
         ])
     let early = try parser.append("/>")
     #expect(early.count == 1)
-    #expect(early.first?.actionCall?.channel == "Expression")
+    #expect(early.first?.actionCall?.actionPath.nodePath == "Expression")
     let next = try parser.append("</wait><Expression.express emotion='smile'/>")
-    #expect(next.last?.actionCall?.channel == "Expression")
+    #expect(next.last?.actionCall?.actionPath.nodePath == "Expression")
     #expect(try parser.finish().isEmpty)
 }
 
@@ -157,7 +158,7 @@ func functionTokenParserRejectsTruncatedCompletion(_ source: String) throws {
     let camera = try CapabilityRegistry(
         actions: [
             ActionRegistration(
-                alias: "say", path: ActionPath(domain: "Robot", module: "Control", function: "speak"),
+                alias: "say", path: ActionIdentifier(domain: "Robot", module: "Control", function: "speak"),
                 requiredParameters: ["text"])
         ], tools: [ToolRegistration(alias: "lookup", path: "Memory.Query.lookup", requiredParameters: ["query"])])
     var other = AgentGenerator(
@@ -168,12 +169,12 @@ func functionTokenParserRejectsTruncatedCompletion(_ source: String) throws {
     let calls = try other.append("hello") + other.finish()
     #expect(
         calls.count == 1 && calls[0].actionCall?.actionPath.domain == "Robot"
-            && calls[0].actionCall?.channel == "Robot.Control"
+            && calls[0].actionCall?.actionPath.nodePath == "Robot.Control"
     )
     let id = UUID().uuidString
     let tool = try ToolCallParser.parse(
         id: id, alias: "lookup", argumentsJSON: Data(#"{"query":"x"}"#.utf8), capabilities: camera)
-    #expect(tool.id == id && tool.toolPath == "Memory.Query.lookup" && tool.arguments == ["query": "x"])
+    #expect(tool.id == id && tool.path == "Memory.Query.lookup" && tool.arguments == ["query": "x"])
     #expect(throws: GenerationError.invalidParameters) {
         try ToolCallParser.parse(
             id: id, alias: "lookup", argumentsJSON: Data(#"{"query":[]}"#.utf8), capabilities: camera)
@@ -228,7 +229,7 @@ private actor MarkupChat: ChatCapability {
 
 @Test(.actionCatalog) func assistantEmitsResolvedMarkupAndRejectsUnpairedToolResults() async throws {
     let agent = try AssistantAgent(
-        actionSessions: try publicActionSessions(),
+        promptRegistry: try publicPromptRegistry(),
         chat: MarkupChat(markup: "你好<Expression.express emotion='smile'/>尾巴"),
         context: try AgentContextRepository(
             agent: AgentID(rawValue: "assistant"), scope: UUID().uuidString, state: AssistantContextState())
@@ -243,13 +244,14 @@ private actor MarkupChat: ChatCapability {
         let output = try #require(try await outputs.next()).output
         if case .actionCall(let call) = output {
             calls.append(call)
-        } else if case .toolCall(let tool) = output {
-            #expect(tool.toolPath == "Avatar.print")
+        } else if case .nodeRequest(let tool) = output {
+            #expect(tool.path == "Avatar.print")
         } else {
             #expect(output == .control("agent.finished"))
         }
     }
-    #expect(calls.map(\.channel) == ["Speech.Playback", "Avatar", "Expression", "Speech.Playback", "Avatar"])
+    #expect(
+        calls.map(\.actionPath.nodePath) == ["Speech.Playback", "Avatar", "Expression", "Speech.Playback", "Avatar"])
     #expect(calls[2].actionPath.function == "express")
     let result = ToolResult(callID: UUID().uuidString, value: "<Expression.express emotion='smile'/>")
     await #expect(throws: CommunicationError.unauthorized) {
@@ -262,7 +264,7 @@ private actor MarkupChat: ChatCapability {
 
 @Test(.actionCatalog) func incompleteModelMarkupFailsTurnAndFreshTurnGetsFreshParser() async throws {
     let agent = try AssistantAgent(
-        actionSessions: try publicActionSessions(),
+        promptRegistry: try publicPromptRegistry(),
         chat: MarkupChat(markup: "<Expression.express emotion='未结束", subsequent: "recovered"),
         context: try AgentContextRepository(
             agent: AgentID(rawValue: "assistant"), scope: UUID().uuidString, state: AssistantContextState())
@@ -297,7 +299,7 @@ private func generationTrace() throws -> GenerationTrace {
         segmentation: try AssistantAgent.textSegmentation)
 }
 
-@Test(.actionCatalog) func generationTraceRetainsRawFragmentsAndResolvedChannels() throws {
+@Test(.actionCatalog) func generationTraceRetainsRawFragmentsAndResolvedNodePaths() throws {
     let fragments = [" 你好 &amp; ", "世界。<wa", "it><Expression.express emotion='smile'/>", "再见", "</wait>默认。\n"]
     var trace = try generationTrace()
     var expected = try generator()
@@ -312,9 +314,11 @@ private func generationTrace() throws -> GenerationTrace {
     #expect(trace.fragments == fragments)
     #expect(normalizeToolIDs(trace.events) == normalizeToolIDs(calls))
     #expect(
-        trace.calls.filter { $0.actionPath.domain != "Avatar" && !$0.isWait }.map(\.channel) == [
-            "Speech.Playback", "Expression", "Speech.Playback", "Speech.Playback",
-        ])
+        trace.events.compactMap(\.previewCall).filter { $0.actionPath.domain != "Avatar" && !$0.isWait }.map(
+            \.actionPath.nodePath)
+            == [
+                "Speech.Playback", "Expression", "Speech.Playback", "Speech.Playback",
+            ])
     #expect(trace.parserError == nil)
     #expect(trace.finished)
 }
@@ -382,9 +386,9 @@ private func generationTrace() throws -> GenerationTrace {
             .action(.init(actionPath: ActionCall.waitPath, scope: .end)),
             .action(.init(actionPath: ActionCall.waitPath, scope: .end)),
         ])
-    let calls = expected.compactMap(\.actionCall).filter { $0.actionPath.domain != "Avatar" && !$0.isWait }
+    let calls = expected.compactMap(\.previewCall).filter { $0.actionPath.domain != "Avatar" && !$0.isWait }
     #expect(
-        calls.map(\.channel) == [
+        calls.map(\.actionPath.nodePath) == [
             "Speech.Playback", "Speech.Playback", "Expression", "Speech.Playback", "Speech.Playback", "Speech.Playback",
         ])
     for split in 0...bytes.count {
@@ -474,12 +478,12 @@ func waitArgumentsReachTheActionUnmodified(_ value: String) throws {
             alias: "wait", path: .init(domain: "UI", module: "Control", function: "hold"))
     ])
     #expect(try aliased.resolveAction("wait", parameters: [:]).actionPath.function == "hold")
-    #expect(!((try AgentConfigurations.load(named: "Assistant")).capabilities.channels.contains("main")))
+    #expect(ActionCall.waitPath.nodePath.isEmpty)
 }
 
 @Test(.actionCatalog) func assistantPreservesWaitEventsAroundSpeechHandleConversion() async throws {
     let agent = try AssistantAgent(
-        actionSessions: try publicActionSessions(),
+        promptRegistry: try publicPromptRegistry(),
         chat: MarkupChat(markup: "<wait>你好。</wait><wait><Expression.express emotion='smile'/></wait>"),
         context: try AgentContextRepository(
             agent: AgentID(rawValue: "assistant"), scope: UUID().uuidString, state: AssistantContextState())
@@ -517,7 +521,7 @@ func waitArgumentsReachTheActionUnmodified(_ value: String) throws {
     #expect(events.count == 6)
     #expect(events.first == .action(.init(actionPath: ActionCall.waitPath, scope: .start)))
     #expect(events.last == .action(.init(actionPath: ActionCall.waitPath, scope: .end)))
-    #expect(events.compactMap(\.actionCall).filter { !$0.isWait }.count == 2)
+    #expect(events.compactMap(\.previewCall).filter { !$0.isWait }.count == 2)
     #expect(events[2] == .rejected(CallRejection(kind: .action, alias: "unknown", reason: .unknownCapability)))
     #expect(
         events[3]

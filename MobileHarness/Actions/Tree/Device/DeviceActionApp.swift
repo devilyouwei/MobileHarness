@@ -87,7 +87,7 @@ public final class DeviceActionApp: CapabilityModule, CompiledActionApp {
     @State(name: "applicationLanguage", type: Optional<String>.stateSchema)
     public func applicationLanguage() async throws -> MultimodalContextSnapshot {
         guard let source = localeSource else { throw ActionExecutionError.invalidInvocation }
-        return try await ActionStateProjection.snapshot(source.selectedLanguage)
+        return try ActionStateProjection.snapshot(source.selectedLanguage)
     }
 
     @State(name: "network", type: NetworkFacts.stateSchema)

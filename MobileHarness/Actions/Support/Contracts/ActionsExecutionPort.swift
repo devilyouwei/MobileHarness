@@ -35,15 +35,25 @@ public struct ActionExecutionDescriptor: Sendable {
 public struct ActionCatalogSnapshot: Sendable {
     public let revision: UUID
     public let entries: [ActionExecutionDescriptor]
+    private let actions: [ActionIdentifier: Int]
+    private let tools: [ActionIdentifier: Int]
     public init(revision: UUID, entries: [ActionExecutionDescriptor]) {
         self.revision = revision
         self.entries = entries
-    }
-    public func descriptor(for path: ActionIdentifier) throws -> ActionExecutionDescriptor {
-        guard let found = entries.first(where: { $0.path == path }) else {
-            throw ActionExecutionError.missingHandler(path)
+        var actions: [ActionIdentifier: Int] = [:]
+        var tools: [ActionIdentifier: Int] = [:]
+        for (index, entry) in entries.enumerated() {
+            if entry.protocols.contains(.action), actions[entry.path] == nil { actions[entry.path] = index }
+            if entry.protocols.contains(.tool), tools[entry.path] == nil { tools[entry.path] = index }
         }
-        return found
+        self.actions = actions
+        self.tools = tools
+    }
+    public func descriptor(for path: ActionIdentifier, route: ActionExecutionDescriptor.CallProtocol)
+        -> ActionExecutionDescriptor?
+    {
+        let position = route == .action ? actions[path] : tools[path]
+        return position.map { entries[$0] }
     }
 }
 public struct PreparedAction: Sendable {

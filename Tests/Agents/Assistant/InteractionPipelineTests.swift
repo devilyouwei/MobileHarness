@@ -31,7 +31,7 @@ private actor InteractionDevice: DeviceControlCapability {
     var parser = AgentGenerator(capabilities: capabilities)
     let events = try parser.append("<Settings.Bluetooth.control operation='scan'/>") + parser.finish()
     let call = try #require(events.first?.actionCall)
-    let invocation = ActionInvocation(
+    let invocation = FunctionInvocation(
         source: .assistant,
         input: AgentInput(id: UUID().uuidString, sessionID: UUID().uuidString, payload: .text("scan")),
         call: call)
@@ -52,7 +52,7 @@ private actor InteractionDevice: DeviceControlCapability {
         )
         + parser.finish()
     let call = try #require(events.first?.actionCall)
-    let invocation = ActionInvocation(
+    let invocation = FunctionInvocation(
         source: .assistant,
         input: AgentInput(id: UUID().uuidString, sessionID: UUID().uuidString, payload: .text("断开机械臂")),
         call: call)
@@ -70,9 +70,9 @@ private actor InteractionDevice: DeviceControlCapability {
         let manual = parameters["operation"] == "motorVelocity"
         let path =
             manual
-            ? ActionPath(domain: "NexArm", module: "", function: "control")
-            : ActionPath(domain: "Settings", module: "Bluetooth", function: "control")
-        let invocation = ActionInvocation(
+            ? ActionIdentifier(domain: "NexArm", module: "", function: "control")
+            : ActionIdentifier(domain: "Settings", module: "Bluetooth", function: "control")
+        let invocation = FunctionInvocation(
             source: .assistant,
             input: AgentInput(id: UUID().uuidString, sessionID: UUID().uuidString, payload: .event("fixture")),
             call: ActionCall(actionPath: path, parameters: parameters))
@@ -209,7 +209,7 @@ private actor InteractionDevice: DeviceControlCapability {
     await agent.stop()
     var emitted = 0
     for await envelope in agent.outputs {
-        if case .toolCall = envelope.output { emitted += 1 }
+        if case .nodeRequest = envelope.output { emitted += 1 }
     }
     #expect(emitted == 2)
 }
@@ -269,9 +269,9 @@ private actor InteractionDevice: DeviceControlCapability {
     #expect(value.modelPreparation == "idle")
     let snapshot = String(decoding: try JSONEncoder().encode(value), as: UTF8.self)
     #expect(!snapshot.contains("private-business-detail") && !snapshot.contains(session))
-    let context = try publicActionSessions()
+    let context = try publicPromptRegistry()
     await #expect(throws: ActionCapabilityError.unknownNode("agents.applicationcontrol")) {
-        try await context.readState(path: "agents.applicationcontrol")
+        try await context.capabilities.directory.readState(path: "agents.applicationcontrol")
     }
     try await agent.pause()
     try await agent.observeEnvironment(.init(category: .scene, sequence: 6, value: "background"))

@@ -2,7 +2,7 @@
 
 ## Actions execution chain coverage
 
-BehaviorAssemblyTests checks direct Tool receipt policy for whole Apps, child Nodes, individual member exceptions and the default for root and unregistered domains.
+BehaviorAssemblyTests installs explicit App fixtures through the production catalog validator and checks direct Tool receipt policy for whole Apps, child Nodes, individual member exceptions and the default for root and unregistered domains.
 
 ActionsContainerTests verifies Actions-owned mount usage through the observer injected into the real Shell, covering successful and duplicate admissions, rejection, automatic context eviction, direct Tool independence and explicit reload.
 
@@ -12,15 +12,15 @@ Suspension regressions cover Shell-only and native-only failures, their ordering
 
 ContainerContextTests also verifies that an explicitly encoded owner snapshot remains a JSON object through collection and that read failures propagate, rather than encoding Data as a base64 string.
 
-ActionLifecycleTests covers failed delivery after diagnostic eviction, replay and expiry, empty execution batches, independent cancellation and collection for identical batch IDs in different sessions and endpoint incarnations, failed paired ends under all three feedback policies, multiple native stop errors in one scoped close, and sequential and concurrent execution-ID conflicts across scopes.
+ActionLifecycleTests checks cleanup failures with both local settlement and reliable terminal feedback. It covers failed delivery after diagnostic eviction, replay and expiry, empty execution batches, independent cancellation and collection for identical batch IDs in different sessions and endpoint incarnations, failed paired ends under all three feedback policies, multiple native stop errors in one scoped close, and sequential and concurrent execution-ID conflicts across scopes.
 
-AgentExecutionBoundaryTests verifies delivery and retry of the same scheduled completion. ActionLifecycleTests checks that Action terminals retain the originating request identity.
+AgentExecutionBoundaryTests verifies delivery and retry of the same scheduled completion. A gated direct call can outlive a correlated Shell round without contributing a ledger entry. ActionLifecycleTests checks that Action terminals retain the originating request identity.
 
 ActionLifecycleTests exercises standalone lease acquisition at the eight-resource limit and verifies that a nine-resource request fails with a capacity error.
 
 ## Files
 
-[AgentExecutionBoundaryTests.swift](AgentExecutionBoundaryTests.swift) covers direct returns, round barriers, bounded retries, timers, owner retirement and protected Tool calls.
+[AgentExecutionBoundaryTests.swift](AgentExecutionBoundaryTests.swift) covers direct returns, owner Channel registration, round barriers, bounded retries, timers, owner retirement and protected Tool calls.
 
 - [ActionCompositionTests.swift](ActionCompositionTests.swift)
 - [ChannelSchedulerTests.swift](ChannelSchedulerTests.swift) covers source main FIFOs, business FIFO order at release, timed and paired waits with a clock injected into the Wait handler, direct Wait execution without a scheduler, ordinary call capacity, consecutive and trailing timers, scoped cancellation cleanup and independent Agent progress. A held expression allows reply-turn setup and printing to finish on Caption in source order.

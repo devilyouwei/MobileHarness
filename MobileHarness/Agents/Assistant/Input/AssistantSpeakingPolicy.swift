@@ -1,16 +1,13 @@
+import Actions
 import AgentCore
 import Foundation
 import FunctionContracts
 import StorageChat
 
-import enum Actions.SpeakingPolicyTransition
-
 extension AssistantChatWorker {
     func allowsChat() async throws -> Bool {
-        guard usesActionTree else { return listening?.isSpeaking != false }
-        guard let actionSessions else { throw CommunicationError.invalidPayload }
-        let state = try await actionSessions.readState(path: "Speech.speaking")
-        return try JSONDecoder().decode(SpeakingPolicySnapshot.self, from: state.facts).enabled
+        guard let promptRegistry else { return listening?.isSpeaking != false }
+        return try await promptRegistry.capabilities.node(Speech.self).read(Speech.States.speaking).enabled
     }
 
     func requireChatAdmission() async throws {

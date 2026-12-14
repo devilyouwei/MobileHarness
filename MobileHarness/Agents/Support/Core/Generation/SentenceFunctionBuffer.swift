@@ -3,6 +3,18 @@ import Foundation
 /// Immutable producer-supplied soft limits; sentence boundaries need no length policy.
 public struct TextSegmentationPolicy: Sendable {
     public static let sentences = Self()
+
+    package func literalSegments(_ text: String, limit: Int) throws -> [String] {
+        var buffer = SentenceFunctionBuffer(policy: self)
+        var segments: [String] = []
+        for character in text {
+            segments += try buffer.append(String(character))
+            guard segments.count <= limit else { throw GenerationError.limitExceeded }
+        }
+        segments += buffer.finish()
+        guard segments.count <= limit else { throw GenerationError.limitExceeded }
+        return segments
+    }
     let hanziLimit: Int?
     let otherLimit: Int?
     let firstHanziLimit: Int?

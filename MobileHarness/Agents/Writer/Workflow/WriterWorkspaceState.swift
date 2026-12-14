@@ -53,26 +53,33 @@ struct WriterWorkspaceSample: Sendable {
 extension WriterAgent {
     /// Samples the workspace States through Writer's editor identity. A failed State renders as unavailable.
     func sampleWorkspaces() async -> WriterWorkspaceSample {
-        let directory = actionDirectory
+        let tree = capabilityTree
         var facts: [(path: String, facts: Data?)] = []
-        for path in WriterWorkspaceActions.states {
+        func sample<N>(_ key: StateKey<N, MultimodalContextSnapshot>) async -> (path: String, facts: Data?) {
             let value = try? await EditorStatePublication.reading(editorID: AgentTaskScope.writerEditorID) {
-                try await directory.readState(path: path).facts
+                try await tree.node(N.self).read(key).facts
             }
-            facts.append((path, value))
+            return (key.path.description, value)
         }
-        func decode<T: Decodable>(_ type: T.Type, _ path: String) -> T? {
-            facts.first { $0.path == path }?.facts.flatMap { try? JSONDecoder().decode(type, from: $0) }
+        facts.append(await sample(Nodes.Editor.States.workspaceContext))
+        facts.append(await sample(Nodes.Editor.States.workspaceCatalog))
+        facts.append(await sample(Nodes.Editor.States.openWorkspaces))
+        facts.append(await sample(Nodes.Web.States.workspaces))
+        facts.append(await sample(Nodes.Editor.States.selectedWorkspace))
+        func decode<T: Decodable, N>(_ type: T.Type, _ key: StateKey<N, MultimodalContextSnapshot>) -> T? {
+            facts.first { $0.path == key.path.description }?.facts.flatMap { try? JSONDecoder().decode(type, from: $0) }
         }
         struct Workspaces: Decodable {
             struct Item: Decodable { let workspaceID: String }
             let items: [Item]
         }
         return WriterWorkspaceSample(
-            facts: facts, selected: decode(WriterSelectedWorkspace.self, "Editor.selectedWorkspace"),
-            openWorkspaceIDs: Set(decode(Workspaces.self, "Editor.openWorkspaces")?.items.map(\.workspaceID) ?? []),
-            renders: decode([WriterRenderWindow].self, "Web.workspaces") ?? [],
-            catalogWorkspaceIDs: Set(decode(Workspaces.self, "Editor.workspaceCatalog")?.items.map(\.workspaceID) ?? [])
+            facts: facts, selected: decode(WriterSelectedWorkspace.self, Nodes.Editor.States.selectedWorkspace),
+            openWorkspaceIDs: Set(
+                decode(Workspaces.self, Nodes.Editor.States.openWorkspaces)?.items.map(\.workspaceID) ?? []),
+            renders: decode([WriterRenderWindow].self, Nodes.Web.States.workspaces) ?? [],
+            catalogWorkspaceIDs: Set(
+                decode(Workspaces.self, Nodes.Editor.States.workspaceCatalog)?.items.map(\.workspaceID) ?? [])
         )
     }
 

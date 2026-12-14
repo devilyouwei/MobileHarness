@@ -11,7 +11,7 @@ public struct ExecutionOwner: Codable, Hashable, Sendable {
         self.sessionID = sessionID
     }
 }
-public enum ActionFeedback: Sendable { case none, failuresOnly, terminal }
+public enum ActionFeedback: Sendable { case none, terminal }
 public enum ActionResultDelivery: Sendable, Equatable { case accepted, retry, closed }
 public enum ActionHostError: Error, Sendable {
     case outOfOrder, unavailable, scopeClosed, unauthorized, unsupportedContract, staleIncarnation, invalidPayload

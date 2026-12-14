@@ -41,7 +41,7 @@ extension AssistantChatWorker {
         }
         try await AssistantHistoryContext.attach(repository: contextRepository, store: conversations)
         _ = try await conversations.readCurrent()
-        if usesActionTree {
+        if promptRegistry != nil {
             try await contextRepository.update {
                 $0.state.taskState = $0.state.taskState ?? ForegroundTaskJournal()
             }
@@ -208,7 +208,6 @@ extension AssistantChatWorker {
             }
         }
         continuationRounds.removeAll()
-        roundCoordinator?.cancel()
         worker?.cancel()
         for task in routingWorkers.values { task.cancel() }
         messaging = nil
@@ -227,7 +226,7 @@ extension AssistantChatWorker {
                     "History checkpoint failed: \(String(describing: error), privacy: .private)")
             }
         }
-        actionSessions?.close()
+        promptRegistry?.close()
         continuation.finish()
         taskContinuation.finish()
     }

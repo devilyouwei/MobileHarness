@@ -136,18 +136,18 @@ extension LiveRuntimeTests {
     @Test(.actionCatalog) func aimActionRejectsANonFiniteAngleBeforeSend() async throws {
         let input = AgentInput(
             id: UUID().uuidString, sessionID: UUID().uuidString, payload: .text("test"))
-        let call = ToolCall(
-            id: UUID().uuidString, toolPath: "NexArm.aim", arguments: ["base": "nan", "pitch": "0"])
+        let call = NodeInvocation(
+            id: UUID().uuidString, fixturePath: "NexArm.aim", arguments: ["base": "nan", "pitch": "0"])
         let envelope = OutputEnvelope(
-            source: .visionPerception, context: input.context, output: .toolCall(call), taskScope: input.taskScope)
+            source: .visionPerception, context: input.context, output: .nodeRequest(call), taskScope: input.taskScope)
         await #expect(throws: NexArmActions.AimError.invalidAngle) {
             try await NexArmActionApp(
                 tracking: NexArmTracking(send: { _, _, _ in
                     Issue.record("Invalid angle was sent")
                 })
             ).aim(
-                invocation: ActionInvocation(
-                    call: ToolRequest(id: UUID().uuidString, toolPath: call.toolPath, arguments: call.arguments),
+                invocation: FunctionInvocation(
+                    call: NodeInvocation(id: UUID().uuidString, fixturePath: call.path, arguments: call.arguments),
                     context: ActionExecutionContext(
                         source: envelope.source.rawValue, sessionID: envelope.sessionID, inputID: envelope.inputID))
             )
@@ -222,7 +222,7 @@ extension LiveRuntimeTests {
 extension LiveRuntimeTests {
     @Test(.actionCatalog) func robotAimPublishesIntentWithoutHoldingTheWorkersMotorFence() async throws {
         let module = NexArmTrackingModule { _, _, _ in }
-        let registry = try ToolRegistry(modules: [module])
+        let registry = try DirectFixture(modules: [module])
         let resources = await registry.resources(for: "NexArm.aim")
         #expect(resources.isEmpty)
     }

@@ -15,7 +15,7 @@ import Testing
 @testable import Agents
 @testable import UI
 
-private struct HistoryTestModule: ToolModule {
+private struct HistoryTestModule: FixtureRoutes {
     let definitions: [ActionBinding]
 }
 
@@ -54,17 +54,18 @@ struct HistoryReadFixture: HistoryFullReadCapability {
     }
     let gateway = await AgentOutputRouter(
         manager: manager, requests: input,
-        tools: try ToolRegistry(modules: [
+        tools: try DirectFixture(modules: [
             HistoryTestModule(
                 definitions: definitions
                     + [
                         ActionBinding(
-                            function: HistoryReadAdapter.fullReadFunction(
-                                using: reads ?? HistoryFullReadService(store: store)),
+                            function: #require(
+                                HistoryActionApp(nativeFullReads: reads ?? HistoryFullReadService(store: store))
+                                    .definitions.first { $0.path.function == "readFull" }),
                             protocols: [.tool], executionPolicy: .direct)
                     ])
         ]),
-        actions: ChannelScheduler(registry: ActionRegistry()), policy: policy, sink: { _ in })
+        actions: ChannelScheduler(registry: ScheduledFixture()), policy: policy, sink: { _ in })
     let host = try MemoryExecutionSession(
         manager: manager, output: gateway,
         agent: MemoryAgent(
@@ -79,7 +80,7 @@ struct HistoryReadFixture: HistoryFullReadCapability {
             context: AgentContextRepository(
                 agent: .applicationControl, scope: sessionID, state: ApplicationControlContextState())))
     let assistant = try AssistantAgent(
-        actionSessions: publicActionSessions(),
+        promptRegistry: publicPromptRegistry(),
         context:
             AgentContextRepository(agent: .assistant, scope: sessionID, state: AssistantContextState()))
     try await manager.register(assistant, sessionID: sessionID)
@@ -310,8 +311,8 @@ func memoryDeleteRejectsUncorrelatedOrForeignFeedbackAndOverlappingIntent() asyn
     try await agent.receive(MemoryHistoryIntent.delete(UUID().uuidString).input(sessionID: session))
     var reader = agent.outputs.makeAsyncIterator()
     let envelope = try #require(await reader.next())
-    guard case .toolCall(let call) = envelope.output else {
-        Issue.record("Expected delete ToolCall")
+    guard case .nodeRequest(let call) = envelope.output else {
+        Issue.record("Expected delete NodeInvocation")
         return
     }
     let cancelPayload = InputPayload.event("history.cancel:" + envelope.inputID)
@@ -603,7 +604,7 @@ func summarizeRejectsCurrentAndMissingArchivesWithoutInference() async throws {
     )
     let store = AssistantHistoryContext.store(repository: repository)
     let agent = try AssistantAgent(
-        actionSessions: try publicActionSessions(), conversations: store, context: repository)
+        promptRegistry: try publicPromptRegistry(), conversations: store, context: repository)
     try await agent.start()
     let input = UUID().uuidString
     try await agent.changeTask(
@@ -671,7 +672,7 @@ func summarizeRejectsCurrentAndMissingArchivesWithoutInference() async throws {
 
 @Test(.actionCatalog) func historyReadPrivatePortRejectsWrongScopeAndDuplicateCompletion() async throws {
     let port = try HistoryReadInvocation(input: .archives(10), requestID: "read", sessionID: "session")
-    let call = ToolRequest(id: "call", toolPath: "History.readFull")
+    let call = NodeInvocation(id: "call", fixturePath: "History.readFull")
     let wrong = FunctionInvocation(
         tool: call, context: .init(source: "memory", sessionID: "stale-session", inputID: "read"), attachment: port)
     await #expect(throws: (any Error).self) { try await port.accept(wrong) }

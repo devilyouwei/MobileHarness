@@ -30,7 +30,7 @@ public macro Event(_ name: String, delivery: EventDelivery = .ordered(capacity: 
 /// The path and documentation of a discoverable business owner.
 @attached(
     member, names: named(nodeDefinition), named(childDefinitions), named(nodeFunctions), named(nodeStates),
-    named(Events), named(nodeEvents))
+    named(nodeEvents), named(Requests))
 public macro Node(path: String, doc: ActionDocTable) =
     #externalMacro(module: "BehaviorDefinitions", type: "NodeMacro")
 

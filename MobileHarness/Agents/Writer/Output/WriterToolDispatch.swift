@@ -8,32 +8,16 @@ import StorageTasks
 import UI
 
 extension WriterAgent {
-    /// Calls an installed Action by canonical path. `command` names the Writer operation in failure evidence.
-    func callAction(_ path: String, args: [String: String] = [:], command: String, input: AgentInput) async throws
-        -> String
-    {
-        let capabilities = descriptor.capabilities
-        let call: ToolCall
-        if let internalTool = capabilities.internalTools.first(where: { $0.path == path }) {
-            call = try internalTool.call(args)
-        } else {
-            guard let alias = capabilities.tools.first(where: { $0.path == path })?.alias else {
-                throw WriterFailure.invalidOutput
-            }
-            call = try capabilities.resolveTool(alias, arguments: args)
-        }
-        return try await callAction(call, command: command, input: input)
-    }
-
-    func callAction(_ call: ToolCall, command: String, input: AgentInput) async throws -> String {
+    func runWorkspaceCommand(_ call: NodeInvocation, command: String, input: AgentInput) async throws -> String {
+        guard descriptor.capabilities.permits(call) else { throw WriterFailure.invalidOutput }
         guard let executionPort else { throw WriterFailure.unavailable }
-        let path = call.toolPath
+        let path = call.path
         let args = call.arguments
         sequence += 1
         let output = OutputEnvelope(
-            source: .writer, context: input.context, output: .toolCall(call), sequence: sequence,
+            source: .writer, context: input.context, output: .nodeRequest(call), sequence: sequence,
             taskScope: input.taskScope)
-        let result = try await executionPort.callTool(output)
+        let result = try await executionPort.call(output)
         if result.isCancellationOnly { throw CancellationError() }
         guard !result.isError, let response = result.tool else {
             var details = ["tool": path, "command": command]

@@ -1,3 +1,4 @@
+import Actions
 import AgentCore
 import Foundation
 import FunctionContracts
@@ -18,31 +19,27 @@ extension ApplicationControlAgent {
                 uiInputs.append(
                     try await consumeUI(editorRequests, sessionID: sessionID) { agent, request, context in
                         guard let port = agent.uiExecution.consumer else { throw UIRequestError.unavailable }
-                        let call: ToolCall
+                        let call: NodeInvocation
                         let attachment: EditorSaveRequest?
                         switch request {
                         case .save(let changes):
-                            call = .init(id: context.requestID, toolPath: "Editor.saveWorkspace")
+                            call = Nodes.Editor.saveWorkspace().identified(id: context.requestID)
                             attachment = changes
                         case .create(let title, let entry):
-                            call = .init(
-                                id: context.requestID, toolPath: "Editor.createWorkspace",
-                                arguments: ["title": title, "entry": entry])
+                            call = Nodes.Editor.createWorkspace(title: title, entry: entry).identified(
+                                id: context.requestID)
                             attachment = nil
                         case .open(let id):
-                            call = .init(
-                                id: context.requestID, toolPath: "Editor.openWorkspace", arguments: ["workspaceID": id])
+                            call = Nodes.Editor.openWorkspace(workspaceID: id).identified(id: context.requestID)
                             attachment = nil
                         case .search(let query):
-                            call = .init(
-                                id: context.requestID, toolPath: "Editor.searchWorkspaceCatalog",
-                                arguments: ["query": query])
+                            call = Nodes.Editor.searchWorkspaceCatalog(query: query).identified(id: context.requestID)
                             attachment = nil
                         }
                         let envelope = OutputEnvelope(
                             source: agent.descriptor.id, context: context,
-                            output: .toolCall(call), executionAttachment: attachment)
-                        let result = try await port.callTool(envelope)
+                            output: .nodeRequest(call), executionAttachment: attachment)
+                        let result = try await port.call(envelope)
                         guard !result.isError, let tool = result.tool else {
                             throw ApplicationControlIntentFailure.execution(
                                 result.failure ?? result.tool?.value ?? "Missing editor receipt")
@@ -102,8 +99,8 @@ extension ApplicationControlAgent {
                 let names = await uiDiagnostics.audioDetection.wakeNameRequests
                 uiInputs.append(
                     try await consumeUI(names, sessionID: sessionID) { agent, request, _ in
-                        guard let handle = agent.wakeNameSettings else { throw UIRequestError.unavailable }
-                        return try await handle(request)
+                        guard let editor = agent.wakeNameEditor else { throw UIRequestError.unavailable }
+                        return try await SpeechWakeNameNode.submit(request, using: editor)
                     })
                 let source = await uiDiagnostics.detectionRequests
                 uiInputs.append(
@@ -219,13 +216,13 @@ extension ApplicationControlAgent {
         defer { uiExecution.finish(context.requestID) }
         let invocation = ActionRequestSlot<HistoryInput, HistoryReply>(
             input: query, requestID: context.requestID, sessionID: sessionID)
-        let call = try InternalTool(path: "History.readFull").call([:])
+        let call = Nodes.History.readFull().identified()
         let envelope = OutputEnvelope(
-            source: descriptor.id, context: context, output: .toolCall(call), executionAttachment: invocation)
+            source: descriptor.id, context: context, output: .nodeRequest(call), executionAttachment: invocation)
         let worker = Task {
             try await HistoryReadWork.$requestID.withValue(context.requestID) {
                 do {
-                    let result = try await consumer.callTool(envelope)
+                    let result = try await consumer.call(envelope)
                     if result.isCancellationOnly { throw CancellationError() }
                     if result.isError {
                         try await invocation.throwFailure()

@@ -1,26 +1,27 @@
 # Execution Shell
 
-ActionExecutionCoordinator routes scheduled actions and direct tools through shared resource admission. The result ledger retains their outcomes and the coordinator joins outstanding work during shutdown.
-
-ActionsContainer exposes the coordinator directly to its caller. The Shell does not observe prompt presentation or report admissions to any caller-side accounting; callers count usage when they parse calls.
+The Shell schedules Actions and records their results. Callers account for model usage when parsing calls. The [round](../Contracts/ActionShell.swift) routes prompt commands to the registered projection and submits business Actions to the scheduler.
 
 ```mermaid
 flowchart LR
-    Caller --> Container[ActionsContainer]
-    Container --> Scheduler
-    Container --> Direct[Direct tool dispatcher]
+    Caller -->|push| Round
+    Round --> Scheduler
     Scheduler --> Ledger
-    Ledger -->|ExecutionResult| Caller
-    Direct -->|ActionCompletion| Caller
+    Ledger -->|ExecutionResult| Collector
+    Collector -->|RoundResult| Caller
 ```
 
-[ActionExecutionCoordinator.swift](ActionExecutionCoordinator.swift) is the facade. ActionsContainer builds it from the container's own preparation/execution and the resource definitions supplied at composition; it owns an [ActionsAdmission](ActionsAdmission.swift) gate that opens at start and closes at invalidation or stop. suspend cancels and joins scheduler, direct and resource work and releases leases so the Shell can reopen. shutdown additionally closes the Shell permanently and preserves primary and cleanup failures. Agents binds the execution host once at service startup through bindFeedback, supplying the endpoint-identity check and the feedback exit; before binding, scope checks pass and feedback reports closed. Direct Tool calls, scheduled Action calls and resource leases use the same preparation, permit and cancellation contracts. The direct dispatcher rejects a second active call with the same owner, execution ID, input and batch before starting its handler. State nodes are `actions.scheduler`, `actions.direct` and `actions.resources`.
+[Shared execution](../Execution/README.md) owns direct Node calls, admission and resource arbitration. The scheduler consumes the same preparation port and permits. A direct call has no Shell batch, Channel or ledger entry.
 
-[ExecutionBatches.swift](ExecutionBatches.swift) owns the coordinator's batch boundaries: opening, the count of calls active inside an open batch, sealing into one shared settlement, and cancellation that joins openings in flight. An Action batch opens its result-ledger record through the scheduler and settles through finish and delivery; a Tool batch only counts its calls.
-
-[Config.swift](Config.swift) provides Shell defaults and policy bounds. Active work, pending result delivery and settled history each have explicit capacity. Existing constructor overrides are validated by the owning component.
+[ExecutionBatches](ExecutionBatches.swift) opens one scheduled Action batch per owner and round. End waits for reserved admissions, seals once and joins the scheduler's execution and result delivery. [Shared limits](../Execution/Config.swift) bound admission, retention and feedback.
 
 ### Scheduling
+
+Register an owner and PromptTree together. A second binding for the same live lease must match by reference. The same prompt cannot back two owners. RootChannel.start creates the round, with trusted adapters supplying input and batch correlation. RoundGate processes a context command in admission order outside paired groups. It injects the bound prompt transaction, records the start and terminal through RoundResults and skips the business queues. A rejected candidate preserves the previous projection. The next model request sees committed changes.
+
+The installation owns one [ActionShell](../Contracts/ActionShell.swift). Registration reuses the live lease for the same endpoint, incarnation and session. Closing a Channel cancels its rounds and releases only the matching lease generation. Direct calls keep their own lifetimes. Each RootChannel tracks up to 128 active rounds and the last 128 retired IDs. A failed opening cancels only its batch. The role adapter retains up to 128 opening or active rounds. Each round serializes up to 128 pending admissions including the active one. Excess work fails explicitly. Sealing fences new calls and waits for earlier admission decisions. Repeated end calls share one settlement task. The scheduler retains its own bounds on work, controls and delivery. Round closure leaves the root lease with the owner.
+
+Scheduled native handles receive their terminal outcome in PhaseExecution.retire, after phase cleanup. A pair returns the opening handle on close. [ActionResultLedger](Results/ActionResultLedger.swift) publishes starts and terminals to the round collector before delivery retries. Feedback-disabled native handles also contribute. Each logical opening reserves a slot before enqueue. Rejected admission releases it. The closing tag uses the prepared opening identity. [RoundResult](../Contracts/RoundResult.swift) reads slots in original order after scheduled work and feedback settle, independently of diagnostic history eviction. Only completed facts are available as partial evidence if joining fails. The collector belongs to the round and has no global registry. Waiting for admission never waits for the effect.
 
 [`Scheduling/`](Scheduling/) holds the scheduler, its Channel Tree, the lexical scope types, phase execution and the passive observation records.
 
@@ -37,18 +38,29 @@ The scheduling rules apply to every registered Action. The scheduler compares Ac
 
 A phase is the executable unit: an ordinary call, or the start or end of a paired call. The host registers fixed sources at assembly. For scheduled calls Agents validates the live endpoint, incarnation and session, then acquires a root Channel lease for that identity. The Shell admits calls with the matching lease generation. Session or incarnation cancellation retires matching leases after joining their work. The default pool permits 64 active owner leases. Queued and preparing calls share the root admission limit. Paired calls reserve closing capacity at opening. Business Channels are the dotted prefixes of the Node path and are shared by every root. Speech.Playback.speak travels its source root, Speech and Speech.Playback. Root calls such as `wait` stay on the root.
 
-![Assistant and Writer route through shared Speech to its Playback and Detection children.](../../../../imgs/actions-shell-channels.svg)
+```mermaid
+flowchart LR
+    Assistant[Assistant generation] --> Round[ActionShell round]
+    Round --> Root[Leased owner root]
+    Root --> Speech --> Playback[Speech.Playback]
+    Root --> Avatar
+    Playback --> Function[Installed function]
+    Avatar --> Function
+    Workflows[Agent workflows] --> Direct[Direct Tool] --> Function
+```
+
+Scheduled presentation and direct Tools share the installed functions and resource checks. Only the Assistant generation route enters the Channel tree from Agents.
 
 Admission appends every phase to its source root in emission order; a close is appended when the model emits it. Each Channel is a FIFO with at most one running local phase, drained by `ChannelTree.drain`:
 
 | Head of an idle Channel | Ordering |
 | --- | --- |
-| Phase for a descendant | Forward it to the next Channel on its path at once and record it as forwarded until it finishes. Transit capacity is released on forwarding. Forwarding does not depend on lexical readiness. |
+| Phase for a descendant | Forward it to the next Channel on its path at once and record it as forwarded until it finishes. Transit capacity is released on forwarding. At the source root, a pending body or close waits for lexical readiness before entering a shared branch. Later phases on that branch and root openings stay behind it. Other branches can advance. |
 | Ordinary call | Run it. Nothing behind a running local phase leaves the Channel until it finishes; work already forwarded keeps running on descendants. |
 | Start | Wait until the Channel's forwarded set is empty, holding the whole FIFO. A shared Channel includes every source, a root only its own. A later parent opening therefore waits for every earlier descendant phase, including closes still waiting for their bodies. |
 | End | Run at the opening's destination once its frame is ready. |
 
-Lexical readiness is evaluated only at the destination. A body phase is ready when its enclosing frame's opening has succeeded. A close is ready when its opening has finished and its frame has no unfinished body unit. A phase that is not ready stays in place: later phases of its own source stay behind it at that Channel, and other sources pass it. Per-source order is preserved at every Channel, and lexical waits point only to earlier phases of the same source, so the waits cannot form a cycle. Completion clears the forwarded marks along the path, and every state change drains the tree again.
+The root checks lexical dependencies before forwarding so a peer opening cannot wait on a forwarded phase that depends on that opening. The destination checks readiness before execution. A body phase is ready when its enclosing frame's opening has succeeded. A close is ready when its opening has finished and its frame has no unfinished body unit. A phase that is not ready stays in place: later phases of its own source stay behind it at that Channel, and other sources pass it. Per-source order is preserved at every Channel. Completion clears the forwarded marks along the path, and every state change drains the tree again.
 
 For `<express emotion="smile">Hello.</express>`, one expression spans the two independent text effects.
 
@@ -106,44 +118,13 @@ The Shell owns XML output and scheduling examples, including serial count-then-e
 
 The scheduler creates the per-execution [ActionControlRuntime](Scheduling/ActionControlRuntime.swift) for definitions that declare controls. If the Action supports pause or resume, the scheduled handler registers its controller before start feedback advertises the capabilities. Single-instance cancellation is performed by the scheduler and the existing execution cleanup still produces the terminal result. Runtime state changes and control receipts are delivered independently of execution results. A newer control can replace an in-flight transition, and a scheduled execution joins controls during cleanup before posting its terminal result. Each runtime has one active transition, one pending control, and up to 16 outstanding receipts. A bounded delivery worker can merge intermediate state under pressure and redelivers immutable feedback until acceptance, closure or expiry. The original Channel position, resource permits and deadline still apply during pause.
 
-### Direct calls
-
-Tool calls have no scheduling Channel. Each admitted call goes from ActionExecutionCoordinator.execute to DirectExecutionDispatcher in its own task, independently of other calls, including calls to the same function. A Tool never enters a root or business Channel and an Action wait cannot hold it. Tool requests use the direct execution interface and return results in process. Resource permits, admission capacity and explicit ordering chosen by the caller still apply.
-
-[DirectExecutionDispatcher.swift](DirectExecutionDispatcher.swift) admits up to 128 active Tool calls and rejects overflow with directCapacityExceeded. Each accepted ToolCall starts its own task and can run alongside other calls. A caller that requires ordering awaits each completion before submitting the next call. The dispatcher validates endpoint scope, prepares the Tool, rechecks admission and acquires the shared resource permit before execution. It discards preparation on every terminal path. Caller cancellation, suspension and stop join actual work.
-
-### Resources
-
-[`Resources/`](Resources/) holds ResourceCoordinator.
-
-ResourceCoordinator ([Shell/Resources](Resources/ResourceCoordinator.swift)) is the actor-owned arbiter for declared function and host resources, with live permits, bounded handoff and joined cleanup. Agents-authored opaque owner/preemption policy and Actions-supplied native stop callbacks reach it through ResourceDefinition at composition. holdings is the sole occupancy authority; device health, physical stop and Channel ordering are separate. Public snapshots are unlocked or locked(ExecutionOwner?), where nil means host use; release or late completion removes only its matching token. A definition declares owners, lease requirement, executionGroup, explicit preempts and a stop callback; intersecting multi-resource siblings retire together.
-
-run reserves the actual writer before starting its task, binds owner and held IDs with a ResourceExecutionPermit and removes matching transient holdings after joined return. Effects validate the inherited permit; ended, revoked or handed-off uses reject. Caller cancellation remains cancellation unless a returned report carries an independent real execution or cleanup failure. Lease-bound effects also check the live lease and deadline. Direct use fails immediately on contention. A scheduled job using one resource with waitsForScheduledUse enabled can await temporary occupancy in its existing Channel slot. Up to 256 cancellable waiters per coordinator observe release and revalidate before claiming the resource. All affected siblings are reserved before awaiting stop/cancel/revoke/join, and a successful handoff stays reserved until the exact requester grants or retires it. The handoff itself waits for revocation, native stops and prior uses to finish, with no internal timeout. If a stop stalls, the resources remain occupied. After cleanup, acquisition rechecks cancellation and admission before granting a lease. Software cleanup never proves hardware stop, arrival or clearance.
-
-| Boundary | Limit / policy |
-| --- | --- |
-| Resource definitions / owners each | 64 / 128 |
-| Standalone lease request | One to eight resources |
-| Resources per invocation | Up to eight through the FunctionContracts invocation limit |
-| Live leases | 32 |
-| Active uses / retained cleanup attempts | 256 / 32; unfinished cleanup retained |
-| Cleanup subscribers | Eight observers per in-flight handoff, sharing its cleanup task |
-| Lease duration | >0 through 60 seconds, explicit renewal |
-| Resource waiting queue | None; conflicts and capacity fail explicitly |
-
-The [Shell coordinator](ActionExecutionCoordinator.swift) connects resource revocation to cancellation of scheduled Actions. ResourceCoordinator invokes the supplied revoke callback and joins cleanup.
-
-Production camera capture requires its persistent lease, acquired through CameraResourceBinding over the same Shell. NexArm's six motors share a writer group and run through the Shell's current-context resource run. Manual Settings control is an explicit host bypass.
-
-Scoped resource closure joins selected uses, lease revocations and existing handoffs. Every selected stop runs even if a sibling fails. Session and endpoint close throw the collected native errors after these joins. The resource coordinator retains the first cleanup failure for lifecycle observation.
-
 ### Results and feedback
 
-The Actions root, coordinator and scheduler share the default result delivery timeout in [Config.swift](Config.swift). The root passes an explicit caller override through to the ledger.
+The Actions root, coordinator and scheduler share the default result delivery timeout in [Config.swift](../Execution/Config.swift). The root passes an explicit caller override through to the ledger.
 
 [`Results/`](Results/) owns the result ledger and [scheduled result delivery](Results/ScheduledResultDelivery.swift). The ledger reserves slots, records delivery outcomes and decides when retries are due. The worker sends starts and terminals in admission order. When nothing is due it sleeps until the ledger's next retry time, and new evidence wakes it at once; it exits when nothing is pending and restarts on the next start or terminal. A batch waiter reads the outcome under its endpoint, incarnation, session and opaque batch ID and suspends until a ledger change can settle the batch, without polling. Suspension joins the current attempt, and shutdown joins the attempt and the worker. These operations run on the ChannelScheduler actor, so reserving or completing a result stays ordered with queue updates. ExecutionResult is a [contract](../Contracts/ExecutionResult.swift).
 
-[ExecutionResult.swift](../Contracts/ExecutionResult.swift) preserves status, effect certainty, completion, report and failure separately. Queued cancellation is `notStarted`, a failure or cancellation after starting may leave an unknown effect, and success is `contractCompleted`. The scheduler-owned [ActionResultLedger.swift](Results/ActionResultLedger.swift) reserves one of 512 terminal slots by default (configurable 1–1,024) before admitting a feedback-producing action; overflow rejects admission. The feedback policy is `none`, `failuresOnly` or `terminal`. For feedback-enabled Assistant model calls, the ledger records actual execution start before the terminal result. A queued cancellation records the terminal after discarding preparation. A single worker redelivers immutable evidence through the caller-bound feedback callback with backoff capped at one second until acceptance, scope closure, shutdown or a 60-second limit measured from result completion. A temporarily unconfirmed delivery past the limit ends as `expired`, keeps its result and invocation snapshot as evidence and counts toward `expiredResults`. finishBatchDelivery treats `expired` like `closed` and fails the batch with resultDeliveryFailed, and reports unconfirmed native cleanup after the batch’s deliveries settle. Diagnostic history keeps 256 outcomes and at most 32 MiB of invocation evidence. The batch ledger retains pending counts, the first failed delivery and cleanup status separately. It reserves up to 1,024 uncollected batches and rejects further openings or admissions at capacity. Empty Action batches register at start. Collection or explicit retirement makes a settled batch eligible for a 256-batch replay window. A lookup after eviction fails with `invalidSchedule`.
+[ExecutionResult.swift](../Contracts/ExecutionResult.swift) preserves status, effect certainty, completion, report and failure separately. Queued cancellation is `notStarted`, a failure or cancellation after starting may leave an unknown effect, and success is `contractCompleted`. The scheduler-owned [ActionResultLedger.swift](Results/ActionResultLedger.swift) reserves one of 512 terminal slots by default (configurable 1–1,024) before admitting a feedback-producing action; overflow rejects admission. With `none`, completion settles the batch entry locally. With `terminal`, delivery settles the reservation. Round collection and reliable delivery share one terminal result. A worker returning after session closure cannot settle the retired reservation twice. For feedback-enabled Assistant model calls, the ledger records actual execution start before the terminal result. A queued cancellation records the terminal after discarding preparation. A single worker redelivers immutable evidence through the caller-bound feedback callback with backoff capped at one second until acceptance, scope closure, shutdown or a 60-second limit measured from result completion. A temporarily unconfirmed delivery past the limit ends as `expired`, keeps its result and invocation snapshot as evidence and counts toward `expiredResults`. finishBatchDelivery treats `expired` like `closed` and fails the batch with resultDeliveryFailed, and reports unconfirmed native cleanup after the batch’s deliveries settle. Diagnostic history keeps 256 outcomes and at most 32 MiB of invocation evidence. The batch ledger retains pending counts, the first failed delivery and cleanup status separately. It reserves up to 1,024 uncollected batches and rejects further openings or admissions at capacity. Empty Action batches register at start. Collection or explicit retirement makes a settled batch eligible for a 256-batch replay window. A lookup after eviction fails with `invalidSchedule`.
 
 Direct Tools return a value or execution error to the waiting caller. Roles that need a Tool result in an active generation deliver it through their in-process feedback adapter. Scheduled calls acknowledge enqueue admission separately from start and terminal receipts. The direct dispatcher attaches the original execution owner before invoking the handler. Independent Tools require no scheduler scope or batch seal.
 
@@ -154,7 +135,3 @@ Execution envelopes carry the immutable ActionInvocationSnapshot captured by the
 Diagnostics, the execution ledger and the result ledger serve different consumers: payload-free history, observable execution state and the feedback outbox. One [PhaseTerminal](Scheduling/PhaseTerminal.swift) projection feeds all three when a phase settles. Diagnostics retains 256 records by default (configurable 1–4096) with counted oldest overwrite. ActionExecutionLedger retains all active executions and 100 terminal entries with an eviction count. Eight observers receive newest-one complete snapshots, including initial and final state, and the optional App callback also receives each update; no observer await can block execution. The canonical function path, bounded parameter previews (2048 UTF-8 bytes each, credentials masked) and completion evidence are retained; failure text is limited to 512 characters. Tools never appear in this ledger. Rejected admission has no execution record. Execution IDs are shared across scheduled scopes. Admission rechecks the ID after asynchronous preparation. An original admission ticket can acknowledge its own ID again in the same live scope. Another ticket with that ID is rejected while the scope, execution or result ledger, diagnostics, delivery worker or control history still references it.
 
 The scheduler gives matching opening and closing jobs the same execution identity. Queued body calls capture ancestor identities at admission. Node classes own their scoped business values and use these identities to remove inner values and resolve outer values after a closing phase. The scheduler does not retain business State.
-
-## Resource lifecycle completion
-
-ActionExecutionCoordinator joins ResourceCoordinator.closeLifecycle during suspension and shutdown. This internal operation propagates native stop and cleanup failures. There is no separate nonthrowing ResourceCoordinator shutdown adapter; standalone resource tests observe the same throwing lifecycle operation. Execution lease scopes and lexical Action scopes remain distinct from shared app State, which has no caller scope.

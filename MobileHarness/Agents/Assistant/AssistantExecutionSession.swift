@@ -61,6 +61,35 @@ public actor AssistantExecutionSession {
         self.report = report
     }
 
+    private struct AgentDeliveryFailure: Error, CustomStringConvertible {
+        let message: String
+        var description: String { message }
+    }
+
+    private func failDelivery(_ envelope: OutputEnvelope, error: any Error, execution: AgentExecutionPort) async {
+        var detail = "Agent output failed: " + String(describing: error)
+        if let id = envelope.roundID, !(await agent.hasClosedExecutionRound(id)) {
+            do {
+                let abort = OutputEnvelope(
+                    source: envelope.source, context: envelope.context, output: .roundAborted(id, failure: detail),
+                    sequence: envelope.sequence, roundID: id, taskScope: envelope.taskScope)
+                let outcome = try await execution.execute(abort)
+                if let failure = outcome.failure { detail += "; cleanup: " + failure }
+            } catch { detail += "; cleanup: " + String(describing: error) }
+            await agent.failRoundDelivery(envelope, failure: detail)
+        }
+        await report(detail)
+    }
+
+    private func transportFailed(_ error: any Error) async {
+        guard !closed else { return }
+        closed = true
+        await report("Agent output transport stopped: " + String(describing: error))
+        do { try await manager.stop(.assistant) } catch {
+            await report("Agent output cleanup failed: " + String(describing: error))
+        }
+    }
+
     public func start() async throws {
         guard !closed else { throw CommunicationError.scopeClosed }
         if started { return }
@@ -68,7 +97,7 @@ public actor AssistantExecutionSession {
             try await starting.value
             return
         }
-        let operation = Task {
+        let operation = Task { [self, agent, output] in
             try await manager.register(agent)
             registeredForCleanup = true
             do {
@@ -94,7 +123,7 @@ public actor AssistantExecutionSession {
                 await speech?.bindPresentation(execution)
                 await agent.bindReplyWaiting(deliver: { [report] envelope in
                     do {
-                        let result = try await execution.callInternalTool(envelope)
+                        let result = try await execution.call(envelope, delivery: .internalCompletion)
                         if result.isError {
                             await report(result.failure ?? result.tool?.value ?? "Request wait failed")
                         }
@@ -109,15 +138,25 @@ public actor AssistantExecutionSession {
                         ) { envelope in
                             do {
                                 let outcome: OutputExecutionResult
-                                if case .toolCall(let call) = envelope.output, envelope.roundID == nil,
-                                    call.toolPath == AssistantAgent.wakePlayback.path
+                                if case .nodeRequest(let call) = envelope.output, envelope.roundID == nil,
+                                    call.path == AssistantAgent.wakePlayback.path, call.arguments["fileID"] != nil
                                 {
-                                    outcome = try await execution.callInternalTool(envelope, ifAvailable: true)
+                                    outcome = try await execution.call(envelope, delivery: .internalIfAvailable)
                                     if outcome.isResourceBusy { return }
-                                } else if case .toolCall = envelope.output {
+                                } else if case .nodeRequest = envelope.output {
                                     outcome = try await self.agent.executeNativeTool(envelope, using: execution)
                                 } else {
                                     outcome = try await binding.route(envelope)
+                                }
+                                if let failure = outcome.failure {
+                                    switch envelope.output {
+                                    case .roundStarted, .actionsSubmitted, .roundFinished, .roundAborted:
+                                        throw AgentDeliveryFailure(message: failure)
+                                    default:
+                                        if outcome.failureCode == .deliveryFailed {
+                                            throw AgentDeliveryFailure(message: failure)
+                                        }
+                                    }
                                 }
                                 if outcome.isError {
                                     await self.report(
@@ -126,7 +165,9 @@ public actor AssistantExecutionSession {
                             } catch is CancellationError {
                                 // Explicit host cancellation releases a playback seal without closing this reader.
                                 try Task.checkCancellation()
-                            } catch { await self.report("Agent output failed: \(error)") }
+                            } catch {
+                                await self.failDelivery(envelope, error: error, execution: execution)
+                            }
                             if case .control(let value) = envelope.output,
                                 value == "agent.finished" || value == "agent.cancelled"
                                     || value.hasPrefix("agent.error:")
@@ -137,7 +178,9 @@ public actor AssistantExecutionSession {
                                         id: envelope.inputID, sessionID: envelope.sessionID, payload: .text("")))
                             }
                         }
-                    } catch is CancellationError {} catch { await report("Agent output transport stopped: \(error)") }
+                    } catch is CancellationError {
+                        if !Task.isCancelled { await self.transportFailed(CancellationError()) }
+                    } catch { await self.transportFailed(error) }
                 }
                 guard !closed else { throw CommunicationError.scopeClosed }
                 started = true

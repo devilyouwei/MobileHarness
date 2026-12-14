@@ -44,10 +44,10 @@ private actor ContractState {
     }
 }
 
-private let contractPath = ActionPath(domain: "Fixture", module: "Control", function: "perform")
+private let contractPath = ActionIdentifier(domain: "Fixture", module: "Control", function: "perform")
 
-private func contractInvocation(path: ActionPath = contractPath) -> ActionInvocation {
-    ActionInvocation(
+private func contractInvocation(path: ActionIdentifier = contractPath) -> FunctionInvocation {
+    FunctionInvocation(
         source: .assistant,
         input: AgentInput(
             id: UUID().uuidString, sessionID: UUID().uuidString, payload: .event("contract")),
@@ -55,7 +55,7 @@ private func contractInvocation(path: ActionPath = contractPath) -> ActionInvoca
 }
 
 private func contractDefinition(
-    path: ActionPath = contractPath, kind: ActionBinding.Kind = .finite,
+    path: ActionIdentifier = contractPath, kind: ActionBinding.Kind = .finite,
     handler: @escaping ActionHandler = { _ in }
 ) -> ActionBinding {
     ActionBinding(
@@ -64,46 +64,46 @@ private func contractDefinition(
 
 @Test(.actionCatalog) func actionDefinitionsRejectDuplicatesInvalidMetadataAndMissingGrants() throws {
     let definition = contractDefinition()
-    #expect(throws: ActionExecutionError.duplicateDefinition(contractPath.executionIdentifier)) {
-        try ActionRegistry(definitions: [definition, definition])
+    #expect(throws: ActionExecutionError.duplicateDefinition(contractPath)) {
+        try ScheduledFixture(definitions: [definition, definition])
     }
     for completion in [" ", String(repeating: "x", count: 513)] {
-        #expect(throws: ActionExecutionError.invalidDefinition(contractPath.executionIdentifier)) {
-            try ActionRegistry(definitions: [
+        #expect(throws: ActionExecutionError.invalidDefinition(contractPath)) {
+            try ScheduledFixture(definitions: [
                 ActionBinding(
                     path: contractPath, displayName: "测试动作", kind: .finite, completion: completion, handler: { _ in })
             ])
         }
     }
     for displayName in ["", " \n", String(repeating: "界", count: 86)] {
-        #expect(throws: ActionExecutionError.invalidDefinition(contractPath.executionIdentifier)) {
-            try ActionRegistry(definitions: [
+        #expect(throws: ActionExecutionError.invalidDefinition(contractPath)) {
+            try ScheduledFixture(definitions: [
                 ActionBinding(
                     path: contractPath, displayName: displayName, kind: .finite,
                     completion: "Fixture acknowledged.", handler: { _ in })
             ])
         }
     }
-    let malformed = ActionPath(domain: "bad module", module: "Control", function: "perform")
-    #expect(throws: ActionExecutionError.invalidDefinition(malformed.executionIdentifier)) {
-        try ActionRegistry(definitions: [contractDefinition(path: malformed)])
+    let malformed = ActionIdentifier(domain: "bad module", module: "Control", function: "perform")
+    #expect(throws: ActionExecutionError.invalidDefinition(malformed)) {
+        try ScheduledFixture(definitions: [contractDefinition(path: malformed)])
     }
     #expect(throws: ActionExecutionError.definitionCapacityExceeded) {
-        try ActionRegistry(definitions: Array(repeating: definition, count: 257))
+        try ScheduledFixture(definitions: Array(repeating: definition, count: 257))
     }
-    let registry = try ActionRegistry(definitions: [definition])
+    let registry = try ScheduledFixture(definitions: [definition])
     let model = try CapabilityRegistry(actions: [
         ActionRegistration(alias: "run", path: contractPath)
     ])
     try registry.validate(capabilities: model)
     let missing = InternalAction(domain: "Fixture", module: "Control", function: "missing")
-    #expect(throws: ActionExecutionError.missingHandler(missing.path.executionIdentifier)) {
+    #expect(throws: ActionExecutionError.missingHandler(missing.path)) {
         try registry.validate(capabilities: model.adding(internalActions: [missing]))
     }
-    #expect(throws: ActionExecutionError.missingHandler(contractPath.executionIdentifier)) {
-        try ActionRegistry().validate(capabilities: model)
+    #expect(throws: ActionExecutionError.missingHandler(contractPath)) {
+        try ScheduledFixture().validate(capabilities: model)
     }
-    #expect(try registry.definition(for: contractPath.executionIdentifier).kind == .finite)
+    #expect(try registry.definition(for: contractPath).kind == .finite)
 }
 
 @Test(.actionCatalog) func assembledAgentCatalogsIncludeInternalActionsForStartupValidation() throws {
@@ -112,14 +112,14 @@ private func contractDefinition(
     let vision = try VisionPerceptionAgent.runtimeCapabilities()
     let catalogs = [assistant, speech, vision]
     let paths = Set(catalogs.flatMap { $0.actions.map(\.path) + $0.internalActions.map(\.path) })
-    #expect(paths.contains(ActionPath(domain: "Speech", module: "Playback", function: "speak")))
-    #expect(!paths.contains(ActionPath(domain: "Avatar", module: "", function: "moveEyes")))
+    #expect(paths.contains(ActionIdentifier(domain: "Speech", module: "Playback", function: "speak")))
+    #expect(!paths.contains(ActionIdentifier(domain: "Avatar", module: "", function: "moveEyes")))
     let visualTools = Set(vision.internalTools.map(\.path))
     #expect(
         ["Avatar.moveEyes", "Camera.showPose", "Camera.performAlbum"].allSatisfy(
             visualTools.contains))
     #expect(visualTools.allSatisfy { !$0.hasPrefix("NexArm.") })
-    let registry = try ActionRegistry(definitions: paths.map { contractDefinition(path: $0) })
+    let registry = try ScheduledFixture(definitions: paths.map { contractDefinition(path: $0) })
     for catalog in catalogs { try registry.validate(capabilities: catalog) }
 }
 
@@ -127,17 +127,17 @@ private func contractDefinition(
     let input = AgentInput(
         id: UUID().uuidString, sessionID: UUID().uuidString, payload: .event("contract"))
     #expect(throws: ActionExecutionError.invalidInvocation) {
-        try ActionInvocation(
+        try FunctionInvocation(
             envelope: OutputEnvelope(
                 source: .assistant, context: input.context, output: .control("finish"), taskScope: input.taskScope))
     }
     let call = ActionCall(actionPath: contractPath, parameters: ["count": "2"])
-    let invocation = try ActionInvocation(
+    let invocation = try FunctionInvocation(
         envelope: OutputEnvelope(
             source: .assistant, context: input.context, output: .actionCall(call), sequence: 7,
             taskScope: input.taskScope))
-    #expect(invocation.call == call.executionRequest.functionRequest)
-    #expect(invocation.channel == "Fixture.Control")
+    #expect(invocation.call == call.functionRequest)
+    #expect(invocation.call.actionPath.nodePath == "Fixture.Control")
     #expect(invocation.testEnvelope.inputID == input.id && invocation.testEnvelope.sequence == 7)
 }
 
@@ -171,7 +171,7 @@ private func contractDefinition(
 }
 
 @Test(.actionCatalog) func presentationRejectsInvalidEmotionBeforeEffects() async throws {
-    let invocation = ActionInvocation(
+    let invocation = FunctionInvocation(
         source: .assistant,
         input: AgentInput(
             id: UUID().uuidString, sessionID: UUID().uuidString, payload: .event("contract")),
@@ -191,9 +191,9 @@ private func contractDefinition(
     let started = ContractGate()
     let release = ContractGate()
     let state = ContractState()
-    let finitePath = ActionPath(domain: "Expression", module: "", function: "express")
-    let setPath = ActionPath(domain: "Expression", module: "", function: "setExpression")
-    let registry = try ActionRegistry(definitions: [
+    let finitePath = ActionIdentifier(domain: "Expression", module: "", function: "express")
+    let setPath = ActionIdentifier(domain: "Expression", module: "", function: "setExpression")
+    let registry = try ScheduledFixture(definitions: [
         contractDefinition(path: finitePath) { _ in
             await started.release()
             await release.wait()
@@ -206,7 +206,7 @@ private func contractDefinition(
     ])
     let scheduler = ChannelScheduler(registry: registry)
     let first = contractInvocation(path: finitePath)
-    let second = try ActionInvocation(
+    let second = try FunctionInvocation(
         envelope: OutputEnvelope(
             source: .assistant,
             context: (AgentInput(
@@ -233,7 +233,7 @@ private func contractDefinition(
 @Test(.actionCatalog) func diagnosticEvictionNeverDiscardsActionsAndEachAdmissionGetsAnID() async throws {
     let state = ContractState()
     let scheduler = ChannelScheduler(
-        registry: try ActionRegistry(definitions: [
+        registry: try ScheduledFixture(definitions: [
             contractDefinition { invocation in await state.commit(id: invocation.executionID) }
         ]),
         diagnosticCapacity: 2)
@@ -261,7 +261,7 @@ private func contractDefinition(
     let cancelled = ContractGate()
     let cleanup = ContractGate()
     let state = ContractState()
-    let registry = try ActionRegistry(definitions: [
+    let registry = try ScheduledFixture(definitions: [
         contractDefinition { _ in
             await state.commit()
             await committed.release()
@@ -302,7 +302,7 @@ private enum ContractFailure: Error, Equatable { case failed }
 
 @Test(.actionCatalog) func handlerFailureKeepsOriginalErrorAndRecordsUnknownEffects() async throws {
     let scheduler = ChannelScheduler(
-        registry: try ActionRegistry(definitions: [
+        registry: try ScheduledFixture(definitions: [
             contractDefinition { _ in
                 throw ContractFailure.failed
             }
@@ -342,15 +342,15 @@ private enum ContractFailure: Error, Equatable { case failed }
                 presentation: ClosureExpressionPort(onSet: { _, _ in await state.setExpression() })
             ).setExpression(invocation: invocation)
         }))
-    let scheduler = ChannelScheduler(registry: try ActionRegistry(definitions: [definition, setter]))
+    let scheduler = ChannelScheduler(registry: try ScheduledFixture(definitions: [definition, setter]))
     let input = AgentInput(
         id: UUID().uuidString, sessionID: UUID().uuidString, payload: .event("expression"))
-    let perform = ActionInvocation(
+    let perform = FunctionInvocation(
         source: .assistant, input: input,
         call: ActionCall(
             actionPath: .init(domain: "Expression", module: "", function: "express"),
             parameters: ["emotion": "smile"]))
-    let set = ActionInvocation(
+    let set = FunctionInvocation(
         source: .assistant, input: input,
         call: ActionCall(
             actionPath: .init(domain: "Expression", module: "", function: "setExpression"),
@@ -372,7 +372,7 @@ private enum ContractFailure: Error, Equatable { case failed }
     let cleanupEntered = ContractGate()
     let cleanupFinished = ContractGate()
     let state = ContractState()
-    let invocation = ActionInvocation(
+    let invocation = FunctionInvocation(
         source: .assistant,
         input: AgentInput(
             id: UUID().uuidString, sessionID: UUID().uuidString, payload: .event("expression")),
@@ -400,7 +400,7 @@ private enum ContractFailure: Error, Equatable { case failed }
 }
 
 @Test(.actionCatalog) func expressionCleanupFailureRetainsBothErrors() async throws {
-    let invocation = ActionInvocation(
+    let invocation = FunctionInvocation(
         source: .assistant,
         input: AgentInput(
             id: UUID().uuidString, sessionID: UUID().uuidString, payload: .event("expression")),
@@ -429,7 +429,7 @@ func actionStoredResultsRetainSubsequentHandlerFailure(_ reported: Bool) async t
         if reported { throw ActionReportedError(.failure(.disconnected)) }
         throw HarnessError.notRunning
     }
-    let executor = ActionExecutor(registry: try ActionRegistry(definitions: [definition]))
+    let executor = FunctionExecutor(registry: try ScheduledFixture(definitions: [definition]))
     let completion = try await executor.execute(invocation)
     guard case .report(let report) = completion else {
         Issue.record("Expected report")
@@ -445,7 +445,7 @@ func actionStoredResultsRetainSubsequentHandlerFailure(_ reported: Bool) async t
         try await invocation.results.record(ActionReport(entries: [.init(path: "first", status: .succeeded)]))
         throw CancellationError()
     }
-    let scheduler = ChannelScheduler(registry: try ActionRegistry(definitions: [definition]))
+    let scheduler = ChannelScheduler(registry: try ScheduledFixture(definitions: [definition]))
     let invocation = contractInvocation()
     try await scheduler.enqueue(invocation: invocation)
     try await scheduler.finish(scope: .input(invocation.context.inputID), source: AgentID(rawValue: "assistant"))
@@ -461,12 +461,12 @@ func actionStoredResultsRetainSubsequentHandlerFailure(_ reported: Bool) async t
 
 @Test(.actionCatalog) func actionDefinitionBudgetOverridesRuntimeDefault() async throws {
     let definition = ActionBinding(
-        path: contractPath.executionIdentifier, displayName: "Timeout fixture",
+        path: contractPath, displayName: "Timeout fixture",
         kind: .finite, completion: "Joined cleanup",
         dynamicTimeout: { _ in
             try ActionExecutionBudget(expected: .zero, timeout: .milliseconds(10))
         }, handler: { _ in try await Task.sleep(for: .seconds(60)) })
-    let executor = ActionExecutor(registry: try ActionRegistry(definitions: [definition]))
+    let executor = FunctionExecutor(registry: try ScheduledFixture(definitions: [definition]))
     let completion = try await executor.execute(contractInvocation())
     guard case .report(let report) = completion else {
         Issue.record("Expected timeout report")
@@ -478,7 +478,7 @@ func actionStoredResultsRetainSubsequentHandlerFailure(_ reported: Bool) async t
 
 @Test(.actionCatalog) func actionDeadlinePreservesChildCauseWithoutBorrowingItsRootMessage() async throws {
     let definition = ActionBinding(
-        path: contractPath.executionIdentifier, displayName: "Timeout cause fixture",
+        path: contractPath, displayName: "Timeout cause fixture",
         kind: .finite, completion: "Joined cleanup",
         dynamicTimeout: { _ in try ActionExecutionBudget(expected: .zero, timeout: .milliseconds(20)) },
         handler: { invocation in
@@ -497,7 +497,7 @@ func actionStoredResultsRetainSubsequentHandlerFailure(_ reported: Bool) async t
                     ]))
             }
         })
-    let executor = ActionExecutor(registry: try ActionRegistry(definitions: [definition]))
+    let executor = FunctionExecutor(registry: try ScheduledFixture(definitions: [definition]))
     guard case .report(let report) = try await executor.execute(contractInvocation()) else {
         Issue.record("Expected timeout report")
         return
@@ -510,7 +510,7 @@ func actionStoredResultsRetainSubsequentHandlerFailure(_ reported: Bool) async t
 
 @Test(.actionCatalog) func schedulerPreservesTerminalChildFailureInsteadOfEarlierSuccessfulReport() async throws {
     let definition = ActionBinding(
-        path: contractPath.executionIdentifier, displayName: "Terminal fixture", kind: .finite,
+        path: contractPath, displayName: "Terminal fixture", kind: .finite,
         completion: "Terminal report",
         completing: { invocation in
             try await invocation.results.record(ActionReport(entries: [.init(path: "motor", status: .succeeded)]))
@@ -521,7 +521,7 @@ func actionStoredResultsRetainSubsequentHandlerFailure(_ reported: Bool) async t
                         details: ["failureDescription": "Native write was not executed"])
                 ]))
         })
-    let scheduler = ChannelScheduler(registry: try ActionRegistry(definitions: [definition]))
+    let scheduler = ChannelScheduler(registry: try ScheduledFixture(definitions: [definition]))
     let invocation = contractInvocation()
     try await scheduler.enqueue(invocation: invocation)
     try await scheduler.finish(scope: .input(invocation.context.inputID), source: AgentID(rawValue: "assistant"))
@@ -541,7 +541,7 @@ func actionStoredResultsRetainSubsequentHandlerFailure(_ reported: Bool) async t
         try await invocation.results.record(ActionReport(entries: [.init(path: "first", status: .succeeded)]))
         throw WriteFailure()
     }
-    let scheduler = ChannelScheduler(registry: try ActionRegistry(definitions: [definition]))
+    let scheduler = ChannelScheduler(registry: try ScheduledFixture(definitions: [definition]))
     let invocation = contractInvocation()
     try await scheduler.enqueue(invocation: invocation)
     try await scheduler.finish(scope: .input(invocation.context.inputID), source: AgentID(rawValue: "assistant"))
@@ -559,7 +559,7 @@ func actionStoredResultsRetainSubsequentHandlerFailure(_ reported: Bool) async t
 @Test(.actionCatalog) func closedEyeExpressionUsesRealFiniteAndPersistentActions() async throws {
     let input = AgentInput(
         id: UUID().uuidString, sessionID: UUID().uuidString, payload: .event("close eyes"))
-    func invocation(_ function: String, emotion: String = "closed") -> ActionInvocation {
+    func invocation(_ function: String, emotion: String = "closed") -> FunctionInvocation {
         .init(
             source: .assistant, input: input,
             call: .init(

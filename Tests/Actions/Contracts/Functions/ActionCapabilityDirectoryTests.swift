@@ -241,12 +241,16 @@ extension ActionTreePrompt {
         #expect(!(try mount.markdown()).contains("**Instructions**"))
     }
 
-    @Test @MainActor func sessionDictionaryUsesTheCommonStateProjection() async throws {
+    @Test @MainActor func globalStateUsesTheCommonProjection() async throws {
         let global = ReadOnlyAppState<[String: String]>(
             path: .init(domain: "", module: "", function: "GlobalState"),
             doc: "Caller cache.", schema: .map(.string)
         ) { values in .init(facts: try JSONEncoder().encode(values)) }
-        let root = try ActionCapabilityNode(path: "", summary: "System", sessionState: global)
+        let root = try ActionCapabilityNode(path: "", summary: "System", globalStateProjection: global)
+        #expect(throws: ActionCapabilityError.invalidNode("")) {
+            try ActionCapabilityNode(
+                path: "", summary: "System", states: [global.bound(to: [:])], globalStateProjection: global)
+        }
         let mount = try Presentation(root: root)
         let values = ["task": "one", "mood": "two"]
         for (view, expected) in [(try mount.view(), [:]), (try mount.view(globalState: values), values)] {
@@ -272,7 +276,8 @@ extension ActionTreePrompt {
             return .init(facts: Data())
         }
         let root = try ActionCapabilityNode(
-            path: "", summary: "System", actions: [wait], children: fixture.tree().children, sessionState: global)
+            path: "", summary: "System", actions: [wait], children: fixture.tree().children,
+            globalStateProjection: global)
         #expect(root.actionCount == 3 && root.stateCount == 3)
         let restricted = try Presentation(root: root)
         let view = try restricted.view()

@@ -2,7 +2,7 @@ import Foundation
 
 /// A bound node in the host's installed capability directory. The root has the empty path.
 /// Static assets stay in the app bundle. State readers retain the executing service.
-public struct ActionCapabilityNode: Sendable {
+public final class ActionCapabilityNode: Sendable {
     public enum LeafKind: Sendable { case action, state }
 
     public let path: String
@@ -14,19 +14,19 @@ public struct ActionCapabilityNode: Sendable {
     public let events: [BoundNodeEvent]
     public let states: [BoundAppState]
     public let instructions: [String: String]
-    public let children: [Self]
+    public let children: [ActionCapabilityNode]
     /// Available declarations in this entire subtree, independent of any caller selection.
     public let actionCount: Int
     public let stateCount: Int
-    /// A root State whose value the caller supplies at projection, such as the session dictionary.
-    public let sessionState: ReadOnlyAppState<[String: String]>?
+    /// A root State whose value the caller supplies at projection, such as GlobalState.
+    public let globalStateProjection: ReadOnlyAppState<[String: String]>?
     public let requiredChildren: Set<String>
 
     public init(
         path: String, summary: String, localizedSummaries: [String: String] = [:], descriptions: [String: String] = [:],
         actions: [ActionDeclaration] = [], states: [BoundAppState] = [], events: [BoundNodeEvent] = [],
-        instructions: [String: String] = [:], children: [Self] = [], requiredChildren: Set<String> = [],
-        sessionState: ReadOnlyAppState<[String: String]>? = nil,
+        instructions: [String: String] = [:], children: [ActionCapabilityNode] = [], requiredChildren: Set<String> = [],
+        globalStateProjection: ReadOnlyAppState<[String: String]>? = nil,
         actionTranslations: [String: [String: ActionTranslation]] = [:]
     ) throws {
         let parts = path.split(separator: ".", omittingEmptySubsequences: false)
@@ -40,7 +40,7 @@ public struct ActionCapabilityNode: Sendable {
                 $0.path == prefix + $1 && ActionIdentifier.validName($1, allowDots: false)
             })
         else { throw ActionCapabilityError.invalidNode(path) }
-        guard sessionState == nil || path.isEmpty,
+        guard globalStateProjection == nil || path.isEmpty,
             Set(actions.map(\.path)).count == actions.count,
             Set(states.map(\.declaration.path)).count == states.count
         else { throw ActionCapabilityError.invalidNode(path) }
@@ -53,11 +53,14 @@ public struct ActionCapabilityNode: Sendable {
             try state.declaration.validateDocumentation()
             for localized in state.translations.values { try localized.validateDocumentation() }
         }
-        if let sessionState {
-            try sessionState.declaration.validateDocumentation()
-            for localized in sessionState.translations.values { try localized.validateDocumentation() }
+        if let globalStateProjection {
+            guard !states.contains(where: { $0.declaration.path == globalStateProjection.declaration.path }) else {
+                throw ActionCapabilityError.invalidNode(path)
+            }
+            try globalStateProjection.declaration.validateDocumentation()
+            for localized in globalStateProjection.translations.values { try localized.validateDocumentation() }
         }
-        self.sessionState = sessionState
+        self.globalStateProjection = globalStateProjection
         self.path = path
         self.descriptions = descriptions
         self.localizedSummaries = localizedSummaries
@@ -68,12 +71,12 @@ public struct ActionCapabilityNode: Sendable {
         self.instructions = instructions
         self.children = children.sorted { $0.path < $1.path }
         actionCount = actions.count + children.reduce(0) { $0 + $1.actionCount }
-        stateCount = states.count + (sessionState == nil ? 0 : 1) + children.reduce(0) { $0 + $1.stateCount }
+        stateCount = states.count + (globalStateProjection == nil ? 0 : 1) + children.reduce(0) { $0 + $1.stateCount }
         self.requiredChildren = requiredChildren
     }
 
     /// A business Action has a terminal directory entry at its canonical transport path.
-    public init(action: ActionDeclaration, instructions: [String: String] = [:]) throws {
+    public convenience init(action: ActionDeclaration, instructions: [String: String] = [:]) throws {
         try action.validate()
         try self.init(
             path: action.path.description, summary: action.path.function, actions: [action],
@@ -86,16 +89,16 @@ public struct ActionCapabilityNode: Sendable {
         summaries: [String: String] = [:], localizedSummaries: [String: [String: String]] = [:],
         descriptions: [String: [String: String]] = [:],
         instructions: [String: [String: String]] = [:]
-    ) throws -> [Self] {
+    ) throws -> [ActionCapabilityNode] {
         guard ActionIdentifier.validName(app, allowDots: false),
             actions.allSatisfy({ $0.path.domain == app }),
             states.allSatisfy({
                 $0.declaration.path.domain == app && $0.declaration.path.isValid
             })
         else { throw ActionCapabilityError.invalidNode(app) }
-        var children: [String: [Self]] = [:]
+        var children: [String: [ActionCapabilityNode]] = [:]
         var branches = Set<String>()
-        func insert(_ leaf: Self, at identifier: ActionIdentifier) {
+        func insert(_ leaf: ActionCapabilityNode, at identifier: ActionIdentifier) {
             let module = identifier.module.isEmpty ? app : app + "." + identifier.module
             children[module, default: []].append(leaf)
             var prefix = app
@@ -116,12 +119,13 @@ public struct ActionCapabilityNode: Sendable {
         }
         for action in actions {
             insert(
-                try Self(action: action, instructions: instructions[action.path.description] ?? [:]), at: action.path)
+                try ActionCapabilityNode(action: action, instructions: instructions[action.path.description] ?? [:]),
+                at: action.path)
         }
         for state in states {
             let id = state.declaration.path
             insert(
-                try Self(
+                try ActionCapabilityNode(
                     path: id.description, summary: id.function, states: [state],
                     instructions: instructions[id.description] ?? [:]), at: id)
         }
@@ -129,7 +133,7 @@ public struct ActionCapabilityNode: Sendable {
         for path in branches.sorted(by: >) {
             guard let dot = path.lastIndex(of: ".") else { throw ActionCapabilityError.invalidNode(path) }
             let module = String(path.dropFirst(app.count + 1))
-            let node = try Self(
+            let node = try ActionCapabilityNode(
                 path: path,
                 summary: localizedSummaries[path]?["en"] ?? summaries[module]
                     ?? String(path[path.index(after: dot)...]),
@@ -149,7 +153,7 @@ public struct ActionCapabilityNode: Sendable {
         return nil
     }
 
-    public func visit(_ body: (Self) throws -> Void) rethrows {
+    public func visit(_ body: (ActionCapabilityNode) throws -> Void) rethrows {
         try body(self)
         for child in children { try child.visit(body) }
     }

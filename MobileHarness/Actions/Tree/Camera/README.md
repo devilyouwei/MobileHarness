@@ -10,6 +10,8 @@ The capture guide distinguishes opening the preview from requesting a photo. For
 
 ## Public interface and ownership
 
+The finite photo task retains the capture owner during execution. Presentation completion holds a weak reference and checks the preview ID before updating the receipt.
+
 CameraActionApp is the only public Node for this App. Its annotated instance methods expose direct `Camera.member` addresses. Loading `Camera` exposes its direct Actions and States, with no intermediate module. Private implementation services receive the same injected business/native owners and retain their original resource, cancellation and cleanup responsibilities. They publish no second Node or declaration catalog.
 
 ```mermaid
@@ -32,6 +34,8 @@ flowchart TD
 ```
 
 ## Published members
+
+The native performAlbum Tool consumes an attached album operation. PhotoAlbumInvocation completes it through the installed album service.
 
 Actions: `Camera.savePhoto`, `Camera.saveAllPhotos`, `Camera.takePhoto`, `Camera.retry`, `Camera.open`, `Camera.close`, `Camera.flip`, `Camera.configure`, `Camera.loadPreviewImage`, `Camera.unloadPreviewImage`, `Camera.startRecording`, `Camera.stopRecording`, `Camera.saveVideo`, `Camera.ignoreVideo`, `Camera.openVision`, `Camera.closeVision`, `Camera.retryVision`, `Camera.flipVision`, `Camera.showPose`.
 
@@ -57,7 +61,7 @@ CameraActionApp delegates capture configuration and preview selection to its bou
 
 Camera owns capture, cached previews and disposition. CameraActionApp binds capture, recording, vision and pose Actions under `Camera`, alongside the private `Camera.performAlbum` Tool. CameraExecutionEndpoint validates invocation scope; CameraCoordinator owns native capture and CameraPreviewStore owns temporary image state.
 
-Gateway delivers calls to registered functions. Agents chooses requests and policy, and App injects the foundation capabilities and manages the root lifecycle. Camera consumes FunctionContracts and selected foundation interfaces. Its implementation compiles in the Actions target.
+The Actions execution port dispatches registered calls. Agents choose requests and policy, and App injects the foundation capabilities and manages the root lifecycle. Camera consumes FunctionContracts and selected foundation interfaces. Its implementation compiles in the Actions target.
 
 ### Files
 
@@ -75,14 +79,14 @@ Gateway delivers calls to registered functions. Agents chooses requests and poli
 | [CameraPreviewStore.swift](Preview/CameraPreviewStore.swift) | Original image catalog, latest and explicit selections, analysis image preparation and batch save |
 | [CameraRuntimePorts.swift](CameraRuntimePorts.swift) | Injected resource arbitration interface and runtime dependencies; perception connections are supplied by App composition |
 | [CameraStorageFactory.swift](Media/CameraStorageFactory.swift) | Repository injection and photo retention policy selection |
-| [CameraCaptureWorkflow.swift](Capture/CameraCaptureWorkflow.swift) | PhotoDispositionWorkflow preserves committed saves alongside cue failures. Recording reuses the canonical open Action, stops on preparation failure and returns the actual recording receipt. |
+| [CameraCaptureWorkflow.swift](Capture/CameraCaptureWorkflow.swift) | Capture uses the generated Camera open request. PhotoDispositionWorkflow preserves committed saves alongside cue failures. Recording reuses the canonical open Action, stops on preparation failure and returns the actual recording receipt. |
 | [CameraCaptureCommands.swift](Capture/CameraCaptureCommands.swift) | Argument validation, capability calls and completion values |
 | [CameraVideoCommands.swift](Capture/CameraVideoCommands.swift) | Recording and video disposition commands |
 | [PhotoAlbumService.swift](Media/PhotoAlbumService.swift) | Private album request binding and service |
 
 ### State, completion and cleanup
 
-CameraCoordinator owns native demand/leases; CameraPhotoSession joins capture and display feedback. CameraPreviewStore owns temporary bytes/selections/disposition. Persistent album storage is bounded to 1,024 files and 2 GiB and cannot evict collected media. Background joins native work without deleting shared previews.
+CameraCoordinator owns native demand/leases; CameraPhotoSession joins capture and display feedback and uses the generated Avatar playCue request for save feedback. CameraPreviewStore owns temporary bytes/selections/disposition. Persistent album storage is bounded to 1,024 files and 2 GiB and cannot evict collected media. Background joins native work without deleting shared previews.
 
 ### Interface and completion
 
@@ -137,7 +141,7 @@ CameraCoordinator.stateSnapshot reports capture and vision intent, lens control 
 
 ### Execution ownership and lifecycle
 
-ActionsContainer retains the camera and native cleanup. CameraExecutionEndpoint checks business/session state, not role names. CameraInteractionWorkflow is an Actions-owned UI request facade with one worker; shutdown closes admission, cancels and joins it. CaptureActivityEvent remains a camera-owned event. App supplies resource/perception collaboration through neutral ports. Album attachments use the generic per-request slot; Agents authorizes the caller before Gateway admission.
+ActionsContainer retains the camera and native cleanup. CameraExecutionEndpoint checks business/session state, not role names. CameraInteractionWorkflow is an Actions-owned UI request facade with one worker; shutdown closes admission, cancels and joins it. CaptureActivityEvent remains a camera-owned event. App supplies resource/perception collaboration through neutral ports. Album attachments use the generic per-request slot; Agents authorizes the caller before Tool execution.
 
 ### Passive inspection
 
@@ -159,7 +163,7 @@ Lens control is admitted by the same UI presentation projection used by buttons:
 
 Window lifecycle begin/end gates lens requests across real presentation completion. Beginning a transition joins an admitted native worker; closing rejects a busy photo session, while minimize/open/settings keep their explicit busy checks. At most one demand mutation and one native worker are admitted; excess requests fail rather than queue. Cancellation/background invalidates capture revision and UI generation. Presentation does not acknowledge photo success.
 
-CameraInteractionWorkflow maps typed UI intent through VisionPerception and Gateway into fixed Capture, Video or Perception functions. No UI callback directly starts/stops/switches native capture.
+CameraInteractionWorkflow maps typed UI intent through VisionPerception into fixed Camera Tools for capture, video and perception. No UI callback directly starts/stops/switches native capture.
 
 System permission prompts can invalidate the active scene's request generation. The interaction facade reports cancelled/stale/unavailable requests as explicit retry guidance, preserves committed photo saves, and never exposes UI request enum codes as user-facing errors. It does not automatically replay the interrupted operation.
 
@@ -227,6 +231,6 @@ Camera.presentation projects retained controls, recording and lens presentation.
 
 CameraPerception controls background visual demand. PoseDisplay sends camera-owned pose overlays through CameraPosePresenter. Gaze commands belong to the Avatar App. The receiving endpoint checks frame identity, session and sequence. Camera preview can continue when pose inference fails.
 
-PoseOverlay encodes each joint as three integers. Coordinates use ten-thousandths of the image dimensions and confidence uses thousandths. The action validates rotation, timestamp, payload size and the 17 joints per detected person. An empty people array clears the overlay. Timing statistics describe inference and queueing before the renderer receives the result.
+[PoseOverlayPayload](Preview/PoseOverlayPayload.swift) encodes overlays for [Vision](../Vision/README.md). CameraPosePresenter unwraps the matching opaque frame handle. PoseOverlay encodes each joint as three integers. Coordinates use ten-thousandths of the image dimensions and confidence uses thousandths. The action validates rotation, timestamp, payload size and the 17 joints per detected person. An empty people array clears the overlay. Timing statistics describe inference and queueing before the renderer receives the result.
 
 [PoseDisplay.showPose](Preview/PoseDisplayCommands.swift) accepts at most 3,000 UTF-8 bytes and six people. Rotation must be a quarter-turn index from 0 to 3. Each coordinate must be within −10,000 to 20,000 and each confidence within 0 to 1,000. A malformed joint or invalid timing statistic rejects the entire update before presentation.

@@ -1,3 +1,4 @@
+import Actions
 import AgentCore
 import Foundation
 import ModelKit
@@ -15,7 +16,8 @@ extension AssistantChatWorker {
         tree: String = ""
     ) async throws -> String {
         try State.systemPrompt(
-            capabilities, tasks: tasks, communication: communication, displayName: try await wakeIdentity().name,
+            capabilities, tasks: tasks, communication: communication,
+            displayName: try await wakeNames?.read(Speech.WakeName.States.profile).name,
             tree: tree)
     }
 
@@ -68,6 +70,7 @@ extension AssistantChatWorker {
                 }
                 try context.transitionWork(input.id, to: .running)
             }
+            let modelCapabilities: CapabilityRegistry
             if let tasks = decision.state.taskState {
                 guard
                     tasks.activeTaskID == nil || tasks.taskID(for: input.id) == tasks.activeTaskID
@@ -75,15 +78,12 @@ extension AssistantChatWorker {
                     throw CommunicationError.scopeClosed
                 }
                 modelCapabilities = try currentActionRegistry(session: input.sessionID)
+            } else {
+                modelCapabilities = descriptor.capabilities
             }
             let dynamicSystem = try await namedSystemPrompt(
                 modelCapabilities, tasks: decision.state.taskState, communication: communicationPolicy)
-            let dynamicTools: [ChatToolDefinition] =
-                await chat.supportsToolCalls && !usesActionTree
-                ? try modelCapabilities.tools.compactMap { registration in
-                    guard let definition = registration.definition else { return nil }
-                    return try ChatToolDefinition(declaration: JSONEncoder().encode(definition))
-                } : []
+            let dynamicTools = try await providerCatalog?.definitions(for: modelCapabilities, using: chat) ?? []
             let request: ChatRequest
             if let resumed {
                 request = try await resumedRequest(
@@ -200,14 +200,11 @@ extension AssistantChatWorker {
         currentOrdinal = parked.ordinal
         budget = parked.budget
         requestCatalog = parked.catalog
-        modelCapabilities = parked.capabilities
-        roundCoordinator = parked.coordinator
         if parked.cancelled { try await settleCancelledCalls(&parked, roundID: key) }
         roundCalls = parked.calls
         roundReceipt = parked.receipt
         resultBytes = parked.resultBytes
         generationFinishReason = parked.finishReason
-        ephemeralImageIDs = parked.imageIDs
         let next = try await completeRound(
             parked.initial, input: input, using: parked.chat,
             text: parked.text, userIntent: parked.userIntent,
@@ -354,19 +351,18 @@ extension AssistantChatWorker {
 
     /// Projects the published Action tree and current State into the request messages and system prompt.
     private func actionTreeRequest(
-        publication: AgentActionSessions.Publication, messages: [ChatMessage], userIntent: String,
+        publication: PromptTree.Publication, messages: [ChatMessage], userIntent: String,
         input: AgentInput, catalog: CapabilityRegistry, context decisionContext: AgentContext<State>,
         chat: any ChatCapability
-    ) async throws -> (messages: [ChatMessage], statePaths: [String]) {
-        guard let actionSessions else { throw CommunicationError.invalidPayload }
+    ) async throws -> (messages: [ChatMessage], statePaths: [String], imageIDs: Set<String>) {
+        guard let promptRegistry else { throw CommunicationError.invalidPayload }
         let tree = try await AgentChatContextBuilder.actionTreeProjection(
-            from: actionSessions, publication: publication,
+            from: promptRegistry.snapshot(of: publication),
             messages: messages, user: userIntent,
             mediaTemplates: AgentPrompts.load(role: State.configurationName, asset: "StateMedia.json"),
             supportsImages: await chat.supportsImages, supportsAudioInput: await chat.supportsAudioInput)
-        requestActionContext = (publication, tree.manifest)
+        requestPublication = (publication, tree.manifest)
         var stateMessages = tree.messages
-        ephemeralImageIDs = tree.ephemeralImageIDs
         var block = tree.stateMedia
         if let waiting = inputInteractions[input.id]?.first(where: {
             AgentTaskMessaging.isPeer($0.scope.executor)
@@ -387,7 +383,7 @@ extension AssistantChatWorker {
             catalog, tasks: decisionContext.state.taskState, communication: communicationPolicy,
             tree: tree.markdown)
         stateMessages[0] = .init(role: .system, content: block.isEmpty ? system : system + "\n" + block)
-        return (stateMessages, tree.statePaths)
+        return (stateMessages, tree.statePaths, tree.ephemeralImageIDs)
     }
 
     /// Carries only the Action observation into later rounds. Live Actions State is re-sampled on each dispatch.
@@ -409,9 +405,20 @@ extension AssistantChatWorker {
         _ request: ChatRequest, input: AgentInput, roundID: String, using chat: any ChatCapability
     ) async throws -> (text: String, error: (any Error)?) {
         do {
-            return (try await collect(request, input: input, roundID: roundID, using: chat), nil)
+            let collection = Task { try await collect(request, input: input, roundID: roundID, using: chat) }
+            collectingRound = collection
+            defer { collectingRound = nil }
+            let text = try await withTaskCancellationHandler {
+                try await collection.value
+            } onCancel: {
+                collection.cancel()
+            }
+            return (text, nil)
         } catch is CancellationError {
             try Task.checkCancellation()
+            if let end = roundReceipt, end.reason == .failed {
+                throw CapabilityError.unavailable(end.failure ?? "Round execution failed")
+            }
             guard lifecycle == .running, try await !allowsChat() else { throw CancellationError() }
             // The gate closed after execution lanes opened. Settle those lanes without a new turn.
             generationFinishReason = "quiet"
@@ -431,6 +438,23 @@ extension AssistantChatWorker {
         }
     }
 
+    private func openRound(_ id: String, input: AgentInput) async throws {
+        let signal = AsyncThrowingStream<Void, any Error>.makeStream(bufferingPolicy: .bufferingOldest(1))
+        openingRound = signal.continuation
+        defer {
+            signal.continuation.finish()
+            openingRound = nil
+        }
+        guard emit(.roundStarted(id), for: input) else {
+            executionRoundSources[id] = nil
+            throw HarnessError.queueFull
+        }
+        var iterator = signal.stream.makeAsyncIterator()
+        guard try await iterator.next() != nil else { throw CancellationError() }
+        try Task.checkCancellation()
+        guard roundReceipt == nil, roundID == id else { throw CommunicationError.scopeClosed }
+    }
+
     func executeRound(
         _ initial: ChatRequest, input: AgentInput, using chat: any ChatCapability,
         inputText suppliedText: String?, actionObservations: String?, userIntent: String, protectedSuffixCount: Int
@@ -448,35 +472,34 @@ extension AssistantChatWorker {
             let roundID = UUID().uuidString
             self.roundID = roundID
             roundReceipt = nil
-            roundCoordinator = AgentRoundCoordinator(id: roundID, taskID: input.id)
             generationFinishReason = nil
             let decisionContext = try await contextRepository.snapshot()
-            let publication = usesActionTree ? try prepareActionPublication(session: input.sessionID) : nil
-            let catalog = try publication.map { try actionRegistry(for: $0.view) } ?? modelCapabilities
+            let publication = try prepareActionPublication(session: input.sessionID)
+            let catalog = try publication.map { try actionRegistry(for: $0.view) } ?? descriptor.capabilities
             requestCatalog = catalog
-            requestActionContext = nil
             var stateMessages = request.messages
             if let actionObservations {
                 stateMessages.append(.init(role: .system, content: actionObservations))
             }
             var requestedStates: [String]?
-            ephemeralImageIDs.removeAll()
-            if usesActionTree, let publication {
+            var protectedImages: Set<String> = []
+            if let publication {
                 let projection = try await actionTreeRequest(
                     publication: publication, messages: stateMessages, userIntent: userIntent, input: input,
                     catalog: catalog, context: decisionContext, chat: chat)
                 requestedStates = projection.statePaths
+                protectedImages = projection.imageIDs
                 stateMessages = projection.messages
             }
             let providerMessages = try AgentChatContextBuilder.retainingRecent(
                 stateMessages, preservingUser: userIntent,
                 protectedSuffixCount: protectedSuffixCount + (stateMessages.count - request.messages.count),
-                protectedImageIDs: ephemeralImageIDs)
+                protectedImageIDs: protectedImages)
             let providerRequest = try ChatRequest(
                 messages: providerMessages,
                 context: request.context,
                 maximumOutputTokens: request.maximumOutputTokens, temperature: request.temperature,
-                tools: usesActionTree ? [] : request.tools
+                tools: request.tools
             )
             var historyRequest = AssistantModelRequest(
                 id: roundID, input: inputText,
@@ -491,22 +514,24 @@ extension AssistantChatWorker {
             try await requireChatAdmission()
             guard executionRoundSources.count < 128 else { throw HarnessError.queueFull }
             executionRoundSources[roundID] = input.context
-            guard emit(.roundStarted(roundID), for: input) else {
-                executionRoundSources[roundID] = nil
-                throw HarnessError.queueFull
-            }
+            try await openRound(roundID, input: input)
             let (text, generationError) = try await collectRoundText(
                 providerRequest, input: input, roundID: roundID, using: chat)
+            // Fence further effects before suspending on history or budget persistence.
+            if generationError != nil, roundReceipt == nil, !emit(.roundAborted(roundID), for: input) {
+                throw HarnessError.queueFull
+            }
             try await conversations.finishModelRequest(
                 input.id, reason: generationError == nil ? generationFinishReason : "error",
                 error: generationError.map { Self.failureDescription($0) })
-            try roundCoordinator?.seal()
             let completedBudget = budget
             try await contextRepository.update {
                 if let completedBudget { try $0.recordBudget(completedBudget, for: input.id) }
                 try $0.transitionWork(input.id, to: .awaitingFeedback)
             }
-            guard emit(.roundFinished(roundID), for: input) else { throw HarnessError.queueFull }
+            if generationError == nil, roundReceipt == nil, !emit(.roundFinished(roundID), for: input) {
+                throw HarnessError.queueFull
+            }
             let settledRequest = try settledRequest(
                 initial, actionObservations: actionObservations, userIntent: userIntent,
                 protectedSuffixCount: protectedSuffixCount)
@@ -516,10 +541,9 @@ extension AssistantChatWorker {
                     input: input, initial: settledRequest, text: text, userIntent: userIntent, chat: chat,
                     generationError: generationError, ordinal: currentOrdinal, budget: budget,
                     requestTaskID: decisionContext.state.taskState?.activeTaskID,
-                    catalog: requestCatalog, capabilities: modelCapabilities,
-                    coordinator: roundCoordinator, calls: roundCalls, receipt: roundReceipt, resultBytes: resultBytes,
+                    catalog: catalog,
+                    calls: roundCalls, receipt: roundReceipt, resultBytes: resultBytes,
                     finishReason: generationFinishReason,
-                    imageIDs: ephemeralImageIDs,
                     language: AgentPrompts.language)
                 scheduleSettlement(roundID)
                 throw RoundSuspended()
@@ -542,17 +566,17 @@ extension AssistantChatWorker {
         var generationError = initialError
         guard let completedRoundID = roundID else { throw CommunicationError.scopeClosed }
         if let failure = roundReceipt?.failure {
-            guard let previous = generationError, roundCalls.allSatisfy({ $0.result != nil }) else {
+            guard let previous = generationError else {
                 throw CapabilityError.invalidRequest(failure)
             }
             generationError = AssistantChatRoundFailure(cause: previous, cleanup: failure)
         }
-        guard roundCalls.allSatisfy({ $0.result != nil }) else {
+        guard generationError != nil || roundCalls.allSatisfy({ $0.result != nil }) else {
             throw CapabilityError.invalidRequest("Round sealed with missing execution feedback")
         }
         let journal = try JSONSerialization.data(
-            withJSONObject: roundCalls.map { call -> [String: Any] in
-                guard let result = call.result else { throw CommunicationError.invalidPayload }
+            withJSONObject: roundCalls.compactMap { call -> [String: Any]? in
+                guard let result = call.result else { return nil }
                 var record: [String: Any] = [
                     "callID": call.id, "path": call.path, "protocol": call.tool ? "tool" : "action",
                     "requiresReasoning": !isInternalRuntimeCall(call) && result.requiresReasoning,
@@ -608,17 +632,12 @@ extension AssistantChatWorker {
                     content: try AgentChatContextBuilder.nativeToolObservation(result, rejection: call.rejection),
                     toolCallID: native.id))
         }
-        do {
-            messages += try await observations(
-                roundCalls.compactMap { call in
-                    guard !isInternalRuntimeCall(call), let result = call.result, result.requiresReasoning else {
-                        return nil
-                    }
-                    return AssistantChatObservation(path: call.path, result: result)
-                }, input, chat)
-        } catch {
-            try Task.checkCancellation()
-            throw error
+        if let providerCatalog {
+            let results = roundCalls.compactMap { call -> (path: String, result: ToolResult)? in
+                guard call.modelGenerated, let result = call.result, result.requiresReasoning else { return nil }
+                return (call.path, result)
+            }
+            messages += try await providerCatalog.continuation(for: results, input: input, using: chat)
         }
         let additions = messages.dropFirst(request.messages.count)
         roundSuffixCount = max(1, additions.count)

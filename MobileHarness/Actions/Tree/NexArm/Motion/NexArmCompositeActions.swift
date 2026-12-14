@@ -62,9 +62,6 @@ public enum NexArmGesture: Sendable, CaseIterable {
         default: nil
         }
     }
-    public func headFrames(center: [Int]) throws -> [TestFrame] {
-        try NexArmSimpleActions.sweeps(self, home: center)
-    }
     public var lockedMotors: Set<Int> { motorID.map { [$0] } ?? Set(1...5) }
 
     static func homeFrame(milliseconds: Int) throws -> TestFrame {

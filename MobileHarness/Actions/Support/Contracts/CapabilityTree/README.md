@@ -2,7 +2,7 @@
 
 [Development guide](../../../AGENTS.md) · [Function contracts](../README.md)
 
-This directory owns the installed capability tree and the stateless interfaces that callers use to browse it, project a selection, sample State, render prompts and verify calls. Actions keeps no caller state here. Selections, retention, usage counts, GlobalState values and model budgets belong to the caller. The Agents implementation is described in [Agent context](../../../../Agents/Support/Context/README.md).
+The directory and its descriptors have stable reference identity per installation. [PromptSelection](PromptSelection.swift) stores startup and dynamic selections, usage and incremental reference counts for one [PromptTree](../../../PromptTree.swift). The directory remains independent of every caller. Collapsed ancestors use an index of visible children in installation order. Expanded nodes present their immediate discovery summaries. See [Agent context](../../../../Agents/Support/Context/README.md) for role ownership.
 
 | File | Responsibility |
 | --- | --- |
@@ -14,13 +14,17 @@ This directory owns the installed capability tree and the stateless interfaces t
 
 ## Installed tree
 
+Privileged callers use children(of:language:after:limit:) for pages of 1 to 128 direct children in installation order. A cursor is valid only with its original directory, parent and language. The catalog(at:scope:language:maximumBytes:) export returns static documentation and guides within one combined UTF-8 budget or throws promptCapacity. Neither operation reads State. Role callers use their mapped views and published manifests.
+
+ActionCapabilityDirectory builds a path index, parent offsets, member descriptors, State lookup and required-child and leaf indexes once per installation. NodeRef carries a generation and an offset. ActionMemberRef identifies an Action in that generation. An old reference cannot select a replacement binding. Canonical paths remain stable across installations. The view shares the immutable member index and preserves localized declarations. Its docs and instructions operations accept current, children and subtree scopes. Static documentation uses a 256 KiB default output limit and performs no State sampling.
+
 `ActionCapabilityNode` stores an immutable tree. The shared module builder groups host-bound declarations by App and module, including State-only branches. Most shipped Apps use empty `member.module` addresses, so this builder creates direct `App.member` leaves. Editor.Files owns file operations. Speech.Playback and Speech.Detection own playback and diagnostic observations. Settings.Bluetooth, Settings.Models and Settings.Provider own peripheral connections, model inventory and confirmed cloud settings. Each business Action or State reader is a terminal node at its canonical path. System commands and the GlobalState reader live directly at the root.
 
-Each Node stores immutable `actionCount` and `stateCount` totals for its direct declarations and every descendant. `stateCount` includes the root session State when present. State readers, fields and media are never evaluated for counting. A selection changes visibility, not the available subtree inventory.
+Each Node stores immutable `actionCount` and `stateCount` totals for its direct declarations and every descendant. `stateCount` includes the root GlobalState when present. State readers, fields and media are never evaluated for counting. A selection changes visibility, not the available subtree inventory.
 
-The root may declare `sessionState`, a State whose value the caller supplies at projection. System uses it for the GlobalState dictionary. `requiredChildren` name children that always follow their parent's presentation. A host can make an App permanently visible by marking it required at the root.
+The root may declare `globalStateProjection`, a State whose value the caller supplies at projection. System uses it for the GlobalState dictionary. A second State with the same path fails installation. `requiredChildren` name children that always follow their parent's presentation. A host can make an App permanently visible by marking it required at the root.
 
-The module builder also retains Event-only branches. Inspect events on the owner for canonical paths, payload metatypes and delivery policies. Calling listen with an EventKey checks the registered payload type and returns a typed stream. A canonical string returns an erased Sendable stream. Both resolve only within the receiving subtree. Event declarations add no callable leaves, State readers or manifest entries. See [Node events](../README.md#node-events).
+The module builder also retains Event-only branches. Inspect events on the owner for canonical paths, payload metatypes and delivery policies. Calling listen with a NodeEventKey checks the registered payload type and returns a typed stream. A canonical string returns an erased Sendable stream. Both resolve only within the receiving subtree. Event declarations add no callable leaves, State readers or manifest entries. See [Node events](../README.md#node-events).
 
 ## Directory interface
 
@@ -31,7 +35,7 @@ The module builder also retains Event-only branches. Inspect events on the owner
 | `node(at:)`, `isRequiredChild(_:)`, `isMediaState(_:)` | Browse the installed tree independent of any selection. Unknown paths throw `unknownNode`. |
 | `footprint(of:)` | Nodes a path or selection makes visible and expanded. Callers use footprints for residency and usage credit. |
 | `project(_:language:translations:globalState:)` | One localized `ActionCapabilityView` for a selection. |
-| `readState(path:globalState:)` | Read one installed State whether or not any selection presents it. |
+| `readState(path:globalState:)` | Package inspection can read one installed State independently of prompt selection. Public clients use typed State keys. |
 | `markdown(_:…)`, `measure(_:…sampledStateBytes:)` | Render without State values, or count UTF-8 bytes using previously sampled sizes. Neither reads State. |
 | `snapshot(_:…)` | Project, read each presented State once and render. Cancellation stops sampling. |
 
@@ -49,6 +53,8 @@ The view selects optional workflow text with exact-language selection and Englis
 
 ## Manifest and verification
 
+resolve verifies the actual arguments before constructing a ResolvedAction. It carries the installed member, execution route and lexical boundary. The FunctionRequest retains this member until preparation. The Agent cannot set an execution owner or select a Channel through XML.
+
 Every rendering returns an `ActionCallManifest` frozen with its text. It lists the Nodes, Actions and States it presented. Each Node entry records whether it was expanded and the bytes of its own section, excluding child sections; the section sizes sum to the rendering size. Each Action and State entry records its owning Node section and its own bytes.
 
 `verify(_:scope:)` checks a resolved `FunctionRequest` against the presented declarations without reading any caller state. It rejects an Action absent from the manifest, an opening or closing phase for an Action without paired form, arguments on a closing phase, missing required arguments, undeclared arguments, and values that do not parse as the declared scalar type or are not among its accepted literals. XML attributes are verified as text; native Tool arguments may also carry typed scalars.
@@ -58,7 +64,7 @@ Every rendering returns an `ActionCallManifest` frozen with its text. It lists t
 `ActionCapabilitySnapshot` freezes one selection, its view, one pass of State samples and the rendered prompt and manifest. `markdown(_:)` and `measure(_:)` accept `.all`, `.subtrees` or another `.selection`. Subtree queries return visible paths in tree order, render overlapping paths once and preserve the snapshot's language, options and byte budget. A visible collapsed Node returns its heading, summary and expansion status. A hidden or unknown subtree throws `unknownNode`, an empty list returns empty text, and the empty root path selects System. A `.selection` scope re-renders another selection with the same samples, for example a budget-reduced request. Measurement uses the same renderer in counting mode and performs no State I/O.
 
 ```swift
-let directory = try actions.capabilityDirectory()
+let directory = try actions.installedTree().directory
 let snapshot = try await directory.snapshot(.init(["Camera", "Editor.Files"]), language: "en")
 let markdown = snapshot.markdown
 let fileTools = snapshot.view.toolContexts(under: "Editor.Files")

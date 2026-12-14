@@ -48,11 +48,11 @@ private func admit(
     let parent = AgentInput(id: UUID().uuidString, sessionID: session, payload: .text(text))
     let audioID = try await agent.prepare(text: text, input: parent)
     let call = ActionCall(
-        actionPath: ActionPath(domain: "Speech", module: "Playback", function: "speak"),
+        actionPath: ActionIdentifier(domain: "Speech", module: "Playback", function: "speak"),
         parameters: ["audioID": audioID])
     return (
         audioID, .init(source: "assistant", session: session, input: parent.id),
-        ActionInvocation(source: .assistant, input: parent, call: call, sequence: 1)
+        FunctionInvocation(source: .assistant, input: parent, call: call, sequence: 1)
     )
 }
 @Test(.actionCatalog, .timeLimit(.minutes(1))) func assistantSynthesisFIFOIsIndependentOfPlayback()
@@ -65,10 +65,10 @@ private func admit(
     let assembly = try BehaviorAssembly(capabilityModules: [SpeechActionApp(events: session.events)])
     let directory = try ActionCapabilityDirectory(root: CapabilityModules.tree(for: assembly))
     let node = try directory.node(at: "Speech.Synthesis")
-    let completed = try node.listen(SpeechSynthesisNode.Events.completed)
-    let progress = try node.listen(SpeechSynthesisNode.Events.progress)
+    let completed = try node.listen(Speech.Synthesis.Events.completed)
+    let progress = try node.listen(Speech.Synthesis.Events.progress)
     #expect(throws: NodeEventError.unknown("Speech.Recognition.partial")) {
-        try node.listen(SpeechRecognitionNode.Events.partial)
+        try node.listen(Speech.Recognition.Events.partial)
     }
     try await agent.configure(session)
     let one = try await admit("one", agent: agent)
@@ -112,7 +112,7 @@ private func admit(
     let session = SpeechReplySession(synthesis: model, store: store)
     let node = try ActionCapabilityNode(
         path: "Speech.Synthesis", summary: "", events: session.events.synthesis.nodeEvents)
-    let failures = try node.listen(SpeechSynthesisNode.Events.failed)
+    let failures = try node.listen(Speech.Synthesis.Events.failed)
     try await agent.configure(session)
     let one = try await admit("one", agent: agent)
     let two = try await admit("two", agent: agent)
@@ -281,7 +281,7 @@ private struct PlaybackControlModule: CapabilityModule {
 @Test func nativeVolumeAcceptsNumbersAndStringsAndPreservesFailures() async throws {
     let playback = PlaybackControlFixture(delaysPause: false)
     let node = SpeechPlaybackNode(source: SpeechPlayer(playback: playback))
-    let tools = try ToolExecutor(registry: ToolRegistry(modules: [node]))
+    let tools = try DirectFixture(modules: [node])
     let capabilities = try CapabilityRegistry(tools: [
         ToolRegistration(alias: "gain", declaration: SpeechPlaybackNode.setVolumeDeclaration)
     ])
@@ -291,7 +291,7 @@ private struct PlaybackControlModule: CapabilityModule {
         let call = try ToolCallParser.parse(
             id: UUID().uuidString, alias: "gain", argumentsJSON: Data(json.utf8), capabilities: capabilities)
         #expect(capabilities.permits(call))
-        let response = try await tools.execute(call.executionRequest, context: executionContext, returning: true)
+        let response = try await tools.execute(call, context: executionContext, returning: true)
         #expect(response?.isError == false)
     }
     for (arguments, message): ([String: ActionArgumentValue], String) in [
@@ -300,8 +300,8 @@ private struct PlaybackControlModule: CapabilityModule {
         (["volume": 1.5], "Invalid value for Action argument 'volume'."),
         (["volume": "abc"], "Invalid value for Action argument 'volume'."),
     ] {
-        let request = ToolRequest(
-            id: UUID().uuidString, toolPath: "Speech.Playback.setVolume", scalarArguments: arguments)
+        let request = NodeInvocation(
+            id: UUID().uuidString, fixturePath: "Speech.Playback.setVolume", scalarArguments: arguments)
         let result = try await tools.execute(request, context: executionContext, returning: true)
         #expect(result?.isError == true && result?.value == message)
     }
@@ -394,12 +394,12 @@ func playbackControlUsesExecutionIdentityAndKeepsSpeakRunning(scenario: Playback
                 source: owner.endpoint, sessionID: owner.sessionID, inputID: "volume")
             let wake = FunctionInvocation(
                 tool: .init(
-                    id: UUID().uuidString, toolPath: "Speech.Playback.speak",
+                    id: UUID().uuidString, fixturePath: "Speech.Playback.speak",
                     arguments: ["fileID": UUID().uuidString]), context: volumeContext)
             await #expect(throws: ResourceError.busy) { try await execution.execute(wake, owner: owner) }
             let volumeInvocation = FunctionInvocation(
                 tool: .init(
-                    id: UUID().uuidString, toolPath: "Speech.Playback.setVolume",
+                    id: UUID().uuidString, fixturePath: "Speech.Playback.setVolume",
                     arguments: ["volume": "0.42"]), context: volumeContext)
             #expect(try await execution.execute(volumeInvocation, owner: owner) == .completed)
             #expect(await playback.requestedVolumes == [0.42])
@@ -613,7 +613,7 @@ private enum ReplyInterruptionFailure: Error, Equatable { case unavailable }
     let audio = try await store.begin(id)
     try await audio.append(storedPCM())
     await store.complete(id)
-    let invocation = ActionInvocation(
+    let invocation = FunctionInvocation(
         source: .assistant, input: input,
         call: ActionCall(
             actionPath: .init(domain: "Speech", module: "Playback", function: "speak"),
@@ -686,7 +686,7 @@ private enum ReplyInterruptionFailure: Error, Equatable { case unavailable }
     await store.complete(id)
     let started = ReplyCompletionGate()
     let release = ReplyCompletionGate()
-    let path = ActionPath(domain: "Expression", module: "", function: "express")
+    let path = ActionIdentifier(domain: "Expression", module: "", function: "express")
     let scheduler = ChannelScheduler(
         registry: try testActionRegistry(handlers: [
             path: { _ in
@@ -694,25 +694,29 @@ private enum ReplyInterruptionFailure: Error, Equatable { case unavailable }
                 await release.wait()
                 try await store.validate(id, owner: owner)
             }
-        ]))
+        ]), deliverResult: { _ in .accepted })
     let manager = AgentManager()
-    try await manager.register(
-        FixtureNativeAgent(
-            chat: UnusedPlaybackChat(),
-            context: try AgentContextRepository(
-                agent: FixtureNativeChatState.agentID, scope: UUID().uuidString, state: FixtureNativeChatState())
-        ))
+    let fixture = try FixtureNativeAgent(
+        chat: UnusedPlaybackChat(),
+        context: try AgentContextRepository(
+            agent: FixtureNativeChatState.agentID, scope: UUID().uuidString, state: FixtureNativeChatState()))
+    try await manager.register(ActionFeedbackReceiver(descriptor: fixture.descriptor))
     try await manager.start(.assistant)
     let gateway = await AgentOutputRouter(
-        manager: manager, requests: AgentPeerTransport(manager: manager), tools: ToolRegistry(),
+        manager: manager, requests: AgentPeerTransport(manager: manager), tools: DirectFixture(),
         actions: scheduler, sink: { _ in })
+    let round = UUID().uuidString
+    try await gateway.dispatch(
+        .init(source: .assistant, context: input.context, output: .roundStarted(round), roundID: round))
     try await gateway.dispatch(
         OutputEnvelope(
             source: .assistant, context: input.context,
             output: .actionCall(ActionCall(actionPath: path, parameters: ["emotion": "smile"])),
-            taskScope: input.taskScope))
+            roundID: round, taskScope: input.taskScope))
     await started.wait()
     let finishing = Task {
+        try await gateway.dispatch(
+            .init(source: .assistant, context: input.context, output: .roundFinished(round), roundID: round))
         try await gateway.dispatch(
             OutputEnvelope(
                 source: .assistant, context: input.context, output: .control("agent.finished"),
@@ -733,17 +737,22 @@ private enum ReplyInterruptionFailure: Error, Equatable { case unavailable }
     try await synth.configure(.init(synthesis: PlaybackSynthesisFixture(), store: store))
     let job = try await admit("rejected", agent: synth)
     let manager = AgentManager()
-    try await manager.register(
-        FixtureNativeAgent(
-            chat: UnusedPlaybackChat(),
-            context: try AgentContextRepository(
-                agent: FixtureNativeChatState.agentID, scope: UUID().uuidString, state: FixtureNativeChatState())
-        ))
+    let fixture = try FixtureNativeAgent(
+        chat: UnusedPlaybackChat(),
+        context: try AgentContextRepository(
+            agent: FixtureNativeChatState.agentID, scope: UUID().uuidString, state: FixtureNativeChatState()))
+    try await manager.register(ActionFeedbackReceiver(descriptor: fixture.descriptor))
     let gateway = await AgentOutputRouter(
-        manager: manager, requests: AgentPeerTransport(manager: manager), tools: ToolRegistry(),
+        manager: manager, requests: AgentPeerTransport(manager: manager), tools: DirectFixture(),
         sink: { _ in })
+    let original = job.2.testEnvelope
+    let round = UUID().uuidString
+    try await gateway.dispatch(
+        .init(source: .assistant, context: original.context, output: .roundStarted(round), roundID: round))
+    let scheduled = OutputEnvelope(
+        source: .assistant, context: original.context, output: original.output, roundID: round)
     await #expect(throws: ActionExecutionError.missingHandler(job.2.call.actionPath)) {
-        try await gateway.dispatch(job.2.testEnvelope)
+        try await gateway.dispatch(scheduled)
     }
     // Gateway reports admission failure; the owning output consumer releases its input resources.
     try await store.validate(job.0, owner: job.1)

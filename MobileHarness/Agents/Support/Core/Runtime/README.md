@@ -1,10 +1,10 @@
-# Runtime — Instances, private context and round coordination
+# Runtime — Instances, private context and task budgets
 
-AgentManager manages role registration and lifecycle. The round coordinator, task budget and result inbox track the work admitted within a role execution scope.
+AgentManager manages role registration and lifecycle. The task budget and result inbox track the work admitted within a role execution scope.
 
 ## Boundaries
 
-Runtime owns generic registration, lifecycle, context, short admission, Task authorization and round joins. Roles own subscriptions and workers; persistence and native cleanup are injected by their owners.
+Runtime owns generic registration, lifecycle, context, short admission, Task authorization and result intake. Roles own subscriptions and workers; persistence and native cleanup are injected by their owners.
 
 ```mermaid
 flowchart LR
@@ -17,21 +17,19 @@ flowchart LR
 
 | File | Responsibility |
 | --- | --- |
-| [AgentManager.swift](AgentManager.swift) | Incarnations, private bounded registry, lifecycle, execution/Task grants, stop observation and revocation. Task diagnostics distinguish peer deliveries from completed local retirement. |
+| [AgentManager.swift](AgentManager.swift) | Incarnations, private bounded registry, lifecycle, root Channel acquisition via ActionScheduling, execution/Task grants, stop observation and revocation. Task diagnostics distinguish peer deliveries from completed local retirement. |
 | [AgentStatus.swift](AgentStatus.swift) | AgentLifecycle and content-free lifecycle/queue/processed-count snapshot. |
 | [ProcessingContext.swift](ProcessingContext.swift) | Local request and causality identity; AgentInput adaptation. |
-| [SignalProcessing.swift](SignalProcessing.swift) | Input classification, batches, bounded priority inbox and short admission gate. |
+| [SignalProcessing.swift](SignalProcessing.swift) | Input classification, batches with supplied or generated identities, bounded priority inbox and short admission gate. |
 | [AgentContext.swift](AgentContext.swift) | Private evidence, work and Task snapshots, context capacities, validation and optional persistence port. |
 | [AgentDecisionContext.swift](AgentDecisionContext.swift) | Immutable decision selection and batch consistency. |
-| [AgentRoundCoordinator.swift](AgentRoundCoordinator.swift) | Per-round call registration, result joins, seal and continuation evidence. |
-| [ActionResultInbox.swift](ActionResultInbox.swift) | Bounded terminal evidence deduplicated by execution ID. |
 | [AgentTaskBudget.swift](AgentTaskBudget.swift) | Cross-round usage with optional request/call limits. |
 
 ```mermaid
 flowchart LR
     Manager["Manager + private registry"] --> Status
     ProcessingContext --> Admission["Admission gate / inbox"] --> Context
-    Context --> Round["Round coordinator / result inbox"] --> Budget
+    Context --> Round["Result inbox"] --> Budget
 ```
 
 ## Identity and Task authorization
@@ -54,6 +52,5 @@ SignalInbox capacity is 1–8,192, ordered by descending priority then FIFO. Sam
 
 AgentAdmissionGate protects short permits and a bounded FIFO with a lock. Cancellation removes waiters; close wakes them with failure. Every owner exit releases its permit, including cancellation after grant. Model/device work cannot hold the permit.
 
-AgentRoundCoordinator admits at most `ActionCallLimits.callsPerScope` calls, validates round/call identity and single result ownership, and computes continuation after every call settles and the round seals. Explicit business output or real failure permits reasoning; cancellation alone does not. Values are not truncated or quota-rejected. ActionResultInbox retains 128 terminal results by default (configurable 1–512), deduplicates execution IDs and counts eviction; it is not a work queue.
 
 AgentTaskBudget saturates usage counters and applies optional positive limits across continuation rounds. Production request/native limits are nil. Every new user decision has its own budget even within the same foreground Task. Provider and Action deadlines have independent owners.

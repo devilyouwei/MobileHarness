@@ -368,8 +368,12 @@ func writerBackgroundRoleUsesDirectGatewayAndPublishesActualArtifact(mode: Int)
         EditorActionApp(workspace: artifacts), WebActionApp(workspaces: renderer),
         UIIsland(activities: IslandActivities(island: islandService)),
     ])
-    let writer = try WriterAgent(
-        directory: ActionCapabilityDirectory(root: CapabilityModules.tree(for: assembly)),
+    let actions = await ActionsContainer()
+    try await actions.configure(assembly)
+    try await actions.configureExecution(resources: [])
+    try await actions.start()
+    let writer = try await WriterAgent(
+        capabilityTree: actions.installedTree(),
         model: {
             // Model acquisition and questions must not create an empty artifact.
             if !(await startup.shown) { #expect(try await workspace.inventory().isEmpty) }
@@ -388,15 +392,11 @@ func writerBackgroundRoleUsesDirectGatewayAndPublishesActualArtifact(mode: Int)
     let transport = try await gateway.configure()
     let input = AgentPeerTransport(
         manager: manager, policy: policy, signals: transport.signals, admission: transport.admission)
-    let actions = await ActionsContainer()
-    try await actions.configure(assembly)
-    let engine = try await actions.configureExecution(resources: [])
-    try await actions.start()
     try await gateway.start()
     let failureOutput = WriterFailureOutputProbe()
-    let output = await AgentOutputRouter(
+    let output = AgentOutputRouter(
         manager: manager, requests: input, catalog: try await actions.catalog(),
-        execution: engine, policy: policy, admission: transport.admission,
+        ports: try await actions.executionPorts, policy: policy, admission: transport.admission,
         sink: { await failureOutput.append($0) })
     try await output.bindCommunications(records.agentMessages)
     let writerOutput = try await output.bindOutput(for: writer)
@@ -1713,7 +1713,7 @@ func writerCompletesTwentyTasksWhileProgressReportsAreDropped() async throws {
         UIIsland(activities: IslandActivities(island: islandService)),
     ])
     let writer = try WriterAgent(
-        directory: ActionCapabilityDirectory(root: CapabilityModules.tree(for: assembly)),
+        capabilityTree: fixtureCapabilityTree(ActionCapabilityDirectory(root: CapabilityModules.tree(for: assembly))),
         model: { await models.acquire() }, streaming: artifacts,
         history: WriterHistoryStore(
             records: try WriterRecordStore(repository: records.writerMessages, logs: records.logs)),
@@ -2808,7 +2808,7 @@ func writerOwnsTargetSelectionAndCompletion(mode: String) async throws {
         UIIsland(activities: IslandActivities(island: await IslandPresentationService(state: island))),
     ])
     let writer = try WriterAgent(
-        directory: ActionCapabilityDirectory(root: CapabilityModules.tree(for: assembly)),
+        capabilityTree: fixtureCapabilityTree(ActionCapabilityDirectory(root: CapabilityModules.tree(for: assembly))),
         model: { ChatModel(capability: model, modelName: "cohesion-fixture") },
         streaming: artifacts, history: journal,
         executions: records.writerExecutions, communications: records.agentMessages)

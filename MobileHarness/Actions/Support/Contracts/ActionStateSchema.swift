@@ -131,9 +131,30 @@ public struct AppStateDeclaration: Encodable, Equatable, Sendable {
 /// A host mounts a State declaration and its matching shared reader together.
 public struct BoundAppState: Sendable {
     public let translations: [String: AppStateDeclaration]
-    public let declaration: AppStateDeclaration
+    public private(set) var declaration: AppStateDeclaration
     public let read: @MainActor @Sendable () async throws -> MultimodalContextSnapshot
-    public let changeSource: ActionStateChanges?
+    public private(set) var changeSource: ActionStateChanges?
+    var native: (@MainActor @Sendable () async throws -> any Sendable)?
+
+    @MainActor func value<N, T>(for key: StateKey<N, T>) async throws -> T {
+        guard key.path == declaration.path, key.path.nodePath == N.path else { throw NodeError.unavailable }
+        let value: any Sendable
+        if let native {
+            value = try await native()
+        } else if T.self == MultimodalContextSnapshot.self {
+            value = try await read()
+        } else {
+            throw NodeError.unavailable
+        }
+        guard let typed = value as? T else { throw NodeError.typeMismatch }
+        return typed
+    }
+
+    public func reading<T: Sendable>(_ read: @escaping @MainActor @Sendable () async throws -> T) -> Self {
+        var copy = self
+        copy.native = { try await read() }
+        return copy
+    }
 
     public init(
         translations: [String: AppStateDeclaration], declaration: AppStateDeclaration,
@@ -147,13 +168,15 @@ public struct BoundAppState: Sendable {
     }
 
     public func observing(_ source: ActionStateChanges) -> Self {
-        .init(translations: translations, declaration: declaration, read: read, changeSource: source)
+        var copy = self
+        copy.changeSource = source
+        return copy
     }
 
     public func localized(_ language: String) -> Self {
-        .init(
-            translations: translations,
-            declaration: translations[language] ?? declaration, read: read, changeSource: changeSource)
+        var copy = self
+        copy.declaration = translations[language] ?? declaration
+        return copy
     }
 }
 

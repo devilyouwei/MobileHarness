@@ -11,14 +11,14 @@ import UI
 @testable import Actions
 
 // Test callers explicitly cross the same validated Gateway boundary as production.
-extension ActionInvocation {
+extension FunctionInvocation {
     init(envelope: OutputEnvelope) throws {
         guard case .actionCall(let call) = envelope.output else { throw ActionExecutionError.invalidInvocation }
-        self.init(call: call.executionRequest, context: envelope.executionContext, executionID: UUID().uuidString)
+        self.init(call: call.functionRequest, context: envelope.executionContext, executionID: UUID().uuidString)
     }
     init(source: AgentID, input: AgentInput, call: ActionCall, sequence: UInt64 = 0) {
         self.init(
-            call: call.executionRequest,
+            call: call.functionRequest,
             context: OutputEnvelope(
                 source: source, context: input.context,
                 output: .actionCall(call), sequence: sequence, taskScope: input.taskScope
@@ -69,57 +69,53 @@ extension FunctionInput {
             sequence: context.sequence)
     }
 }
-extension ActionExecutor {
+extension FunctionExecutor {
     func execute(_ invocation: ScheduledAction) async throws -> ActionCompletion {
         try await execute(invocation.execution)
     }
 }
 extension ActionBinding {
     init(
-        path: ActionPath, displayName: String, kind: Kind, completion: String, resources: Set<ResourceID> = [],
+        path: ActionIdentifier, displayName: String, kind: Kind, completion: String, resources: Set<ResourceID>,
         handler: @escaping ActionHandler
     ) {
         self.init(
-            path: .init(domain: path.domain, module: path.module, function: path.function), displayName: displayName,
+            path: path, displayName: displayName,
             kind: kind,
             completion: completion,
             resources: Set(resources.map { ActionResource(rawValue: $0.rawValue) }),
             handler: handler)
     }
     init(
-        path: ActionPath, displayName: String, kind: Kind, completion: String, resources: Set<ResourceID> = [],
+        path: ActionIdentifier, displayName: String, kind: Kind, completion: String, resources: Set<ResourceID>,
         completing: @escaping ActionCompletionHandler
     ) {
         self.init(
-            path: .init(domain: path.domain, module: path.module, function: path.function), displayName: displayName,
+            path: path, displayName: displayName,
             kind: kind,
             completion: completion,
             resources: Set(resources.map { ActionResource(rawValue: $0.rawValue) }),
             completing: completing)
     }
 }
-extension ToolExecutor {
-    func execute(_ call: ToolCall, envelope: OutputEnvelope) async throws -> ToolResponse? {
-        try await execute(call.executionRequest, context: envelope.executionContext)
+extension DirectFixture {
+    func execute(_ call: NodeInvocation, envelope: OutputEnvelope) async throws -> ToolResponse? {
+        try await execute(call, context: envelope.executionContext)
     }
 }
-extension ActionInvocation {
-    init(call: ToolCall, envelope: OutputEnvelope) {
-        self.init(tool: call.executionRequest, context: envelope.executionContext)
+extension FunctionInvocation {
+    init(call: NodeInvocation, envelope: OutputEnvelope) {
+        self.init(tool: call, context: envelope.executionContext)
     }
 }
 
-extension ActionPath {
-    var executionIdentifier: ActionIdentifier { .init(domain: domain, module: module, function: function) }
-}
-
-extension ActionInvocation {
-    init(call: ToolRequest, context: ActionExecutionContext) {
+extension FunctionInvocation {
+    init(call: NodeInvocation, context: ActionExecutionContext) {
         self.init(tool: call, context: context)
     }
 }
 
-struct ScheduledFunctionFixture: ActionModule {
+struct ScheduledFunctionFixture: FixtureRoutes {
     let definitions: [ActionBinding]
     init(_ module: any CapabilityModule) {
         definitions = module.definitions.map { ActionBinding(function: $0) }
@@ -138,7 +134,7 @@ extension ScheduledAction {
         // Kept out of production API after test callers migrate to the throwing initializer.
         do {
             return try Self(
-                envelope: envelope, call: call.executionRequest.functionRequest,
+                envelope: envelope, call: call.functionRequest,
                 executionID: executionID)
         } catch { preconditionFailure("Invalid scheduled invocation: \(error)") }
     }
@@ -259,5 +255,75 @@ struct ClosurePosePort: PosePresentationCapability {
     let apply: @Sendable (Actions.PoseOverlay) async throws -> Void
     func present(_ overlay: Actions.PoseOverlay, sessionID: String) async throws {
         try await apply(overlay)
+    }
+}
+
+typealias ActionValueHandler = @Sendable (any FunctionInput) async throws -> String
+
+// Synthetic functions for scheduler and isolated direct invocation tests.
+extension ActionBinding {
+    var handler: ActionCompletionHandler { function.handler }
+    var timeout: Duration { function.timeout }
+    var resources: Set<ActionResource> { function.resources }
+    var completion: String { function.completion }
+    init(
+        path: ActionIdentifier, displayName: String, kind: Kind, completion: String,
+        protocols: Set<CallProtocol> = [.action], executionPolicy: ExecutionPolicy = .scheduled,
+        directResultPolicy: DirectResultPolicy = .completionOnly,
+        resources: Set<ActionResource> = [], timeout: Duration? = nil,
+        resolvingResources: (@Sendable (FunctionRequest) throws -> Set<ActionResource>)? = nil,
+        dynamicTimeout: (@Sendable (FunctionRequest) throws -> ActionExecutionBudget)? = nil,
+        handler: @escaping ActionHandler
+    ) {
+        self.init(
+            path: path, displayName: displayName, kind: kind, completion: completion,
+            protocols: protocols, executionPolicy: executionPolicy,
+            directResultPolicy: directResultPolicy, resources: resources,
+            timeout: timeout,
+            resolvingResources: resolvingResources, dynamicTimeout: dynamicTimeout,
+            completing: { invocation in
+                try await handler(invocation)
+                return .completed
+            })
+    }
+    init(
+        path: ActionIdentifier, displayName: String, kind: Kind, completion: String,
+        protocols: Set<CallProtocol> = [.action], executionPolicy: ExecutionPolicy = .scheduled,
+        directResultPolicy: DirectResultPolicy = .completionOnly,
+        resources: Set<ActionResource> = [], timeout: Duration? = nil,
+        resolvingResources: (@Sendable (FunctionRequest) throws -> Set<ActionResource>)? = nil,
+        dynamicTimeout: (@Sendable (FunctionRequest) throws -> ActionExecutionBudget)? = nil,
+        completing: @escaping ActionCompletionHandler
+    ) {
+        self.init(
+            function: ActionFunction(
+                path: path, displayName: displayName, kind: kind, completion: completion,
+                resources: resources, timeout: timeout,
+                resolvingResources: resolvingResources, dynamicTimeout: dynamicTimeout, completing: completing),
+            protocols: protocols, executionPolicy: executionPolicy, directResultPolicy: directResultPolicy)
+    }
+    init(
+        path: String, displayName: String? = nil, resources: Set<ActionResource> = [], timeout: Duration? = nil,
+        handler: @escaping ActionValueHandler
+    ) {
+        self.init(
+            path: Self.address(path), displayName: displayName ?? path, kind: .finite,
+            completion: "Return after joined execution.",
+            protocols: [.tool], executionPolicy: .direct, directResultPolicy: .returning,
+            resources: resources,
+            timeout: timeout, completing: { .value(try await handler($0)) })
+    }
+    init(
+        path: String, displayName: String? = nil, resources: Set<ActionResource> = [], timeout: Duration? = nil,
+        completing: @escaping ActionHandler
+    ) {
+        self.init(
+            path: Self.address(path), displayName: displayName ?? path, kind: .finite,
+            completion: "Complete after joined execution.",
+            protocols: [.tool], executionPolicy: .direct, resources: resources,
+            timeout: timeout, handler: completing)
+    }
+    private static func address(_ path: String) -> ActionIdentifier {
+        ActionIdentifier(path: path) ?? .init(domain: "", module: "", function: path)
     }
 }

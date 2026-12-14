@@ -5,15 +5,11 @@ import StorageChat
 import struct Actions.ForegroundTaskJournal
 
 public struct AssistantContextState: AssistantChatState {
-    public static let usesActionTree = true
     public static let agentID = AgentID.assistant
     public static let configurationName = "Assistant"
     public static func runtimeCapabilities(_ capabilities: CapabilityRegistry) throws -> CapabilityRegistry {
         return try AssistantChatWorker<Self>.chatRuntimeCapabilities(capabilities).adding(
-            internalTools: [
-                .init(path: "UI.Island.present", required: ["activityID", "revision", "content"]),
-                .init(path: "UI.Island.end", required: ["activityID", "revision"]),
-            ])
+            internalTools: AgentIslandPublication.permissions)
     }
     public static let acceptsDirectedUserInput = true
     public static let commitDependentTargets: Set<AgentID> = [.memory]

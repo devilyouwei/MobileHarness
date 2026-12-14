@@ -12,7 +12,7 @@ Run the commands from the repository root. The root scripts orchestrate the owni
 
 | File | Responsibility |
 | --- | --- |
-| [check-modelkit-boundaries.py](checks/check-modelkit-boundaries.py) | Verify compiled targets, retired storage targets, Speech provider ownership, acyclic dependencies, source ownership, direct Assistant lifecycle control and resource boundaries. Reject model artifacts, .build, .local, __pycache__ or nested packages in Tests. |
+| [check-modelkit-boundaries.py](checks/check-modelkit-boundaries.py) | Verify compiled targets, retired storage targets, Speech provider ownership, acyclic dependencies, source ownership, direct Assistant lifecycle control, the shared Node call boundary, the Actions localization bundle owner and shared resource arbitration in Actions/Support/Execution. Reject model artifacts, .build, .local, __pycache__ or nested packages in Tests. |
 | [test_model_download.py](checks/test_model_download.py) | Exercise ZIP paths, hashes, symlinks and replacement safeguards offline. |
 
 The [workspace SourceKit-LSP configuration](../.sourcekit-lsp/config.json) selects Swift Build for editor indexing. Its `scratchPath` keeps editor-index build output in `.build/sourcekit-lsp`, separate from command-line SwiftPM builds; the root .gitignore additionally covers stray compiler intermediates in the repository root. Restart an existing Swift language server to load changed workspace settings.
@@ -21,14 +21,14 @@ The [pre-commit check](checks/pre-commit) rejects tracked root files matched by 
 
 Add repository Python regressions under checks using the test_*.py naming convention for discovery by check.sh.
 
-The boundary guard checks that Speech.Detection owns microphone subscription and audio preparation. SpeechPerception consumes semantic results and keeps provider dependencies outside the role.
+The guard distinguishes generated Speech.Synthesis and Speech.Recognition request construction from direct provider access. It checks that Speech.Detection owns microphone subscription and audio preparation. SpeechPerception consumes semantic results and keeps provider dependencies outside the role.
 
 ## App build resources
 
 | File | Responsibility |
 | --- | --- |
 | [package-action-docs.py](resources/package-action-docs.py) | Validate app-owned string catalogs and emit localized Foundation strings tables. |
-| [index-action-apps.py](resources/index-action-apps.py) | Generate the typed child app catalog, scoped instructions and Shell prompts. Find typed entries recursively in Actions/Tree. Index optional Node-owned Resources/Instructions.<language>.md by explicit path headers; reject unsuffixed, empty or duplicate guides. Index `<Name>Prompt.<language>.md` files from Actions/Support/Shell by name; reject empty or duplicate prompts. [Source-index tests](checks/test_action_app_index.py) cover relocation, malformed or duplicate registrations, bilingual discovery summaries for shipped Nodes, unique declared member paths, the workspace and settings examples, per-Node resource ownership, bilingual scenario references and named argument examples. The build index rejects unresolved canonical references. |
+| [index-action-apps.py](resources/index-action-apps.py) | Generate the typed child app catalog, nested request namespaces, the canonical path-to-namespace index, scoped instructions and Shell prompts. Reject duplicate namespace paths and missing parents. Find typed entries recursively in Actions/Tree. Index optional Node-owned Resources/Instructions.<language>.md by explicit path headers; reject unsuffixed, empty or duplicate guides. Index `<Name>Prompt.<language>.md` files from Actions/Support/Shell by name; reject empty or duplicate prompts. [Source-index tests](checks/test_action_app_index.py) cover relocation, malformed or duplicate registrations, bilingual discovery summaries for shipped Nodes, unique declared member paths, the workspace and settings examples, per-Node resource ownership, bilingual scenario references and named argument examples. For the private Speech.WakeName host directory, verify Detection ownership, native-only actions and bilingual member documentation. The build index rejects unresolved canonical references. |
 | [clean-app-models.sh](resources/clean-app-models.sh) | Clean generated App models and obsolete build bundles before a scheme builds. Reject source directories. |
 | [stage-voice-models.sh](resources/stage-voice-models.sh) | Package the model catalog and licenses in the existing Xcode build phase. Model weights are external. |
 | [update-model-filelists.py](resources/update-model-filelists.py) | Regenerate the sandbox input and output lists in Config. |

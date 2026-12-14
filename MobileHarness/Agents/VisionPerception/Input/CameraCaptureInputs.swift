@@ -10,15 +10,6 @@ public struct CameraCaptureIntent: Codable, Sendable, Equatable {
         case open, close, flip, retry, takePhoto, savePhoto, configure, startRecording,
             stopRecording, saveVideo, ignoreVideo, cancel
         case perceptionOpen, perceptionClose, perceptionFlip, perceptionRetry
-        var actionPath: String {
-            switch self {
-            case .perceptionOpen: "Camera.openVision"
-            case .perceptionClose: "Camera.closeVision"
-            case .perceptionFlip: "Camera.flipVision"
-            case .perceptionRetry: "Camera.retryVision"
-            default: "Camera." + rawValue
-            }
-        }
     }
     public enum Facing: String, Codable, Sendable { case front, back }
     public let recordingID: String?
@@ -48,7 +39,7 @@ public struct CameraCaptureIntent: Codable, Sendable, Equatable {
                         == (intent.recordingID != nil),
                     intent.recordingID.map(CameraVideoReceipt.isRecordingReference) ?? true,
                     (intent.operation == .flip || intent.operation == .perceptionFlip) == (intent.facing != nil),
-                    intent.previewID == nil || intent.operation == .savePhoto,
+                    (intent.previewID != nil) == (intent.operation == .savePhoto),
                     !intent.requestID.isEmpty, intent.requestID.utf8.count <= 128,
                     intent.previewID.map({ !$0.isEmpty && $0.utf8.count <= 128 }) ?? true
                 else {

@@ -307,6 +307,23 @@
         }
       }
     },
+    "readFull.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Read a conversation through the native history attachment."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "通过原生历史记录附件读取完整对话。"
+          }
+        }
+      }
+    },
     "readFull.title": {
       "extractionState": "manual",
       "localizations": {

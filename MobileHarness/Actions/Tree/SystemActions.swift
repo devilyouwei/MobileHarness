@@ -3,21 +3,21 @@ import FunctionContracts
 
 @Node(path: "", doc: "System")
 public final class SystemActions: Sendable {
-    private let session: (any SystemSession)?
+    private let values: [String: String]
     private let messenger: (any PeerMessageSending)?
     private let sleep: @Sendable (Duration) async throws -> Void
 
     public init(
-        session: (any SystemSession)? = nil, messenger: (any PeerMessageSending)? = nil,
+        globalValues: [String: String] = [:], messenger: (any PeerMessageSending)? = nil,
         sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     ) {
         self.messenger = messenger
-        self.session = session
+        values = globalValues
         self.sleep = sleep
     }
 
     @State(name: "GlobalState", type: .map(.string))
-    var globalState: [String: String] { session?.globalValues ?? [:] }
+    public var globalState: [String: String] { values }
 
     @Action(
         name: "wait", parameters: [.init("time", type: .number, required: false)],
@@ -48,32 +48,32 @@ public final class SystemActions: Sendable {
     }
 
     @Action(name: "load")
-    public func load(path: String) throws {
+    public func load(_ prompt: any PromptContext, path: String) throws {
         guard path.utf8.count <= 256 else { throw ActionArguments.ValidationError.invalidValue("path") }
-        try requireSession().load(path)
+        try prompt.load(path)
     }
 
     @Action(name: "unload")
-    public func unload(path: String, recursive: Bool?) throws {
+    public func unload(_ prompt: any PromptContext, path: String, recursive: Bool?) throws {
         guard path.utf8.count <= 256, !path.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw ActionArguments.ValidationError.invalidValue("path")
         }
-        try requireSession().unload(path, recursive: recursive ?? false)
+        try prompt.unload(path, recursive: recursive ?? false)
     }
 
     @Action(name: "set")
-    public func set(key: String, value: String) throws {
+    public func set(_ prompt: any PromptContext, key: String, value: String) throws {
         try Self.validateKey(key)
         guard value.utf8.count <= Self.maximumValueBytes else {
             throw ActionArguments.ValidationError.invalidValue("value")
         }
-        try requireSession().set(value, for: key)
+        try prompt.set(value, for: key)
     }
 
     @Action(name: "unset")
-    public func unset(key: String) throws {
+    public func unset(_ prompt: any PromptContext, key: String) throws {
         try Self.validateKey(key)
-        try requireSession().unset(key)
+        try prompt.unset(key)
     }
 
     static let maximumKeyBytes = 64
@@ -94,16 +94,10 @@ public final class SystemActions: Sendable {
         try await messenger.send(to: target, text: text, input: input)
     }
 
-    private func requireSession() throws -> any SystemSession {
-        guard let session else { throw ActionExecutionError.invalidInvocation }
-        return session
-    }
 }
 
-/// The caller's session behind the root session commands and GlobalState. Actions validates arguments and never
-/// stores the session's selections or values.
-public protocol SystemSession: Sendable {
-    var globalValues: [String: String] { get }
+/// A staged prompt mutation supplied by the owning channel, never by model arguments.
+public protocol PromptContext: Sendable {
     func load(_ path: String) throws
     func unload(_ path: String, recursive: Bool) throws
     func set(_ value: String, for key: String) throws

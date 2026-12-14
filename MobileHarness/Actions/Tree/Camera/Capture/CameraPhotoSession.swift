@@ -125,15 +125,14 @@ import FunctionContracts
         private func saveFeedback(invocation: any FunctionInput) async throws {
             photoFeedbackContext = invocation.context
             defer { photoFeedbackContext = nil }
+            let request = AvatarActionApp.Requests.playCue(cue: "save", volume: 0.85).call
             guard
                 let definition = AvatarActionApp(feedback: FeedbackControl(feedback: self)).nodeFunctions.first(where: {
-                    $0.path.function == "playCue"
+                    $0.path == request.actionPath
                 })
             else { throw UIActions.FeedbackError.unavailable }
             let child = FunctionInvocation(
-                call: FunctionRequest(
-                    actionPath: definition.path,
-                    parameters: ["cue": "save", "volume": "0.85"]),
+                call: request,
                 context: invocation.context, executionID: UUID().uuidString, results: ActionReportStore())
             let completion = try await FunctionExecutor.perform(child, definition: definition)
             if case .report(let report) = completion, report.hasFailures || report.isCancelled {
@@ -162,7 +161,7 @@ import FunctionContracts
             guard photoTask == nil, photoCommand == nil else { throw CameraControlError.busy }
             try ensureCaptureAvailable()
             let expectedRevision = revision
-            let task = Task<CameraPhotoReceipt, Error> {
+            let task = Task<CameraPhotoReceipt, Error> { [self] in
                 try await CameraCountdown.wait(seconds: delaySeconds) { activityState.countdown = $0 }
                 try Task.checkCancellation()
                 guard foreground, revision == expectedRevision else { throw CancellationError() }

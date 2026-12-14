@@ -1,3 +1,4 @@
+import Actions
 import AgentCore
 import Foundation
 import FunctionContracts
@@ -281,7 +282,7 @@ extension AssistantChatWorker {
         }
         do {
             if semantic?.senderRole == .agent {
-                if usesActionTree { try actionSessions?.open(session: input.sessionID) }
+                try promptRegistry?.open(session: input.sessionID)
                 try await contextRepository.update { context in
                     if var tasks = context.state.taskState {
                         try tasks.bind(input.id, task: tasks.activeTaskID)
@@ -663,7 +664,7 @@ extension AssistantChatWorker {
         if begunTurn == input.turn, begunSession == input.sessionID, begunRoundID == roundID, begunInputID == input.id {
             return
         }
-        let call = try Self.beginReply.call([:])
+        let call = ActionCall(Nodes.Avatar.beginReplyTurn())
         if roundID != nil {
             guard generationCalls < ActionCallLimits.callsPerScope else { throw GenerationError.limitExceeded }
             generationCalls += 1

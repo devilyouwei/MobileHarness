@@ -165,7 +165,7 @@ import Testing
             catalog: catalog, capabilities: [capabilities], locallyExecutedTools: ["Fixture.Local"])
     }
     try CapabilityCoverage.validate(catalog: catalog, capabilities: [capabilities], locallyExecutedTools: [path])
-    #expect(!capabilities.permits(ToolCall(id: "model", toolPath: path)))
+    #expect(!capabilities.permits(NodeInvocation(id: "model", fixturePath: path)))
 }
 
 @Test func actionTranslationsOverlayDeclarationsAndKeepDefaultsForMissingEntries() throws {
@@ -252,8 +252,8 @@ import Testing
     #expect(media.schema == .array(.image))
 }
 
-/// Records the effects a root session command forwards to the caller's session.
-private final class RecordingSystemSession: SystemSession, @unchecked Sendable {
+/// Records the mutations that a root context command forwards to the prompt transaction.
+private final class RecordingPromptContext: PromptContext, @unchecked Sendable {
     var globalValues: [String: String] = [:]
     var loads: [String] = []
     var unloads: [(path: String, recursive: Bool)] = []
@@ -263,7 +263,7 @@ private final class RecordingSystemSession: SystemSession, @unchecked Sendable {
     func unset(_ key: String) throws { globalValues[key] = nil }
 }
 
-@Test(.actionCatalog) func rootSessionCommandsValidateArgumentsBeforeReachingTheCallerSession() async throws {
+@Test(.actionCatalog) func rootContextCommandsValidateArgumentsBeforeMutation() async throws {
     let root = try CapabilityModules.tree(
         for: BehaviorAssembly(capabilityModules: [], rootFunctions: SystemActionApp.functions))
     #expect(
@@ -271,8 +271,8 @@ private final class RecordingSystemSession: SystemSession, @unchecked Sendable {
             "load", "unload", "set", "unset", "wait",
         ])
     #expect(
-        Set(root.actions.filter { $0.route == .session }.map(\.path))
-            == Set(SystemActionApp.sessionCommands.map(\.path)))
+        Set(root.actions.filter { $0.route == .context }.map(\.path))
+            == Set(SystemActionApp.contextCommands.map(\.path)))
     #expect(ActionIdentifier(path: "wait") == SystemActions.waitDeclaration.path)
     #expect(SystemActions.nodeDefinition.path.isEmpty)
     #expect(ActionIdentifier(path: ".wait") == nil)
@@ -284,25 +284,25 @@ private final class RecordingSystemSession: SystemSession, @unchecked Sendable {
     #expect(!markdown.contains("`System.") && !markdown.contains("<System."))
     #expect(ActionIdentifier(path: "System..wait") == nil)
 
-    let session = RecordingSystemSession()
+    let session = RecordingPromptContext()
     let set = SystemActions.setDeclaration.path
     let delete = SystemActions.unsetDeclaration.path
     #expect(
-        try SystemActionApp.perform(set, arguments: ["key": "topic", "value": "相册"], session: session)
+        try SystemActionApp.apply(set, arguments: ["key": "topic", "value": "相册"], prompt: session)
             == .value(#"{"key":"topic","operation":"set"}"#))
     #expect(throws: ActionArguments.ValidationError.missing("key")) {
-        try SystemActionApp.perform(delete, arguments: ["path": "topic"], session: session)
+        try SystemActionApp.apply(delete, arguments: ["path": "topic"], prompt: session)
     }
     #expect(throws: ActionArguments.ValidationError.invalidValue("value")) {
-        try SystemActionApp.perform(
-            set, arguments: ["key": "topic", "value": String(repeating: "a", count: 1025)], session: session)
+        try SystemActionApp.apply(
+            set, arguments: ["key": "topic", "value": String(repeating: "a", count: 1025)], prompt: session)
     }
     #expect(throws: ActionArguments.ValidationError.invalidValue("key")) {
-        try SystemActionApp.perform(
-            set, arguments: ["key": String(repeating: "k", count: 65), "value": "a"], session: session)
+        try SystemActionApp.apply(
+            set, arguments: ["key": String(repeating: "k", count: 65), "value": "a"], prompt: session)
     }
     #expect(throws: ActionExecutionError.invalidInvocation) {
-        try SystemActionApp.perform(SystemActions.waitDeclaration.path, arguments: [:], session: session)
+        try SystemActionApp.apply(SystemActions.waitDeclaration.path, arguments: [:], prompt: session)
     }
     #expect(session.globalValues == ["topic": "相册"])
     let reader = try #require(try directory.project(.init(), globalState: session.globalValues).states.first)
@@ -311,7 +311,7 @@ private final class RecordingSystemSession: SystemSession, @unchecked Sendable {
     #expect(
         try await directory.snapshot(.init(), globalState: session.globalValues).markdown.contains(
             #""topic":"相册""#))
-    #expect(try SystemActionApp.perform(delete, arguments: ["key": "topic"], session: session) != .completed)
+    #expect(try SystemActionApp.apply(delete, arguments: ["key": "topic"], prompt: session) != .completed)
     #expect(session.globalValues.isEmpty)
 }
 
@@ -353,7 +353,7 @@ private final class RecordingSystemSession: SystemSession, @unchecked Sendable {
     #expect(SystemActions.waitDeclaration.tagForm == .both)
 }
 
-@Test(.actionCatalog) func systemOwnsPermanentRootAndSessionCommands() throws {
+@Test(.actionCatalog) func systemOwnsPermanentRootAndContextCommands() throws {
     let root = try CapabilityModules.tree(
         for: BehaviorAssembly(capabilityModules: [], rootFunctions: SystemActionApp.functions))
     let paths = Set(root.actions.map(\.path))
@@ -374,14 +374,14 @@ private final class RecordingSystemSession: SystemSession, @unchecked Sendable {
     let directory = try ActionCapabilityDirectory(
         root: .init(path: "", summary: "System", actions: root.actions, children: [app]))
     #expect(try directory.project(.init()).children.first?.visible == false)
-    let session = RecordingSystemSession()
+    let session = RecordingPromptContext()
     let load = SystemActions.loadDeclaration.path
     #expect(
-        try SystemActionApp.perform(load, arguments: ["path": "Album"], session: session)
+        try SystemActionApp.apply(load, arguments: ["path": "Album"], prompt: session)
             == .value(#"{"operation":"load","path":"Album"}"#))
-    _ = try SystemActionApp.perform(load, arguments: ["path": ""], session: session)
+    _ = try SystemActionApp.apply(load, arguments: ["path": ""], prompt: session)
     #expect(throws: ActionArguments.ValidationError.invalidValue("path")) {
-        try SystemActionApp.perform(load, arguments: ["path": String(repeating: "a", count: 257)], session: session)
+        try SystemActionApp.apply(load, arguments: ["path": String(repeating: "a", count: 257)], prompt: session)
     }
     #expect(session.loads == ["Album", ""])
     let selected = try directory.project(.init(session.loads), language: "de")
@@ -399,18 +399,18 @@ private final class RecordingSystemSession: SystemSession, @unchecked Sendable {
 
 @Test(.actionCatalog) func systemUnloadForwardsItsRecursiveOption() throws {
     let unload = SystemActions.unloadDeclaration.path
-    let session = RecordingSystemSession()
+    let session = RecordingPromptContext()
     for flag: String? in [nil, "false", "true"] {
         var arguments = ["path": "Notes"]
         arguments["recursive"] = flag
-        #expect(try SystemActionApp.perform(unload, arguments: arguments, session: session) == .completed)
+        #expect(try SystemActionApp.apply(unload, arguments: arguments, prompt: session) == .completed)
     }
     #expect(session.unloads.map(\.recursive) == [false, false, true])
     #expect(throws: ActionArguments.ValidationError.invalidValue("recursive")) {
-        try SystemActionApp.perform(unload, arguments: ["path": "Notes", "recursive": "yes"], session: session)
+        try SystemActionApp.apply(unload, arguments: ["path": "Notes", "recursive": "yes"], prompt: session)
     }
     #expect(throws: ActionArguments.ValidationError.invalidValue("path")) {
-        try SystemActionApp.perform(unload, arguments: ["path": " "], session: session)
+        try SystemActionApp.apply(unload, arguments: ["path": " "], prompt: session)
     }
     #expect(session.unloads.count == 3)
 }

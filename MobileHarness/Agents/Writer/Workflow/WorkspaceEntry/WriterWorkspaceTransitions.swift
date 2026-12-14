@@ -1,3 +1,4 @@
+import Actions
 import AgentCore
 import Foundation
 import FunctionContracts
@@ -65,19 +66,19 @@ extension WriterAgent {
         }
         if selected { await preview.resetForWorkspace() }
         if open {
-            _ = try await callAction(
-                editingBackend.path("closeWorkspace"), args: ["workspaceID": workspaceID], command: "close",
+            _ = try await runWorkspaceCommand(
+                editingBackend.close(workspaceID: workspaceID), command: "close",
                 input: input)
         }
         if selected { try await releaseWorkspaceAttribution(input) }
-        _ = try await callAction(
-            WriterWorkspaceActions.closeRender, args: ["workspaceID": workspaceID], command: "close", input: input)
+        _ = try await runWorkspaceCommand(
+            Nodes.Web.closeWorkspace(workspaceID: workspaceID).identified(), command: "close", input: input)
         return .transitioned(try Self.evidence(["workspaceID": workspaceID, "status": "closed"]))
     }
 
     /// Clears the selection. The session and its windows stay open for the user.
     func deselectWorkspace(input: AgentInput) async throws {
-        _ = try await callAction(editingBackend.path("deselectWorkspace"), command: "deselect", input: input)
+        _ = try await runWorkspaceCommand(editingBackend.deselect(), command: "deselect", input: input)
         try await releaseWorkspaceAttribution(input)
     }
 
@@ -92,16 +93,12 @@ extension WriterAgent {
         }
         let reselecting = sample.selected?.workspaceID == allocation.workspaceID
         if !reselecting { await preview.resetForWorkspace() }
-        var start = [
-            "workspaceID": allocation.workspaceID, "createWorkspace": String(creating && !allocation.workspaceReady),
-            "subtitle": String(request.goal.prefix(160)),
-        ]
-        start["title"] = title
-        start["entry"] = entry
         let evidence: String
         do {
-            evidence = try await callAction(
-                editingBackend.path(creating ? "createWorkspace" : "resumeWorkspace"), args: start,
+            evidence = try await runWorkspaceCommand(
+                editingBackend.enter(
+                    workspaceID: allocation.workspaceID, creating: creating, ready: allocation.workspaceReady,
+                    title: title, entry: entry, subtitle: String(request.goal.prefix(160))),
                 command: creating ? "create" : "open", input: input)
         } catch {
             // A failed open cannot grant entry to a selection left by another delegation.
@@ -114,8 +111,8 @@ extension WriterAgent {
         // The source window is the edit target; a render window failure is reported but does not undo the selection.
         let window: String
         do {
-            window = try await callAction(
-                WriterWorkspaceActions.openRender, args: ["workspaceID": allocation.workspaceID], command: "open",
+            window = try await runWorkspaceCommand(
+                Nodes.Web.openWorkspace(workspaceID: allocation.workspaceID).identified(), command: "open",
                 input: input)
         } catch {
             try Task.checkCancellation()

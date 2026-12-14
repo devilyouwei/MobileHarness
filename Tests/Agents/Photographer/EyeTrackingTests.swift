@@ -1,4 +1,3 @@
-import Actions
 import AgentCore
 import CallRuntime
 import ExecutionRuntime
@@ -7,6 +6,7 @@ import FunctionContracts
 import StorageCore
 import Testing
 
+@testable import Actions
 @testable import Agents
 
 private func faceObservation(
@@ -76,7 +76,7 @@ func moveEyesRejectsInvalidTarget(parameters: [String: String]) async throws {
             updates: ClosureAvatarUpdates(onGaze: { _, _ in
                 Issue.record("Invalid gaze reached presentation")
             })
-        ).moveEyes(invocation: ActionInvocation(envelope: envelope))
+        ).moveEyes(invocation: FunctionInvocation(envelope: envelope))
     }
 }
 
@@ -89,7 +89,7 @@ func moveEyesRejectsInvalidTarget(parameters: [String: String]) async throws {
         context: (AgentInput(
             id: UUID().uuidString, sessionID: UUID().uuidString, payload: .text("test"))).context,
         output: .actionCall(call))
-    let invocation = try ActionInvocation(envelope: envelope)
+    let invocation = try FunctionInvocation(envelope: envelope)
     try await GazeControl(
         updates: ClosureAvatarUpdates(onGaze: { target, _ in
             #expect(target.x == -1 && target.y == 1)

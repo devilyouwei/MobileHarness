@@ -84,7 +84,7 @@ package actor SpeechInputSession {
     var keywordThreshold = SpeechKeyword.defaultThreshold
     var keywordProbe: SpeechKeywordProbe?
     var keywordRetirement: Task<Void, Never>?
-    var readWakeProfile: (@Sendable () async throws -> WakeNameProfile?)?
+    var wakeNames: SpeechWakeNameNode?
     var wakeCandidate = false
     var wakeProfile: WakeNameProfile?
     var unavailableWakeRevision: UUID?
@@ -96,8 +96,8 @@ package actor SpeechInputSession {
     var wakeOnset: Duration?
     var wakeTail: [Float] = []
     var wakePending: (label: String, time: Duration, detection: SpeechKeywordMatch.Detection?)?
-    package func bindWakeProfile(_ read: @escaping @Sendable () async throws -> WakeNameProfile?) {
-        readWakeProfile = read
+    package func bindWakeNames(_ names: SpeechWakeNameNode) {
+        wakeNames = names
     }
     var keywordPreRoll: [Float] = []
     var keywordSawSpeech = false
@@ -378,6 +378,21 @@ extension SpeechInputSession {
         guard lifecycle == .running, captureOpen, !residentListening || listeningPolicy.enabled,
             nativeCaptureGeneration == id, nativeInputEpoch != nil
         else { throw ActionHostError.scopeClosed }
+    }
+
+    package func detection(for capture: String) throws -> NodeClient<Speech.Detection>? {
+        guard residentListening else { return nil }
+        guard capture == sessionID, nativeInputEpoch == nil else {
+            if capture != sessionID { throw SpeechAdmissionError.scopeClosed }
+            throw CapabilityError.inputBusy
+        }
+        let context = try nodes.runtime.bindings.withLock { value in
+            guard value.input === self, let source = value.inputSource, let session = value.session else {
+                throw ActionHostError.scopeClosed
+            }
+            return ActionExecutionContext(source: source, sessionID: session, inputID: capture)
+        }
+        return nodes.client(Speech.Detection.self, context: context, grant: self)
     }
 
     func startDetection(

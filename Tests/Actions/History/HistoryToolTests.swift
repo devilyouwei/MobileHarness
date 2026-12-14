@@ -12,9 +12,9 @@ import Testing
 @testable import Actions
 @testable import Agents
 
-private func historyRequest(_ path: String, _ arguments: [String: String]) -> ActionInvocation {
-    ActionInvocation(
-        tool: ToolRequest(id: UUID().uuidString, toolPath: path, arguments: arguments),
+private func historyRequest(_ path: String, _ arguments: [String: String]) -> FunctionInvocation {
+    FunctionInvocation(
+        tool: NodeInvocation(id: UUID().uuidString, fixturePath: path, arguments: arguments),
         context: .init(
             source: "fixture", sessionID: UUID().uuidString, inputID: UUID().uuidString))
 }
@@ -129,7 +129,7 @@ private actor HistoryQueryProbe: HistoryQueryCapability {
     let call = try ToolCallParser.parse(
         id: id, alias: "History.list", argumentsJSON: Data("{\"offset\":\"0\",\"limit\":\"1\"}".utf8),
         capabilities: capabilities)
-    #expect(call.toolPath == "History.list" && call.id == id)
+    #expect(call.path == "History.list" && call.id == id)
     let registry = try BehaviorAssembly(capabilityModules: [
         HistoryActionApp(
             conversation: HistoryConversationCommands(
@@ -141,8 +141,8 @@ private actor HistoryQueryProbe: HistoryQueryCapability {
     let input = AgentInput(
         id: UUID().uuidString, sessionID: UUID().uuidString, payload: .event("fixture"))
     let envelope = OutputEnvelope(
-        source: .assistant, context: input.context, output: .toolCall(call), taskScope: input.taskScope)
-    let response = try await ToolExecutor(registry: registry).execute(call, envelope: envelope)
+        source: .assistant, context: input.context, output: .nodeRequest(call), taskScope: input.taskScope)
+    let response = try await registry.execute(call, envelope: envelope)
     #expect(response?.callID == id && response?.isError == false)
 }
 

@@ -49,7 +49,7 @@ extension ApplicationControlAgent {
                 }
                 let result: OutputExecutionResult
                 do {
-                    if case .toolCall = envelope.output {
+                    if case .nodeRequest = envelope.output {
                         result = try await executeTool(envelope, using: consumer)
                     } else {
                         result = try await consumer.execute(envelope)
@@ -62,8 +62,8 @@ extension ApplicationControlAgent {
                     if tool.isError {
                         failure = tool.value
                         // A binding failure occurs after the stored preference was accepted.
-                        if case .toolCall(let call) = envelope.output,
-                            call.toolPath != ApplicationControlFunctions.speechBinding.path
+                        if case .nodeRequest(let call) = envelope.output,
+                            call.path != ApplicationControlFunctions.speechBinding.path
                         {
                             failureCode = tool.failureCode?.rawValue
                         }

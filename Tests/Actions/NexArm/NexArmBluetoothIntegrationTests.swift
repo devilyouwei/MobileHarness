@@ -2089,9 +2089,9 @@ extension LiveRuntimeTests {
         #expect(tracking.definitions.contains { $0.path.function == "setTracking" })
         func toggle(enabled: Bool, target: String) async throws {
             try await tracking.setTracking(
-                invocation: ActionInvocation(
-                    call: ToolRequest(
-                        id: UUID().uuidString, toolPath: "NexArm.setTracking",
+                invocation: FunctionInvocation(
+                    call: NodeInvocation(
+                        id: UUID().uuidString, fixturePath: "NexArm.setTracking",
                         arguments: ["enabled": String(enabled), "target": target]),
                     context: ActionExecutionContext(source: "assistant", sessionID: capture, inputID: UUID().uuidString)
                 ))
@@ -2122,14 +2122,14 @@ extension LiveRuntimeTests {
                 acceleration: request.acceleration,
                 recordReport: { try await invocation.results.record($0) })
         }
-        let scheduler = ChannelScheduler(registry: try ActionRegistry(modules: [module]), resources: resources)
+        let scheduler = ChannelScheduler(registry: try ScheduledFixture(modules: [module]), resources: resources)
         let session = UUID().uuidString
         let input = AgentInput(
             id: UUID().uuidString, sessionID: session, payload: .text("Explicit user movement"))
         let owner = ExecutionOwner(agent: .assistant, incarnation: UUID().uuidString, sessionID: session)
         for target in [2000, 2100] {
             let call = ActionCall(
-                actionPath: ActionPath(domain: "NexArm", module: "", function: "moveMotor"),
+                actionPath: ActionIdentifier(domain: "NexArm", module: "", function: "moveMotor"),
                 parameters: ["motor": String(motor), "target": String(target)])
             _ = try await scheduler.enqueueFixture(
                 invocation: ScheduledAction(
@@ -2488,7 +2488,7 @@ extension LiveRuntimeTests {
         let workflow = bluetoothTestWorkflow(link, file: file)
         let chat = BluetoothRecoveryChat()
         let assistant = try AssistantChatWorker<AssistantContextState>(
-            actionSessions: try fixtureActionSessions(requiredApps: ["NexArm"]),
+            promptRegistry: try fixturePromptRegistry(requiredApps: ["NexArm"]),
             chat: chat,
             context: try AgentContextRepository(
                 agent: AgentID(rawValue: "assistant"), scope: UUID().uuidString, state: loadedRobotAssistantContext())
@@ -2511,9 +2511,9 @@ extension LiveRuntimeTests {
         let releaseSpeech = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingOldest(1))
         var spoken: [String] = []
         var expressions = 0
-        let speechPath = ActionPath(domain: "Speech", module: "Playback", function: "speak")
-        let expressionPath = ActionPath(domain: "Expression", module: "", function: "setExpression")
-        let registry = try ActionRegistry(
+        let speechPath = ActionIdentifier(domain: "Speech", module: "Playback", function: "speak")
+        let expressionPath = ActionIdentifier(domain: "Expression", module: "", function: "setExpression")
+        let registry = try ScheduledFixture(
             definitions:
                 NexArmBaseModule { count, invocation in
                     try await workflow.shakeBase(
@@ -2539,17 +2539,17 @@ extension LiveRuntimeTests {
                             await MainActor.run { expressions += 1 }
                         }),
                     ActionBinding(
-                        path: ActionPath(domain: "Avatar", module: "", function: "print"),
+                        path: ActionIdentifier(domain: "Avatar", module: "", function: "print"),
                         displayName: "Simulated captions", kind: .state, completion: "Accepted.",
                         handler: { _ in await MainActor.run { expressions += 1 } }),
                 ])
         let scheduler = ChannelScheduler(registry: registry, resources: try nexArmTestResources()) {
             await resultDelivery.deliverActionResult($0)
         }
-        let tools = ToolRegistry()
+        let tools = DirectFixture()
         try await tools.registerCompletion("Avatar.print") { _ in }
         let output = await AgentOutputRouter(
-            manager: manager, requests: input, tools: tools, actions: scheduler, actionFeedback: .terminal,
+            manager: manager, requests: input, tools: tools, actions: scheduler,
             sink: { _ in })
         let observer = Task { await workflow.run() }
         _ = try workflow.service.beginScan(owner: .discoveryFixture)
@@ -2771,7 +2771,7 @@ extension LiveRuntimeTests {
         let link = BluetoothArmFixture()
         let workflow = bluetoothTestWorkflow(link, file: file)
         let assistant = try AssistantChatWorker<AssistantContextState>(
-            actionSessions: try publicActionSessions(),
+            promptRegistry: try publicPromptRegistry(),
             chat: BluetoothRecoveryChat(),
             context: try AgentContextRepository(
                 agent: AgentID(rawValue: "assistant"), scope: UUID().uuidString, state: loadedRobotAssistantContext())
@@ -2784,7 +2784,7 @@ extension LiveRuntimeTests {
         let releaseFailure = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingOldest(1))
         var attempts = 0
         var firstFailed = false
-        let registry = try ActionRegistry(
+        let registry = try ScheduledFixture(
             definitions: NexArmBaseModule { count, invocation in
                 let first = await MainActor.run {
                     attempts += 1
@@ -2821,7 +2821,7 @@ extension LiveRuntimeTests {
         let owner = ExecutionOwner(
             agent: .assistant, incarnation: try await manager.identity(.assistant), sessionID: session)
         let call = ActionCall(
-            actionPath: ActionPath(domain: "NexArm", module: "", function: "shakeBase"),
+            actionPath: ActionIdentifier(domain: "NexArm", module: "", function: "shakeBase"),
             parameters: ["cycles": "1"])
         func invocation() throws -> ScheduledAction {
             try ScheduledAction(

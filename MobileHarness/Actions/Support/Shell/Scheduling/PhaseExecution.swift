@@ -153,6 +153,8 @@ extension ChannelScheduler {
         executionTransition(
             invocation.executionID, to: terminal.executionPhase, completion: terminal.completion,
             failure: terminal.executionFailure, failureDescription: terminal.failureDescription)
+        (invocation.results as? NodeOutput)?.finish(
+            status: terminal.status, completion: terminal.completion, failure: terminal.failureDescription)
         resultLedger.complete(
             invocation, status: terminal.status, effect: terminal.effect, completion: terminal.completion,
             failure: terminal.resultFailure)

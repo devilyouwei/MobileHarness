@@ -48,11 +48,11 @@ import Testing
     let album = AlbumWindowService(windows: windows, browser: browser, store: store)
     let app = AlbumActionApp(library: AlbumLibrary(album: album), window: AlbumWindow(service: album))
     let assembly = try BehaviorAssembly(capabilityModules: [app])
-    let executor = ToolExecutor(registry: assembly.tools)
+    let executor = assembly.tools
     let context = ActionExecutionContext(source: "assistant", sessionID: "album", inputID: "test")
     func call(_ name: String, _ arguments: [String: String]) async throws -> ToolResponse? {
         try await executor.execute(
-            .init(id: UUID().uuidString, toolPath: "Album." + name, arguments: arguments),
+            .init(id: UUID().uuidString, fixturePath: "Album." + name, arguments: arguments),
             context: context)
     }
 

@@ -69,9 +69,15 @@ public final class CameraActionApp: CapabilityModule, CompiledActionApp {
             case "openVision", "closeVision", "retryVision", "flipVision": return perceptionSource != nil
             case "startRecording", "stopRecording", "saveVideo", "ignoreVideo": return videoSource != nil
             case "showPose": return poseSource != nil
+            case "performAlbum": return true
             default: return false
             }
-        } + [PhotoAlbumActions.function(using: nativeAlbum)]
+        }
+    }
+
+    @Action(name: "performAlbum", native: true, timeout: .seconds(120))
+    public func performAlbum(_ input: any FunctionInput) async throws {
+        try await PhotoAlbumInvocation.perform(input, using: nativeAlbum)
     }
 
     public var appStates: [BoundAppState] {

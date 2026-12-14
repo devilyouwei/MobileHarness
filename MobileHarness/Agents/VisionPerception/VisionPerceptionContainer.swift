@@ -14,8 +14,6 @@
                 processedInputs: status?.processedInputs, installed: session != nil, closed: closed)
         }
 
-        let capture = VisionCaptureSessionHost()
-
         @ObservationIgnored private var session: VisionPerceptionExecutionSession?
         @ObservationIgnored private var closed = false
         private let cameraUI: UICameraContainer

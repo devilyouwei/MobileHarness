@@ -1,41 +1,30 @@
+import Actions
 import AgentCore
 
 /// Code-owned permissions, independent of model-callable JSON catalogs.
 enum ApplicationControlFunctions {
     static let windows = [
-        InternalTool(path: "UI.window", required: ["windowID", "command"]),
-        InternalTool(path: "UI.move", required: ["windowID", "x", "y"]),
+        InternalTool(Nodes.UI.Members.window),
+        InternalTool(Nodes.UI.Members.move),
     ]
-    static let loadingExpression = InternalTool(path: "Expression.setLoading", required: ["enabled", "revision"])
-    static let bluetoothHome = InternalTool(
-        path: "Settings.Bluetooth.showBluetoothHome", required: ["phase", "revision"])
+    static let loadingExpression = InternalTool(Nodes.Expression.Members.setLoading)
+    static let bluetoothHome = InternalTool(Nodes.Settings.Bluetooth.Members.showBluetoothHome)
     // Application interaction.
-    static let deviceControl = InternalTool(
-        path: "Settings.Bluetooth.control", required: ["operation"], optional: ["id", "fence"])
-    static let armControl = InternalTool(
-        path: "NexArm.control", required: ["operation"], optional: ["id", "value", "action", "fence"])
+    static let deviceControl = InternalTool(Nodes.Settings.Bluetooth.Members.control)
+    static let armControl = InternalTool(Nodes.NexArm.Members.control)
     // Model resources.
-    static let download = InternalTool(
-        path: "Settings.Models.download", required: ["id", "endpoint", "allowsCellular"])
-    static let cancellation = InternalTool(path: "Settings.Models.cancel", required: ["id"])
-    static let removal = InternalTool(path: "Settings.Models.remove", required: ["id"])
+    static let download = InternalTool(Nodes.Settings.Models.Members.download)
+    static let cancellation = InternalTool(Nodes.Settings.Models.Members.cancel)
+    static let removal = InternalTool(Nodes.Settings.Models.Members.remove)
 
     // Provider configuration.
-    static let providerRestoration = InternalTool(
-        path: "Settings.Provider.restoreSettings", required: ["requestID"])
-    static let providerSaving = InternalTool(path: "Settings.Provider.saveSettings", required: ["requestID"])
-    static let providerDiscovery = InternalTool(path: "Settings.Provider.discoverModels", required: ["requestID"])
+    static let providerRestoration = InternalTool(Nodes.Settings.Provider.Members.restoreSettings)
+    static let providerSaving = InternalTool(Nodes.Settings.Provider.Members.saveSettings)
+    static let providerDiscovery = InternalTool(Nodes.Settings.Provider.Members.discoverModels)
     // Resource inventory and preferences.
-    static let inventory = InternalTool(path: "Settings.Models.snapshotResources")
-    static let restoration = InternalTool(path: "Settings.Models.restoreSource")
-    static let saving = InternalTool(
-        path: "Settings.Models.saveSource", required: ["endpoint", "allowsCellular", "recognition", "synthesis"],
-        optional: [
-            "decision", "vadOnsetWindows", "vadThreshold", "enhancement", "keywordInterrupt", "speechModels",
-            "synthesisVoice", "keywordThreshold",
-        ])
-    static let speechBinding = InternalTool(
-        path: "Settings.Models.configureSpeech", required: ["recognition", "synthesis"],
-        optional: ["speechModels", "synthesisVoice"])
+    static let inventory = InternalTool(Nodes.Settings.Models.Members.snapshotResources)
+    static let restoration = InternalTool(Nodes.Settings.Models.Members.restoreSource)
+    static let saving = InternalTool(Nodes.Settings.Models.Members.saveSource)
+    static let speechBinding = InternalTool(Nodes.Settings.Models.Members.configureSpeech)
 
 }

@@ -197,7 +197,7 @@ func saturatedControlMemoryRestoresPreferencesAcrossRootGatewayAndRetainsBounded
     let request = try ModelResourceIntent.restoreSource.input(sessionID: session)
     try await agent.receive(request)
     let envelope = try #require(await outputs.next())
-    guard case .toolCall(let call) = envelope.output else {
+    guard case .nodeRequest(let call) = envelope.output else {
         Issue.record("Expected preference read")
         return
     }

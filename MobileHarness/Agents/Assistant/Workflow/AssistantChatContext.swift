@@ -9,7 +9,6 @@ import struct Actions.ForegroundTaskJournal
 
 /// Role-owned business schema exposes only the fields needed by the shared Chat adapter.
 public protocol AssistantChatState: AgentTaskContextState {
-    static var usesActionTree: Bool { get }
     static var agentID: AgentID { get }
     static var configurationName: String { get }
     static var acceptsDirectedUserInput: Bool { get }
@@ -98,7 +97,6 @@ extension AssistantChatState {
     ) throws -> String {
         try systemPrompt(capabilities, tasks: tasks)
     }
-    public static var usesActionTree: Bool { false }
     public var taskState: ForegroundTaskJournal? {
         get { nil }
         set {}
@@ -119,9 +117,15 @@ extension AssistantChatState {
     public static var commitDependentTargets: Set<AgentID> { [] }
 }
 
-public struct AssistantChatObservation: Sendable {
-    public let path: String
-    public let result: ToolResult
+/// Fixed catalogs own provider declarations and any additional continuation messages.
+/// A State without this binding must use an authenticated Action session.
+protocol AssistantProviderCatalog: SendableMetatype {
+    static func definitions(for registry: CapabilityRegistry, using chat: any ChatCapability) async throws
+        -> [ChatToolDefinition]
+    static func continuation(
+        for results: [(path: String, result: ToolResult)], input: AgentInput,
+        using chat: any ChatCapability
+    ) async throws -> [ChatMessage]
 }
 
 extension AssistantChatState {

@@ -10,6 +10,31 @@ The target also compiles public domain contracts from their owning Tree director
 
 ## Contract groups
 
+[ActionExecutionFailure](ActionExecutionFailure.swift) defines validation errors, producer failure codes and the original errors from native cleanup. [ActionReport](ActionReport.swift) pairs per-leaf outcomes with the single-assignment report store. [ResourceDefinition](ResourceDefinition.swift) groups the Action resource key and resource configuration. Live permits belong to [ResourceLease](ResourceLease.swift).
+
+[ActionExecutionState](ActionExecutionState.swift) carries execution records, snapshots and passive runtime facts. [ActionStateSnapshot](ActionStateSnapshot.swift) holds the optional context value and media that State readers return for projection.
+
+[ChannelPrompt](ChannelPrompt.swift) carries prompt identity, the installation directory, owner validation and an atomic mutation closure. Actions supplies it when registering the owner. The Shell has no dependency on Agents or the concrete PromptTree. A Round carries the original ActionExecutionContext and validates its Channel and lifetime on admission.
+
+The [System root](../../CapabilityTree.swift) owns navigation. [PromptTree](../../PromptTree.swift) exposes selection, GlobalState, projected documentation and snapshots. Native callers read `prompt.globalState` and mutate the target instance directly. A bare Node rejects context-only commands.
+
+[NodeClient](NodeClient.swift) binds a generated namespace to a direct invocation closure, an installed State lookup and an Event source. A runtime client binds exactly one ActionIdentifier. Its package call overload accepts a FunctionRequest, checks the bound member and returns the full ActionCompletion for receipt projection. Typed calls decode the declared result. Both use the same invocation closure contract. Command-only voice and provider bindings reject reads and subscriptions. A typed read preserves nil and returns the provider value under MainActor isolation. Observation attaches before the first read and coalesces later invalidations. Cancelling or releasing the stream detaches its source. A scoped event iterator checks validity again before returning buffered values.
+
+[ActionShell](ActionShell.swift) registers one RootChannel per owner. Each round opens one scheduled Action batch. The Round identifies its lease with rootChannelID. Admission keeps the execution ID, output and optional context result together. A paired close reuses the opening admission. Round.push accepts generated NodeRequest values, manifest-resolved Actions and authenticated host scheduling envelopes. Round.end() fences new submissions and waits for pending admission decisions in its settlement task. RoundSettlement.results() joins that task and returns a [RoundResult](RoundResult.swift) with the originating handle, status, cleanup confirmation and one ExecutionResult per admitted logical Action. wait() discards that value. Both operations replay the same outcome. A delivery, integrity or cleanup failure throws. Handler failures remain individual execution facts. Direct Tools return independently and never enter the round collector.
+
+Each read of Round.events subscribes to a bounded replay of started and finished events in scheduler order, followed by settled or a thrown error. A round permits eight concurrent subscribers. The event limit is twice the 120 logical calls plus one terminal. Reading after settlement replays without executing. Cancelling observation leaves execution intact. Explicit round cancellation joins cleanup and publishes a cancelled settlement when cleanup and delivery succeed. An earlier execution failure retains precedence.
+
+```swift
+let channel = try await shell.register(owner: owner, prompt: prompt)
+let round = try await channel.start(roundID: id)
+let execution = try await round.push(request)
+let settlement = try await round.end()
+let report = try await settlement.results()
+let value = try await execution.wait()
+```
+
+ NodeExecution.wait replays the original typed result or failure. The native slot permits 64 simultaneous waiters and rejects overflow. Cancelling a waiter leaves the execution running. Pause, resume and cancel use the execution ID and a monotonically increasing command sequence shared by copies of the handle.
+
 [ActionStateSchema](ActionStateSchema.swift) describes read-only values, arrays, optional values, nested fields, units, ranges and media. ReadOnlyAppState pairs a declaration with a typed owner and shared reader. Its projecting adapter maps caller snapshots to the owning instance without duplicating schemas or documentation. BoundAppState captures that owner for host mounting. A CapabilityModule can expose these readers together with its functions. CapabilityCatalog checks state paths, capacity and uniqueness during assembly. MultimodalContextSnapshot carries facts, images and optional audio attachments. During prompt sampling, a throwing reader contributes the same bounded error description used in Action reports, encoded as a string in its Value with empty media. Sibling reads continue. Cancelling the request stops sampling.
 
 | Contracts | Responsibility |
@@ -17,12 +42,13 @@ The target also compiles public domain contracts from their owning Tree director
 | PoseObservation / PersonPoseInput | Upright pixel coordinates and COCO-17 joint confidence per person, capture generation, sequence and monotonic capture time for NexArm. |
 | ActionIdentifier / FunctionRequest / ActionArguments | Canonical dotted address and owning node path (empty for root members), string arguments and pure decoding/constraints. |
 | ActionDeclaration / ActionParameter / ActionFunction | One canonical metadata source, invocation route, implementation, pure input validator, dynamic resources and budget. |
-| FunctionInput / FunctionInvocation / ActionExecutionContext | Request and execution identity, result reporting, optional batch and attachment. The host supplies reply presentation keys, an optional workspace editor grant and explicit session-control authority. |
+| FunctionInput / FunctionInvocation / ActionExecutionContext | Request and execution identity, result reporting, optional round correlation and attachment. The host supplies reply presentation keys, an optional workspace editor grant and explicit session-control authority. |
 | ActionExecutionDescriptor / ActionCatalogSnapshot | Immutable descriptions, call protocols and execution/return policies; no handler or mutation API. |
 | PreparedAction / ActionsExecutionPort | Effect-free prepare, one-use revision-bound credential, resources/budget, execute and discard. Root instances retain actual invocations privately. |
 | ActionExecutionEngine / ActionExecutionFeedback | Direct call, execution control and result callbacks. |
 | ActionAdmissionTicket | Copies of one in-process request share a revocable admission ticket. After admission the ticket identifies the Shell scope lifetime for retries. |
-| ExecutionBoundary / CallLane / ExecutionSettlement | Start or seal one execution batch for the authenticated owner and call lane. A sealed lane returns a replayable settlement handle. |
+| ActionScheduling / DirectNodeExecuting | ActionExecutionEngine combines the scheduler and direct execution interfaces for composition. Rounds depend on scheduling and direct Tool execution uses only DirectNodeExecuting. |
+| ExecutionBoundary / ExecutionSettlement | Start or seal one scheduled Action batch for the authenticated owner. A sealed batch returns a replayable settlement handle. |
 | ActionControl / ActionPauseControl / ActionControlReceipt / ActionExecutionStateChange | Discoverable instance lifecycle commands, optional pause/resume hooks, and independently correlated feedback. The scheduler owns single-instance cancel. Domain settings use ordinary Action calls. Execution identity, control identity, command order and state version remain separate. |
 | ActionExecutionRecord / ActionExecutionSnapshot | Read-only scheduling observation with canonical path, bounded parameter previews and actual completion evidence. The argument preview formatter is also used for Agent-owned execution logs. |
 | ActionCompletion / ActionReport / ActionFailure | Real completion/value/activity/report, per-leaf partial effects and independent failure. |
@@ -85,11 +111,11 @@ Budget resolution validates the definition and uses dynamicTimeout before static
 
 The execution context owns the source, session ID, input ID and sequence. The envelope exposes the first three through computed properties. ScheduledAction reads its owner from the function invocation. The caller supplies the execution owner.
 
-ScheduledAction carries a scheduling scope and optional start/end boundary. Its owning node path identifies the channel. Root members use a fixed host root or an owner root acquired through ActionExecutionEngine.acquireRootChannel(for:). ScheduledAction.usingRootChannel attaches its generation. The declaration supplies the accepted tag forms. Start and end execute under one logical invocation with distinct one-use credentials. Lexical ancestor IDs identify which instance may temporarily override its parent. A ToolRequest carries an ID, path and arguments and enters direct execution. Both paths preserve owner identity for terminal delivery.
+ScheduledAction carries a scheduling scope and optional start/end boundary. Its owning node path identifies the channel. Root members use a fixed host root or an owner root acquired through ActionScheduling.acquireRootChannel(for:). ScheduledAction.usingRootChannel attaches its generation. The declaration supplies the accepted tag forms. Start and end execute under one logical invocation with distinct one-use credentials. Lexical ancestor IDs identify which instance may temporarily override its parent. A direct Tool enters as a FunctionInvocation with its original ID, FunctionRequest and optional native attachment. Both paths preserve owner identity for terminal delivery.
 
 `ExecutionScope` identifies an implicit group or an explicitly opened batch. Each accepts up to 120 logical Actions. Batch settlement joins result delivery for its exact endpoint, incarnation and session. A local host uses its own source identity. Call IDs correlate requests and execution IDs identify individual invocations.
 
-Scheduled calls return admission and deliver ExecutionResult through the bound callbacks. Tools return their completion or throw directly.
+Scheduled calls return admission and deliver ExecutionResult through the bound callbacks. Tools return their completion or throw directly. ResourceError preserves its native case. Reports use resourceBusy for contention, permissionDenied for an unauthorized owner and resourceUnavailable for other resource failures. Scheduled resource failures retain the resourceUnavailable terminal category.
 
 ActionReport holds at most 256 entries. Paths are nonempty up to 128 bytes; details hold at most 16 pairs, keys up to 64 bytes and values up to 512 bytes. Entry states are succeeded, failed, cancelled and notStarted. Independent execution failure is retained alongside prior child results. Producer failure codes are nonempty up to 64 bytes and some value initializers enforce preconditions; callers must provide valid identifiers.
 
@@ -126,7 +152,7 @@ ProviderSettings.writerThinking is a private Boolean with a default of false. St
 
 VoicePresentationHandling receives transcript and reply presentation separately. setTranscript and finishTranscript update the transcript slot. beginReplyTurn opens the reply slot using trusted call context.
 
-ToolResponse preserves complete value results without a generic payload-length rejection. Caller identity, batch correlation, return policy and completion/report validity are checked independently.
+ToolResponse preserves complete value results without a generic payload-length rejection. Caller identity, round correlation, return policy and completion/report validity are checked independently.
 
 WindowControlCapability takes a readable window_N string. The owning UI WindowState maps it to native identity inside the Window execution service; generic contracts do not allocate or interpret UI identities.
 
@@ -158,17 +184,17 @@ State declarations and bound readers use canonical paths. Agent-specific context
 
 ## Observing installed State
 
-ActionsContainer.observeState(paths:) returns a cancellable observation alongside the directory's readState(path:) reader. An App attaches an ActionStateChanges source to a BoundAppState with observing(_:), then publishes after committing data. Observers receive a sequence counter and at most one pending wake signal. A consumer subscribes before the initial read and rereads its dependencies when the counter advances. The stream carries no State value or media.
+Package-level ActionsContainer.observeState(paths:) returns a cancellable observation alongside the directory's readState(path:) reader. An App attaches an ActionStateChanges source to a BoundAppState with observing(_:), then publishes after committing data. Observers receive a sequence counter and at most one pending wake signal. A consumer subscribes before the initial read and rereads its dependencies when the counter advances. The stream carries no State value or media.
 
 The subscription uses installed App paths independently of any prompt selection. Unknown paths, paths without a source and capacity failures are distinct errors. The registry allows up to 64 active observations and 64 paths per observation. The returned handle detaches on cancellation and the container detaches all handles on stop. Readers own the State, and the notification registry holds only observation bindings.
 
 ## Node events
 
-[NodeEvent.swift](NodeEvent.swift) defines Event, EventKey, BoundNodeEvent and EventStream. A trusted host that holds an installed Node can subscribe to that subtree. Subscribe before starting work. Each listener receives future payloads in publication order within its event. Independent streams can be consumed at different rates. Use payload identities and revisions to correlate them.
+[NodeEvent.swift](NodeEvent.swift) defines Event, NodeEventKey, BoundNodeEvent and EventStream. The source and client share a key parameterized by the node namespace and payload. Public subscriptions use typed keys or grouped selections. Package inspection can also subscribe by address within the installed subtree. Subscribe before starting work. Each listener receives future payloads in publication order within its event. Independent streams can be consumed at different rates. Use payload identities and revisions to correlate them.
 
 ~~~swift
-let node = try container.capabilityDirectory().node(at: "Speech.Recognition")
-let stream = try node.listen(SpeechRecognitionNode.Events.finalResult)
+let node = try container.root.node(Speech.Recognition.self)
+let stream = try node.listen(Speech.Recognition.Events.finalResult)
 defer { stream.cancel() }
 for try await result in stream {
     consume(result.identity, result.text)
@@ -186,9 +212,9 @@ enum RecognitionUpdate: Sendable {
     case failed(RecognitionFailure)
 }
 let events = try node.listen([
-    EventSelection(SpeechRecognitionNode.Events.partial, RecognitionUpdate.preview),
-    EventSelection(SpeechRecognitionNode.Events.finalResult, RecognitionUpdate.final),
-    EventSelection(SpeechRecognitionNode.Events.failed, RecognitionUpdate.failed)
+    EventSelection(Speech.Recognition.Events.partial, RecognitionUpdate.preview),
+    EventSelection(Speech.Recognition.Events.finalResult, RecognitionUpdate.final),
+    EventSelection(Speech.Recognition.Events.failed, RecognitionUpdate.failed)
 ])
 defer { events.cancel() }
 for try await update in events { consume(update) }
@@ -196,7 +222,7 @@ for try await update in events { consume(update) }
 
 ## Canonical reflection and authoring
 
-ToolRequest and FunctionRequest carry scalarArguments. ActionArguments reads matching native scalars directly and parses string values against the Swift signature. Integer inputs can widen exactly to Double. Invocation snapshots retain scalar types across archival. The parameters property provides a text projection for dictionary-based handlers. Missing required keys and malformed supplied values produce invalidArguments with a bounded report description identifying the parameter. Optional absence yields nil.
+FunctionRequest carries scalarArguments. Only package adapters and fixtures can construct a request from a string dictionary. ActionArguments reads matching native scalars directly and parses string values against the Swift signature. Integer inputs can widen exactly to Double. Invocation snapshots retain scalar types across archival. The parameters property provides a text projection for dictionary-based handlers. Missing required keys and malformed supplied values produce invalidArguments with a bounded report description identifying the parameter. Optional absence yields nil.
 
 Nodes supply member addresses; prompt invocation examples use those canonical paths directly. App Instructions teach combinations, while ActionDeclaration contains atomic metadata. Every Action supports an ordinary call; start/end additionally advertise paired calls. The macro derives this from callback registration. There is no paired-only declaration, prompt alias map, ActionDeclaration JSON/alias exporter or provider-tool schema builder. Consumers inspect the retained declarations, parameter metadata and State schemas directly, or consume the complete ActionTreePrompt. Provider message construction belongs to the caller.
 

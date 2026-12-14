@@ -145,5 +145,5 @@ public typealias AgentBusinessRequest = ActionAssemblyRequest<
 
 public typealias AgentUIFacades = ActionUIFacades<
     any CameraControlling, any ConversationHistoryControlling, any ModelResourcesControlling, any BluetoothControlling,
-    any SettingsControlling, any ModelResourcesOperating, any SettingsOperating
+    any SettingsControlling, any ModelResourcesOperating
 >

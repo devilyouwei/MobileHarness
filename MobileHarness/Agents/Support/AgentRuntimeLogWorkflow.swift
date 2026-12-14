@@ -1,5 +1,6 @@
 import AgentCore
 import Foundation
+import FunctionContracts
 import UI
 
 /// Root-owned projections of Agent and Task state and delivery of failure evidence.
@@ -106,38 +107,44 @@ public final class AgentRuntimeLogWorkflow: ExecutionFailureReporting {
     }
 
     func bindActionsStateLog(
-        context actionSessions: AgentActionSessions, role: AgentID, session: @escaping @Sendable () async -> String?
+        context promptRegistry: AgentPromptRegistry, role: AgentID, session: @escaping @Sendable () async -> String?
     ) {
         log?.provideStateVariables {
             guard let session = await session(),
-                let names = try? actionSessions.visibleStatePaths(session: session, role: role.rawValue)
+                let tree = try? promptRegistry.existing(session, role.rawValue)
             else { return [] }
-            return await Self.visibleActionStates(names, context: actionSessions, session: session)
-        }
-    }
-
-    private static func visibleActionStates(
-        _ names: [String], context actionSessions: AgentActionSessions, session: String
-    ) async -> [StateVariableItem] {
-        var items: [StateVariableItem] = []
-        for name in names {
-            if actionSessions.isMediaState(name) {
-                items.append(.init(path: name, category: .image, value: nil))
-                continue
+            let revision = tree.revision
+            guard let view = try? tree.node() else { return [] }
+            var readers: [BoundAppState] = []
+            func collect(_ node: ActionCapabilityView) {
+                guard node.visible else { return }
+                readers.append(contentsOf: node.states)
+                for child in node.children { collect(child) }
             }
-            let text = try? await actionSessions.stateFacts(session: session, paths: [name])
-            let fields =
-                (text.flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) } as? [String: Any])?[name]
-            let rendered = fields.flatMap {
-                try? JSONSerialization.data(
-                    withJSONObject: $0, options: [.sortedKeys, .prettyPrinted, .fragmentsAllowed])
+            collect(view)
+            var items: [StateVariableItem] = []
+            for state in readers {
+                guard !Task.isCancelled else { return [] }
+                let path = state.declaration.path.description
+                if promptRegistry.capabilities.directory.isMediaState(path) {
+                    items.append(.init(path: path, category: .image, value: nil))
+                    continue
+                }
+                let facts = try? await state.read().facts
+                let fields = facts.flatMap { try? JSONSerialization.jsonObject(with: $0, options: [.fragmentsAllowed]) }
+                let rendered = fields.flatMap {
+                    try? JSONSerialization.data(
+                        withJSONObject: $0, options: [.sortedKeys, .prettyPrinted, .fragmentsAllowed])
+                }
+                items.append(
+                    .init(path: path, category: .container, value: rendered.map { String(decoding: $0, as: UTF8.self) })
+                )
             }
-            items.append(
-                .init(
-                    path: name, category: .container,
-                    value: rendered.map { String(decoding: $0, as: UTF8.self) }))
+            guard (try? promptRegistry.existing(session, role.rawValue)) === tree, tree.revision == revision else {
+                return []
+            }
+            return items
         }
-        return items
     }
 
     public func startAgents(statuses: @escaping @Sendable () async -> [(String, AgentLifecycle)]) {

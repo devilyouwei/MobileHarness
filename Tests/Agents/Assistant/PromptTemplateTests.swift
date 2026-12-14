@@ -210,7 +210,7 @@ extension AgentConfiguration {
 @Test(.actionCatalog, arguments: ["en", "zh-Hans"])
 func assistantMountReflectsLocalizedActionsAndWorkflows(language: String) throws {
     let directory = try ActionCapabilityDirectory(root: CapabilityModules.tree(for: fixtureActionAssembly()))
-    let startup = try ActionCapabilitySelection(AgentConfigurations.actionContext(named: "Assistant").startup)
+    let startup = try ActionCapabilitySelection(AgentConfigurations.promptConfiguration(named: "Assistant").startup)
     let original = try directory.markdown(startup, language: language)
     #expect(original.contains("## Camera\n"))
     #expect(!original.contains("<Camera.takePhoto"))

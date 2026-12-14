@@ -205,9 +205,7 @@ extension AssistantChatWorker {
                 try await updateSpeakingFromHost(true)
             }
             replyInputs.insert(input.id)
-            try beginReplyTurn(input)
-            var count = 0
-            try await emitFunctions(Self.mapText(notice.text), for: input, count: &count)
+            try await presentDirectly([notice.text], for: input)
             emit(.control("agent.finished"), for: input)
         } catch is CancellationError {
             if hostCancelledInput?.id != input.id { emit(.control("agent.cancelled"), for: input) }

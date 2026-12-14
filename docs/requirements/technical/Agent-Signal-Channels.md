@@ -8,7 +8,7 @@ Migrate the bundled role schema, Agents configuration projection, role binding a
 
 Verify missing declarations at load, multiple users of one channel, forbidden senders, same-owner concurrent Tool results, ordered Tool workflows, Action settlement, shutdown and endpoint replacement. Update the Agents, Gateway and App technical descriptions, run the repository checks and iOS build, and report each validation category separately.
 
-Validate bundled peer and publication dependencies at resource load. A round branch seal racing with explicit cancellation should propagate cancellation to its workflow, consistent with the whole-round seal.
+Validate bundled peer and publication dependencies at resource load. Propagate cancellation to the owning workflow when an Action settlement races with explicit cancellation.
 
 ## Implementation and acceptance
 
@@ -16,7 +16,7 @@ Validate bundled peer and publication dependencies at resource load. A round bra
 | --- | --- | --- |
 | Agents resources and AgentConfigurations | Project the six version-15 role resources into version-11 communication declarations. Validate required protocol, direction and unique execution lane names. | Removing a required Assistant protocol reports its role and protocol during load. A Writer request and terminal mapped to one name fail validation. |
 | Gateway SignalTransport and SignalRequest | Retain bounded channel definitions in memory. Bind sender, handler and contract to the endpoint token and declared channel. | Writer and Assistant share a definition. Memory cannot send. A retired token fails and the surviving participant continues. A compatible re-registration preserves the handler. |
-| Agents AgentContainer, AgentGatewayAssembly and InputGateway | Bind the injected Actions execution host when Agents starts, bind each role's actual endpoint and register the runtime sender. | No execution endpoint exists after App configuration alone. Agents startup creates it. Failed startup unwinds in reverse lifecycle order. |
+| Agents AgentContainer, AgentRuntimeAssembly and AgentPeerTransport | Bind the injected Actions execution host when Agents starts, bind each role's actual endpoint and register the runtime sender. | No execution endpoint exists after App configuration alone. Agents startup creates it. Failed startup unwinds in reverse lifecycle order. |
 | Agents ActionExecutionTransport and Actions FunctionContracts | Deliver Tool completions and Action terminals on separate named channels. Validate the lane, originating owner, session and execution identity before local consumption. | A request still in flight receives its result. An Action payload on a Tool result route fails. Remapped Tool channel names work without changes to Actions. |
 | Agents workflows and Actions Shell | The role selects independent Tool submissions or awaits dependencies. The Shell owns Action scheduling. | Keep Tool A active until B has completed for the caller. Verify each value for one or two caller endpoints. Run the ordered presentation Tool workflow and the Action FIFO/control tests. |
 
@@ -94,7 +94,7 @@ Use scope terminology for ChannelScheduler's tracked state, scope key, cancellat
 
 ### Caller-owned execution scopes
 
-Agents projects generation, task and input lifetimes onto opaque execution groups. An explicitly opened batch seals the Action and Tool admissions separately and joins result delivery under its authenticated execution owner. Implicit groups support ordinary finish and cancellation. Keep the source main independent of both group identity and business lanes. Bind lifecycle operations to the original endpoint incarnation and session, including task termination and delayed delivery. Index Agents’ open rounds, branch settlement handles and failure evidence by that same owner and the private round ID. Separate the Writer edit grant, reply presentation identity and host-only operations from generic scheduling. Keep business history filters in History. Update the contract, Shell and Agents support READMEs and verify replay, cancellation, owner isolation, feedback, direct Tool concurrency and presentation.
+Agents projects generation, task and input lifetimes onto opaque execution groups. An explicitly opened batch seals only scheduled Actions and joins result delivery under its authenticated execution owner. Agents joins direct Tools by generation outside Shell. Implicit groups support ordinary finish and cancellation. Keep the source main independent of both group identity and business lanes. Bind lifecycle operations to the original endpoint incarnation and session, including task termination and delayed delivery. Index Agents’ open rounds, Action settlement handles and failure evidence by that same owner and the private round ID. Separate the Writer edit grant, reply presentation identity and host-only operations from generic scheduling. Keep business history filters in History. Update the contract, Shell and Agents support READMEs and verify replay, cancellation, owner isolation, feedback, direct Tool concurrency and presentation.
 
 ### Scheduled call envelope fields
 

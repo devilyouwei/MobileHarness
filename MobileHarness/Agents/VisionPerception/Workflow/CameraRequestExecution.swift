@@ -29,7 +29,7 @@ extension VisionPerceptionAgent {
                     throw CommunicationError.invalidPayload
                 }
                 let result: OutputExecutionResult
-                if case .toolCall = envelope.output {
+                if case .nodeRequest = envelope.output {
                     result = try await executeCameraTool(envelope, using: consumer)
                     outcome = result
                 } else {

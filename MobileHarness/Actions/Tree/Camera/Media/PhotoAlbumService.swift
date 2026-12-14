@@ -117,30 +117,23 @@ public actor PhotoAlbumService: PhotoAlbumCapability {
 
 public typealias PhotoAlbumInvocation = ActionRequestSlot<AlbumInput, AlbumReply>
 
-public enum PhotoAlbumActions {
-    public static func function(using album: (any PhotoAlbumCapability)?) -> ActionFunction {
-        let path = ActionIdentifier(domain: "Camera", module: "", function: "performAlbum")
-        let doc: ActionDocTable = "Camera"
-        return ActionFunction(
-            path: path, displayName: ActionLocalization.title(path: path, table: doc),
-            kind: .finite, completion: ActionLocalization.completion(path: path, table: doc), timeout: .seconds(120),
-            handler: { invocation in
-                try ActionArguments(invocation.call.parameters).validateAllowedKeys([])
-                guard let request = invocation.attachment as? PhotoAlbumInvocation, let album else {
-                    throw PhotoAlbumError.unavailable
-                }
-                try await request.accept(invocation)
-                do {
-                    let result = try await album.perform(
-                        request.input,
-                        owner: StorageOwner(
-                            namespace: "photos", source: invocation.context.source,
-                            session: invocation.context.sessionID, input: invocation.context.inputID))
-                    try await request.complete(result)
-                } catch {
-                    await request.fail(error)
-                    throw error
-                }
-            })
+extension PhotoAlbumInvocation {
+    static func perform(_ invocation: any FunctionInput, using album: (any PhotoAlbumCapability)?) async throws {
+        try ActionArguments(invocation.call.parameters).validateAllowedKeys([])
+        guard let request = invocation.attachment as? PhotoAlbumInvocation, let album else {
+            throw PhotoAlbumError.unavailable
+        }
+        try await request.accept(invocation)
+        do {
+            let result = try await album.perform(
+                request.input,
+                owner: StorageOwner(
+                    namespace: "photos", source: invocation.context.source,
+                    session: invocation.context.sessionID, input: invocation.context.inputID))
+            try await request.complete(result)
+        } catch {
+            await request.fail(error)
+            throw error
+        }
     }
 }

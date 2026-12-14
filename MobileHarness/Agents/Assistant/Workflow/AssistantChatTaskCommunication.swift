@@ -86,7 +86,8 @@ extension AssistantChatWorker {
 
     func receiveTask(_ signal: AgentTaskSignal, input: AgentInput) async throws {
         guard lifecycle == .running || lifecycle == .paused else { throw HarnessError.notRunning }
-        if usesActionTree && signal.scope.execution == .background && (signal.kind == .request || signal.kind == .input)
+        if promptRegistry != nil && signal.scope.execution == .background
+            && (signal.kind == .request || signal.kind == .input)
         {
             throw CommunicationError.unsupportedContract
         }

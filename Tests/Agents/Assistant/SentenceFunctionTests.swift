@@ -33,7 +33,7 @@ private actor StreamingSentenceChat: ChatCapability {
 @Test(.actionCatalog) func sentenceTokensArriveBeforeModelCompletionAndFlushFinalTail() async throws {
     let model = StreamingSentenceChat()
     let agent = try AssistantAgent(
-        actionSessions: try publicActionSessions(),
+        promptRegistry: try publicPromptRegistry(),
         chat: model,
         context: try AgentContextRepository(
             agent: AgentID(rawValue: "assistant"), scope: UUID().uuidString, state: AssistantContextState())
@@ -65,7 +65,7 @@ private actor StreamingSentenceChat: ChatCapability {
 @Test(.actionCatalog) func cancellationDiscardsUnfinishedSentenceAndTurnCompletion() async throws {
     let model = StreamingSentenceChat()
     let agent = try AssistantAgent(
-        actionSessions: try publicActionSessions(),
+        promptRegistry: try publicPromptRegistry(),
         chat: model,
         context: try AgentContextRepository(
             agent: AgentID(rawValue: "assistant"), scope: UUID().uuidString, state: AssistantContextState())
@@ -125,7 +125,7 @@ private struct ExcessiveSentencesChat: ChatCapability {
 
 @Test(.actionCatalog) func assistantSentenceBudgetFailsExplicitlyAfterSixtyPairs() async throws {
     let agent = try AssistantAgent(
-        actionSessions: try publicActionSessions(),
+        promptRegistry: try publicPromptRegistry(),
         chat: ExcessiveSentencesChat(),
         context: try AgentContextRepository(
             agent: AgentID(rawValue: "assistant"), scope: UUID().uuidString, state: AssistantContextState())
@@ -138,7 +138,7 @@ private struct ExcessiveSentencesChat: ChatCapability {
     var tokens: [AgentOutput] = []
     for _ in 0..<120 {
         let output = try #require(try await outputs.next()).output
-        guard output.kind == .actionCall || output.kind == .toolCall else {
+        guard output.kind == .actionCall || output.kind == .nodeRequest else {
             Issue.record("Expected admitted sentence function token")
             return
         }
@@ -247,11 +247,13 @@ private struct ExcessiveSentencesChat: ChatCapability {
     let events =
         try generator.append("<Expression.express emotion='thinking'/><wait>然后回答</wait>尾巴")
         + generator.finish()
-    let calls = events.compactMap(\.actionCall).filter { $0.actionPath.domain != "Avatar" }
+    #expect(events.contains(.presentationText("你好，先想一下")))
+    #expect(!events.compactMap(\.actionCall).contains { $0.actionPath == AssistantAgent.playback.path })
+    let calls = events.compactMap(\.previewCall).filter { $0.actionPath.domain != "Avatar" }
     try #require(calls.map { $0.actionPath.function } == ["speak", "express", "wait", "speak", "wait", "speak"])
     #expect(calls[0].parameters["text"] == "你好，先想一下")
     #expect(calls[2].scope == .start)
-    #expect(calls[3].channel == "Speech.Playback" && calls[3].parameters["text"] == "然后回答")
+    #expect(calls[3].actionPath.nodePath == "Speech.Playback" && calls[3].parameters["text"] == "然后回答")
     #expect(calls[4].scope == .end)
     #expect(calls[5].parameters["text"] == "尾巴")
 }

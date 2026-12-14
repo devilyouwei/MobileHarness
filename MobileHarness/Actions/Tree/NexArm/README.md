@@ -2,7 +2,7 @@
 
 [Development guide](../../AGENTS.md)
 
-This directory owns [DeviceConnectionFacts](Connection/DeviceConnectionFacts.swift), [PoseObservation](Tracking/PoseObservation.swift). These public contracts compile in FunctionContracts.
+This directory owns [DeviceConnectionFacts](Connection/DeviceConnectionFacts.swift). Tracking consumes [PoseObservation](../Vision/Pose/PoseObservation.swift) from Vision. These public contracts compile in FunctionContracts.
 
 ## Public interface and ownership
 
@@ -102,7 +102,7 @@ The business read projection exposes connection/recovery phase independently fro
 
 ### Motion implementation
 
-NexArmMotion and ArmGestures validate requests and pass finite plans to the active connection controller. The controller admits one physical execution at a time. Jogging uses a session with replaceable input and its own stop path.
+Motion planning keeps packets typed through admission. NexArmMotion and ArmGestures validate requests and pass finite plans to the active connection controller. The controller admits one physical execution at a time. Jogging uses a session with replaceable input and its own stop path.
 
 The controller uses PlatformKit.NexArmPositionObservation and NexArmFeedbackConfiguration directly. The controller evaluates each motor against fresh position feedback after dispatch. Its deadline depends on the move and measured travel. A timeout or a stable position outside tolerance is recorded per motor. Cancellation stops subsequent steps and joins observation cleanup. The invocation report retains completed effects if a later step fails.
 

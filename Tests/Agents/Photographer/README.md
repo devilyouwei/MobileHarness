@@ -1,8 +1,8 @@
 # Photographer tests
 
-Agent 生命周期、角色和评测中本目录能力的测试。测试通过真实接口及显式替身验证可观察行为、失败、取消和清理；真实模型及设备用例保留显式 gate。
+Verify native Vision admission, cadence, gaze, model failures, semantic output and camera requests with synthetic frames and controlled pose capabilities. Real models and physical cameras require separate acceptance.
 
-## 文件归属
+## File ownership
 
 - [CameraSamplingTests.swift](CameraSamplingTests.swift)
 - [EyeTrackingTests.swift](EyeTrackingTests.swift)

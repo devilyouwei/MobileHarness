@@ -41,7 +41,7 @@ func qwenExpressionSequenceScoringRejectsBrokenGroups(variant: String) async thr
     for event in trace.events {
         let output: AgentOutput
         switch event {
-        case .action(let call), .runtimeAction(let call): output = .actionCall(call)
+        case .action, .runtimeAction, .presentationText: output = .actionCall(try #require(event.previewCall))
         default:
             Issue.record("Unexpected fixture event")
             continue
@@ -117,7 +117,8 @@ func assistantRoutesWorkspaceCreationRequestsToWriter() async throws {
         try await AgentPrompts.$language.withValue("zh-Hans") {
             let configuration = try AgentConfigurations.load(named: "Assistant")
             let directory = try ActionCapabilityDirectory(root: CapabilityModules.tree(for: fixtureActionAssembly()))
-            let selection = try ActionCapabilitySelection(AgentConfigurations.actionContext(named: "Assistant").startup)
+            let selection = try ActionCapabilitySelection(
+                AgentConfigurations.promptConfiguration(named: "Assistant").startup)
             let registry = try fixtureAssistantRegistry()
             let system = try AssistantContextState.systemPrompt(
                 registry, tasks: nil, communication: configuration.communication,
@@ -185,7 +186,7 @@ private func liveSchedule(_ requestText: String, loading nodes: [String]) async 
             let directory = try ActionCapabilityDirectory(root: CapabilityModules.tree(for: fixtureActionAssembly()))
             let config = try AgentConfigurations.load(named: "Assistant")
             let selection = try ActionCapabilitySelection(
-                AgentConfigurations.actionContext(named: "Assistant").startup + nodes)
+                AgentConfigurations.promptConfiguration(named: "Assistant").startup + nodes)
             let registry = try fixtureAssistantRegistry(loading: nodes)
             let system = try AssistantContextState.systemPrompt(
                 registry, tasks: nil, communication: config.communication,
@@ -214,7 +215,7 @@ private func liveSchedule(_ requestText: String, loading nodes: [String]) async 
 private func serialExpressionScheduleIsComplete(_ trace: GenerationTrace) -> Bool {
     guard trace.parserError == nil, !trace.events.contains(where: { if case .rejected = $0 { true } else { false } })
     else { return false }
-    let calls = trace.calls.filter { $0.actionPath.description != "Avatar.print" }
+    let calls = trace.events.compactMap(\.previewCall).filter { $0.actionPath.description != "Avatar.print" }
     let emotions = Set(UIActions.Emotion.allCases.filter { $0 != .clear }.map(\.rawValue))
     let counts = ["一", "二", "三", "四", "五", "六", "七", "八", "九", "十", "十一", "十二"]
     guard counts.count == emotions.count, calls.count == counts.count * 4 else { return false }

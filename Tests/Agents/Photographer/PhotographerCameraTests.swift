@@ -125,14 +125,14 @@ private actor CameraBridge: CameraControlCapability {
         try await probe.perform(operation, source: invocation.context.source, facing: facing?.rawValue)
     }
 }
-private struct CameraTools: ToolModule { let definitions: [ActionBinding] }
+private struct CameraTools: FixtureRoutes { let definitions: [ActionBinding] }
 private actor CameraCaller: Agent {
     nonisolated let descriptor: AgentDescriptor
     nonisolated let outputs = AsyncStream<OutputEnvelope> { $0.finish() }
     init() throws {
         descriptor = AgentDescriptor(
             category: .cognition,
-            id: .assistant, name: "Assistant fixture", inputs: [], outputs: [.toolCall, .actionCall, .control],
+            id: .assistant, name: "Assistant fixture", inputs: [], outputs: [.nodeRequest, .actionCall, .control],
             capabilities: try fixtureAssistantRegistry(loading: ["Camera"]))
     }
     func start() {}
@@ -169,8 +169,8 @@ private struct CameraFixture {
                 protocols: ["savePhoto"].contains($0.path.function) ? [.action, .tool] : [.tool],
                 executionPolicy: .direct, directResultPolicy: .returning)
         }
-        let tools = try ToolRegistry(modules: [CameraTools(definitions: bindings)])
-        let actions = try ActionRegistry(definitions: bindings.filter { $0.protocols.contains(.action) })
+        let tools = try DirectFixture(modules: [CameraTools(definitions: bindings)])
+        let actions = try ScheduledFixture(definitions: bindings.filter { $0.protocols.contains(.action) })
         gateway = await AgentOutputRouter(
             manager: manager, requests: input, tools: tools,
             actions: ChannelScheduler(registry: actions), policy: policy, sink: { _ in })
@@ -256,9 +256,9 @@ func photographerCameraUsesSharedFunctionsAndRetainsFailuresBeforeRecovering()
     let result = try await f.gateway.execute(
         OutputEnvelope(
             source: .assistant, context: parent.context,
-            output: .toolCall(
-                ToolCall(
-                    id: UUID().uuidString, toolPath: "Camera.flip", arguments: ["facing": "back"])),
+            output: .nodeRequest(
+                NodeInvocation(
+                    id: UUID().uuidString, fixturePath: "Camera.flip", arguments: ["facing": "back"])),
             taskScope: parent.taskScope))
     #expect(result.isError)
     #expect(await f.probe.operations.isEmpty)
@@ -329,7 +329,7 @@ func photographerCameraUsesSharedFunctionsAndRetainsFailuresBeforeRecovering()
         try await fixture.runtime.perform(.savePhoto, previewID: UUID().uuidString)
     }
     #expect(await fixture.probe.photoVisible)
-    await #expect(throws: CameraIntentFailure.self) { try await fixture.runtime.perform(.savePhoto) }
+    await #expect(throws: CommunicationError.invalidPayload) { try await fixture.runtime.perform(.savePhoto) }
     #expect(await fixture.probe.exports == 1)
     try await fixture.runtime.perform(.open)
     #expect(await fixture.probe.sources.allSatisfy { $0 == "visionPerception" })

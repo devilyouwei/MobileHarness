@@ -1,3 +1,4 @@
+import Actions
 import AgentCore
 import Foundation
 import FunctionContracts
@@ -12,11 +13,10 @@ extension AssistantChatWorker {
     func emitAction(
         _ call: ActionCall, for input: AgentInput, modelGenerated: Bool = false, source: Range<Int>? = nil
     ) throws -> Bool {
-        guard roundID != nil, activeInput?.id == input.id else { return emit(.actionCall(call), for: input) }
+        guard roundID != nil, activeInput?.id == input.id else { throw HarnessError.forbiddenOutput }
         guard roundCalls.count < ActionCallLimits.callsPerScope else { throw GenerationError.limitExceeded }
         let id = UUID().uuidString
 
-        try roundCoordinator?.register(id: id)
         roundCalls.append(
             .init(id: id, path: call.actionPath.description, tool: false, native: nil, modelGenerated: modelGenerated))
         let accepted = emit(.actionCall(call), for: input, callID: id)
@@ -55,13 +55,13 @@ extension AssistantChatWorker {
         }
     }
     private func emitReplyWaiting(_ enabled: Bool, requestID: String, for input: AgentInput) async throws {
-        let call = try Self.replyWaiting.call(["enabled": enabled ? "true" : "false", "requestID": requestID])
+        let call = Nodes.Expression.setReplyWaiting(enabled: enabled, requestID: requestID).identified()
         if let deliverWaitingTool {
             outputSequence += 1
             let envelope = OutputEnvelope(
                 source: descriptor.id,
                 context: .init(sessionID: uiSessionID ?? input.sessionID, source: descriptor.id.rawValue),
-                output: .toolCall(call), sequence: outputSequence)
+                output: .nodeRequest(call), sequence: outputSequence)
             if enabled {
                 await deliverWaitingTool(envelope)
             } else {
@@ -69,7 +69,7 @@ extension AssistantChatWorker {
                 await Task { await deliverWaitingTool(envelope) }.value
             }
         } else {
-            guard emit(.toolCall(call), for: input, independentOfRound: true) else { throw HarnessError.queueFull }
+            guard emit(.nodeRequest(call), for: input, independentOfRound: true) else { throw HarnessError.queueFull }
         }
     }
 
@@ -124,7 +124,7 @@ extension AssistantChatWorker {
                     request, using: chat,
                     consumers: .init(
                         text: { try await self.consumeActionText($0, input: input) },
-                        native: { _ = try await self.consumeNativeTools($0, input: input) },
+                        native: { try await self.consumeNativeTools($0, input: input) },
                         evidence: { event in
                             if case .finished = event {
                                 try await self.finishReplyWaiting(replyWaitingID, input: input)
@@ -183,9 +183,9 @@ extension AssistantChatWorker {
     )
         async throws -> String
     {
-        let catalog = requestCatalog ?? modelCapabilities
+        guard let catalog = requestCatalog else { throw HarnessError.invalidTransition }
         var generator = AgentGenerator(
-            capabilities: catalog, textMapping: Self.mapText,
+            capabilities: catalog, manifest: requestPublication?.manifest, textMapping: Self.mapText,
             segmentation: try Self.textSegmentation)
         var text = ""
         var emittedCalls = 0
@@ -200,10 +200,10 @@ extension AssistantChatWorker {
         return text
     }
 
-    func consumeNativeTools(_ calls: AsyncThrowingStream<ChatToolCall, any Error>, input: AgentInput)
-        async throws -> String
+    private func consumeNativeTools(_ calls: AsyncThrowingStream<ChatToolCall, any Error>, input: AgentInput)
+        async throws
     {
-        let catalog = requestCatalog ?? modelCapabilities
+        guard let catalog = requestCatalog, let roundID else { throw HarnessError.invalidTransition }
         var emittedCalls = 0
         for try await native in calls {
             try Task.checkCancellation()
@@ -214,7 +214,7 @@ extension AssistantChatWorker {
                         id: callID, providerID: native.id, name: native.name,
                         argumentsJSON: native.argumentsJSON), for: input.id)
             }
-            let call: ToolCall
+            let call: NodeInvocation
             var arguments: [String: ActionArgumentValue]?
             do {
                 let decoded = try ToolCallParser.decodeArguments(Data(native.argumentsJSON.utf8))
@@ -226,10 +226,9 @@ extension AssistantChatWorker {
                 }
                 try budget?.reserveNativeCall()
 
-                try roundCoordinator?.register(id: call.id)
                 roundCalls.append(
-                    .init(id: callID, path: call.toolPath, tool: true, native: native))
-                try await emitFunctions([.tool(call)], for: input, count: &emittedCalls)
+                    .init(id: callID, path: call.path, tool: true, native: native))
+                try await emitLocatedFunction(.init(.tool(call)), for: input, count: &emittedCalls)
             } catch {
                 do {
                     try await recordGenerationEvidence {
@@ -255,19 +254,44 @@ extension AssistantChatWorker {
                 let rejection = CallRejection(
                     kind: .tool, alias: native.name, callID: callID, reason: reason, missingParameter: missing,
                     invalidParameter: arguments.flatMap { registration?.invalidParameter(in: $0) })
-                try roundCoordinator?.register(id: callID)
                 roundCalls.append(.init(id: callID, path: path, tool: true, native: native, rejection: rejection))
                 try acceptResult(
                     .init(
                         callID: callID, value: invocationRejectionValue(rejection), isError: true,
-                        failureCode: reason == .invalidParameters ? "invalidArguments" : "invalidInvocation"),
+                        failureCode: reason == .invalidParameters ? "invalidArguments" : "invalidInvocation",
+                        roundID: roundID),
                     at: roundCalls.count - 1)
-                try await emitFunctions([.rejected(rejection)], for: input, count: &emittedCalls)
+                try await emitLocatedFunction(.init(.rejected(rejection)), for: input, count: &emittedCalls)
             }
         }
         try Task.checkCancellation()
-        return ""
     }
+    /// Peer text is literal. The transport joins these direct Tools in presentation order.
+    func presentDirectly(_ segments: [String], for input: AgentInput) async throws {
+        guard roundID == nil, activeInput?.id == input.id else { throw HarnessError.forbiddenOutput }
+        guard listening?.isSpeaking != false, !segments.isEmpty else { return }
+        guard let speechOutput else { throw CapabilityError.unavailable("Speech output not configured") }
+        if input.turn != nil, !emit(.nodeRequest(Nodes.Avatar.beginReplyTurn().identified()), for: input) {
+            throw HarnessError.queueFull
+        }
+        for text in segments {
+            try Task.checkCancellation()
+            let audioID = try await speechOutput.prepare(text: text, input: input)
+            do {
+                try Task.checkCancellation()
+                guard emit(.nodeRequest(Nodes.Avatar.print(text: text).identified()), for: input),
+                    emit(.nodeRequest(Speech.Playback.speak(audioID: audioID).identified()), for: input)
+                else { throw HarnessError.queueFull }
+            } catch {
+                do { try await speechOutput.cancel(audioID: audioID, input: input) } catch let cleanup {
+                    throw AgentFailure(
+                        component: "assistant", operation: "notice.submit", underlying: error, cleanupErrors: [cleanup])
+                }
+                throw error
+            }
+        }
+    }
+
     func emitImmediate(_ text: String, for input: AgentInput) async {
         defer {
             worker = nil
@@ -283,14 +307,9 @@ extension AssistantChatWorker {
                 if $0.work[input.id] == nil { try $0.beginWork(input.id, sessionID: input.sessionID) }
                 try $0.transitionWork(input.id, to: .running)
             }
-            try beginReplyTurn(input)
             guard text.utf8.count <= 16_384 else { throw CapabilityError.eventTooLarge }
-            var generator = AgentGenerator(
-                capabilities: modelCapabilities, textMapping: Self.mapText,
-                segmentation: try Self.textSegmentation)
-            var count = 0
-            try await emitFunctions(
-                generator.append(AgentGenerator.escapeText(text)) + generator.finish(), for: input, count: &count)
+            let segments = try Self.textSegmentation.literalSegments(text, limit: ActionCallLimits.callsPerScope / 2)
+            try await presentDirectly(segments, for: input)
             try await contextRepository.update { try $0.transitionWork(input.id, to: .completed) }
             emit(.control("agent.finished"), for: input)
         } catch {
@@ -326,7 +345,7 @@ extension AssistantChatWorker {
             ? try AgentPrompts.text("Assistant/ExecutionFeedback", "unknownAlias")
             : try AgentPrompts.text(
                 "Assistant/ExecutionFeedback",
-                rejection.reason == .mountedActionInsideGroup ? "mountedActionInsideGroup" : "invalidArguments")
+                rejection.reason == .contextCommandInsideGroup ? "mountedActionInsideGroup" : "invalidArguments")
         let detail =
             try rejection.missingParameter.map { key in
                 try AgentPrompts.text("Assistant/ExecutionFeedback", "missingRequiredArgument", ["key": key])
@@ -334,7 +353,7 @@ extension AssistantChatWorker {
                 try AgentPrompts.text("Assistant/ExecutionFeedback", "invalidArgumentValue", ["key": key])
             } ?? ""
         let loading =
-            usesActionTree
+            promptRegistry != nil
             ? try AgentPrompts.text("Assistant/ExecutionFeedback", "loadNode")
             : ""
         return try AgentPrompts.text(
@@ -346,113 +365,102 @@ extension AssistantChatWorker {
             + (try AgentPrompts.text("Assistant/ExecutionFeedback", "notExecuted")) + detail + correction + loading
     }
 
-    func emitFunctions(_ calls: [GenerationEvent], for input: AgentInput, count: inout Int) async throws {
-        try await emitLocatedFunctions(calls.map { .init($0) }, for: input, count: &count)
-    }
-
     private func emitLocatedFunctions(
         _ calls: [AgentGenerator.LocatedEvent], for input: AgentInput, count: inout Int
     ) async throws {
-        let catalog = requestCatalog ?? modelCapabilities
         for located in calls {
-            let event = located.event
-            if case .rejected(let rejection) = event {
-                try Task.checkCancellation()
-                try reserveGeneratedCall(count: &count)
-                if rejection.kind != .tool, roundID != nil {
-                    let path =
-                        catalog.actions.first(where: { $0.alias == rejection.alias })?.path.description
-                        ?? rejection.alias
+            try await emitLocatedFunction(located, for: input, count: &count)
+        }
+    }
 
-                    let id = UUID().uuidString
-                    try roundCoordinator?.register(id: id)
-                    roundCalls.append(
-                        .init(
-                            id: id, path: path, tool: false,
-                            native: nil, rejection: rejection))
-                    try acceptResult(
-                        .init(
-                            callID: id, value: try invocationRejectionValue(rejection), isError: true,
-                            failureCode: rejection.reason == .invalidParameters
-                                ? "invalidArguments" : "invalidInvocation"), at: roundCalls.count - 1)
-                }
-                guard emit(.rejectedCall(rejection), for: input) else { throw HarnessError.queueFull }
-                continue
+    private func emitLocatedFunction(
+        _ located: AgentGenerator.LocatedEvent, for input: AgentInput, count: inout Int
+    ) async throws {
+        guard let catalog = requestCatalog, let roundID else { throw HarnessError.invalidTransition }
+        let event = located.event
+        if case .rejected(let rejection) = event {
+            try Task.checkCancellation()
+            try reserveGeneratedCall(count: &count)
+            if rejection.kind != .tool {
+                let path =
+                    catalog.actions.first(where: { $0.alias == rejection.alias })?.path.description
+                    ?? rejection.alias
+
+                let id = UUID().uuidString
+                roundCalls.append(
+                    .init(
+                        id: id, path: path, tool: false,
+                        native: nil, rejection: rejection))
+                try acceptResult(
+                    .init(
+                        callID: id, value: try invocationRejectionValue(rejection), isError: true,
+                        failureCode: rejection.reason == .invalidParameters
+                            ? "invalidArguments" : "invalidInvocation", roundID: roundID), at: roundCalls.count - 1)
             }
-            if case .tool(let call) = event {
-                try Task.checkCancellation()
-                try reserveGeneratedCall(count: &count)
-                guard emit(.toolCall(call), for: input, callID: roundID == nil ? nil : call.id) else {
-                    throw HarnessError.queueFull
-                }
-                continue
+            guard emit(.rejectedCall(rejection), for: input) else { throw HarnessError.queueFull }
+            return
+        }
+        if case .tool(let call) = event {
+            try Task.checkCancellation()
+            try reserveGeneratedCall(count: &count)
+            guard emit(.nodeRequest(call), for: input, callID: call.id) else {
+                throw HarnessError.queueFull
             }
-            guard let call = event.actionCall else { continue }
-            let modelGenerated: Bool
-            if case .action = event { modelGenerated = true } else { modelGenerated = false }
-            // Usage counts what the model generated and the request presented, including cancelled or rejected work.
-            if modelGenerated, let context = requestActionContext {
-                actionSessions?.recordUse(of: call, manifest: context.manifest, publication: context.publication)
-            }
+            return
+        }
+        if case .presentationText(let text) = event {
             try Task.checkCancellation()
             guard lifecycle == .running || lifecycle == .paused else { throw HarnessError.notRunning }
-            if modelGenerated, catalog.actions.contains(where: { $0.path == call.actionPath && $0.runsInSession }) {
-                try reserveGeneratedCall(count: &count)
-                let id = UUID().uuidString
-                let originatingRound = roundID
-                try roundCoordinator?.register(id: id)
-                if originatingRound != nil {
-                    roundCalls.append(
-                        .init(id: id, path: call.actionPath.description, tool: false, native: nil, modelGenerated: true)
-                    )
-                }
-                let result = try await performSessionCommand(call, input: input, callID: id)
-                if let originatingRound, roundID == originatingRound,
-                    let index = roundCalls.firstIndex(where: { $0.id == result.callID })
-                {
-                    try acceptResult(result, at: index)
-                }
-                continue
-            }
-            if call.scope == .end {
-                guard emit(.actionCall(call), for: input) else { throw HarnessError.queueFull }
-                if let source = located.source, decisionTurn?.inputID == input.id,
-                    decisionTurn?.replyActions?.requestID == roundID
-                {
-                    decisionTurn?.replyActions?.close(source)
-                }
-                continue
-            }
             if let source = located.source, decisionTurn?.inputID == input.id,
                 decisionTurn?.replyActions?.requestID == roundID
             {
-                decisionTurn?.replyActions?.expect(
-                    source, actionCount: located.actionCount, paired: call.scope == .start)
+                decisionTurn?.replyActions?.expect(source, actionCount: located.actionCount, paired: false)
             }
             try reserveGeneratedCall(count: &count)
-            if call.actionPath == ActionPath(domain: "Speech", module: "Playback", function: "speak"),
-                let text = call.parameters["text"]
+            try await emitPlayback(text, for: input, source: located.source)
+            return
+        }
+        guard let call = event.actionCall else { return }
+        let modelGenerated: Bool
+        if case .action = event { modelGenerated = true } else { modelGenerated = false }
+        // Usage counts what the model generated and the request presented, including cancelled or rejected work.
+        if modelGenerated, let context = requestPublication {
+            promptRegistry?.recordUse(of: call, manifest: context.manifest, publication: context.publication)
+        }
+        try Task.checkCancellation()
+        guard lifecycle == .running || lifecycle == .paused else { throw HarnessError.notRunning }
+        if call.scope == .end {
+            guard emit(.actionCall(call), for: input) else { throw HarnessError.queueFull }
+            if let source = located.source, decisionTurn?.inputID == input.id,
+                decisionTurn?.replyActions?.requestID == roundID
             {
-                try await emitPlayback(text, for: input, modelGenerated: modelGenerated, source: located.source)
-                continue
+                decisionTurn?.replyActions?.close(source)
             }
-            if call.actionPath == Self.caption.path, listening?.isSpeaking == false { continue }
-            guard try emitAction(call, for: input, modelGenerated: modelGenerated, source: located.source) else {
-                throw HarnessError.queueFull
-            }
+            return
+        }
+        if let source = located.source, decisionTurn?.inputID == input.id,
+            decisionTurn?.replyActions?.requestID == roundID
+        {
+            decisionTurn?.replyActions?.expect(
+                source, actionCount: located.actionCount, paired: call.scope == .start)
+        }
+        try reserveGeneratedCall(count: &count)
+        if call.actionPath == Self.caption.path, listening?.isSpeaking == false { return }
+        guard try emitAction(call, for: input, modelGenerated: modelGenerated, source: located.source) else {
+            throw HarnessError.queueFull
         }
     }
 
     func emitPlayback(
-        _ text: String, for input: AgentInput, modelGenerated: Bool = false, source: Range<Int>? = nil
+        _ text: String, for input: AgentInput, source: Range<Int>? = nil
     ) async throws {
         guard listening?.isSpeaking != false else { return }
         guard let speechOutput else { throw CapabilityError.unavailable("Speech output not configured") }
         let audioID = try await speechOutput.prepare(text: text, input: input)
         do {
             try Task.checkCancellation()
-            let call = try Self.playback.call(["audioID": audioID])
-            guard try emitAction(call, for: input, modelGenerated: modelGenerated, source: source) else {
+            let call = ActionCall(Speech.Playback.speak(audioID: audioID))
+            guard try emitAction(call, for: input, source: source) else {
                 throw HarnessError.queueFull
             }
             captureDecisionText(text, input: input)

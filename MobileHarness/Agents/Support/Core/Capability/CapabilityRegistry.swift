@@ -4,10 +4,13 @@ import FunctionContracts
 /// Immutable Agent-local capability snapshot, shared by prompt exposure, resolution and validation.
 public struct CapabilityRegistry: Sendable {
     public let actions: [ActionRegistration]
+    private let byAlias: [String: ActionRegistration]
+    private let byPath: [ActionIdentifier: ActionRegistration]
+    public func action(named alias: String) -> ActionRegistration? { byAlias[alias] }
+    public func action(at path: ActionIdentifier) -> ActionRegistration? { byPath[path] }
     public let tools: [ToolRegistration]
     public let internalActions: [InternalAction]
     public let internalTools: [InternalTool]
-    public let channels: Set<String>
     public init(
         actions: [ActionRegistration] = [], tools: [ToolRegistration] = [],
         internalActions: [InternalAction] = [], internalTools: [InternalTool] = []
@@ -24,7 +27,7 @@ public struct CapabilityRegistry: Sendable {
         guard aliases.allSatisfy({ Self.validName($0) }),
             actions.allSatisfy({
                 $0.path.isValid
-                    && (!$0.runsInSession || $0.tagForm == .single)
+                    && ($0.route != .context || $0.tagForm == .single)
             }),
             tools.allSatisfy({ Self.validPath($0.path) })
         else { throw GenerationError.invalidParameters }
@@ -45,16 +48,16 @@ public struct CapabilityRegistry: Sendable {
         }
         self.internalActions = internalActions
         self.internalTools = internalTools
+        byAlias = Dictionary(uniqueKeysWithValues: actions.map { ($0.alias, $0) })
+        byPath = Dictionary(uniqueKeysWithValues: actions.map { ($0.path, $0) })
         self.actions = actions
         self.tools = tools
-        self.channels = Set(actions.map(\.defaultChannel)).union(internalActions.map(\.channel)).subtracting(
-            [ActionTagRuntime.sourceMain])
     }
 
     public func resolveAction(_ alias: String, parameters: [String: String], scope: CallScope? = nil) throws
         -> ActionCall
     {
-        guard let action = actions.first(where: { $0.alias == alias }) else { throw GenerationError.unknownCapability }
+        guard let action = byAlias[alias] else { throw GenerationError.unknownCapability }
         guard scope == nil || action.tagForm.acceptsPair else {
             throw GenerationError.invalidParameters
         }
@@ -69,19 +72,21 @@ public struct CapabilityRegistry: Sendable {
         return ActionCall(actionPath: action.path, parameters: values, scope: scope)
     }
 
-    public func resolveTool(_ alias: String, arguments: [String: String], id: String? = nil) throws -> ToolCall {
+    public func resolveTool(_ alias: String, arguments: [String: String], id: String? = nil) throws -> NodeInvocation {
         try resolveTool(alias, scalarArguments: arguments.mapValues(ActionArgumentValue.string), id: id)
     }
 
     public func resolveTool(
         _ alias: String, scalarArguments arguments: [String: ActionArgumentValue], id: String? = nil
-    ) throws -> ToolCall {
+    ) throws -> NodeInvocation {
         guard let tool = tools.first(where: { $0.alias == alias }) else { throw GenerationError.unknownCapability }
         try Self.validate(arguments, required: tool.requiredParameters, optional: tool.optionalParameters)
         guard tool.invalidParameter(in: arguments) == nil else {
             throw GenerationError.invalidParameters
         }
-        return ToolCall(id: id ?? UUID().uuidString, toolPath: tool.path, scalarArguments: arguments)
+        guard let member = ActionIdentifier(path: tool.path) else { throw GenerationError.unknownCapability }
+        return NodeInvocation(
+            id: id ?? UUID().uuidString, request: .init(actionPath: member, scalarArguments: arguments))
     }
 
     public func adding(
@@ -92,13 +97,13 @@ public struct CapabilityRegistry: Sendable {
             internalActions: self.internalActions + internalActions, internalTools: self.internalTools + internalTools)
     }
 
-    public func permits(_ call: ActionCall) -> Bool {
-        return actions.contains {
-            guard !$0.runsInSession, $0.path == call.actionPath,
+    public func permits(_ call: ActionCall, allowContext: Bool = false) -> Bool {
+        return byPath[call.actionPath].map {
+            guard $0.route != .context || (allowContext && call.scope == nil), $0.path == call.actionPath,
                 let resolved = try? resolveAction($0.alias, parameters: call.parameters, scope: call.scope)
             else { return false }
             return Set(resolved.parameters.keys) == Set(call.parameters.keys)
-        }
+        } == true
             || internalActions.contains {
                 call.scope == nil && $0.path == call.actionPath
                     && (try? Self.validate(
@@ -107,16 +112,16 @@ public struct CapabilityRegistry: Sendable {
             }
     }
 
-    public func permits(_ call: ToolCall) -> Bool {
+    public func permits(_ call: NodeInvocation) -> Bool {
         tools.contains {
-            $0.path == call.toolPath
+            $0.path == call.path
                 && (try? Self.validate(
                     call.scalarArguments,
                     required: $0.requiredParameters, optional: $0.optionalParameters)) != nil
                 && $0.invalidParameter(in: call.scalarArguments) == nil
         }
             || internalTools.contains {
-                $0.path == call.toolPath
+                $0.path == call.path
                     && (try? Self.validate(
                         call.scalarArguments,
                         required: $0.requiredParameters, optional: $0.optionalParameters)) != nil

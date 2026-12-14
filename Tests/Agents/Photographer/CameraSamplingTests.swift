@@ -1,3 +1,4 @@
+import Actions
 import AgentCore
 import Foundation
 import Testing
@@ -70,5 +71,5 @@ func nativePreviewGeometrySelectsMatchingBoundedPhoto(_ preview: CameraOutputDim
     let malformed = try syntheticCameraImage(
         width: 720, height: 1280, gray64: Data(),
         sequence: 2, timestamp: 1, rotation: 1)
-    #expect(throws: ImageInputError.self) { try cadence.accepts(malformed) }
+    #expect(throws: VisionInputError.self) { try cadence.accepts(malformed) }
 }

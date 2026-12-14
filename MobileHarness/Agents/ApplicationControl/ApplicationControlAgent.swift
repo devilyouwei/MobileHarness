@@ -1,3 +1,4 @@
+import Actions
 import AgentCore
 import Foundation
 import FunctionContracts
@@ -22,7 +23,7 @@ public actor ApplicationControlAgent: Agent {
     let observationFailure: @Sendable (any Error) -> Void
     var resourceObservation: ResourceObservationSession?
     let keywordSettings: (@Sendable (InterruptionKeywordInput) async throws -> [String])?
-    let wakeNameSettings: (@Sendable (WakeNameInput) async throws -> WakeNameViewValue)?
+    let wakeNameEditor: NodeClient<Speech.WakeName>?
     let uiHome: UIHomeContainer?
     let uiHistory: UIHistoryContainer?
     var historyReadWorkers: [String: Task<HistoryReply, any Error>] = [:]
@@ -77,7 +78,7 @@ public actor ApplicationControlAgent: Agent {
 
     public init(
         sessionID: String, configuration: AgentConfiguration? = nil,
-        wakeNameSettings: (@Sendable (WakeNameInput) async throws -> WakeNameViewValue)? = nil,
+        wakeNameEditor: NodeClient<Speech.WakeName>? = nil,
         keywordSettings: (@Sendable (InterruptionKeywordInput) async throws -> [String])? = nil,
         uiSettings: UISettingsContainer? = nil, uiResources: UIModelResourcesContainer? = nil,
         uiDevices: UIDeviceSettingsContainer? = nil, uiDiagnostics: UIDiagnosticsContainer? = nil,
@@ -102,7 +103,7 @@ public actor ApplicationControlAgent: Agent {
         self.connectionFacts = connectionFacts
         self.resourceChanges = resourceChanges
         self.observationFailure = observationFailure
-        self.wakeNameSettings = wakeNameSettings
+        self.wakeNameEditor = wakeNameEditor
         self.keywordSettings = keywordSettings
         self.uiDiagnostics = uiDiagnostics
         self.uiSettings = uiSettings
@@ -122,10 +123,10 @@ public actor ApplicationControlAgent: Agent {
             category: configuration.category, publicationChannels: configuration.communication.publicationChannels,
             id: .applicationControl, name: "ApplicationControl",
             inputs: configuration.inputKinds, executionContracts: configuration.executionFeedback,
-            outputs: [.communication, .toolCall, .control],
+            outputs: [.communication, .nodeRequest, .control],
             capabilities: try CapabilityRegistry(
                 internalTools: [
-                    InternalTool(path: "Speech.runDetection"),
+                    InternalTool(Nodes.Speech.Members.runDetection),
                     ApplicationControlFunctions.bluetoothHome,
                     ApplicationControlFunctions.loadingExpression,
                     ApplicationControlFunctions.download, ApplicationControlFunctions.cancellation,
@@ -135,11 +136,12 @@ public actor ApplicationControlAgent: Agent {
                     ApplicationControlFunctions.providerDiscovery, ApplicationControlFunctions.providerRestoration,
                     ApplicationControlFunctions.providerSaving,
                     ApplicationControlFunctions.deviceControl, ApplicationControlFunctions.armControl,
-                    InternalTool(path: "History.readFull"), InternalTool(path: "Editor.saveWorkspace"),
-                    InternalTool(path: "Editor.createWorkspace", required: ["title", "entry"]),
+                    InternalTool(Nodes.History.Members.readFull),
+                    InternalTool(Nodes.Editor.Members.saveWorkspace, optional: []),
+                    InternalTool(Nodes.Editor.Members.createWorkspace, required: ["title", "entry"], optional: []),
                     InternalTool(
-                        path: "Editor.searchWorkspaceCatalog", optional: ["query", "page", "order", "from", "to"]),
-                    InternalTool(path: "Editor.openWorkspace", required: ["workspaceID"]),
+                        Nodes.Editor.Members.searchWorkspaceCatalog, optional: ["query", "page", "order", "from", "to"]),
+                    InternalTool(Nodes.Editor.Members.openWorkspace, required: ["workspaceID"], optional: []),
                 ] + ApplicationControlFunctions.windows + AgentIslandPublication.permissions))
         taskCoordinator = AgentFixedTaskCoordinator(context: self.contextRepository)
         self.sessionID = sessionID

@@ -1,6 +1,6 @@
 import FunctionContracts
 
-/// Single protocol-neutral implementation store; call registries provide binding views.
+/// Single protocol-neutral implementation store; route descriptors reference these definitions.
 public struct FunctionRegistry: Sendable {
     private let definitions: [ActionIdentifier: ActionFunction]
     public init() { definitions = [:] }
@@ -19,9 +19,6 @@ public struct FunctionRegistry: Sendable {
     public func definition(for path: ActionIdentifier) throws -> ActionFunction {
         guard let function = definitions[path] else { throw ActionExecutionError.missingHandler(path) }
         return function
-    }
-    public func registering(_ function: ActionFunction) throws -> Self {
-        try Self(definitions: Array(definitions.values) + [function])
     }
     public func find(_ path: ActionIdentifier) -> ActionFunction? { definitions[path] }
     public func contains(_ path: ActionIdentifier) -> Bool { definitions[path] != nil }

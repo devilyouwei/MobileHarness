@@ -9,7 +9,7 @@ Audit the loose files in `MobileHarness/Agents/` and keep only the module entry,
 | Root file | Decision |
 | --- | --- |
 | `AgentContainer.swift`, `AgentRuntime.swift` | Stay: module root and composition root. |
-| `AgentRepositories.swift`, `AgentHostBindings.swift`, `AgentGatewayPorts.swift`, `AgentFailure.swift` | Stay: injection, App-binding, Gateway and failure contracts shared by the whole module. |
+| `AgentRepositories.swift`, `AgentHostBindings.swift`, `AgentRuntimePorts.swift`, `AgentFailure.swift` | Stay: injection, App-binding, runtime and failure contracts shared by the whole module. |
 | `AgentContracts.swift` | Stays as the composition table of role identities, communication schemas and concrete role registrations, but sheds reusable types. |
 
 ## Intended implementation

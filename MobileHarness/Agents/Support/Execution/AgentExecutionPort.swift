@@ -1,17 +1,18 @@
 import AgentCore
 import Foundation
 
-enum AgentExecutionMode: Sendable {
-    case protocolFeedback, returningFeedback, directReturn, internalCompletion, internalIfAvailable
+enum AgentExecutionMode: Equatable, Sendable {
+    case protocolFeedback
+    case direct(AgentExecutionPort.Delivery)
 }
 
 /// Producer-bound local Actions execution and lifecycle output.
 public struct AgentExecutionPort: Sendable {
     public enum AdmissionError: Error, Equatable, CustomStringConvertible, LocalizedError {
-        case returningFeedbackRequired, internalCallRequired
+        case toolCallRequired, internalCallRequired
         public var description: String {
             switch self {
-            case .returningFeedbackRequired: "Call requires returning feedback"
+            case .toolCallRequired: "Direct completion requires a Tool call"
             case .internalCallRequired: "Internal completion requires a declared internal tool outside a model round"
             }
         }
@@ -34,22 +35,13 @@ public struct AgentExecutionPort: Sendable {
         try await submit(envelope, mode: .protocolFeedback)
     }
 
-    @discardableResult
-    public func executeReturning(_ envelope: OutputEnvelope) async throws -> OutputExecutionResult {
-        try await submit(envelope, mode: .returningFeedback)
+    public enum Delivery: Sendable {
+        case caller, internalCompletion, internalIfAvailable
     }
 
-    /// The caller owns native completion.
+    /// Return once to the caller. Private presentation is never available to a model round.
     @discardableResult
-    public func callTool(_ envelope: OutputEnvelope) async throws -> OutputExecutionResult {
-        try await submit(envelope, mode: .directReturn)
-    }
-
-    /// Runtime presentation returns directly to the producer.
-    @discardableResult
-    public func callInternalTool(_ envelope: OutputEnvelope, ifAvailable: Bool = false) async throws
-        -> OutputExecutionResult
-    {
-        try await submit(envelope, mode: ifAvailable ? .internalIfAvailable : .internalCompletion)
+    public func call(_ envelope: OutputEnvelope, delivery: Delivery = .caller) async throws -> OutputExecutionResult {
+        try await submit(envelope, mode: .direct(delivery))
     }
 }

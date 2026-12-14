@@ -16,6 +16,7 @@ import UI
     public func present(_ overlay: Actions.PoseOverlay, invocation: any FunctionInput) async throws {
         let camera = try self.camera()
         try camera.present(
-            overlay, frame: invocation.attachment as? CameraFrame, sessionID: invocation.context.sessionID)
+            overlay, frame: (invocation.attachment as? PosePresentationFrame)?.frame,
+            sessionID: invocation.context.sessionID)
     }
 }

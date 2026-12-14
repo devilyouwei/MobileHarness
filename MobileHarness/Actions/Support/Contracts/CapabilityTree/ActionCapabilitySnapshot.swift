@@ -75,6 +75,16 @@ extension ActionCapabilityDirectory {
         options: ActionTreePrompt.Options = .init(), maximumBytes: Int = .max
     ) async throws -> ActionCapabilitySnapshot {
         let view = try project(selection, language: language, translations: translations, globalState: globalState)
+        return try await snapshot(
+            selection, view: view, language: language, translations: translations,
+            globalState: globalState, options: options, maximumBytes: maximumBytes)
+    }
+
+    @MainActor package func snapshot(
+        _ selection: ActionCapabilitySelection, view: ActionCapabilityView, language: String,
+        translations: [String: ActionTranslation] = [:], globalState: [String: String],
+        options: ActionTreePrompt.Options = .init(), maximumBytes: Int = .max
+    ) async throws -> ActionCapabilitySnapshot {
         var options = options
         options.measureStateBytes = true
         let prompt = try await ActionTreePrompt.sampled(view: view, maximumBytes: maximumBytes, options: options)

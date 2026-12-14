@@ -104,6 +104,39 @@ func mixedActionOutcomesProduceOneOrderedSystemSection() async throws {
     await harness.close()
 }
 
+extension FixtureNativeChatState {
+    static func continuation(
+        for values: [(path: String, result: ToolResult)], input: AgentInput,
+        using chat: any ChatCapability
+    ) async throws -> [ChatMessage] {
+        guard let model = chat as? RoundModel, let photoObservation = model.photoObservation else { return [] }
+        if values.contains(where: { $0.path == "Camera.takePhoto" && !$0.result.isError }),
+            !(await chat.supportsImages)
+        {
+            throw CapabilityError.invalidRequest("Model lacks image support")
+        }
+        // This fixture exercises generic observation enrichment/barrier failure, not the production Camera State source.
+        var messages: [ChatMessage] = []
+        for item in values where item.path == "Camera.takePhoto" && !item.result.isError {
+            let object = try JSONSerialization.jsonObject(with: Data(item.result.value.utf8)) as? [String: Any]
+            guard let id = (object?["previewID"] ?? object?["mediaID"]) as? String else {
+                throw CommunicationError.invalidPayload
+            }
+            let image = try await photoObservation(id, input)
+            let prepared = try await NativeImageCompression.jpeg(
+                from: image.data,
+                limits: .init(
+                    maximumDimension: 1568, maximumPixels: 1_048_576,
+                    maximumBytes: 1_048_576, quality: 0.82))
+            messages.append(
+                .init(
+                    role: .user, content: "Fixture image observation",
+                    images: [try ChatImage(id: id, data: prepared)]))
+        }
+        return messages
+    }
+}
+
 private actor RoundModel: ChatCapability {
     let availability: CapabilityAvailability = .available
     let supportsToolCalls: Bool
@@ -114,12 +147,14 @@ private actor RoundModel: ChatCapability {
     let requestRounds: Int
     let speakBeforeAction: Bool
     let photo: Bool
+    let photoObservation: (@Sendable (String, AgentInput) async throws -> ChatImage)?
     let photoCommand: String?
     let supportsImages: Bool
     private(set) var requests: [ChatRequest] = []
     init(
         action: Bool, toolCount: Int, photo: Bool = false, supportsImages: Bool = false, photoCommand: String? = nil,
-        requestRounds: Int = 1, actionCount: Int = 1, actionMarkup: String? = nil, speakBeforeAction: Bool = false
+        requestRounds: Int = 1, actionCount: Int = 1, actionMarkup: String? = nil, speakBeforeAction: Bool = false,
+        photoObservation: (@Sendable (String, AgentInput) async throws -> ChatImage)? = nil
     ) {
         self.speakBeforeAction = speakBeforeAction
         self.photoCommand = photoCommand
@@ -127,6 +162,7 @@ private actor RoundModel: ChatCapability {
         self.actionMarkup = actionMarkup
         self.actionCount = actionCount
         self.photo = photo
+        self.photoObservation = photoObservation
         self.supportsImages = supportsImages
         self.toolCount = toolCount
         self.requestRounds = requestRounds
@@ -170,7 +206,7 @@ private actor RoundModel: ChatCapability {
     }
 }
 
-private struct RoundTools: ToolModule { let definitions: [ActionBinding] }
+private struct RoundTools: FixtureRoutes { let definitions: [ActionBinding] }
 private enum RoundFailure: Error { case expected }
 private actor RoundLog {
     let seals = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingOldest(4))
@@ -274,11 +310,11 @@ private struct RoundHarness {
         let consumer = try await gateway.bindOutput(for: agent)
         try await agent.receive(input)
         return Task {
-            try await IndependentOutputWorkflow.consumeGeneration(fixtureOutputs(agent)) { envelope in
+            try await AssistantGenerationTransport.consume(fixtureOutputs(agent)) { envelope in
                 if case .roundFinished = envelope.output { await log.sealEntered() }
                 do {
                     let result: OutputExecutionResult
-                    if case .toolCall = envelope.output, envelope.roundID != nil,
+                    if case .nodeRequest = envelope.output, envelope.roundID != nil,
                         let worker = agent as? FixtureNativeAgent
                     {
                         result = try await worker.executeNativeTool(envelope, using: consumer.execution)
@@ -301,7 +337,8 @@ private struct RoundHarness {
     }
 }
 private func roundHarness(
-    action: Bool, toolCount: Int, fullDuplex: Bool = false, decision: AssistantInputDecision? = nil,
+    action: Bool, toolCount: Int, hooks: FixtureRoundHooks = .init(), fullDuplex: Bool = false,
+    register: Bool = true, decision: AssistantInputDecision? = nil,
     speechSessionID: String? = nil, deliverActionFeedback: Bool = true, photo: Bool = false,
     supportsImages: Bool = false, photoCommand: String? = nil,
     deviceStatus: Bool = false, playbackDelay: Duration = .zero, requestRounds: Int = 1, actionCount: Int = 1,
@@ -313,7 +350,8 @@ private func roundHarness(
     let model = RoundModel(
         action: action, toolCount: toolCount, photo: photo, supportsImages: supportsImages,
         photoCommand: deviceStatus ? "Settings.Bluetooth.readStatus" : photoCommand, requestRounds: requestRounds,
-        actionCount: actionCount, actionMarkup: actionMarkup, speakBeforeAction: speakBeforeAction)
+        actionCount: actionCount, actionMarkup: actionMarkup, speakBeforeAction: speakBeforeAction,
+        photoObservation: photoObservation)
     let store = AssistantHistoryStore()
     let agent: any Agent
     if photo || photoCommand != nil || deviceStatus {
@@ -322,33 +360,6 @@ private func roundHarness(
             actions: declared.actions)
         agent = try FixtureNativeAgent(
             inputDecision: decision, fullDuplex: fullDuplex, chat: model, conversations: store,
-            observations: { values, input, chat in
-                guard let photoObservation else { return [] }
-                if values.contains(where: { $0.path == "Camera.takePhoto" && !$0.result.isError }),
-                    !(await chat.supportsImages)
-                {
-                    throw CapabilityError.invalidRequest("Model lacks image support")
-                }
-                // This fixture exercises generic observation enrichment/barrier failure, not the production Camera State source.
-                var messages: [ChatMessage] = []
-                for item in values where item.path == "Camera.takePhoto" && !item.result.isError {
-                    let object = try JSONSerialization.jsonObject(with: Data(item.result.value.utf8)) as? [String: Any]
-                    guard let id = (object?["previewID"] ?? object?["mediaID"]) as? String else {
-                        throw CommunicationError.invalidPayload
-                    }
-                    let image = try await photoObservation(id, input)
-                    let prepared = try await NativeImageCompression.jpeg(
-                        from: image.data,
-                        limits: .init(
-                            maximumDimension: 1568, maximumPixels: 1_048_576,
-                            maximumBytes: 1_048_576, quality: 0.82))
-                    messages.append(
-                        .init(
-                            role: .user, content: "Fixture image observation",
-                            images: [try ChatImage(id: id, data: prepared)]))
-                }
-                return messages
-            },
             context: try AgentContextRepository(
                 agent: FixtureNativeChatState.agentID, scope: UUID().uuidString, state: FixtureNativeChatState()),
             capabilities: capabilities
@@ -361,16 +372,18 @@ private func roundHarness(
         )
     } else {
         agent = try AssistantAgent(
-            actionSessions: try publicActionSessions(),
+            promptRegistry: try publicPromptRegistry(),
             inputDecision: decision, fullDuplex: fullDuplex, speechSessionID: speechSessionID,
             chat: model, conversations: store,
             context: try AgentContextRepository(
                 agent: AgentID(rawValue: "assistant"), scope: UUID().uuidString, state: AssistantContextState())
         )
     }
-    _ = try await bindSpeechRequests(agent)
     let manager = AgentManager()
-    try await manager.register(agent)
+    if register {
+        _ = try await bindSpeechRequests(agent)
+        try await manager.register(agent)
+    }
     let input = AgentPeerTransport(manager: manager)
     let resultDelivery = AgentExecutionFeedbackDelivery(manager: manager)
     let paths = [
@@ -412,12 +425,13 @@ private func roundHarness(
         executionPolicy: .direct,
         completing: handler)
     let scheduler = ChannelScheduler(
-        registry: try ActionRegistry(definitions: definitions),
+        registry: try ScheduledFixture(definitions: definitions),
         deliverResult: { deliverActionFeedback ? await resultDelivery.deliverActionResult($0) : .closed },
         deliverStart: { await resultDelivery.deliverActionStart($0) })
     let gateway = await AgentOutputRouter(
         manager: manager, requests: input,
-        tools: try ToolRegistry(modules: [RoundTools(definitions: [tool] + cameraBindings)]), actions: scheduler,
+        tools: try DirectFixture(modules: [RoundTools(definitions: [tool] + cameraBindings)]), actions: scheduler,
+        hooks: hooks,
         sink: { _ in })
     return .init(
         agent: agent, model: model, store: store, gateway: gateway, inputGateway: input, scheduler: scheduler,
@@ -485,7 +499,7 @@ func generationRoundActualOutputControlsContinuationForAllThreeRoutes(_ route: S
     let outputs = await harness.log.outputs
     #expect(
         !outputs.contains {
-            if case .toolCall(let call) = $0.output { call.toolPath.hasPrefix("UI.Caption") } else { false }
+            if case .nodeRequest(let call) = $0.output { call.path.hasPrefix("UI.Caption") } else { false }
         })
     await harness.close()
 }
@@ -571,7 +585,7 @@ private actor RoundConcurrencyGate {
         path: .init(domain: "Fixture", module: "Work", function: "run"),
         displayName: "Run", kind: .finite, completion: "Completed.", protocols: [.action, .tool],
         executionPolicy: .scheduled, handler: { _ in })
-    #expect(throws: ToolRegistrationError.self) { try ToolRegistry(modules: [RoundTools(definitions: [binding])]) }
+    #expect(throws: FixtureRouteError.self) { try DirectFixture(modules: [RoundTools(definitions: [binding])]) }
 }
 
 private actor MixedRoundGate {
@@ -678,7 +692,7 @@ func generationRoundCancellationJoinsNativeCleanupAndPersistsCancellation() asyn
     let record = try #require(try await harness.store.snapshot().current.turns.first)
     #expect(record.state == .completed && record.error == nil)
     #expect(await harness.model.requests.count == 1)
-    #expect(await harness.log.outputs.filter { if case .toolCall = $0.output { true } else { false } }.count == 17)
+    #expect(await harness.log.outputs.filter { if case .nodeRequest = $0.output { true } else { false } }.count == 17)
     await harness.close()
 }
 
@@ -859,7 +873,7 @@ private actor PhotoFunctionEndpoint: CameraControlCapability {
     let tool = ActionBinding(
         function: definition, protocols: [.tool], executionPolicy: .direct,
         directResultPolicy: .returning)
-    let executor = ToolExecutor(registry: try ToolRegistry(modules: [RoundTools(definitions: [tool])]))
+    let executor = try DirectFixture(modules: [RoundTools(definitions: [tool])])
     let envelope = OutputEnvelope(
         source: .assistant,
         context: (AgentInput(
@@ -867,14 +881,14 @@ private actor PhotoFunctionEndpoint: CameraControlCapability {
         output: .control("fixture"))
     let invalid = try #require(
         try await executor.execute(
-            ToolCall(
-                id: UUID().uuidString, toolPath: "Camera.takePhoto", arguments: ["unexpected": "yes"]
+            NodeInvocation(
+                id: UUID().uuidString, fixturePath: "Camera.takePhoto", arguments: ["unexpected": "yes"]
             ), envelope: envelope))
     #expect(invalid.isError)
     #expect(await endpoint.captures == 0)
     let valid = try #require(
         try await executor.execute(
-            ToolCall(id: UUID().uuidString, toolPath: "Camera.takePhoto"), envelope: envelope))
+            NodeInvocation(id: UUID().uuidString, fixturePath: "Camera.takePhoto"), envelope: envelope))
     let receipt = try JSONDecoder().decode(CameraPhotoReceipt.self, from: Data(valid.value.utf8))
     #expect(receipt.previewID == endpoint.id)
     #expect(await endpoint.captures == 1)
@@ -945,6 +959,7 @@ private struct IndependentProtocolModel: ChatCapability {
     let consumer = Task {
         for await envelope in fixtureOutputs(agent) {
             observed.continuation.yield(envelope.output)
+            try await acknowledgeFixtureStart(envelope, agent: agent)
             if case .roundFinished = envelope.output { await agent.stop() }
         }
         observed.continuation.finish()
@@ -958,8 +973,8 @@ private struct IndependentProtocolModel: ChatCapability {
     var outputs = observed.stream.makeAsyncIterator()
     var sawNative = false
     while let output = await outputs.next() {
-        if case .toolCall(let call) = output {
-            #expect(call.toolPath == "System.Runtime.runtimeInfo")
+        if case .nodeRequest(let call) = output {
+            #expect(call.path == "System.Runtime.runtimeInfo")
             sawNative = true
             break
         }
@@ -970,7 +985,7 @@ private struct IndependentProtocolModel: ChatCapability {
     }
     #expect(sawNative)
     release.continuation.finish()
-    await consumer.value
+    try await consumer.value
     var sawPlayback = false
     var sawSeal = false
     while let output = await outputs.next() {
@@ -1001,7 +1016,7 @@ func actionParserFailureCancelsOpenModelStreamWithoutWaitingForAnotherEvent()
 {
     let termination = AsyncStream<SessionTermination>.makeStream(bufferingPolicy: .bufferingOldest(1))
     let agent = try AssistantAgent(
-        actionSessions: try publicActionSessions(),
+        promptRegistry: try publicPromptRegistry(),
         chat: OpenMalformedProtocolModel(termination: termination.continuation),
         context: try AgentContextRepository(
             agent: AgentID(rawValue: "assistant"), scope: UUID().uuidString, state: AssistantContextState())
@@ -1071,7 +1086,7 @@ func actionParserFailureCancelsOpenModelStreamWithoutWaitingForAnotherEvent()
     let second = AgentInput(id: UUID().uuidString, sessionID: first.sessionID, payload: .text("second user"))
     try await harness.agent.receive(first)
     let pump = Task {
-        try await IndependentOutputWorkflow.consumeGeneration(fixtureOutputs(harness.agent)) { envelope in
+        try await AssistantGenerationTransport.consume(fixtureOutputs(harness.agent)) { envelope in
             let result = try await harness.gateway.execute(envelope)
             await harness.log.record(envelope, result: result)
             if case .control("agent.finished") = envelope.output, envelope.inputID == first.id {
@@ -1129,11 +1144,11 @@ private actor RoundAdmissionGate {
         outputs.contains { envelope in
             if case .actionCall(let call) = envelope.output {
                 return call.actionPath.description == "Settings.Bluetooth.readStatus"
-                    && call.channel == "Settings.Bluetooth"
+                    && call.actionPath.nodePath == "Settings.Bluetooth"
             }
             return false
         })
-    #expect(!outputs.contains { if case .toolCall = $0.output { true } else { false } })
+    #expect(!outputs.contains { if case .nodeRequest = $0.output { true } else { false } })
     await harness.close()
 }
 
@@ -1172,7 +1187,7 @@ private struct UnfinishedGenerationModel: ChatCapability {
 func modelGenerationWaitsPastThirtySecondsUntilUserCancellation() async throws {
     let store = AssistantHistoryStore()
     let agent = try AssistantAgent(
-        actionSessions: try publicActionSessions(),
+        promptRegistry: try publicPromptRegistry(),
         chat: UnfinishedGenerationModel(), conversations: store,
         context: try AgentContextRepository(
             agent: AgentID(rawValue: "assistant"), scope: UUID().uuidString, state: AssistantContextState())
@@ -1235,15 +1250,17 @@ private actor FailedAttemptModel: ChatCapability {
             } else {
                 try pair.emitter.yield(.text("<Expression.express emotion=\"happy\"/>"))
             }
-            if failure == .malformed {
-                try pair.emitter.yield(.text("<Expression.express></Expression.express>"))
-                try pair.emitter.yield(.finished(.stop))
-                pair.emitter.finish()
-            } else {
-                let effects = effect.stream
-                producer = Task {
-                    var iterator = effects.makeAsyncIterator()
-                    _ = await iterator.next()
+            let effects = effect.stream
+            producer = Task {
+                var iterator = effects.makeAsyncIterator()
+                guard await iterator.next() != nil else { return }
+                if failure == .malformed {
+                    do {
+                        try pair.emitter.yield(.text("<Expression.express></Expression.express>"))
+                        try pair.emitter.yield(.finished(.stop))
+                        pair.emitter.finish()
+                    } catch { pair.emitter.fail(error) }
+                } else {
                     pair.emitter.fail(CapabilityError.unavailable("HTTP stream disconnected after output"))
                 }
             }
@@ -1265,6 +1282,7 @@ private actor FailedAttemptModel: ChatCapability {
 private func agentRequestFailuresTerminateWithoutRetryOrEffectReplay(_ failure: FailedAttemptModel.Failure) async throws
 {
     let model = FailedAttemptModel(failure)
+    let blocked = CancellableRoundGate()
     let store = AssistantHistoryStore()
     let input = AgentInput(
         id: UUID().uuidString, sessionID: UUID().uuidString, payload: .text("继续完成原目标"))
@@ -1288,7 +1306,7 @@ private func agentRequestFailuresTerminateWithoutRetryOrEffectReplay(_ failure: 
                 agent: FixtureNativeChatState.agentID, scope: UUID().uuidString, state: FixtureNativeChatState())
         )
         : try AssistantAgent(
-            actionSessions: try publicActionSessions(),
+            promptRegistry: try publicPromptRegistry(),
             chat: model, conversations: store,
             context: context
                 ?? AgentContextRepository(
@@ -1304,11 +1322,14 @@ private func agentRequestFailuresTerminateWithoutRetryOrEffectReplay(_ failure: 
                 path: ActionIdentifier(path: path)!,
                 displayName: path, kind: .finite, completion: "Confirmed completion",
                 completing: { _ in
-                    if path == "Expression.express" { await model.effectCompleted() }
+                    if path == "Expression.express" {
+                        await model.effectCompleted()
+                        if failure == .malformed { return try await blocked.run() }
+                    }
                     return .completed
                 })
         }
-    let scheduler = ChannelScheduler(registry: try ActionRegistry(definitions: actions)) {
+    let scheduler = ChannelScheduler(registry: try ScheduledFixture(definitions: actions)) {
         await resultDelivery.deliverActionResult($0)
     }
     let tool = ActionBinding(
@@ -1319,11 +1340,11 @@ private func agentRequestFailuresTerminateWithoutRetryOrEffectReplay(_ failure: 
             return .value("confirmed-native-result")
         })
     let gateway = await AgentOutputRouter(
-        manager: manager, requests: inputGateway, tools: try ToolRegistry(modules: [RoundTools(definitions: [tool])]),
+        manager: manager, requests: inputGateway, tools: try DirectFixture(modules: [RoundTools(definitions: [tool])]),
         actions: scheduler, sink: { _ in })
     try await agent.start()
     try await agent.receive(input)
-    try await IndependentOutputWorkflow.consumeGeneration(fixtureOutputs(agent)) { envelope in
+    try await AssistantGenerationTransport.consume(fixtureOutputs(agent)) { envelope in
         _ = try await gateway.execute(envelope)
         if case .control(let value) = envelope.output,
             value == "agent.finished" || value == "agent.cancelled" || value.hasPrefix("agent.error:")
@@ -1336,6 +1357,7 @@ private func agentRequestFailuresTerminateWithoutRetryOrEffectReplay(_ failure: 
     let record = try #require(try await store.snapshot().current.turns.first)
     #expect(record.state == (failure == .cancelled ? .cancelled : .failed))
     #expect(record.modelRequests?.first?.state == (failure == .cancelled ? .cancelled : .failed))
+    if failure == .malformed { #expect(await blocked.cleaned) }
     if failure == .partial || failure == .malformed {
         #expect(
             await scheduler.executionSnapshot().records.filter { $0.path.description == "Expression.express" }
@@ -1499,20 +1521,7 @@ func generationRoundUsesBusinessOutputRatherThanAcknowledgment(_ route: String, 
         ToolResult(callID: call, value: "", isError: true, completion: .activityStarted(UUID().uuidString))
             .requiresReasoning)
     #expect(ToolResult(callID: call, value: "legacy value").requiresReasoning)
-    var round = AgentRoundCoordinator(taskID: UUID().uuidString)
-    let acknowledged = UUID().uuidString
-    try round.register(id: acknowledged)
-    try round.register(id: call)
-    try round.accept(.init(callID: call, value: "", completion: .value("")), roundID: round.id)
-    try round.seal()
-    #expect(!round.needsReasoning)
-    try round.accept(.init(callID: acknowledged, value: "completed", completion: .completed), roundID: round.id)
-    #expect(round.needsReasoning)
-    #expect(throws: CommunicationError.unauthorized) {
-        try round.accept(.init(callID: call, value: "duplicate"), roundID: round.id)
-    }
-    round.cancel()
-    #expect(!round.needsReasoning)
+
 }
 
 @Test(.actionCatalog, .timeLimit(.minutes(1)), arguments: [false, true])
@@ -1896,7 +1905,7 @@ func actionFailureContinuesReActDespiteSpeechFailureAndAcceptsNextInput() async 
     let session = UUID().uuidString
     try await harness.agent.start()
     try await harness.agent.receive(.init(id: UUID().uuidString, sessionID: session, payload: .text("first request")))
-    try await IndependentOutputWorkflow.consumeGeneration(fixtureOutputs(harness.agent)) { envelope in
+    try await AssistantGenerationTransport.consume(fixtureOutputs(harness.agent)) { envelope in
         let result = try await harness.gateway.execute(envelope)
         await harness.log.record(envelope, result: result)
         if case .control(let value) = envelope.output,
@@ -2249,23 +2258,155 @@ func assistantGatewayActionControlAdvancesWhileActionCallsRemainFIFO() async thr
     try await task.value
 }
 
+@Test(.actionCatalog, .timeLimit(.minutes(1)))
+func assistantRoundFailedActionOpeningPreventsInference() async throws {
+    let harness = try await roundHarness(
+        action: true, toolCount: 0,
+        hooks: .init(boundary: { boundary in
+            if boundary.scope == .start { throw HarnessError.queueFull }
+        })
+    ) { _ in
+        Issue.record("Unexpected effect")
+        return .completed
+    }
+    let pump = try await harness.start(.init(id: "opening", sessionID: "session", payload: .text("start")))
+    try await pump.value
+    #expect(await harness.model.requests.isEmpty)
+    #expect(try await harness.store.snapshot().current.turns.first?.state == .failed)
+    await harness.close()
+}
+
+@Test(.actionCatalog, .timeLimit(.minutes(1)), arguments: [false, true])
+func assistantRoundSessionPropagatesSealFailure(fullDuplex: Bool) async throws {
+    let harness = try await roundHarness(
+        action: true, toolCount: 0,
+        hooks: .init(boundary: { boundary in
+            if boundary.scope == .end { throw HarnessError.queueFull }
+        }), fullDuplex: fullDuplex, register: false
+    ) { _ in .completed }
+    let agent = try #require(harness.agent as? AssistantAgent)
+    try await agent.bindSpeechOutput(SpeechRequestProbe())
+    let session = AssistantExecutionSession(agent: agent, manager: harness.manager, output: harness.gateway)
+    try await session.start()
+    try await agent.receive(.init(id: "failure", sessionID: "session", payload: .text("seal")))
+    for _ in 0..<500 {
+        if try await harness.store.snapshot().current.turns.first?.state == .failed { break }
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    let turn = try #require(try await harness.store.snapshot().current.turns.first)
+    #expect(turn.state == .failed)
+    #expect(turn.error?.contains("queueFull") == true)
+    #expect(await harness.model.requests.count == 1)
+    await session.shutdown()
+    await harness.close()
+}
+
+@Test(.actionCatalog, .timeLimit(.minutes(1)))
+func deniedDirectToolLeavesScheduledActionRunning() async throws {
+    let gate = DuplexActionGate()
+    let harness = try await roundHarness(action: true, toolCount: 0) { _ in
+        try await gate.execute()
+        return .completed
+    }
+    let input = AgentInput(id: "tool-rejection", sessionID: "session", payload: .text("run"))
+    let port = try await harness.gateway.bindExecution(for: harness.agent)
+    let pump = try await harness.start(input)
+    while !(await gate.entered) { try await Task.sleep(for: .milliseconds(2)) }
+    let round = try #require(await harness.log.outputs.compactMap(\.roundID).first)
+    let denied = OutputEnvelope(
+        source: .assistant, context: input.context,
+        output: .nodeRequest(.init(id: "denied", fixturePath: "Fixture.Hidden.denied")), roundID: round)
+    let result = try await port.call(denied)
+    #expect(result.failureCode == .permissionDenied)
+    #expect(await !gate.exited)
+    await gate.release()
+    try await pump.value
+    #expect(
+        await harness.scheduler.executionSnapshot().records.contains {
+            $0.path.description == "Expression.express" && $0.phase == .succeeded
+        })
+    await harness.close()
+}
+
+@Test(.actionCatalog, .timeLimit(.minutes(1)))
+func assistantOpensAndSettlesOneActionBatchPerGeneration() async throws {
+    let starts = GatewayCounter()
+    let ends = GatewayCounter()
+    let harness = try await roundHarness(
+        action: true, toolCount: 1,
+        hooks: .init(boundary: { boundary in
+            if boundary.scope == .start { await starts.increment() } else { await ends.increment() }
+        })
+    ) { _ in .completed }
+    let pump = try await harness.start(.init(id: "boundaries", sessionID: "session", payload: .text("start")))
+    try await pump.value
+    let count = await harness.model.requests.count
+    #expect(count > 0)
+    #expect(await starts.count == count)
+    #expect(await ends.count == count)
+    await harness.close()
+}
+
 @Test(.timeLimit(.minutes(1)))
-func assistantToolLaneSealsWhileActionAdmissionIsSuspended() async throws {
+func assistantRoundAbortFencesQueuedActionsAndJoinsOnlyItsTools() async throws {
+    let action = DuplexActionGate()
+    let tool = DuplexActionGate()
+    let outputs = AsyncStream<OutputEnvelope>.makeStream(bufferingPolicy: .bufferingOldest(8))
+    let input = AgentInput(id: "same", sessionID: "session", payload: .text("fixture"))
+    let call = ActionCall(actionPath: .init(domain: "Fixture", module: "Work", function: "run"))
+    func send(_ event: AgentOutput, round: String = "A") {
+        outputs.continuation.yield(.init(source: .assistant, context: input.context, output: event, roundID: round))
+    }
+    let observed = AsyncStream<String>.makeStream(bufferingPolicy: .bufferingOldest(4))
+    let pump = Task {
+        defer { observed.continuation.finish() }
+        try await AssistantGenerationTransport.consume(outputs.stream) { envelope in
+            switch envelope.output {
+            case .actionCall where envelope.roundID == "A": try await action.execute()
+            case .actionCall: observed.continuation.yield("B")
+            case .nodeRequest: try await tool.execute()
+            case .roundAborted:
+                #expect(await action.exited)
+                #expect(await tool.exited)
+                observed.continuation.yield("aborted")
+            default: break
+            }
+        }
+    }
+    defer { pump.cancel() }
+    send(.actionCall(call))
+    send(.nodeRequest(.init(id: "tool", fixturePath: "Fixture.Tool.run")))
+    while !(await action.entered) { try await Task.sleep(for: .milliseconds(2)) }
+    while !(await tool.entered) { try await Task.sleep(for: .milliseconds(2)) }
+    send(.actionCall(call))
+    send(.actionCall(call), round: "B")
+    send(.roundAborted("A"))
+    outputs.continuation.finish()
+    try await pump.value
+    var received: [String] = []
+    for await event in observed.stream { received.append(event) }
+    #expect(received.sorted() == ["B", "aborted"])
+    #expect(await action.count == 1)
+}
+
+@Test(.timeLimit(.minutes(1)))
+func assistantRunsDirectToolWhileActionAdmissionIsSuspended() async throws {
     let gate = DuplexActionGate()
     let output = AsyncStream<OutputEnvelope>.makeStream(bufferingPolicy: .bufferingOldest(8))
-    let toolSealed = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingOldest(1))
+    let toolFinished = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingOldest(1))
     let round = UUID().uuidString
     let input = AgentInput(id: "lane-fixture", sessionID: "session", payload: .text("fixture"))
     let call = ActionCall(actionPath: .init(domain: "Fixture", module: "Work", function: "run"))
     let events: [AgentOutput] = [
-        .roundStarted(round), .actionCall(call), .roundFinished(round),
+        .roundStarted(round), .actionCall(call),
+        .nodeRequest(.init(id: "call", fixturePath: "Fixture.Tool.run")), .roundFinished(round),
     ]
     for event in events {
         output.continuation.yield(.init(source: .assistant, context: input.context, output: event, roundID: round))
     }
     output.continuation.finish()
     let delivery = Task {
-        defer { toolSealed.continuation.finish() }
+        defer { toolFinished.continuation.finish() }
         try await AssistantGenerationTransport.consume(
             output.stream,
             publicationChannels: AgentConfigurations.load(named: "Assistant").communication.publicationChannels
@@ -2273,13 +2414,15 @@ func assistantToolLaneSealsWhileActionAdmissionIsSuspended() async throws {
             envelope in
             switch envelope.output {
             case .actionCall: try await gate.execute()
-            case .roundBranchSealed(.tool, let id) where id == round: toolSealed.continuation.yield(())
+            case .nodeRequest:
+                while !(await gate.entered) { try await Task.sleep(for: .milliseconds(2)) }
+                toolFinished.continuation.yield(())
             default: break
             }
         }
     }
     defer { delivery.cancel() }
-    var eventsSeen = toolSealed.stream.makeAsyncIterator()
+    var eventsSeen = toolFinished.stream.makeAsyncIterator()
     try #require(await eventsSeen.next() != nil)
     await gate.release()
     try await delivery.value
@@ -2295,10 +2438,10 @@ func toolResultsReturnBeforeRoundSealAndIndependentToolDoesNotBlockIt() async th
     let input = AgentInput(id: "tool-input", sessionID: "tool-session", payload: .text("fixture"))
     let tool = "Fixture.Tool.run"
     let events: [(AgentOutput, String?)] = [
-        (.toolCall(.init(id: "independent", toolPath: tool)), nil),
+        (.nodeRequest(.init(id: "independent", fixturePath: tool)), nil),
         (.roundStarted(round), round),
-        (.toolCall(.init(id: "slow", toolPath: tool)), round),
-        (.toolCall(.init(id: "fast", toolPath: tool)), round),
+        (.nodeRequest(.init(id: "slow", fixturePath: tool)), round),
+        (.nodeRequest(.init(id: "fast", fixturePath: tool)), round),
         (.roundFinished(round), round),
     ]
     for (event, roundID) in events {
@@ -2313,7 +2456,7 @@ func toolResultsReturnBeforeRoundSealAndIndependentToolDoesNotBlockIt() async th
         ) {
             envelope in
             switch envelope.output {
-            case .toolCall(let call):
+            case .nodeRequest(let call):
                 if call.id == "independent" { try await independent.execute() }
                 if call.id == "slow" { try await roundTool.execute() }
                 observed.continuation.yield(call.id)

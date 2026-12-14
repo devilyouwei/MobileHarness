@@ -9,7 +9,7 @@ import StorageCore
 extension WriterAgent {
     /// Runs a backend editing Action or a render-window page Action and projects its receipt.
     func editWorkspace(
-        _ call: ToolCall, alias: String, sample: WriterWorkspaceSample, input: AgentInput, preview: WriterPreview
+        _ call: NodeInvocation, alias: String, sample: WriterWorkspaceSample, input: AgentInput, preview: WriterPreview
     ) async throws -> WriterToolOutcome {
         guard let id = input.taskScope?.id else { throw CommunicationError.unauthorized }
         if alias == "restore" { await preview.settle() }
@@ -24,7 +24,7 @@ extension WriterAgent {
             await updateSubtitle(caption + (call.arguments["path"].map { " · " + $0 } ?? ""), input: input)
         }
         let response: String
-        do { response = try await callAction(call, command: alias, input: input) } catch let failure
+        do { response = try await runWorkspaceCommand(call, command: alias, input: input) } catch let failure
             as WriterToolFailure
         {
             if alias == "read", failure.description.hasPrefix("missingFile"), let entry = sample.selected?.entry,
@@ -62,8 +62,8 @@ extension WriterAgent {
                 try AgentPrompts.text("Writer/WorkspaceFeedback", "invalidParameters"),
                 context: ["command": "generateInsert", "validationCode": "invalidParameters", "executed": "false"])
         }
-        let response = try await callAction(
-            editingBackend.path("beginInsert"), args: ["reference": reference, "entry": entry],
+        let response = try await runWorkspaceCommand(
+            Nodes.Vim.beginInsert(reference: reference, entry: entry).identified(),
             command: "generateInsert", input: input)
         let fields = try JSONDecoder().decode([String: String].self, from: Data(response.utf8))
         guard let streamID = fields["editingID"], let path = fields["path"],
@@ -91,8 +91,8 @@ extension WriterAgent {
         }
         await preview.settle()
         await updateSubtitle("Rendering and checking page", input: input)
-        let response = try await callAction(
-            WriterWorkspaceActions.render, args: ["workspaceID": selected.workspaceID], command: "render",
+        let response = try await runWorkspaceCommand(
+            Nodes.Web.renderWorkspace(workspaceID: selected.workspaceID).identified(), command: "render",
             input: input)
         let fields = (try? JSONDecoder().decode([String: String].self, from: Data(response.utf8))) ?? [:]
         if fields["errorType"] == "SyntaxError" { return .observation(response) }
@@ -101,10 +101,10 @@ extension WriterAgent {
             !window.isEmpty
         else { return .observation(response + noScreenshot) }
         do {
-            _ = try await callAction(
-                WriterWorkspaceActions.snapshot, args: ["windowID": window], command: "render", input: input)
-            let directory = actionDirectory
-            let screenshot = try await directory.readState(path: WriterWorkspaceActions.screenshot)
+            _ = try await runWorkspaceCommand(
+                Nodes.Web.snapshot(windowID: window).identified(), command: "render", input: input)
+            let tree = capabilityTree
+            let screenshot = try await tree.node(Nodes.Web.self).read(Nodes.Web.States.screenshot)
             guard let bytes = screenshot.images.first?.data else { return .observation(response + noScreenshot) }
             let image = try await AgentModelImage.prepare(id: callID, data: bytes)
             return .visual(response, image.attachment)
@@ -168,8 +168,6 @@ extension WriterAgent {
         }
         finalizing.insert(id)
         defer { finalizing.remove(id) }
-        var publication = ["summary": summary]
-        publication["description"] = args["description"]
         var result: [String: String]
         if ArtifactFilePath.isEntry(selected.entry) {
             guard sample.selectedRenderIsCurrent else {
@@ -177,8 +175,9 @@ extension WriterAgent {
                     try AgentPrompts.text("Writer/WorkspaceFeedback", "renderRequired"), context: ["command": "finish"])
             }
             do {
-                let response = try await callAction(
-                    editingBackend.path("publishWorkspace"), args: publication, command: "finish", input: input)
+                let response = try await runWorkspaceCommand(
+                    editingBackend.publish(summary: summary, description: args["description"]), command: "finish",
+                    input: input)
                 result = (try? JSONDecoder().decode([String: String].self, from: Data(response.utf8))) ?? [:]
             } catch let error as WriterToolFailure {
                 throw WriterCleanupFailure(
@@ -189,8 +188,8 @@ extension WriterAgent {
             result["verification"] =
                 sample.renders.first { $0.workspaceID == selected.workspaceID }?.renderStatus ?? "unverified"
         } else {
-            _ = try await callAction(
-                editingBackend.path("saveWorkspace"), args: args["description"].map { ["description": $0] } ?? [:],
+            _ = try await runWorkspaceCommand(
+                editingBackend.save(description: args["description"]),
                 command: "finish", input: input)
             result = ["summary": summary, "status": "saved", "workspaceID": selected.workspaceID]
         }

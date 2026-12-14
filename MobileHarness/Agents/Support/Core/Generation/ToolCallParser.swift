@@ -4,7 +4,7 @@ import FunctionContracts
 /// Consumes a complete model-native tool call; XML actions do not enter this protocol.
 public enum ToolCallParser {
     public static func parse(id: String, alias: String, argumentsJSON: Data, capabilities: CapabilityRegistry) throws
-        -> ToolCall
+        -> NodeInvocation
     {
         try capabilities.resolveTool(alias, scalarArguments: decodeArguments(argumentsJSON), id: id)
     }

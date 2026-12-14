@@ -1,9 +1,6 @@
+import Actions
 import AgentCore
 import UI
-
-import struct Actions.SpeechOutputActions
-import enum Actions.SpeechQueueError
-import struct Actions.SpeechReplySession
 
 /// Converts role identity and presents the lifecycle reported by Speech.
 actor AssistantSpeechOutput: AssistantSpeechProducing {
@@ -63,10 +60,12 @@ actor AssistantSpeechOutput: AssistantSpeechProducing {
     }
     func isPlaying(sessionID: String) async -> Bool? { await actions.isPlaying(sessionID: sessionID) }
     func prepare(text: String, input: AgentInput) async throws -> String {
-        try await adapt { try await actions.enqueue(text: text, input: scope(input)) }
+        try await adapt { try await actions.synthesis(for: scope(input)).call(Speech.Synthesis.synthesize(text: text)) }
     }
     func cancel(audioID: String, input: AgentInput) async throws {
-        try await adapt { try await actions.cancel(audioID: audioID, input: scope(input)) }
+        try await adapt {
+            try await actions.synthesis(for: scope(input)).call(Speech.Synthesis.cancel(audioID: audioID))
+        }
     }
     func cancel(input: AgentInput) async { await actions.cancelAll(input: scope(input)) }
     func endSession() async { await actions.endSession() }

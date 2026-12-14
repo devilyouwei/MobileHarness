@@ -49,7 +49,7 @@ Cognition covers cognitive responsibilities. Perception includes sensory preproc
 | [AgentFailure.swift](AgentFailure.swift) | Module-level structured failure and admission errors. |
 | [AgentRoleActivity.swift](AgentRoleActivity.swift) | Native role lifecycle and queue activity without private context or State metadata. |
 | [AgentHostBindings.swift](AgentHostBindings.swift) | App-bound host request/binding contracts spanning role coordination. |
-| [AgentGatewayPorts.swift](AgentGatewayPorts.swift) | Public cognitive Gateway configuration, capability and scoped observation contracts. |
+| [AgentRuntimePorts.swift](AgentRuntimePorts.swift) | Runtime configuration, manager, output router, installed Actions access and isolated observation contracts. |
 
 Support owns reusable adapters and mechanisms, including Gateway assembly and observation open/close. Assistant owns AssistantChatWorker, its conversation history and typed workflow data, Decision policy and presentation; shared Chat owns neutral model driving/recording/message projection only. Root composition installs Writer-owned local native declarations with their owner identities. Shared configuration and coverage do not discover Writer implementations.
 
@@ -61,17 +61,17 @@ Support owns reusable adapters and mechanisms, including Gateway assembly and ob
 | [ApplicationControl](ApplicationControl/README.md) | Settings/resources/devices/diagnostics requests and device/artifact/failure observations; owns administrative and diagnostic policy. |
 | [Memory](Memory/README.md) | History transactions and single-request title inference. Uses independent Tool calls and reports delegated task results. |
 | [Writer](Writer/README.md) | Background authoring tasks, workspace-scoped native tool schemas, raw file streams, fixed model selections and recoverable artifacts. |
-| [VisionPerception](VisionPerception/README.md) | Camera/album requests, native frame sampling, pose inference, overlay, gaze and publication of pose observations through Gateway. |
+| [VisionPerception](VisionPerception/README.md) | Camera/album requests, paired Vision results, overlay and gaze Tools and publication of pose observations through Gateway. |
 | [SpeechPerception](SpeechPerception/README.md) | Listening requests, ordered detection, recognition and sound-source facts; owns consent/half-duplex policy, admitted message publication and transcript messages. |
 | [Support](Support/README.md) | Cognitive Gateway adapters, policy, routing, coverage, Chat, Context and common lifecycle mechanisms. |
 
 Assistant alone interprets model-generated XML Action calls. Writer selects Actions-reflected tools from its selected editing backend and adapts them to provider definitions for its control requests and streams raw content in a separate stage. Each role owns its model selection, inference stages and output contract. The authoring template covers role integration and asset ownership.
 
-AgentActionSessions provides complete text/media context and observations from Actions. Agents keeps private workflow data for execution and persistence. See [Actions context consumption](Support/Context/README.md).
+AgentPromptRegistry provides complete text/media context and observations from Actions. Agents keeps private workflow data for execution and persistence. See [Actions context consumption](Support/Context/README.md).
 
 AgentRuntime assembles cognitive services and role hosts. Its preparation stage returns a neutral business request to App. App calls ActionsContainer configuration, passes the resulting host ports into the single-use Agent validation stage, configures the Actions engine and the Gateway transport separately, then passes both capabilities to AgentContainer for its own startup. AgentRuntime does not invoke Actions/Gateway configuration callbacks. Preparation and binding handles consume their continuation before execution; failures require scope rollback rather than retrying a partially prepared scope. Role-specific resource takeover policy is authored here and injected as opaque endpoint values. Native stop callbacks belong to the execution owner.
 
-`AgentContainer.configureExecution` binds the injected ActionsContainer and separate peer ports when the role runtime starts. `releaseExecutionBindings` joins runtime shutdown before dropping the instance. The host uses `connectVision` to deliver a native capture session and `reportModelPreparation` to send a typed environment input to ApplicationControl.
+`AgentContainer.configureExecution` binds the injected ActionsContainer and separate peer ports when the role runtime starts. `releaseExecutionBindings` joins runtime shutdown before dropping the instance. The role binds the Actions-owned Vision session consumer. The host uses `reportModelPreparation` to send a typed environment input to ApplicationControl.
 
 ## Internal flow
 
@@ -90,22 +90,28 @@ flowchart TB
     Role --> Output["AgentOutputRouter"]
     Output -->|peer envelopes| Port["Bound Gateway ports"]
     Port --> Peer
-    Output -->|Action, Tool and Control| Actions["Direct execution"]
-    Actions -->|correlated feedback| Role
+    Output -->|round push| Shell["Actions Shell"]
+    Output -->|authorized Tool| Node["Direct Node call"]
+    Shell -->|ordered results| Role
+    Node -->|correlated receipt| Role
     linkStyle default stroke:#64748b,stroke-width:1.5px
 ```
 
 ## Native intake and semantic roles
 
-Perception and cognition describe role responsibilities within Agents. SpeechPerception consumes typed Speech results and VisionPerception observes camera frames. Both produce semantic messages for other roles. These messages use Agents authorization and Gateway endpoint delivery; the raw stream is not an inter-role Signal. UI requests and device/model/container facts can reach their responsible role directly. Any authorized role can originate internal messages or execution requests without first passing through perception.
+Perception and cognition describe role responsibilities within Agents. SpeechPerception consumes typed Speech results and VisionPerception consumes paired pose and gaze results. Both produce semantic messages for other roles. These messages use Agents authorization and Gateway endpoint delivery; the raw stream is not an inter-role Signal. UI requests and device/model/container facts can reach their responsible role directly. Any authorized role can originate internal messages or execution requests without first passing through perception.
 
 Perception does not require a second cognitive role for every reaction, and cognition does not require model inference for every input. A perception role may issue a presentation or listening Tool Call through the shared Agents adapter and Actions. The result returns to the original caller independently of model rounds. Read-only input subscriptions do not own capture startup or native control. The [overall input/Signal figure](../README.md#native-input-and-internal-signals) owns the complete source-to-effect and feedback view; local speech/vision READMEs own their algorithms and buffering.
 
 ## Execution and peer communication
 
+AgentRuntimeAssembly obtains the catalog and Shell together from ActionsContainer. AgentOutputRouter derives its executor from that Shell. Observation scopes have no Shell and reject execution. The router validates the producer, declared outputs, execution feedback contract and active round before admission on a manager-checked RootChannel. The Tool dispatcher binds one authorized member. Role workflows retain their AgentExecutionPort. AgentPromptRegistry manages the lifetime of per-role Prompt Trees. The Assistant supplies the live prompt binding at round start. XML context commands use the Action stream and joined round results. Native workflows can update their own prompt directly.
+
 Assistant freezes the returned callable declarations for each request and consumes the accompanying text and media. Model-authored XML becomes ActionCall and follows the declaration’s dispatch route. Host workflows request individual observations through the injected Actions interface.
 
-AgentExecutionPort submits direct Actions execution through the shared output router, which retains the trusted producer, original call, session and round. Actions owns scheduler admission, resources and results. Tools return their completion to the calling workflow. Scheduled work returns an execution ID and later delivers start, control and terminal feedback through in-process callbacks. Explicit cancellation joins the affected execution scope.
+Only Assistant generation sends scheduled ActionCall values. Other roles use direct Tools. Generated requests retain their FunctionRequest and receive a call ID through identified(). The provider parser validates native arguments against the visible schema and produces the same NodeInvocation. The bound receiver invokes node.call once after checking role and scope. Only provider events and persisted history use provider call objects.
+
+AgentExecutionPort submits direct Actions execution through the shared output router, which retains the trusted producer, original call, session and round. Actions owns scheduler admission, resources and the ordered round result. Assistant projects scheduled facts into its conversation with direct Tool and session-local outcomes. Tools return their completion to the calling workflow. Scheduled work returns an execution ID and later delivers start, control and terminal feedback through in-process callbacks. Explicit cancellation joins the affected execution scope.
 
 AgentPeerOutputPort sends role messages and AgentPeerTransport binds peer endpoints and validates the sender identity and message contract. Gateway transports addressed requests and publications. The receiving role owns admission and task progress.
 
@@ -141,7 +147,9 @@ Ordinary `setSceneActive(false)` reports the scene fact, joins VisionPerception 
 
 ## Actions context consumption
 
-AgentActionSessions forwards context and observation requests to Actions. AgentChatContextBuilder.actionTreeProjection adapts the returned complete Markdown and described media into provider-facing messages. Each request uses the corresponding callable declarations.
+Every role uses the same installed System root. A role with dynamic model discovery owns a sparse PromptTree per session. Loads change the declarations and State samples in future prompts. They leave direct Node access unchanged. A publication freezes the visible view and contributors, and rendering derives the model manifest from that same view. The [context adapter](Support/Context/README.md) rejects stale session handles.
+
+AgentPromptRegistry manages role-local publications over the shared installation. Diagnostics reads one role at a time. AgentChatContextBuilder.actionTreeProjection adapts the returned complete Markdown and described media into provider-facing messages. Each request uses the corresponding callable declarations.
 
 Agent-private variables, goals and working context remain with the role. Diagnostics.Agents receives lifecycle and queue activity only.
 
@@ -150,6 +158,8 @@ Agent-private variables, goals and working context remain with the role. Diagnos
 VisionPerception consumes typed photo/video inputs and dispatches fixed internal calls through the Actions execution adapter. Assistant uses Camera Actions for capture and background vision. The Camera instructions describe the recording stop button and native duration limit. See [VisionPerception](VisionPerception/README.md) and [Assistant](Assistant/README.md).
 
 ## Role-owned presentation and speech facts
+
+AgentRuntime binds the native Speech.WakeName editor to ApplicationControl and a read-only client to Assistant. SpeechPerception connects the same Speech owner to resident detection and diagnostic enrollment. The settings and capture paths share one profile revision.
 
 Agent task presentation belongs to the executing role: Writer publishes its creative lifecycle and the Task App presents Assistant’s committed foreground goal. Role presentation uses code-owned Actions calls. Terminal state ends only the owner's activity; passive task logs are history rather than UI authority. Shared latest-value transport is described in [Support](Support/README.md); UI arbitrates all producers without interpreting role identities. Writer titles and operation subtitles reach Actions-owned presentation through the producer-bound execution adapter.
 
@@ -175,7 +185,7 @@ Each role owns its descriptor, public description, localized prompts and related
 
 A delegation identifies a Writer run and may work in several workspaces in turn. Entry-layer and workspace messages share a request chain; the UI lists a delegation's workspaces and groups each workspace's messages by delegation.
 
-Generation resolves Action and text-mapped output to registration-owned Channels. Each complete action token goes to Actions in order, including the start and end of catalog-authorized pairs. The Agent correlates a pair with a single terminal. The admission receipt lets the sender advance while the Shell owns timers, queued calls and dispatch. Camera UI inputs expose capture, saving and window controls; closing releases the photo session.
+Assistant resolves model Actions and text presentation into canonical requests. Actions selects the execution Channel from the registered Node path. Capability snapshots store aliases, canonical paths and declaration routes. Actual Channel evidence belongs to execution records. Each complete action token goes to Actions in order, including the start and end of catalog-authorized pairs. The Agent correlates a pair with a single terminal. The admission receipt lets the sender advance while the Shell owns timers, queued calls and dispatch. Camera UI inputs expose capture, saving and window controls; closing releases the photo session.
 
 Assistant receives interpreted Home text from ApplicationControl and speech from SpeechPerception. Its Decision gates ordinary input. While a round is running, additional inputs retain their own identities. Model-originated calls return execution evidence to the original turn. A continuation uses those results after the round settles. Actions orders released jobs on its shared business Channels.
 
@@ -190,8 +200,6 @@ Runtime log projection resolves app-owned status and issue copy through UI.AppLa
 Assistant produces a typed presentation value for failure of the current dedicated Decision model. AgentRuntime projects a localized error Toast and log with the input identity. Cancelled or stale inputs suppress the notice. [Decision model selection and fallback](Assistant/README.md#full-duplex-input-and-decision)
 
 Speech.Detection consumes a saved detection-settings snapshot through its injected host port when creating a VAD session. ApplicationControl transports settings edits through authorized resource functions; see [SpeechPerception](SpeechPerception/README.md).
-
-AgentContainer exposes foregroundDecisionModelID by reading the saved Decision route through the existing business configuration port. A selected local model is returned explicitly; cloud or inherited routing returns nil. App uses this read-only fact for foreground preparation; first-request Decision recovery remains a bounded fallback for later resource loss.
 
 Speech.Detection receives a read-only denoising preference and ModelKit enhancement capability through root composition. Speech.Detection runs optional windowed denoising before VAD/ASR; role shutdown and model maintenance join the same native consumer. See [speech processing](SpeechPerception/README.md#optional-speech-enhancement).
 
@@ -223,7 +231,7 @@ Version 17 of `Agent.json` declares identity, category, peer channels and an Act
 
 ### Channels
 
-The output router acquires a root lease through AgentManager after validating the producer and session. Execution projections choose the workspace grant. Agent runtime assembly supplies the allowed manual motor controllers.
+The output router starts each Round through the owner’s RootChannel on the installation’s shared ActionShell. Assistant waits for the opening receipt before invoking Chat and requests cancellation on fatal stream failure. At start AgentManager validates the producer and session and acquires or reuses the root lease. Direct Tools run without a Shell batch or root Channel. For a model round, Agents uses the round ID to correlate responses and joins those Tools with the scheduled Action results before continuing. Outside a model round, workflow code owns the order and handles the result directly. Execution projections choose the workspace grant. Agent runtime assembly supplies the allowed manual motor controllers.
 
 Gateway binds peer identity and carries the configured addressed messages and publications. Callers use protocol IDs to select their declared transport names. A peer handler reports its own execution outcome. Actions and Tools use ActionsContainer.
 

@@ -10,7 +10,7 @@ Consolidate adjacent contracts without conflating distinct runtime mechanisms:
 - Move AgentLifecycle into AgentStatus and the manager-private AgentRegistry into AgentManager.
 - Move OutputValidator into ExecutionRouter, keeping validation and classification as distinct APIs in one output-policy file.
 - Delete the superseded files and unused HarnessError handler-registration cases. Handler registration belongs to Actions, whose independent errors remain unchanged.
-- Retain separate Action/Tool dispatchers, native/XML parsers, runtime versus business communication, context transaction versus Task/Skill state, and provider driving versus decision orchestration. Their protocols and lifetimes differ.
+- Keep scheduled Shell admission separate from direct Tool dispatch, native/XML parsers, runtime versus business communication, context transaction versus Task/Skill state, and provider driving versus decision orchestration. Their protocols and lifetimes differ.
 
 Presentation changes: ActionActivityPresentation and AgentRuntimeLogWorkflow must resolve app-owned copy using UI.AppLanguage. App composition and AgentRuntime supply the existing selected-language reader. Preserve raw business values, diagnostic evidence, canonical paths and protocol strings. Add English-keyed Simplified Chinese catalog entries and regression coverage for status, formatted issues and unchanged execution values.
 
@@ -24,15 +24,16 @@ The repository boundary checker also names individual Support sources. Update it
 
 ## Source inventory
 
+For the complete current path inventory and protocol evidence see the [typed Node file audit](../../validation/Typed-Node-File-Audit.md).
+
 This inventory reflects the subsequent [responsibility-boundary correction](Agents-Responsibility-Boundaries.md); the original delivery counts above and below remain historical. Every remaining Support Swift file is listed below. Paths are relative to `MobileHarness/Agents/Support/`. Root and nested README files own the current technical contracts.
 
 | Source | Responsibility |
 | --- | --- |
 | `RuntimeLogProjection.swift` | Passive execution/Agent/Task log projection and localized app-owned copy. |
-| `ActionDispatcher.swift` | Scheduled Action admission, channel ordering, finish and cancellation barriers. |
 | `AgentConfigurations.swift` | Validated packaged role declarations, public descriptions and function catalogs. |
 | `AgentContainerLifecycle.swift` | Coalesced startup/transition/cleanup/shutdown, revision fencing and retained failure. |
-| `AgentGatewayAssembly.swift` | Gateway assembly, scoped observations and feedback adapters. |
+| `AgentRuntimeAssembly.swift` | Peer transport, local execution bindings, scoped observations and feedback adapters. |
 | `ContainerInputMetrics.swift` | Opt-in content-free timing and rejection diagnostics. |
 | `AgentRuntimeLogWorkflow.swift` | Root-owned Agent/Task observations and bounded failure delivery. |
 | `AgentSkillLoader.swift` | Skill dependency expansion, owner checks, function binding and teaching. |
@@ -86,22 +87,21 @@ This inventory reflects the subsequent [responsibility-boundary correction](Agen
 | `Core/Output/OutputEnvelope.swift` | Producer/processing/round identity, private execution resources and ExecutionOwner's AgentID adapter. |
 | `Core/Output/OutputFailureState.swift` | Passive cognitive failure records and snapshots. |
 | `Core/Output/ToolResult.swift` | Native Tool value, failure code and reasoning-continuation evidence. |
-| `Core/Runtime/ActionResultInbox.swift` | Bounded terminal evidence deduplicated by execution ID. |
 | `Core/Runtime/AgentContext.swift` | Private evidence/work/Task snapshots, validation and optional persistence port. |
 | `Core/Runtime/AgentDecisionContext.swift` | Immutable decision selection and batch consistency. |
 | `Core/Runtime/AgentManager.swift` | Incarnations, private bounded registry, lifecycle, execution/Task grants, stop observation and revocation. |
-| `Core/Runtime/AgentRoundCoordinator.swift` | Per-round call registration, result joins, seal and continuation evidence. |
 | `Core/Runtime/AgentStatus.swift` | AgentLifecycle and content-free lifecycle/queue/processed-count snapshot. |
 | `Core/Runtime/AgentTaskBudget.swift` | Cross-round usage with optional request/call limits. |
 | `Core/Runtime/ProcessingContext.swift` | Local request and causality identity; AgentInput adaptation. |
 | `Core/Runtime/SignalProcessing.swift` | Input classification, batches, bounded priority inbox and short admission gate. |
-| `ExecutionRouter.swift` | OutputValidator permission checks and side-effect-free output classification. |
+| `Execution/ExecutionRouter.swift` | OutputValidator permission checks and side-effect-free output classification. |
 | `GatewayProjections.swift` | Cognitive-to-neutral invocation/envelope and neutral-to-cognitive outcome conversion. |
-| `IndependentOutputWorkflow.swift` | Bounded independent communication/round consumers and shared Island publication transport. |
-| `InputGateway.swift` | Bound role endpoints, semantic communication checks, receipts and result delivery. |
-| `OutputExecutionResult.swift` | Cognitive execution outcome, direct response and UI transaction result values. |
-| `OutputGateway.swift` | Producer identity, frozen capabilities, Task authorization, dispatch, execution scope retirement and failure ownership. |
-| `ToolDispatcher.swift` | Direct Tool calls, fresh execution attachments and correlated feedback or internal completion. |
+| `IndependentOutputWorkflow.swift` | Bounded communication, media and independent output consumers. |
+| `AgentIslandPublication.swift` | Role-owned UI Island publication through internal Tools. |
+| `Communication/AgentPeerTransport.swift` | Bound role endpoints, semantic communication checks, receipts and result delivery. |
+| `Execution/OutputExecutionResult.swift` | Cognitive execution outcome, direct response and UI transaction result values. |
+| `AgentOutputRouter.swift` | Producer identity, frozen capabilities, Task authorization, dispatch, execution scope retirement and failure ownership. |
+| `Execution/ToolDispatcher.swift` | Direct Tool calls, fresh execution attachments and correlated feedback or internal completion. |
 
 ## Retained boundaries
 
@@ -110,7 +110,7 @@ This inventory reflects the subsequent [responsibility-boundary correction](Agen
 - **Context:** committed transactional state, pure Task/Skill mutation, deterministic Task coordination and external read-only State collection do not duplicate each other.
 - **Communication:** business payloads depend on role semantics; generic Core communication must remain separately compiled. Pose and audio direction have different validation and freshness contracts.
 - **Core root/Input:** identities and kinds are colocated with their owner contracts. Audio and image values remain separate formats. HarnessError remains a discoverable module-wide failure contract.
-- **Core/Capability:** Action and Tool declarations have different channel/schema contracts. Documentation is authored schema, while context rendering and registry authorization are separate consumers.
+- **Core/Capability:** Action and Tool declarations have different wire schemas. Actions selects execution Channels. Documentation is authored schema, while context rendering and registry authorization are separate consumers.
 - **Core/Generation:** incremental XML and complete native JSON parsing have distinct input/completion models. Sentence buffering and trace evidence do not own capability resolution or execution.
 - **Core/Output:** call intents and their kind now share AgentOutput. Results retain distinct Action/Tool completion semantics. Mailbox replacement, communication receipts and failure observation remain separate state mechanisms.
 - **Core/Runtime:** manager-private registry is colocated and private; lifecycle/status share one file. Context snapshots, decision selection, admission, usage budgets and round/result evidence have different lifetimes.

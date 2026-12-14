@@ -1,6 +1,4 @@
 import FunctionContracts
-import PlatformKit
-import UI
 
 /// A source-built app publishes metadata without constructing its runtime services.
 protocol CompiledActionApp: Sendable {
@@ -65,77 +63,6 @@ public enum CapabilityModules {
     public static func instructions(for path: String, language: String = "en") -> String? {
         let variants = CompiledAppIndex.instructions[path]
         return variants?[language] ?? variants?["en"]
-    }
-
-    public static func builtIn(
-        foregroundTasks: (any ForegroundTaskAccess)? = nil, speaking: (any SpeakingPolicyAccess)? = nil,
-        ui: UIContainer? = nil, diagnostics: DiagnosticsSources? = nil,
-        vision: VisionContainer? = nil, arm: NexArmControlService? = nil,
-        cameraActivity: CameraActivityState? = nil,
-        cameraExecution: (@MainActor @Sendable () -> CameraExecutionFacts)? = nil,
-        nativeDevice: (any NativeDeviceCapabilities)? = nil,
-        applicationLanguage: @escaping @Sendable () -> String? = { nil },
-        presentation: any ExpressionPresentationCapability & AvatarPresentationCapability,
-        playback: any SpeechPlaybackCapability,
-        pose: any PosePresentationCapability,
-        camera: any CameraControlCapability, history: any HistoryQueryCapability,
-        historyMutations: any HistoryMutationCapability, fullHistory: (any HistoryFullReadCapability)? = nil,
-        album: (any PhotoAlbumCapability)? = nil,
-        albumWindow: AlbumWindowService? = nil,
-        windows: (any WindowControlCapability)? = nil,
-        presentationInteraction: PresentationInteraction? = nil,
-        web: (any WebCapability)? = nil,
-        workspaceRenderer: (any WorkspaceRendering)? = nil,
-        artifacts: (any ArtifactCapability)? = nil,
-        vim: VimService? = nil,
-        island: (any IslandControlCapability)? = nil,
-        modelResources: any ModelResourceCapability,
-        resourcePreferences: any ModelResourcePreferencesCapability,
-        resourceInventory: any ModelResourceInventoryCapability,
-        providerDiscovery: any ProviderDiscoveryCapability,
-        providerSettings: any ProviderSettingsCapability, device: any DeviceControlCapability,
-        feedback: (any UIFeedbackCapability)? = nil,
-        listening: (any SpeechListeningCapability)? = nil,
-        listeningGesture: (any SpeechListeningGestureCapability)? = nil,
-        detection: (any AudioDetectionCapability)? = nil,
-        loading: (any LoadingExpressionPresentationCapability)? = nil,
-        bluetoothStatus: (any BluetoothStatusPresentationCapability)? = nil,
-        gesture: @escaping @Sendable (NexArmActions.GestureRequest, any FunctionInput) async throws -> Void,
-        shakeBase: @escaping @Sendable (Int, any FunctionInput) async throws -> Void,
-        aim: @escaping @Sendable (Double, Double, any FunctionInput) async throws -> Void
-    ) -> [any CapabilityModule] {
-        // Compatibility entry for existing hosts with the original set of connected Apps.
-        let bindings: [ActionAppBinding] = [
-            AlbumActionApp.bind(ui: ui, albumWindow: albumWindow),
-            AvatarActionApp.bind(presentation: presentation, ui: ui, feedback: feedback),
-            CameraActionApp.bind(
-                vision: vision, ui: ui, cameraActivity: cameraActivity, cameraExecution: cameraExecution,
-                camera: camera, pose: pose, album: album),
-            DeviceActionApp.bind(nativeDevice: nativeDevice, applicationLanguage: applicationLanguage),
-            DiagnosticsActionApp.bind(diagnostics: diagnostics),
-            EditorActionApp.bind(artifacts: artifacts),
-            ExpressionActionApp.bind(presentation: presentation, loading: loading, ui: ui),
-            HistoryActionApp.bind(
-                history: history, historyMutations: historyMutations, ui: ui, fullHistory: fullHistory),
-            NexArmActionApp.bind(arm: arm, gesture: gesture, device: device, shakeBase: shakeBase, aim: aim),
-            SettingsActionApp.bind(
-                ui: ui, device: device, bluetoothStatus: bluetoothStatus, modelResources: modelResources,
-                resourcePreferences: resourcePreferences, resourceInventory: resourceInventory,
-                providerDiscovery: providerDiscovery, providerSettings: providerSettings),
-            SpeechActionApp.bind(
-                speaking: speaking, ui: ui, listening: listening, playback: playback,
-                listeningGesture: listeningGesture, detection: detection),
-            TaskActionApp.bind(foregroundTasks: foregroundTasks),
-            UIActionApp.bind(
-                windows: windows, presentationInteraction: presentationInteraction, island: island, ui: ui),
-            VimActionApp.bind(vim: vim),
-            WebActionApp.bind(web: web, ui: ui, workspaceRenderer: workspaceRenderer),
-        ]
-        let connected = Dictionary(uniqueKeysWithValues: bindings.map { (ObjectIdentifier($0.app), $0.modules) })
-        return CompiledAppIndex.apps.flatMap { app -> [any CapabilityModule] in
-            if let modules = connected[ObjectIdentifier(app)] { return modules }
-            return (app as? any SelfContainedActionApp.Type)?.modules() ?? []
-        }
     }
 
     static func install(
@@ -223,17 +150,19 @@ extension CapabilityModules {
             throw ActionCapabilityError.invalidNode("System")
         }
         let scheduled = SystemActionApp.commands.compactMap { assembly.functions.find($0.path)?.declaration }
-        let rootActions = (SystemActionApp.sessionCommands + scheduled).sorted {
+        let rootActions = (SystemActionApp.contextCommands + scheduled).sorted {
             $0.path.description < $1.path.description
         }
-        let sessionState = SystemActionApp.sessionState
-        let rootStates = SystemActions().nodeStates.filter { $0.declaration.path != sessionState.declaration.path }
+        let globalStateProjection = SystemActionApp.globalStateProjection
+        let rootStates = SystemActions().nodeStates.filter {
+            $0.declaration.path != globalStateProjection.declaration.path
+        }
         return try ActionCapabilityNode(
             path: "", summary: SystemActionApp.summary, localizedSummaries: SystemActions.nodeDefinition.summaries,
             descriptions: SystemActions.nodeDefinition.descriptions,
             actions: rootActions, states: rootStates, events: eventsByApp[""] ?? [],
             instructions: CompiledAppIndex.instructions[""] ?? [:], children: children,
-            requiredChildren: requiredApps, sessionState: sessionState,
+            requiredChildren: requiredApps, globalStateProjection: globalStateProjection,
             actionTranslations: try ActionLocalization.translations(for: installedDeclarations + rootActions))
     }
 

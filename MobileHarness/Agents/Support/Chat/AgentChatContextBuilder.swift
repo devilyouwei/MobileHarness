@@ -20,11 +20,11 @@ public enum AgentChatContextBuilder {
     }
 
     public static func actionTreeProjection(
-        from sessions: AgentActionSessions, publication: AgentActionSessions.Publication,
+        from snapshot: ActionCapabilitySnapshot,
         messages: [ChatMessage], user: String, mediaTemplates: PromptTemplates,
         supportsImages: Bool, supportsAudioInput: Bool = false
     ) async throws -> ActionTreeProjection {
-        let tree = try await sessions.snapshot(of: publication).prompt
+        let tree = snapshot.prompt
         let statePaths = tree.states.map { $0.declaration.path.description }.sorted()
         let images = tree.media.compactMap { media -> ContextImage? in
             if case .image(let image) = media.content {

@@ -30,7 +30,6 @@
         let historyChanges = HistoryArchiveChanges()
         lazy var facades = makeUIFacades()
         var stopInteractions: @MainActor () async -> Void = {}
-        private let connectVision: @MainActor (String, Bool, any CameraOutputHandling) async throws -> Void
         private(set) var appSurfaces: [String: AppSurfaceInstallation] = [:]
         private var endpoints: ActionEndpoints?
         init(
@@ -38,8 +37,7 @@
             actions: ActionsContainer, files: FilesContainer,
             workspaces: @escaping @Sendable () throws -> any WorkspaceRepository, model: ModelContainer,
             platform: PlatformContainer, ui: UIContainer, photos: MediaStore, bluetooth: BluetoothWorkflow,
-            presentationLanguage: @escaping @Sendable () -> AppLanguage,
-            connectVision: @escaping @MainActor (String, Bool, any CameraOutputHandling) async throws -> Void
+            presentationLanguage: @escaping @Sendable () -> AppLanguage
         ) {
             self.diagnostics = diagnostics
             self.actions = actions
@@ -52,7 +50,6 @@
             self.bluetooth = bluetooth
             self.device = NexArmDeviceAdapter(bluetooth: bluetooth)
             self.presentationLanguage = presentationLanguage
-            self.connectVision = connectVision
         }
         lazy var camera: CameraCoordinator = {
             CameraAssembly.make(
@@ -65,7 +62,10 @@
                     guard let self, let endpoints = self.endpoints else { throw ActionsContainerError.unavailable }
                     try endpoints.presentation.bindCamera(endpoint)
                     defer { endpoints.presentation.unbindCamera(endpoint) }
-                    try await self.connectVision(session, mirrored, endpoint)
+                    try await self.actions.vision.capture(
+                        id: session, mirrored: mirrored,
+                        camera: self.platform.vision.camera, model: self.model.vision,
+                        status: { message, id in endpoint.visionStatus(message, sessionID: id) })
                 })
         }()
 
@@ -107,7 +107,7 @@
             let artifacts = editor.connect(
                 alternateWindow: { vimWindows.reference(editorID: $0, workspaceID: $1) },
                 closeRenderWindow: { try await workspaceRenderer.close($0) },
-                describeRenderWindow: { await workspaceRenderer.describe(id: $0, title: $1, subtitle: $2) })
+                describeRenderWindow: { workspaceRenderer.describe(id: $0, title: $1, subtitle: $2) })
             let vim = VimAssembly(draft: artifacts, windows: ui.windows, directory: vimWindows)
             let albumWindow = AlbumWindowService(windows: ui.windows, store: photos)
             let windowExecution = WindowExecutionService(
@@ -141,6 +141,7 @@
                 UIActionApp.bind(
                     windows: windowExecution, presentationInteraction: presentationInteraction, island: island,
                     ui: ui),
+                .init(VisionActionApp.self, [actions.vision.app]),
                 vim.binding,
                 web.binding,
             ]
@@ -185,7 +186,7 @@
                 })
             try actions.addExecutionBinding(bluetooth.bindMotorResources)
             let catalog = try actions.catalog()
-            let directory = try actions.capabilityDirectory()
+            let directory = try actions.installedTree().directory
             var contributions = bindings.compactMap { binding in
                 binding.surfaceInstaller.map { (binding.app.id, $0) }
             }
@@ -286,8 +287,7 @@
                 actions: root, files: dependencies.files,
                 workspaces: dependencies.workspaces,
                 model: dependencies.model, platform: dependencies.platform, ui: dependencies.ui,
-                photos: photos, bluetooth: bluetooth, presentationLanguage: dependencies.presentationLanguage,
-                connectVision: dependencies.connectVision)
+                photos: photos, bluetooth: bluetooth, presentationLanguage: dependencies.presentationLanguage)
             root.businessOwner = assembly
             root.cleanup = [
                 { try await assembly.camera.previews.close() },

@@ -1,3 +1,4 @@
+import Actions
 import AgentCore
 import Foundation
 import FunctionContracts
@@ -7,13 +8,15 @@ import ModelKit
 extension WriterAgent {
     func makeLayerTools(input: AgentInput, preview: WriterPreview, supportsImages: Bool) throws -> WriterTools {
         guard input.taskScope != nil else { throw CommunicationError.unauthorized }
-        let entry = try WriterToolProjection.workspaceEntry(actionDirectory)
-        let editing = try WriterToolProjection.editing(actionDirectory, backend: editingBackend)
+        let entry = try WriterToolProjection.workspaceEntry(capabilityTree.directory)
+        let editing = try WriterToolProjection.editing(capabilityTree.directory, backend: editingBackend)
         let editorID = AgentTaskScope.writerEditorID
         let backend = editingBackend
         let inspect: (@Sendable () async throws -> String)? =
             backend == .vim
-            ? { @Sendable in try await self.callAction(backend.path("inspect"), command: "inspect", input: input) }
+            ? { @Sendable in
+                try await self.runWorkspaceCommand(Nodes.Vim.inspect().identified(), command: "inspect", input: input)
+            }
             : nil
         var tools = WriterTools(
             definitions: try editing.definitions(), entryDefinitions: try entry.definitions(),
@@ -54,7 +57,7 @@ extension WriterAgent {
         let sample = await sampleWorkspaces()
         guard let id = input.taskScope?.id else { throw CommunicationError.unauthorized }
         let layer = sample.layer(enteredWorkspaceID: delegations[id]?.enteredWorkspaceID)
-        let resolved: ToolCall
+        let resolved: NodeInvocation
         do {
             resolved = try ToolCallParser.parse(
                 id: call.id, alias: call.name, argumentsJSON: Data(call.argumentsJSON.utf8),
@@ -65,7 +68,7 @@ extension WriterAgent {
                 context: ["command": call.name, "validationCode": "invalidParameters", "executed": "false"])
         }
         let args = resolved.arguments
-        switch resolved.toolPath {
+        switch resolved.path {
         case WriterLocalTools.ask.path.description:
             guard let question = args["question"], !question.isEmpty, question.utf8.count <= 2048 else {
                 throw WriterFailure.invalidOutput

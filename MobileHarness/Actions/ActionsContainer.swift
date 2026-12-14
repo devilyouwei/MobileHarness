@@ -2,6 +2,7 @@ import CallRuntime
 import ExecutionRuntime
 import Foundation
 @_exported import FunctionContracts
+import Synchronization
 
 /// The single module root. Domains, modules and functions are composable library values.
 @MainActor public final class ActionsContainer {
@@ -22,8 +23,23 @@ import Foundation
     }
     // Composition installs the business lifetime and its observation hooks before configuration.
     var businessOwner: AnyObject?
+    package let vision = VisionSession()
     private var definitions: [ActionIdentifier: [ActionBinding]] = [:]
-    private var directory: ActionCapabilityDirectory?
+    private var tree: CapabilityTree?
+    private var installedShell: ActionShell?
+    public var root: Node<Nodes.System> { get throws { try installedTree().node(Nodes.System.self) } }
+    public var shell: ActionShell {
+        get throws {
+            guard let installedShell, state == .configured || state == .running || state == .suspended else {
+                throw ActionsContainerError.unavailable
+            }
+            return installedShell
+        }
+    }
+    /// Both ports come from this installation. Only the host binds authenticated Tool calls.
+    package var executionPorts: (shell: ActionShell, direct: any DirectNodeExecuting) {
+        get throws { (try shell, try engine()) }
+    }
     private let stateObservations = ActionStateObservationRegistry()
     private var snapshot: ActionCatalogSnapshot?
     private var prepared: [UUID: Preparation] = [:]
@@ -38,7 +54,7 @@ import Foundation
     private var suspension: Task<Void, any Error>?
     private var revision: UInt64 = 0
     private let onFailure: @Sendable (ActionsFailure) -> Void
-    public private(set) var executionEngine: ActionExecutionCoordinator?
+    package private(set) var executionEngine: ActionExecutionCoordinator?
     private var executionBindings: [@MainActor @Sendable (ActionExecutionCoordinator) -> Void] = []
     public init(onFailure: @escaping @Sendable (ActionsFailure) -> Void = { _ in }) { self.onFailure = onFailure }
 
@@ -64,13 +80,21 @@ import Foundation
                 executor: execution, resources: resources, fixedHostSources: fixedHostSources,
                 resultDeliveryTimeout: resultDeliveryTimeout,
                 onExecutionSnapshot: onExecutionSnapshot)
+            let installation = try installedTree()
+            installedShell = ActionShell(
+                engine: engine, revision: installation.directory.generation, installation: installation.directory,
+                lifetime: { [weak installation] in
+                    guard let installation else { throw NodeError.staleReference }
+                    return try installation.validator()
+                },
+                release: { [scheduler = engine.scheduler] owner, id in scheduler.releaseRootChannel(owner, id: id) })
             executionEngine = engine
             for binding in executionBindings { binding(engine) }
             return engine
         } catch { throw failure("configureExecution", error) }
     }
 
-    public var execution: ActionsExecutionPort {
+    package var execution: ActionsExecutionPort {
         ActionsExecutionPort(
             catalog: { [weak self] in
                 guard let self else { throw ActionsContainerError.stopped }
@@ -109,26 +133,38 @@ import Foundation
             guard grouped.count <= FunctionContractLimits.catalogFunctions else {
                 throw ActionsContainerError.capacityExceeded
             }
-            directory = try ActionCapabilityDirectory(root: CapabilityModules.tree(for: assembly))
+            let installed = try ActionCapabilityDirectory(root: CapabilityModules.tree(for: assembly))
+            tree = CapabilityTree(
+                directory: installed,
+                invoke: { [weak self] request, output in
+                    guard let self else { throw NodeError.staleReference }
+                    guard !SystemActionApp.contextCommands.contains(where: { $0.path == request.actionPath }) else {
+                        throw NodeError.unsupported
+                    }
+                    return try await self.engine().direct.invokeNative(request, output: output)
+                },
+                attach: { [weak self] path in
+                    guard let self, self.state == .running else { throw ActionsContainerError.unavailable }
+                    return try self.observeState(paths: [path])
+                })
             definitions = grouped
             snapshot = ActionCatalogSnapshot(
-                revision: UUID(), entries: grouped.values.flatMap { $0.map(\.descriptor) })
+                revision: installed.generation, entries: grouped.values.flatMap { $0.map(\.descriptor) })
             state = .configured
         } catch {
             state = .failed
             throw failure("configure", error)
         }
     }
-    /// The installed capability directory. Callers own every selection, session value and usage count.
-    public func capabilityDirectory() throws -> ActionCapabilityDirectory {
-        guard state == .configured || state == .running || state == .suspended, let directory else {
+    package func installedTree() throws -> CapabilityTree {
+        guard state == .configured || state == .running || state == .suspended, let tree else {
             throw ActionsContainerError.unavailable
         }
-        return directory
+        return tree
     }
 
-    public func observeState(paths: Set<ActionIdentifier>) throws -> ActionStateObservation {
-        try stateObservations.observe(paths, in: capabilityDirectory().root)
+    package func observeState(paths: Set<ActionIdentifier>) throws -> ActionStateObservation {
+        try stateObservations.observe(paths, in: installedTree().directory.root)
     }
 
     private func engine() throws -> ActionExecutionCoordinator {
@@ -138,18 +174,6 @@ import Foundation
 
     public func bindFeedback(_ feedback: ActionExecutionFeedback) throws {
         try engine().bindFeedback(feedback)
-    }
-
-    public func enqueue(invocation: ScheduledAction) async throws -> String {
-        try await engine().enqueue(invocation: invocation)
-    }
-
-    public func execute(_ invocation: FunctionInvocation, owner: ExecutionOwner) async throws -> ActionCompletion {
-        try await engine().execute(invocation, owner: owner)
-    }
-
-    public func control(_ control: ActionControl, owner: ExecutionOwner) async throws -> ActionControlReceipt? {
-        try await engine().control(control, owner: owner)
     }
 
     public func catalog() throws -> ActionCatalogSnapshot {
@@ -163,6 +187,7 @@ import Foundation
         guard state == .configured || state == .running else { throw ActionsContainerError.unavailable }
         if state == .running { return }
         state = .running
+        tree?.activate()
         executionEngine?.open()
         runningWorkers = workers.map { work in Task { await work() } }
     }
@@ -178,6 +203,12 @@ import Foundation
     {
         try Task.checkCancellation()
         guard state == .running, let snapshot else { throw ActionsContainerError.unavailable }
+        if let member = invocation.call.member {
+            guard let directory = tree?.directory, try directory.action(member).path == invocation.call.actionPath
+            else {
+                throw NodeError.staleReference
+            }
+        }
         guard prepared.count < ActionsContainerLimits.maximumPreparedInvocations else {
             throw ActionsContainerError.capacityExceeded
         }
@@ -234,6 +265,8 @@ import Foundation
     }
     public func invalidate() {
         guard state == .running || state == .suspended else { return }
+        tree?.suspend()
+        stateObservations.cancelAll()
         state = .suspended
         executionEngine?.closeAdmission()
         invalidateNative()
@@ -276,6 +309,7 @@ import Foundation
             try await nativeForeground(true)
             guard current == revision, state != .stopping, state != .stopped, state != .failed else { return }
             suspension = nil
+            if state == .suspended { tree?.activate() }
             state = .running
             executionEngine?.open()
         }
@@ -285,8 +319,10 @@ import Foundation
             try await shutdown.value
             return
         }
+        tree?.suspend()
         state = .stopping
-        directory?.root.visit { node in for event in node.events { event.close() } }
+        tree?.invalidate()
+        tree?.directory.root.visit { node in for event in node.events { event.close() } }
         stateObservations.cancelAll()
         revision &+= 1
         executionEngine?.closeAdmission()
@@ -294,6 +330,8 @@ import Foundation
         let selected = active.filter { !closingExecutions.contains($0.key) }.map(\.value)
         for task in selected { task.cancel() }
         invalidateNative()
+        let vision = self.vision
+        vision.invalidate()
         let nativeWorkers = runningWorkers
         for worker in nativeWorkers { worker.cancel() }
         let cleanup = self.cleanup
@@ -302,6 +340,8 @@ import Foundation
         let task = Task {
             var errors: [any Error] = []
             do { try await suspension?.value } catch { errors.append(error) }
+            do { try await vision.stop() } catch { errors.append(error) }
+            do { try await self.installedShell?.shutdown() } catch { errors.append(error) }
             do { try await engine?.shutdown() } catch { errors.append(error) }
             for task in selected { _ = await task.result }
             for close in cleanup.reversed() { do { try await close() } catch { errors.append(error) } }
@@ -317,7 +357,8 @@ import Foundation
             try await task.value
             definitions.removeAll()
             snapshot = nil
-            directory = nil
+            tree = nil
+            installedShell = nil
             self.cleanup.removeAll()
             executionEngine = nil
             executionBindings.removeAll()

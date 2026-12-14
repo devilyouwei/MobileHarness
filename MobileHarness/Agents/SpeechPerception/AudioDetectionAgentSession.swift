@@ -51,7 +51,7 @@ public typealias AudioDetectionConnections = Actions.AudioDetectionConnections
             keywordThreshold: @escaping @Sendable () async throws -> Double = { 0.25 },
 
             enhancementEnabled: @escaping @Sendable () async throws -> Bool = { false },
-            interruptionWords: InterruptionKeywordSettings, enrollment: WakeNameEnrollment,
+            interruptionWords: InterruptionKeywordSettings, wakeNames: SpeechWakeNameNode,
             enrollmentVAD: @escaping @Sendable () async throws -> (windows: Int, threshold: Double),
             warmWakeModel: @escaping @Sendable () async throws -> Void,
             gateway: AgentObservationAccess
@@ -73,9 +73,8 @@ public typealias AudioDetectionConnections = Actions.AudioDetectionConnections
                 }
             }
             let makeWakePerception: AudioDetectionConnections.MakePerception = { id, input, observe, fail in
-                let run = try await enrollment.activeRun()
                 try await warmWakeModel()
-                let capture = try await resources.wakeCapture(owner: enrollment, run: run, settings: enrollmentVAD())
+                let capture = try await resources.wakeCapture(names: wakeNames, settings: enrollmentVAD())
                 do {
                     let owner = try AudioDetectionAgentSession(
                         gateway: gateway, id: id, resources: resources, input: input,

@@ -14,19 +14,40 @@ public struct ActionCapabilitySelection: Hashable, Sendable {
 
 /// Nodes one selected path makes visible and expands, including required children and member leaves.
 public struct ActionCapabilityFootprint: Equatable, Sendable {
-    public internal(set) var visibleNodes: Set<String> = []
-    public internal(set) var expandedNodes: Set<String> = []
+    public package(set) var visibleNodes: Set<String> = []
+    public package(set) var expandedNodes: Set<String> = []
 
+    // Only edges to selected children. Expanded nodes still present all direct discovery summaries.
+    private var children: [String: Set<String>] = [:]
+
+    mutating func include(_ path: String) -> Bool {
+        guard visibleNodes.insert(path).inserted else { return false }
+        if !path.isEmpty {
+            let parent = path.lastIndex(of: ".").map { String(path[..<$0]) } ?? ""
+            children[parent, default: []].insert(path)
+        }
+        return true
+    }
+
+    mutating func exclude(_ path: String) {
+        visibleNodes.remove(path)
+        let parent = path.lastIndex(of: ".").map { String(path[..<$0]) } ?? ""
+        children[parent]?.remove(path)
+        if children[parent]?.isEmpty == true { children[parent] = nil }
+    }
+
+    fileprivate func selectedChildren(of path: String) -> Set<String> { children[path] ?? [] }
     public init() {}
 
     public mutating func formUnion(_ other: Self) {
-        visibleNodes.formUnion(other.visibleNodes)
+        for path in other.visibleNodes { _ = include(path) }
         expandedNodes.formUnion(other.expandedNodes)
     }
 }
 
 /// A localized, projected directory. Visible collapsed Nodes keep their headings; expanded Nodes expose members.
 public struct ActionCapabilityView: Sendable {
+    let members: [ActionIdentifier: ActionMemberRef]
     public let path: String
     public let summary: String
     public let description: String?
@@ -36,9 +57,39 @@ public struct ActionCapabilityView: Sendable {
     public let states: [BoundAppState]
     public let instructions: String?
     public let leafKind: ActionCapabilityNode.LeafKind?
-    public let children: [Self]
+    public internal(set) var children: [Self]
     public let actionCount: Int
     public let stateCount: Int
+
+    public enum Scope: Sendable { case current, children, subtree }
+
+    public func node(at path: String) throws -> Self {
+        if self.path == path { return self }
+        guard let child = children.first(where: { path == $0.path || path.hasPrefix($0.path + ".") })
+        else { throw ActionCapabilityError.unknownNode(path) }
+        return try child.node(at: path)
+    }
+
+    private func scoped(_ scope: Scope) -> Self {
+        var result = self
+        switch scope {
+        case .current: result.children = children.filter { $0.leafKind != nil }
+        case .children: result.children = children.map { $0.scoped(.current) }
+        case .subtree: break
+        }
+        return result
+    }
+
+    public func docs(scope: Scope = .current, maximumBytes: Int = 262144) throws -> String {
+        var options = ActionTreePrompt.Options()
+        options.instructions = false
+        options.stateValues = false
+        return try ActionTreePrompt(view: scoped(scope), maximumBytes: maximumBytes, options: options).markdown
+    }
+
+    public func instructions(scope: Scope = .current) -> [String] {
+        scoped(scope).instructions(under: path)
+    }
 
     /// Callable declarations exposed by this view, in directory order.
     public var declarations: [ActionDeclaration] {
@@ -81,19 +132,161 @@ public enum ActionWorkflowGuide {
 }
 
 /// Stateless queries over the installed capability tree. Every result depends only on explicit inputs.
-public struct ActionCapabilityDirectory: Sendable {
+public struct NodeRef: Hashable, Sendable {
+    package let generation: UUID
+    let offset: Int
+}
+
+public struct ActionMemberRef: Hashable, Sendable {
+    public let node: NodeRef
+    let offset: Int
+}
+
+public final class ActionCapabilityDirectory: Sendable {
     public let root: ActionCapabilityNode
+    package let generation = UUID()
+    private let nodes: [ActionCapabilityNode]
+    private let parents: [Int]
+    private let required: [String: [Int]]
+    private let leaves: [String: [Int]]
+    private let index: [String: Int]
+    private let actions: [ActionDeclaration]
+    private let members: [ActionIdentifier: ActionMemberRef]
+    private let states: [ActionIdentifier: BoundAppState]
 
     public init(root: ActionCapabilityNode) throws {
         guard root.path.isEmpty else { throw ActionCapabilityError.invalidNode(root.path) }
         self.root = root
+        var entries: [ActionCapabilityNode] = []
+        var paths: [String: Int] = [:]
+        var parents: [Int] = []
+        var states: [ActionIdentifier: BoundAppState] = [:]
+        var actions: [ActionDeclaration] = []
+        func visit(_ node: ActionCapabilityNode, parent: Int) {
+            let position = entries.count
+            entries.append(node)
+            paths[node.path] = position
+            parents.append(parent)
+            for state in node.states { states[state.declaration.path] = state }
+            actions.append(contentsOf: node.actions)
+            for child in node.children { visit(child, parent: position) }
+        }
+        visit(root, parent: 0)
+        var members: [ActionIdentifier: ActionMemberRef] = [:]
+        for (offset, action) in actions.enumerated() {
+            guard let owner = paths[action.path.nodePath] else {
+                throw ActionCapabilityError.invalidNode(action.path.description)
+            }
+            members[action.path] = ActionMemberRef(node: NodeRef(generation: generation, offset: owner), offset: offset)
+        }
+        var required: [String: [Int]] = [:]
+        var leaves: [String: [Int]] = [:]
+        for (position, child) in entries.enumerated().dropFirst() {
+            let parent = entries[parents[position]]
+            if child.leafKind != nil { leaves[parent.path, default: []].append(position) }
+            if let name = child.path.split(separator: ".").last, parent.requiredChildren.contains(String(name)) {
+                required[parent.path, default: []].append(position)
+            }
+        }
+        self.required = required
+        self.leaves = leaves
+        self.nodes = entries
+        self.index = paths
+        self.parents = parents
+        self.actions = actions
+        self.members = members
+        self.states = states
+    }
+
+    public func reference(at path: String) throws -> NodeRef {
+        guard let offset = index[path] else { throw ActionCapabilityError.unknownNode(path) }
+        return NodeRef(generation: generation, offset: offset)
+    }
+
+    public func node(_ ref: NodeRef) throws -> ActionCapabilityNode {
+        guard ref.generation == generation, nodes.indices.contains(ref.offset) else { throw NodeError.staleReference }
+        return nodes[ref.offset]
+    }
+
+    public func action(_ ref: ActionMemberRef) throws -> ActionDeclaration {
+        guard ref.node.generation == generation, actions.indices.contains(ref.offset),
+            members[actions[ref.offset].path] == ref
+        else { throw NodeError.staleReference }
+        return actions[ref.offset]
+    }
+
+    package func action(at path: ActionIdentifier) throws -> ActionDeclaration {
+        guard let ref = members[path] else { throw NodeError.unavailable }
+        return try action(ref)
+    }
+
+    func state(_ path: ActionIdentifier) throws -> BoundAppState {
+        guard let state = states[path] else { throw ActionStateObservationError.unknownState(path) }
+        return state
     }
 
     // MARK: Browse
 
     /// The installed node at a canonical path, independent of any caller selection.
     public func node(at path: String) throws -> ActionCapabilityNode {
-        try route(path).last ?? root
+        try node(reference(at: path))
+    }
+
+    public struct Cursor: Sendable {
+        fileprivate let parent: NodeRef
+        fileprivate let language: String
+        fileprivate let next: Int
+    }
+
+    public struct Summary: Sendable {
+        public let reference: NodeRef
+        public let path: String
+        public let summary: String
+    }
+
+    /// Host-only discovery. No selection, sampling or expansion is performed.
+    public func children(
+        of parent: NodeRef, language: String = "en", after cursor: Cursor? = nil, limit: Int = 32
+    ) throws -> (items: [Summary], next: Cursor?) {
+        guard (1...128).contains(limit) else { throw NodeError.capacity }
+        if let cursor, cursor.parent != parent || cursor.language != language { throw NodeError.staleReference }
+        let children = try node(parent).children
+        let start = cursor?.next ?? 0
+        let end = min(start + limit, children.count)
+        let items = try children[start..<end].map { child in
+            Summary(
+                reference: try reference(at: child.path), path: child.path,
+                summary: child.localizedSummaries[language] ?? child.summary)
+        }
+        return (items, end < children.count ? Cursor(parent: parent, language: language, next: end) : nil)
+    }
+
+    /// Explicit privileged export. Return only static text, never a callable manifest or service.
+    public func catalog(
+        at reference: NodeRef, scope: ActionCapabilityView.Scope = .current,
+        language: String = "en", maximumBytes: Int
+    ) throws -> (docs: String, instructions: [String]) {
+        guard maximumBytes > 0 else { throw ActionCapabilityError.promptCapacity }
+        let base = try node(reference)
+        var footprint = ActionCapabilityFootprint()
+        func include(_ node: ActionCapabilityNode, _ scope: ActionCapabilityView.Scope) {
+            footprint.visibleNodes.insert(node.path)
+            footprint.expandedNodes.insert(node.path)
+            switch scope {
+            case .current:
+                for offset in leaves[node.path, default: []] { footprint.visibleNodes.insert(nodes[offset].path) }
+            case .children: for child in node.children { include(child, .current) }
+            case .subtree: for child in node.children { include(child, .subtree) }
+            }
+        }
+        include(base, scope)
+        let view = project(footprint: footprint, language: language, globalState: [:], base: base)
+        let docs = try view.docs(scope: scope, maximumBytes: maximumBytes)
+        let guides = view.instructions(scope: scope)
+        guard guides.reduce(docs.utf8.count, { $0 + $1.utf8.count }) <= maximumBytes else {
+            throw ActionCapabilityError.promptCapacity
+        }
+        return (docs, guides)
     }
 
     /// Whether the node at this path is a required child that follows its parent's presentation.
@@ -112,13 +305,8 @@ public struct ActionCapabilityDirectory: Sendable {
             default: false
             }
         }
-        var media = false
-        root.visit { node in
-            if let state = node.states.first(where: { $0.declaration.path.description == path }) {
-                media = containsMedia(state.declaration.schema)
-            }
-        }
-        return media
+        guard let id = ActionIdentifier(path: path), let state = states[id] else { return false }
+        return containsMedia(state.declaration.schema)
     }
 
     // MARK: Project
@@ -141,7 +329,16 @@ public struct ActionCapabilityDirectory: Sendable {
         _ selection: ActionCapabilitySelection, language: String = "en",
         translations: [String: ActionTranslation] = [:], globalState: [String: String] = [:]
     ) throws -> ActionCapabilityView {
-        let footprint = try footprint(of: selection)
+        try project(
+            footprint: footprint(of: selection), language: language, translations: translations,
+            globalState: globalState)
+    }
+
+    package func project(
+        footprint: ActionCapabilityFootprint, language: String,
+        translations: [String: ActionTranslation] = [:], globalState: [String: String],
+        base: ActionCapabilityNode? = nil
+    ) -> ActionCapabilityView {
         func project(_ node: ActionCapabilityNode) -> ActionCapabilityView {
             let visible = footprint.visibleNodes.contains(node.path)
             let expose = footprint.expandedNodes.contains(node.path) || (visible && node.leafKind != nil)
@@ -153,81 +350,70 @@ public struct ActionCapabilityDirectory: Sendable {
                         ?? root.actionTranslations[language]?[action.path.description]
                     return translation.map(action.localized) ?? action
                 } : []
+            let children: [ActionCapabilityNode]
+            if !visible {
+                children = []
+            } else if base != nil {
+                children = node.children.filter { footprint.visibleNodes.contains($0.path) }
+            } else if expose {
+                children = node.children
+            } else {
+                children = footprint.selectedChildren(of: node.path).compactMap { index[$0] }.sorted().map { nodes[$0] }
+            }
             return ActionCapabilityView(
-                path: node.path, summary: node.localizedSummaries[language] ?? node.summary,
+                members: members, path: node.path, summary: node.localizedSummaries[language] ?? node.summary,
                 description: expose ? (node.descriptions[language] ?? node.descriptions["en"]) : nil, expanded: expose,
                 visible: visible,
                 actions: actions,
                 states: expose
-                    ? (node.states + (node.sessionState.map { [$0.bound(to: globalState)] } ?? [])).map {
+                    ? (node.states + (node.globalStateProjection.map { [$0.bound(to: globalState)] } ?? [])).map {
                         $0.localized(language)
                     } : [],
                 instructions: expose ? (node.instructions[language] ?? node.instructions["en"]) : nil,
                 leafKind: node.leafKind,
-                children: visible
-                    ? node.children.filter { expose || footprint.visibleNodes.contains($0.path) }.map(project) : [],
+                children: children.map(project),
                 actionCount: node.actionCount,
                 stateCount: node.stateCount)
         }
-        return project(root)
+        return project(base ?? root)
     }
 
     // MARK: Sample
 
-    /// Read only the requested installed State. The session dictionary reads the supplied values.
-    @MainActor public func readState(path: String, globalState: [String: String] = [:]) async throws
+    /// Read only the requested installed State. GlobalState reads the supplied values.
+    @MainActor package func readState(path: String, globalState: [String: String] = [:]) async throws
         -> MultimodalContextSnapshot
     {
-        if let state = root.sessionState, state.declaration.path.description == path {
+        if let state = root.globalStateProjection, state.declaration.path.description == path {
             return try await state.read(globalState)
         }
-        var node = root
-        for component in path.split(separator: ".", omittingEmptySubsequences: false) {
-            if let state = node.states.first(where: { $0.declaration.path.description == path }) {
-                return try await state.read()
-            }
-            let next = node.path.isEmpty ? String(component) : node.path + "." + component
-            guard let child = node.children.first(where: { $0.path == next }) else {
-                throw ActionCapabilityError.unknownNode(path)
-            }
-            node = child
-        }
-        guard let state = node.states.first(where: { $0.declaration.path.description == path }) else {
+        guard let id = ActionIdentifier(path: path), let state = states[id] else {
             throw ActionCapabilityError.unknownNode(path)
         }
         return try await state.read()
     }
 
-    // MARK: Private
-
     private func route(_ path: String) throws -> [ActionCapabilityNode] {
-        var node = root
-        var nodes = [node]
-        if path.isEmpty { return nodes }
-        for part in path.split(separator: ".", omittingEmptySubsequences: false) {
-            let next = node.path.isEmpty ? String(part) : node.path + "." + part
-            guard let child = node.children.first(where: { $0.path == next }) else {
-                throw ActionCapabilityError.unknownNode(path)
-            }
-            node = child
-            nodes.append(node)
+        var position = try reference(at: path).offset
+        var chain = [nodes[position]]
+        while position != 0 {
+            position = parents[position]
+            chain.append(nodes[position])
         }
-        return nodes
+        return chain.reversed()
     }
 
     private func expand(_ nodes: [ActionCapabilityNode], into footprint: inout ActionCapabilityFootprint) {
         func include(_ node: ActionCapabilityNode) {
-            guard footprint.visibleNodes.insert(node.path).inserted else { return }
-            for child in node.children {
-                if let name = child.path.split(separator: ".").last, node.requiredChildren.contains(String(name)) {
-                    include(child)
-                    includeMemberLeaves(of: child)
-                }
+            guard footprint.include(node.path) else { return }
+            for offset in required[node.path] ?? [] {
+                include(self.nodes[offset])
+                includeMemberLeaves(of: self.nodes[offset])
             }
         }
         func includeMemberLeaves(of node: ActionCapabilityNode) {
             footprint.expandedNodes.insert(node.path)
-            for child in node.children where child.leafKind != nil { include(child) }
+            for offset in leaves[node.path] ?? [] { include(self.nodes[offset]) }
         }
         for node in nodes { include(node) }
         if let selected = nodes.last { includeMemberLeaves(of: selected) }

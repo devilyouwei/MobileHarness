@@ -42,7 +42,7 @@ public actor MemoryExecutionSession {
                     for await envelope in agent.outputs {
                         do {
                             let result =
-                                if case .toolCall = envelope.output {
+                                if case .nodeRequest = envelope.output {
                                     try await agent.executeHistoryOutput(envelope, using: binding.execution)
                                 } else {
                                     try await binding.route(envelope)
@@ -51,16 +51,16 @@ public actor MemoryExecutionSession {
                                 throw HistoryIntentFailure.execution(
                                     result.failure ?? result.tool?.value ?? "History operation failed")
                             }
-                            if case .toolCall = envelope.output {
+                            if case .nodeRequest = envelope.output {
                                 try await agent.completeFixedTask(inputID: envelope.inputID, value: result.tool?.value)
                             }
                         } catch {
-                            await self.recordFailure(error)
+                            self.recordFailure(error)
                             do {
                                 try await agent.clearPending(for: envelope.inputID)
                                 try await agent.completeFixedTask(
                                     inputID: envelope.inputID, value: nil, failure: String(describing: error))
-                            } catch { await self.recordFailure(error) }
+                            } catch { self.recordFailure(error) }
                         }
                     }
                     await closeResources()
