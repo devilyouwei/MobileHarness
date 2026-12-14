@@ -33,6 +33,8 @@ extension ChannelScheduler {
             var started = false
             do {
                 try Task.checkCancellation()
+                guard let ticket = invocation.prepared else { throw ActionExecutionError.invalidInvocation }
+                try invocation.execution.checkDependencies(ticket.dependencies)
                 started = true
                 self.executionTransition(invocation.executionID, to: .running)
                 if boundary != .end {
@@ -42,7 +44,6 @@ extension ChannelScheduler {
                         self.startResultDelivery()
                     }
                 }
-                guard let ticket = invocation.prepared else { throw ActionExecutionError.invalidInvocation }
                 let executor = self.executor
                 let coordinator = self.resources
                 let registration: (@Sendable (any ActionPauseControl) async throws -> Void)? =

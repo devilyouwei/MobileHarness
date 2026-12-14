@@ -22,7 +22,7 @@ public struct ExecutionStart: Sendable {
 public struct ExecutionResult: Sendable {
     public enum Status: String, Sendable { case succeeded, partialFailure, failed, cancelled }
     public enum Effect: String, Sendable { case notStarted, contractCompleted, unknown }
-    public enum Failure: String, Sendable { case handlerFailed, cancelled, resourceUnavailable }
+    public enum Failure: String, Sendable { case handlerFailed, cancelled, resourceUnavailable, missingDependency }
     public let invocation: ActionInvocationSnapshot?
     public let executionID: String
     public let owner: ExecutionOwner

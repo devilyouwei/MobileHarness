@@ -16,7 +16,7 @@ State: `Task.current` (`id`, `goal`, `status`).
 
 ## State and presentation
 
-The task access port supplies a change source for Task.current. The journal owner publishes it after committing task updates. The bound State reads the current goal on demand.
+The task access port supplies a change source for Task.current. The journal owner publishes it after committing task updates. The Channel reads the current goal on demand with `channel.read(TaskActionApp.Requests.States.current)`. Both Actions require `@Inject(.agent.tasks)`. The adapter forwards the original invocation to the journal owner. The shared Node retains no journal.
 
 The journal retains bounded task history and input-to-task associations, recovers unfinished entries as interrupted, and derives Live Activity content from the active task record. The Task presentation service keeps one pending update and retries the latest state. It uses a stable UI slot and joins dismissal on Actions shutdown. Beginning, finishing, interruption and recovery update this same record. The State reader is observational and does not create a task or alter presentation.
 

@@ -6,6 +6,8 @@ PromptTemplateTests bounds the assembled Assistant static instruction/catalog te
 
 ## Prompt ownership coverage
 
+The communication fixture supplies peer and conversation services through the live worker’s Channel. ListeningModeTests also exercises native policy changes without a model Action.
+
 AgentConfigurationTests check packaged role metadata, unknown fields and identity mismatches. The resource coverage in PromptTemplateTests matches each role package, including Assistant’s delegation and State media templates to the bytes read from the Agents bundle and compiles packaged templates. Writer prompt cases check content and recovery templates. Task, cancellation, library and Writer workflow tests cover execution independently of prompt assets. The opt-in `MH_ASSISTANT_WRITER_ROUTING=1` smoke case uses the existing smoke provider configuration to check the parsed Writer delegation for four independent Chinese requests.
 
 PromptTemplateTests also checks the Assistant system message order: input, output, the Actions Shell guide, the tree directly after it, then the peer list. It checks the positive and negative Shell XML examples with the production parser, text mapping and mounted catalog in both languages. Node guide tests check scope filtering, alias rendering and localized workflows.

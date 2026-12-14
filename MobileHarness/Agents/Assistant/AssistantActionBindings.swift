@@ -1,11 +1,12 @@
+import Actions
 import AgentCore
 import Foundation
 import FunctionContracts
 import StorageChat
 import Synchronization
 
-/// Binds Actions' conversation and peer ports before the Assistant worker is constructed.
-final class AssistantActionBindings: ForegroundTaskAccess, SpeakingPolicyAccess, PeerMessageSending {
+/// Host callbacks are installed before the worker exists. No Action holds this mutable link.
+final class AssistantActionBindings: Sendable {
     private let agent = Mutex<AssistantAgent?>(nil)
     let foregroundTaskChanges: ActionStateChanges?
     let speakingPolicyChanges: ActionStateChanges?
@@ -22,13 +23,34 @@ final class AssistantActionBindings: ForegroundTaskAccess, SpeakingPolicyAccess,
         await assistant.speechPublicationFailed(input, reason: reason)
     }
 
-    func currentTask() async throws -> ForegroundTaskSnapshot? {
+    func updateSpeakingFromHost(_ enabled: Bool) async throws {
         guard let assistant = agent.withLock({ $0 }) else { throw CommunicationError.unavailableTarget }
+        try await assistant.updateSpeakingFromHost(enabled)
+    }
+
+}
+
+/// Scope authenticated writes to this exact worker. Never look up a replacement by role name.
+final class AssistantInvocationPorts<State: AssistantChatState>: ForegroundTaskAccess, SpeakingPolicyAccess,
+    PeerMessageSending
+{
+    private let worker: @Sendable () -> AssistantChatWorker<State>?
+    let foregroundTaskChanges: ActionStateChanges?
+    let speakingPolicyChanges: ActionStateChanges?
+
+    init(_ worker: AssistantChatWorker<State>) {
+        self.worker = { [weak worker] in worker }
+        foregroundTaskChanges = worker.foregroundTaskChanges
+        speakingPolicyChanges = worker.speakingPolicyChanges
+    }
+
+    func currentTask() async throws -> ForegroundTaskSnapshot? {
+        guard let assistant = worker() else { throw CommunicationError.unavailableTarget }
         return try await assistant.contextRepository.snapshot().state.taskState?.current
     }
 
     func speakingPolicy() async throws -> SpeakingPolicySnapshot {
-        guard let assistant = agent.withLock({ $0 }) else { throw CommunicationError.unavailableTarget }
+        guard let assistant = worker() else { throw CommunicationError.unavailableTarget }
         return try await assistant.contextRepository.snapshot().state.speakingPolicy
     }
 
@@ -67,21 +89,31 @@ final class AssistantActionBindings: ForegroundTaskAccess, SpeakingPolicyAccess,
     /// Forward the initiating identities unchanged for history association and peer replies.
     private func perform(
         _ input: any FunctionInput,
-        operation: (AssistantAgent, String, String, String?) async throws -> Void
+        operation: (AssistantChatWorker<State>, String, String, String?) async throws -> Void
     ) async throws {
-        guard let assistant = agent.withLock({ $0 }) else { throw CommunicationError.unavailableTarget }
+        guard let assistant = worker() else { throw CommunicationError.unavailableTarget }
         let context = input.context
         guard let owner = input.executionOwner, owner.endpoint == context.source,
-            owner.sessionID == context.sessionID, owner.endpoint == AgentID.assistant.rawValue
+            owner.sessionID == context.sessionID, owner.endpoint == assistant.descriptor.id.rawValue,
+            owner.endpoint == AgentID.assistant.rawValue
         else { throw CommunicationError.invalidPayload }
         try await operation(assistant, owner.sessionID, context.inputID, context.replyRequestID)
     }
 
-    func updateSpeakingFromHost(_ enabled: Bool) async throws {
-        guard let assistant = agent.withLock({ $0 }) else { throw CommunicationError.unavailableTarget }
-        try await assistant.updateSpeakingFromHost(enabled)
-    }
+}
 
+final class AssistantDependencies: AgentDependencies, GatewayDependencies {
+    let prompt: PromptTree?
+    let tasks: (any ForegroundTaskAccess & AnyObject)?
+    let speaking: (any SpeakingPolicyAccess & AnyObject)?
+    let sender: (any PeerMessageSending & AnyObject)?
+
+    init<State>(prompt: PromptTree?, ports: AssistantInvocationPorts<State>?) {
+        self.prompt = prompt
+        tasks = ports
+        speaking = ports
+        sender = ports
+    }
 }
 
 extension AssistantChatWorker {

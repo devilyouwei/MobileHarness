@@ -1,0 +1,26 @@
+# Action dependency injection
+
+Actions owns registration protocols, typed paths and call adapters. The [Shell](../Shell/README.md) associates a snapshot of service references with a live root lease. The owning Agent supplies its own implementations. No provider is stored on a shared Node.
+
+```swift
+let channel = try await actions.shell.register(
+    owner: owner, dependencies: .init(agent: agent, gateway: gateway))
+let round = try await channel.start(roundID: roundID)
+try await round.push(System.load(path: "Camera"))
+let results = try await round.end().results()
+```
+
+[Dependencies](Dependencies.swift) groups AgentDependencies and GatewayDependencies. Each property is a protocol requirement with a default nil implementation. A prompt-only host can pass its PromptTree as the agent provider. Reuse requires identical underlying references. The registered prompt supplies an isolated transaction for each command. [Private State access](ChannelState.swift) uses the owning Channel for Task and speaking reads, observations and speaking events. Repeated registration of the same bound references reuses the event source. Cancelling active rounds leaves subscriptions attached. Prompt sampling takes a read-only view before the first round.
+
+[Inject](Inject.swift) marks required arguments. The [resolver](DependencyResolver.swift) selects a typed capability by its two-part path. The generated parameter codec and request factory expose only business arguments.
+
+| Path | Interface | Route |
+| --- | --- | --- |
+| `.agent.prompt` | PromptContext | Synchronous context transaction |
+| `.agent.tasks` | TaskAccess | Scheduled |
+| `.agent.speaking` | SpeakingAccess | Scheduled |
+| `.gateway.sender` | GatewayAccess | Scheduled |
+
+For example, `@Inject(.gateway.sender) _ gateway: any GatewayAccess` binds the original invocation to the sender. The caller provides only the recipient and message. Missing slots fail that execution before resource use. Direct Tools never inherit the binding. Handler return invalidates its adapters. Lease retirement revokes the ports and ends private observations. Container suspension ends the current private subscriptions. After resume the same registered Channel can attach fresh observers.
+
+To add a capability, extend the provider protocol with a default nil slot, add its neutral binding and identifier, then define its typed path and adapter. Bind the port in the provider. Existing registration calls and unrelated providers stay unchanged.

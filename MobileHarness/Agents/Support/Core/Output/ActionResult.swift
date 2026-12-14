@@ -82,7 +82,9 @@ public struct ExecutionReceipt: Sendable {
 public struct ActionResult: Codable, Sendable, Equatable {
     public enum Status: String, Codable, Sendable { case succeeded, partialFailure, failed, cancelled }
     public enum Effect: String, Codable, Sendable { case notStarted, contractCompleted, unknown }
-    public enum Failure: String, Codable, Sendable { case handlerFailed, cancelled, resourceUnavailable }
+    public enum Failure: String, Codable, Sendable {
+        case handlerFailed, cancelled, resourceUnavailable, missingDependency
+    }
 
     public let invocation: ActionInvocationSnapshot?
     public let callID: String?

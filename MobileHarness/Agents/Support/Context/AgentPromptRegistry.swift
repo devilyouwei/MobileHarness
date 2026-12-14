@@ -73,9 +73,11 @@ public final class AgentPromptRegistry: Sendable {
         }
     }
 
-    @MainActor public func snapshot(of publication: PromptTree.Publication) async throws -> ActionCapabilitySnapshot {
+    @MainActor public func snapshot(of publication: PromptTree.Publication, agent: (any AgentDependencies)? = nil)
+        async throws -> ActionCapabilitySnapshot
+    {
         guard let tree = try? existing(publication.session, publication.role) else { throw SessionError.closed }
-        return try await tree.snapshot(of: publication)
+        return try await tree.snapshot(of: publication, agent: agent)
     }
 
     @discardableResult

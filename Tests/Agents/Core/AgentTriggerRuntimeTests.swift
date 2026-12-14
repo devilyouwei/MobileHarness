@@ -29,7 +29,8 @@ import Testing
                 read: { try await self.read(path) }, changeSource: source)
         }
         let app = try ActionCapabilityNode(path: "Example", summary: "", states: states)
-        return try registry.observe(paths, in: .init(path: "", summary: "", children: [app]))
+        let directory = try ActionCapabilityDirectory(root: .init(path: "", summary: "", children: [app]))
+        return try registry.observe(paths, in: directory)
     }
 
     func rule(window: (@Sendable (Date) -> DateInterval?)? = nil, work: @escaping AgentTriggerWork)

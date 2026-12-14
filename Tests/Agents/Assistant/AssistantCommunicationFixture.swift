@@ -445,11 +445,10 @@ func qwenRun(_ scenario: QwenCase, provider: OpenAIChat, requestLimit: Int = 32)
     let session = UUID().uuidString
     let facts = QwenFacts(scenario: scenario)
     let effects = QwenEffects(scenario: scenario, facts: facts)
-    let actions = await AssistantActionBindings()
-    let task = TaskActionApp(tasks: actions)
+    let task = TaskActionApp()
     let assembly = try fixtureActionAssembly(
         states: facts.states() + task.appStates,
-        overrides: task.definitions + SystemActionApp.functions(messenger: actions)
+        overrides: task.definitions + SystemActionApp.functions
     ) { try await effects.perform($0) }
     let state = try AgentPromptRegistry(
         fixtureCapabilityTree(
@@ -467,7 +466,6 @@ func qwenRun(_ scenario: QwenCase, provider: OpenAIChat, requestLimit: Int = 32)
     let repository = try AgentContextRepository(agent: .assistant, scope: UUID().uuidString, state: initial)
     let model = QwenBoundedChat(provider, requestLimit: requestLimit)
     let agent = try AssistantAgent(promptRegistry: state, chat: model, conversations: history, context: repository)
-    actions.bind(agent)
     let speechRequests = try await bindSpeechRequests(agent)
     let manager = AgentManager()
     try await manager.register(agent)

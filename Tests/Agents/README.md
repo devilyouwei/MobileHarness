@@ -6,6 +6,8 @@ Core covers configuration, Actions prompt selection and usage counting, foregrou
 
 ## Test levels
 
+[Container context tests](Core/ContainerContextTests.swift) exercise scoped State reads, observations, speaking events and task transitions through a real Shell with local storage and a fixed chat fixture.
+
 See the [project test levels](../README.md#测试分层). Mixed rows contain both unit checks and production-component workflows. Use each case’s actual boundary to determine its level.
 
 | Owner | Level | Files or suites |

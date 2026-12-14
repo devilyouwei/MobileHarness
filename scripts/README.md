@@ -12,7 +12,7 @@ Run the commands from the repository root. The root scripts orchestrate the owni
 
 | File | Responsibility |
 | --- | --- |
-| [check-modelkit-boundaries.py](checks/check-modelkit-boundaries.py) | Verify compiled targets, retired storage targets, Speech provider ownership, acyclic dependencies, source ownership, direct Assistant lifecycle control, the shared Node call boundary, the Actions localization bundle owner and shared resource arbitration in Actions/Support/Execution. Reject model artifacts, .build, .local, __pycache__ or nested packages in Tests. |
+| [check-modelkit-boundaries.py](checks/check-modelkit-boundaries.py) | Verify compiled targets, retired storage targets, Speech provider ownership, acyclic dependencies, source ownership, direct Assistant lifecycle control, the shared Node call boundary, App-owned Tool policies in BehaviorAssembly, shared resource arbitration in Actions/Support/Execution and Actions ownership of the localization reader, Shell guide renderer and Support/Injection. Reject model artifacts, .build, .local, __pycache__ or nested packages in Tests. |
 | [test_model_download.py](checks/test_model_download.py) | Exercise ZIP paths, hashes, symlinks and replacement safeguards offline. |
 
 The [workspace SourceKit-LSP configuration](../.sourcekit-lsp/config.json) selects Swift Build for editor indexing. Its `scratchPath` keeps editor-index build output in `.build/sourcekit-lsp`, separate from command-line SwiftPM builds; the root .gitignore additionally covers stray compiler intermediates in the repository root. Restart an existing Swift language server to load changed workspace settings.

@@ -50,6 +50,79 @@ private final class ContainerFunctions: Sendable {
 private struct ContainerModule: CapabilityModule { let definitions: [ActionFunction] }
 private let containerPath = ActionIdentifier(domain: "Fixture", module: "Container", function: "perform")
 private enum ContainerTestError: Error { case first, second }
+
+private final class ContainerLifetimeProbe: Sendable {}
+
+@Test(.actionCatalog, arguments: [false, true]) @MainActor
+func actionsStopReleasesCapturedServicesEvenAfterCleanupFailure(fails: Bool) async throws {
+    let host = ActionsContainer()
+    weak var retained: ContainerLifetimeProbe?
+    do {
+        let probe = ContainerLifetimeProbe()
+        retained = probe
+        try host.configure(
+            BehaviorAssembly(capabilityModules: []),
+            cleanup: [
+                {
+                    _ = probe
+                    if fails { throw ContainerTestError.first }
+                }
+            ],
+            workers: [{ _ = probe }],
+            invalidateNative: { _ = probe },
+            nativeForeground: { _ in _ = probe })
+        try host.start()
+    }
+    #expect(retained != nil)
+    for _ in 0..<2 {
+        if fails {
+            await #expect(throws: ActionsFailure.self) { try await host.stop() }
+            #expect(host.state == .failed)
+        } else {
+            try await host.stop()
+            #expect(host.state == .stopped)
+        }
+        #expect(retained == nil)
+    }
+}
+
+private final class ChannelPolicyProbe: AgentDependencies, SpeakingPolicyAccess {
+    var speaking: (any SpeakingPolicyAccess & AnyObject)? { self }
+    let speakingPolicyChanges: ActionStateChanges?
+    @MainActor init() { speakingPolicyChanges = ActionStateChanges() }
+    func speakingPolicy() async throws -> SpeakingPolicySnapshot { .init(enabled: true, wakeCondition: nil) }
+    func setSpeaking(enabled: Bool, wakeCondition: String?, input: any FunctionInput) async throws {
+        await speakingPolicyChanges?.publish()
+    }
+}
+
+@Test(.actionCatalog, .timeLimit(.minutes(1))) @MainActor
+func actionsChannelCancellationPreservesPrivateSubscriptionsUntilClose() async throws {
+    let host = ActionsContainer()
+    try host.configure(BehaviorAssembly(capabilityModules: [SpeechActionApp()]))
+    try host.configureExecution(resources: [])
+    try host.start()
+    let shell = try host.shell
+    let owner = ExecutionOwner(endpoint: "fixture", incarnation: "one", sessionID: "test")
+    let policy = ChannelPolicyProbe()
+    let channel = try await shell.register(owner: owner, dependencies: .init(agent: policy))
+    let observation = try channel.observeState(paths: [Speech.States.speaking.path])
+    var events = try channel.listen(Speech.Events.speakingChanged).makeAsyncIterator()
+    _ = try await channel.start(roundID: "cancel")
+    try await channel.cancel()
+    #expect(!observation.isCancelled)
+    let reused = try await shell.register(owner: owner, dependencies: .init(agent: policy))
+    #expect(reused === channel)
+    let round = try await reused.start(roundID: "next")
+    try await round.push(Speech.setSpeaking(enabled: true)).wait()
+    #expect(try await round.end().results().status == .succeeded)
+    #expect(observation.revision == 1)
+    #expect(try await events.next()?.enabled == true)
+    try await channel.close()
+    #expect(observation.isCancelled)
+    #expect(try await events.next() == nil)
+    try await host.stop()
+}
 private func containerInput(_ parameters: [String: String] = [:], path: ActionIdentifier = containerPath)
     -> FunctionInvocation
 {
@@ -425,6 +498,53 @@ private func engineJob(id: String = UUID().uuidString, parameters: [String: Stri
             schedulingScope: .input(id), context: context),
         call: .init(actionPath: containerPath, parameters: parameters),
         owner: .init(endpoint: "producer", incarnation: "generation", sessionID: "session"))
+}
+
+@Test(.actionCatalog) @MainActor func retainedRoundReplaysAfterReleasingItsInstallation() async throws {
+    let harness = try EngineHarness { input in
+        let invocation = try #require(input as? FunctionInvocation)
+        #expect(invocation.roundID == "business-round")
+        #expect(invocation.context.inputID == "incoming")
+    }
+    let shell = try harness.root.shell
+    weak let directory: ActionCapabilityDirectory? = try harness.root.installedTree().directory
+    let job = try engineJob(id: "incoming")
+    let owner = try #require(job.owner)
+    let channel = try await shell.register(owner: owner)
+    let round = try await channel.start(
+        roundID: "business-round", context: job.envelope.context, batchID: UUID().uuidString)
+    let request = try ScheduledAction(
+        envelope: .init(schedulingScope: .batch(round.batchID), context: job.envelope.context),
+        call: job.call, owner: owner)
+    try await round.push(request)
+    let settled = try await round.end()
+    let first = try await settled.results()
+    #expect(first.status == .succeeded)
+    #expect(first.executions.map(\.executionID) == [request.executionID])
+    #expect(directory != nil)
+    try await harness.root.stop()
+    #expect(directory == nil)
+    #expect(try await settled.results().executions.map(\.executionID) == [request.executionID])
+    await #expect(throws: NodeError.self) { try await channel.start(roundID: "after-stop") }
+    await #expect(throws: NodeError.self) { try await shell.register(owner: owner) }
+}
+
+@Test(.actionCatalog) @MainActor func directDispatcherChecksOwnerBeforePreparing() async throws {
+    let harness = try EngineHarness { _ in Issue.record("Mismatched owner reached its handler") }
+    let job = try engineJob()
+    let owner = try #require(job.owner)
+    let foreign = ExecutionOwner(endpoint: owner.endpoint, incarnation: "other", sessionID: owner.sessionID)
+    let wrongSession = ExecutionOwner(endpoint: owner.endpoint, incarnation: owner.incarnation, sessionID: "other")
+    for candidate in [foreign, wrongSession] {
+        await #expect(throws: ActionExecutionError.invalidInvocation) {
+            try await harness.engine.direct.execute(job.execution, owner: candidate)
+        }
+    }
+    let unbound = FunctionInvocation(call: job.call, context: job.envelope.context, executionID: job.executionID)
+    await #expect(throws: ActionExecutionError.invalidInvocation) {
+        try await harness.engine.direct.execute(unbound, owner: wrongSession)
+    }
+    try await harness.root.stop()
 }
 
 @Test(.actionCatalog, .timeLimit(.minutes(1))) @MainActor

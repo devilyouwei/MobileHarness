@@ -64,10 +64,11 @@ func fixtureExecutionPort(actions: [ActionBinding], tools: [ActionBinding] = [])
             // the container integration tests, including rejection across generations.
             guard input.call.member != nil else { return try await port.prepare(input, callProtocol) }
             let wire = FunctionRequest(actionPath: input.call.actionPath, scalarArguments: input.call.scalarArguments)
-            let local = FunctionInvocation(
+            var local = FunctionInvocation(
                 call: wire, context: input.context, executionID: input.executionID,
                 results: input.results, attachment: input.attachment, executionOwner: input.executionOwner,
                 roundID: input.roundID)
+            local.channelLease = input.channelLease
             return try await port.prepare(local, callProtocol)
         },
         execute: { ticket in

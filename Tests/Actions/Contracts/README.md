@@ -4,6 +4,10 @@ Tests exercise function contracts and business capabilities through public inter
 
 ## Files
 
+ActionAuthoringTests checks English fallback and scheduling limit substitution in the compiled Shell guide. Its iOS fixture checks rollback on a window conflict and refusal to retire an active page.
+
+Shell fixtures use public registration with optional providers. The injection fixtures in ActionAuthoringTests use the same leaf name and protocol under two providers. They verify the declared path, hidden arguments, rejection of forged keys, expired adapters, and independent results for unbound prompt commands, messaging and playback. ActionDeclarationTests checks that send remains in the installed System inventory without a Gateway.
+
 ActionAuthoringTests checks canonical Node identity across navigation paths, ownerless direct calls, conflicting prompt bindings, owner-specific Channel reuse, cross-owner rejection, cancellation isolation, lease replacement and revocation after shutdown. It checks native numeric values through scheduled calls and invocation snapshots alongside XML string arguments. It also compiles generated namespaces, checks optional State and Event delivery, and sends typed Swift, incremental XML and provider JSON through installed Playback with an in-memory volume probe. It checks request equality, exact-member rejection and a single effect per accepted call. Resource report tests check failure codes and detailed reasons. A gated Playback fixture checks contention from each direction, the native busy error, the Agent Tool response and reuse after release. A separate synthetic directory exercises stale-reference rejection, native result replay, live and late round subscriptions, empty and cancelled rounds, repeated settlement, paired calls, partial failures, subscriber capacity, duplicate call IDs and completion order independent of admission order.
 
 - [Functions](Functions/README.md) owns the independent contract and capability tree suites.

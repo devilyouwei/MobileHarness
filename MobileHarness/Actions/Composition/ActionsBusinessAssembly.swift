@@ -15,62 +15,76 @@
 
     /// Module-owned business assembly. Its lifetime is retained and closed by ActionsContainer.
     @MainActor @available(iOS 27, *)
-    final class ActionsBusinessAssembly {
-        unowned let actions: ActionsContainer
-        let workspaces: @Sendable () throws -> any WorkspaceRepository
-        let files: FilesContainer
-        let model: ModelContainer
-        let diagnostics: DiagnosticsSources?
-        let platform: PlatformContainer
-        let ui: UIContainer
-        let photos: MediaStore
+    private final class ActionsBusinessAssembly {
+        private weak var actions: ActionsContainer?
+        private let dependencies: ActionsDependencies
+        private let photos: MediaStore
         let bluetooth: BluetoothWorkflow
-        let device: NexArmDeviceAdapter
-        private let presentationLanguage: @Sendable () -> AppLanguage
-        let historyChanges = HistoryArchiveChanges()
-        lazy var facades = makeUIFacades()
-        var stopInteractions: @MainActor () async -> Void = {}
-        private(set) var appSurfaces: [String: AppSurfaceInstallation] = [:]
+        private let device: NexArmDeviceAdapter
+        private let historyChanges = HistoryArchiveChanges()
         private var endpoints: ActionEndpoints?
-        init(
-            diagnostics: DiagnosticsSources? = nil,
-            actions: ActionsContainer, files: FilesContainer,
-            workspaces: @escaping @Sendable () throws -> any WorkspaceRepository, model: ModelContainer,
-            platform: PlatformContainer, ui: UIContainer, photos: MediaStore, bluetooth: BluetoothWorkflow,
-            presentationLanguage: @escaping @Sendable () -> AppLanguage
-        ) {
-            self.diagnostics = diagnostics
+
+        init(actions: ActionsContainer, dependencies: ActionsDependencies) {
             self.actions = actions
-            self.workspaces = workspaces
-            self.files = files
-            self.model = model
-            self.platform = platform
-            self.ui = ui
-            self.photos = photos
-            self.bluetooth = bluetooth
-            self.device = NexArmDeviceAdapter(bluetooth: bluetooth)
-            self.presentationLanguage = presentationLanguage
+            self.dependencies = dependencies
+            bluetooth = BluetoothWorkflow(
+                link: dependencies.platform.connectivity.bluetooth, makeDeviceRepository: dependencies.devices)
+            device = NexArmDeviceAdapter(bluetooth: bluetooth)
+            photos = CameraStorageFactory.make(
+                repository: dependencies.media,
+                files: { [files = dependencies.files] in try files.file(files.photos) })
         }
+
         lazy var camera: CameraCoordinator = {
             CameraAssembly.make(
-                vision: platform.vision, audio: platform.audio, ui: ui, photos: photos,
+                vision: dependencies.platform.vision, audio: dependencies.platform.audio, ui: dependencies.ui,
+                photos: photos,
                 engine: { [weak actions] in
                     guard let engine = actions?.executionEngine else { throw ActionsContainerError.unavailable }
                     return engine
                 },
                 connectPerception: { [weak self] session, mirrored, endpoint in
-                    guard let self, let endpoints = self.endpoints else { throw ActionsContainerError.unavailable }
+                    guard let self, let actions = self.actions, let endpoints = self.endpoints else {
+                        throw ActionsContainerError.unavailable
+                    }
                     try endpoints.presentation.bindCamera(endpoint)
                     defer { endpoints.presentation.unbindCamera(endpoint) }
-                    try await self.actions.vision.capture(
+                    try await actions.vision.capture(
                         id: session, mirrored: mirrored,
-                        camera: self.platform.vision.camera, model: self.model.vision,
+                        camera: self.dependencies.platform.vision.camera, model: self.dependencies.model.vision,
                         status: { message, id in endpoint.visionStatus(message, sessionID: id) })
                 })
         }()
 
-        func prepare(_ request: ActionsBusinessRequest) throws -> ActionsBusinessBindings {
-            let settings = SettingsAssembly(files: files, model: model, maintenance: request.maintenance)
+        func makeUIFacades() -> (facades: ActionsUIFacades, shutdown: @MainActor @Sendable () async -> Void) {
+            let ui = dependencies.ui
+            let camera = self.camera.controls(for: ui.camera)
+            let history = historyChanges.controls(for: ui.history)
+            let controls = SettingsControls(
+                resourcesUI: ui.modelResources, settingsUI: ui.settings, devicesUI: ui.devices,
+                initialFence: device.fence, stopFence: device.stopFence)
+            let shutdown: @MainActor @Sendable () async -> Void = { [historyChanges] in
+                historyChanges.finish()
+                await camera.shutdown()
+                await history.shutdown()
+                await controls.shutdown()
+            }
+            let facades = ActionsUIFacades(
+                camera: camera, history: history, resources: controls.resources, bluetooth: controls.bluetooth,
+                settings: controls.settings, resourceOperations: controls.resourceOperations,
+                resourcesPresented: { controls.resources.acceptPresentedSnapshot() })
+            return (facades, shutdown)
+        }
+
+        func prepare(_ request: ActionsBusinessRequest, cameraControls: any CameraControlling) throws
+            -> ActionsBusinessBindings
+        {
+            guard let actions else { throw ActionsContainerError.unavailable }
+            let ui = dependencies.ui
+            let platform = dependencies.platform
+            let files = dependencies.files
+            let presentationLanguage = dependencies.presentationLanguage
+            let settings = SettingsAssembly(files: files, model: dependencies.model, maintenance: request.maintenance)
             let preferences = settings.preferences
             let providerSettings = settings.providerSettings
             let discovery = settings.discovery
@@ -94,7 +108,7 @@
             let taskPresentation = ForegroundTaskPresentation(island: ui.island, failures: request.failures)
             let workspaceDisk = try files.file(files.workspaces)
             let editor = EditorAssembly(
-                disk: workspaceDisk, catalog: try workspaces(), windows: ui.windows,
+                disk: workspaceDisk, catalog: try dependencies.workspaces(), windows: ui.windows,
                 language: presentationLanguage)
             let web = WebAssembly(ui: ui, disk: workspaceDisk, language: presentationLanguage) {
                 [workspace = editor.workspace] id in
@@ -120,12 +134,12 @@
                 AlbumActionApp.bind(ui: ui, albumWindow: albumWindow),
                 AvatarActionApp.bind(presentation: presentation, ui: ui, feedback: presentation),
                 CameraAssembly.binding(
-                    coordinator: camera, vision: platform.vision, ui: ui, controls: facades.camera,
+                    coordinator: camera, vision: platform.vision, ui: ui, controls: cameraControls,
                     camera: endpoints.camera, pose: presentation, photos: photos),
                 DeviceActionApp.bind(
                     nativeDevice: platform,
                     applicationLanguage: { [presentationLanguage] in presentationLanguage().rawValue }),
-                DiagnosticsActionApp.bind(diagnostics: diagnostics),
+                DiagnosticsActionApp.bind(diagnostics: dependencies.diagnostics),
                 editor.binding(artifacts: artifacts),
                 ExpressionActionApp.bind(presentation: presentation, loading: presentation, ui: ui),
                 history.binding,
@@ -135,9 +149,9 @@
                     resourcePreferences: preferences, resourceInventory: resourceAdapter,
                     providerDiscovery: discovery, providerSettings: providerSettings),
                 SpeechActionApp.bind(
-                    speaking: request.speaking, ui: ui, listening: endpoints.speech, playback: endpoints.speech,
+                    ui: ui, listening: endpoints.speech, playback: endpoints.speech,
                     listeningGesture: endpoints.speech, detection: endpoints.speech, events: endpoints.speech.events),
-                TaskActionApp.bind(foregroundTasks: request.foregroundTasks),
+                TaskActionApp.bind(),
                 UIActionApp.bind(
                     windows: windowExecution, presentationInteraction: presentationInteraction, island: island,
                     ui: ui),
@@ -147,7 +161,7 @@
             ]
             let modules = try CapabilityModules.install(bindings)
             let assembly = try BehaviorAssembly(
-                capabilityModules: modules, rootFunctions: SystemActionApp.functions(messenger: request.messenger))
+                capabilityModules: modules, rootFunctions: SystemActionApp.functions)
             device.activity = request.failures
             try actions.configure(
                 assembly,
@@ -158,9 +172,7 @@
                     { await workspaceRenderer.setSceneActive(false) },
                     { try await artifacts.shutdown() },
                     { try await taskPresentation.stop() },
-                    {
-                        island.stop()
-                    },
+                    { island.stop() },
                 ],
                 workers: [
                     { [camera] in await camera.observe() },
@@ -187,35 +199,9 @@
             try actions.addExecutionBinding(bluetooth.bindMotorResources)
             let catalog = try actions.catalog()
             let directory = try actions.installedTree().directory
-            var contributions = bindings.compactMap { binding in
-                binding.surfaceInstaller.map { (binding.app.id, $0) }
-            }
-            for case let owner as any AppSurfaceProviding in modules {
-                contributions.append((type(of: owner).id, owner.installSurfaces))
-            }
-            var installed: [(String, AppSurfaceInstallation)] = []
-            do {
-                for (id, contribute) in contributions {
-                    guard !installed.contains(where: { $0.0 == id }) else {
-                        throw ActionCapabilityError.invalidNode(id)
-                    }
-                    let scope = AppSurfaceInstallation(
-                        navigation: ui.navigation.state, windows: ui.windows, execution: windowExecution)
-                    try scope.install(contribute)
-                    installed.append((id, scope))
-                }
-            } catch {
-                var failures: [any Error] = []
-                for (_, scope) in installed.reversed() {
-                    do { try scope.retire() } catch { failures.append(error) }
-                }
-                if !failures.isEmpty {
-                    throw ActionsFailure(
-                        operation: "installSurfaces", underlying: error, cleanupErrors: failures, code: .cleanupFailed)
-                }
-                throw error
-            }
-            appSurfaces = Dictionary(uniqueKeysWithValues: installed)
+            try AppSurfaceInstallation.installAll(
+                bindings: bindings, modules: modules, navigation: ui.navigation.state,
+                windows: ui.windows, execution: windowExecution)
             editor.editorPresentation.requests.setAvailable(true)
             return ActionsBusinessBindings(
                 catalog: catalog,
@@ -242,34 +228,23 @@
                 keywordDetection: { try await preferences.restoreSource().keywordDetection },
                 speechDetection: { try await preferences.restoreSource().speechDetection },
                 decodeResources: { try SettingsModelResourcesAdapter.items($0) },
-                makeVoice: { [self] in try makeVoice($0) })
+                makeVoice: { [weak self] host in
+                    guard let self else { throw ActionsContainerError.unavailable }
+                    return try self.makeVoice(host)
+                })
         }
+
         private func makeVoice(_ host: ActionsVoiceHost) throws -> ActionsVoiceExecution {
-            guard let endpoints else { throw ActionsContainerError.unavailable }
+            guard let actions, let endpoints else { throw ActionsContainerError.unavailable }
+            let files = dependencies.files
+            let ui = dependencies.ui
             return try SpeechAssembly.makeVoice(
-                host, endpoints: endpoints, model: model, audio: platform.audio,
+                host, endpoints: endpoints, model: dependencies.model, audio: dependencies.platform.audio,
                 audioFiles: files.file(files.audioResources),
                 conversation: ui.home.conversation, island: ui.island, diagnostics: ui.diagnostics,
                 camera: camera, registerCleanup: actions.addCleanup)
         }
     }
-
-#endif
-
-#if os(iOS)
-    @available(iOS 27, *)
-    extension ActionsContainer {
-        public func configureBusiness(request: ActionsBusinessRequest) throws -> ActionsBusinessBindings {
-            guard state == .cold else { throw ActionsContainerError.alreadyConfigured }
-            guard let assembly = businessOwner as? ActionsBusinessAssembly else {
-                throw ActionsContainerError.missingBinding
-            }
-            do { return try assembly.prepare(request) } catch { throw failBusinessConfiguration(error) }
-        }
-    }
-#endif
-
-#if os(iOS)
     @available(iOS 27, *)
     extension ActionsContainer {
         public static func makeBusiness(
@@ -277,28 +252,21 @@
             onFailure: @escaping @Sendable (ActionsFailure) -> Void = { _ in }
         ) -> (container: ActionsContainer, capabilities: ActionsHostCapabilities) {
             let root = ActionsContainer(onFailure: onFailure)
-            let bluetooth = BluetoothWorkflow(
-                link: dependencies.platform.connectivity.bluetooth, makeDeviceRepository: dependencies.devices)
-            let photos = CameraStorageFactory.make(
-                repository: dependencies.media,
-                files: { try dependencies.files.file(dependencies.files.photos) })
-            let assembly = ActionsBusinessAssembly(
-                diagnostics: dependencies.diagnostics,
-                actions: root, files: dependencies.files,
-                workspaces: dependencies.workspaces,
-                model: dependencies.model, platform: dependencies.platform, ui: dependencies.ui,
-                photos: photos, bluetooth: bluetooth, presentationLanguage: dependencies.presentationLanguage)
-            root.businessOwner = assembly
-            root.cleanup = [
-                { try await assembly.camera.previews.close() },
-                { try await assembly.camera.shutdown() },
-                { try await assembly.bluetooth.shutdown() }, { await assembly.stopInteractions() },
-            ]
+            let assembly = ActionsBusinessAssembly(actions: root, dependencies: dependencies)
+            let (facades, shutdown) = assembly.makeUIFacades()
+            root.bindBusiness(
+                prepare: { try assembly.prepare($0, cameraControls: facades.camera) },
+                cleanup: [
+                    { try await assembly.camera.previews.close() },
+                    { try await assembly.camera.shutdown() },
+                    { try await assembly.bluetooth.shutdown() },
+                    shutdown,
+                ])
             return (
                 root,
                 ActionsHostCapabilities(
                     camera: assembly.camera,
-                    device: bluetooth, facades: assembly.facades)
+                    device: assembly.bluetooth, facades: facades)
             )
         }
     }

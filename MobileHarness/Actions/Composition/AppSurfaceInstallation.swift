@@ -1,4 +1,5 @@
 #if os(iOS)
+    import FunctionContracts
     import SwiftUI
     import UI
 
@@ -22,6 +23,42 @@
             self.navigation = navigation
             self.windows = windows
             self.execution = execution
+        }
+
+        /// Binding contributions precede the surfaces provided by installed modules.
+        static func installAll(
+            bindings: [ActionAppBinding], modules: [any CapabilityModule],
+            navigation: NavigationState, windows: WindowState, execution: WindowExecutionService
+        ) throws {
+            var contributions = bindings.compactMap { binding in
+                binding.surfaceInstaller.map { (binding.app.id, $0) }
+            }
+            for case let owner as any AppSurfaceProviding in modules {
+                contributions.append((type(of: owner).id, owner.installSurfaces))
+            }
+            var installed: [AppSurfaceInstallation] = []
+            var owners = Set<String>()
+            do {
+                for (id, contribute) in contributions {
+                    guard owners.insert(id).inserted else {
+                        throw ActionCapabilityError.invalidNode(id)
+                    }
+                    let scope = AppSurfaceInstallation(
+                        navigation: navigation, windows: windows, execution: execution)
+                    try scope.install(contribute)
+                    installed.append(scope)
+                }
+            } catch {
+                var failures: [any Error] = []
+                for scope in installed.reversed() {
+                    do { try scope.retire() } catch { failures.append(error) }
+                }
+                if !failures.isEmpty {
+                    throw ActionsFailure(
+                        operation: "installSurfaces", underlying: error, cleanupErrors: failures, code: .cleanupFailed)
+                }
+                throw error
+            }
         }
 
         func page<Content: View>(
@@ -49,9 +86,13 @@
             try execution.register(kind, lifecycle: lifecycle)
             do {
                 try windows.register(kind, hostVisibility: hostVisibility, renderer: renderer)
-            } catch {
-                try execution.unregister(kind)
-                throw error
+            } catch let primary {
+                do { try execution.unregister(kind) } catch {
+                    throw ActionsFailure(
+                        operation: "installSurfaces", underlying: primary, cleanupErrors: [error],
+                        code: .cleanupFailed)
+                }
+                throw primary
             }
             kinds.append(kind)
         }

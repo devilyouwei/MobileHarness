@@ -52,7 +52,7 @@ The root keeps the Agent entry, container, execution session and processing asse
 | [AssistantChatEmission.swift](Output/AssistantChatEmission.swift) | Output collection, Action and native Tool emission, playback, failures and runtime events. |
 | [AssistantChatTaskCommunication.swift](Workflow/AssistantChatTaskCommunication.swift) | Directed task communication: receiving tasks and reports, delegation, `send` delivery and rejection. |
 | [AssistantChatPeerEvents.swift](Workflow/AssistantChatPeerEvents.swift) | Writer events, completion facts and the Writer notice queue and playback. |
-| [AssistantActionBindings.swift](AssistantActionBindings.swift) | Binds the Task, Speech and peer Actions to the current Assistant session. |
+| [AssistantActionBindings.swift](AssistantActionBindings.swift) | Separates host callbacks from per-worker task, speaking and peer adapters. Only the latter enter the Channel through AssistantDependencies. |
 | [AssistantPromptBinding.swift](Output/AssistantPromptBinding.swift) | Builds the callable registry from the role's Actions selection, prepares publications, supplies the live Channel prompt and logs correlated command results. |
 | [AssistantChatContext.swift](Workflow/AssistantChatContext.swift) | AssistantChatState, workflow control intent, transactional AssistantHistoryContext and recovery/compression. |
 | [AssistantHistoryProjection.swift](Workflow/AssistantHistoryProjection.swift) | Durable history reconstruction and private request selection. |
@@ -97,7 +97,7 @@ One system message holds, in order: the role Instructions (which carry the user-
 
 ## State and goal lifecycle
 
-Task plans foreground goal transitions and Assistant commits their request boundaries and summary in the conversation transaction. Speech validates and projects the speaking policy, then Assistant applies its listening effect and persists the policy. Assistant reads `Speech.speaking` for the [Chat and Decision split](Input/README.md#listening-and-quiet). Interrupted work retains the unfinished goal and its input associations. Each committed task journal update feeds the Task App’s Dynamic Island presentation.
+Task plans foreground goal transitions and Assistant commits their request boundaries and summary in the conversation transaction. Speech validates and projects the speaking policy, then Assistant applies its listening effect and persists the policy. Assistant reads its committed speaking policy for the [Chat and Decision split](Input/README.md#listening-and-quiet). Interrupted work retains the unfinished goal and its input associations. Each committed task journal update feeds the Task App’s Dynamic Island presentation.
 
 ## Delegation and peer facts
 

@@ -6,6 +6,8 @@ Contracts: declarations and both protocols. Execution: assembly, composition, re
 
 ## Test layers
 
+[Action authoring tests](Contracts/ActionAuthoringTests.swift) cover two providers with the same leaf name, argument isolation, adapter expiry and mixed rounds with missing dependencies. The sender is an in-memory fixture.
+
 Uses the [shared Tests layering](../README.md#测试分层). A mixed row means a file contains both independent logic units and real component collaboration; classify by the actual case boundary, not by the target name.
 
 | Capability | Layer | Files or case groups |

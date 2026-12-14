@@ -50,6 +50,18 @@
             }
             let disabled = ActionAppBinding(EditorActionApp.self, []).installingSurfaces(contribute)
             try require(disabled.surfaceInstaller == nil, "A disabled App contributed native surfaces")
+            let binding = TaskActionApp.bind().installingSurfaces(contribute)
+            do {
+                try AppSurfaceInstallation.installAll(
+                    bindings: [binding, binding], modules: [], navigation: navigation, windows: windows,
+                    execution: execution)
+                throw CompositionAcceptanceFailure.assertion("Accepted duplicate surface contributors")
+            } catch ActionCapabilityError.invalidNode(let id) {
+                try require(id == TaskActionApp.id, "Misidentified the duplicate surface owner")
+            }
+            try require(navigation.settingsPages.isEmpty, "Duplicate owner left a menu entry")
+            try scope.install(contribute)
+            try scope.retire()
             try windows.register(kind) { _ in AnyView(EmptyView()) }
             do {
                 try scope.install(contribute)
@@ -134,15 +146,10 @@
             guard trace.calls.count == 1, let call = trace.calls.first,
                 call.actionPath.description == path, call.parameters == ["requestID": "probe"], catalog.permits(call)
             else { throw CompositionAcceptanceFailure.assertion("Model call failed to resolve") }
-            guard let identifier = ActionIdentifier(path: call.actionPath.description) else {
-                throw CompositionAcceptanceFailure.assertion("Invalid canonical call address")
-            }
-            let bindings = try services.actions.catalog().entries.filter { $0.path == identifier }
+            let bindings = try services.actions.catalog().entries.filter { $0.path == call.actionPath }
             let protocols = Set(bindings.flatMap(\.protocols))
             try require(protocols == [.action, .tool], "Provider save missing an execution route")
-            try require(
-                try context.manifest.verify(FunctionRequest(actionPath: identifier, parameters: call.parameters))
-                    == (), "Provider save failed manifest verification")
+            try context.manifest.verify(call.functionRequest, scope: call.scope)
             let beforeSave = try await directory.snapshot(.init()).prompt
             try require(!beforeSave.markdown.contains("- `<" + path + " "), "Provider loaded before native save")
             let requests = services.uiContainer.settings.requests

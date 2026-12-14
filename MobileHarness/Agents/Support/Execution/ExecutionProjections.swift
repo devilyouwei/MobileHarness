@@ -96,6 +96,7 @@ extension ExecutionResult.Failure {
         case .handlerFailed: .handlerFailed
         case .cancelled: .cancelled
         case .resourceUnavailable: .resourceUnavailable
+        case .missingDependency: .missingDependency
         }
     }
 }

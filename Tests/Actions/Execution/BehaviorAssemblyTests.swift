@@ -128,8 +128,8 @@ private func fixtureAssembly(_ endpoint: BehaviorEndpoint, interaction: Presenta
             resourceInventory: UnusedResourceInventory(), providerDiscovery: UnusedProviderDiscovery(),
             providerSettings: UnusedProviderSettings()),
         SpeechActionApp.bind(
-            speaking: nil, ui: nil, listening: nil, playback: endpoint, listeningGesture: nil, detection: nil),
-        TaskActionApp.bind(foregroundTasks: nil),
+            ui: nil, listening: nil, playback: endpoint, listeningGesture: nil, detection: nil),
+        TaskActionApp.bind(),
         UIActionApp.bind(windows: endpoint, presentationInteraction: interaction, island: endpoint, ui: nil),
         VimActionApp.bind(vim: nil),
         .init(VisionActionApp.self, []),
@@ -137,7 +137,7 @@ private func fixtureAssembly(_ endpoint: BehaviorEndpoint, interaction: Presenta
     ]
     return try BehaviorAssembly(
         capabilityModules: CapabilityModules.install(bindings),
-        rootFunctions: SystemActionApp.functions(messenger: nil))
+        rootFunctions: SystemActionApp.functions)
 }
 
 @Test(.actionCatalog) func installedBehaviorAssemblyCoversAllAgentCatalogsAndPreservesTypedValidation() async throws {
@@ -154,6 +154,14 @@ private func fixtureAssembly(_ endpoint: BehaviorEndpoint, interaction: Presenta
     #expect(!scheduledPaths.isEmpty)
     #expect(assembly.toolPaths == scheduledPaths)
     #expect(Set(await assembly.tools.bindings().map { $0.path.description }) == scheduledPaths)
+    let routes = try ActionBinding.grouped(assembly.bindings)
+    #expect(routes.count == scheduledPaths.count)
+    for (path, bindings) in routes {
+        #expect(bindings.count == 2, "Expected one scheduled and one direct route for \(path)")
+        let action = try #require(bindings.first { $0.protocols == [.action] })
+        let tool = try #require(bindings.first { $0.protocols == [.tool] })
+        #expect(action.directResultPolicy == tool.directResultPolicy)
+    }
     for binding in assembly.bindings {
         if binding.protocols.contains(.action) {
             #expect({ if case .scheduled = binding.executionPolicy { true } else { false } }())

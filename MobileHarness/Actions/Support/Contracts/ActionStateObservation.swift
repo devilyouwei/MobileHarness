@@ -63,25 +63,25 @@ public enum ActionStateObservationError: Error, Equatable, Sendable {
 @MainActor package final class ActionStateObservationRegistry {
     private var observations: [UUID: ActionStateObservation] = [:]
 
-    package init() {}
+    nonisolated package init() {}
 
     package func observe(
-        _ paths: Set<ActionIdentifier>, in root: ActionCapabilityNode
+        _ paths: Set<ActionIdentifier>, in directory: ActionCapabilityDirectory
     ) throws -> ActionStateObservation {
         guard !paths.isEmpty else { throw ActionStateObservationError.emptyPaths }
         guard paths.count <= 64, observations.count < 64 else { throw ActionStateObservationError.capacityExceeded }
-        var installed: [ActionIdentifier: BoundAppState] = [:]
-        root.visit { node in
-            for state in node.states where paths.contains(state.declaration.path) {
-                installed[state.declaration.path] = state
-            }
-        }
         var sources: [ObjectIdentifier: ActionStateChanges] = [:]
         for path in paths.sorted(by: { $0.description < $1.description }) {
-            guard let state = installed[path] else { throw ActionStateObservationError.unknownState(path) }
+            let state = try directory.state(path)
             guard let source = state.changeSource else { throw ActionStateObservationError.stateNotObservable(path) }
             sources[ObjectIdentifier(source)] = source
         }
+        return try observe(sources: sources)
+    }
+
+    package func observe(sources: [ObjectIdentifier: ActionStateChanges]) throws -> ActionStateObservation {
+        guard !sources.isEmpty else { throw ActionStateObservationError.emptyPaths }
+        guard observations.count < 64 else { throw ActionStateObservationError.capacityExceeded }
         guard sources.values.allSatisfy(\.canAttach) else { throw ActionStateObservationError.capacityExceeded }
         let id = UUID()
         let observation = ActionStateObservation { [weak self, sources] in

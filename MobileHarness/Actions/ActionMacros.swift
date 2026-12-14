@@ -5,7 +5,8 @@ import FunctionContracts
 /// Instance references use Self.method and bind through the owning Node.
 @attached(peer, names: suffixed(Definition), suffixed(Declaration), suffixed(FromArguments))
 public macro Action(
-    name: String, native: Bool = false, doc: ActionDocTable? = nil, parameters: [ActionParameter] = [],
+    name: String, route: ActionDeclaration.Route = .scheduled, native: Bool = false, doc: ActionDocTable? = nil,
+    parameters: [ActionParameter] = [],
     start: Any? = nil, end: Any? = nil,
     pause: Any? = nil, resume: Any? = nil,
     kind: ActionFunction.Kind = .finite,

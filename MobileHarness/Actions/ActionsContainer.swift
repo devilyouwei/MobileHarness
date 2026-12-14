@@ -21,8 +21,9 @@ import Synchronization
         let closing: Bool
         let resources: Set<ResourceID>
     }
-    // Composition installs the business lifetime and its observation hooks before configuration.
-    var businessOwner: AnyObject?
+    #if os(iOS)
+        private var prepareBusiness: (@MainActor (ActionsBusinessRequest) throws -> ActionsBusinessBindings)?
+    #endif
     package let vision = VisionSession()
     private var definitions: [ActionIdentifier: [ActionBinding]] = [:]
     private var tree: CapabilityTree?
@@ -45,7 +46,7 @@ import Synchronization
     private var prepared: [UUID: Preparation] = [:]
     private var active: [UUID: Task<ActionCompletion, any Error>] = [:]
     private var closingExecutions: Set<UUID> = []
-    var cleanup: [@MainActor @Sendable () async throws -> Void] = []
+    private var cleanup: [@MainActor @Sendable () async throws -> Void] = []
     private var workers: [@Sendable () async -> Void] = []
     private var runningWorkers: [Task<Void, Never>] = []
     private var invalidateNative: @MainActor @Sendable () -> Void = {}
@@ -57,6 +58,31 @@ import Synchronization
     package private(set) var executionEngine: ActionExecutionCoordinator?
     private var executionBindings: [@MainActor @Sendable (ActionExecutionCoordinator) -> Void] = []
     public init(onFailure: @escaping @Sendable (ActionsFailure) -> Void = { _ in }) { self.onFailure = onFailure }
+
+    #if os(iOS)
+        func bindBusiness(
+            prepare: @escaping @MainActor (ActionsBusinessRequest) throws -> ActionsBusinessBindings,
+            cleanup: [@MainActor @Sendable () async throws -> Void]
+        ) {
+            self.prepareBusiness = prepare
+            self.cleanup = cleanup
+        }
+
+        @available(iOS 27, *)
+        public func configureBusiness(request: ActionsBusinessRequest) throws -> ActionsBusinessBindings {
+            guard state == .cold else { throw ActionsContainerError.alreadyConfigured }
+            guard let prepareBusiness else { throw ActionsContainerError.missingBinding }
+            defer { self.prepareBusiness = nil }
+            do {
+                return try prepareBusiness(request)
+            } catch {
+                // configure() already recorded any failure in the underlying catalog.
+                if state == .failed { throw error }
+                state = .failed
+                throw failure("configureBusiness", error)
+            }
+        }
+    #endif
 
     /// Domains register engine-dependent wiring (for example resource runs) before the engine is built.
     public func addExecutionBinding(
@@ -90,6 +116,7 @@ import Synchronization
                 release: { [scheduler = engine.scheduler] owner, id in scheduler.releaseRootChannel(owner, id: id) })
             executionEngine = engine
             for binding in executionBindings { binding(engine) }
+            executionBindings.removeAll()
             return engine
         } catch { throw failure("configureExecution", error) }
     }
@@ -138,7 +165,8 @@ import Synchronization
                 directory: installed,
                 invoke: { [weak self] request, output in
                     guard let self else { throw NodeError.staleReference }
-                    guard !SystemActionApp.contextCommands.contains(where: { $0.path == request.actionPath }) else {
+                    if request.actionPath.domain.isEmpty, try installed.action(at: request.actionPath).route == .context
+                    {
                         throw NodeError.unsupported
                     }
                     return try await self.engine().direct.invokeNative(request, output: output)
@@ -164,7 +192,7 @@ import Synchronization
     }
 
     package func observeState(paths: Set<ActionIdentifier>) throws -> ActionStateObservation {
-        try stateObservations.observe(paths, in: installedTree().directory.root)
+        try stateObservations.observe(paths, in: installedTree().directory)
     }
 
     private func engine() throws -> ActionExecutionCoordinator {
@@ -190,6 +218,7 @@ import Synchronization
         tree?.activate()
         executionEngine?.open()
         runningWorkers = workers.map { work in Task { await work() } }
+        workers.removeAll()
     }
     public func addCleanup(_ operation: @escaping @MainActor @Sendable () async throws -> Void) throws {
         guard state == .configured || state == .running else { throw ActionsContainerError.unavailable }
@@ -225,9 +254,11 @@ import Synchronization
         prepared[id] = Preparation(
             invocation: invocation, definition: binding.function, closing: ActionTagRuntime.current.boundary == .end,
             resources: resources)
-        return PreparedAction(
+        var ticket = PreparedAction(
             id: id, revision: snapshot.revision, descriptor: binding.descriptor, resources: resources,
             budget: budget)
+        ticket.dependencies = binding.function.dependencies
+        return ticket
     }
     private func discard(_ ticket: PreparedAction) {
         guard ticket.revision == snapshot?.revision else { return }
@@ -263,21 +294,29 @@ import Synchronization
             task.cancel()
         }
     }
-    public func invalidate() {
-        guard state == .running || state == .suspended else { return }
+    // Closing phases must still run to release already admitted paired work.
+    private func fenceExecution() -> [Task<ActionCompletion, any Error>] {
         tree?.suspend()
         stateObservations.cancelAll()
-        state = .suspended
         executionEngine?.closeAdmission()
-        invalidateNative()
         revision &+= 1
         prepared = prepared.filter { $0.value.closing }
         let selected = active.filter { !closingExecutions.contains($0.key) }.map(\.value)
         for task in selected { task.cancel() }
+        invalidateNative()
+        return selected
+    }
+
+    public func invalidate() {
+        guard state == .running || state == .suspended else { return }
+        state = .suspended
+        let selected = fenceExecution()
         if suspension == nil {
             let nativeForeground = nativeForeground
             let engine = executionEngine
+            let shell = installedShell
             suspension = Task {
+                await shell?.suspendObservers()
                 var failure: (any Error)?
                 do { try await engine?.suspend() } catch { failure = error }
                 for task in selected { _ = await task.result }
@@ -319,17 +358,10 @@ import Synchronization
             try await shutdown.value
             return
         }
-        tree?.suspend()
         state = .stopping
         tree?.invalidate()
         tree?.directory.root.visit { node in for event in node.events { event.close() } }
-        stateObservations.cancelAll()
-        revision &+= 1
-        executionEngine?.closeAdmission()
-        prepared = prepared.filter { $0.value.closing }
-        let selected = active.filter { !closingExecutions.contains($0.key) }.map(\.value)
-        for task in selected { task.cancel() }
-        invalidateNative()
+        let selected = fenceExecution()
         let vision = self.vision
         vision.invalidate()
         let nativeWorkers = runningWorkers
@@ -353,26 +385,34 @@ import Synchronization
             }
         }
         shutdown = task
+        defer { releaseInstallation() }
         do {
             try await task.value
-            definitions.removeAll()
-            snapshot = nil
-            tree = nil
-            installedShell = nil
-            self.cleanup.removeAll()
-            executionEngine = nil
-            executionBindings.removeAll()
-            businessOwner = nil
             state = .stopped
         } catch {
             state = .failed
             throw failure("stop", error)
         }
     }
-    /// Invalidate an unpublished business configuration while retaining its cleanup callbacks for stop().
-    func failBusinessConfiguration(_ error: any Error) -> ActionsFailure {
-        state = .failed
-        return failure("configureBusiness", error)
+
+    /// stop() replays its task result, so neither success nor failure needs the live installation.
+    private func releaseInstallation() {
+        definitions.removeAll()
+        snapshot = nil
+        tree = nil
+        installedShell = nil
+        prepared.removeAll()
+        cleanup.removeAll()
+        workers.removeAll()
+        runningWorkers.removeAll()
+        invalidateNative = {}
+        nativeForeground = { _ in }
+        suspension = nil
+        executionEngine = nil
+        executionBindings.removeAll()
+        #if os(iOS)
+            prepareBusiness = nil
+        #endif
     }
 
     private func failure(_ operation: String, _ error: any Error) -> ActionsFailure {

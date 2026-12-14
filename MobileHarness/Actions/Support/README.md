@@ -9,10 +9,12 @@ Package.swift selects sources explicitly. Domain-specific contracts compile from
 | Source | Target | Responsibility and dependencies |
 | --- | --- | --- |
 | [Contracts](Contracts/README.md) | FunctionContracts | Neutral catalog, invocation, preparation/execution, resource, host and direct call contracts (ExecutionEnvelope, ScheduledAction, ExecutionResult, ActionExecutionEngine); Foundation/Synchronization only. |
+| [Injection](Injection/README.md) | Actions | Host provider protocols, typed dependency paths, scoped State readers and call adapters. |
 | [Function](Function/) | ExecutionRuntime | FunctionRegistry and FunctionExecutor validate and execute functions. ActionDeadline, CooperativeExecution and ActionComposition handle deadlines, composition and report preservation. |
 | [Execution](Execution/README.md) | ExecutionRuntime | The coordinator provides common admission, [resource arbitration](Execution/ResourceCoordinator.swift) and cleanup, plus direct dispatch for Node calls. |
 | [Shell](Shell/README.md) | ExecutionRuntime | ExecutionBatches tracks scheduled Actions. [Scheduling](Shell/Scheduling/) owns Channel ordering and [Results](Shell/Results/) owns the ledger and delivery. |
 | [Call](Call/) | CallRuntime | [ActionBinding](Call/ActionBinding.swift) projects an installed function into its supported call protocols and receipt policy. |
+| [ActionShellPrompt](ActionShellPrompt.swift) | Actions | Renders the [Shell guide](Shell/README.md) from the generated App index using the requested language or English and the scheduler’s limits. Missing text and unresolved placeholders throw ActionPromptError. |
 | [ActionLocalization](ActionLocalization.swift) | Actions | Resolves Action, parameter and typed State text from Node catalogs through the Actions target’s `Bundle.module`. |
 | [ActionMacros](../ActionMacros.swift) | Actions | @Node, @Action, @State and @Event authoring API. The [macro implementation](../../../Macros/BehaviorDefinitions/README.md) emits node definitions, bound methods, state readers and metadata factories for bound instance methods. |
 
@@ -37,7 +39,7 @@ Function value completions are not rejected by a generic byte ceiling. Activity 
 ## How the public entry points use Support
 
 - [System root](../CapabilityTree.swift) uses the [capability directory](Contracts/CapabilityTree/README.md) for path lookup and caches one Node per installed path. [NodeClient](Contracts/NodeClient.swift) connects typed requests, State keys and Event keys to installed handlers. Native `node.call` uses direct dispatch. Trusted adapters retain member-level authority and receipt policy.
-- [PromptTree](../PromptTree.swift) owns a caller's [selection and use history](Contracts/CapabilityTree/PromptSelection.swift). The caller decides which uses to credit. The directory projects the selection into a view. A [snapshot](Contracts/CapabilityTree/ActionCapabilitySnapshot.swift) freezes the State samples, Markdown, media and call manifest for a publication.
-- [ActionShell](Contracts/ActionShell.swift) issues RootChannel and Round handles. A round routes context commands to the [bound prompt](Contracts/ChannelPrompt.swift) and business work to the [execution Shell](Shell/README.md). The scheduler feeds the bounded [round collector](Contracts/RoundResult.swift) from the same execution lifecycle that drives reliable feedback.
+- [PromptTree](../PromptTree.swift) owns a caller's [selection and use history](Contracts/CapabilityTree/PromptSelection.swift). The caller decides which uses to credit. The directory shares its immutable indexes across live clients and projects each selection into a view. A [snapshot](Contracts/CapabilityTree/ActionCapabilitySnapshot.swift) freezes the State samples, Markdown, media and call manifest for a publication.
+- [ActionShell](Contracts/ActionShell.swift) registers RootChannel handles. A [Round](Contracts/Round.swift) routes context commands to the [bound prompt transaction](Contracts/ChannelBindings.swift) and business work to the [execution Shell](Shell/README.md). The scheduler feeds the bounded [round collector](Contracts/RoundResult.swift) from the same execution lifecycle that drives reliable feedback.
 
 [ActionBinding](Call/ActionBinding.swift) validates that bindings for a shared path have disjoint call protocols and projects immutable descriptors. [FunctionRegistry](Function/FunctionRegistry.swift) checks uniqueness and validity of the underlying definitions. Consumers receive catalog metadata and select the model context separately from execution results.

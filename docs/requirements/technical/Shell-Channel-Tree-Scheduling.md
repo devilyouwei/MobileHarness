@@ -39,7 +39,7 @@ Per-source order is preserved at every Channel, lexical dependencies point only 
 | `Scheduling/PhaseExecution.swift` | Running a phase, instance controls, pair terminal composition |
 | `Scheduling/PhaseTerminal.swift` | One mapping from a phase outcome to the execution ledger, result ledger and diagnostics |
 | `Results/ScheduledResultDelivery.swift` | Event-driven delivery worker and batch waiters, without polling |
-| `../Execution/ActionsAdmission.swift`, `ExecutionBatches.swift` | Shared execution admission and Shell-only Action batch state |
+| `../Execution/ActionExecutionCoordinator.swift`, `ExecutionBatches.swift` | Shared execution admission and Shell-only Action batch state |
 
 Naming: the source "main" becomes the root Channel; lanes become Channels; `markerCost` and the main/group phase counters become boundary phases (`ExecutionLimits.Scheduling.bufferedBoundaryPhases`, runtime fact `pendingBoundaryPhases`). Root Channels are typed instead of string-prefixed.
 

@@ -4,9 +4,9 @@ import FunctionContracts
 import Gateway
 import StorageTasks
 
-/// Only the authenticated producer may bind its current prompt. No model field selects a target.
-protocol ChannelPromptProviding: Sendable {
-    func channelPrompt(session: String) async throws -> ChannelPrompt?
+/// Only the authenticated producer may supply its own services. No model field selects a target.
+protocol ChannelDependenciesProviding: Sendable {
+    func channelBindings(session: String) async throws -> ChannelBindings
     func recordCommand(
         _ call: ActionCall, envelope: OutputEnvelope, started: Date,
         result: Result<ActionCompletion, any Error>) async
@@ -129,7 +129,6 @@ public actor AgentOutputRouter {
     private struct ActiveRound: Sendable {
         let envelope: OutputEnvelope
         let handle: Round
-        let hasPrompt: Bool
     }
     private var opening: Set<RoundKey> = []
     private var openRounds: [RoundKey: ActiveRound] = [:]
@@ -843,7 +842,7 @@ public actor AgentOutputRouter {
         let owner = ExecutionOwner(agent: envelope.source, incarnation: identity, sessionID: envelope.sessionID)
         let producer = try await manager.agent(envelope.source)
         let descriptor = producer.descriptor
-        let promptSource = producer as? any ChannelPromptProviding
+        let promptSource = producer as? any ChannelDependenciesProviding
         if let id = envelope.roundID, let round = openRounds[RoundKey(owner: owner, id: id)],
             round.handle.inputID != envelope.inputID
         {
@@ -858,7 +857,7 @@ public actor AgentOutputRouter {
                 if let roundID = envelope.roundID,
                     let effective = try await producer.effectiveCapabilities(for: roundID)
                 {
-                    allowContext = openRounds[RoundKey(owner: owner, id: roundID)]?.hasPrompt == true
+                    allowContext = promptSource != nil && openRounds[RoundKey(owner: owner, id: roundID)] != nil
                     validationDescriptor = AgentDescriptor(
                         category: descriptor.category,
                         id: descriptor.id, name: descriptor.name, version: descriptor.version,
@@ -1006,9 +1005,9 @@ public actor AgentOutputRouter {
             guard !isCancelled(OutputScope(envelope)) else { throw CancellationError() }
             do {
                 guard let shell else { throw ActionSchedulingError.unavailable }
-                let prompt = try await promptSource?.channelPrompt(session: owner.sessionID)
+                let bindings = try await promptSource?.channelBindings(session: owner.sessionID) ?? ChannelBindings()
                 let rootID = try await manager.acquireRootChannel(for: owner, execution: execution)
-                let channel = try await shell.install(owner: owner, id: rootID, prompt: prompt)
+                let channel = try await shell.install(owner: owner, id: rootID, bindings: bindings)
                 let handle = try await channel.start(
                     roundID: id, context: envelope.executionContext,
                     batchID: ExecutionScope.batchID(forRound: id))
@@ -1016,7 +1015,7 @@ public actor AgentOutputRouter {
                     try await handle.cancel()
                     throw CancellationError()
                 }
-                openRounds[key] = ActiveRound(envelope: envelope, handle: handle, hasPrompt: prompt != nil)
+                openRounds[key] = ActiveRound(envelope: envelope, handle: handle)
                 try await feedback.deliverExecutionFeedback(
                     .roundStarted(id), owner: owner, causality: ExecutionCausality(envelope: envelope))
             } catch {

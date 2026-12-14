@@ -42,6 +42,7 @@ public actor AssistantChatWorker<State: AssistantChatState>: Agent {
     }
     var taskControlInProgress = false
     var triggerWorkActive = false
+    lazy var invocationPorts = AssistantInvocationPorts(self)
     let speakingPolicyChanges: ActionStateChanges?
     let foregroundTaskChanges: ActionStateChanges?
     let inputAdmission = AgentAdmissionGate(capacity: 32)

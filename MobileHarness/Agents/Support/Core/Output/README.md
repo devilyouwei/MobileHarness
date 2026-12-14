@@ -22,7 +22,7 @@ flowchart LR
 | [AgentOutput.swift](AgentOutput.swift) | OutputKind, ActionCall, NodeInvocation, unified output, bounded failure diagnostic and round acknowledgment. |
 | [OutputEnvelope.swift](OutputEnvelope.swift) | Producer/processing/round identity, private execution resources and ExecutionOwner's AgentID adapter. |
 | [AgentOutputMailbox.swift](AgentOutputMailbox.swift) | Shared-capacity discrete output and explicit latest-state replacement. |
-| [ActionResult.swift](ActionResult.swift) | Cognitive completion, causal evidence, Action feedback and activity events. |
+| [ActionResult.swift](ActionResult.swift) | Cognitive completion, causal evidence, Action feedback including missingDependency, and activity events. |
 | [ToolResult.swift](ToolResult.swift) | Native Tool value, failure code and reasoning-continuation evidence. |
 | [ActionReport.swift](ActionReport.swift) | Bounded multi-step reports preserving partial effects. |
 | [OutputFailureState.swift](OutputFailureState.swift) | Passive cognitive failure records and snapshots. |

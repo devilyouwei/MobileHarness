@@ -130,8 +130,7 @@ import StorageFiles
                 manualMotorControllers: [AgentID.assistant.rawValue, AgentID.applicationControl.rawValue],
                 conversations: conversations, failures: activity,
                 maintenance: maintenance, summarizeTitle: summarizeTitle,
-                titlePositions: { ConversationTitleGenerator.samplePositions(count: $0) },
-                foregroundTasks: assistantActions, speaking: assistantActions, messenger: assistantActions)
+                titlePositions: { ConversationTitleGenerator.samplePositions(count: $0) })
             return AgentExecutionPreparation(request: request) { [home] business in
                 let applicationContext = try Self.context(
                     .applicationControl, ApplicationControlContextState(), scope: contextScope)

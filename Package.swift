@@ -600,21 +600,27 @@ let package = Package(
             exclude: treeNonSources + otherTreeSources + [
                 "AGENTS.md", "README.md", "TODO.md", "Composition", "ActionMacros.swift", "ActionsContainer.swift",
                 "ActionsFailure.swift", "CapabilityTree.swift", "PromptTree.swift", "Config.swift", "Support/README.md",
-                "Support/Call", "Support/Execution", "Support/Function",
-                "Support/ActionLocalization.swift", "Support/Shell", "Support/Contracts/README.md",
+                "Support/Call", "Support/Execution", "Support/Function", "Support/Injection",
+                "Support/ActionLocalization.swift", "Support/ActionShellPrompt.swift", "Support/Shell",
+                "Support/Contracts/README.md",
                 "Support/Contracts/CapabilityTree/README.md",
             ], sources: ["Support/Contracts"] + nodeContractSources),
         .target(
             name: "ExecutionRuntime", dependencies: ["FunctionContracts"],
             path: "MobileHarness/Actions/Support",
             exclude: [
-                "Call", "Contracts", "ActionLocalization.swift", "Execution/README.md", "Shell/README.md", "README.md",
+                "Call", "Contracts", "Injection", "ActionLocalization.swift", "ActionShellPrompt.swift",
+                "Execution/README.md", "Shell/README.md",
+                "README.md",
             ] + shellPrompts,
             sources: ["Execution", "Function", "Shell"]),
         .target(
             name: "CallRuntime", dependencies: ["FunctionContracts", "ExecutionRuntime"],
             path: "MobileHarness/Actions/Support",
-            exclude: ["Contracts", "Execution", "Function", "ActionLocalization.swift", "Shell", "README.md"],
+            exclude: [
+                "Contracts", "Execution", "Function", "Injection", "ActionLocalization.swift",
+                "ActionShellPrompt.swift", "Shell", "README.md",
+            ],
             sources: ["Call"]),
         .target(
             name: "Gateway",
@@ -633,8 +639,9 @@ let package = Package(
             ],
             path: "MobileHarness/Actions",
             exclude: treeNonSources + nodeContractSources + [
-                "AGENTS.md", "README.md", "TODO.md", "Support/README.md",
+                "AGENTS.md", "README.md", "TODO.md", "Composition/README.md", "Support/README.md",
                 "Support/Contracts",
+                "Support/Injection/README.md",
                 "Support/Execution",
                 "Support/Function",
                 "Support/Shell",

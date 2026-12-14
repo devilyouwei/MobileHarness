@@ -10,6 +10,7 @@ The directory and its descriptors have stable reference identity per installatio
 | [ActionCapabilityDirectory.swift](ActionCapabilityDirectory.swift) | `ActionCapabilityDirectory`, `ActionCapabilitySelection`, `ActionCapabilityFootprint` and `ActionCapabilityView` |
 | [ActionTreePrompt.swift](ActionTreePrompt.swift) | Action call Markdown, State sampling and media for one view |
 | [ActionCallManifest.swift](ActionCallManifest.swift) | Declarations a rendering presented, their byte costs and call verification |
+| [PromptSelection.swift](PromptSelection.swift) | Resident paths, dynamic expansion, usage credit and capacity eviction per caller |
 | [ActionCapabilitySnapshot.swift](ActionCapabilitySnapshot.swift) | One frozen publication and the directory's render and measure entry points |
 
 ## Installed tree
@@ -32,7 +33,8 @@ The module builder also retains Event-only branches. Inspect events on the owner
 
 | Operation | Contract |
 | --- | --- |
-| `node(at:)`, `isRequiredChild(_:)`, `isMediaState(_:)` | Browse the installed tree independent of any selection. Unknown paths throw `unknownNode`. |
+| node(at:), isRequiredChild(_:) | Browse independently of prompt selection. Unknown paths throw unknownNode. |
+| isMediaState(_:) | Check the installed schema. Missing and non-media States return false. |
 | `footprint(of:)` | Nodes a path or selection makes visible and expanded. Callers use footprints for residency and usage credit. |
 | `project(_:language:translations:globalState:)` | One localized `ActionCapabilityView` for a selection. |
 | `readState(path:globalState:)` | Package inspection can read one installed State independently of prompt selection. Public clients use typed State keys. |
@@ -43,11 +45,13 @@ The module builder also retains Event-only branches. Inspect events on the owner
 
 `ActionCapabilityView` carries each Node's localized summary, description, visibility, expansion, Actions, States, Instructions and subtree counts. `declarations` lists the callable declarations in directory order. `toolContexts(under:)` returns a dictionary keyed by canonical Action path; omit the argument or pass the empty path to select every Tool. A node path selects its visible subtree, an Action path selects that Tool, and a path with no visible Action returns an empty dictionary. `instructions(under:)` returns visible guides beneath an exact path in directory order.
 
+Projection expands overlapping paths into one footprint. Each expanded Node adds its member leaves once. Repeating a dynamic load updates usage without rebuilding its footprint. Unload uses saved contributions and checks unselected paths against the parent and required-child indexes. Removing a selection preserves paths still covered by another selection.
+
 ## Rendering
 
 [ActionTreePrompt](ActionTreePrompt.swift) traverses one view in deterministic depth-first order. Each expanded node groups its local Actions, States and Instructions with recursive child headings. A direct deep selection projects the ancestor path with its summary. Missing or whitespace-only guides produce no Instructions section, and collapsed children contribute no workflow text. One shared Action template uses the XML signature as its heading. Attributes are required unless marked optional. Parameter details convey documented meanings, ranges and accepted literals. A description identical to the constraints is rendered once, and a parameter or State field with a self-explanatory name may omit its description. Documented results and supported execution controls follow the signature. A collapsed node shows its status and subtree inventory. The localized System guide explains how to expand nodes.
 
-The view selects optional workflow text with exact-language selection and English fallback, and Action translations and State schemas for the request language with English fallback. `sampled(view:)` reads presented States once, inserts UTF-8 facts and attachment IDs under each State, preserves field documentation and hints for fields missing from the sample, and retains typed images and audio by path. A failing reader renders its error at its own path. The caller can set a UTF-8 output budget; overflow throws `promptCapacity` before returning a partial directory. Invocation examples always use canonical paths. `ActionTreePrompt.Options` independently selects descriptions, invocation syntax, parameter details, returns, controls, State schemas, access labels, fields, values, instructions and subtree counts.
+The view selects optional workflow text with exact-language selection and English fallback, and Action translations and State schemas for the request language with English fallback. `sampled(view:)` reads presented States once, inserts UTF-8 facts and attachment IDs under each State, preserves field documentation and hints for fields missing from the sample, and retains typed images and audio by path. A failing reader renders its error at its own path. PromptTree can supply a reader for private State during this pass. Only sampled values survive in the snapshot. The caller can set a UTF-8 output budget; overflow throws `promptCapacity` before returning a partial directory. Invocation examples always use canonical paths. `ActionTreePrompt.Options` independently selects descriptions, invocation syntax, parameter details, returns, controls, State schemas, access labels, fields, values, instructions and subtree counts.
 
 `sampledStateBytes` reports the UTF-8 length of sample-dependent field hints, values and attachment references per State. A caller may retain these sizes to measure alternative selections later without reading State again.
 

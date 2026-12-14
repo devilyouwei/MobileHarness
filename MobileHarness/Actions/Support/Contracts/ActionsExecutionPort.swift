@@ -57,6 +57,7 @@ public struct ActionCatalogSnapshot: Sendable {
     }
 }
 public struct PreparedAction: Sendable {
+    package var dependencies: [DependencySlot] = []
     public let id: UUID
     public let revision: UUID
     public let descriptor: ActionExecutionDescriptor

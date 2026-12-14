@@ -291,9 +291,9 @@ public final class ActionCapabilityDirectory: Sendable {
 
     /// Whether the node at this path is a required child that follows its parent's presentation.
     public func isRequiredChild(_ path: String) throws -> Bool {
-        let nodes = try route(path)
-        guard let parent = nodes.dropLast().last, let name = path.split(separator: ".").last else { return false }
-        return parent.requiredChildren.contains(String(name))
+        let position = try reference(at: path).offset
+        guard position != 0 else { return false }
+        return required[nodes[parents[position]].path]?.contains(position) == true
     }
 
     public func isMediaState(_ path: String) -> Bool {
@@ -321,7 +321,7 @@ public final class ActionCapabilityDirectory: Sendable {
     /// Nodes presented by a selection, including the always-presented root.
     public func footprint(of selection: ActionCapabilitySelection) throws -> ActionCapabilityFootprint {
         var footprint = try footprint(of: "")
-        for path in selection.paths { footprint.formUnion(try self.footprint(of: path)) }
+        for path in selection.paths { expand(try route(path), into: &footprint) }
         return footprint
     }
 
@@ -412,7 +412,7 @@ public final class ActionCapabilityDirectory: Sendable {
             }
         }
         func includeMemberLeaves(of node: ActionCapabilityNode) {
-            footprint.expandedNodes.insert(node.path)
+            guard footprint.expandedNodes.insert(node.path).inserted else { return }
             for offset in leaves[node.path] ?? [] { include(self.nodes[offset]) }
         }
         for node in nodes { include(node) }

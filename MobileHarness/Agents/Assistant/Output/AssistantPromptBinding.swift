@@ -4,7 +4,7 @@ import Foundation
 import FunctionContracts
 import UI
 
-extension AssistantChatWorker: ChannelPromptProviding {
+extension AssistantChatWorker: ChannelDependenciesProviding {
     private func promptTree(session: String) throws -> PromptTree? {
         try promptRegistry?.tree(
             session: session, role: descriptor.id.rawValue,
@@ -20,8 +20,14 @@ extension AssistantChatWorker: ChannelPromptProviding {
         try promptTree(session: session)?.prepare()
     }
 
-    func channelPrompt(session: String) throws -> ChannelPrompt? {
-        try promptTree(session: session)?.binding { [weak self] view in
+    func actionDependencies(session: String) throws -> AssistantDependencies {
+        AssistantDependencies(
+            prompt: try promptTree(session: session), ports: descriptor.id == .assistant ? invocationPorts : nil)
+    }
+
+    func channelBindings(session: String) throws -> ChannelBindings {
+        let dependencies = try actionDependencies(session: session)
+        return ActionShell.Dependencies(agent: dependencies, gateway: dependencies).bind { [weak self] view in
             guard let self else { throw CommunicationError.scopeClosed }
             _ = try self.actionRegistry(for: view)
         }

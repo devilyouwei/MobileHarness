@@ -216,8 +216,7 @@ func modelCanEnterQuietAndSettleBeforeTheNextSpeechInput(literal: Bool) async th
         ),
         .success("I can speak again."),
     ])
-    let link = await AssistantActionBindings()
-    let speechApp = SpeechActionApp(speaking: link)
+    let speechApp = SpeechActionApp()
     let speechDeclarations = speechApp.definitions.compactMap(\.declaration)
     let speechNode = try ActionCapabilityNode(
         path: "Speech", summary: "Speech",
@@ -232,7 +231,6 @@ func modelCanEnterQuietAndSettleBeforeTheNextSpeechInput(literal: Bool) async th
     let agent = try AssistantAgent(
         promptRegistry: mounted, inputDecision: decision, fullDuplex: true, speechSessionID: "s",
         chat: model, listening: coordinator, context: context)
-    link.bind(agent)
     let speech = try await bindSpeechRequests(agent)
     let interruptions = Mutex(0)
     coordinator.bind(
@@ -249,14 +247,12 @@ func modelCanEnterQuietAndSettleBeforeTheNextSpeechInput(literal: Bool) async th
                 guard case .actionCall(let call) = envelope.output, call.actionPath.description == "Speech.setSpeaking",
                     let roundID = envelope.roundID
                 else { return }
-                let invocation = FunctionInvocation(
-                    call: .init(actionPath: call.actionPath, parameters: call.parameters),
-                    context: .init(
-                        source: "assistant", sessionID: envelope.sessionID, inputID: envelope.inputID,
-                        replyRequestID: roundID),
-                    executionID: UUID().uuidString, results: ActionReportStore(),
-                    executionOwner: .init(endpoint: "assistant", incarnation: "fixture", sessionID: envelope.sessionID))
-                do { try await speechApp.setSpeaking(invocation) } catch {
+                do {
+                    let args = ActionArguments(call.parameters)
+                    try await agent.changeSpeaking(
+                        args.argument("enabled", as: Bool.self), wakeCondition: call.parameters["wakeCondition"],
+                        sessionID: envelope.sessionID, inputID: envelope.inputID, decisionID: roundID)
+                } catch {
                     Issue.record("Speech Action failed: \(error)")
                 }
             },

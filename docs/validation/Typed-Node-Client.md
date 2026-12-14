@@ -200,6 +200,16 @@ The final `./scripts/check.sh` exited successfully. All 28 Python engineering re
 
 `./scripts/build-ios.sh` passed for MobileHarnessSimulator, ModelKitAppleLLM, ModelKitNemotron, ModelKitRuntime and ModelKitSilero. These are simulator builds. No research-tool regressions, real-model experiments, manual UI checks or physical-device acceptance were run for this change.
 
+## Channel dependency injection on 2026-12-14
+
+The [injection contract](../requirements/technical/Typed-Node-Client.md#external-dependency-injection) was checked with the package macro, local service fixtures and the installed ActionsContainer. A separate external Swift caller type-checked registration, typed requests and private State reads. Inside the package, the Swift compiler accepted the two-component sender path and rejected nine variants covering bare and incomplete annotations, redundant roots, unknown members, strings, aliases, duplicate paths, mismatched protocols and incompatible routes.
+
+ActionAuthoringTests checked two same-name paths with a common interface using synthetic descriptors, forged argument rejection, expired invocation adapters, reference conflicts and direct-call isolation. A mixed round with no dependencies returned three missingDependency results with no started effects and then completed volume control. A Gateway-only registration delivered once to the in-memory sender. ContainerContextTests exercised an Assistant worker with local storage, private task and speaking reads, policy notifications, and observation teardown on suspension and close.
+
+Initial lint flagged the existing XML label `agent_id`. A declaration-local naming exception keeps the wire key stable. Two initial inventory assertions expected send to disappear without a Gateway. The tests now require its declaration to remain installed. The superseded run stopped before its queued timing phase. The final `./scripts/check.sh` passed both phases with 28 Python engineering tests, 20 Swift runs, 2,296 named Swift passes and 51 explicit skips. The isolated live runtime run finished in 214.905 seconds. `./scripts/build-ios.sh` passed for MobileHarnessSimulator, ModelKitRuntime, ModelKitNemotron, ModelKitSilero and ModelKitAppleLLM.
+
+No research-tool regressions, real-model experiments, manual native UI checks or physical-device tests were run. The fixture sender does not establish external transport acceptance. These checks do not individually certify every concurrency and contention scenario in NC-22 through NC-37.
+
 ## Remaining acceptance
 
 The generated Swift surface uses namespaced factories and typed keys. Custom computed argument inventories retain their dynamic decoder. Host discovery is paged. Role tree queries use a mapped view, and a frozen publication supplies the manifest for one generation. Speech startup, acknowledged semantic input, diagnostics and joined teardown still use their dedicated session contracts. Removing those ports requires the parity checks listed in section 6.3 of the requirement.

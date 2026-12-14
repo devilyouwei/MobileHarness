@@ -59,7 +59,7 @@ package final class NodeOutput: FunctionReporting {
                         waiter.resume(throwing: CancellationError())
                     } else if let terminal = state.terminal {
                         waiter.resume(with: terminal)
-                    } else if state.waiters.count >= 64 {
+                    } else if state.waiters.count >= FunctionContractLimits.executionWaiters {
                         waiter.resume(throwing: NodeError.capacity)
                     } else {
                         state.waiters[id] = waiter

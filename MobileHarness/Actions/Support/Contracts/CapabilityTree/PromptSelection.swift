@@ -174,9 +174,9 @@ public struct PromptSelection: Sendable {
     // MARK: Commands
 
     package mutating func load(_ path: String) throws {
-        let footprint = try directory.footprint(of: path)
         guard !isResidentSelection(path) else { return }
         if selections[path] == nil {
+            let footprint = try directory.footprint(of: path)
             var next = self
             try next.insert(DynamicSelection(footprint: footprint, lastUsed: epoch), at: path)
             try next.trim(to: configuration.maximumDynamicLoads, keeping: path)
@@ -189,7 +189,6 @@ public struct PromptSelection: Sendable {
     }
 
     package mutating func unload(_ path: String, recursive: Bool = false) throws {
-        _ = try directory.footprint(of: path)
         if selections[path] == nil {
             guard !resident.visibleNodes.contains(path), try !directory.isRequiredChild(path) else {
                 throw ActionCapabilityError.requiredNode(path)
@@ -247,6 +246,7 @@ public struct PromptSelection: Sendable {
             let tied = eligible.filter { $0.value.count == coldest }
             var sizes: [String: Int] = [:]
             if configuration.pressureTieBreak == .promptBytes, tied.count > 1 {
+                let selection = self.selection
                 for path in tied.keys {
                     sizes[path] = try directory.measure(
                         selection.removing([path]), language: language, sampledStateBytes: sampledStateBytes)

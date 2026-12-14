@@ -4,14 +4,12 @@ import FunctionContracts
 @Node(path: "", doc: "System")
 public final class SystemActions: Sendable {
     private let values: [String: String]
-    private let messenger: (any PeerMessageSending)?
     private let sleep: @Sendable (Duration) async throws -> Void
 
     public init(
-        globalValues: [String: String] = [:], messenger: (any PeerMessageSending)? = nil,
+        globalValues: [String: String] = [:],
         sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     ) {
-        self.messenger = messenger
         values = globalValues
         self.sleep = sleep
     }
@@ -47,22 +45,22 @@ public final class SystemActions: Sendable {
         return .milliseconds(Int((seconds * 1000).rounded()))
     }
 
-    @Action(name: "load")
-    public func load(_ prompt: any PromptContext, path: String) throws {
+    @Action(name: "load", route: .context)
+    public func load(@Inject(.agent.prompt) _ prompt: any PromptContext, path: String) throws {
         guard path.utf8.count <= 256 else { throw ActionArguments.ValidationError.invalidValue("path") }
         try prompt.load(path)
     }
 
-    @Action(name: "unload")
-    public func unload(_ prompt: any PromptContext, path: String, recursive: Bool?) throws {
+    @Action(name: "unload", route: .context)
+    public func unload(@Inject(.agent.prompt) _ prompt: any PromptContext, path: String, recursive: Bool?) throws {
         guard path.utf8.count <= 256, !path.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw ActionArguments.ValidationError.invalidValue("path")
         }
         try prompt.unload(path, recursive: recursive ?? false)
     }
 
-    @Action(name: "set")
-    public func set(_ prompt: any PromptContext, key: String, value: String) throws {
+    @Action(name: "set", route: .context)
+    public func set(@Inject(.agent.prompt) _ prompt: any PromptContext, key: String, value: String) throws {
         try Self.validateKey(key)
         guard value.utf8.count <= Self.maximumValueBytes else {
             throw ActionArguments.ValidationError.invalidValue("value")
@@ -70,8 +68,8 @@ public final class SystemActions: Sendable {
         try prompt.set(value, for: key)
     }
 
-    @Action(name: "unset")
-    public func unset(_ prompt: any PromptContext, key: String) throws {
+    @Action(name: "unset", route: .context)
+    public func unset(@Inject(.agent.prompt) _ prompt: any PromptContext, key: String) throws {
         try Self.validateKey(key)
         try prompt.unset(key)
     }
@@ -85,15 +83,18 @@ public final class SystemActions: Sendable {
         }
     }
 
-    @Action(name: "send", parameters: [.init("agent_id"), .init("text")])
-    public func send(_ input: any FunctionInput) async throws {
-        guard let messenger else { throw ActionExecutionError.invalidInvocation }
-        let args = ActionArguments(input.call.parameters)
-        let target = try args.requiredString("agent_id", maximumUTF8Bytes: 128)
-        let text = try args.requiredString("text", maximumUTF8Bytes: 65_536)
-        try await messenger.send(to: target, text: text, input: input)
+    // The generated Swift label is also the existing XML attribute.
+    // swift-format-ignore: AlwaysUseLowerCamelCase
+    @Action(name: "send")
+    public func send(
+        @Inject(.gateway.sender) _ gateway: any GatewayAccess,
+        agent_id target: String, text: String
+    ) async throws {
+        let args = ActionArguments(["agent_id": target, "text": text])
+        try await gateway.send(
+            to: args.requiredString("agent_id", maximumUTF8Bytes: 128),
+            text: args.requiredString("text", maximumUTF8Bytes: 65_536))
     }
-
 }
 
 /// A staged prompt mutation supplied by the owning channel, never by model arguments.

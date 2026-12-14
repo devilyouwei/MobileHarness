@@ -597,7 +597,7 @@ public final class SpeechWakeNameNode: Sendable {
         let commands = try FunctionRegistry(definitions: nodeFunctions)
         return try NodeClient(
             directory: directory, validate: {},
-            attach: { try registry.observe([$0], in: directory.root) },
+            attach: { try registry.observe([$0], in: directory) },
             invoke: { request, output in
                 guard let editorSession, !editorSession.isEmpty else { throw ActionHostError.unauthorized }
                 try Task.checkCancellation()

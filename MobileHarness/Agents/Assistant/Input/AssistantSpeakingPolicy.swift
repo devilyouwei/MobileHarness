@@ -6,8 +6,8 @@ import StorageChat
 
 extension AssistantChatWorker {
     func allowsChat() async throws -> Bool {
-        guard let promptRegistry else { return listening?.isSpeaking != false }
-        return try await promptRegistry.capabilities.node(Speech.self).read(Speech.States.speaking).enabled
+        guard promptRegistry != nil else { return listening?.isSpeaking != false }
+        return try await contextRepository.snapshot().state.speakingPolicy.enabled
     }
 
     func requireChatAdmission() async throws {

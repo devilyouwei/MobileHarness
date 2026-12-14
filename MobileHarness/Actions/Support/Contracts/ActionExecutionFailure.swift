@@ -8,6 +8,7 @@ public struct ActionExecutionFailureCode: RawRepresentable, Hashable, Sendable {
         self.rawValue = rawValue
     }
     public static let invalidArguments = Self(rawValue: "invalidArguments")
+    public static let missingDependency = Self(rawValue: "missingDependency")
     public static let handlerFailed = Self(rawValue: "handlerFailed")
     public static let timedOut = Self(rawValue: "timedOut")
     public static let cancelled = Self(rawValue: "cancelled")

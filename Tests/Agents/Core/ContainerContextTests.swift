@@ -84,7 +84,9 @@ private final class MountedStateFixture: Sendable {
         } == loaded)
 }
 
-private struct ForegroundTaskFixture: ForegroundTaskAccess {
+private final class ForegroundTaskFixture: ForegroundTaskAccess, AgentDependencies {
+    var tasks: (any ForegroundTaskAccess & AnyObject)? { self }
+
     func currentTask() async throws -> ForegroundTaskSnapshot? {
         .init(id: "task_1", goal: "Review the notes", status: "running")
     }
@@ -100,7 +102,7 @@ private struct ForegroundTaskFixture: ForegroundTaskAccess {
 
 @Test @MainActor func installedStateReadsAreIndependentOfTheRoleMount() async throws {
     let actions = ActionsContainer()
-    try actions.configure(BehaviorAssembly(capabilityModules: [TaskActionApp(tasks: ForegroundTaskFixture())]))
+    try actions.configure(BehaviorAssembly(capabilityModules: [TaskActionApp()]))
     let context = try AgentPromptRegistry(actions.installedTree())
     try context.open(session: "one")
     let startup = PromptTree.Configuration(startup: [])
@@ -109,7 +111,15 @@ private struct ForegroundTaskFixture: ForegroundTaskAccess {
         try ActionTreePrompt(view: context.existing("one", "assistant").node()).states.map {
             $0.declaration.path.description
         }.contains("Task.current") == false)
-    let initial = try await context.capabilities.directory.readState(path: "Task.current")
+    try actions.configureExecution(resources: [])
+    try actions.start()
+    let channel = try await actions.shell.register(
+        owner: .init(endpoint: "assistant", incarnation: "fixture", sessionID: "one"),
+        dependencies: .init(agent: ForegroundTaskFixture()))
+    await #expect(throws: ActionExecutionFailure.self) {
+        try await context.capabilities.directory.readState(path: "Task.current")
+    }
+    let initial = try await channel.read(TaskActionApp.Requests.States.current)
     #expect(try JSONDecoder().decode(ForegroundTaskSnapshot.self, from: initial.facts).id == "task_1")
 
     try context.tree(session: "one", role: "assistant", configuration: startup).load(path: "Task")
@@ -122,7 +132,8 @@ private struct ForegroundTaskFixture: ForegroundTaskAccess {
         try ActionTreePrompt(view: context.existing("one", "assistant").node()).states.map {
             $0.declaration.path.description
         }.contains("Task.current") == false)
-    let afterUnload = try await context.capabilities.directory.readState(path: "Task.current")
+    let afterUnload = try await channel.read(TaskActionApp.Requests.States.current)
+    try await actions.stop()
     #expect(try JSONDecoder().decode(ForegroundTaskSnapshot.self, from: afterUnload.facts).goal == "Review the notes")
 }
 
@@ -133,8 +144,8 @@ private struct ForegroundTaskFixture: ForegroundTaskAccess {
             repository: database.assistantMessages, tasks: database.assistantTasks,
             conversations: database.assistantConversations, logs: database.logs))
     let link = AssistantActionBindings()
-    let speech = SpeechActionApp(speaking: link)
-    let task = TaskActionApp(tasks: link)
+    let speech = SpeechActionApp()
+    let task = TaskActionApp()
     let actions = ActionsContainer()
     try actions.configure(BehaviorAssembly(capabilityModules: [speech, task]))
 
@@ -147,51 +158,41 @@ private struct ForegroundTaskFixture: ForegroundTaskAccess {
         context: try AgentContextRepository(
             agent: .assistant, scope: UUID().uuidString, state: AssistantContextState()),
         speakingPolicyChanges: link.speakingPolicyChanges, foregroundTaskChanges: link.foregroundTaskChanges)
-    link.bind(assistant)
     try await assistant.start()
     let speakingPath = try #require(ActionIdentifier(path: "Speech.speaking"))
     let taskPath = try #require(ActionIdentifier(path: "Task.current"))
-    let observation = try actions.observeState(paths: [speakingPath, taskPath])
+    try actions.configureExecution(resources: [])
+    try actions.start()
+    let provider = await AssistantDependencies(
+        prompt: try context.existing("conversation", "assistant"), ports: assistant.invocationPorts)
+    let channel = try await actions.shell.register(
+        owner: .init(endpoint: "assistant", incarnation: "fixture", sessionID: "conversation"),
+        dependencies: .init(agent: provider))
+    let observation = try channel.observeState(paths: [speakingPath, taskPath])
     defer { observation.cancel() }
-
-    func invocation(_ path: String, _ parameters: [String: String]) throws -> FunctionInvocation {
-        let identifier = try #require(ActionIdentifier(path: path))
-        let id = UUID().uuidString
-        return FunctionInvocation(
-            call: .init(actionPath: identifier, parameters: parameters),
-            context: .init(source: "assistant", sessionID: "conversation", inputID: id),
-            executionID: id, results: ActionReportStore(),
-            executionOwner: .init(endpoint: "assistant", incarnation: "fixture", sessionID: "conversation"))
-    }
-
-    await #expect(throws: ActionArguments.ValidationError.invalidValue("wakeCondition")) {
-        try await speech.setSpeaking(invocation("Speech.setSpeaking", ["enabled": "true", "wakeCondition": "wake"]))
-    }
-    try await speech.setSpeaking(
-        invocation("Speech.setSpeaking", ["enabled": "false", "wakeCondition": " literal:wake "]))
+    let round = try await channel.start(roundID: "control")
+    let invalid = try await round.push(Speech.setSpeaking(enabled: true, wakeCondition: "wake"))
+    await #expect(throws: NodeError.self) { try await invalid.wait() }
+    var events = try channel.listen(Speech.Events.speakingChanged).makeAsyncIterator()
+    try await round.push(Speech.setSpeaking(enabled: false, wakeCondition: " literal:wake ")).wait()
     #expect(observation.revision == 1)
-    let observedSpeech = try await context.capabilities.directory.readState(path: "Speech.speaking")
-    let policy = try JSONDecoder().decode(SpeakingPolicySnapshot.self, from: observedSpeech.facts)
+    let policy = try await channel.read(Speech.States.speaking)
+    #expect(try await events.next()?.wakeCondition == policy.wakeCondition)
     #expect(!policy.enabled && policy.wakeCondition == "literal:wake")
 
-    try await task.begin(invocation("Task.begin", ["goal": "Review the notes"]))
+    try await round.push(TaskActionApp.Requests.begin(goal: "Review the notes")).wait()
     #expect(observation.revision == 2)
     let trigger = AgentTriggerInvocation(
         ruleID: "fixture", occurrenceID: UUID(), sample: .init(time: .now, states: [:]), canStart: { true })
     #expect(try await assistant.admitTrigger(trigger) { _ in Issue.record("A user goal was still open") } == .busy)
-    await #expect(throws: ActionArguments.ValidationError.missing("previousSummary")) {
-        try await task.begin(invocation("Task.begin", ["goal": "Write a summary"]))
-    }
-    let first = try await context.capabilities.directory.readState(path: "Task.current")
+    let rejected = try await round.push(TaskActionApp.Requests.begin(goal: "Write a summary"))
+    await #expect(throws: NodeError.self) { try await rejected.wait() }
+    let first = try await channel.read(TaskActionApp.Requests.States.current)
     #expect(try JSONDecoder().decode(ForegroundTaskSnapshot.self, from: first.facts).goal == "Review the notes")
-    try await task.begin(
-        invocation(
-            "Task.begin",
-            [
-                "goal": "Write a summary", "previousSummary": "Notes reviewed",
-            ]))
+    try await round.push(TaskActionApp.Requests.begin(goal: "Write a summary", previousSummary: "Notes reviewed"))
+        .wait()
 
-    let prompt = try await context.existing("conversation", "assistant").snapshot().markdown
+    let prompt = try await context.existing("conversation", "assistant").snapshot(agent: provider).markdown
     #expect(prompt.contains("literal:wake"))
     #expect(prompt.contains("Write a summary"))
     #expect(!prompt.contains("agents.assistant"))
@@ -199,15 +200,25 @@ private struct ForegroundTaskFixture: ForegroundTaskAccess {
     #expect(archive?.tasks.first?.summary == "Notes reviewed")
     #expect(archive?.tasks.first?.status == "completed")
 
-    try await task.finish(invocation("Task.finish", ["summary": "Summary written"]))
-    let finished = try await context.capabilities.directory.readState(path: "Task.current")
+    try await round.push(TaskActionApp.Requests.finish(summary: "Summary written")).wait()
+    let finished = try await channel.read(TaskActionApp.Requests.States.current)
     #expect(try JSONDecoder().decode(ForegroundTaskSnapshot?.self, from: finished.facts) == nil)
     let ran = Mutex(false)
     #expect(try await assistant.admitTrigger(trigger) { _ in ran.withLock { $0 = true } } == .accepted)
     #expect(ran.withLock { $0 })
-    try await speech.setSpeaking(invocation("Speech.setSpeaking", ["enabled": "true"]))
-    let restoredSpeech = try await context.capabilities.directory.readState(path: "Speech.speaking")
-    let restored = try JSONDecoder().decode(SpeakingPolicySnapshot.self, from: restoredSpeech.facts)
+    try await round.push(Speech.setSpeaking(enabled: true)).wait()
+    let restored = try await channel.read(Speech.States.speaking)
+    #expect(try await round.end().results().status == .partialFailure)
+    try await actions.setForeground(false)
+    #expect(observation.isCancelled)
+    await #expect(throws: NodeError.self) { try await channel.read(Speech.States.speaking) }
+    try await actions.setForeground(true)
+    let resumed = try channel.observeState(paths: [speakingPath])
+    #expect(try await channel.read(Speech.States.speaking).enabled)
+    try await channel.close()
+    #expect(resumed.isCancelled)
+    await #expect(throws: NodeError.self) { try await channel.read(Speech.States.speaking) }
+    try await actions.stop()
     #expect(restored.enabled && restored.wakeCondition == nil)
     await assistant.stop()
     try await database.shutdown()

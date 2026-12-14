@@ -15,6 +15,14 @@ public struct ActionTagPhases: Sendable {
 
 /// Protocol-neutral callable function and intrinsic execution constraints.
 public struct ActionFunction: Sendable {
+    package private(set) var dependencies: [DependencySlot] = []
+
+    package func requiring(_ slots: [DependencySlot]) -> Self {
+        var copy = self
+        copy.dependencies = slots
+        return copy
+    }
+
     public private(set) var controlCapabilities: Set<String> = []
     public let timeout: Duration
     public private(set) var declaration: ActionDeclaration?

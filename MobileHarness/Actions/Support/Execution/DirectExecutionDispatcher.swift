@@ -31,7 +31,10 @@ public actor DirectExecutionDispatcher {
         self.admission = admission
     }
     public func execute(_ request: FunctionInvocation, owner: ExecutionOwner) async throws -> ActionCompletion {
-        try await dispatch(request, owner: owner)
+        guard request.context.source == owner.endpoint, request.context.sessionID == owner.sessionID,
+            request.executionOwner == nil || request.executionOwner == owner
+        else { throw ActionExecutionError.invalidInvocation }
+        return try await dispatch(request, owner: owner)
     }
 
     /// Local Nodes have no endpoint, inherited lease, feedback route or Agent workspace grant.
@@ -67,6 +70,7 @@ public actor DirectExecutionDispatcher {
                 do {
                     try Task.checkCancellation()
                     try admission.check()
+                    try input.checkDependencies(prepared.dependencies)
                     if let owner { try await validateScope(input, owner) }
                     let lease: ResourceLease?
                     if let owner {

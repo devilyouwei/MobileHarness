@@ -7,15 +7,7 @@ public enum SystemActionApp {
     static let summary = SystemActions.nodeDefinition.summaries["en"] ?? id
     static let commands = SystemActions.nodeDefinition.declarations()
 
-    public static var functions: [ActionFunction] {
-        functions(messenger: nil)
-    }
-
-    public static func functions(messenger: (any PeerMessageSending)?) -> [ActionFunction] {
-        SystemActions(messenger: messenger).nodeFunctions.filter {
-            $0.path != SystemActions.sendDeclaration.path || messenger != nil
-        }
-    }
+    public static var functions: [ActionFunction] { SystemActions().nodeFunctions }
 
     /// Commands that require a PromptTree transaction.
     public static let contextCommands = commands.filter { $0.route == .context }

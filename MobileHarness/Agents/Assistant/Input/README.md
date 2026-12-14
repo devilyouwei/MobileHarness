@@ -19,7 +19,7 @@ The localized input protocol shows the reply interruption marker from Assistant'
 | [AssistantSignalPreprocessor.swift](AssistantSignalPreprocessor.swift) and [AssistantSignalAdmission.swift](AssistantSignalAdmission.swift) | Signal classification, then recording of each admitted signal and start of its work. |
 | [AssistantInputBatch.swift](AssistantInputBatch.swift) | Trusted source timeline, batch text, source-line markers and input prompt access. |
 | [AssistantInputDecision.swift](AssistantInputDecision.swift) | Settings-selected Decision provider, bounded inference and interruption queue. |
-| [AssistantSpeakingPolicy.swift](AssistantSpeakingPolicy.swift) | Reads `Speech.speaking` and applies the typed policy to listening and conversation persistence. |
+| [AssistantSpeakingPolicy.swift](AssistantSpeakingPolicy.swift) | Reads the Assistant policy and applies the typed policy to listening and conversation persistence. |
 | [AssistantSpeechInterruption.swift](AssistantSpeechInterruption.swift) | Holds the worker's private speech-interruption data and handles VAD progress, playback feedback, watchdogs and cleanup settlement. |
 | [AssistantInterrupt.swift](AssistantInterrupt.swift) | Application and runtime interruption target, Signal and result. |
 | [ListeningControl.swift](ListeningControl.swift) and [ListeningCoordinator.swift](ListeningCoordinator.swift) | Private conversation gate, quiet episodes, judgment scheduling and release. |
@@ -78,7 +78,7 @@ For each onset, the VAD and ASR Signals carry the oldest capture time of its pre
 
 ### `speaking` and `quiet`
 
-Assistant reads the committed `Speech.speaking` State through the Actions interface. Speech accepts model-directed changes through `Speech.setSpeaking`. PlatformKit and SpeechPerception own the physical duplex policy.
+Assistant reads its committed policy from the role repository. The same record supplies its Channel-scoped `Speech.speaking` State. Speech accepts model-directed changes through `Speech.setSpeaking`. PlatformKit and SpeechPerception own the physical duplex policy.
 
 While the gate is false, the selected Decision handles nonempty final ASR and local text. The default prompt considers an invitation to speak. An explicit condition uses a JSON request with the condition and latest sentence. The exact phrase following `literal:` becomes a requirement in that request. A newer utterance or changed condition retires the previous judgment. A current positive result writes `true`, clears the condition and admits the same input once. Negative results and failures preserve quiet. Three consecutive failures are reported once. Judgment evidence goes to [listening_dialogs](../../../Storage/Database/ListeningDialogs/README.md).
 

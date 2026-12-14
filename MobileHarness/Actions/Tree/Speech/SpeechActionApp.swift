@@ -89,7 +89,6 @@ final class SpeechRuntime: Sendable {
 public final class SpeechActionApp: CapabilityModule, CompiledActionApp {
 
     static func bind(
-        speaking: (any SpeakingPolicyAccess)?,
         ui: UIContainer?,
         listening: (any SpeechListeningCapability)?,
         playback: any SpeechPlaybackCapability,
@@ -100,7 +99,7 @@ public final class SpeechActionApp: CapabilityModule, CompiledActionApp {
             SpeechActionApp.self,
             [
                 SpeechActionApp(
-                    speaking: speaking, detection: ui.map { SpeechDetection(ui: $0) },
+                    detection: ui.map { SpeechDetection(ui: $0) },
                     listener: SpeechListener(listening: listening),
                     player: SpeechPlayer(playback: playback),
                     nativeGesture: listeningGesture,
@@ -116,20 +115,19 @@ public final class SpeechActionApp: CapabilityModule, CompiledActionApp {
     func applied(_ policy: SpeechActions.ListeningPolicy) { listeningChanged.emit(policy) }
     public var appEvents: [BoundNodeEvent] {
         guard let events else { return [] }
-        return nodeEvents + detection.nodeEvents + playback.nodeEvents + events.recognition.nodeEvents
+        return nodeEvents.filter { $0.path != Speech.Events.speakingChanged.path } + detection.nodeEvents
+            + playback.nodeEvents + events.recognition.nodeEvents
             + events.synthesis.nodeEvents
     }
     @State(name: "status")
     public var status: SpeechStatus { events?.runtime.status ?? .init() }
 
-    private let policy: (any SpeakingPolicyAccess)?
     private let detection: SpeechDetectionNode
     private let listenerSource: SpeechListener?
     private let playback: SpeechPlaybackNode
     private let nativeGesture: (any SpeechListeningGestureCapability)?
     private let nativeDetection: (any AudioDetectionCapability)?
     init(
-        speaking: (any SpeakingPolicyAccess)? = nil,
         detection: SpeechDetection? = nil,
         listener: SpeechListener? = nil,
         player: SpeechPlayer? = nil,
@@ -137,7 +135,6 @@ public final class SpeechActionApp: CapabilityModule, CompiledActionApp {
         nativeDetection: (any AudioDetectionCapability)? = nil, events: SpeechEventNodes? = nil
     ) {
         self.events = events
-        self.policy = speaking
         self.detection = events?.detection ?? SpeechDetectionNode(source: detection)
         events?.detection.bind(detection)
         self.listenerSource = listener
@@ -158,7 +155,6 @@ public final class SpeechActionApp: CapabilityModule, CompiledActionApp {
     public var definitions: [ActionFunction] {
         nodeFunctions.filter { function in
             switch function.path.function {
-            case "setSpeaking": return policy != nil
             case "setListening", "update": return listenerSource != nil
             default: return true
             }
@@ -194,8 +190,7 @@ public final class SpeechActionApp: CapabilityModule, CompiledActionApp {
         nodeStates.compactMap { state in
             if state.declaration.path == Self.statusState.declaration.path { return events == nil ? nil : state }
             if state.declaration.path == Self.speakingState.declaration.path {
-                guard let policy else { return nil }
-                return policy.speakingPolicyChanges.map { state.observing($0) } ?? state
+                return state
             }
             return listenerSource == nil ? nil : state
         }
@@ -215,20 +210,15 @@ public final class SpeechActionApp: CapabilityModule, CompiledActionApp {
             .init(name: "wakeCondition", doc: "", type: .optional(.string)),
         ]))
     public func speaking() async throws -> SpeakingPolicySnapshot {
-        guard let policy else { throw ActionExecutionError.invalidInvocation }
-        return try await policy.speakingPolicy()
+        throw DependencySlot.speaking.missing
     }
 
-    @Action(
-        name: "setSpeaking", parameters: [.init("enabled", type: .boolean), .init("wakeCondition", required: false)])
-    public func setSpeaking(_ input: any FunctionInput) async throws {
-        guard let policy else { throw ActionExecutionError.invalidInvocation }
-        let args = ActionArguments(input.call.parameters)
-        let enabled = try args.argument("enabled", as: Bool.self)
-        let condition = try SpeakingPolicyTransition.wakeCondition(
-            input.call.parameters["wakeCondition"], enabled: enabled)
-        try await policy.setSpeaking(enabled: enabled, wakeCondition: condition, input: input)
-        speakingChanged.emit(.init(enabled: enabled, wakeCondition: condition))
+    @Action(name: "setSpeaking")
+    public func setSpeaking(
+        @Inject(.agent.speaking) _ policy: any SpeakingAccess, enabled: Bool, wakeCondition: String?
+    ) async throws {
+        let condition = try SpeakingPolicyTransition.wakeCondition(wakeCondition, enabled: enabled)
+        try await policy.set(enabled: enabled, wakeCondition: condition)
     }
 
     @State(

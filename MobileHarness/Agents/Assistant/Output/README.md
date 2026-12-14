@@ -27,7 +27,7 @@ Action terminals update live playback and evidence as they arrive. The Shell joi
 | File | Responsibility |
 | --- | --- |
 | [AssistantChatEmission.swift](AssistantChatEmission.swift) | Output collection, Action and native Tool emission, playback, failures and runtime events. |
-| [AssistantPromptBinding.swift](AssistantPromptBinding.swift) | Prepares frozen declarations, supplies the live role prompt at Channel registration and logs command outcomes. XML commands enter the same Action stream as business calls. |
+| [AssistantPromptBinding.swift](AssistantPromptBinding.swift) | Prepares frozen declarations, supplies the role prompt and optional invocation ports at Channel registration and logs command outcomes. XML commands enter the same Action stream as business calls. |
 | [AssistantGenerationTransport.swift](AssistantGenerationTransport.swift) | Ordered output reader, bounded native execution slots and per-round seals. |
 | [AssistantToolReceipts.swift](AssistantToolReceipts.swift) | Matches direct completions to their originating call and routes independent volume receipts or round feedback. |
 | [SpeechPlaybackFailure.swift](SpeechPlaybackFailure.swift) | Adapts playback failures after cleanup. |

@@ -1,6 +1,27 @@
 import Foundation
 import Synchronization
 
+public enum ActionSchedulingError: Error, Equatable, Sendable {
+    case unavailable
+    case feedbackAlreadyBound
+    case resultDeliveryFailed(executionID: String, path: String, state: String)
+    case cleanupUnconfirmed
+    case resultCapacityExceeded
+    case channelCapacityExceeded(String)
+    case rootChannelUnavailable
+    case rootChannelCapacityExceeded
+    case channelCountExceeded
+    case inputCapacityExceeded
+    case directCapacityExceeded
+    case inputSessionMismatch
+    case inputClosing
+    case duplicateFinish
+    case shutdown
+    case invalidSchedule
+    case scopeActionLimitExceeded
+    case groupLimitExceeded
+}
+
 public enum CallScope: String, Codable, Sendable {
     case start, end
 }
@@ -71,17 +92,17 @@ public struct ScheduledAction: Sendable {
     package var roundResults: RoundResults?
     public let scope: CallScope?
     public var channel: String { call.actionPath.nodePath }
-    public let execution: FunctionInvocation
+    public package(set) var execution: FunctionInvocation
     public var executionID: String { execution.executionID }
     public let envelope: ExecutionEnvelope
     public var call: FunctionRequest { execution.call }
     public var results: any FunctionReporting { execution.results }
     public var owner: ExecutionOwner? { execution.executionOwner }
     public let feedback: ActionFeedback
-    public let lease: ResourceLease?
+    public private(set) var lease: ResourceLease?
     public private(set) var rootChannelID: UUID?
     public let admissionTicket: ActionAdmissionTicket
-    public let prepared: PreparedAction?
+    public private(set) var prepared: PreparedAction?
     public init(
         envelope: ExecutionEnvelope, call: FunctionRequest,
         executionID: String = UUID().uuidString, owner: ExecutionOwner? = nil,
@@ -111,13 +132,10 @@ public struct ScheduledAction: Sendable {
     }
 
     public func preparing(_ ticket: PreparedAction, lease: ResourceLease? = nil) throws -> Self {
-        var copy = try Self(
-            envelope: envelope, call: call, executionID: executionID,
-            owner: owner, feedback: feedback, lease: lease ?? self.lease, prepared: ticket, results: execution.results,
-            scope: scope,
-            admissionTicket: admissionTicket)
-        copy.rootChannelID = rootChannelID
-        copy.roundResults = roundResults
+        guard lease.map({ $0.owner == owner }) ?? true else { throw ActionExecutionError.invalidInvocation }
+        var copy = self
+        copy.prepared = ticket
+        if let lease { copy.lease = lease }
         return copy
     }
 }

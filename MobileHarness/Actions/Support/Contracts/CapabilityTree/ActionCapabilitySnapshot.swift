@@ -83,11 +83,13 @@ extension ActionCapabilityDirectory {
     @MainActor package func snapshot(
         _ selection: ActionCapabilitySelection, view: ActionCapabilityView, language: String,
         translations: [String: ActionTranslation] = [:], globalState: [String: String],
-        options: ActionTreePrompt.Options = .init(), maximumBytes: Int = .max
+        options: ActionTreePrompt.Options = .init(), maximumBytes: Int = .max,
+        reader: (@MainActor (BoundAppState) async throws -> MultimodalContextSnapshot)? = nil
     ) async throws -> ActionCapabilitySnapshot {
         var options = options
         options.measureStateBytes = true
-        let prompt = try await ActionTreePrompt.sampled(view: view, maximumBytes: maximumBytes, options: options)
+        let prompt = try await ActionTreePrompt.sampled(
+            view: view, maximumBytes: maximumBytes, options: options, reader: reader)
         return ActionCapabilitySnapshot(
             directory: self, selection: selection, language: language, view: view, prompt: prompt,
             translations: translations, globalState: globalState, options: options, maximumBytes: maximumBytes)

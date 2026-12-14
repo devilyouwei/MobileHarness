@@ -119,7 +119,7 @@ System message 0: role (with name) → input format → output format (lexical r
 
 Implemented as designed. Interfaces and files:
 
-- Actions: `ActionTreePrompt` (`CapabilityTree/ActionTreePrompt.swift`, with `ActionTreeMedia`), `ActionShellPrompt` (`Composition/ActionPrompts.swift`), `ActionCallLimits` (`Support/Contracts/Config.swift`). State reader values moved to `Support/Contracts/ActionStateSnapshot.swift`. The prompt source is `Support/Shell/ShellPrompt.*.md`, compiled by the existing index plugin.
+- Actions: `ActionTreePrompt` (`CapabilityTree/ActionTreePrompt.swift`, with `ActionTreeMedia`), `ActionShellPrompt` ([current renderer](../../../MobileHarness/Actions/Support/ActionShellPrompt.swift)), `ActionCallLimits` (`Support/Contracts/Config.swift`). State reader values moved to `Support/Contracts/ActionStateSnapshot.swift`. The prompt source is `Support/Shell/ShellPrompt.*.md`, compiled by the existing index plugin.
 - Agents: `AgentPromptRegistry` (`Support/Context/AgentPromptRegistry.swift`), `AgentChatContextBuilder.actionTreeProjection`, the observation helpers, and the four call-bound sites using `ActionCallLimits.callsPerScope`. `AssistantModelContext.systemPrompt` ends with the Shell guide; `executeRound` appends the tree directly after it.
 - Text: the System Instructions keep `load`, `set`, `unset`, `send` and `unload`; `wait` and call syntax moved to the Shell guide; the `wait` catalog entries point to it. `OutputProtocol.*` keeps only lexical rules.
 

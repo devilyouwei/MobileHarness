@@ -36,33 +36,21 @@ public enum CooperativeExecution {
                 try await Task.sleep(for: timeout)
                 return .deadline
             }
-            defer { group.cancelAll() }
-            let first: Event<Value>
-            do {
-                guard let event = try await group.next() else { throw CancellationError() }
-                first = event
-            } catch {
-                group.cancelAll()
-                var returned: Result<Value, any Error>?
-                while let event = try? await group.next() {
-                    if case .completed(let result) = event { returned = result }
-                }
-                if let returned, preservesFailure(returned) { return .completed(returned) }
-                throw error
-            }
+            // Only the timer can throw. If it wins, the single remaining child is the handler.
+            let first = await group.nextResult()
             group.cancelAll()
-            switch first {
-            case .completed(let result):
+            guard let first else { throw CancellationError() }
+            if case .success(.completed(let result)) = first {
                 if !preservesFailure(result) { try Task.checkCancellation() }
                 return .completed(result)
-            case .deadline:
-                var returned: Result<Value, any Error>?
-                while let event = try? await group.next() {
-                    if case .completed(let result) = event { returned = result }
-                }
-                try Task.checkCancellation()
-                return .timedOut(returned)
             }
+            guard case .completed(let returned) = try await group.next() else { throw CancellationError() }
+            if case .failure(let error) = first {
+                if preservesFailure(returned) { return .completed(returned) }
+                throw error
+            }
+            try Task.checkCancellation()
+            return .timedOut(returned)
         }
     }
 }

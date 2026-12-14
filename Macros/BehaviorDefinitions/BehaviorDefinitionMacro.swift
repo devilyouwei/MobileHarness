@@ -30,18 +30,41 @@ private struct InstanceArguments {
     var requiredKeys: [String] = []
     var usesContext = false
     var usesPrompt = false
+    var injections: [String] = []
+    var needsInvocation: Bool { usesContext || (!injections.isEmpty && !usesPrompt) }
+    var requirements: String {
+        guard !injections.isEmpty else { return "" }
+        let slots = injections.map { "InjectionPaths" + $0 + ".slot" }.joined(separator: ", ")
+        return ".requiring([\(slots)])"
+    }
+
+    static func injection(_ param: FunctionParameterSyntax) -> AttributeSyntax? {
+        param.attributes.compactMap { $0.as(AttributeSyntax.self) }.first {
+            $0.attributeName.trimmedDescription == "Inject"
+        }
+    }
 
     init(_ method: FunctionDeclSyntax) throws {
         let params = method.signature.parameterClause.parameters
+        if let action = method.attributes.compactMap({ $0.as(AttributeSyntax.self) }).first(where: {
+            $0.attributeName.trimmedDescription == "Action"
+        }), case .argumentList(let options) = action.arguments,
+            let route = options.first(where: { $0.label?.text == "route" })
+        {
+            guard [".context", ".scheduled"].contains(route.expression.trimmedDescription) else {
+                throw StateMacroError("Use a literal Action route.")
+            }
+            usesPrompt = route.expression.trimmedDescription == ".context"
+        }
         takesInput = !params.isEmpty
-        if params.count == 1, let first = params.first,
+        if params.count == 1, let first = params.first, Self.injection(first) == nil,
             ["any FunctionInput", "FunctionInput"].contains(first.type.trimmedDescription)
         {
             declaration = "[]"
             invocation = (first.firstName.text == "_" ? "" : first.firstName.text + ": ") + "input"
             return
         }
-        if params.count == 1, let first = params.first,
+        if params.count == 1, let first = params.first, Self.injection(first) == nil,
             first.type.trimmedDescription.replacingOccurrences(of: " ", with: "") == "[String:String]"
         {
             declaration = "[]"
@@ -56,16 +79,23 @@ private struct InstanceArguments {
             let key = label == "_" ? param.secondName?.text ?? "" : label
             let type = param.type.trimmedDescription
             let prefix = label == "_" ? "" : label + ": "
+            if let attribute = Self.injection(param) {
+                guard case .argumentList(let options) = attribute.arguments, options.count == 1,
+                    let argument = options.first, argument.label == nil,
+                    let leaf = argument.expression.as(MemberAccessExprSyntax.self),
+                    let provider = leaf.base?.as(MemberAccessExprSyntax.self), provider.base == nil,
+                    param.defaultValue == nil, type.hasPrefix("any "), !type.hasSuffix("?")
+                else { throw StateMacroError("Use @Inject(.provider.property) with a required protocol.") }
+                let path = "." + provider.declName.baseName.text + "." + leaf.declName.baseName.text
+                guard !injections.contains(path) else { throw StateMacroError("Duplicate injection: \(path)") }
+                injections.append(path)
+                args.append(prefix + "try injection.require(InjectionPaths" + path + ")")
+                continue
+            }
             if ["any FunctionInput", "FunctionInput"].contains(type) {
                 guard !usesContext else { throw StateMacroError("Only one FunctionInput can be injected.") }
                 usesContext = true
                 args.append(prefix + "input")
-                continue
-            }
-            if type == "any PromptContext" {
-                guard !usesPrompt else { throw StateMacroError("Only one PromptContext can be injected.") }
-                usesPrompt = true
-                args.append(prefix + "prompt")
                 continue
             }
             if type == "ActionExecutionContext" {
@@ -114,7 +144,11 @@ public struct BehaviorDefinitionMacro: PeerMacro {
         let args = try InstanceArguments(function)
         let inferred = args.declaration
         let route = args.usesPrompt ? ".routed(.context)" : ""
-        if args.usesPrompt && (args.usesContext || function.signature.effectSpecifiers?.asyncSpecifier != nil) {
+        if args.usesPrompt
+            && (args.usesContext || args.injections.isEmpty
+                || function.signature.effectSpecifiers?.asyncSpecifier != nil
+                || ["start", "end", "pause", "resume"].contains(where: { values[$0] != nil }))
+        {
             throw StateMacroError("Prompt commands require a synchronous, isolated transaction.")
         }
         let callbacks = ["start", "end", "pause", "resume"].filter { values[$0] != nil }
@@ -141,15 +175,20 @@ public struct BehaviorDefinitionMacro: PeerMacro {
             resolvingResources: \(values["resolvingResources"] ?? "nil"), dynamicTimeout: \(values["dynamicTimeout"] ?? "nil")\(phaseArgument.isEmpty ? "" : ", " + String(phaseArgument.dropLast(2)))
             """
         var adapters: [DeclSyntax] = []
-        if !args.keys.isEmpty || args.usesPrompt {
+        if !args.keys.isEmpty || !args.injections.isEmpty {
             guard values["parameters"] == nil else {
                 throw StateMacroError("Typed Action parameters are declared by the Swift signature.")
             }
             let input =
-                args.usesContext
+                args.needsInvocation
                 ? "_ input: any FunctionInput"
                 : "_ arguments: ActionArguments" + (args.usesPrompt ? ", prompt: any PromptContext" : "")
-            let setup = args.usesContext ? "let arguments = ActionArguments(input.call)" : ""
+            let setup = args.needsInvocation ? "let arguments = ActionArguments(input.call)" : ""
+            let injection =
+                args.injections.isEmpty
+                ? ""
+                : "let injection = " + (args.usesPrompt ? "PromptInjection(prompt)" : "ScheduledInjection(input)")
+                    + "; defer { injection.invalidate() }"
             let isAsync = function.signature.effectSpecifiers?.asyncSpecifier != nil
             let effects = (isAsync ? "async " : "") + "throws"
             let call =
@@ -161,6 +200,7 @@ public struct BehaviorDefinitionMacro: PeerMacro {
                     stringLiteral: """
                         func \(name)FromArguments(\(input)) \(effects) \(result) {
                             \(setup)
+                            \(injection)
                             try arguments.validateAllowedKeys([\(args.keys.joined(separator: ", "))], required: [\(args.requiredKeys.joined(separator: ", "))])
                             return \(call)self.\(name)(\(args.invocation))
                         }
@@ -178,13 +218,13 @@ public struct BehaviorDefinitionMacro: PeerMacro {
             DeclSyntax(
                 stringLiteral: """
                     public static func \(name)Definition(\(phaseParameter)handler: @escaping ActionHandler) -> ActionFunction {
-                        return ActionFunction(\(metadata), handler: handler)\(controls)
+                        return ActionFunction(\(metadata), handler: handler)\(controls)\(args.requirements)
                     }
                     """),
             DeclSyntax(
                 stringLiteral: """
                     public static func \(name)Definition(\(phaseParameter)completing handler: @escaping ActionCompletionHandler) -> ActionFunction {
-                        return ActionFunction(\(metadata), completing: handler)\(controls)
+                        return ActionFunction(\(metadata), completing: handler)\(controls)\(args.requirements)
                     }
                     """),
         ]
@@ -421,7 +461,9 @@ private struct RequestFactory {
         } else {
             for parameter in method.signature.parameterClause.parameters {
                 let type = parameter.type.trimmedDescription
-                if type.hasSuffix("FunctionInput") || type == "any PromptContext" || type == "ActionExecutionContext" {
+                if InstanceArguments.injection(parameter) != nil || type.hasSuffix("FunctionInput")
+                    || type == "ActionExecutionContext"
+                {
                     continue
                 }
                 let key = parameter.firstName.text == "_" ? parameter.secondName?.text ?? "" : parameter.firstName.text
@@ -530,10 +572,10 @@ public struct NodeMacro: MemberMacro {
                 let name = method.name.text
 
                 let call: String
-                if args.keys.isEmpty {
+                if args.keys.isEmpty && args.injections.isEmpty {
                     call = "try await self.\(name)(\(args.invocation))"
                 } else {
-                    let source = args.usesContext ? "input" : "ActionArguments(input.call)"
+                    let source = args.needsInvocation ? "input" : "ActionArguments(input.call)"
                     call = "try await self.\(name)FromArguments(\(source))"
                 }
                 let returnsVoid = ["Void", "()"].contains(

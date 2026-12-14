@@ -1,3 +1,4 @@
+/// Host-owned inputs required to assemble the installed Apps.
 @MainActor
 public struct ActionAssemblyRequest<
     Conversations: Sendable, Failures: Sendable, Artifacts: Sendable, Conversation: Sendable
@@ -9,16 +10,11 @@ public struct ActionAssemblyRequest<
     public let maintenance: ActionMaintenancePorts<Artifacts>
     public let summarizeTitle: @Sendable (Conversation) async throws -> String
     public let titlePositions: @Sendable (Int) -> [Int]
-    public let foregroundTasks: (any ForegroundTaskAccess)?
-    public let speaking: (any SpeakingPolicyAccess)?
-    public let messenger: (any PeerMessageSending)?
     public init(
         sessionID: String, manualMotorControllers: Set<String> = [], conversations: Conversations,
         failures: Failures, maintenance: ActionMaintenancePorts<Artifacts>,
         summarizeTitle: @escaping @Sendable (Conversation) async throws -> String,
-        titlePositions: @escaping @Sendable (Int) -> [Int], foregroundTasks: (any ForegroundTaskAccess)? = nil,
-        speaking: (any SpeakingPolicyAccess)? = nil,
-        messenger: (any PeerMessageSending)? = nil
+        titlePositions: @escaping @Sendable (Int) -> [Int]
     ) {
         self.manualMotorControllers = manualMotorControllers
         self.sessionID = sessionID
@@ -27,8 +23,30 @@ public struct ActionAssemblyRequest<
         self.maintenance = maintenance
         self.summarizeTitle = summarizeTitle
         self.titlePositions = titlePositions
-        self.foregroundTasks = foregroundTasks
-        self.speaking = speaking
-        self.messenger = messenger
+    }
+}
+
+/// Typed native controls returned alongside the configured host capabilities.
+@MainActor
+public struct ActionUIFacades<Camera, History, Resources, Bluetooth, Settings, ResourceOperations> {
+    public let camera: Camera
+    public let history: History
+    public let resources: Resources
+    public let bluetooth: Bluetooth
+    public let settings: Settings
+    public let resourceOperations: ResourceOperations
+    public let resourcesPresented: @MainActor () -> Void
+    public init(
+        camera: Camera, history: History, resources: Resources, bluetooth: Bluetooth, settings: Settings,
+        resourceOperations: ResourceOperations,
+        resourcesPresented: @escaping @MainActor () -> Void
+    ) {
+        self.camera = camera
+        self.history = history
+        self.resources = resources
+        self.bluetooth = bluetooth
+        self.settings = settings
+        self.resourceOperations = resourceOperations
+        self.resourcesPresented = resourcesPresented
     }
 }

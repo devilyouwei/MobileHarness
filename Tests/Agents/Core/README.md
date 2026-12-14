@@ -24,7 +24,7 @@ PromptTreeTests also covers typed System commands, shared references across inde
 
 ContextCommandTests verifies that the Actions declaration drives normal XML resolution and that a context command changes only its role's selection. It covers paired-group rejection, isolation across roles, declared scheduling channels and the Task and Speech transition contracts.
 
-AgentTriggerRuntimeTests uses fake time and observable Actions States to verify timed evaluation, bounded busy retries, compound predicates, and occurrence identity. ContainerContextTests checks production Speech and Task notifications and typed Assistant admission while a user goal is open.
+AgentTriggerRuntimeTests uses fake time and observable States resolved by an Actions directory to verify timed evaluation, bounded busy retries, compound predicates, and occurrence identity. ContainerContextTests checks private Speech and Task reads, Channel observations, observer cleanup on suspension and close, and typed Assistant admission while a user goal is open.
 
 ContainerContextTests builds a production Actions capability directory for AgentPromptRegistry. It checks sampling across load and unload, startup residency per role, direct Task.current reads regardless of selection, unknown roles, session closure and stale publications after reopening.
 

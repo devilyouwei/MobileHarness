@@ -85,6 +85,20 @@ extension ActionTreePrompt {
 }
 
 @Suite struct ActionCapabilityDirectoryTests {
+    @Test func overlappingSelectionsMatchIndependentFootprints() throws {
+        let directory = try ActionCapabilityDirectory(root: WindowDirectory().tree(required: ["Window"]))
+        let paths = ["UI.Window.resize", "UI", "UI.Window", "UI.Toast.visible", "UI.Window.focus"]
+        var expected = try directory.footprint(of: "")
+        for path in paths { expected.formUnion(try directory.footprint(of: path)) }
+        #expect(try directory.footprint(of: ActionCapabilitySelection(paths)) == expected)
+        #expect(try directory.isRequiredChild("UI.Window"))
+        #expect(try !directory.isRequiredChild("UI"))
+        #expect(try !directory.isRequiredChild(""))
+        #expect(throws: ActionCapabilityError.unknownNode("UI.Missing")) {
+            try directory.isRequiredChild("UI.Missing")
+        }
+    }
+
     @Test func loadingFlatAppExposesAllDirectMembersWithoutAnIntermediateModule() throws {
         let read = ActionDeclaration(path: .init(domain: "Notes", module: "", function: "read"), doc: "Read a note.")
         let titles = ReadOnlyAppState<Void>(

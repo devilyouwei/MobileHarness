@@ -3,23 +3,12 @@ import FunctionContracts
 
 @Node(path: "Task", doc: "Task")
 public final class TaskActionApp: CapabilityModule, CompiledActionApp {
-    static func bind(
-        foregroundTasks: (any ForegroundTaskAccess)?
-    ) -> ActionAppBinding {
-        guard let tasks = foregroundTasks else { return .init(TaskActionApp.self, []) }
-        return .init(TaskActionApp.self, [TaskActionApp(tasks: tasks)])
+    static func bind() -> ActionAppBinding {
+        .init(TaskActionApp.self, [TaskActionApp()])
     }
-
-    private let tasks: any ForegroundTaskAccess
-    init(tasks: any ForegroundTaskAccess) { self.tasks = tasks }
 
     public var definitions: [ActionFunction] { nodeFunctions }
-    public var appStates: [BoundAppState] {
-        guard let source = tasks.foregroundTaskChanges else { return nodeStates }
-        return nodeStates.map { state in
-            state.declaration.path.function == "current" ? state.observing(source) : state
-        }
-    }
+    public var appStates: [BoundAppState] { nodeStates }
 
     @State(
         name: "current",
@@ -30,27 +19,26 @@ public final class TaskActionApp: CapabilityModule, CompiledActionApp {
                 .init(name: "status", doc: "", type: .string),
             ])))
     public func current() async throws -> MultimodalContextSnapshot {
-        try await ActionStateProjection.snapshot(tasks.currentTask())
+        throw DependencySlot.tasks.missing
     }
 
-    @Action(name: "begin", parameters: [.init("goal"), .init("previousSummary", required: false)])
-    public func begin(_ input: any FunctionInput) async throws {
-        let args = ActionArguments(input.call.parameters)
-        let goal = try args.requiredString("goal", maximumUTF8Bytes: 4096)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+    @Action(name: "begin")
+    public func begin(
+        @Inject(.agent.tasks) _ tasks: any TaskAccess, goal: String, previousSummary: String?
+    ) async throws {
+        let goal = try Self.validated(goal, key: "goal")
         guard goal.utf8.count <= 1024 else { throw ActionArguments.ValidationError.invalidValue("goal") }
-        let previousSummary =
-            input.call.parameters["previousSummary"] == nil
-            ? nil
-            : try args.requiredString("previousSummary", maximumUTF8Bytes: 4096)
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-        try await tasks.beginTask(goal: goal, previousSummary: previousSummary, input: input)
+        try await tasks.begin(
+            goal: goal, previousSummary: previousSummary.map { try Self.validated($0, key: "previousSummary") })
     }
 
-    @Action(name: "finish", parameters: [.init("summary")])
-    public func finish(_ input: any FunctionInput) async throws {
-        let summary = try ActionArguments(input.call.parameters).requiredString("summary", maximumUTF8Bytes: 4096)
+    @Action(name: "finish")
+    public func finish(@Inject(.agent.tasks) _ tasks: any TaskAccess, summary: String) async throws {
+        try await tasks.finish(summary: Self.validated(summary, key: "summary"))
+    }
+
+    private static func validated(_ value: String, key: String) throws -> String {
+        try ActionArguments([key: value]).requiredString(key, maximumUTF8Bytes: 4096)
             .trimmingCharacters(in: .whitespacesAndNewlines)
-        try await tasks.finishTask(summary: summary, input: input)
     }
 }

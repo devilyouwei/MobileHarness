@@ -40,7 +40,7 @@ public struct EventStream<Value: Sendable>: AsyncSequence, Sendable {
     }
     fileprivate let stream: Queue
     fileprivate let finish: @Sendable () -> Void
-    var validate: (@Sendable () throws -> Void)?
+    package var validate: (@Sendable () throws -> Void)?
     public func makeAsyncIterator() -> AsyncIterator { .init(base: stream.makeAsyncIterator(), validate: validate) }
     public func cancel() { finish() }
 }
@@ -79,7 +79,7 @@ public final class Event<Value: Sendable>: Sendable {
         return { [weak self] in self?.sinks.withLock { $0?[id] = nil } }
     }
 
-    fileprivate func subscribe<T: Sendable>(_ transform: @escaping @Sendable (Value) -> T) throws -> EventStream<T> {
+    package func subscribe<T: Sendable>(_ transform: @escaping @Sendable (Value) -> T) throws -> EventStream<T> {
         let policy: EventStream<T>.Queue.Continuation.BufferingPolicy
         switch key.delivery {
         case .latest: policy = .bufferingNewest(1)
@@ -98,12 +98,15 @@ public final class Event<Value: Sendable>: Sendable {
         return EventStream(stream: stream, finish: { continuation.finish() })
     }
 
-    fileprivate func close() {
+    fileprivate func close() { finishSubscribers(permanently: true) }
+
+    func finishSubscribers(permanently: Bool = false) {
         let pending = sinks.withLock { state in
-            defer { state = nil }
-            return state
+            guard let current = state else { return [UUID: Sink]() }
+            state = permanently ? nil : [:]
+            return current
         }
-        for sink in pending?.values ?? [:].values { sink.finish() }
+        for sink in pending.values { sink.finish() }
     }
 
     deinit { close() }
@@ -134,26 +137,25 @@ public struct BoundNodeEvent: Sendable {
 }
 
 extension ActionCapabilityNode {
-    fileprivate func event(at address: String) throws -> BoundNodeEvent {
-        guard let id = ActionIdentifier(path: address) else { throw NodeEventError.unknown(address) }
+    fileprivate func event(at id: ActionIdentifier) throws -> BoundNodeEvent {
         var owner = self
         while owner.path != id.nodePath {
             guard
                 let child = owner.children.first(where: {
                     id.nodePath == $0.path || id.nodePath.hasPrefix($0.path + ".")
                 })
-            else { throw NodeEventError.unknown(address) }
+            else { throw NodeEventError.unknown(id.description) }
             owner = child
         }
         guard let event = owner.events.first(where: { $0.path == id }) else {
-            throw NodeEventError.unknown(address)
+            throw NodeEventError.unknown(id.description)
         }
         return event
     }
 
     public func listen<N, T>(_ key: NodeEventKey<N, T>) throws -> EventStream<T> {
         let address = key.path.description
-        let binding = try event(at: address)
+        let binding = try event(at: key.path)
         guard let source = binding.source as? Event<T> else {
             throw NodeEventError.typeMismatch(address)
         }
@@ -161,7 +163,8 @@ extension ActionCapabilityNode {
     }
 
     package func listen(_ address: String) throws -> EventStream<any Sendable> {
-        try event(at: address).erased()
+        guard let id = ActionIdentifier(path: address) else { throw NodeEventError.unknown(address) }
+        return try event(at: id).erased()
     }
 }
 
@@ -177,7 +180,7 @@ public struct EventSelection<Output: Sendable>: Sendable {
         let address = key.path.description
         path = address
         connect = { node, continuation in
-            guard let source = try node.event(at: address).source as? Event<T> else {
+            guard let source = try node.event(at: key.path).source as? Event<T> else {
                 throw NodeEventError.typeMismatch(address)
             }
             return try source.attach(

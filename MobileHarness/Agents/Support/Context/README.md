@@ -15,7 +15,7 @@ Agents keeps workflow data and history in role repositories. AgentPromptRegistry
 
 ## Prompt selection
 
-Role workflows read installed Nodes with typed State keys. Prompt selection controls publication only. Package fixtures can inspect the underlying directory.
+Role workflows read shared State through typed Nodes. During publication, AgentPromptRegistry passes the matching AgentDependencies to PromptTree so Task.current and Speech.speaking sample the role’s own records. The publication retains no service references. Prompt selection controls publication only. Package fixtures can inspect the underlying directory.
 
 AgentPromptRegistry.tree returns the live PromptTree for a role and session generation. The authenticated producer supplies its binding when the router opens the root Channel. System commands commit to that instance. Direct callers use the instance for GlobalState. Closing or replacing the role invalidates its old tree and publications without invalidating other roles or shared Nodes.
 

@@ -559,8 +559,7 @@ if 'CapabilityModules.install(bindings)' not in host_assembly or 'func builtIn('
     errors.append('Install compiled App bindings through the validated catalog')
 if 'CapabilityCatalog(modules:' not in assembly or 'FunctionRegistry(definitions: catalog.definitions)' not in assembly or 'exposed(as: [.tool])' not in assembly or 'BehaviorProtocolBindings.bind' not in assembly:
     errors.append('BehaviorAssembly must project both routes from one business-domain catalog')
-policy_binding = (actions_root / 'Composition/BehaviorProtocolBindings.swift').read_text()
-if any(re.search(rf'\b{re.escape(entry.stem)}\b', policy_binding) for entry in tree_root.rglob('*ActionApp.swift')):
+if any(re.search(rf'\b{re.escape(entry.stem)}\b', assembly) for entry in tree_root.rglob('*ActionApp.swift')):
     errors.append('Tool result policies must be discovered without naming concrete Apps in the binder')
 navigation_observer = (tree_root / 'UI/Navigation/UINavigationObservation.swift').read_text()
 if re.search(r'\bUIContainer\b', navigation_observer):
@@ -674,10 +673,12 @@ for source in (ROOT / 'MobileHarness').rglob('*.swift'):
     widget_entry = source == ROOT / 'MobileHarness/UI/Components/Island/IslandActivityWidget.swift'
     if len(owners) != (0 if host_source or widget_entry else 1):
         errors.append(f'Unexpected source owners {owners}: {source.relative_to(ROOT)}')
-# Only the localization reader needs the Actions bundle. Keep the other Support mechanisms isolated.
+# The Node catalog and Shell guide readers need the Actions target and its generated resources.
 support_root = actions_root / 'Support'
 support_targets = {
     'ActionLocalization.swift': 'Actions',
+    'ActionShellPrompt.swift': 'Actions',
+    'Injection': 'Actions',
     'Call': 'CallRuntime',
     'Contracts': 'FunctionContracts',
     'Function': 'ExecutionRuntime',

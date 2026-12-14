@@ -268,7 +268,7 @@ private final class RecordingPromptContext: PromptContext, @unchecked Sendable {
         for: BehaviorAssembly(capabilityModules: [], rootFunctions: SystemActionApp.functions))
     #expect(
         Set(root.actions.map { $0.path.description }) == [
-            "load", "unload", "set", "unset", "wait",
+            "load", "unload", "set", "unset", "wait", "send",
         ])
     #expect(
         Set(root.actions.filter { $0.route == .context }.map(\.path))
@@ -362,7 +362,7 @@ private final class RecordingPromptContext: PromptContext, @unchecked Sendable {
             == Set([
                 SystemActions.waitDeclaration.path, SystemActions.loadDeclaration.path,
                 SystemActions.unloadDeclaration.path, SystemActions.setDeclaration.path,
-                SystemActions.unsetDeclaration.path,
+                SystemActions.unsetDeclaration.path, SystemActions.sendDeclaration.path,
             ]))
     #expect(!CapabilityModules.apps.contains { ["System", "Shell"].contains($0.id) })
     #expect(root.children.isEmpty)

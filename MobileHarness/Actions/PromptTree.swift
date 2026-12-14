@@ -157,15 +157,21 @@ public final class PromptTree: Sendable {
             measurement: current.measurement, credits: credits)
     }
 
-    @MainActor public func snapshot(language: String = "en") async throws -> ActionCapabilitySnapshot {
-        try await snapshot(of: prepare(language: language))
+    @MainActor public func snapshot(language: String = "en", agent: (any AgentDependencies)? = nil) async throws
+        -> ActionCapabilitySnapshot
+    {
+        try await snapshot(of: prepare(language: language), agent: agent)
     }
 
-    @MainActor package func snapshot(of publication: Publication) async throws -> ActionCapabilitySnapshot {
+    @MainActor package func snapshot(of publication: Publication, agent: (any AgentDependencies)? = nil) async throws
+        -> ActionCapabilitySnapshot
+    {
         try access { guard $0.generation == publication.generation else { throw SessionError.closed } }
+        if let agent, agent.prompt !== self { throw SessionError.closed }
+        let readers = PrivateStateReaders(tasks: agent?.tasks, speaking: agent?.speaking)
         let result = try await tree.directory.snapshot(
             publication.selection, view: publication.view,
-            language: publication.language, globalState: publication.globalState)
+            language: publication.language, globalState: publication.globalState, reader: readers.sample)
         try access { state in
             guard state.generation == publication.generation else { throw SessionError.closed }
             if let token = publication.measurement, state.measurement == token {
@@ -216,11 +222,5 @@ public final class PromptTree: Sendable {
             else { throw GlobalStateError.capacityExceeded }
             context.globalState = next
         }
-    }
-}
-
-extension ActionShell {
-    public func register(owner: ExecutionOwner, prompt: PromptTree) throws -> RootChannel {
-        try registerTrusted(owner: owner, prompt: prompt.binding())
     }
 }

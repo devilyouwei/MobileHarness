@@ -2,6 +2,15 @@ import Foundation
 import FunctionContracts
 import Synchronization
 
+/// Both routes share one admission gate. The coordinator joins work after closing it.
+public final class ActionsAdmission: Sendable {
+    private let available = Mutex(false)
+    public init() {}
+    public var isOpen: Bool { available.withLock { $0 } }
+    func setOpen(_ value: Bool) { available.withLock { $0 = value } }
+    public func check() throws { guard isOpen else { throw ActionSchedulingError.unavailable } }
+}
+
 /// Actions-owned execution engine: Channel scheduling, direct Tool calls, resource arbitration and result feedback.
 /// ActionsContainer owns this engine and its delivery callbacks.
 public final class ActionExecutionCoordinator: ActionExecutionHost {
@@ -135,10 +144,7 @@ public final class ActionExecutionCoordinator: ActionExecutionHost {
         return await scheduler.cancel(endpoint: endpoint, incarnation: incarnation, sessionID: sessionID)
     }
     public func execute(_ input: FunctionInvocation, owner: ExecutionOwner) async throws -> ActionCompletion {
-        guard input.context.source == owner.endpoint, input.context.sessionID == owner.sessionID else {
-            throw ActionExecutionError.invalidInvocation
-        }
-        return try await direct.execute(input, owner: owner)
+        try await direct.execute(input, owner: owner)
     }
     public func finishBatchDelivery(_ batchID: String, owner: ExecutionOwner) async throws {
         try await scheduler.finishBatchDelivery(batchID, owner: owner)

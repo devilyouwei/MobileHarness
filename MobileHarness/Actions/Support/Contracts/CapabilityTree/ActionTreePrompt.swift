@@ -87,6 +87,13 @@ public struct ActionTreePrompt: Sendable {
         view: ActionCapabilityView,
         maximumBytes: Int = .max, options: Options = .init()
     ) async throws -> Self {
+        try await sampled(view: view, maximumBytes: maximumBytes, options: options, reader: nil)
+    }
+
+    @MainActor static func sampled(
+        view: ActionCapabilityView, maximumBytes: Int, options: Options,
+        reader: (@MainActor (BoundAppState) async throws -> MultimodalContextSnapshot)?
+    ) async throws -> Self {
         var inventory = options
         inventory.stateFields = false
         let directory = try Self(view: view, maximumBytes: maximumBytes, options: inventory)
@@ -94,7 +101,11 @@ public struct ActionTreePrompt: Sendable {
         for state in directory.states {
             try Task.checkCancellation()
             do {
-                samples[state.declaration.path] = try await state.read()
+                if let reader {
+                    samples[state.declaration.path] = try await reader(state)
+                } else {
+                    samples[state.declaration.path] = try await state.read()
+                }
             } catch {
                 try Task.checkCancellation()
                 let message = ActionReport.description(for: error)

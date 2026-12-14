@@ -14,18 +14,20 @@ The target also compiles public domain contracts from their owning Tree director
 
 [ActionExecutionState](ActionExecutionState.swift) carries execution records, snapshots and passive runtime facts. [ActionStateSnapshot](ActionStateSnapshot.swift) holds the optional context value and media that State readers return for projection.
 
-[ChannelPrompt](ChannelPrompt.swift) carries prompt identity, the installation directory, owner validation and an atomic mutation closure. Actions supplies it when registering the owner. The Shell has no dependency on Agents or the concrete PromptTree. A Round carries the original ActionExecutionContext and validates its Channel and lifetime on admission.
+[ChannelPrompt](ChannelBindings.swift) carries prompt identity, the installation directory, owner validation and an atomic mutation closure. The [provider conversion](../Injection/Dependencies.swift) places it alongside optional task, speaking and peer ports in ChannelBindings. ChannelLease creates the private event source once at installation and releases the directory and service references and closes the event source on retirement. Prepared actions carry required slot identifiers. Only scheduled invocations receive the lease. The Shell has no dependency on Agents or the concrete PromptTree. A Round carries the original ActionExecutionContext and validates its Channel and lifetime on admission.
 
 The [System root](../../CapabilityTree.swift) owns navigation. [PromptTree](../../PromptTree.swift) exposes selection, GlobalState, projected documentation and snapshots. Native callers read `prompt.globalState` and mutate the target instance directly. A bare Node rejects context-only commands.
 
 [NodeClient](NodeClient.swift) binds a generated namespace to a direct invocation closure, an installed State lookup and an Event source. A runtime client binds exactly one ActionIdentifier. Its package call overload accepts a FunctionRequest, checks the bound member and returns the full ActionCompletion for receipt projection. Typed calls decode the declared result. Both use the same invocation closure contract. Command-only voice and provider bindings reject reads and subscriptions. A typed read preserves nil and returns the provider value under MainActor isolation. Observation attaches before the first read and coalesces later invalidations. Cancelling or releasing the stream detaches its source. A scoped event iterator checks validity again before returning buffered values.
 
-[ActionShell](ActionShell.swift) registers one RootChannel per owner. Each round opens one scheduled Action batch. The Round identifies its lease with rootChannelID. Admission keeps the execution ID, output and optional context result together. A paired close reuses the opening admission. Round.push accepts generated NodeRequest values, manifest-resolved Actions and authenticated host scheduling envelopes. Round.end() fences new submissions and waits for pending admission decisions in its settlement task. RoundSettlement.results() joins that task and returns a [RoundResult](RoundResult.swift) with the originating handle, status, cleanup confirmation and one ExecutionResult per admitted logical Action. wait() discards that value. Both operations replay the same outcome. A delivery, integrity or cleanup failure throws. Handler failures remain individual execution facts. Direct Tools return independently and never enter the round collector.
+[ActionShell](ActionShell.swift) registers one RootChannel per owner. The Shell releases its installation on shutdown. Each [Round](Round.swift) opens one scheduled Action batch. The Round identifies its lease with rootChannelID. Admission stamps the original round ID on the FunctionInvocation independently of the input ID and batch ID. Preparing a ticket preserves that invocation, the Channel lease and the result collector. A paired close reuses the opening admission. Round.push accepts generated NodeRequest values, manifest-resolved Actions and authenticated host scheduling envelopes. Round.end() fences new submissions and waits for pending admission decisions in its settlement task. RoundSettlement.results() joins that task and returns a [RoundResult](RoundResult.swift) with the originating handle, status, cleanup confirmation and one ExecutionResult per admitted logical Action. wait() discards that value. Both operations replay the same outcome. A delivery, integrity or cleanup failure throws. Handler failures remain individual execution facts. Direct Tools return independently and never enter the round collector.
+
+[ScheduledAction](ScheduledAction.swift) owns the envelope, retry ticket and scheduling errors. [Contract limits](Config.swift) bound an installation to 64 root Channels. A Channel accepts up to 128 active rounds and remembers the last 128 retired IDs. A round ID must contain 1 to 256 UTF-8 bytes. Each round admits up to 128 simultaneous submissions including the active one. The logical call limit is separate.
 
 Each read of Round.events subscribes to a bounded replay of started and finished events in scheduler order, followed by settled or a thrown error. A round permits eight concurrent subscribers. The event limit is twice the 120 logical calls plus one terminal. Reading after settlement replays without executing. Cancelling observation leaves execution intact. Explicit round cancellation joins cleanup and publishes a cancelled settlement when cleanup and delivery succeed. An earlier execution failure retains precedence.
 
 ```swift
-let channel = try await shell.register(owner: owner, prompt: prompt)
+let channel = try await shell.register(owner: owner, dependencies: .init(agent: prompt))
 let round = try await channel.start(roundID: id)
 let execution = try await round.push(request)
 let settlement = try await round.end()
@@ -33,7 +35,7 @@ let report = try await settlement.results()
 let value = try await execution.wait()
 ```
 
- NodeExecution.wait replays the original typed result or failure. The native slot permits 64 simultaneous waiters and rejects overflow. Cancelling a waiter leaves the execution running. Pause, resume and cancel use the execution ID and a monotonically increasing command sequence shared by copies of the handle.
+NodeExecution.wait replays the original typed result or failure. The native slot permits 64 simultaneous waiters and rejects overflow. Cancelling a waiter leaves the execution running. Pause, resume and cancel use the execution ID and a monotonically increasing command sequence shared by copies of the handle.
 
 [ActionStateSchema](ActionStateSchema.swift) describes read-only values, arrays, optional values, nested fields, units, ranges and media. ReadOnlyAppState pairs a declaration with a typed owner and shared reader. Its projecting adapter maps caller snapshots to the owning instance without duplicating schemas or documentation. BoundAppState captures that owner for host mounting. A CapabilityModule can expose these readers together with its functions. CapabilityCatalog checks state paths, capacity and uniqueness during assembly. MultimodalContextSnapshot carries facts, images and optional audio attachments. During prompt sampling, a throwing reader contributes the same bounded error description used in Action reports, encoded as a string in its Value with empty media. Sibling reads continue. Cancelling the request stops sampling.
 
@@ -54,7 +56,7 @@ let value = try await execution.wait()
 | ActionCompletion / ActionReport / ActionFailure | Real completion/value/activity/report, per-leaf partial effects and independent failure. |
 | ExecutionOwner / ResourceDefinition / ResourceLease / ResourceExecutionPermit | Opaque endpoint owner, configured resource mechanisms and live revocable authority. No Agent identity or role lookup. |
 | ActionRequestSlot | Per-request typed attachment/result, session/input admission, single completion/take and explicit close; not a global table or role authorization gate. |
-| ActionAssemblyRequest / ActionMaintenancePorts / ActionUIFacades | Generic App-bound collaboration and UI-owned interfaces without foundation imports. |
+| [ActionAssemblyRequest and ActionUIFacades](ActionAssemblyPorts.swift) / ActionMaintenancePorts | Generic App-bound collaboration and UI-owned interfaces without foundation imports. |
 | Provider, camera, voice, detection ports | Narrow host collaboration; execution services cannot retain/search upstream containers. |
 | [ActionStateSnapshot](ActionStateSnapshot.swift) | State reader output: JSON facts with typed image and audio samples. |
 | [ForegroundTaskAccess](../../Tree/Task/ForegroundTaskAccess.swift), [speaking policy](../../Tree/Speech/SpeechTypes.swift), [PeerMessageSending](../../Tree/PeerMessageSending.swift) | Host ports used by Task, Speech and the System send command. |
@@ -72,7 +74,7 @@ The consumer entry is `ActionCapabilityDirectory.snapshot(_:)` for an explicit s
 - `media` is a flat ordered list of ActionTreeMedia. Each item contains an opaque reference, ready-to-use descriptive text and typed image/audio content holding the original bytes. It contains no State reader, Action declaration, schema or tree traversal requirement.
 - `manifest` lists the presented declarations with their byte costs and verifies calls against them.
 
-State is app-owned and shared across Agents. A reader takes no scope, session or Agent identifier. A snapshot needs no context binding, and no State grant list is accepted by the directory. Selecting a node includes its current States for every consumer; invocation grants remain a separate Action execution concern.
+Most State readers sample shared App services. Task.current and Speech.speaking require the owning role’s private reader. Unscoped reads of these States fail with missingDependency. PromptTree supplies readers for the sampling pass only. The selected States remain independent of Action grants.
 
 ```swift
 let tree = try await directory.snapshot(selection, language: "zh-Hans").prompt
@@ -186,7 +188,7 @@ State declarations and bound readers use canonical paths. Agent-specific context
 
 Package-level ActionsContainer.observeState(paths:) returns a cancellable observation alongside the directory's readState(path:) reader. An App attaches an ActionStateChanges source to a BoundAppState with observing(_:), then publishes after committing data. Observers receive a sequence counter and at most one pending wake signal. A consumer subscribes before the initial read and rereads its dependencies when the counter advances. The stream carries no State value or media.
 
-The subscription uses installed App paths independently of any prompt selection. Unknown paths, paths without a source and capacity failures are distinct errors. The registry allows up to 64 active observations and 64 paths per observation. The returned handle detaches on cancellation and the container detaches all handles on stop. Readers own the State, and the notification registry holds only observation bindings.
+The registry resolves requested paths through the installed directory’s State index, independently of prompt selection. It validates every source before attaching and deduplicates shared sources by identity. Unknown paths, paths without a source and capacity failures are distinct errors. The registry allows up to 64 active observations and 64 paths per observation. The returned handle detaches on cancellation and the container detaches all handles on stop. Readers own the State, and the notification registry holds only observation bindings.
 
 ## Node events
 

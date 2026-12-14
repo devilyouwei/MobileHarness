@@ -107,10 +107,14 @@ extension CapabilityModules {
         let statesByApp = Dictionary(grouping: assembly.appStates, by: { $0.declaration.path.domain })
         var installedDeclarations: [ActionDeclaration] = []
         let children = try CompiledAppIndex.apps.compactMap { app -> ActionCapabilityNode? in
-            guard ActionIdentifier.validName(app.id, allowDots: false), identities.insert(app.id).inserted,
-                app.actions.allSatisfy({ $0.path.domain == app.id })
-            else { throw ActionCapabilityError.invalidNode(app.id) }
-            let actions: [ActionDeclaration] = app.actions.compactMap { source in
+            let id = app.id
+            let root = app.nodeDefinition
+            let nodes = [root] + app.childDefinitions
+            let declarations = nodes.flatMap { $0.declarations() }
+            guard ActionIdentifier.validName(id, allowDots: false), identities.insert(id).inserted,
+                declarations.allSatisfy({ $0.path.domain == id })
+            else { throw ActionCapabilityError.invalidNode(id) }
+            let actions: [ActionDeclaration] = declarations.compactMap { source in
                 guard let declaration = assembly.functions.find(source.path)?.declaration else { return nil }
                 if case nil = declaration.route {
                     return declaration.routed(.scheduled)
@@ -120,27 +124,27 @@ extension CapabilityModules {
             installedDeclarations.append(contentsOf: actions)
             var docs: [String: [String: String]] = [:]
             var descriptions: [String: [String: String]] = [:]
-            for node in [app.nodeDefinition] + app.childDefinitions {
-                guard node.path == app.id || node.path.hasPrefix(app.id + "."),
+            for node in nodes {
+                guard node.path == id || node.path.hasPrefix(id + "."),
                     docs[node.path] == nil, node.summaries["en"] != nil
                 else { throw ActionCapabilityError.invalidNode(node.path) }
                 docs[node.path] = node.summaries
                 descriptions[node.path] = node.descriptions
             }
-            let states = statesByApp[app.id] ?? []
-            let events = eventsByApp[app.id] ?? []
+            let states = statesByApp[id] ?? []
+            let events = eventsByApp[id] ?? []
             for address in actions.map(\.path) + states.map(\.declaration.path) + events.map(\.path) {
-                let owner = address.module.isEmpty ? app.id : app.id + "." + address.module
+                let owner = address.module.isEmpty ? id : id + "." + address.module
                 guard docs[owner] != nil else { throw ActionCapabilityError.invalidNode(owner) }
             }
             let modules = try ActionCapabilityNode.modules(
-                for: app.id, actions: actions, states: states, events: events,
+                for: id, actions: actions, states: states, events: events,
                 localizedSummaries: docs, descriptions: descriptions, instructions: CompiledAppIndex.instructions)
             guard !modules.isEmpty || !events.isEmpty else { return nil }
             return try ActionCapabilityNode(
-                path: app.id, summary: app.summary, localizedSummaries: app.nodeDefinition.summaries,
-                descriptions: app.nodeDefinition.descriptions, events: events.filter { $0.path.module.isEmpty },
-                instructions: CompiledAppIndex.instructions[app.id] ?? [:], children: modules,
+                path: id, summary: app.summary, localizedSummaries: root.summaries,
+                descriptions: root.descriptions, events: events.filter { $0.path.module.isEmpty },
+                instructions: CompiledAppIndex.instructions[id] ?? [:], children: modules,
                 requiredChildren: app.requiredModules)
         }
         for domain in eventsByApp.keys where !domain.isEmpty && !identities.contains(domain) {

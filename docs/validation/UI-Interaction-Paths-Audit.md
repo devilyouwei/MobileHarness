@@ -16,7 +16,7 @@ The three visible lanes generally exist, but the implementation does not uniform
 
 ### 1. Bluetooth page visibility performs business work outside the request path
 
-[ActionsUIFacades](../../MobileHarness/Actions/Composition/ActionsUIFacades.swift) injects direct pageVisibility callbacks into BluetoothInteractionWorkflow. UI page appearance calls openPage, which reaches [NexArmControlService.openPage](../../MobileHarness/Actions/Tree/NexArm/NexArmControlService.swift): it starts scanning when disconnected. Page disappearance stops scanning through the same direct service path. Explicit scan/stop buttons instead submit DeviceInput through Agent/Gateway execution.
+[UI facade assembly](../../MobileHarness/Actions/Composition/ActionsBusinessAssembly.swift) injects direct pageVisibility callbacks into BluetoothInteractionWorkflow. UI page appearance calls openPage, which reaches [NexArmControlService.openPage](../../MobileHarness/Actions/Tree/NexArm/NexArmControlService.swift): it starts scanning when disconnected. Page disappearance stops scanning through the same direct service path. Explicit scan/stop buttons instead submit DeviceInput through Agent/Gateway execution.
 
 This makes equivalent discovery operations follow different admission, correlation and result paths. Separate presentation visibility from discovery intent and route discovery business requests through the owning Agent. Keep the existing immediate motor stop/fence mechanism explicit: it is a physical-control safety/cancellation path, not ordinary presentation, and must not be delayed merely to standardize request routing.
 
@@ -28,7 +28,7 @@ The diagnostic bypass is explicitly documented in the existing [diagnostics desi
 
 ### 3. Touch transaction completion is not consistent across roles
 
-[MemoryUI.mutateUI](../../MobileHarness/Agents/Memory/MemoryUI.swift) returns success when its staged output queue becomes empty and no failure has been seen, even without history.finished. [PhotographerUI.handleUI](../../MobileHarness/Agents/Photographer/Input/PhotographerUI.swift) rejects an empty queue and requires an outcome plus its domain control marker. [ApplicationControlUI.executeUIBody](../../MobileHarness/Agents/ApplicationControl/Input/ApplicationControlUI.swift) also rejects an empty queue and waits for an explicit terminal control.
+`MemoryUI.mutateUI` returns success when its staged output queue becomes empty and no failure has been seen, even without history.finished. `PhotographerUI.handleUI` rejects an empty queue and requires an outcome plus its domain control marker. [ApplicationControlUI.executeUIBody](../../MobileHarness/Agents/ApplicationControl/Input/ApplicationControlUI.swift) also rejects an empty queue and waits for an explicit terminal control.
 
 The discrepancy means an incomplete history output sequence can appear successful where analogous adapters reject it. This is a static protocol gap, not a reproduced user-visible failure. Require an explicit successful terminal condition consistently; add failure-case regression coverage when implementing the change.
 

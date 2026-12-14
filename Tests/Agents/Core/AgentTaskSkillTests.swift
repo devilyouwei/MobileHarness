@@ -182,8 +182,7 @@ func fullDuplexTaskEndPersistsAndFoldsWhileGenerationAndAnotherChannelAreRunning
         conversations: database.assistantConversations, logs: database.logs)
     let model = ForegroundEndModel()
     let gate = ForegroundEndActionGate()
-    let bindings = await AssistantActionBindings()
-    let assembly = try fixtureActionAssembly(overrides: TaskActionApp(tasks: bindings).definitions) { invocation in
+    let assembly = try fixtureActionAssembly(overrides: TaskActionApp().definitions) { invocation in
         if invocation.call.actionPath.description == "Expression.express",
             invocation.context.inputID == "foreground-end"
         {
@@ -195,7 +194,6 @@ func fullDuplexTaskEndPersistsAndFoldsWhileGenerationAndAnotherChannelAreRunning
         fixtureCapabilityTree(ActionCapabilityDirectory(root: CapabilityModules.tree(for: assembly))))
     let agent = try AssistantAgent(
         promptRegistry: mounted, fullDuplex: true, chat: model, conversations: store, context: context)
-    bindings.bind(agent)
     let manager = AgentManager()
     try await manager.register(agent)
     let input = AgentPeerTransport(manager: manager)
@@ -312,8 +310,7 @@ func fullDuplexInterruptedReplyPreservesPhotographyTaskAndPersistsSummary() asyn
     ])
     let decision = AssistantInputDecision(local: UnavailableDecision(), selection: { false }, cloud: { classifier })
     let gate = ForegroundEndActionGate()
-    let bindings = await AssistantActionBindings()
-    let assembly = try fixtureActionAssembly(overrides: TaskActionApp(tasks: bindings).definitions) { invocation in
+    let assembly = try fixtureActionAssembly(overrides: TaskActionApp().definitions) { invocation in
         if invocation.call.actionPath.description == "Expression.express",
             invocation.context.inputID == "photo-old-reply"
         {
@@ -327,7 +324,6 @@ func fullDuplexInterruptedReplyPreservesPhotographyTaskAndPersistsSummary() asyn
     let agent = try AssistantAgent(
         promptRegistry: mounted, inputDecision: decision, fullDuplex: true,
         chat: InterruptedPhotographyModel(), conversations: store, context: context)
-    bindings.bind(agent)
     let manager = AgentManager()
     let input = AgentPeerTransport(manager: manager)
     let resultDelivery = AgentExecutionFeedbackDelivery(manager: manager)
@@ -464,7 +460,6 @@ private func photographyAcceptance(
     }
     let publicOwner = PublicStateFixtureOwner(ready: cameraFacts)
     let effects = PhotographyEffects()
-    let bindings = await AssistantActionBindings()
     let history = HistoryActionApp(
         conversation: HistoryConversationCommands(
             history: HistoryQueryService(store: store),
@@ -472,7 +467,7 @@ private func photographyAcceptance(
                 store: store, summarizeTitle: { try await ConversationTitleGenerator.summarize($0, using: model) })))
     let historyFunctions = history.definitions.filter { ["list", "read"].contains($0.path.function) }
     let assembly = try fixtureActionAssembly(
-        states: publicOwner.states(), overrides: TaskActionApp(tasks: bindings).definitions + historyFunctions
+        states: publicOwner.states(), overrides: TaskActionApp().definitions + historyFunctions
     ) { invocation in
         let path = invocation.call.actionPath.description
         if path == "Camera.takePhoto" {
@@ -527,7 +522,6 @@ private func photographyAcceptance(
     let agent = try AssistantAgent(
         promptRegistry: publicContext, chat: model, conversations: store,
         communications: persistentRecords?.agentMessages, context: context)
-    bindings.bind(agent)
     _ = try await bindSpeechRequests(agent)
     let manager = AgentManager()
     try await manager.register(agent)
@@ -1190,15 +1184,13 @@ func writerFeedbackUpdatesAssistantStateWithoutModelTurns(foreground: Bool, outc
     let context = try AgentContextRepository(
         agent: AgentID.assistant, scope: UUID().uuidString, state: AssistantContextState())
     let model = PeerNoticeModel(delegate: true, retryRejected: outcome == "rejectedRetry")
-    let bindings = await AssistantActionBindings()
-    let assembly = try fixtureActionAssembly(overrides: SystemActionApp.functions(messenger: bindings))
+    let assembly = try fixtureActionAssembly(overrides: SystemActionApp.functions)
     let mounted = try AgentPromptRegistry(
         fixtureCapabilityTree(ActionCapabilityDirectory(root: CapabilityModules.tree(for: assembly))))
     let assistant = try AssistantAgent(
         promptRegistry: mounted,
         presentsReply: true, chat: model, conversations: history, communications: database.agentMessages,
         context: context)
-    bindings.bind(assistant)
     let child = ObservationRecorder(
         id: "writer", reject: outcome.hasPrefix("rejected"), executions: database.writerExecutions)
     let manager = AgentManager()

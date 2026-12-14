@@ -20,10 +20,10 @@ public enum RoundEvent: Sendable {
 package final class RoundResults: Sendable {
     typealias Stream = AsyncThrowingStream<RoundEvent, any Error>
     private struct State {
-        var order: [String] = []
+        var positions: [String: Int] = [:]
         var calls: Set<String> = []
         var started: Set<String> = []
-        var terminals: [String: ExecutionResult] = [:]
+        var terminals: [ExecutionResult?] = []
         var ordered: [ExecutionResult] = []
         var events: [RoundEvent] = []
         var observers: [UUID: Stream.Continuation] = [:]
@@ -45,24 +45,30 @@ package final class RoundResults: Sendable {
 
     func reserve(_ request: ScheduledAction) throws {
         try state.withLock { state in
-            guard state.order.count < ActionCallLimits.callsPerScope else { throw NodeError.capacity }
-            guard state.outcome == nil, !state.order.contains(request.executionID) else { throw NodeError.invalidRound }
+            guard state.positions.count < ActionCallLimits.callsPerScope else { throw NodeError.capacity }
+            guard state.outcome == nil, state.positions[request.executionID] == nil else {
+                throw NodeError.invalidRound
+            }
             if let id = request.envelope.callID, !state.calls.insert(id).inserted { throw NodeError.invalidRound }
-            state.order.append(request.executionID)
+            state.positions[request.executionID] = state.terminals.count
+            state.terminals.append(nil)
         }
     }
 
     func rollback(_ request: ScheduledAction) {
         state.withLock { state in
-            guard state.order.last == request.executionID, state.terminals[request.executionID] == nil else { return }
-            state.order.removeLast()
+            guard let position = state.positions[request.executionID], position == state.terminals.count - 1,
+                state.terminals[position] == nil, !state.started.contains(request.executionID)
+            else { return }
+            state.positions[request.executionID] = nil
+            state.terminals.removeLast()
             if let id = request.envelope.callID { state.calls.remove(id) }
         }
     }
 
     package func started(_ start: ExecutionStart) {
         state.withLock { state in
-            guard state.outcome == nil, state.terminals[start.executionID] == nil,
+            guard let position = state.positions[start.executionID], state.terminals[position] == nil,
                 state.started.insert(start.executionID).inserted
             else { return }
             state.emit(.started(start))
@@ -71,8 +77,8 @@ package final class RoundResults: Sendable {
 
     package func finished(_ value: ExecutionResult) {
         state.withLock { state in
-            guard state.outcome == nil, state.terminals[value.executionID] == nil else { return }
-            state.terminals[value.executionID] = value
+            guard let position = state.positions[value.executionID], state.terminals[position] == nil else { return }
+            state.terminals[position] = value
             state.emit(.finished(value))
         }
     }
@@ -88,14 +94,16 @@ package final class RoundResults: Sendable {
     func settle(_ round: Round, cancelled: Bool = false, error: (any Error)? = nil) {
         state.withLock { state in
             guard state.outcome == nil else { return }
-            let values = state.order.compactMap { state.terminals[$0] }
+            let count = state.terminals.count
+            let values = state.terminals.compactMap { $0 }
+            state.positions.removeAll()
             state.ordered = values
             state.terminals.removeAll()
             state.started.removeAll()
             state.calls.removeAll()
             if let error {
                 state.outcome = .failure(error)
-            } else if values.count != state.order.count {
+            } else if values.count != count {
                 state.outcome = .failure(NodeError.missingValue)
             } else if values.contains(where: { $0.status == .partialFailure || $0.status == .failed }) {
                 state.outcome = .success(
@@ -126,7 +134,7 @@ package final class RoundResults: Sendable {
             Task { self?.state.withLock { _ = $0.observers.removeValue(forKey: id) } }
         }
         state.withLock { state in
-            guard state.observers.count < 8 else {
+            guard state.observers.count < FunctionContractLimits.roundObservers else {
                 observer.finish(throwing: NodeError.capacity)
                 return
             }

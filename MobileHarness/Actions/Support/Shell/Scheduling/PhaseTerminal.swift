@@ -41,6 +41,7 @@ struct PhaseTerminal {
             let report = ActionReport.failureReport(for: error)
             let cancelled = report.isCancellationOnly
             let resourceFailure = error is ResourceError
+            let missing = report.executionFailure?.rawValue == ActionExecutionFailureCode.missingDependency.rawValue
             self.init(
                 completion: .report(report),
                 executionPhase: cancelled ? .cancelled : .failed,
@@ -52,7 +53,9 @@ struct PhaseTerminal {
                 failureDescription: cancelled ? nil : ActionReport.description(for: error),
                 status: cancelled ? .cancelled : .failed,
                 effect: started ? .unknown : .notStarted,
-                resultFailure: cancelled ? .cancelled : (resourceFailure ? .resourceUnavailable : .handlerFailed),
+                resultFailure: cancelled
+                    ? .cancelled
+                    : (missing ? .missingDependency : (resourceFailure ? .resourceUnavailable : .handlerFailed)),
                 cleanupError: report.cleanupConfirmed ? nil : error)
         }
     }

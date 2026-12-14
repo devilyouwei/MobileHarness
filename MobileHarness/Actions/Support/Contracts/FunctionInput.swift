@@ -19,10 +19,18 @@ public protocol FunctionReporting: Sendable {
     func snapshot() async -> ActionReport?
 }
 public struct FunctionInvocation: FunctionInput {
+    package var channelLease: ChannelLease?
+
+    package func checkDependencies(_ slots: [DependencySlot]) throws {
+        guard !slots.isEmpty else { return }
+        let bindings = try channelLease?.snapshot()
+        for slot in slots where bindings?.contains(slot) != true { throw slot.missing }
+    }
+
     public let results: any FunctionReporting
     public let executionID: String
     public let executionOwner: ExecutionOwner?
-    public let roundID: String?
+    public internal(set) var roundID: String?
     public let context: ActionExecutionContext
     public let call: FunctionRequest
     public let attachment: (any Sendable)?

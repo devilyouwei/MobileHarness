@@ -18,7 +18,7 @@ Source inspection also found a runtime/documentation discrepancy: Actions catalo
 - Agents/Support/AgentGatewayBindings.swift: cognitive adapters and generic observation scopes.
 - Gateway/Input/SignalTransport.swift: opaque endpoints, envelopes and execution owner validation.
 - Gateway/Output/Scheduling/ChannelScheduler.swift and Dispatch/DirectExecutionDispatcher.swift: preparation, resource arbitration, execution and cleanup.
-- Actions/ActionsContainer.swift, BehaviorProtocolBindings.swift and Support/Contracts: canonical metadata, protocol validation, single-use preparation and outputs.
+- Actions/ActionsContainer.swift, [BehaviorProtocolBindings](../../MobileHarness/Actions/Composition/BehaviorAssembly.swift) and Support/Contracts: canonical metadata, protocol validation, single-use preparation and outputs.
 - Owning Camera, Speech, NexArm, History, Provider/ModelResources, ModelKit, UI and Storage documentation/source: workflow ownership.
 
 ## Verification

@@ -10,6 +10,129 @@ This is a historical snapshot. Plain filenames in the inventory identify sources
 
 The following inventory preserves the earlier file names and measurements. The interface audit counted 359 Swift files under Actions and 220 under Agents. See the [interface audit](Typed-Node-Client.md#actions-and-agents-interface-audit-on-2026-12-14) for the scope, substitutions and checks. The live paths for role ownership and Channel binding are [AgentPromptRegistry](../../MobileHarness/Agents/Support/Context/AgentPromptRegistry.swift) and [AssistantPromptBinding](../../MobileHarness/Agents/Assistant/Output/AssistantPromptBinding.swift).
 
+### Actions root cleanup on 2026-12-14
+
+The [root layout review](../requirements/technical/Actions-Directory-Cleanup.md#actions-root-and-channel-cleanup) counted 357 Swift sources. The six root files cover ActionsContainer, ActionsFailure, Config, ActionMacros, CapabilityTree and PromptTree. Composition contains 10 sources, Support 69 and Tree 272. All 85 explicit Swift file references outside Tree matched the Xcode navigator with no duplicates or stale paths. Tree uses a folder reference. No empty Actions directories were found. The module backlog remains independent of this source cleanup.
+
+[ChannelBindings](../../MobileHarness/Actions/Support/Contracts/ChannelBindings.swift) owns the neutral lease and transaction contracts. [ChannelState](../../MobileHarness/Actions/Support/Injection/ChannelState.swift) owns private State sampling and Channel observers. The scan found no retired ActionSession, ActionContext, registerTrusted or untyped businessOwner in Actions sources. The installed Tool and Action descriptors remain separate because they select distinct execution policies. Both refer to the same registered handler.
+
+The 11 focused Swift tests passed, including [container lifetime and Channel cancellation](../../Tests/Actions/Execution/ActionsContainerTests.swift). Weak-reference probes checked release after both successful and failed cleanup. A local speaking policy fixture checked that a reused Channel still delivered State and Event updates after cancellation and ended both subscriptions at close.
+
+The first engineering run recorded one 90.233-second timeout in `assistantPhotographyForegroundTasksPersistThroughSQLite`. The queued timing phase of that run was superseded by a fresh full run. The same SQLite fixture passed five isolated runs and then passed in 0.245 seconds in the full rerun. The timeout remains unexplained. No Agent behavior or deadlines changed in this cleanup.
+
+The final `./scripts/check.sh` passed with 28 Python engineering tests, 20 Swift runs, 2,298 named passes and 51 explicit skips. Both test phases and plist checks passed. `./scripts/build-ios.sh` passed all five simulator schemes. Research-tool regressions, real-model experiments, manual native UI and physical-device acceptance were not run.
+
+### Composition cleanup on 2026-12-14
+
+The [Composition review](../requirements/technical/Actions-Directory-Cleanup.md#composition-cleanup) covered all ten original Swift files. The [current directory](../../MobileHarness/Actions/Composition/README.md) has seven Swift files. Two implementations merged into their owners and one moved to Support. Historical inventory labels below link to the current owners.
+
+| Original file | Decision and boundary |
+| --- | --- |
+| ActionEndpoints.swift | Keep the root session and atomic voice attachment across Speech and presentation. |
+| ActionPrompts.swift | Move the single Shell guide renderer to [Support](../../MobileHarness/Actions/Support/ActionShellPrompt.swift). The generated index belongs to Actions. |
+| ActionsBusinessAssembly.swift | Consume typed host dependencies once, pair controls with shutdown and guard callbacks after owner release. |
+| ActionsBusinessBindings.swift | Keep the host input and output contracts separate from iOS construction. |
+| ActionsUIFacades.swift | Merge the factory into ActionsBusinessAssembly. Remove the mutable placeholder cleanup. |
+| AppSurfaceInstallation.swift | Centralize ordered registration, duplicate contributor detection and reverse rollback with failure details. |
+| BehaviorAssembly.swift | Keep catalog validation, scheduled Action and direct Tool projection, State, Event and App lifetime collection together. |
+| BehaviorProtocolBindings.swift | Merge into BehaviorAssembly. Keep the public binder and index App receipt policies by domain. |
+| CapabilityModules.swift | Reuse Node definitions and declarations within each installed App projection. |
+| RuntimePresentation.swift | Keep live presentation forwarding and weak attachment state separate from endpoint construction. |
+
+The ownership scan counted 355 Swift files in Actions. The 272 Tree sources use a folder reference. The remaining 83 have one Xcode navigation entry each. The SwiftPM ownership checks and all five simulator builds passed.
+
+The first engineering run had one failure. The SQLite photography workflow timed out after 90.195 seconds in a shared wait used at several stages. The other stages of the engineering checks passed, including the isolated runtime phase. A focused run passed all six tests, including the SQLite workflow in 0.331 seconds, guide fallback, binding validation, route separation, Tool policy and photo feedback. The full rerun of ./scripts/check.sh passed with 28 Python tests, 20 Swift runs, 2,299 named passes and 51 explicit skips. The SQLite test passed in 0.249 seconds in that run. These results do not identify the cause of the intermittent timeout.
+
+A simulator type check exposed a package-only request initializer in the [acceptance entry](../../Tests/App/Composition/ProductionCompositionAcceptance.swift). Verification now uses the generated request and scope. The [production composition runner](../../scripts/simulator/test-composition.sh) passed on a fresh simulator, including duplicate surface rejection, rollback and retry, Provider persistence, foreground transitions and repeated shutdown. Its inventory contained 30 Nodes, 177 Actions, 65 States and 17 execution-only addresses. Research-tool regressions, real-model inference, separate UI automation and physical-device acceptance were outside this run.
+
+### Support review on 2026-12-14
+
+The [review](../requirements/technical/Actions-Directory-Cleanup.md#support-source-and-lifetime-review) covered 70 Swift files, six guides and two localized scheduling prompts. The final inventory contains 68 Swift files in the same four compilation targets. The original ActionUIFacades.swift, ActionSchedulingError.swift and ActionsAdmission.swift now live in ActionAssemblyPorts.swift, ScheduledAction.swift and ActionExecutionCoordinator.swift respectively. Round.swift separates per-round work from root registration. Historical inventory links below point to the current owners.
+
+The [Support guide](../../MobileHarness/Actions/Support/README.md) maps compilation owners. The [Contracts](../../MobileHarness/Actions/Support/Contracts/README.md), [capability directory](../../MobileHarness/Actions/Support/Contracts/CapabilityTree/README.md), [Execution](../../MobileHarness/Actions/Support/Execution/README.md) and [Shell](../../MobileHarness/Actions/Support/Shell/README.md) guides document the lifetime and lookup changes. The [injection guide](../../MobileHarness/Actions/Support/Injection/README.md) still describes the four supported paths. The [English](../../MobileHarness/Actions/Support/Shell/ShellPrompt.en.md) and [Simplified Chinese](../../MobileHarness/Actions/Support/Shell/ShellPrompt.zh-Hans.md) templates both use pairs, depth, channelCalls and channels. Their wording is unchanged.
+
+The source scan counted 353 Swift files under Actions. The Tree group represents 272 sources. All 81 remaining sources have one Xcode navigation entry each. The review compared declaration references and module ownership across sources and tests. The cost changes follow from the lookup and iteration paths. They were not benchmarked.
+
+The 16 focused Swift tests passed. The engineering script exited successfully, including 28 Python tests, strict lint, the 1,338-test integration group, 224 isolated live runtime tests and plist checks. The log recorded 51 explicit skips. All five iOS simulator schemes and the production composition acceptance passed. No research-tool regressions, real-model experiments, separate UI automation or physical-device tests were run.
+
+The native presentation suite lacked a final summary despite the successful process exit. The full log confirmed ten passing cases, including Metal. All four remaining WebKit tests passed in individual runs. Together these cover all 14 listed cases. Subsequent group runs and a separate Metal attempt stopped logging at the Metal test start with no terminal result. The reason is unknown. This evidence confirms individual passes, not a complete uninterrupted run of that suite.
+
+<details>
+<summary>Support file decisions by current path</summary>
+
+| Source | Responsibility or change |
+| --- | --- |
+| [ActionLocalization.swift](../../MobileHarness/Actions/Support/ActionLocalization.swift) | Keep bundle lookup and declaration localization in Actions. |
+| [ActionShellPrompt.swift](../../MobileHarness/Actions/Support/ActionShellPrompt.swift) | Keep generated Shell text selection and scheduler limit substitution in Actions. |
+| [Call/ActionBinding.swift](../../MobileHarness/Actions/Support/Call/ActionBinding.swift) | Keep disjoint protocol validation and immutable descriptors in CallRuntime. |
+| [Contracts/ActionArguments.swift](../../MobileHarness/Actions/Support/Contracts/ActionArguments.swift) | Keep domain-facing argument conversion and validation. |
+| [Contracts/ActionAssemblyPorts.swift](../../MobileHarness/Actions/Support/Contracts/ActionAssemblyPorts.swift) | Group the typed assembly request and host UI controls. |
+| [Contracts/ActionCompletion.swift](../../MobileHarness/Actions/Support/Contracts/ActionCompletion.swift) | Keep effect results and producer-owned failure identities. |
+| [Contracts/ActionControl.swift](../../MobileHarness/Actions/Support/Contracts/ActionControl.swift) | Keep control commands, receipts and callback contracts together. |
+| [Contracts/ActionDeclaration.swift](../../MobileHarness/Actions/Support/Contracts/ActionDeclaration.swift) | Keep parameter schemas, tag forms, translations and Tool metadata together. |
+| [Contracts/ActionExecutionBudget.swift](../../MobileHarness/Actions/Support/Contracts/ActionExecutionBudget.swift) | Keep fixed, sequential and parallel budget bounds independent of the timer. |
+| [Contracts/ActionExecutionContext.swift](../../MobileHarness/Actions/Support/Contracts/ActionExecutionContext.swift) | Keep invocation identity and projected workspace grants separate from service injection. |
+| [Contracts/ActionExecutionEngine.swift](../../MobileHarness/Actions/Support/Contracts/ActionExecutionEngine.swift) | Keep scheduling and direct execution protocols distinct at the host boundary. |
+| [Contracts/ActionExecutionFailure.swift](../../MobileHarness/Actions/Support/Contracts/ActionExecutionFailure.swift) | Keep failure codes and native cleanup evidence together. |
+| [Contracts/ActionExecutionState.swift](../../MobileHarness/Actions/Support/Contracts/ActionExecutionState.swift) | Keep passive execution records and bounded argument previews. |
+| [Contracts/ActionFunction.swift](../../MobileHarness/Actions/Support/Contracts/ActionFunction.swift) | Keep one handler definition with intrinsic budgets, resource claims and injection slots. |
+| [Contracts/ActionIdentifier.swift](../../MobileHarness/Actions/Support/Contracts/ActionIdentifier.swift) | Keep canonical path grammar and byte validation. |
+| [Contracts/ActionOutputObservation.swift](../../MobileHarness/Actions/Support/Contracts/ActionOutputObservation.swift) | Keep presentation observations and deferred failures outside the scheduler. |
+| [Contracts/ActionReport.swift](../../MobileHarness/Actions/Support/Contracts/ActionReport.swift) | Keep per-effect evidence and its single-assignment store. |
+| [Contracts/ActionRequestSlot.swift](../../MobileHarness/Actions/Support/Contracts/ActionRequestSlot.swift) | Keep request-scoped typed replies used by History and Album. |
+| [Contracts/ActionShell.swift](../../MobileHarness/Actions/Support/Contracts/ActionShell.swift) | Limit to root Channel registration, lifetime and round creation. Release the directory at shutdown. |
+| [Contracts/ActionStateObservation.swift](../../MobileHarness/Actions/Support/Contracts/ActionStateObservation.swift) | Resolve requested States by directory index and deduplicate their sources before attaching. |
+| [Contracts/ActionStateSchema.swift](../../MobileHarness/Actions/Support/Contracts/ActionStateSchema.swift) | Keep State metadata and bound typed readers together. |
+| [Contracts/ActionStateSnapshot.swift](../../MobileHarness/Actions/Support/Contracts/ActionStateSnapshot.swift) | Keep JSON facts and raw media separate from prompt serialization. |
+| [Contracts/ActionsExecutionPort.swift](../../MobileHarness/Actions/Support/Contracts/ActionsExecutionPort.swift) | Keep catalog lookup, single-use preparation and execution adapters. |
+| [Contracts/CapabilityModule.swift](../../MobileHarness/Actions/Support/Contracts/CapabilityModule.swift) | Keep App event aggregation distinct from a single Node’s generated event list. |
+| [Contracts/CapabilityTree/ActionCallManifest.swift](../../MobileHarness/Actions/Support/Contracts/CapabilityTree/ActionCallManifest.swift) | Keep resolution and argument verification scoped to a published view. |
+| [Contracts/CapabilityTree/ActionCapabilityDirectory.swift](../../MobileHarness/Actions/Support/Contracts/CapabilityTree/ActionCapabilityDirectory.swift) | Reuse parent and required-child indexes and expand into one footprint per selection. |
+| [Contracts/CapabilityTree/ActionCapabilityNode.swift](../../MobileHarness/Actions/Support/Contracts/CapabilityTree/ActionCapabilityNode.swift) | Keep immutable descriptors and bound module construction. |
+| [Contracts/CapabilityTree/ActionCapabilitySnapshot.swift](../../MobileHarness/Actions/Support/Contracts/CapabilityTree/ActionCapabilitySnapshot.swift) | Keep frozen samples, subtree rendering and measurement. |
+| [Contracts/CapabilityTree/ActionTreePrompt.swift](../../MobileHarness/Actions/Support/Contracts/CapabilityTree/ActionTreePrompt.swift) | Keep Markdown, media and manifest generation aligned. |
+| [Contracts/CapabilityTree/PromptSelection.swift](../../MobileHarness/Actions/Support/Contracts/CapabilityTree/PromptSelection.swift) | Reuse loaded footprints, drop redundant work at unload and reuse the selection during eviction. |
+| [Contracts/ChannelBindings.swift](../../MobileHarness/Actions/Support/Contracts/ChannelBindings.swift) | Revoke directory and injected ports together. |
+| [Contracts/Config.swift](../../MobileHarness/Actions/Support/Contracts/Config.swift) | Name the existing Channel, round and waiter bounds. |
+| [Contracts/ExecutionOwner.swift](../../MobileHarness/Actions/Support/Contracts/ExecutionOwner.swift) | Keep endpoint incarnation and session identity for routing and revocation. |
+| [Contracts/ExecutionResult.swift](../../MobileHarness/Actions/Support/Contracts/ExecutionResult.swift) | Keep execution status, actual effect and failure evidence distinct. |
+| [Contracts/FunctionInput.swift](../../MobileHarness/Actions/Support/Contracts/FunctionInput.swift) | Carry round identity into scheduled FunctionInvocation without adding a handler parameter. |
+| [Contracts/FunctionRequest.swift](../../MobileHarness/Actions/Support/Contracts/FunctionRequest.swift) | Keep scalar argument types and bounded invocation snapshots. |
+| [Contracts/NodeClient.swift](../../MobileHarness/Actions/Support/Contracts/NodeClient.swift) | Use the named waiter limit. Preserve typed and authenticated member-only clients. |
+| [Contracts/NodeEvent.swift](../../MobileHarness/Actions/Support/Contracts/NodeEvent.swift) | Use typed identifiers without a text round trip. Preserve bounded independent streams. |
+| [Contracts/ResourceDefinition.swift](../../MobileHarness/Actions/Support/Contracts/ResourceDefinition.swift) | Keep resource permissions and native error mapping. |
+| [Contracts/ResourceLease.swift](../../MobileHarness/Actions/Support/Contracts/ResourceLease.swift) | Keep lease, control and permit values separate from arbitration. |
+| [Contracts/Round.swift](../../MobileHarness/Actions/Support/Contracts/Round.swift) | Extract admission, native handles, close and cancellation from ActionShell. |
+| [Contracts/RoundResult.swift](../../MobileHarness/Actions/Support/Contracts/RoundResult.swift) | Index reservations by execution ID and retain ordered evidence after settlement. |
+| [Contracts/ScheduledAction.swift](../../MobileHarness/Actions/Support/Contracts/ScheduledAction.swift) | Keep scheduling errors alongside envelopes. Attach tickets without rebuilding the invocation. |
+| [Contracts/ToolResponse.swift](../../MobileHarness/Actions/Support/Contracts/ToolResponse.swift) | Keep Tool receipt and delivery failure independent of round settlement. |
+| [Execution/ActionExecutionCoordinator.swift](../../MobileHarness/Actions/Support/Execution/ActionExecutionCoordinator.swift) | Own the shared admission gate and delegate direct identity validation to the dispatcher. |
+| [Execution/Config.swift](../../MobileHarness/Actions/Support/Execution/Config.swift) | Use the same default root limit as the contract. |
+| [Execution/DirectExecutionDispatcher.swift](../../MobileHarness/Actions/Support/Execution/DirectExecutionDispatcher.swift) | Reject conflicting authenticated owners before preparation. Preserve the ownerless route. |
+| [Execution/ResourceCoordinator.swift](../../MobileHarness/Actions/Support/Execution/ResourceCoordinator.swift) | Keep one arbiter for leases, transient writers, handoffs and joined cleanup. |
+| [Function/ActionComposition.swift](../../MobileHarness/Actions/Support/Function/ActionComposition.swift) | Keep composition planning, bounded budgets and leaf reports. |
+| [Function/ActionDeadline.swift](../../MobileHarness/Actions/Support/Function/ActionDeadline.swift) | Keep Action-specific timeout reporting outside the generic timer. |
+| [Function/CooperativeExecution.swift](../../MobileHarness/Actions/Support/Function/CooperativeExecution.swift) | Cancel the losing task once and join the handler through one path. |
+| [Function/FunctionExecutor.swift](../../MobileHarness/Actions/Support/Function/FunctionExecutor.swift) | Keep validation and completion rules common to both routes. |
+| [Function/FunctionRegistry.swift](../../MobileHarness/Actions/Support/Function/FunctionRegistry.swift) | Keep canonical definition indexing and duplicate rejection. |
+| [Injection/ChannelState.swift](../../MobileHarness/Actions/Support/Injection/ChannelState.swift) | Keep private speaking and task readers scoped to one live Channel. |
+| [Injection/Dependencies.swift](../../MobileHarness/Actions/Support/Injection/Dependencies.swift) | Keep optional providers and reference snapshots at registration. |
+| [Injection/DependencyResolver.swift](../../MobileHarness/Actions/Support/Injection/DependencyResolver.swift) | Keep typed paths and expiring invocation adapters. |
+| [Injection/Inject.swift](../../MobileHarness/Actions/Support/Injection/Inject.swift) | Keep the property wrapper and narrow handler protocols. |
+| [Shell/ExecutionBatches.swift](../../MobileHarness/Actions/Support/Shell/ExecutionBatches.swift) | Keep owner-specific batch opening, admission and settlement. |
+| [Shell/Results/ActionResultLedger.swift](../../MobileHarness/Actions/Support/Shell/Results/ActionResultLedger.swift) | Keep reliable feedback reservations, retry and retention separate from round replay. |
+| [Shell/Results/ScheduledResultDelivery.swift](../../MobileHarness/Actions/Support/Shell/Results/ScheduledResultDelivery.swift) | Keep delivery joins and wakeups with the scheduler. |
+| [Shell/Scheduling/ActionControlRuntime.swift](../../MobileHarness/Actions/Support/Shell/Scheduling/ActionControlRuntime.swift) | Keep instance-scoped control sequencing and feedback. |
+| [Shell/Scheduling/ActionDiagnostics.swift](../../MobileHarness/Actions/Support/Shell/Scheduling/ActionDiagnostics.swift) | Keep bounded scheduling diagnostics separate from terminal evidence. |
+| [Shell/Scheduling/ActionExecutionLedger.swift](../../MobileHarness/Actions/Support/Shell/Scheduling/ActionExecutionLedger.swift) | Keep passive execution snapshots separate from feedback delivery. |
+| [Shell/Scheduling/ChannelScheduler.swift](../../MobileHarness/Actions/Support/Shell/Scheduling/ChannelScheduler.swift) | Keep scheduled admission, resource checks and retirement on the scheduler actor. |
+| [Shell/Scheduling/ChannelTree.swift](../../MobileHarness/Actions/Support/Shell/Scheduling/ChannelTree.swift) | Keep FIFO forwarding and prefix reservations in the Channel tree. |
+| [Shell/Scheduling/PhaseExecution.swift](../../MobileHarness/Actions/Support/Shell/Scheduling/PhaseExecution.swift) | Keep phase effects, instance controls, discard and cleanup joins. |
+| [Shell/Scheduling/PhaseTerminal.swift](../../MobileHarness/Actions/Support/Shell/Scheduling/PhaseTerminal.swift) | Keep one terminal projection for diagnostics, observation and delivery. |
+| [Shell/Scheduling/SchedulingScope.swift](../../MobileHarness/Actions/Support/Shell/Scheduling/SchedulingScope.swift) | Keep scheduling identities, paired frames and scope state together. |
+
+</details>
+
 ## Findings
 
 | Boundary | Evidence and decision |
@@ -63,13 +186,13 @@ The [Support layout change](../requirements/technical/Actions-Directory-Cleanup.
 | Source | Lines | Representative declarations | Protocol evidence | Review |
 | --- | ---: | --- | --- | --- |
 | [ActionEndpoints.swift](../../MobileHarness/Actions/Composition/ActionEndpoints.swift) | 35 | ActionEndpoints | — | Supporting code |
-| [ActionPrompts.swift](../../MobileHarness/Actions/Composition/ActionPrompts.swift) | 38 | ActionPromptError, ActionShellPrompt, ActionPromptSource | — | Supporting code |
+| [ActionPrompts.swift](../../MobileHarness/Actions/Support/ActionShellPrompt.swift) | 38 | ActionPromptError, ActionShellPrompt, ActionPromptSource | — | Supporting code |
 | [ActionsBusinessAssembly.swift](../../MobileHarness/Actions/Composition/ActionsBusinessAssembly.swift) | 305 | ActionsBusinessAssembly, ActionsContainer | — | Supporting code |
 | [ActionsBusinessBindings.swift](../../MobileHarness/Actions/Composition/ActionsBusinessBindings.swift) | 157 | ActionsHostCapabilities, ActionsDependencies, ActionsUIFacades | mapping | In scope |
-| [ActionsUIFacades.swift](../../MobileHarness/Actions/Composition/ActionsUIFacades.swift) | 27 | ActionsBusinessAssembly | — | Supporting code |
+| [ActionsUIFacades.swift](../../MobileHarness/Actions/Composition/ActionsBusinessAssembly.swift) | 27 | ActionsBusinessAssembly | — | Supporting code |
 | [AppSurfaceInstallation.swift](../../MobileHarness/Actions/Composition/AppSurfaceInstallation.swift) | 85 | FeatureViewState, AppSurfaceProviding, AppSurfaceInstallation | — | Supporting code |
 | [BehaviorAssembly.swift](../../MobileHarness/Actions/Composition/BehaviorAssembly.swift) | 36 | BehaviorAssembly | engine, bound State, bound Event | Revised |
-| [BehaviorProtocolBindings.swift](../../MobileHarness/Actions/Composition/BehaviorProtocolBindings.swift) | 34 | BehaviorProtocolBindings, ReturningTools | — | Supporting code |
+| [BehaviorProtocolBindings.swift](../../MobileHarness/Actions/Composition/BehaviorAssembly.swift) | 34 | BehaviorProtocolBindings, ReturningTools | — | Supporting code |
 | [CapabilityModules.swift](../../MobileHarness/Actions/Composition/CapabilityModules.swift) | 167 | CompiledActionApp, SelfContainedActionApp, ActionAppLifetime | mapping | Revised |
 | [RuntimePresentation.swift](../../MobileHarness/Actions/Composition/RuntimePresentation.swift) | 125 | RuntimePresentation, PresentationConnections | — | Supporting code |
 
@@ -101,12 +224,12 @@ The [Support layout change](../requirements/technical/Actions-Directory-Cleanup.
 | [ActionReportStore.swift](../../MobileHarness/Actions/Support/Contracts/ActionReport.swift) | 9 | ActionReportStore | — | Supporting code |
 | [ActionRequestSlot.swift](../../MobileHarness/Actions/Support/Contracts/ActionRequestSlot.swift) | 45 | ActionRequestSlotError, ActionRequestSlot | — | Supporting code |
 | [ActionResource.swift](../../MobileHarness/Actions/Support/Contracts/ResourceDefinition.swift) | 4 | ActionResource | — | Supporting code |
-| [ActionSchedulingError.swift](../../MobileHarness/Actions/Support/Contracts/ActionSchedulingError.swift) | 20 | ActionSchedulingError | — | Supporting code |
+| [ActionSchedulingError.swift](../../MobileHarness/Actions/Support/Contracts/ScheduledAction.swift) | 20 | ActionSchedulingError | — | Supporting code |
 | [ActionShell.swift](../../MobileHarness/Actions/Support/Contracts/ActionShell.swift) | 252 | NodeExecution, RoundHandle, RoundSettlement | generated, Shell, engine | In scope |
 | [ActionStateObservation.swift](../../MobileHarness/Actions/Support/Contracts/ActionStateObservation.swift) | 101 | ActionStateObservationError, ActionStateChanges, ActionStateObservation | bound State, mapping | In scope |
 | [ActionStateSchema.swift](../../MobileHarness/Actions/Support/Contracts/ActionStateSchema.swift) | 212 | ActionStateSchema, CodingKeys, Limits | State key, bound State | In scope |
 | [ActionStateSnapshot.swift](../../MobileHarness/Actions/Support/Contracts/ActionStateSnapshot.swift) | 60 | ContextImage, ContextAudio, MultimodalContextSnapshot | bound State | In scope |
-| [ActionUIFacades.swift](../../MobileHarness/Actions/Support/Contracts/ActionUIFacades.swift) | 25 | ActionUIFacades | — | Supporting code |
+| [ActionUIFacades.swift](../../MobileHarness/Actions/Support/Contracts/ActionAssemblyPorts.swift) | 25 | ActionUIFacades | — | Supporting code |
 | [ActionsExecutionPort.swift](../../MobileHarness/Actions/Support/Contracts/ActionsExecutionPort.swift) | 97 | ActionExecutionDescriptor, ExecutionPolicy, CallProtocol | engine | In scope |
 | [CapabilityModule.swift](../../MobileHarness/Actions/Support/Contracts/CapabilityModule.swift) | 77 | CapabilityModule, CapabilityCatalog | bound State, bound Event | In scope |
 | [Config.swift](../../MobileHarness/Actions/Support/Contracts/Config.swift) | 36 | ActionCallLimits, FunctionContractLimits | — | Supporting code |
@@ -155,7 +278,7 @@ The [Support layout change](../requirements/technical/Actions-Directory-Cleanup.
 | Source | Lines | Representative declarations | Protocol evidence | Review |
 | --- | ---: | --- | --- | --- |
 | [ActionExecutionCoordinator.swift](../../MobileHarness/Actions/Support/Execution/ActionExecutionCoordinator.swift) | 182 | ActionExecutionCoordinator, Binding, ResourceCoordinator | engine | In scope |
-| [ActionsAdmission.swift](../../MobileHarness/Actions/Support/Execution/ActionsAdmission.swift) | 12 | ActionsAdmission | — | Supporting code |
+| [ActionsAdmission.swift](../../MobileHarness/Actions/Support/Execution/ActionExecutionCoordinator.swift) | 12 | ActionsAdmission | — | Supporting code |
 | [Config.swift](../../MobileHarness/Actions/Support/Execution/Config.swift) | 82 | ExecutionLimits, Scheduling, Resources | — | Supporting code |
 | [DirectExecutionDispatcher.swift](../../MobileHarness/Actions/Support/Execution/DirectExecutionDispatcher.swift) | 87 | DirectExecutionDispatcher, AdmissionKey | engine | In scope |
 | [ExecutionBatches.swift](../../MobileHarness/Actions/Support/Shell/ExecutionBatches.swift) | 136 | ExecutionBatches, Key, State | — | Supporting code |
