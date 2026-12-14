@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="840" height="405" viewBox="0 0 840 405" role="img" aria-labelledby="title description">
   <title id="title">Agent interactions with the Capability Tree</title>
-  <desc id="description">An Agent calls Actions or Tools and reads State. Action Results go to the caller and Events go to subscribers. The Capability Tree starts at System. An App Node can provide Instructions, Actions, States, Events and Resources. App1, App2 and App3 represent child nodes. The ellipsis indicates that more can be added.</desc>
+  <desc id="description">An Agent calls Actions or Tools and reads State. Action Results go to the caller and Events go to subscribers. The Capability Tree starts at System. An App Node can expose Actions, States, Events and Resources. Resources include docs, instructions and other assets. App1 and App2 represent child nodes, with an ellipsis indicating more.</desc>
   <rect width="840" height="405" rx="16" fill="#ffffff"/>
   <g stroke-width="1.5">
     <rect x="24" y="111" width="152" height="181" rx="18" fill="#f5f1ff" stroke="#a397c6"/>
@@ -8,18 +8,16 @@
     <path d="M 369 79 H 795" stroke="#c9ded2"/>
 
     <rect x="369" y="104" width="235" height="252" rx="15" fill="#ffffff" stroke="#bfd7c9"/>
-    <rect x="383" y="149" width="98" height="60" rx="10" fill="#f0eaff" stroke="#ccbce8"/>
+    <rect x="383" y="149" width="98" height="60" rx="10" fill="#edf7f0" stroke="#b8d5c4"/>
     <rect x="492" y="149" width="98" height="60" rx="10" fill="#fff0df" stroke="#e5c9a8"/>
     <rect x="383" y="218" width="98" height="60" rx="10" fill="#eaf5fc" stroke="#b5d6e8"/>
     <rect x="492" y="218" width="98" height="60" rx="10" fill="#fff0f3" stroke="#edc1cb"/>
-    <rect x="383" y="287" width="98" height="60" rx="10" fill="#edf7f0" stroke="#b8d5c4"/>
   </g>
 
   <g aria-label="Child App Nodes" stroke-width="1.25">
-    <rect x="492" y="287" width="46" height="27" rx="6" fill="#e3d9ff" stroke="#b29cde"/>
-    <rect x="544" y="287" width="46" height="27" rx="6" fill="#ffdfb6" stroke="#e2ae72"/>
-    <rect x="492" y="320" width="46" height="27" rx="6" fill="#c4eafa" stroke="#83bdd6"/>
-    <rect x="544" y="320" width="46" height="27" rx="6" fill="#f3f5fa" stroke="#cbd5e1"/>
+    <rect x="383" y="287" width="63" height="55" rx="10" fill="#e3d9ff" stroke="#b29cde"/>
+    <rect x="455" y="287" width="63" height="55" rx="10" fill="#ffdfb6" stroke="#e2ae72"/>
+    <rect x="527" y="287" width="63" height="55" rx="10" fill="#f3f5fa" stroke="#cbd5e1"/>
   </g>
 
   <g fill="none" stroke-width="2">
@@ -58,24 +56,20 @@
         <text x="262" y="253">Emitted Events</text>
       </g>
       <g font-size="15" font-weight="700">
-        <text x="432" y="175">Instructions</text>
+        <text x="432" y="167">Resources</text>
         <text x="541" y="175">Actions</text>
         <text x="432" y="244">States</text>
         <text x="541" y="244">Events</text>
-        <text x="432" y="313">Resources</text>
-      </g>
-      <g font-size="13" font-weight="600">
-        <text x="515" y="305">App1</text>
-        <text x="567" y="305">App2</text>
-        <text x="515" y="338">App3</text>
-        <text x="567" y="335" font-size="18">…</text>
+        <text x="414.5" y="320">App1</text>
+        <text x="486.5" y="320">App2</text>
+        <text x="558.5" y="316" font-size="20">…</text>
       </g>
       <g fill="#475569" font-size="12.5">
-        <text x="432" y="195">Workflow guide</text>
+        <text x="432" y="184">Instructions,</text>
+        <text x="432" y="199">docs &amp; assets</text>
         <text x="541" y="195">Operations</text>
         <text x="432" y="264">Facts &amp; media</text>
         <text x="541" y="264">Live updates</text>
-        <text x="432" y="333">Docs &amp; assets</text>
       </g>
     </g>
 
