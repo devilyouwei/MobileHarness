@@ -101,6 +101,33 @@ public enum IslandPriority: String, Codable, Sendable {
     }
 }
 public struct IslandContent: Equatable, Sendable, Codable {
+    public static func loading(
+        title: String, icon: String? = nil, text: String? = nil, tone: IslandTone = .neutral,
+        priority: IslandPriority = .background, expansionID: String? = nil, localizedLabels: Bool = false
+    ) -> Self {
+        Self(
+            title: title, primary: .loading, tone: tone, priority: priority,
+            secondary: icon.map { .symbol(name: $0) }, expansionID: expansionID,
+            detail: text.map { IslandDetail(text: $0) }, localizedLabels: localizedLabels)
+    }
+
+    /// Preserve producer payloads and revision comparisons while aligning both renderers.
+    var leadingLoading: Self {
+        guard secondary == .loading else { return self }
+        var result = self
+        result.primary = .loading
+        result.secondary = primary == .loading ? nil : primary
+        return result
+    }
+
+    func leadsLoading(over status: Self?) -> Bool {
+        leadingLoading.primary == .loading && priority.order >= (status?.priority.order ?? 0)
+    }
+
+    var detailIndicator: IslandIndicator {
+        primary == .loading ? secondary ?? .loading : primary
+    }
+
     public var title: String
     public var subtitle: String
     public var primary: IslandIndicator

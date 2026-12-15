@@ -10,8 +10,22 @@ public struct IslandActivity: Identifiable, Equatable, Sendable {
     public var order: UInt64 = 0
     public var content: IslandContent
 }
+public enum IslandBackgroundStyle: Sendable, Equatable {
+    case gradientGlass, black
+}
+
 /// Root-owned bounded content shared by the local component and the system summary.
 @Observable @MainActor public final class IslandState {
+    public var backgroundStyle: IslandBackgroundStyle = .gradientGlass {
+        didSet {
+            if backgroundStyle != oldValue, available { localChanged() }
+        }
+    }
+
+    func localBackground(reduceTransparency: Bool) -> IslandBackgroundStyle {
+        expanded && !reduceTransparency ? backgroundStyle : .black
+    }
+
     public private(set) var activities: [IslandActivity] = []
     public private(set) var generation = UUID()
     public private(set) var available = false
@@ -58,7 +72,7 @@ public struct IslandActivity: Identifiable, Equatable, Sendable {
         statusBar = IslandStatusBarState(read: systemStatus, onFailure: onFailure)
     }
     func localMounted() {
-        guard available, sceneActive, compact != nil, !replacesSystemStatusBar else { return }
+        guard available, sceneActive, localContent != nil, !replacesSystemStatusBar else { return }
         replacesSystemStatusBar = true
         statusBar.start()
     }
@@ -86,6 +100,28 @@ public struct IslandActivity: Identifiable, Equatable, Sendable {
     public var headerActivity: IslandActivity? { expanded ? statusActivity : compact }
     public var detailActivity: IslandActivity? { ranked.first { $0.content.detail != nil } }
     public var detail: IslandDetail? { expanded ? detailActivity?.content.detail : nil }
+    private var homeLoading: String?
+    func setHomeLoading(_ title: String?) {
+        guard available, title != homeLoading else { return }
+        homeLoading = title
+        localChanged()
+    }
+
+    var localContent: IslandContent? {
+        compact?.content ?? localHeader
+    }
+    var localHeader: IslandContent? {
+        let detail = detailActivity?.content.leadingLoading
+        let status = statusActivity?.content.leadingLoading
+        if var detail, detail.leadsLoading(over: status) {
+            if expanded { detail.secondary = nil }
+            return detail
+        }
+        if let status { return status }
+        if let homeLoading { return .loading(title: language.text(homeLoading)) }
+        return expanded ? nil : detail
+    }
+
     public func isExpanded(id: UUID) -> Bool { presentation[id] ?? false }
 
     public func setExpanded(_ value: Bool, id: UUID? = nil) throws {
@@ -95,7 +131,7 @@ public struct IslandActivity: Identifiable, Equatable, Sendable {
         else { throw IslandError.missing }
         if value && item.content.detail?.normalized == nil { throw IslandError.invalid }
         presentation[target] = value && item.content.detail?.normalized != nil
-        localChanged()
+        localChanged(manual: true)
     }
     /// Bounded display-only image registration. No files, URLs, network or device access.
     public func registerThumbnail(_ data: Data, owner: String, generation: UUID) async throws -> IslandThumbnailID {
@@ -147,7 +183,29 @@ public struct IslandActivity: Identifiable, Equatable, Sendable {
         spectrumActive = active
         bands = active ? values : [Float](repeating: 0, count: 32)
     }
-    private func localChanged() {
+    @ObservationIgnored private var collapseTask: Task<Void, Never>?
+    @ObservationIgnored private var wasExpanded = false
+    var holdsExpandedShell: Bool { collapseTask != nil }
+
+    private func cancelCollapse() {
+        collapseTask?.cancel()
+        collapseTask = nil
+    }
+
+    private func localChanged(manual: Bool = false) {
+        let open = expanded
+        if open || manual {
+            cancelCollapse()
+        } else if wasExpanded && replacesSystemStatusBar {
+            // Retain only the mounted pixels. Activity ownership and system updates never wait.
+            collapseTask = Task { [weak self] in
+                do { try await Task.sleep(for: .milliseconds(220)) } catch { return }
+                guard let self, !Task.isCancelled else { return }
+                self.collapseTask = nil
+                self.localChanged()
+            }
+        }
+        wasExpanded = open
         localRevision &+= 1
         localStatus = sceneActive ? "pending" : "detached"
     }
@@ -159,6 +217,7 @@ public struct IslandActivity: Identifiable, Equatable, Sendable {
         synchronizeSystemPresentation()
     }
     func localDetached() {
+        cancelCollapse()
         localStatus = "detached"
         replacesSystemStatusBar = false
         localFrame = nil
@@ -190,6 +249,8 @@ public struct IslandActivity: Identifiable, Equatable, Sendable {
             }
             generation = UUID()
             message = nil
+            homeLoading = nil
+            wasExpanded = false
             activities.removeAll()
             ledger.removeAll()
             slots.removeAll()

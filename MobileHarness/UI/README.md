@@ -101,7 +101,7 @@ CameraPresenting exposes a bounded, cancellable fresh-frame geometry receipt for
 
 Window validates supplied icons and measures their minimized cards. Business files remain with their owners.
 
-Activity producers submit content and priority. IslandState selects the visible items and retains the expansion preference across navigation.
+Activity producers submit content and priority. UIContainer connects Home preparation and reply waits to a local Island indicator that shares the leading slot with producer loading feedback. IslandState selects the visible items and retains the expansion preference across navigation.
 
 ui.web indexes passive session summaries by window identity. ui.windows covers all creators. Reading these projections leaves web pages idle.
 

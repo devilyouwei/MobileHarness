@@ -262,13 +262,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Loading expression state is accepted; does not wait for model preparation or animation loops."
+            "value": "Island loading state is accepted without waiting for model preparation."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "已接受加载表情状态，模型准备与动画循环可继续。"
+            "value": "已接受灵动岛加载状态，无需等待模型准备完成。"
           }
         }
       }
@@ -279,13 +279,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Show or clear the loading expression on the eyes while resources are being prepared (enabled and a positive revision)."
+            "value": "Show or clear the Island loading indicator while resources are being prepared (enabled and a positive revision)."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "按 enabled 和正整数 revision，在资源准备期间显示或清除眼部加载表情。"
+            "value": "按 enabled 和正整数 revision，在资源准备期间显示或清除灵动岛加载指示器。"
           }
         }
       }
@@ -296,13 +296,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Load eyes"
+            "value": "Island loading"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "加载眼部表情"
+            "value": "灵动岛加载"
           }
         }
       }
@@ -330,13 +330,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Show or clear the waiting expression for one request while its reply is pending (enabled and requestID)."
+            "value": "Show or clear the Island waiting indicator for one request while its reply is pending (enabled and requestID)."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "按 enabled 和 requestID，在等待该请求的回复期间显示或清除等待表情。"
+            "value": "按 enabled 和 requestID，在等待该请求的回复期间显示或清除灵动岛等待指示器。"
           }
         }
       }

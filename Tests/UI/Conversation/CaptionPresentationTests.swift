@@ -226,7 +226,7 @@ import Testing
     #expect(port.setLoading(true, revision: 1) == .superseded)
     #expect(port.setLoading(true, revision: 0) == .rejected)
     #expect(port.setLoading(true, revision: 2) == .applied)
-    #expect(root.home.conversation.displayedExpression == .loading)
+    #expect(root.home.conversation.displayedExpression == .closed && root.island.localHeader?.primary == .loading)
     #expect(!root.home.conversation.isVoiceActive)
     #expect(port.setLoading(false, revision: 2) == .rejected)
     root.home.presentModelPreparation(.checking)
@@ -238,7 +238,7 @@ import Testing
     root.home.presentModelPreparation(.preparing("language"))
     #expect(port.setLoading(true, revision: 4) == .applied)
     #expect(port.setLoading(false, revision: 3) == .superseded)
-    #expect(root.home.conversation.displayedExpression == .loading)
+    #expect(root.home.conversation.displayedExpression == .closed && root.island.localHeader?.primary == .loading)
     root.invalidate()
     #expect(root.home.conversation.displayedExpression == .closed)
     #expect(port.setLoading(true, revision: 5) == .superseded)
@@ -252,7 +252,7 @@ import Testing
     #expect(root.home.conversation.present(.isVoiceActive(true)))
     root.home.presentModelPreparation(.preparing("language"))
     #expect(port.setLoading(true, revision: 8) == .applied)
-    #expect(root.home.conversation.showsLoadingExpression)
+    #expect(root.home.conversation.isWaiting)
     #expect(root.home.conversation.present(.isVoiceActive(false)))
     #expect(port.setLoading(true, revision: 8) == .applied)
     await root.stop()
@@ -272,11 +272,11 @@ import Testing
     await #expect(throws: CancellationError.self) { try await closing.value }
     #expect(root.home.conversation.expressionTransitionID == nil)
     await #expect(throws: ConversationExpressionError.busy) { try await port.perform(.closed, owner: "new") }
-    #expect(root.home.conversation.displayedExpression == .loading)
+    #expect(root.home.conversation.displayedExpression == .closed && root.island.localHeader?.primary == .loading)
     await root.stop()
 }
 
-@Test @MainActor func replyWaitingUsesLoadingEyesWithoutModelPreparationOrInteractionGate() async throws {
+@Test @MainActor func replyWaitingUsesIslandWithoutModelPreparationOrInteractionGate() async throws {
     let root = UIContainer()
     try root.start()
     try root.setForeground(true)
@@ -285,20 +285,24 @@ import Testing
     state.isVoiceActive = true
     state.expression = .smile
     try root.home.expressions.setRequestWaiting(true, requestID: "first")
-    #expect(state.displayedExpression == .loading && state.allowsHomeInteraction)
+    #expect(
+        state.displayedExpression == .smile && root.island.localHeader?.primary == .loading
+            && state.allowsHomeInteraction)
     #expect(!state.showsModelPreparation && !state.showsModelRetry)
     for preparation in [HomeModelPreparation.checking, .ready, .preparing("language")] {
         root.home.presentModelPreparation(preparation)
-        #expect(state.displayedExpression == .loading)
+        #expect(state.displayedExpression == .smile && root.island.localHeader?.primary == .loading)
     }
     try root.home.expressions.setRequestWaiting(true, requestID: "second")
     try root.home.expressions.setRequestWaiting(false, requestID: "first")
-    #expect(state.replyWaitingRequest == "second" && state.displayedExpression == .loading)
+    #expect(
+        state.replyWaitingRequest == "second" && state.displayedExpression == .smile
+            && root.island.localHeader?.primary == .loading)
     try root.home.expressions.setRequestWaiting(false, requestID: "second")
-    #expect(state.displayedExpression == .smile)
+    #expect(state.displayedExpression == .smile && root.island.localHeader == nil)
     try root.home.expressions.setRequestWaiting(true, requestID: "third")
     state.appendReply("回答")
-    #expect(state.showsLoadingExpression && state.assistantReply == "回答")
+    #expect(state.isWaiting && state.assistantReply == "回答")
     await root.stop()
 }
 
@@ -314,14 +318,16 @@ import Testing
     state.clearReply()
     state.resetCaptions()
     state.isVoiceActive = false
-    #expect(state.replyWaitingRequest == "first" && state.displayedExpression == .loading)
+    #expect(
+        state.replyWaitingRequest == "first" && state.displayedExpression == .closed
+            && root.island.localHeader?.primary == .loading)
     root.home.presentModelPreparation(.preparing("language"))
     #expect(root.home.expressions.setLoading(true, revision: 1) == .applied)
     try root.home.expressions.setRequestWaiting(false, requestID: "first")
-    #expect(state.displayedExpression == .loading)
+    #expect(state.displayedExpression == .closed && root.island.localHeader?.primary == .loading)
     try root.home.expressions.setRequestWaiting(true, requestID: "second")
     root.home.presentModelPreparation(.ready)
-    #expect(state.displayedExpression == .loading)
+    #expect(state.displayedExpression == .closed && root.island.localHeader?.primary == .loading)
     root.invalidate()
     #expect(throws: UIContainerError.self) { try root.home.expressions.setRequestWaiting(true, requestID: "late") }
     #expect(state.replyWaitingRequest == nil && state.displayedExpression == .closed)
@@ -339,11 +345,11 @@ import Testing
     let performance = Task { try await root.home.expressions.perform(.happy, owner: "performance") }
     for _ in 0..<100 where state.expressionTransitionID == nil { await Task.yield() }
     let transition = try #require(state.expressionTransitionID)
-    #expect(state.displayedExpression == .happy && state.showsLoadingExpression)
+    #expect(state.displayedExpression == .happy && state.isWaiting)
     state.expressionAnimationCompletion?(transition, true)
     try await performance.value
     try root.home.expressions.setRequestWaiting(false, requestID: "request")
-    #expect(!state.showsLoadingExpression)
+    #expect(!state.isWaiting)
     await root.stop()
 }
 

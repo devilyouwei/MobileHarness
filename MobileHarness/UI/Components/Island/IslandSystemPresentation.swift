@@ -96,16 +96,17 @@ public enum IslandSystemStatus: String, Sendable {
 extension IslandSystemSnapshot {
     init(activity: IslandActivity, status: IslandActivity? = nil, generation: UUID, now: Date) {
         let value = activity.content
-        let indicators = status?.content ?? value
+        let loadingDetail = value.leadsLoading(over: status?.content)
+        let indicators = (loadingDetail ? value : status?.content ?? value).leadingLoading
         self.init(
             generation: generation, activityID: activity.id, title: value.title, subtitle: value.subtitle,
             primary: indicators.primary, secondary: indicators.secondary, tone: indicators.tone.rawValue,
             startedAt: indicators.startedAt, deadline: indicators.deadline, updatedAt: now, endedAt: nil,
             attentionID: value.expansionID.map { generation.uuidString + ":" + activity.id.uuidString + ":" + $0 },
             detailText: value.detail?.text,
-            detailPrimary: value.detail == nil ? nil : value.primary,
+            detailPrimary: value.detail == nil ? nil : value.detailIndicator,
             detailTone: value.detail == nil ? nil : value.tone.rawValue,
-            hasStatus: status != nil || value.detail == nil)
+            hasStatus: loadingDetail || status != nil || value.detail == nil)
     }
 }
 

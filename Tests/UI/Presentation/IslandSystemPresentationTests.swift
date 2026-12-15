@@ -259,7 +259,7 @@ private func systemSnapshot(_ title: String) -> IslandSystemSnapshot {
         try await state.flushSystem(expectedGeneration: state.generation)
         let snapshot = try #require(driver.values.last.flatMap { $0 })
         #expect(snapshot.activityID == goal && snapshot.attentionID == initial.attentionID)
-        #expect(snapshot.primary == .symbol(name: symbol) && snapshot.hasStatus)
+        #expect(snapshot.primary == .loading && snapshot.secondary == .symbol(name: symbol) && snapshot.hasStatus)
         #expect(snapshot.detailPrimary == initial.detailPrimary && snapshot.detailText == "拍照")
         #expect(state.headerActivity?.content.title == "本地状态")
     }

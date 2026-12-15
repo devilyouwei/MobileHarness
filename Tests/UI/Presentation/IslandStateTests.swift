@@ -767,3 +767,75 @@ func islandSystemStatusesNeverOverlapBusinessOrLeaveViewport(_ width: CGFloat) {
     #expect(state.activities.isEmpty)
     await state.stop()
 }
+
+@Test @MainActor func islandLoadingUsesLeadingSlotAcrossRenderers() throws {
+    let state = IslandState()
+    state.setAvailable(true)
+    try state.publishSlot(
+        owner: "wait", content: .init(title: "Wait", primary: .symbol(name: "sparkles"), secondary: .loading))
+    #expect(state.localHeader?.primary == .loading)
+    #expect(state.localHeader?.secondary == .symbol(name: "sparkles"))
+    try state.publishSlot(
+        owner: "model", content: .loading(title: "Prepare", icon: "cpu", text: "Loading model", priority: .high))
+    let item = try #require(state.detailActivity)
+    let snapshot = IslandSystemSnapshot(
+        activity: item, status: state.statusActivity, generation: state.generation, now: .now)
+    #expect(snapshot.primary == .loading && snapshot.detailPrimary == .symbol(name: "cpu"))
+    #expect(snapshot.hasStatus && snapshot.detailText == "Loading model")
+    #expect(state.localHeader?.primary == .loading && state.detail?.text == snapshot.detailText)
+    try state.setExpanded(false)
+    #expect(!state.holdsExpandedShell && state.localHeader?.secondary == .symbol(name: "cpu"))
+}
+
+@Test @MainActor func islandExpandedHandoffCancelsPendingCollapse() async throws {
+    let state = IslandState()
+    state.setAvailable(true)
+    try state.publishSlot(owner: "one", content: .loading(title: "A", text: "First"))
+    state.localMounted()
+    try state.publishSlot(owner: "one", content: nil)
+    #expect(state.holdsExpandedShell && state.activities.isEmpty)
+    try state.publishSlot(owner: "two", content: .loading(title: "B", text: "Next"))
+    #expect(!state.holdsExpandedShell && state.detail?.text == "Next")
+    try await Task.sleep(for: .milliseconds(300))
+    #expect(state.expanded && state.detail?.text == "Next")
+    try state.setExpanded(false)
+    #expect(!state.holdsExpandedShell && !state.expanded)
+    try state.setExpanded(true)
+    try state.publishSlot(owner: "two", content: nil)
+    #expect(state.holdsExpandedShell)
+    try await Task.sleep(for: .milliseconds(350))
+    #expect(!state.holdsExpandedShell && state.localContent == nil)
+    await state.stop()
+}
+
+@Test @MainActor func islandGlassFollowsExpansionAndAccessibilityWithoutRepublishing() throws {
+    let state = IslandState()
+    state.setAvailable(true)
+    try state.publishSlot(owner: "model", content: .loading(title: "Prepare", icon: "cpu", text: "Loading"))
+    let activities = state.activities
+    #expect(state.localBackground(reduceTransparency: false) == .gradientGlass)
+    #expect(state.localBackground(reduceTransparency: true) == .black)
+    let revision = state.localRevision
+    state.backgroundStyle = .black
+    #expect(state.localRevision > revision && state.localBackground(reduceTransparency: false) == .black)
+    #expect(state.activities == activities && state.expanded)
+    state.backgroundStyle = .gradientGlass
+    try state.setExpanded(false)
+    #expect(state.localBackground(reduceTransparency: false) == .black)
+    try state.setExpanded(true)
+    #expect(state.localBackground(reduceTransparency: false) == .gradientGlass)
+}
+
+@Test func islandGlassKeepsSensorAndHeaderOpaqueAcrossDetailHeights() throws {
+    for height in [44.0, 100, 180] {
+        let placement = IslandPlacement.resolve(
+            viewport: CGSize(width: 402, height: 874), safeTop: 62, safeBottom: 34,
+            expanded: true, detailHeight: height)
+        let opaque = IslandPlacement.opaqueHeight(for: placement.frame.height)
+        let edge = placement.frame.minY + opaque
+        let shield = try #require(placement.protected)
+        #expect(edge >= shield.maxY && edge >= placement.header.maxY)
+        #expect(edge < placement.frame.maxY)
+        #expect(IslandPlacement.opaqueHeight(for: placement.compact.height) == placement.compact.height)
+    }
+}

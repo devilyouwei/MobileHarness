@@ -179,10 +179,9 @@ public actor ApplicationControlAgent: Agent {
         let copy = language()
         let text = copy.format("Loading %@…", copy.text(name))
         await preparationIsland.submit(
-            .init(
-                title: String(text.prefix(80)), primary: .symbol(name: "cpu", effect: .pulse), tone: .blue,
-                priority: .high, expansionID: String(name.prefix(256)),
-                detail: .init(text: String(text.prefix(320)))))
+            .loading(
+                title: String(text.prefix(80)), icon: "cpu", text: String(text.prefix(320)),
+                tone: .blue, priority: .high, expansionID: String(name.prefix(256))))
     }
     private var islandConnectionState: ApplicationControlBluetoothState?
     func updateConnectionIsland() async {

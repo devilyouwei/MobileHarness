@@ -1,0 +1,11 @@
+# Island loading and continuous expansion
+
+Keep the Home face on its ordinary sleep or expression path during preparation and request waits. Preserve revision, request identity and preparation admission rules. In UI/Conversation remove the loading pose from ConversationState and EyeGeometry and the scale loop from NativeCompanionSurface and ConversationView. UIContainer connects both wait reasons to a local Island fallback.
+
+In UI/Components/Island, IslandActivityAttributes supplies a loading factory with an optional symbol and detail text. IslandState and IslandSystemPresentation project a single leading spinner for loading indicators, including existing trailing ones. In expanded mode IslandHost and IslandActivityWidget keep the spinner in the header and show the optional icon beside the text. IslandHost retains the expanded shell across a short gap between publications. Keep only one pending collapse, replace it immediately with fresh expanded content and cancel it on manual collapse or detach. Activity removal and system reconciliation remain immediate.
+
+ApplicationControlAgent uses the factory for named model preparation. Expression resources describe the revised feedback. Update the UI, Conversation, Island, ApplicationControl and Expression READMEs and the architecture flow. Exercise ordering, manual collapse, cleanup and face preservation in UI, App and Agents tests. Run engineering checks and simulator builds. Check visual continuity and Reduce Motion separately on iOS.
+
+## Validation on 2026-12-16
+
+The isolated UITests build and 59 filtered Swift Testing cases passed, including the 220 ms handoff, expiry, manual collapse, preparation and request identity tests. Changed Swift files passed strict formatting. The repository check passed boundary checks and 28 Python tests before unrelated formatting errors in AgentContainer and Storage. The project test build failed on WriterDependencies conformance to AgentTaskAccess. The simulator build failed on an unresolved AssistantHistoryError in AssistantTaskActions. The full UI bundle run ended during a native Web test without a suite summary. Native visual acceptance, physical devices, research regressions and real models were not verified.

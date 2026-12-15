@@ -62,14 +62,16 @@ struct MobileHarnessLiveActivity: Widget {
                 DynamicIslandExpandedRegion(.bottom) {
                     if let text = snapshot.detailText {
                         HStack(alignment: .center, spacing: 10) {
-                            IslandIndicatorView(
-                                value: snapshot.detailPrimary ?? snapshot.primary,
-                                animated: false, measuredSpectrum: false
-                            )
-                            .font(.system(size: 24, weight: .medium))
-                            .foregroundStyle(
-                                snapshot.detailTone == "recording"
-                                    ? Color.red : snapshot.detailTone == "purple" ? .purple : .cyan)
+                            if snapshot.detailPrimary != .loading {
+                                IslandIndicatorView(
+                                    value: snapshot.detailPrimary ?? snapshot.primary,
+                                    animated: false, measuredSpectrum: false
+                                )
+                                .font(.system(size: 24, weight: .medium))
+                                .foregroundStyle(
+                                    snapshot.detailTone == "recording"
+                                        ? Color.red : snapshot.detailTone == "purple" ? .purple : .cyan)
+                            }
                             Text(text).font(.subheadline.weight(.medium)).multilineTextAlignment(.leading)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }.padding(.vertical, 4)

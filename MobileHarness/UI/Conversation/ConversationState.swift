@@ -22,7 +22,7 @@ public enum VoicePhase: String, CaseIterable, Sendable, Equatable {
 }
 
 public enum EyeExpression: String, CaseIterable, Sendable {
-    case clear, closed, loading, smile, happy, laugh, thinking, confused, surprised, sad, love, angry, scared, playful
+    case clear, closed, smile, happy, laugh, thinking, confused, surprised, sad, love, angry, scared, playful
 }
 
 /// MainActor presentation values and public rendering ports; module services own business sessions.
@@ -78,15 +78,18 @@ public final class ConversationState {
     public internal(set) var listeningLightOrigin: ListeningLightOrigin?
     public internal(set) var graphicsMessage: String?
     public internal(set) var isReplyActive = false
-    public internal(set) var replyWaitingRequest: String?
+    public internal(set) var replyWaitingRequest: String? { didSet { updateIsland() } }
     public internal(set) var listeningControlMessage: String?
     /// Sleep is a presentation gate, independent of processing/speaking pauses in an enabled session.
-    public internal(set) var loadingExpression = false
-    public var showsLoadingExpression: Bool {
+    public internal(set) var loadingExpression = false { didSet { updateIsland() } }
+    @ObservationIgnored weak var island: IslandState?
+    private func updateIsland() {
+        island?.setHomeLoading(loadingExpression ? "Loading models" : replyWaitingRequest == nil ? nil : "Thinking")
+    }
+    public var isWaiting: Bool {
         (loadingExpression && modelPreparation.isLoading) || replyWaitingRequest != nil
     }
     public var displayedExpression: EyeExpression {
-        if showsLoadingExpression, !expressionEmphasized, expressionTransitionID == nil { return .loading }
         return isVoiceActive ? (expression ?? .clear) : .closed
     }
     public init() {}
@@ -264,7 +267,7 @@ public final class ConversationExpressionPresentation: ExpressionPresenting {
         ExpressionSnapshot(
             base: baseExpression?.rawValue ?? "clear", effective: state.displayedExpression.rawValue,
             overridden: expressionOwner != nil, transitioning: expressionWaiter != nil,
-            rendererAvailable: state.expressionRendererAvailable, loading: state.showsLoadingExpression)
+            rendererAvailable: state.expressionRendererAvailable, loading: state.isWaiting)
     }
     public init(state: ConversationState) { self.state = state }
     public func setRequestWaiting(_ enabled: Bool, requestID: String) throws {

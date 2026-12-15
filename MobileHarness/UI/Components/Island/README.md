@@ -8,6 +8,12 @@ IslandHost mounts a single scene overlay above navigation. It owns local layout,
 
 Tapping the compact Island expands available details. Tapping the expanded Island or swiping up collapses it. The “Hide details” accessibility action occupies no layout space. [IslandHost](IslandHost.swift) measures and renders text using the full row between the leading indicator and the trailing inset or optional thumbnail.
 
+### Expanded background
+
+IslandState.backgroundStyle defaults to `.gradientGlass`. Set it to `.black` for a solid local surface. Compact mode and Reduce Transparency always use black. Changing the preference updates the local renderer while leaving activity identities, expansion and system snapshots intact.
+
+IslandHost clips a dark system blur to the same continuous corners as the shell. The black band covers at least the expanded header and 35 percent of the height. Below it a black gradient fades to 10 percent over the material, exposing the underlying colors and a half-point rim. A solid cover moves between opaque and clear with the shell animator. Interrupted transitions resume from the visible opacity. Expanded handoffs keep the same blur view. Reduce Motion leaves the blur at full opacity and fades only foreground content and the cover.
+
 ## Default system status
 
 When active content leaves space for the default status, IslandStatusBar renders values supplied through the root's read-only system port. The UI owns refresh and layout. PlatformKit owns native sampling.
@@ -25,3 +31,9 @@ The activity ledger retains a stable activity_N reference for each native identi
 [IslandState](IslandState.swift) accepts up to eight activities. Each update checks the owner, root generation and revision. Repeating an identical current update is idempotent. A retired revision cannot bring back removed content. Thumbnail registration admits one decode at a time, with at most eight retained thumbnails and 4 MiB per input.
 
 The compact view prefers the selected live status and falls back to the detail activity. Expanding preserves the selected detail body while the status header can change. Local expansion preferences stay with the activity ID.
+
+## Loading and handoff
+
+IslandContent.loading accepts a title for accessibility, an optional SF Symbol and optional detail text. A nonempty detail opens the Island. Both renderers place loading on the left, including for producers that supplied it as the secondary indicator. The compact icon moves to the right and the expanded icon sits beside the text. Reduce Motion uses a static ellipsis. A loading detail takes the header over lower or equal priority status. Higher priority status keeps its slot. Home can supply a local waiting label without consuming a producer slot or creating a Live Activity.
+
+When a mounted expanded activity ends without an expanded successor, IslandState keeps one pending collapse for 220 ms. IslandHost retains the rendered shell and disables interaction during this gap. The ledger, thumbnails and system snapshot update immediately. A new expanded detail cancels the collapse and replaces the body in place. Expiry renders the latest compact state or closes the overlay. Manual collapse and scene detachment bypass the delay.

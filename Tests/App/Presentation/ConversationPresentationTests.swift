@@ -173,7 +173,7 @@ func uiExpressionCancellationJoinsWaitAndPreservesRendererFailure() async throws
     #expect(state.modelCatalogs.isEmpty && state.notice == "current")
 }
 
-@Test @MainActor func requestEyesAcceptOrderedUpdatesWithoutVoiceOrCaptions() async throws {
+@Test @MainActor func requestWaitAcceptsOrderedUpdatesWithoutVoiceOrCaptions() async throws {
     let root = UIContainer()
     try root.start()
     let state = root.home.conversation
@@ -191,7 +191,7 @@ func uiExpressionCancellationJoinsWaitAndPreservesRendererFailure() async throws
     state.beginUserCaption(turnID: "turn")
     state.beginReplyCaption(turnID: "turn")
     state.appendReply("partial")
-    #expect(state.displayedExpression == .loading)
+    #expect(state.displayedExpression == .closed && state.isWaiting)
     try await update(true, "second", 3)
     try await update(false, "first", 2)
     #expect(state.replyWaitingRequest == "second")

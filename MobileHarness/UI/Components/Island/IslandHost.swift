@@ -7,6 +7,10 @@ struct IslandPlacement: Equatable, Sendable {
     let header: CGRect
     /// Black artwork is independent of the full-width status/content container.
     var background: CGRect { frame.height > compact.height ? frame : compact }
+    static let expandedHeaderOffset: CGFloat = 6
+    static func opaqueHeight(for height: CGFloat) -> CGFloat {
+        min(height, max(IslandCompactMetrics.height + expandedHeaderOffset, height * 0.35))
+    }
     static let detailBottom: CGFloat = 18
     static let detailInset: CGFloat = 24
     static let indicatorWidth: CGFloat = 24
@@ -62,7 +66,7 @@ struct IslandPlacement: Equatable, Sendable {
             compact = CGRect(
                 x: (viewport.width - businessWidth) / 2, y: top, width: businessWidth, height: metricsHeight)
         }
-        let header = compact.offsetBy(dx: 0, dy: expanded ? 6 : 0)
+        let header = compact.offsetBy(dx: 0, dy: expanded ? expandedHeaderOffset : 0)
         let leading = CGRect(
             x: shield.map { $0.minX - slot } ?? (compact.minX + (hasSecondary ? padding : (compact.width - slot) / 2)),
             y: header.minY, width: slot, height: metricsHeight)
@@ -108,6 +112,7 @@ enum IslandInteraction {
 
     /// Scene-local renderer. Business callers use IslandState/IslandContent, never placement or animation knobs.
     struct IslandHost: UIViewRepresentable {
+        @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
         let state: IslandState
         let revision: UInt64
         let available: Bool
@@ -121,7 +126,9 @@ enum IslandInteraction {
             statusDate = state.statusBar.date
         }
         func makeUIView(context: Context) -> IslandAnchor { IslandAnchor() }
-        func updateUIView(_ view: IslandAnchor, context: Context) { view.update(state) }
+        func updateUIView(_ view: IslandAnchor, context: Context) {
+            view.update(state, reduceTransparency: reduceTransparency)
+        }
         static func dismantleUIView(_ view: IslandAnchor, coordinator: ()) { view.detach() }
     }
 
@@ -140,6 +147,65 @@ enum IslandInteraction {
             renderer?.render()
         }
     }
+    private final class IslandShade: UIView {
+        override class var layerClass: AnyClass { CAGradientLayer.self }
+    }
+
+    /// A solid cover animates instead of changing the opacity of a live blur or its ancestors.
+    private final class IslandBackdrop: UIView {
+        private let blur = UIVisualEffectView(effect: UIBlurEffect(style: .systemUltraThinMaterialDark))
+        private let rim = UIView()
+        private let band = UIView()
+        private let shade = IslandShade()
+        private let cover = UIView()
+
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            isUserInteractionEnabled = false
+            clipsToBounds = true
+            layer.cornerCurve = .continuous
+            rim.layer.cornerCurve = .continuous
+            rim.layer.borderWidth = 0.5
+            rim.layer.borderColor = UIColor.white.withAlphaComponent(0.24).cgColor
+            band.backgroundColor = .black
+            cover.backgroundColor = .black
+            if let gradient = shade.layer as? CAGradientLayer {
+                gradient.colors = [1.0, 0.72, 0.38, 0.10].map { UIColor.black.withAlphaComponent($0).cgColor }
+                gradient.locations = [0, 0.32, 0.68, 1]
+            }
+            for view in [blur, rim, band, shade, cover] { addSubview(view) }
+            reset()
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) { nil }
+
+        func place(_ rect: CGRect, corner: CGFloat) {
+            frame = rect
+            layer.cornerRadius = corner
+            blur.frame = bounds
+            rim.frame = bounds
+            rim.layer.cornerRadius = corner
+            let height = IslandPlacement.opaqueHeight(for: bounds.height)
+            band.frame = CGRect(x: 0, y: 0, width: bounds.width, height: height)
+            shade.frame = CGRect(x: 0, y: height, width: bounds.width, height: bounds.height - height)
+            cover.frame = bounds
+        }
+
+        var visibleCover: CGFloat { CGFloat(cover.layer.presentation()?.opacity ?? cover.layer.opacity) }
+        func prepare(coverAlpha: CGFloat, style: IslandBackgroundStyle) {
+            cover.alpha = coverAlpha
+            if style == .gradientGlass { blur.isHidden = false }
+        }
+        func transition(to style: IslandBackgroundStyle) {
+            cover.alpha = style == .black ? 1 : 0
+        }
+        func reset() {
+            cover.alpha = 1
+            blur.isHidden = true
+        }
+    }
+
     @MainActor final class IslandAnchor: UIView {
         private weak var state: IslandState?
         private var overlay: IslandOverlayWindow?
@@ -147,7 +213,9 @@ enum IslandInteraction {
         private var hosting: UIHostingController<IslandLocalBody>?
         private var headerHosting: UIHostingController<IslandLocalHeader>?
         private let surface = UIView()
-        private let backdrop = UIView()
+        private let backdrop = IslandBackdrop(frame: .zero)
+        private var reduceTransparency = false
+        private var backgroundStyle = IslandBackgroundStyle.black
         private let statusBar = IslandStatusBarView()
         private var viewport = CGSize.zero
         private var animator: UIViewPropertyAnimator?
@@ -170,7 +238,8 @@ enum IslandInteraction {
             super.safeAreaInsetsDidChange()
             render()
         }
-        func update(_ state: IslandState) {
+        func update(_ state: IslandState, reduceTransparency: Bool) {
+            self.reduceTransparency = reduceTransparency
             self.state = state
             render()
         }
@@ -186,6 +255,8 @@ enum IslandInteraction {
             headerHosting?.view.removeFromSuperview()
             headerHosting?.removeFromParent()
             headerHosting = nil
+            backdrop.reset()
+            backgroundStyle = .black
             surface.removeFromSuperview()
             statusBar.removeFromSuperview()
             overlay?.rootViewController = nil
@@ -200,7 +271,7 @@ enum IslandInteraction {
         }
         func accepts(_ point: CGPoint) -> Bool {
             guard let state, state.available, state.sceneActive,
-                state.compact != nil, placement != nil
+                !state.holdsExpandedShell, state.localContent != nil, placement != nil
             else {
                 return false
             }
@@ -222,10 +293,11 @@ enum IslandInteraction {
             let statusVisual = statusBar.visualState
             let currentBackground = backdrop.layer.presentation()?.frame ?? backdrop.frame
             let currentBackgroundCorner = backdrop.layer.presentation()?.cornerRadius ?? backdrop.layer.cornerRadius
+            let cover = backdrop.visibleCover
             animator?.stopAnimation(true)
             surface.frame = current
-            backdrop.frame = currentBackground
-            backdrop.layer.cornerRadius = currentBackgroundCorner
+            backdrop.place(currentBackground, corner: currentBackgroundCorner)
+            backdrop.prepare(coverAlpha: cover, style: .black)
             if let currentHeader { headerHosting?.view.frame = currentHeader }
             statusBar.frame = IslandStatusBarLayout.contentFrame(viewport: viewport, shell: current)
             statusBar.restore(statusVisual)
@@ -239,13 +311,13 @@ enum IslandInteraction {
                 self.surface.frame =
                     placement.protected ?? placement.compact.insetBy(dx: min(12, placement.compact.width / 4), dy: 0)
                 self.surface.layer.cornerRadius = IslandCompactMetrics.height / 2
-                self.backdrop.frame = self.surface.bounds
-                self.backdrop.layer.cornerRadius = IslandCompactMetrics.height / 2
+                self.backdrop.place(self.surface.bounds, corner: IslandCompactMetrics.height / 2)
+                self.backdrop.transition(to: .black)
                 self.headerHosting?.view.frame = IslandStatusBarLayout.contentFrame(
                     viewport: self.viewport, shell: self.surface.frame)
                 self.statusBar.frame = IslandStatusBarLayout.contentFrame(
                     viewport: self.viewport, shell: self.surface.frame)
-                if UIAccessibility.isReduceMotionEnabled { self.surface.alpha = 0 }
+                if UIAccessibility.isReduceMotionEnabled { self.hosting?.view.alpha = 0 }
             }
             animator.addCompletion { [weak self, weak state] position in
                 guard let self, self.animationID == token, position == .end else { return }
@@ -268,13 +340,15 @@ enum IslandInteraction {
                 if overlay != nil { detach() }
                 return
             }
-            guard let content = state.compact?.content else {
+            if state.holdsExpandedShell, overlay != nil { return }
+            guard let content = state.localContent else {
                 close(state)
                 return
             }
+            let continuing = !closing && placement.map { $0.frame.height > $0.compact.height } == true && state.expanded
             closing = false
             let detail = state.detail
-            let header = state.headerActivity?.content
+            let header = state.localHeader
             if source.safeAreaInsets.top > 0 || viewport != source.bounds.size {
                 safeTop = Double(source.safeAreaInsets.top)
             }
@@ -298,8 +372,10 @@ enum IslandInteraction {
                 secondaryWidth: header?.secondary?.compactWidth ?? IslandCompactMetrics.slotWidth)
             state.reserveLocalFrame(next.frame)
             let fresh = overlay == nil
+            let style = state.localBackground(reduceTransparency: reduceTransparency)
             let changed =
-                fresh || placement != next || lastRevision != state.localRevision || lastGeneration != state.generation
+                fresh || backgroundStyle != style || placement != next || lastRevision != state.localRevision
+                || lastGeneration != state.generation
             statusBar.update(state: state.statusBar, language: state.language)
             guard changed else {
                 state.localMounted()
@@ -330,11 +406,6 @@ enum IslandInteraction {
                 surface.backgroundColor = .clear
                 surface.clipsToBounds = true
                 surface.layer.cornerCurve = .continuous
-                backdrop.backgroundColor = .black
-                backdrop.isUserInteractionEnabled = false
-                backdrop.layer.cornerCurve = .continuous
-                backdrop.layer.borderWidth = 0.5
-                backdrop.layer.borderColor = UIColor.white.withAlphaComponent(0.08).cgColor
                 controller.view.addSubview(surface)
                 surface.addSubview(backdrop)
                 surface.addSubview(hosting.view)
@@ -353,8 +424,7 @@ enum IslandInteraction {
                 self.hosting = hosting
                 surface.frame = next.protected ?? next.compact.insetBy(dx: 12, dy: 0)
                 surface.layer.cornerRadius = IslandCompactMetrics.height / 2
-                backdrop.frame = surface.bounds
-                backdrop.layer.cornerRadius = IslandCompactMetrics.height / 2
+                backdrop.place(surface.bounds, corner: IslandCompactMetrics.height / 2)
                 hosting.view.frame = surface.bounds
                 headerHosting.view.frame = next.headerCanvas(viewport: viewport, shell: surface.frame)
                 statusBar.frame = IslandStatusBarLayout.contentFrame(viewport: source.bounds.size, shell: surface.frame)
@@ -369,12 +439,13 @@ enum IslandInteraction {
             let statusVisual = statusBar.visualState
             let currentBackground = backdrop.layer.presentation()?.frame ?? backdrop.frame
             let currentBackgroundCorner = backdrop.layer.presentation()?.cornerRadius ?? backdrop.layer.cornerRadius
+            let cover = backdrop.visibleCover
             animator?.stopAnimation(true)
             UIView.performWithoutAnimation {
                 surface.frame = currentFrame
                 surface.layer.cornerRadius = currentCorner
-                backdrop.frame = currentBackground
-                backdrop.layer.cornerRadius = currentBackgroundCorner
+                backdrop.place(currentBackground, corner: currentBackgroundCorner)
+                backdrop.prepare(coverAlpha: cover, style: style)
                 statusBar.frame = IslandStatusBarLayout.contentFrame(viewport: source.bounds.size, shell: currentFrame)
                 statusBar.restore(statusVisual)
                 hosting?.rootView = body
@@ -382,6 +453,7 @@ enum IslandInteraction {
                 if let currentHeader { headerHosting?.view.frame = currentHeader }
                 hosting?.view.frame = surface.bounds
             }
+            backgroundStyle = style
             placement = next
             lastRevision = state.localRevision
             lastGeneration = state.generation
@@ -393,23 +465,23 @@ enum IslandInteraction {
             if reduced {
                 surface.frame = next.frame
                 surface.layer.cornerRadius = next.corner
-                surface.alpha = 0.7
+                if !continuing { hosting?.view.alpha = 0.7 }
             }
             let openingCompact = fresh && detail == nil && !reduced
             let background = next.background.offsetBy(dx: -next.frame.minX, dy: -next.frame.minY)
             if reduced {
-                backdrop.frame = background
-                backdrop.layer.cornerRadius = next.corner
+                backdrop.place(background, corner: next.corner)
             }
             let animator = UIViewPropertyAnimator(
-                duration: reduced ? 0.12 : openingCompact ? 0.30 : 0.62,
-                dampingRatio: reduced ? 1 : 0.76
+                duration: reduced ? 0.12 : continuing ? 0.24 : openingCompact ? 0.30 : 0.62,
+                dampingRatio: reduced || continuing ? 1 : 0.76
             ) {
                 self.surface.alpha = 1
                 self.surface.frame = next.frame
                 self.surface.layer.cornerRadius = next.corner
-                self.backdrop.frame = openingCompact ? self.surface.bounds : background
-                self.backdrop.layer.cornerRadius = next.corner
+                self.backdrop.place(openingCompact ? self.surface.bounds : background, corner: next.corner)
+                self.backdrop.transition(to: style)
+                self.hosting?.view.alpha = 1
                 self.hosting?.view.frame = self.surface.bounds
                 self.headerHosting?.view.frame = headerFrame
                 self.statusBar.frame = IslandStatusBarLayout.contentFrame(
@@ -423,7 +495,7 @@ enum IslandInteraction {
                     // The opening first reveals every status item, then only the artwork contracts.
                     // A replacement/close captures this second animator just like the first one.
                     let settle = UIViewPropertyAnimator(duration: 0.52, dampingRatio: 0.72) {
-                        self.backdrop.frame = background
+                        self.backdrop.place(background, corner: next.corner)
                     }
                     settle.addCompletion { [weak self, weak state] end in
                         guard let self, self.animationID == token, end == .end else { return }
@@ -450,8 +522,9 @@ enum IslandInteraction {
                 surface.frame = target.frame
                 surface.alpha = 1
                 surface.layer.cornerRadius = target.corner
-                backdrop.frame = target.background.offsetBy(dx: -target.frame.minX, dy: -target.frame.minY)
-                backdrop.layer.cornerRadius = target.corner
+                backdrop.place(
+                    target.background.offsetBy(dx: -target.frame.minX, dy: -target.frame.minY), corner: target.corner)
+                if backgroundStyle == .black { backdrop.reset() }
                 hosting?.view.frame = surface.bounds
                 headerHosting?.view.frame = target.headerCanvas(viewport: viewport, shell: target.frame)
                 statusBar.frame = IslandStatusBarLayout.contentFrame(viewport: viewport, shell: target.frame)
@@ -492,7 +565,7 @@ enum IslandInteraction {
                     Color.clear
                     if let detail {
                         IslandExpandedView(
-                            primary: content.primary, detail: detail, tone: content.tone,
+                            primary: content.detailIndicator, detail: detail, tone: content.tone,
                             thumbnailData: state.thumbnailData(detail.thumbnail),
                             bands: state.bands, spectrumActive: state.spectrumActive, onCollapse: collapse
                         )
@@ -532,7 +605,7 @@ enum IslandInteraction {
             content: IslandContent, bands: [Float] = [], spectrumActive: Bool = false,
             housingWidth: CGFloat = IslandCompactMetrics.housingWidth
         ) {
-            self.content = content
+            self.content = content.leadingLoading
             self.bands = bands
             self.spectrumActive = spectrumActive
             self.housingWidth = housingWidth
@@ -590,9 +663,11 @@ enum IslandInteraction {
         }
         public var body: some View {
             HStack(alignment: .center, spacing: IslandPlacement.detailSpacing) {
-                IslandIndicatorView(value: primary, size: 24, bands: bands, spectrumActive: spectrumActive)
-                    .foregroundStyle(tone == .recording ? Color.red : tone == .purple ? .purple : .cyan).frame(
-                        width: IslandPlacement.indicatorWidth, height: 32)
+                if primary != .loading {
+                    IslandIndicatorView(value: primary, size: 24, bands: bands, spectrumActive: spectrumActive)
+                        .foregroundStyle(tone == .recording ? Color.red : tone == .purple ? .purple : .cyan).frame(
+                            width: IslandPlacement.indicatorWidth, height: 32)
+                }
                 if let text = detail.normalized?.text {
                     ViewThatFits(in: .vertical) {
                         description(text)

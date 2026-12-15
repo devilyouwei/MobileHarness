@@ -15,8 +15,8 @@ import Foundation
         let held: Bool
         var body: some View {
             NativeCompanionSurface(
-                phase: state.showsLoadingExpression ? .loading : state.voicePhase, reduceMotion: reduceMotion,
-                expression: state.displayedExpression, waiting: state.showsLoadingExpression,
+                phase: state.voicePhase, reduceMotion: reduceMotion,
+                expression: state.displayedExpression,
                 emphasized: state.expressionEmphasized,
                 transitionID: state.expressionTransitionID, gaze: gaze,
                 faceWidth: faceWidth, eyeCenter: eyeCenter,

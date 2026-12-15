@@ -982,7 +982,7 @@ private struct DetailedContainerError: Error, CustomStringConvertible {
 }
 
 @Test(.actionCatalog, arguments: [AppLanguage.english, .simplifiedChinese]) @MainActor
-func modelPreparationLoadingEyesCrossGatewayAgentAndExpressionAction(language: AppLanguage) async throws {
+func modelPreparationIslandCrossGatewayAgentAndExpressionAction(language: AppLanguage) async throws {
     let state = RuntimeLogState()
     let activity = AgentRuntimeLogWorkflow(log: state)
     let fixture = try await RuntimeFailurePresentationFixture(log: state, language: language)
@@ -992,13 +992,15 @@ func modelPreparationLoadingEyesCrossGatewayAgentAndExpressionAction(language: A
     try await fixture.runtime.prepareForInteraction()
     try await fixture.runtime.agent.observeEnvironment(
         .init(category: .modelPreparation, sequence: 1, value: "loading", modelName: "Silero VAD"))
-    try await containerEventually { fixture.ui.home.conversation.displayedExpression == .loading }
+    try await containerEventually { fixture.ui.home.conversation.loadingExpression }
     #expect(fixture.ui.home.notices.errorToast == nil)
     try await containerEventually {
         fixture.ui.island.expanded
             && fixture.ui.island.detail?.text == language.format("Loading %@…", language.text("Silero VAD"))
     }
-    #expect(fixture.ui.island.detailActivity?.content.primary == .symbol(name: "cpu", effect: .pulse))
+    #expect(fixture.ui.island.detailActivity?.content.primary == .loading)
+    #expect(fixture.ui.island.detailActivity?.content.secondary == .symbol(name: "cpu"))
+    #expect(fixture.ui.home.conversation.displayedExpression == .closed)
     try fixture.ui.island.setExpanded(false)
     try await fixture.runtime.agent.observeEnvironment(
         .init(category: .modelPreparation, sequence: 2, value: "loading", modelName: "Moss"))
@@ -1012,7 +1014,7 @@ func modelPreparationLoadingEyesCrossGatewayAgentAndExpressionAction(language: A
     try await fixture.runtime.prepareForInteraction()
     try await fixture.runtime.agent.observeEnvironment(
         .init(category: .modelPreparation, sequence: 3, value: "loading", modelName: "Speech"))
-    try await containerEventually { fixture.ui.home.conversation.displayedExpression == .loading }
+    try await containerEventually { fixture.ui.home.conversation.loadingExpression }
     fixture.ui.home.presentModelPreparation(.ready)
     try await fixture.runtime.prepareForInteraction()
     try await fixture.runtime.agent.observeEnvironment(.init(category: .modelPreparation, sequence: 4, value: "idle"))
