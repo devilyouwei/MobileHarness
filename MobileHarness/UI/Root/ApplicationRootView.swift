@@ -158,7 +158,7 @@
                     state: container.conversation,
                     listeningRequests: container.listeningRequests
                 )
-                .overlay(alignment: .bottom) {
+                .overlay(alignment: container.conversation.isVoiceActive ? .bottomTrailing : .bottom) {
                     RuntimeLogView(state: assembly.runtimeLog)
                         .padding(.horizontal, 20)
                         .padding(.bottom, 16)

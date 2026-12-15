@@ -4,7 +4,9 @@
 
 Root and feature views compose these components from UI-owned values. [Window](Window/README.md) manages pane identity, geometry and transitions. [Web](Web/README.md) owns the native web surface. [Island](Island/README.md) renders local and system activities. [RuntimeLog](RuntimeLog/README.md) presents execution evidence.
 
-VoiceBars draws measured spectrum bands using a fixed native layer hierarchy. FadingCaption retains up to 320 complete characters. Appending text preserves the visible prefix's fade progress. A revision resets only the changed suffix, and finalized text or reduced motion appears immediately.
+[VoiceFeedback](VoiceFeedback.swift) maps up to 32 smoothed microphone bands to peak and RMS energy. The upper 12 bands modulate the finer wave detail. A SwiftUI color effect uses the UI package’s [Metal library](../Conversation/ListeningHalo.metal) to draw three overlapping translucent ribbons on a 176 × 76 point surface. Each ribbon spans two moving curves. A shared envelope tapers the ends while the microphone level controls amplitude and brightness. The timeline requests at most 30 ticks per second and interpolates signal changes over 90 ms. Reduce Motion freezes the wave without reading live bands.
+
+FadingCaption retains up to 320 complete characters. Appending text preserves the visible prefix's fade progress. A revision resets only the changed suffix, and finalized text or reduced motion appears immediately.
 
 [CodeHighlighting](CodeHighlighting.swift) maps a workspace path to a grammar and tokenizes text in one pass into UTF-16 ranges of keywords, types, strings, numbers, comments, tags, attributes, headings and emphasis, with an iOS color for each kind. Grammars cover markup (HTML, XML, SVG and plist, with `<script>` as JavaScript and `<style>` as CSS), CSS, C-like and hash-comment script languages, SQL, Lua, JSON, YAML, TOML, INI and properties, and Markdown with fenced code highlighted by its info string. Plain text, CSV, README and LICENSE have no grammar, and texts above 200,000 UTF-16 units return no tokens. Editor and Vim apply the tokens; the highlighter never edits text.
 

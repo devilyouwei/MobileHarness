@@ -455,12 +455,11 @@ native_ui_imports = {
     'Components/Island/IslandState.swift': {'ImageIO'},
     'Camera/CameraVideoFrame.swift': {'CoreVideo'},
     'Camera/CameraFrameView.swift': {'CoreVideo', 'Metal', 'QuartzCore', 'Synchronization'},
-    'Components/VoiceBars.swift': {'QuartzCore'},
     'Conversation/NativeCompanionSurface.swift': {'QuartzCore'},
     'Conversation/MetalHaloRenderer.swift': {'Metal', 'QuartzCore', 'Synchronization'},
 }
-if 'Canvas {' in (ROOT / 'MobileHarness/UI/Components/VoiceBars.swift').read_text():
-    errors.append('Voice spectrum must use native retained layers, not Canvas')
+if 'Canvas {' in (ROOT / 'MobileHarness/UI/Components/VoiceFeedback.swift').read_text():
+    errors.append('Voice feedback must use the native Metal shader, not Canvas')
 for source in (ROOT / 'MobileHarness/UI').rglob('*.swift'):
     content = source.read_text()
     for imported in re.findall(r'^\s*(?:@\w+(?:\([^\n]*\))?\s+)*import\s+(\w+)', content, re.MULTILINE):

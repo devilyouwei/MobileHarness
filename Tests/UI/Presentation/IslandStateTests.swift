@@ -226,6 +226,13 @@ func islandLocalPlacementHasAlignedSlotsAndNoNeck(_ viewport: CGSize) throws {
     }
 }
 
+@Test func islandDetailTextUsesRemainingRowWidth() {
+    #expect(IslandPlacement.textWidth(viewportWidth: 390, hasThumbnail: false) == 276)
+    #expect(IslandPlacement.textWidth(viewportWidth: 390, hasThumbnail: true) == 210)
+    #expect(IslandPlacement.textWidth(viewportWidth: 874, hasThumbnail: false) == 338)
+    #expect(IslandPlacement.textWidth(viewportWidth: 874, hasThumbnail: true) == 272)
+}
+
 @Test func islandCollapseRequiresDeliberateUpwardSwipe() {
     #expect(IslandInteraction.shouldCollapse(translation: CGSize(width: 3, height: -60)))
     #expect(IslandInteraction.shouldCollapse(translation: CGSize(width: 0, height: -36)))

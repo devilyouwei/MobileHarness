@@ -427,7 +427,7 @@
 		8AA84BE0F91EB4C7D12A8BB2 /* Tests/Actions/NexArm/NexArmTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Tests/Actions/NexArm/NexArmTests.swift; sourceTree = SOURCE_ROOT; };
 		8AC2540BD2E4CF7600006C21 /* MobileHarness/Agents/SpeechPerception/Input/SpeechListeningInputs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/Agents/SpeechPerception/Input/SpeechListeningInputs.swift; sourceTree = SOURCE_ROOT; };
 		8BDCE2372B2D61E7ADF081BD /* Tests/Agents/Support/FixedTextChat.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Tests/Agents/Support/FixedTextChat.swift; sourceTree = SOURCE_ROOT; };
-		8C6F240BE39B5D4B7D973352 /* MobileHarness/UI/Components/VoiceBars.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/UI/Components/VoiceBars.swift; sourceTree = SOURCE_ROOT; };
+		8C6F240BE39B5D4B7D973352 /* MobileHarness/UI/Components/VoiceFeedback.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/UI/Components/VoiceFeedback.swift; sourceTree = SOURCE_ROOT; };
 		8D5123832B150B9B62754069 /* MobileHarness/Actions/Support/Function/FunctionRegistry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHarness/Actions/Support/Function/FunctionRegistry.swift; sourceTree = SOURCE_ROOT; };
 		8D6FA9F05C56F7EBDFAE1183 /* MobileHarness/Agents/Assistant/Resources/Assistant.bundle/Input/InputDecision.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = MobileHarness/Agents/Assistant/Resources/Assistant.bundle/Input/InputDecision.json; sourceTree = SOURCE_ROOT; };
 		8DE78A06135679539F5D0E3E /* MobileHarness/Agents/Support/Core/README.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = MobileHarness/Agents/Support/Core/README.md; sourceTree = SOURCE_ROOT; };
@@ -1802,7 +1802,7 @@
 				7BBD1F0E6E140E1DB786B9B7 /* MobileHarness/UI/Components/PresentationComponent.swift */,
 				BF53FF2316F70384F0EFFBE2 /* MobileHarness/UI/Components/README.md */,
 				63B3E7C5BD24429D4F38291E /* MobileHarness/UI/Components/LandscapeContent.swift */,
-				8C6F240BE39B5D4B7D973352 /* MobileHarness/UI/Components/VoiceBars.swift */,
+				8C6F240BE39B5D4B7D973352 /* MobileHarness/UI/Components/VoiceFeedback.swift */,
 				52628EE405041AD7C347AA3C /* MobileHarness/UI/Components/Island/IslandActivityAttributes.swift */,
 				A483BAA70E96FA2C3F2F56E5 /* MobileHarness/UI/Components/Island/IslandActivityWidget.swift */,
 			);

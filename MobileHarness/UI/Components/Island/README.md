@@ -4,6 +4,10 @@ IslandState selects content for the scene overlay and the system Live Activity. 
 
 IslandHost mounts a single scene overlay above navigation. It owns local layout, tap handling and expansion preference. Moving between pages preserves the activity and its expanded state. The host publishes its occupied frame for surrounding layout.
 
+## Local detail layout and interaction
+
+Tapping the compact Island expands available details. Tapping the expanded Island or swiping up collapses it. The “Hide details” accessibility action occupies no layout space. [IslandHost](IslandHost.swift) measures and renders text using the full row between the leading indicator and the trailing inset or optional thumbnail.
+
 ## Default system status
 
 When active content leaves space for the default status, IslandStatusBar renders values supplied through the root's read-only system port. The UI owns refresh and layout. PlatformKit owns native sampling.

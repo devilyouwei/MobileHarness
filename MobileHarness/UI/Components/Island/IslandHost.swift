@@ -8,6 +8,21 @@ struct IslandPlacement: Equatable, Sendable {
     /// Black artwork is independent of the full-width status/content container.
     var background: CGRect { frame.height > compact.height ? frame : compact }
     static let detailBottom: CGFloat = 18
+    static let detailInset: CGFloat = 24
+    static let indicatorWidth: CGFloat = 24
+    static let detailSpacing: CGFloat = 10
+    static let thumbnailSize: CGFloat = 56
+
+    static func shellWidth(viewportWidth: CGFloat) -> CGFloat {
+        min(420, max(1, viewportWidth - 32))
+    }
+
+    static func textWidth(viewportWidth: CGFloat, hasThumbnail: Bool) -> CGFloat {
+        let row = shellWidth(viewportWidth: viewportWidth) - 2 * detailInset
+        let thumbnail = hasThumbnail ? thumbnailSize + detailSpacing : 0
+        return max(40, row - indicatorWidth - detailSpacing - thumbnail)
+    }
+
     let protected: CGRect?
     let leadingSlot: CGRect
     let trailingSlot: CGRect?
@@ -57,7 +72,7 @@ struct IslandPlacement: Equatable, Sendable {
                 x: shield?.maxX ?? (compact.maxX - padding - secondaryWidth),
                 y: header.minY, width: secondaryWidth, height: metricsHeight) : nil
         let contentTop = metricsHeight + 10
-        let width = min(420, max(1, viewport.width - 32))
+        let width = shellWidth(viewportWidth: viewport.width)
         let height = min(
             max(metricsHeight, viewport.height - top - safeBottom - 8),
             contentTop + min(180, max(44, detailHeight)) + Self.detailBottom)
@@ -266,8 +281,8 @@ enum IslandInteraction {
             viewport = source.bounds.size
             let font = UIFontMetrics(forTextStyle: .subheadline).scaledFont(
                 for: .systemFont(ofSize: 15, weight: .medium), compatibleWith: source.traitCollection)
-            let textWidth = max(
-                40, min(420, source.bounds.width - 32) - 48 - 24 - 44 - 20 - (detail?.thumbnail == nil ? 0 : 66))
+            let textWidth = IslandPlacement.textWidth(
+                viewportWidth: viewport.width, hasThumbnail: detail?.thumbnail != nil)
             let textHeight =
                 detail.map {
                     (($0.text ?? "") as NSString).boundingRect(
@@ -278,7 +293,7 @@ enum IslandInteraction {
             let next = IslandPlacement.resolve(
                 viewport: source.bounds.size, safeTop: safeTop,
                 safeBottom: Double(source.safeAreaInsets.bottom), expanded: detail != nil,
-                detailHeight: max(ceil(textHeight), detail?.thumbnail == nil ? 44 : 56),
+                detailHeight: max(ceil(textHeight), detail?.thumbnail == nil ? 44 : IslandPlacement.thumbnailSize),
                 hasSecondary: header?.secondary != nil, primaryWidth: header?.primary.compactWidth ?? 0,
                 secondaryWidth: header?.secondary?.compactWidth ?? IslandCompactMetrics.slotWidth)
             state.reserveLocalFrame(next.frame)
@@ -484,7 +499,7 @@ enum IslandInteraction {
                         .frame(
                             height: max(44, geometry.size.height - placement.contentTop - IslandPlacement.detailBottom)
                         )
-                        .padding(.horizontal, 24)
+                        .padding(.horizontal, IslandPlacement.detailInset)
                         .offset(y: placement.contentTop)
                     }
                 }.frame(maxWidth: .infinity)
@@ -574,10 +589,10 @@ enum IslandInteraction {
             self.onCollapse = onCollapse
         }
         public var body: some View {
-            HStack(alignment: .center, spacing: 10) {
+            HStack(alignment: .center, spacing: IslandPlacement.detailSpacing) {
                 IslandIndicatorView(value: primary, size: 24, bands: bands, spectrumActive: spectrumActive)
                     .foregroundStyle(tone == .recording ? Color.red : tone == .purple ? .purple : .cyan).frame(
-                        width: 24, height: 32)
+                        width: IslandPlacement.indicatorWidth, height: 32)
                 if let text = detail.normalized?.text {
                     ViewThatFits(in: .vertical) {
                         description(text)
@@ -585,16 +600,17 @@ enum IslandInteraction {
                     }
                 }
                 if let thumbnailData {
-                    IslandThumbnailView(data: thumbnailData).frame(width: 56, height: 56)
+                    IslandThumbnailView(data: thumbnailData)
+                        .frame(width: IslandPlacement.thumbnailSize, height: IslandPlacement.thumbnailSize)
                 }
                 if detail.normalized?.text == nil { Spacer(minLength: 0) }
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityActions {
                 if let onCollapse {
-                    Button(action: onCollapse) {
-                        Image(systemName: "chevron.up").font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(.secondary).frame(width: 44, height: 44).contentShape(Rectangle())
-                    }.buttonStyle(.plain).accessibilityLabel(appCopy.text("Hide details"))
+                    Button(appCopy.text("Hide details"), action: onCollapse)
                 }
-            }.accessibilityElement(children: .contain)
+            }
         }
         private func description(_ text: String) -> some View {
             Text(text).font(.system(size: textSize, weight: .medium)).foregroundStyle(.white)

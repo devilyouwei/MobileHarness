@@ -1,12 +1,12 @@
 # Presentation tests
 
-呈现状态与原生入口中本目录能力的测试。测试通过真实接口及显式替身验证可观察行为、失败、取消和清理；真实模型及设备用例保留显式 gate。
+These tests cover presentation state and native entry points. They exercise observable behavior, failures, cancellation and cleanup through real interfaces and explicit test doubles. Real model and device cases require explicit opt-in.
 
-## 文件归属
+## Test files
 
 - [CodeHighlightingTests.swift](CodeHighlightingTests.swift)
 - [ExecutionLogTests.swift](ExecutionLogTests.swift)
-- [EyeGeometryTests.swift](EyeGeometryTests.swift)
-- [IslandStateTests.swift](IslandStateTests.swift)
+- [EyeGeometryTests.swift](EyeGeometryTests.swift) covers eye geometry and the listening wave’s response to level, high frequencies, invalid samples and Reduce Motion.
+- [IslandStateTests.swift](IslandStateTests.swift) covers activity state, expansion preferences, swipe thresholds and detail text width with and without thumbnails.
 - [IslandSystemPresentationTests.swift](IslandSystemPresentationTests.swift)
 - [ListeningMotionTests.swift](ListeningMotionTests.swift)

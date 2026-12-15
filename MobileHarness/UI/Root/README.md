@@ -27,7 +27,7 @@ IslandHost uses a dedicated scene window outside navigation. Its state and expan
 
 ApplicationRootView mounts one bottom Toast for the active scene, 56 points above the bottom safe area. RootToastHost uses a transparent window above navigation and app sheets, leaves the key window untouched and passes input through. HomeNoticeState owns the current text, severity, replacement and expiry. Classified errors and settings notifications use the same display. A model being prepared appears in the expanded Island. The home retry control and waiting eyes use the preparation state independently.
 
-Home and the startup placeholder share a background gradient from RGB(0.08, 0.20, 0.32) to black. It extends beyond the safe area and ignores touch and accessibility. Camera, Face and overlays retain their order. The home runtime log uses UI's root log state. [Runtime log](../Components/RuntimeLog/README.md)
+Home and the startup placeholder share a background gradient from RGB(0.08, 0.20, 0.32) to black. It extends beyond the safe area and ignores touch and accessibility. Camera, Face and overlays retain their order. The home runtime log uses UI's root log state. Its overlay aligns to the trailing edge during an active voice session to leave the bottom center clear for the listening wave. [Runtime log](../Components/RuntimeLog/README.md)
 
 ## Routes and settings
 

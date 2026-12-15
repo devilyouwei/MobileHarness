@@ -63,3 +63,42 @@ fragment half4 haloFragment(HaloVertex in [[stage_in]], constant HaloUniforms &u
     half alpha = half(brightness * u.opacity);
     return half4(hue * alpha, alpha);
 }
+
+// A translucent sheet between two traveling curves. Analytic strands keep the cost independent of strand count.
+static float3 voiceRibbon(float y, float from, float to, float3 tint, float light) {
+    float edge = abs(y - from);
+    float span = max(abs(to - from), 0.001);
+    float across = (y - min(from, to)) / span;
+    float inside = saturate(min(across, 1.0 - across) * span * 2.0 + 0.5);
+    float threads = 0.5 + 0.5 * cos(across * 12.0 * M_PI_F);
+    float veil = inside * (0.10 + 0.10 * threads * smoothstep(4.0, 12.0, span));
+    float filament = 1.0 - smoothstep(0.10, 0.72, edge);
+    float bloom = 0.32 * exp(-edge * 0.55) + 0.12 * exp(-edge * 0.12);
+    return tint * (veil + bloom + 0.64 * filament) * light;
+}
+
+[[ stitchable ]] half4 voiceFeedback(float2 position, half4 source, float4 bounds, float t, float2 voice) {
+    float2 p = position - bounds.xy - 0.5 * bounds.zw;
+    float x = p.x / 77.0;
+    float level = voice.x;
+    float envelope = pow(saturate(1.0 - x * x), 1.6);
+    float amplitude = (6.5 + 16.0 * level) * envelope;
+    float drift = 0.5 * sin(1.8 * t + x * 3.0);
+    float a = amplitude * sin(8.4 * x - 3.5 * t + drift);
+    float b = amplitude * sin(9.8 * x - 3.5 * t + 1.8 + 0.6 * sin(2.1 * t));
+    float c = amplitude * 0.78 * sin(7.1 * x + 2.4 * t - 1.2);
+    float d = amplitude * 0.58 * sin(10.0 * x + 2.4 * t + drift + voice.y);
+    float3 blue = float3(0.10, 0.36, 1.0);
+    float3 cyan = float3(0.43, 0.91, 1.0);
+    float3 violet = float3(0.74, 0.35, 1.0);
+    float3 color = mix(blue, cyan, exp(-5.0 * x * x));
+    color = mix(color, violet, smoothstep(0.39, 0.91, x));
+    float3 rgb = voiceRibbon(p.y, a, b, color, 0.93);
+    rgb += voiceRibbon(p.y, b, c, color, 0.64 + 0.24 * voice.y);
+    rgb += voiceRibbon(p.y, c, d, mix(blue, color, 0.55), 0.72);
+    rgb += blue * 0.11 * envelope * exp(-0.004 * p.y * p.y);
+    rgb *= (0.59 + 0.61 * level) * (1.0 - smoothstep(0.85, 1.0, abs(x)));
+    rgb *= 1.0 - smoothstep(29.0, 38.0, abs(p.y));
+    float alpha = saturate(max(rgb.r, max(rgb.g, rgb.b)));
+    return half4(half3(saturate(rgb)), half(alpha)) * source.a;
+}

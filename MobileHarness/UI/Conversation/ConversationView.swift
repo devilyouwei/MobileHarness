@@ -36,16 +36,18 @@ import Foundation
     }
 
     @MainActor
-    private struct ConversationVoiceBars: View {
+    private struct ConversationVoiceFeedback: View {
         let state: ConversationState
-        let placement: VoiceBars.Placement
         let reduceMotion: Bool
+        @Environment(\.scenePhase) private var scenePhase
+        @Environment(\.navigationContext) private var navigation
+
         var body: some View {
-            VoiceBars(
-                placement: placement,
-                bands: placement == .bottom ? state.microphoneSpectrum : state.playbackSpectrum,
-                active: placement == .bottom ? state.isVoiceActive : state.isReplyActive,
-                reduceMotion: reduceMotion)
+            if scenePhase == .active, navigation?.path.isEmpty != false, state.isVoiceActive {
+                VoiceFeedback(
+                    signal: VoiceSignal(bands: state.microphoneSpectrum, reduceMotion: reduceMotion),
+                    reduceMotion: reduceMotion)
+            }
         }
     }
 
@@ -190,11 +192,8 @@ import Foundation
                     )
                     .accessibilityIdentifier("conversation.assistantCaption")
 
-                    ConversationVoiceBars(state: state, placement: .bottom, reduceMotion: reduceMotion)
-                        .frame(width: geometry.size.width, height: 100 + geometry.safeAreaInsets.bottom)
-                        .position(
-                            x: geometry.size.width / 2,
-                            y: geometry.size.height + geometry.safeAreaInsets.bottom / 2 - 50)
+                    ConversationVoiceFeedback(state: state, reduceMotion: reduceMotion)
+                        .position(x: geometry.size.width / 2, y: geometry.size.height - 38)
 
                 }
             }

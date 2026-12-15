@@ -89,7 +89,7 @@ Native renderers own display and GPU completion. Page settlement, transition com
 
 [Window](Components/Window/README.md) owns capacity, stacking, layout and transitions. [Island](Components/Island/README.md) selects activity detail and live status independently.
 
-[Conversation](Conversation/README.md) owns the eyes, halo and subtitle slots. It consumes measured spectrum values for display.
+[Conversation](Conversation/README.md) owns the eyes, halo and subtitle slots. It drives the listening wave at the bottom of Home from measured microphone bands.
 
 [Application architecture](../README.md)
 
