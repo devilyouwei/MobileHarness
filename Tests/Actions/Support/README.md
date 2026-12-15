@@ -8,7 +8,7 @@ Ordinary tests may run concurrently. Timing-sensitive and native presentation su
 
 ## Files
 
-- [ActionCatalogFixture.swift](ActionCatalogFixture.swift) installs bundled metadata for catalog assertions.
+- [ActionCatalogFixture.swift](ActionCatalogFixture.swift) installs the Actions declarations and their localized metadata for catalog assertions.
 - [ActionTestRegistry.swift](ActionTestRegistry.swift) supplies scheduled and direct fixtures for injected handlers. They use the production function contracts and executor. Mutable handler registration exists only in test hosts.
 - [BehaviorContractFixtures.swift](BehaviorContractFixtures.swift) supplies invocation adapters, partial host assemblies and typed UI effect substitutes. NexArm fixtures take the bound definitions from a concrete App and install only their intended functions. ClosureExpressionPort, ClosureAvatarUpdates and ClosureFeedbackPort inject typed effects and report unconfigured operations. UnusedProviderSettings and UnusedResourceInventory fail if a test crosses its declared boundary.
 - [ResolvedCallSupport.swift](ResolvedCallSupport.swift) supplies test-owned call resolution helpers.

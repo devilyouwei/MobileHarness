@@ -86,6 +86,8 @@ package actor SpeechSynthesisQueue {
     private var cancellingInputs: [InputScope: Int] = [:]
     private var handles: [String: Job] = [:]
     private var queue: [Job] = []
+    private var produced = Set<String>()
+    private var demanded = Set<String>()
     private var worker: Task<Void, Never>?
     private var active: String?
     private var activeScope: InputScope?
@@ -109,7 +111,7 @@ package actor SpeechSynthesisQueue {
                 throw CancellationError()
             }
         }
-        guard nativePlayback.count < 32 else { throw SpeechQueueError.queueFull }
+        guard nativePlayback.count < SpeechBufferLimits.streams else { throw SpeechQueueError.queueFull }
         nativePlayback[execution] = scope
     }
     package func playbackChanged(audioID: String, active: Bool) async {
@@ -155,7 +157,7 @@ package actor SpeechSynthesisQueue {
         }
         guard !closed, let binding else { throw SpeechQueueError.notRunning }
         guard cancellingInputs[input] == nil else { throw CancellationError() }
-        guard handles.count + admissions.keys.filter({ handles[$0] == nil }).count < 32 else {
+        guard handles.count + admissions.keys.filter({ handles[$0] == nil }).count < SpeechBufferLimits.jobs else {
             throw SpeechQueueError.queueFull
         }
         let job = Job(id: UUID().uuidString, text: text, locale: locale, input: input, binding: binding)
@@ -183,9 +185,11 @@ package actor SpeechSynthesisQueue {
     }
     private func admit(_ job: Job) async throws -> String {
         try Task.checkCancellation()
-        try await job.binding.store.register(job.id, owner: owner(job.input)) { [weak self] in
-            await self?.cancelJob(job.id)
-        }
+        let id = job.id
+        try await job.binding.store.register(
+            id, owner: owner(job.input),
+            demand: { [weak self] in await self?.requestPlayback(id) },
+            cancel: { [weak self] in await self?.cancelJob(id) })
         handles[job.id] = job
         do {
             try await job.binding.store.validate(job.id, owner: owner(job.input))
@@ -236,8 +240,17 @@ package actor SpeechSynthesisQueue {
         }
         drain()
     }
+    private func requestPlayback(_ id: String) {
+        guard handles[id] != nil, !produced.contains(id) else { return }
+        demanded.insert(id)
+        drain()
+    }
+
     private func cancelJob(_ id: String) async {
         handles[id] = nil
+        produced.remove(id)
+        demanded.remove(id)
+        defer { drain() }
         if let index = queue.firstIndex(where: { $0.id == id }) {
             let pending = queue.remove(at: index)
             pending.events.cancel(pending.identity)
@@ -250,8 +263,18 @@ package actor SpeechSynthesisQueue {
     }
     private func drain() {
         guard !closed, binding != nil, worker == nil, !queue.isEmpty else { return }
-        guard cancellingInputs[queue[0].input] == nil else { return }
-        let job = queue.removeFirst()
+        // A checked-out handle may be behind unused handles belonging to another input.
+        let index: Int
+        if produced.count < SpeechBufferLimits.lookahead {
+            index = 0
+        } else {
+            guard let requested = queue.firstIndex(where: { demanded.contains($0.id) }) else { return }
+            index = requested
+        }
+        guard cancellingInputs[queue[index].input] == nil else { return }
+        let job = queue.remove(at: index)
+        demanded.remove(job.id)
+        produced.insert(job.id)
         active = job.id
         activeScope = job.input
         worker = Task { await produce(job) }
@@ -312,6 +335,8 @@ package actor SpeechSynthesisQueue {
             await previous?.store.shutdown()
             await producer?.value
             handles.removeAll()
+            demanded.removeAll()
+            produced.removeAll()
             playing = nil
             await refreshIsland()
         }

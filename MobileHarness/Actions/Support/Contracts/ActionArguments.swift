@@ -49,6 +49,11 @@ public struct ActionArguments: Sendable {
         guard Set(values.keys).isSubset(of: allowed) else { throw ValidationError.invalidKeys }
     }
 
+    public func validateChoices(_ key: String, values: [String]) throws {
+        guard !values.isEmpty, let value = try optionalArgument(key, as: String.self) else { return }
+        guard values.contains(value) else { throw ValidationError.invalidValue(key) }
+    }
+
     public func requiredString(_ key: String, maximumUTF8Bytes: Int, allowBlank: Bool = false) throws -> String {
         let value = try argument(key, as: String.self)
         guard value.utf8.count <= maximumUTF8Bytes,

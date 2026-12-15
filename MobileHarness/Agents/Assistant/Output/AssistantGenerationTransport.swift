@@ -40,7 +40,7 @@ actor AssistantGenerationTransport {
         self.publicationChannels = publicationChannels
         let channels = Array(publicationChannels.values) + [ExecutionOutputLane.scheduled]
         outputDispatcher = AgentOutputDispatcher(
-            channels: Set(channels), capacities: [ExecutionOutputLane.scheduled: 256])
+            channels: Set(channels), capacities: [ExecutionOutputLane.scheduled: ExecutionOutputLane.maximumCapacity])
         self.dispatch = dispatch
         (failures, failureContinuation) = AsyncStream<any Error>.makeStream(bufferingPolicy: .bufferingOldest(1))
     }

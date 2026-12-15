@@ -647,6 +647,83 @@ private func boundary(_ input: AgentInput) -> ExecutionEnvelope {
     #expect(await log.values == ["A", "B", "C", "D"])
 }
 
+@Test(.actionCatalog, .timeLimit(.minutes(1))) func spokenWaitBurstQueuesBehindSlowPlayback() async throws {
+    let gate = ActionTestGate()
+    let log = ActionTestLog()
+    let expression = ActionIdentifier(domain: "Expression", module: "", function: "express")
+    let scheduler = ChannelScheduler(
+        registry: try testActionRegistry(handlers: [
+            sayPath: { _ in
+                await gate.wait()
+                await log.append("spoken")
+            },
+            printPath: { _ in },
+            expression: { _ in await log.append("expression") },
+        ]))
+    let input = AgentInput(id: "burst", sessionID: "session", payload: .text("count"))
+    for index in 0..<60 {
+        try await scheduler.enqueueWait(.start, envelope: boundary(input))
+        for path in [sayPath, printPath] {
+            try await scheduler.enqueue(invocation: actionInvocation(String(index), input: input, path: path))
+        }
+        try await scheduler.enqueueWait(.end, envelope: boundary(input))
+        try await scheduler.enqueue(invocation: actionInvocation("smile", input: input, path: expression))
+    }
+    #expect(await log.values.isEmpty)
+    await gate.open()
+    try await scheduler.finish(scope: .input(input.id), source: .assistant)
+    #expect(await log.values == Array(repeating: ["spoken", "expression"], count: 60).flatMap { $0 })
+    await scheduler.shutdown()
+}
+
+@Test(.actionCatalog, .timeLimit(.minutes(1))) func fullBusinessChannelWakesOrCancelsRoundAdmission() async throws {
+    let release = ActionTestGate()
+    let registry = try testActionRegistry(handlers: [sayPath: { _ in await release.wait() }])
+    let engine = try ActionExecutionCoordinator(
+        executor: fixtureExecutionPort(actions: registry.bindings), resources: [])
+    engine.open()
+    let shell = ActionShell(engine: engine, revision: UUID())
+    let owner = ExecutionOwner(endpoint: "assistant", incarnation: "worker", sessionID: "session")
+    let channel = try await shell.register(owner: owner)
+    let first = try await channel.start(roundID: "full")
+    let next = try await channel.start(roundID: "next")
+    @Sendable func push(_ round: Round) async throws {
+        let context = ActionExecutionContext(source: owner.endpoint, sessionID: owner.sessionID, inputID: round.inputID)
+        try await round.push(
+            ScheduledAction(
+                envelope: .init(schedulingScope: .batch(round.batchID), callID: UUID().uuidString, context: context),
+                call: .init(actionPath: sayPath, parameters: ["text": "test"]), owner: owner))
+    }
+    for _ in 0..<ExecutionLimits.businessChannelCapacity { try await push(first) }
+    let blockedAt = ContinuousClock.now
+    await #expect(throws: ActionSchedulingError.channelCapacityExceeded("Speech.Playback")) {
+        try await push(next)
+    }
+    #expect(blockedAt.duration(to: .now) >= .seconds(5))
+    for cancel in [true, false] {
+        let task = Task { try await push(next) }
+        let deadline = ContinuousClock.now.advanced(by: .seconds(2))
+        while try await engine.scheduler.stateSnapshot().runtime["capacityWaiters"] != .count(1),
+            ContinuousClock.now < deadline
+        {
+            try await Task.sleep(for: .milliseconds(1))
+        }
+        #expect(try await engine.scheduler.stateSnapshot().runtime["capacityWaiters"] == .count(1))
+        if cancel {
+            task.cancel()
+            await #expect(throws: CancellationError.self) { try await task.value }
+        } else {
+            await release.open()
+            try await task.value
+        }
+        #expect(try await engine.scheduler.stateSnapshot().runtime["capacityWaiters"] == .count(0))
+    }
+    try await first.end().wait()
+    let results = try await next.end().results()
+    #expect(results.executions.count == 1)
+    try await engine.shutdown()
+}
+
 @Test(.actionCatalog) func malformedSchedulesAndGroupCapacityFailAndCleanup() async throws {
     let scheduler = ChannelScheduler(registry: try testActionRegistry(handlers: [:]))
     let input = AgentInput(
@@ -654,7 +731,7 @@ private func boundary(_ input: AgentInput) -> ExecutionEnvelope {
     await #expect(throws: ActionSchedulingError.invalidSchedule) {
         try await scheduler.enqueueWait(.end, envelope: boundary(input))
     }
-    for _ in 0..<32 {
+    for _ in 0..<ActionCallLimits.pairedGroupsPerScope {
         try await scheduler.enqueueWait(.start, envelope: boundary(input))
         try await scheduler.enqueueWait(.end, envelope: boundary(input))
     }
@@ -753,8 +830,9 @@ private func boundary(_ input: AgentInput) -> ExecutionEnvelope {
     let input = AgentInput(
         id: UUID().uuidString, sessionID: UUID().uuidString, payload: .text("bounds"))
     let scheduler = ChannelScheduler(
-        registry: try testActionRegistry(handlers: [sayPath: { _ in }]), capacityPerChannel: 128)
-    for _ in 0..<120 {
+        registry: try testActionRegistry(handlers: [sayPath: { _ in }]),
+        capacityPerChannel: ActionCallLimits.callsPerScope + 1)
+    for _ in 0..<ActionCallLimits.callsPerScope {
         try await scheduler.enqueue(invocation: actionInvocation("text", input: input))
     }
     await #expect(throws: ActionSchedulingError.scopeActionLimitExceeded) {
@@ -1098,9 +1176,12 @@ private func threeSecondWaitWithFiveSecondAction(_ order: WaitTiming) async thro
 }
 
 @Test(.actionCatalog) func waitsCountTowardTheOrdinaryScopeActionLimit() async throws {
-    let scheduler = ChannelScheduler(registry: try testActionRegistry(handlers: [:]), capacityPerChannel: 128)
+    let scheduler = ChannelScheduler(
+        registry: try testActionRegistry(handlers: [:]), capacityPerChannel: ActionCallLimits.callsPerScope + 1)
     let input = AgentInput(id: "limit", sessionID: "session", payload: .text("fixture"))
-    for _ in 0..<120 { try await scheduler.enqueueWait(time: "60", envelope: boundary(input)) }
+    for _ in 0..<ActionCallLimits.callsPerScope {
+        try await scheduler.enqueueWait(time: "60", envelope: boundary(input))
+    }
     await #expect(throws: ActionSchedulingError.scopeActionLimitExceeded) {
         try await scheduler.enqueueWait(time: "0.001", envelope: boundary(input))
     }
@@ -1134,7 +1215,8 @@ func waitValidatesTimeBeforeSleeping(_ time: String) async {
 }
 
 @Test(.actionCatalog) func fullMainTrackStillAcceptsCloseAndJoinsWaitOnlyInterruption() async throws {
-    let scheduler = ChannelScheduler(registry: try testActionRegistry(handlers: [:]), capacityPerChannel: 256)
+    let budget = 2048
+    let scheduler = ChannelScheduler(registry: try testActionRegistry(handlers: [:]), capacityPerChannel: budget)
     let input = AgentInput(id: "full", sessionID: "session", payload: .text("fixture"))
     let envelope = boundary(input)
     let owner = ExecutionOwner(endpoint: "assistant", incarnation: "first", sessionID: input.sessionID)
@@ -1144,7 +1226,7 @@ func waitValidatesTimeBeforeSleeping(_ time: String) async {
     _ = try await scheduler.enqueueFixture(invocation: timer)
     _ = try await scheduler.enqueueFixture(invocation: timer)
     // Fill the global phase budget across scopes, keeping the same source main blocked.
-    for index in 0..<253 {
+    for index in 0..<(budget - 3) {
         let sibling = AgentInput(id: "buffer-\(index / 100)", sessionID: input.sessionID, payload: .text("buffer"))
         let job = try ScheduledAction(
             envelope: boundary(sibling),
@@ -1160,7 +1242,7 @@ func waitValidatesTimeBeforeSleeping(_ time: String) async {
         try await scheduler.enqueueWait(time: "0.001", envelope: envelope, owner: owner)
     }
     try await scheduler.enqueueWait(.end, envelope: envelope, owner: owner)
-    #expect(try await scheduler.stateSnapshot().runtime["pendingBoundaryPhases"] == .count(256))
+    #expect(try await scheduler.stateSnapshot().runtime["pendingBoundaryPhases"] == .count(budget))
     #expect(await scheduler.cancel(endpoint: owner.endpoint, incarnation: owner.incarnation))
     #expect(try await scheduler.stateSnapshot().runtime["inputs"] == .count(0))
     await #expect(throws: CancellationError.self) { _ = try await scheduler.enqueueFixture(invocation: timer) }

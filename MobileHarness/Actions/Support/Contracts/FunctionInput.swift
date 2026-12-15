@@ -21,9 +21,17 @@ public protocol FunctionReporting: Sendable {
 public struct FunctionInvocation: FunctionInput {
     package var channelLease: ChannelLease?
 
+    /// Supplied only by the authorized producer. A direct call never inherits a Channel.
+    package var directBindings: ChannelBindings?
+
+    package func invocationBindings() throws -> ChannelBindings? {
+        if let channelLease { return try channelLease.snapshot() }
+        return directBindings
+    }
+
     package func checkDependencies(_ slots: [DependencySlot]) throws {
         guard !slots.isEmpty else { return }
-        let bindings = try channelLease?.snapshot()
+        let bindings = try invocationBindings()
         for slot in slots where bindings?.contains(slot) != true { throw slot.missing }
     }
 

@@ -21,12 +21,6 @@ public enum WriterEditingBackend: String, Sendable, Codable, CaseIterable {
         case .vim: Nodes.Vim.describeWorkspace(subtitle: subtitle).identified()
         }
     }
-    func close(workspaceID: String) -> NodeInvocation {
-        switch self {
-        case .editor: Nodes.Editor.closeWorkspace(workspaceID: workspaceID).identified()
-        case .vim: Nodes.Vim.closeWorkspace(workspaceID: workspaceID).identified()
-        }
-    }
     func deselect() -> NodeInvocation {
         switch self {
         case .editor: Nodes.Editor.deselectWorkspace().identified()
@@ -45,30 +39,6 @@ public enum WriterEditingBackend: String, Sendable, Codable, CaseIterable {
         case .vim: Nodes.Vim.saveWorkspace(description: description).identified()
         }
     }
-    func enter(workspaceID: String, creating: Bool, ready: Bool, title: String?, entry: String?, subtitle: String)
-        -> NodeInvocation
-    {
-        let create = String(creating && !ready)
-        switch (self, creating) {
-        case (.editor, true):
-            return Nodes.Editor.createWorkspace(
-                workspaceID: workspaceID, createWorkspace: create, title: title, entry: entry, subtitle: subtitle
-            ).identified()
-        case (.editor, false):
-            return Nodes.Editor.resumeWorkspace(
-                workspaceID: workspaceID, createWorkspace: create, title: title, entry: entry, subtitle: subtitle
-            ).identified()
-        case (.vim, true):
-            return Nodes.Vim.createWorkspace(
-                workspaceID: workspaceID, createWorkspace: create, title: title, entry: entry, subtitle: subtitle
-            ).identified()
-        case (.vim, false):
-            return Nodes.Vim.resumeWorkspace(
-                workspaceID: workspaceID, createWorkspace: create, title: title, entry: entry, subtitle: subtitle
-            ).identified()
-        }
-    }
-
     /// Model-visible aliases of editing Actions shared by both backends.
     static let editingAliases: [String: String] = [
         "list": "listFiles",
@@ -99,11 +69,8 @@ public enum WriterEditingBackend: String, Sendable, Codable, CaseIterable {
 
     /// Backend Actions Writer invokes itself and never offers to the model.
     var lifecyclePaths: [String] {
-        let lifecycle = [
-            "createWorkspace", "resumeWorkspace", "describeWorkspace", "publishWorkspace", "deselectWorkspace",
-            "closeWorkspace",
-        ].map(path)
-        return self == .vim ? lifecycle + [path("inspect"), path("beginInsert")] : lifecycle
+        let lifecycle = ["describeWorkspace", "publishWorkspace", "deselectWorkspace"].map(path)
+        return self == .vim ? lifecycle + [path("inspect")] : lifecycle
     }
 }
 
@@ -112,13 +79,14 @@ enum WriterWorkspaceActions {
     static let search = Nodes.Editor.Members.searchWorkspaceCatalog.path.description
     static let page = Nodes.Editor.Members.pageWorkspaceCatalog.path.description
     static let delete = Nodes.Editor.Members.deleteWorkspace.path.description
-    static let openRender = Nodes.Web.Members.openWorkspace.path.description
-    static let render = Nodes.Web.Members.renderWorkspace.path.description
+    static let open = Nodes.Workspace.Members.open.path.description
+    static let create = Nodes.Workspace.Members.create.path.description
+    static let close = Nodes.Workspace.Members.close.path.description
+    static let render = Nodes.Workspace.Members.render.path.description
     static let preview = Nodes.Web.Members.previewWorkspace.path.description
-    static let closeRender = Nodes.Web.Members.closeWorkspace.path.description
     static let snapshot = Nodes.Web.Members.snapshot.path.description
     /// Web page Actions exposed for the render window while editing.
     static let webTools = ["Web.inspect": "web.inspect", "Web.navigate": "web.navigate"]
-    static let internalPaths = [openRender, render, preview, closeRender, snapshot]
+    static let internalPaths = [preview, snapshot]
 
 }

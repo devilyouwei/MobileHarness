@@ -2,36 +2,20 @@ import AgentCore
 import Foundation
 import FunctionContracts
 
-/// A native function implemented inside its owning role, outside Gateway execution.
-public struct AgentLocalTool: Equatable, Sendable {
-    public let owner: AgentID
-    public let declaration: ActionDeclaration
-    public init(owner: AgentID, declaration: ActionDeclaration) {
-        self.owner = owner
-        self.declaration = declaration
-    }
-}
-
-/// Immutable module-level schema contract; local declarations confer no execution permission.
+/// Immutable schema contract for the installed Actions catalog.
 public struct AgentFunctionCatalog: Equatable, Sendable {
     public let declarations: [ActionDeclaration]
-    public let localTools: [AgentLocalTool]
     /// Translations by language and function path; absent entries keep the declaration's default-language text.
     public let translations: [String: [String: ActionTranslation]]
     public init(
-        declarations: [ActionDeclaration], localTools: [AgentLocalTool] = [],
+        declarations: [ActionDeclaration],
         translations: [String: [String: ActionTranslation]] = [:]
     ) throws {
-        guard !declarations.isEmpty, declarations.count <= 256, localTools.count <= 128,
-            Set(declarations.map(\.path)).count == declarations.count,
-            Set(localTools.map { $0.declaration.path }).count == localTools.count,
-            Set(declarations.map(\.path)).isDisjoint(with: localTools.map { $0.declaration.path }),
-            localTools.allSatisfy({ ActionIdentifier.validName($0.owner.rawValue) })
+        guard !declarations.isEmpty, declarations.count <= 256,
+            Set(declarations.map(\.path)).count == declarations.count
         else { throw AgentConfigurationError.invalidField("function declarations") }
         for declaration in declarations { try declaration.validate() }
-        for tool in localTools { try tool.declaration.validate() }
         self.declarations = declarations.sorted { $0.path.description < $1.path.description }
-        self.localTools = localTools.sorted { $0.declaration.path.description < $1.declaration.path.description }
         self.translations = translations
     }
 
@@ -39,18 +23,6 @@ public struct AgentFunctionCatalog: Equatable, Sendable {
         translations[language]?[declaration.path.description].map(declaration.localized) ?? declaration
     }
 
-    func validateLocalTool(path: String, callType: String, owner: AgentID?) throws {
-        guard let local = localTools.first(where: { $0.declaration.path.description == path }) else { return }
-        guard callType == "tool", local.owner == owner else {
-            throw AgentConfigurationError.invalidField("local tool ownership: " + path)
-        }
-    }
-
-    func declaration(path: String, callType: String, owner: AgentID?) throws -> ActionDeclaration? {
-        try validateLocalTool(path: path, callType: callType, owner: owner)
-        return declarations.first { $0.path.description == path }
-            ?? localTools.first { $0.declaration.path.description == path }?.declaration
-    }
 }
 
 /// Confined, versioned pure assets. Canonical function schemas come from FunctionContracts.
@@ -60,17 +32,16 @@ public enum AgentConfigurations {
         var assets: [String: Data] = [:]
         var functions: AgentFunctionCatalog?
         var agents: [String: AgentConfiguration] = [:]
-        var toolTranslations: [String: [String: ActionTranslation]] = [:]
     }
     private static let cache = Cache()
     /// Install the production projection before projecting a role's execution registry.
     /// Identical reinstallation is harmless; replacement cannot mutate cached/in-flight catalogs.
     public static func installDeclarations(
-        _ declarations: [ActionDeclaration], localTools: [AgentLocalTool] = [],
+        _ declarations: [ActionDeclaration],
         translations: [String: [String: ActionTranslation]] = [:]
     ) throws {
         let catalog = try AgentFunctionCatalog(
-            declarations: declarations, localTools: localTools, translations: translations)
+            declarations: declarations, translations: translations)
         try cache.lock.withLock {
             if let installed = cache.functions {
                 guard installed == catalog else {
@@ -235,7 +206,7 @@ public enum AgentConfigurations {
         cache.lock.withLock { cache.agents[name] = configuration }
         return configuration
     }
-    static func registry(_ bindings: [Binding], root protocolRoot: InvocationStyle = .action, owner: AgentID? = nil)
+    static func registry(_ bindings: [Binding], root protocolRoot: InvocationStyle = .action)
         throws
         -> CapabilityRegistry
     {
@@ -243,11 +214,10 @@ public enum AgentConfigurations {
         var actions: [ActionRegistration] = []
         var tools: [ToolRegistration] = []
         for binding in bindings {
-            let type = protocolRoot == .action ? "action" : "tool"
-            guard let source = try catalog.declaration(path: binding.path, callType: type, owner: owner) else {
+            guard let source = catalog.declarations.first(where: { $0.path.description == binding.path }) else {
                 throw AgentConfigurationError.invalidField(binding.path)
             }
-            let declaration = try localized(source, language: AgentPrompts.language, in: catalog)
+            let declaration = catalog.localized(source, language: AgentPrompts.language)
             switch protocolRoot {
             case .action:
                 actions.append(
@@ -257,32 +227,5 @@ public enum AgentConfigurations {
             }
         }
         return try CapabilityRegistry(actions: actions, tools: tools)
-    }
-
-    /// Action text comes from the injected catalog; Agent-owned local tools carry their translations as resources.
-    static func localized(_ declaration: ActionDeclaration, language: String, in catalog: AgentFunctionCatalog) throws
-        -> ActionDeclaration
-    {
-        guard language != "en" else { return declaration }
-        if let translated = catalog.translations[language]?[declaration.path.description] {
-            return declaration.localized(translated)
-        }
-        let tools = try toolTranslations(language: language)
-        return tools[declaration.path.description].map(declaration.localized) ?? declaration
-    }
-
-    private static func toolTranslations(language: String) throws -> [String: ActionTranslation] {
-        if let value = cache.lock.withLock({ cache.toolTranslations[language] }) { return value }
-        struct File: Decodable { let entries: [String: ActionTranslation] }
-        var result: [String: ActionTranslation] = [:]
-        do {
-            for owner in ["Writer"] {
-                let file = try JSONDecoder().decode(
-                    File.self, from: data(roleAsset(owner, "Tools.\(language).json")))
-                for (title, translation) in file.entries { result["Agent.\(owner).\(title)"] = translation }
-            }
-        } catch let error as CocoaError where error.code == .fileReadNoSuchFile { result = [:] }
-        cache.lock.withLock { cache.toolTranslations[language] = result }
-        return result
     }
 }

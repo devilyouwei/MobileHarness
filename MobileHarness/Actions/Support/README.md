@@ -22,6 +22,8 @@ Scheduled Actions and direct calls use the same ActionsContainer preparation and
 
 [FunctionContractLimits](Contracts/Config.swift) supplies shared catalog and execution bounds to the registry and call projections. [ExecutionLimits](Execution/Config.swift) supplies direct call, scheduling, resource and result defaults within ExecutionRuntime.
 
+A direct call can explicitly supply business services for one invocation. The [injection resolver](Injection/README.md) reads either this binding or the owning scheduled lease. Direct calls have no implicit Channel access.
+
 ## Validation and preparation
 
 ActionFunction carries one declaration, handler, resources, budget and optional pure input validator. The macro does not extract input validators. Each lifecycle method validates the arguments it consumes before effects. Explicit hand-authored pure validators remain available for existing low-level adapters. Dynamic resource/budget failures propagate before scheduling.

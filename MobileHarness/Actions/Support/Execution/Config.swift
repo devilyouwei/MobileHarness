@@ -3,8 +3,10 @@ import FunctionContracts
 @usableFromInline
 package enum ExecutionLimits {
     static let concurrentDirectCalls = 128
-    // Named business Channels include preparing, queued and running calls. Overflow rejects admission.
-    @usableFromInline package static let defaultPendingCallsPerChannel = 32
+    // Owner-local queued phases and admissions in preparation.
+    package static let rootChannelCapacity = 1024
+    // Business prefixes share reservations. Round submissions wait for transient pressure.
+    package static let businessChannelCapacity = 256
     @usableFromInline static let defaultRootLeases = FunctionContractLimits.rootChannels
     // Defaults for scopes retained by the scheduler and live named Channels.
     @usableFromInline static let defaultTrackedScopes = 64
@@ -14,10 +16,11 @@ package enum ExecutionLimits {
         // Count admitted logical scheduled calls for one scope, including completed calls, until it retires.
         package static let callsPerScope = ActionCallLimits.callsPerScope
         // Bounds the total paired groups and their nesting within a scope.
-        package static let pairedGroupsPerScope = 32
-        package static let pairedGroupDepth = 8
+        package static let pairedGroupsPerScope = ActionCallLimits.pairedGroupsPerScope
+        package static let pairedGroupDepth = ActionCallLimits.pairedGroupDepth
         // Root calls and pair boundaries, shared by all scopes. Every open pair reserves its close.
-        static let bufferedBoundaryPhases = 256
+        static let bufferedBoundaryPhases = 2048
+        static let channelWaitTimeout: Duration = .seconds(5)
         // Admission includes preparation through the admission task return.
         static let concurrentAdmissions = 128
         // Bounds the batch boundary tracker and UTF-8 correlation IDs.
@@ -50,7 +53,7 @@ package enum ExecutionLimits {
     }
 
     // One terminal slot is reserved before admission for each feedback-producing action.
-    @usableFromInline static let defaultResultCapacity = 512
+    @usableFromInline static let defaultResultCapacity = 1024
     /// Retry lifetime measured from completion of a scheduled Action result.
     @usableFromInline package static let defaultResultDeliveryTimeout: Duration = .seconds(60)
 

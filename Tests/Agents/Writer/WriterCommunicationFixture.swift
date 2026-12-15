@@ -432,6 +432,7 @@ func writerPromptCase(
     let islandService = await IslandPresentationService(state: island)
     let vim = editingBackend == .vim ? VimService(workspace: artifacts) : nil
     var modules: [any CapabilityModule] = [
+        DelegationActionApp(), WorkspaceActionApp(editor: artifacts, vim: vim, renderer: host),
         EditorActionApp(workspace: artifacts), WebActionApp(workspaces: host),
         UIIsland(activities: IslandActivities(island: islandService)),
     ]

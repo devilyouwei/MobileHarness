@@ -17,10 +17,23 @@ let results = try await round.end().results()
 | Path | Interface | Route |
 | --- | --- | --- |
 | `.agent.prompt` | PromptContext | Synchronous context transaction |
-| `.agent.tasks` | TaskAccess | Scheduled |
-| `.agent.speaking` | SpeakingAccess | Scheduled |
-| `.gateway.sender` | GatewayAccess | Scheduled |
+| `.agent.delegation` | DelegationAccess | Explicit direct or scheduled |
+| `.agent.workspace` | WorkspaceAssignment | Explicit direct or scheduled |
+| `.agent.tasks` | TaskAccess | Explicit direct or scheduled |
+| `.agent.speaking` | SpeakingAccess | Explicit direct or scheduled |
+| `.gateway.sender` | GatewayAccess | Explicit direct or scheduled |
 
-For example, `@Inject(.gateway.sender) _ gateway: any GatewayAccess` binds the original invocation to the sender. The caller provides only the recipient and message. Missing slots fail that execution before resource use. Direct Tools never inherit the binding. Handler return invalidates its adapters. Lease retirement revokes the ports and ends private observations. Container suspension ends the current private subscriptions. After resume the same registered Channel can attach fresh observers.
+For example, `@Inject(.gateway.sender) _ gateway: any GatewayAccess` binds the original invocation to the sender. The caller provides only the recipient and message. Missing slots fail that execution before resource use. Direct Tools never inherit the Channel binding. A trusted caller may explicitly supply business ports for one call. The generated InvocationInjection adapter checks the selected source on every operation. Handler return invalidates its adapters. Lease retirement revokes the ports and ends private observations. Container suspension ends the current private subscriptions. After resume the same registered Channel can attach fresh observers.
+
+For example, a native host calls the shared Node with an explicit provider.
+
+```swift
+let node = try actions.root.node(Nodes.Delegation.self)
+let receipt = try await node.call(
+    Nodes.Delegation.ask(question: "Which project?"),
+    dependencies: .init(agent: provider))
+```
+
+The direct snapshot excludes the prompt and subscription sources. A native call gains no workspace identity. An authenticated Agent call can separately carry its validated editor grant. Neither the provider nor a task ID is an argument in the model schema.
 
 To add a capability, extend the provider protocol with a default nil slot, add its neutral binding and identifier, then define its typed path and adapter. Bind the port in the provider. Existing registration calls and unrelated providers stay unchanged.

@@ -464,7 +464,7 @@ public actor AssistantChatWorker<State: AssistantChatState>: Agent {
         uiHome: UIHomeContainer? = nil, uiSessionID: String? = nil, speechSessionID: String? = nil,
         listeningInitiallyEnabled: Bool = true,
         capacity: Int = 32, presentsReply: Bool = false,
-        outputCapacity: Int = 256, chat: (any ChatCapability)? = nil,
+        outputCapacity: Int = ExecutionOutputLane.maximumCapacity, chat: (any ChatCapability)? = nil,
         chatProvider: (@Sendable () async throws -> any ChatCapability)? = nil,
         configuration: AgentConfiguration? = nil,
         conversations: AssistantHistoryStore = AssistantHistoryStore(),

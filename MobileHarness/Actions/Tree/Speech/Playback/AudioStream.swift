@@ -1,4 +1,29 @@
 import Foundation
+import Synchronization
+
+/// One counter per voice run. Appending or consuming a frame never suspends inside its stream.
+final class PCMBufferBudget: Sendable {
+    private let limit: Int
+    private let used = Mutex(0)
+
+    init(limit: Int) {
+        precondition(limit > 0)
+        self.limit = limit
+    }
+
+    var bytes: Int { used.withLock { $0 } }
+
+    func reserve(_ count: Int) throws {
+        try used.withLock { value in
+            guard count <= limit - value else { throw AudioCacheError.capacityExceeded }
+            value += count
+        }
+    }
+
+    func release(_ count: Int) {
+        used.withLock { $0 -= count }
+    }
+}
 
 package enum AudioCacheError: Error, Equatable, Sendable {
     case capacityExceeded, missingAudio, invalidAudio, duplicate, closed, forbidden
@@ -8,6 +33,7 @@ package enum AudioCacheError: Error, Equatable, Sendable {
 actor AudioStream {
     let id: String
     private let maximumBytes: Int
+    private let budget: PCMBufferBudget?
     private let report: SpeechFailureSink
     private var items: [SpeechPCMFrame] = []
     private var bytes = 0
@@ -15,10 +41,14 @@ actor AudioStream {
     private var failure: (any Error)?
     private var reader: CheckedContinuation<SpeechPCMFrame?, Error>?
 
-    init(id: String, maximumBytes: Int = 1_048_576, report: @escaping SpeechFailureSink = { _, _, _ in }) {
+    init(
+        id: String, maximumBytes: Int = 1_048_576, budget: PCMBufferBudget? = nil,
+        report: @escaping SpeechFailureSink = { _, _, _ in }
+    ) {
         precondition(maximumBytes > 0)
         self.id = id
         self.maximumBytes = maximumBytes
+        self.budget = budget
         self.report = report
     }
 
@@ -56,6 +86,7 @@ actor AudioStream {
             self.reader = nil
             reader.resume(returning: item)
         } else {
+            try budget?.reserve(count)
             items.append(item)
             bytes += count
         }
@@ -66,6 +97,7 @@ actor AudioStream {
         if !items.isEmpty {
             let item = items.removeFirst()
             bytes -= item.data.count
+            budget?.release(item.data.count)
             return item
         }
         if finished { return nil }
@@ -99,6 +131,7 @@ actor AudioStream {
     private func close(_ error: any Error) {
         guard failure == nil else { return }
         failure = error
+        budget?.release(bytes)
         items.removeAll()
         bytes = 0
         let reading = reader

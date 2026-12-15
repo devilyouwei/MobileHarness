@@ -6,7 +6,7 @@ import FunctionContracts
 extension WriterAgent {
     func searchCatalog(_ call: NodeInvocation, input: AgentInput) async throws -> WriterToolOutcome {
         .observation(
-            try await runWorkspaceCommand(
+            try await invokeTool(
                 call, command: call.path == WriterWorkspaceActions.page ? "workspace.page" : "workspace.search",
                 input: input))
     }
@@ -24,6 +24,6 @@ extension WriterAgent {
         guard sample.selected?.workspaceID != workspaceID, !sample.openWorkspaceIDs.contains(workspaceID) else {
             throw WriterToolFailure(try AgentPrompts.text("Writer/WorkspaceFeedback", "activeDelete"))
         }
-        return .observation(try await runWorkspaceCommand(call, command: "workspace.delete", input: input))
+        return .observation(try await invokeTool(call, command: "workspace.delete", input: input))
     }
 }

@@ -98,73 +98,38 @@ import Testing
     }
 }
 
-@Test(.actionCatalog) func localToolProjectionRequiresItsDeclaredOwnerAndNativeProtocol() throws {
-    let binding = AgentConfigurations.Binding(
-        path: "Agent.Writer.ask", alias: "ask")
-    let registry = try AgentConfigurations.registry([binding], root: .tool, owner: .writer)
-    #expect(registry.tools.map(\.path) == ["Agent.Writer.ask"])
+@Test(.actionCatalog) func delegationToolUsesOnlyInstalledBusinessArguments() throws {
+    let registry = try AgentConfigurations.registry([.init(path: "Delegation.ask", alias: "ask")], root: .tool)
+    let parameters = DelegationActionApp.finishDeclaration.toolContext.parameters
+    #expect(parameters.properties["outcome"]?.enum == ["artifact", "explanation", "declined", "cancelled"])
+    #expect(parameters.required == ["summary"])
+    #expect(registry.tools.map(\.path) == ["Delegation.ask"])
     #expect(registry.tools.first?.requiredParameters == ["question"])
-    #expect(throws: AgentConfigurationError.self) { try AgentConfigurations.registry([binding]) }
+    #expect(registry.tools.first?.optionalParameters.isEmpty == true)
     #expect(throws: AgentConfigurationError.self) {
-        try AgentConfigurations.registry([binding], root: .tool, owner: .assistant)
-    }
-    let action = AgentConfigurations.Binding(
-        path: binding.path, alias: "ask")
-    #expect(throws: AgentConfigurationError.self) { try AgentConfigurations.registry([action], owner: .writer) }
-}
-
-@Test func injectedLocalCatalogRejectsDuplicateAndConflictingImplementations() throws {
-    let external = ActionDeclaration(path: .init(domain: "Fixture", module: "External", function: "read"), doc: "Read.")
-    let local = AgentLocalTool(
-        owner: .init(rawValue: "fixtureRole"),
-        declaration: .init(path: .init(domain: "Fixture", module: "Local", function: "ask"), doc: "Ask."))
-    let catalog = try AgentFunctionCatalog(declarations: [external], localTools: [local])
-    #expect(
-        try catalog.declaration(path: local.declaration.path.description, callType: "tool", owner: local.owner)
-            == local.declaration)
-    #expect(throws: AgentConfigurationError.self) {
-        try catalog.declaration(path: local.declaration.path.description, callType: "tool", owner: .assistant)
-    }
-    #expect(throws: AgentConfigurationError.self) {
-        try AgentFunctionCatalog(declarations: [external], localTools: [local, local])
-    }
-    #expect(throws: AgentConfigurationError.self) {
-        try AgentFunctionCatalog(declarations: [local.declaration], localTools: [local])
-    }
-    #expect(throws: AgentConfigurationError.self) {
-        try AgentFunctionCatalog(
-            declarations: [external], localTools: [.init(owner: .init(rawValue: ""), declaration: local.declaration)])
+        try AgentConfigurations.registry([.init(path: "Agent.Writer.ask", alias: "ask")], root: .tool)
     }
 }
 
-@Test(.actionCatalog) func localCatalogInstallationIsImmutableAndOrderIndependent() throws {
+@Test(.actionCatalog) func installedCatalogIsImmutableAndOrderIndependent() throws {
     let before = try AgentConfigurations.load(named: "Writer").capabilities.tools.map(\.path)
     try AgentConfigurations.installDeclarations(
-        CapabilityModules.declarations.reversed(), localTools: AgentContracts.localTools.reversed(),
+        CapabilityModules.declarations.reversed(),
         translations: ActionLocalization.translations(
             for: CapabilityModules.declarations))
     #expect(try AgentConfigurations.load(named: "Writer").capabilities.tools.map(\.path) == before)
     #expect(throws: AgentConfigurationError.self) {
         try AgentConfigurations.installDeclarations(CapabilityModules.declarations)
     }
-    let changed = AgentContracts.localTools.map { AgentLocalTool(owner: .assistant, declaration: $0.declaration) }
-    #expect(throws: AgentConfigurationError.self) {
-        try AgentConfigurations.installDeclarations(CapabilityModules.declarations, localTools: changed)
-    }
 }
 
-@Test func capabilityCoverageRequiresExplicitExactLocalToolPaths() throws {
+@Test func capabilityCoverageRejectsUninstalledTools() throws {
     let path = "Fixture.Local.ask"
     let capabilities = try CapabilityRegistry(internalTools: [.init(path: path, required: ["question"])])
     let catalog = ActionCatalogSnapshot(revision: UUID(), entries: [])
     #expect(throws: HarnessError.forbiddenTool) {
         try CapabilityCoverage.validate(catalog: catalog, capabilities: [capabilities])
     }
-    #expect(throws: HarnessError.forbiddenTool) {
-        try CapabilityCoverage.validate(
-            catalog: catalog, capabilities: [capabilities], locallyExecutedTools: ["Fixture.Local"])
-    }
-    try CapabilityCoverage.validate(catalog: catalog, capabilities: [capabilities], locallyExecutedTools: [path])
     #expect(!capabilities.permits(NodeInvocation(id: "model", fixturePath: path)))
 }
 

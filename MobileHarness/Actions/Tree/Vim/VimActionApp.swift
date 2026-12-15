@@ -75,6 +75,13 @@ public final class VimActionApp: ActionAppLifetimeProviding, CompiledActionApp {
         try await service.handle(invocation)
     }
 
+    @Action(
+        name: "prepareInsert", parameters: [.init("reference"), .init("entry"), .init("instruction")],
+        timeout: .seconds(30))
+    public func prepareInsert(invocation: any FunctionInput) async throws -> String {
+        try await service.handle(invocation)
+    }
+
     @Action(name: "beginInsert", parameters: [.init("reference"), .init("entry")], timeout: .seconds(30))
     public func beginInsert(invocation: any FunctionInput) async throws -> String {
         try await service.handle(invocation)

@@ -14,7 +14,7 @@ The target also compiles public domain contracts from their owning Tree director
 
 [ActionExecutionState](ActionExecutionState.swift) carries execution records, snapshots and passive runtime facts. [ActionStateSnapshot](ActionStateSnapshot.swift) holds the optional context value and media that State readers return for projection.
 
-[ChannelPrompt](ChannelBindings.swift) carries prompt identity, the installation directory, owner validation and an atomic mutation closure. The [provider conversion](../Injection/Dependencies.swift) places it alongside optional task, speaking and peer ports in ChannelBindings. ChannelLease creates the private event source once at installation and releases the directory and service references and closes the event source on retirement. Prepared actions carry required slot identifiers. Only scheduled invocations receive the lease. The Shell has no dependency on Agents or the concrete PromptTree. A Round carries the original ActionExecutionContext and validates its Channel and lifetime on admission.
+[ChannelPrompt](ChannelBindings.swift) carries prompt identity, the installation directory, owner validation and an atomic mutation closure. The [provider conversion](../Injection/Dependencies.swift) places it alongside optional delegation, workspace, task, speaking and peer ports in ChannelBindings. ChannelLease creates the private event source once at installation and releases the directory and service references and closes the event source on retirement. Prepared actions carry required slot identifiers. Only scheduled invocations receive the lease. The Shell has no dependency on Agents or the concrete PromptTree. A Round carries the original ActionExecutionContext and validates its Channel and lifetime on admission.
 
 The [System root](../../CapabilityTree.swift) owns navigation. [PromptTree](../../PromptTree.swift) exposes selection, GlobalState, projected documentation and snapshots. Native callers read `prompt.globalState` and mutate the target instance directly. A bare Node rejects context-only commands.
 
@@ -24,7 +24,7 @@ The [System root](../../CapabilityTree.swift) owns navigation. [PromptTree](../.
 
 [ScheduledAction](ScheduledAction.swift) owns the envelope, retry ticket and scheduling errors. [Contract limits](Config.swift) bound an installation to 64 root Channels. A Channel accepts up to 128 active rounds and remembers the last 128 retired IDs. A round ID must contain 1 to 256 UTF-8 bytes. Each round admits up to 128 simultaneous submissions including the active one. The logical call limit is separate.
 
-Each read of Round.events subscribes to a bounded replay of started and finished events in scheduler order, followed by settled or a thrown error. A round permits eight concurrent subscribers. The event limit is twice the 120 logical calls plus one terminal. Reading after settlement replays without executing. Cancelling observation leaves execution intact. Explicit round cancellation joins cleanup and publishes a cancelled settlement when cleanup and delivery succeed. An earlier execution failure retains precedence.
+Each read of Round.events subscribes to a bounded replay of started and finished events in scheduler order, followed by settled or a thrown error. A round permits eight concurrent subscribers. The event limit is twice the 256 logical calls plus one terminal. Reading after settlement replays without executing. Cancelling observation leaves execution intact. Explicit round cancellation joins cleanup and publishes a cancelled settlement when cleanup and delivery succeed. An earlier execution failure retains precedence. If endpoint interruption has already cancelled a sealed settlement, the original waiter still receives CancellationError. Round.cancel joins the stop and delivery independently. It accepts that replayed cancellation only with a terminal for every admitted call. Missing terminals, delivery errors and native cleanup failures remain observable.
 
 ```swift
 let channel = try await shell.register(owner: owner, dependencies: .init(agent: prompt))
@@ -99,6 +99,8 @@ Prompt sampling reads each visible State once. If a reader throws, its error des
 
 ## Validation and bounds
 
+Typed @Action string choices become ActionParameter.values. ActionArguments.validateChoices checks supplied strings against the same list before handler invocation. Omission of an optional argument leaves the business default to the handler. An empty list imposes no restriction.
+
 [Config.swift](Config.swift) defines the shared limits. ActionInvocationSnapshot checks its own argument count and the encoded JSON dictionary plus the function path. The inline snapshot threshold controls archival, independently of function argument validation.
 
 Address segments are ASCII identifiers, at most 64 UTF-8 bytes; first character is a letter/underscore, later characters may include digits, underscore and hyphen. Resource names may include dots. Construction alone does not mean validation has occurred.
@@ -115,7 +117,7 @@ The execution context owns the source, session ID, input ID and sequence. The en
 
 ScheduledAction carries a scheduling scope and optional start/end boundary. Its owning node path identifies the channel. Root members use a fixed host root or an owner root acquired through ActionScheduling.acquireRootChannel(for:). ScheduledAction.usingRootChannel attaches its generation. The declaration supplies the accepted tag forms. Start and end execute under one logical invocation with distinct one-use credentials. Lexical ancestor IDs identify which instance may temporarily override its parent. A direct Tool enters as a FunctionInvocation with its original ID, FunctionRequest and optional native attachment. Both paths preserve owner identity for terminal delivery.
 
-`ExecutionScope` identifies an implicit group or an explicitly opened batch. Each accepts up to 120 logical Actions. Batch settlement joins result delivery for its exact endpoint, incarnation and session. A local host uses its own source identity. Call IDs correlate requests and execution IDs identify individual invocations.
+`ExecutionScope` identifies an implicit group or an explicitly opened batch. Each accepts up to 256 logical Actions. Batch settlement joins result delivery for its exact endpoint, incarnation and session. A local host uses its own source identity. Call IDs correlate requests and execution IDs identify individual invocations.
 
 Scheduled calls return admission and deliver ExecutionResult through the bound callbacks. Tools return their completion or throw directly. ResourceError preserves its native case. Reports use resourceBusy for contention, permissionDenied for an unauthorized owner and resourceUnavailable for other resource failures. Scheduled resource failures retain the resourceUnavailable terminal category.
 
@@ -147,6 +149,8 @@ CameraVideoReceipt validates canonical recording_N references for the Camera Act
 
 
 ArtifactStreaming continues an admitted edit for a matching streamID and editorID. Append applies backpressure, complete finishes one write, and settle waits until the editor has no edit in progress. Revoke closes ordinary admission and requests cancellation without waiting for cleanup. An abort already in progress retains its own lifetime, saves the interrupted draft and closes the stream. Concurrent release calls share a cleanup barrier that joins outstanding operations before releasing editor resources and preserves failure. Resumption requires fresh Tool admission and a new stream identity. The port is independent of model and role implementations. [Artifact service capacity and shutdown](../../Tree/Editor/README.md#editing-lifecycle)
+
+[DelegationAccess](../../Tree/Delegation/DelegationAccess.swift) and [WorkspaceAccess](../../Tree/Workspace/WorkspaceAccess.swift) define invocation-scoped interaction and workspace ports. FunctionInvocation distinguishes explicit direct bindings from the scheduled lease. Only a live lease can provide prompt transactions.
 
 ArtifactEditPreparation is the Codable edit admission receipt. It contains the stream identity, path, original instruction, selected and adjacent text or project file list, and correlated fragments with versions and ranges. Writer presents these facts in its own request format.
 

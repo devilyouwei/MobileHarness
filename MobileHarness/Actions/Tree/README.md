@@ -19,8 +19,8 @@ System ("")
 ├── wait         [scheduled action]
 ├── send         [scheduled action, requires a peer messaging port]
 ├── GlobalState  [session state]
-└── Album, Editor, Avatar, Camera, Device, Diagnostics, Expression,
-    History, NexArm, Settings, Speech, Task, UI, Vim, Web  [direct App nodes when bound]
+└── Album, Editor, Avatar, Camera, Delegation, Device, Diagnostics, Expression,
+    History, NexArm, Settings, Speech, Task, UI, Vim, Vision, Web, Workspace  [direct App nodes when bound]
 ```
 
 | Command | Observable effect |
@@ -142,6 +142,9 @@ System ("")
 │   ├── stopRecording  [action]
 │   ├── takePhoto  [action]
 │   └── unloadPreviewImage  [action]
+├── Delegation
+│   ├── ask  [action]
+│   └── finish  [action]
 ├── Device
 │   ├── accessibility  [state]
 │   ├── applicationLanguage  [state]
@@ -355,6 +358,7 @@ System ("")
 │   ├── listLayout  [action]
 │   ├── openBuffer  [action]
 │   ├── openTab  [action]
+│   ├── prepareInsert  [action]
 │   ├── publishWorkspace  [action]
 │   ├── renameWorkspace  [action]
 │   ├── restoreSavepoint  [action]
@@ -363,22 +367,29 @@ System ("")
 │   ├── splitWindow  [action]
 │   ├── workspace  [state]
 │   └── writeBuffer  [action]
-└── Web
-    ├── browse  [action]
-    ├── closeWorkspace  [action]
-    ├── inspect  [action]
-    ├── navigate  [action]
-    ├── openWorkspace  [action]
-    ├── pages  [state]
-    ├── previewWorkspace  [action]
-    ├── renderWorkspace  [action]
-    ├── screenshot  [state]
-    ├── snapshot  [action]
-    ├── tap  [action]
-    └── workspaces  [state]
+├── Web
+│   ├── browse  [action]
+│   ├── closeWorkspace  [action]
+│   ├── inspect  [action]
+│   ├── navigate  [action]
+│   ├── openWorkspace  [action]
+│   ├── pages  [state]
+│   ├── previewWorkspace  [action]
+│   ├── renderWorkspace  [action]
+│   ├── screenshot  [state]
+│   ├── snapshot  [action]
+│   ├── tap  [action]
+│   └── workspaces  [state]
+└── Workspace
+    ├── close  [action]
+    ├── create  [action]
+    ├── open  [action]
+    └── render  [action]
 ```
 
 ## Ownership and source layout
+
+[Delegation](Delegation/README.md) owns delegated question and completion requests. [Workspace](Workspace/README.md) coordinates editing and rendering services for authorized assignments.
 
 The Tree root owns SystemActions.swift, SystemActionApp.swift, the System send port and Resources/. Domain ports used by the host live with the Node that defines their meaning. Package.swift selects these files for FunctionContracts so callers retain the same import. Each shipped child Node has a directory matching its declared path, including [Speech.Playback](Speech/Playback/) and [Speech.Detection](Speech/Detection/). Shared App services live at the App directory root. Editor and Vim each retain a Files child for file operations; Settings groups Bluetooth, Models and Provider into three independently loadable children. Album has one public Node and owns its native views in a private Presentation directory. The entry class co-locates annotated Action and State methods, their local names and injected implementation dependencies. Commands.swift files implement grouped operations. Readings.swift files read native/business observations and define reflected value structures. Other files own business lifetimes, media, resource arbitration and native adapters. Source filenames carry no runtime identity.
 

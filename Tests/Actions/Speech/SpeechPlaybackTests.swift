@@ -550,9 +550,9 @@ private struct JoinedSpeechFixture: SpeechSynthesisCapability {
 
 @Test(.actionCatalog, .timeLimit(.minutes(1))) func assistantSpeechBoundsProductionEvenWithLargerCache() async throws {
     let speech = AssistantSpeechOutput()
-    try await speech.configure(.init(synthesis: NeverCompletingSpeech(), store: AudioCache(capacity: 64)))
+    try await speech.configure(.init(synthesis: NeverCompletingSpeech(), store: AudioCache(capacity: 512)))
     let input = AgentInput(id: "input", sessionID: "session", payload: .text("speech"))
-    for _ in 0..<32 { _ = try await speech.prepare(text: "queued", input: input) }
+    for _ in 0..<SpeechBufferLimits.jobs { _ = try await speech.prepare(text: "queued", input: input) }
     await #expect(throws: HarnessError.queueFull) { _ = try await speech.prepare(text: "overflow", input: input) }
     await speech.stop()
     #expect(await speech.snapshot().queued == 0)
@@ -834,6 +834,63 @@ func slowSynthesisDoesNotTruncatePlayback(delayBeforeFirstFrame: Bool) async thr
     await store.fail("current", error: SpeechSynthesisError.invalidOutput)
     await #expect(throws: AudioCacheError.forbidden) { _ = try await store.checkout("current", owner: first) }
     await #expect(throws: SpeechSynthesisError.invalidOutput) { _ = try await store.checkout("current", owner: second) }
+    await store.shutdown()
+}
+
+@Test(.actionCatalog, .timeLimit(.minutes(1))) func speechLookaheadResumesOnReleaseAndHonorsDistantCheckout()
+    async throws
+{
+    let store = AudioCache()
+    let model = PlaybackSynthesisFixture()
+    let speech = AssistantSpeechOutput()
+    try await speech.configure(.init(synthesis: model, store: store))
+    let input = AgentInput(id: "burst", sessionID: "voice", payload: .text("reply"))
+    let owner = AudioCache.Owner(source: "assistant", session: input.sessionID, input: input.id)
+    var ids: [String] = []
+    for index in 0..<80 { ids.append(try await speech.prepare(text: String(index), input: input)) }
+    try await waitForPlaybackControl { await speech.snapshot().processed >= 4 }
+    #expect(await model.texts == ["0", "1", "2", "3"])
+    #expect(await speech.snapshot().queued == 76)
+    let distant = try await store.checkout(ids[79], owner: owner)
+    var frames = 0
+    while try await distant.next() != nil { frames += 1 }
+    #expect(frames == 2)
+    try await store.release(ids[79], owner: owner)
+    try await store.release(ids[0], owner: owner)
+    try await waitForPlaybackControl { await speech.snapshot().processed >= 6 }
+    #expect(await model.texts == ["0", "1", "2", "3", "79", "4"])
+    await speech.cancel(input: input)
+    #expect(await speech.snapshot().queued == 0)
+    #expect(await store.bufferedBytes() == 0)
+    await speech.stop()
+}
+
+@Test(.actionCatalog) func speechCacheLimitsMaterializedStreamsIndependentlyOfTextHandles() async throws {
+    let store = AudioCache()
+    let owner = AudioCache.Owner(source: "assistant", session: "s", input: "i")
+    for index in 0...64 { try await store.register(String(index), owner: owner, cancel: {}) }
+    for index in 0..<64 { _ = try await store.begin(String(index)) }
+    await #expect(throws: AudioCacheError.capacityExceeded) { try await store.checkout("64", owner: owner) }
+    try await store.cancel("0", owner: owner)
+    let last = try await store.checkout("64", owner: owner)
+    #expect(try await store.begin("64") === last)
+    await store.shutdown()
+}
+
+@Test(.actionCatalog) func speechCacheSharesAndReclaimsPCMBytesAcrossStreams() async throws {
+    let frame = try storedPCM()
+    let store = AudioCache(totalBytes: frame.data.count)
+    let owner = AudioCache.Owner(source: "assistant", session: "s", input: "i")
+    for id in ["a", "b"] { try await store.register(id, owner: owner, cancel: {}) }
+    let first = try await store.begin("a")
+    let second = try await store.begin("b")
+    try await first.append(frame)
+    await #expect(throws: AudioCacheError.capacityExceeded) { try await second.append(frame) }
+    #expect(try await first.next() == frame)
+    try await second.append(frame)
+    #expect(await store.bufferedBytes() == frame.data.count)
+    try await store.cancel("b", owner: owner)
+    #expect(await store.bufferedBytes() == 0)
     await store.shutdown()
 }
 

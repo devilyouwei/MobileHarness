@@ -17,7 +17,8 @@ public struct ActionShellPrompt: Sendable {
         let limits = [
             "pairs": ExecutionLimits.Scheduling.pairedGroupsPerScope,
             "depth": ExecutionLimits.Scheduling.pairedGroupDepth,
-            "channelCalls": ExecutionLimits.defaultPendingCallsPerChannel,
+            "rootCalls": ExecutionLimits.rootChannelCapacity,
+            "channelCalls": ExecutionLimits.businessChannelCapacity,
             "channels": ExecutionLimits.defaultNamedChannels,
         ]
         for (key, value) in limits {

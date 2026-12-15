@@ -1,9 +1,10 @@
+import Actions
 import AgentCore
 import Foundation
 import FunctionContracts
 import ModelKit
 
-/// The native tools of one Writer layer, projected from installed Actions and Writer-local declarations.
+/// The native tools of one Writer layer, projected solely from the installed Capability Tree.
 struct WriterToolProjection {
     let registry: CapabilityRegistry
     let instructions: String
@@ -12,7 +13,7 @@ struct WriterToolProjection {
     /// an App without a bound host service, are omitted.
     init(
         directory: ActionCapabilityDirectory, selections: [[String]], aliases: [String: String],
-        local: [ActionDeclaration], instructions: String = ""
+        instructions: String = ""
     ) throws {
         var contexts: [String: ActionToolContext] = [:]
         var guides: [String] = []
@@ -24,13 +25,9 @@ struct WriterToolProjection {
             if let root = selection.first { guides += view.instructions(under: root) }
             contexts.merge(view.toolContexts()) { current, _ in current }
         }
-        var tools = aliases.keys.sorted().compactMap { path in
+        let tools = aliases.keys.sorted().compactMap { path in
             contexts[path].map { ToolRegistration(alias: aliases[path] ?? path, context: $0) }
         }
-        tools += try AgentConfigurations.registry(
-            local.map { .init(path: $0.path.description, alias: WriterLocalTools.alias($0)) }, root: .tool,
-            owner: .writer
-        ).tools
         registry = try CapabilityRegistry(tools: tools)
         let installed = aliases.filter { contexts[$0.key] != nil }
         self.instructions = ([instructions] + guides.map { ActionWorkflowGuide.render($0, names: installed) })
@@ -44,18 +41,20 @@ struct WriterToolProjection {
         }
     }
 
-    /// The workspace-entry layer: directory search and deletion plus Writer's transitions, ask and finish.
+    private static let shared = [
+        Nodes.Delegation.Members.ask.path.description: "ask",
+        Nodes.Delegation.Members.finish.path.description: "finish",
+        WriterWorkspaceActions.open: "workspace.open", WriterWorkspaceActions.create: "workspace.create",
+        WriterWorkspaceActions.close: "workspace.close",
+    ]
+
     static func workspaceEntry(_ directory: ActionCapabilityDirectory) throws -> Self {
-        try .init(
-            directory: directory, selections: [["Editor"]],
-            aliases: [
-                WriterWorkspaceActions.search: "workspace.search", WriterWorkspaceActions.page: "workspace.page",
-                WriterWorkspaceActions.delete: "workspace.delete",
-            ],
-            local: [
-                WriterLocalTools.open, WriterLocalTools.create, WriterLocalTools.close, WriterLocalTools.ask,
-                WriterLocalTools.finish,
-            ])
+        var aliases = shared
+        aliases[WriterWorkspaceActions.search] = "workspace.search"
+        aliases[WriterWorkspaceActions.page] = "workspace.page"
+        aliases[WriterWorkspaceActions.delete] = "workspace.delete"
+        return try .init(
+            directory: directory, selections: [["Editor"], ["Workspace"], ["Delegation"]], aliases: aliases)
     }
 
     /// The editing layer: the backend's editing Actions and Files child, the render window's page Actions and
@@ -72,13 +71,12 @@ struct WriterToolProjection {
             aliases[path.description] =
                 WriterEditingBackend.editingAliases.first { $0.value == path.function }?.key ?? path.function
         }
-        var local = [
-            WriterLocalTools.open, WriterLocalTools.create, WriterLocalTools.close, WriterLocalTools.render,
-            WriterLocalTools.ask, WriterLocalTools.finish,
-        ]
-        if backend == .vim { local.append(WriterLocalTools.generateInsert) }
+        aliases.merge(shared) { _, new in new }
+        aliases[WriterWorkspaceActions.render] = "render"
+        if backend == .vim { aliases[Nodes.Vim.Members.prepareInsert.path.description] = "generateInsert" }
         return try .init(
-            directory: directory, selections: [[backend.root, backend.files], ["Web"]], aliases: aliases, local: local,
+            directory: directory, selections: [[backend.root, backend.files], ["Web"], ["Workspace"], ["Delegation"]],
+            aliases: aliases,
             instructions: try AgentPrompts.text("Writer/Prompts", "editingGuide." + backend.rawValue))
     }
 }

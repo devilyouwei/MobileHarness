@@ -15,7 +15,7 @@ Audit the loose files in `MobileHarness/Agents/` and keep only the module entry,
 ## Intended implementation
 
 1. Move `AgentStateSnapshot` from `AgentContainer.swift` to a new root file `AgentState.swift`, next to `AgentFailure.swift`, so module-wide failure and state contracts are discoverable together.
-2. Move `AgentLocalTool` and `AgentFunctionCatalog` from `AgentContracts.swift` to `Support/AgentConfigurations.swift`, which already owns validated declarations and function catalogs. Root composition still supplies the catalog.
+2. Move `AgentFunctionCatalog` from `AgentContracts.swift` to `Support/AgentConfigurations.swift`, which already owns validated declarations and function catalogs. Root composition supplies installed Actions only. See [Writer native tools](Typed-Node-Client.md#writer-native-tools-and-direct-injection).
 3. Move the generic `AgentRequestImplementation` and `AgentEventImplementation` wrappers to `Support/Communication/AgentImplementations.swift`. The concrete per-role tables (`requestImplementations`, `eventImplementations`, `publicationImplementations`) and protocol validation remain in `AgentContracts` because they name concrete role types.
 4. Update the Agents and Support/Communication READMEs, the overall file maps and the boundary checker's file references, and repair Xcode file references.
 

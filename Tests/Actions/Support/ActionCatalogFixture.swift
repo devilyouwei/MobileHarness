@@ -6,7 +6,7 @@ import Testing
 struct ActionCatalogFixture: TestTrait, TestScoping {
     private static let installation = Result {
         try AgentConfigurations.installDeclarations(
-            CapabilityModules.declarations, localTools: AgentContracts.localTools,
+            CapabilityModules.declarations,
             translations: ActionLocalization.translations(
                 for: CapabilityModules.declarations))
     }

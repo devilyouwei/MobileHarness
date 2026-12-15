@@ -1,3 +1,4 @@
+import Actions
 import AgentCore
 import Foundation
 import FunctionContracts
@@ -10,6 +11,12 @@ protocol ChannelDependenciesProviding: Sendable {
     func recordCommand(
         _ call: ActionCall, envelope: OutputEnvelope, started: Date,
         result: Result<ActionCompletion, any Error>) async
+}
+
+/// Only the authenticated producer can explicitly supply ports for one native invocation.
+protocol DirectDependenciesProviding: Sendable {
+    func directDependencies(for call: NodeInvocation, scope: AgentTaskScope, inputID: String)
+        -> ActionShell.Dependencies?
 }
 
 public struct AgentOutputBinding: Sendable {
@@ -135,6 +142,10 @@ public actor AgentOutputRouter {
     private struct ActiveRound: Sendable {
         let envelope: OutputEnvelope
         let handle: Round
+        var admissionFailure: String?
+    }
+    private struct SkippedAction: Error, CustomStringConvertible {
+        let description: String
     }
     private var opening: Set<RoundKey> = []
     private var openRounds: [RoundKey: ActiveRound] = [:]
@@ -529,10 +540,11 @@ public actor AgentOutputRouter {
         if reason == .completed, isCancelled(OutputScope(envelope)) { throw CancellationError() }
         let token = UUID()
         let task = Task {
-            var failure = roundFailures.removeValue(forKey: key)
+            let recorded = roundFailures.removeValue(forKey: key)
+            var failure = active.admissionFailure ?? recorded
             var cleanupConfirmed = true
             var actions: [ActionResult]
-            if reason == .completed {
+            if reason == .completed && active.admissionFailure == nil {
                 do {
                     let settlement = try await active.handle.end()
                     actions = try await settlement.results().executions.map(\.agentValue)
@@ -721,6 +733,7 @@ public actor AgentOutputRouter {
         var code: ActionExecutionFailureCode?
         var tool: ToolResponse?
         var unconfirmedActionAdmission = false
+        var skipped = false
         let scope = OutputScope(envelope)
         let terminal = envelope.output.terminalReason != nil
         defer {
@@ -759,7 +772,10 @@ public actor AgentOutputRouter {
                 default: break
                 }
             }
-            if error as? SignalTransportError == .expired {
+            if error is SkippedAction {
+                skipped = true
+                code = .cancelled
+            } else if error as? SignalTransportError == .expired {
                 code = .deliveryFailed
                 if case .actionCall = envelope.output { unconfirmedActionAdmission = true }
             } else if error is CancellationError || ActionReport.failureReport(for: error).isCancellationOnly {
@@ -796,7 +812,7 @@ public actor AgentOutputRouter {
             evictedOutputs += 1
         }
         outputResults.append(result)
-        if result.isError && !(busyReturnsToCaller && result.isResourceBusy) {
+        if result.isError && !skipped && !(busyReturnsToCaller && result.isResourceBusy) {
             let reasons = [tool?.isError == true ? tool?.value : nil, failure].compactMap { $0 }
             recordFailure(
                 envelope, message: reasons.isEmpty ? "Execution failed" : reasons.joined(separator: "\n"),
@@ -822,6 +838,20 @@ public actor AgentOutputRouter {
             evictedOutputs: evictedOutputs)
     }
 
+    private func invalidateSchedule(_ envelope: OutputEnvelope, owner: ExecutionOwner, cause: any Error) async {
+        // An interrupt already owns endpoint cancellation and the terminal receipt.
+        if cause is CancellationError, isCancelled(OutputScope(envelope)) { return }
+        if let id = envelope.roundID {
+            let key = RoundKey(owner: owner, id: id)
+            guard openRounds[key]?.handle.inputID == envelope.inputID, openRounds[key]?.admissionFailure == nil else {
+                return
+            }
+            // Fence the ordered producer before yielding to cancellation. Round closure joins cleanup.
+            openRounds[key]?.admissionFailure = String(String(describing: cause).prefix(512))
+        }
+        await execution?.cancel(scope: envelope.schedulingScope, source: .endpoint(owner))
+    }
+
     /// Admission is not playback completion. The terminal control joins accepted actions.
     @discardableResult
     public func dispatch(_ envelope: OutputEnvelope) async throws -> ToolResponse? {
@@ -834,10 +864,11 @@ public actor AgentOutputRouter {
         let producer = try await manager.agent(envelope.source)
         let descriptor = producer.descriptor
         let dependencySource = producer as? any ChannelDependenciesProviding
-        if let id = envelope.roundID, let round = openRounds[RoundKey(owner: owner, id: id)],
-            round.handle.inputID != envelope.inputID
-        {
-            throw CommunicationError.invalidPayload
+        if let id = envelope.roundID, let round = openRounds[RoundKey(owner: owner, id: id)] {
+            guard round.handle.inputID == envelope.inputID else { throw CommunicationError.invalidPayload }
+            if case .actionCall = envelope.output, let failure = round.admissionFailure {
+                throw SkippedAction(description: failure)
+            }
         }
         try Task.checkCancellation()
         do {
@@ -860,7 +891,7 @@ public actor AgentOutputRouter {
         } catch {
             // Only a rejected Action can invalidate the scheduled scope (for example, a paired opening).
             if case .actionCall = envelope.output {
-                await execution?.cancel(scope: envelope.schedulingScope, source: .endpoint(owner))
+                await invalidateSchedule(envelope, owner: owner, cause: error)
             }
             throw error
         }
@@ -933,7 +964,7 @@ public actor AgentOutputRouter {
                 if token.scope != nil || error is ActionSchedulingError || Task.isCancelled
                     || error is CommunicationError
                 {
-                    await execution?.cancel(scope: envelope.schedulingScope, source: .endpoint(owner))
+                    await invalidateSchedule(envelope, owner: owner, cause: error)
                 }
                 throw error
             }
@@ -960,8 +991,11 @@ public actor AgentOutputRouter {
                 guard taskCalls.count < 32 || taskCalls[scope.id] != nil,
                     taskCalls[scope.id, default: [:]].count < 16
                 else { throw CommunicationError.capacityExceeded }
+                let dependencies = (producer as? any DirectDependenciesProviding)?
+                    .directDependencies(for: call, scope: scope, inputID: envelope.inputID)
                 let execution = Task {
-                    try await tools.dispatch(call, envelope: envelope, owner: owner)
+                    try await tools.dispatch(
+                        call, envelope: envelope, owner: owner, dependencies: dependencies?.bindDirect())
                 }
                 taskCalls[scope.id, default: [:]][call.id] = execution
                 defer {
@@ -982,6 +1016,7 @@ public actor AgentOutputRouter {
             guard envelope.roundID == id, let active = openRounds[key], active.handle.inputID == envelope.inputID,
                 !isCancelled(OutputScope(envelope))
             else { throw CancellationError() }
+            guard active.admissionFailure == nil else { return nil }
             _ = try await active.handle.end()
             guard openRounds[key] != nil, !isCancelled(OutputScope(envelope)) else { throw CancellationError() }
         case .roundStarted(let id):

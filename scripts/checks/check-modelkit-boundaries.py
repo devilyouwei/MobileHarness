@@ -1812,7 +1812,7 @@ for owner, names in {
     'VisionPerception/Workflow': ('CameraRequestContext.swift',),
     'SpeechPerception/Input': ('SpeechListeningInputs.swift',),
     'SpeechPerception': ('VoiceInteractionSession.swift', 'VoiceInteractionBindings.swift'),
-    'Writer/Workflow': ('WriterToolProjection.swift', 'WriterToolRouting.swift', 'WriterLocalTools.swift'),
+    'Writer/Workflow': ('WriterToolProjection.swift', 'WriterToolRouting.swift'),
     'Writer/Workflow/ControlLoop': ('WriterControlLoop.swift', 'WriterLayer.swift'),
     'Writer/Workflow/Editing': ('WriterContentGeneration.swift', 'WriterEditingOperations.swift'),
     'Writer/Workflow/WorkspaceEntry': ('WriterWorkspaceTransitions.swift',),

@@ -1,7 +1,9 @@
 /// Call bounds shared by the Actions Shell and the callers that generate calls.
 public enum ActionCallLimits {
     /// Scheduled calls admitted for one scheduling scope. Callers apply the same bound to one model response.
-    public static let callsPerScope = 120
+    public static let callsPerScope = 256
+    public static let pairedGroupsPerScope = 128
+    public static let pairedGroupDepth = 8
 }
 
 package enum FunctionContractLimits {

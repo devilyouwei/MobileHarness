@@ -1,5 +1,7 @@
 # Writer tests
 
+The Editor and Vim hosts install Delegation and Workspace with their existing editor and Web services. The bilingual projection test decodes the provider schema, checks aliases in each layer and verifies the four finish outcomes. Scripted calls pass through authenticated direct execution. The fixtures verify task admission, question correlation, publication and render evidence without Shell rounds.
+
 WriterAgentTests and WriterVimBackendTests capture the installed catalog and both ActionsContainer.executionPorts through AgentActionPorts. The scripted Vim workflow verifies that three visible files appear together in the next control request. The opt-in `writerLiveCSSAndJSSplitComparison` case uses the existing `MH_SMOKE_API_URL`, `MH_SMOKE_API_KEY` and `MH_SMOKE_MODEL` provider configuration with `MH_WRITER_SPLIT_SMOKE=1`. It records a synthetic CSS/JS delegation in a temporary directory and checks the system message following the split.
 
 Tests for the Agent lifecycle, role and evaluation capabilities of this directory. Tests verify observable behavior, failures, cancellation and cleanup through real interfaces and explicit stand-ins; real-model and device cases keep explicit gates.

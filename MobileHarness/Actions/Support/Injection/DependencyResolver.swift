@@ -11,18 +11,26 @@ public struct DependencyPath<Route, Value: Sendable>: Sendable {
 
 public struct AgentPaths: Sendable {
     public let prompt = DependencyPath<PromptInjection, any PromptContext>(slot: .prompt) { $0 }
-    public let tasks = DependencyPath<ScheduledInjection, any TaskAccess>(slot: .tasks) { scope in
+    public let workspace = DependencyPath<InvocationInjection, any WorkspaceAssignment>(slot: .workspace) { scope in
+        try scope.check(.workspace)
+        return WorkspaceAdapter(scope: scope)
+    }
+    public let delegation = DependencyPath<InvocationInjection, any DelegationAccess>(slot: .delegation) { scope in
+        try scope.check(.delegation)
+        return DelegationAdapter(scope: scope)
+    }
+    public let tasks = DependencyPath<InvocationInjection, any TaskAccess>(slot: .tasks) { scope in
         try scope.check(.tasks)
         return TaskAdapter(scope: scope)
     }
-    public let speaking = DependencyPath<ScheduledInjection, any SpeakingAccess>(slot: .speaking) { scope in
+    public let speaking = DependencyPath<InvocationInjection, any SpeakingAccess>(slot: .speaking) { scope in
         try scope.check(.speaking)
         return SpeakingAdapter(scope: scope)
     }
 }
 
 public struct GatewayPaths: Sendable {
-    public let sender = DependencyPath<ScheduledInjection, any GatewayAccess>(slot: .sender) { scope in
+    public let sender = DependencyPath<InvocationInjection, any GatewayAccess>(slot: .sender) { scope in
         try scope.check(.sender)
         return SenderAdapter(scope: scope)
     }
@@ -46,11 +54,11 @@ public final class PromptInjection: PromptContext {
 }
 
 /// Released by the generated adapter on every return, even if a handler saved a capability.
-public final class ScheduledInjection: Sendable {
+public final class InvocationInjection: Sendable {
     private let input: Mutex<FunctionInvocation?>
     package init(_ input: any FunctionInput) { self.input = Mutex(input as? FunctionInvocation) }
     package func invalidate() { input.withLock { $0 = nil } }
-    package func require<T>(_ path: DependencyPath<ScheduledInjection, T>) throws -> T { try path.resolve(self) }
+    package func require<T>(_ path: DependencyPath<InvocationInjection, T>) throws -> T { try path.resolve(self) }
 
     fileprivate func check(_ slot: DependencySlot) throws {
         guard let invocation = input.withLock({ $0 }) else { throw slot.missing }
@@ -59,15 +67,46 @@ public final class ScheduledInjection: Sendable {
 
     fileprivate func current() throws -> (ChannelBindings, FunctionInvocation) {
         try Task.checkCancellation()
-        guard let input = input.withLock({ $0 }), let lease = input.channelLease else {
+        guard let input = input.withLock({ $0 }), let bindings = try input.invocationBindings() else {
             throw NodeError.staleReference
         }
-        return (try lease.snapshot(), input)
+        return (bindings, input)
+    }
+}
+
+private struct WorkspaceAdapter: WorkspaceAssignment {
+    let scope: InvocationInjection
+
+    func authorize(_ intent: WorkspaceIntent) async throws -> WorkspaceGrant {
+        let (ports, input) = try scope.current()
+        guard let port = ports.workspace else { throw DependencySlot.workspace.missing }
+        return try await port.authorize(intent, input: input)
+    }
+
+    func attribute(_ workspaceID: String?) async throws {
+        let (ports, input) = try scope.current()
+        guard let port = ports.workspace else { throw DependencySlot.workspace.missing }
+        try await port.attribute(workspaceID, input: input)
+    }
+}
+
+private struct DelegationAdapter: DelegationAccess {
+    let scope: InvocationInjection
+    func ask(question: String) async throws -> DelegationQuestion {
+        let (ports, input) = try scope.current()
+        guard let port = ports.delegation else { throw DependencySlot.delegation.missing }
+        let id = try await port.requestQuestion(question, input: input)
+        return DelegationQuestion(questionID: id, question: question)
+    }
+    func finish(_ completion: DelegationCompletion) async throws {
+        let (ports, input) = try scope.current()
+        guard let port = ports.delegation else { throw DependencySlot.delegation.missing }
+        try await port.requestCompletion(completion, input: input)
     }
 }
 
 private struct TaskAdapter: TaskAccess {
-    let scope: ScheduledInjection
+    let scope: InvocationInjection
     func begin(goal: String, previousSummary: String?) async throws {
         let (ports, input) = try scope.current()
         guard let tasks = ports.tasks else { throw DependencySlot.tasks.missing }
@@ -81,7 +120,7 @@ private struct TaskAdapter: TaskAccess {
 }
 
 private struct SpeakingAdapter: SpeakingAccess {
-    let scope: ScheduledInjection
+    let scope: InvocationInjection
     func set(enabled: Bool, wakeCondition: String?) async throws {
         let (ports, input) = try scope.current()
         guard let speaking = ports.speaking else { throw DependencySlot.speaking.missing }
@@ -91,7 +130,7 @@ private struct SpeakingAdapter: SpeakingAccess {
 }
 
 private struct SenderAdapter: GatewayAccess {
-    let scope: ScheduledInjection
+    let scope: InvocationInjection
     func send(to target: String, text: String) async throws {
         let (ports, input) = try scope.current()
         guard let sender = ports.sender else { throw DependencySlot.sender.missing }

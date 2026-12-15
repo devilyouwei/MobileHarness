@@ -18,7 +18,7 @@ import UI
 private struct VimWriterCatalog: TestTrait, TestScoping {
     static let installation = Result {
         try AgentConfigurations.installDeclarations(
-            CapabilityModules.declarations, localTools: AgentContracts.localTools,
+            CapabilityModules.declarations,
             translations: ActionLocalization.translations(for: CapabilityModules.declarations))
     }
     func provideScope(for test: Test, testCase: Test.Case?, performing function: @Sendable () async throws -> Void)
@@ -191,6 +191,7 @@ final class VimWriterHost: @unchecked Sendable {
         let renderer = await VimRenderFake(workspace: workspace, log: renders)
         self.renderer = renderer
         let assembly = try BehaviorAssembly(capabilityModules: [
+            DelegationActionApp(), WorkspaceActionApp(editor: artifacts, vim: vim, renderer: renderer),
             EditorActionApp(workspace: artifacts), VimActionApp(service: vim), WebActionApp(workspaces: renderer),
             UIIsland(activities: IslandActivities(island: island)),
         ])

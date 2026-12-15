@@ -22,6 +22,8 @@ package struct ChannelPrompt: Sendable {
 
 package enum DependencySlot: String, Sendable {
     case prompt = "agent.prompt"
+    case workspace = "agent.workspace"
+    case delegation = "agent.delegation"
     case tasks = "agent.tasks"
     case speaking = "agent.speaking"
     case sender = "gateway.sender"
@@ -34,17 +36,22 @@ package enum DependencySlot: String, Sendable {
 /// A snapshot of one host's references. The Shell retains no producer or transport container.
 package struct ChannelBindings: Sendable {
     package let prompt: ChannelPrompt?
+    package let workspace: (any WorkspaceControlling)?
+    package let delegation: (any DelegationControlling)?
     package let tasks: (any ForegroundTaskAccess & AnyObject)?
     package let speaking: (any SpeakingPolicyAccess & AnyObject)?
     package let sender: (any PeerMessageSending & AnyObject)?
     let makeSpeakingEvents: (@Sendable () -> Event<SpeakingPolicySnapshot>)?
 
     package init(
-        prompt: ChannelPrompt? = nil, tasks: (any ForegroundTaskAccess & AnyObject)? = nil,
+        prompt: ChannelPrompt? = nil, workspace: (any WorkspaceControlling)? = nil,
+        delegation: (any DelegationControlling)? = nil, tasks: (any ForegroundTaskAccess & AnyObject)? = nil,
         speaking: (any SpeakingPolicyAccess & AnyObject)? = nil, sender: (any PeerMessageSending & AnyObject)? = nil,
         makeSpeakingEvents: (@Sendable () -> Event<SpeakingPolicySnapshot>)? = nil
     ) {
         self.prompt = prompt
+        self.workspace = workspace
+        self.delegation = delegation
         self.tasks = tasks
         self.speaking = speaking
         self.sender = sender
@@ -52,12 +59,15 @@ package struct ChannelBindings: Sendable {
     }
 
     func matches(_ other: Self) -> Bool {
-        prompt?.identity == other.prompt?.identity && tasks === other.tasks
+        workspace === other.workspace && delegation === other.delegation && prompt?.identity == other.prompt?.identity
+            && tasks === other.tasks
             && speaking === other.speaking && sender === other.sender
     }
 
     func contains(_ slot: DependencySlot) -> Bool {
         switch slot {
+        case .workspace: workspace != nil
+        case .delegation: delegation != nil
         case .prompt: prompt != nil
         case .tasks: tasks != nil
         case .speaking: speaking != nil

@@ -45,6 +45,17 @@ Naming: the source "main" becomes the root Channel; lanes become Channels; `mark
 
 The [shared execution layer](Typed-Node-Client.md#direct-calls-and-scheduled-actions) owns direct calls and resource arbitration. Diagnostics, the execution ledger and the result ledger keep their public interfaces because UI and Agents consume them.
 
+## Burst admission and voice playback
+
+A generated burst such as 60 spoken numbers interleaved with 60 expressions can enqueue 300 phases before playback drains. Accept a complete legal response on an otherwise idle host. Keep bounded queues and unchanged execution concurrency.
+
+- Actions Support/Contracts/Config.swift shares 256 logical calls, 128 pairs and depth eight with the Agents FunctionTokenParser and AssistantChatRoundFeedback. AssistantGenerationTransport and AssistantChatWorker each buffer 512 scheduled or outgoing envelopes. IndependentOutputWorkflow.swift defines the shared dispatcher ceiling on ExecutionOutputLane. Preserve the independent workflow’s explicit 256-slot setting and 16-slot publication default. Keep native Tool admission independent.
+- Actions Support/Execution/Config.swift and Shell/Scheduling/ChannelScheduler.swift separate 1,024 pending root positions from 256 reservations per business prefix. Budget 2,048 global boundary phases and 1,024 terminal slots. Allow 4,096 outstanding preparation credentials in Actions/Config.swift so the container can hold the full boundary budget alongside business calls and in-flight preparations. Keep the active execution and retained evidence byte limits unchanged. Document this distinction in Actions/README.md. Render both Channel limits through ActionShellPrompt and both ShellPrompt languages.
+- Round submissions encountering a saturated Channel wait for a capacity change before preparing credentials. Bound waiters by the existing admission pool and each wait by five seconds. Recheck cancellation, ownership and capacity. Closing tags always use reserved admission. Reject impossible nesting or persistent saturation with the original error. Low-level submissions remain fail-fast.
+- Agents Support/AgentOutputRouter.swift fences a structurally failed round before cancelling it, emits not-started receipts for skipped calls, skips sealing a cancelled batch and preserves the first cause through joined cleanup. Independent Tools and unrelated rounds remain live.
+- Speech/Playback/SpeechSynthesisQueue.swift retains up to 256 text handles. AudioCache.swift materializes at most 64 streams on production or checkout. A serial worker prefetches four jobs and honors demand outside that window. AudioStream.swift enforces 8 MiB per stream and 64 MiB combined per voice run. Release, failure and cancellation reclaim capacity. Playback can consume the first frame during synthesis.
+- Keep the Actions Contracts, Shell and Speech Playback/Synthesis READMEs and Agents Support, Core Generation and Assistant READMEs aligned. Test long wait bursts, bounds, wakeup, interruption, failed round closure, voice demand, byte accounting and retirement in Tests/Actions and Tests/Agents.
+
 ## Validation
 
 - Regression tests for both probes in `Tests/Actions/Execution/ChannelSchedulerTests.swift`.

@@ -2477,6 +2477,15 @@ func toolResultsReturnBeforeRoundSealAndIndependentToolDoesNotBlockIt() async th
     try await delivery.value
 }
 
+@Test func scheduledOutputLaneBuffersAFullBurstBeforeItsWorkerStarts() throws {
+    let channel = ExecutionOutputLane.scheduled
+    let dispatcher = AgentOutputDispatcher<Int>(
+        channels: [channel], capacities: [channel: ExecutionOutputLane.maximumCapacity])
+    defer { dispatcher.finish() }
+    for value in 0..<512 { try dispatcher.enqueue(value, channel: channel) }
+    #expect(throws: CommunicationError.capacityExceeded) { try dispatcher.enqueue(512, channel: channel) }
+}
+
 @Test(.timeLimit(.minutes(1)))
 func duplexRoundTransportReportsSealFailureWithoutWaitingForMoreOutputs() async throws {
     let outputs = AsyncStream<OutputEnvelope>.makeStream(bufferingPolicy: .bufferingOldest(4))

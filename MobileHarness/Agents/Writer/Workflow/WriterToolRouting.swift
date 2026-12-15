@@ -15,7 +15,7 @@ extension WriterAgent {
         let inspect: (@Sendable () async throws -> String)? =
             backend == .vim
             ? { @Sendable in
-                try await self.runWorkspaceCommand(Nodes.Vim.inspect().identified(), command: "inspect", input: input)
+                try await self.invokeTool(Nodes.Vim.inspect().identified(), command: "inspect", input: input)
             }
             : nil
         var tools = WriterTools(
@@ -67,28 +67,20 @@ extension WriterAgent {
                 try AgentPrompts.text("Writer/WorkspaceFeedback", "invalidParameters"),
                 context: ["command": call.name, "validationCode": "invalidParameters", "executed": "false"])
         }
-        let args = resolved.arguments
         switch resolved.path {
-        case WriterLocalTools.ask.path.description:
-            guard let question = args["question"], !question.isEmpty, question.utf8.count <= 2048 else {
-                throw WriterFailure.invalidOutput
-            }
-            // The question ID is also the identity of the persisted question message.
-            return .waiting(question: question, questionID: UUID().uuidString)
-        case WriterLocalTools.open.path.description:
-            return try await openWorkspace(args["workspaceID"], sample: sample, input: input, preview: preview)
-        case WriterLocalTools.create.path.description:
-            return try await createWorkspace(args, sample: sample, input: input, preview: preview)
-        case WriterLocalTools.close.path.description:
-            return try await closeWorkspace(args["workspaceID"], sample: sample, input: input, preview: preview)
-        case WriterLocalTools.render.path.description:
-            return try await renderSelected(
-                sample, callID: call.id, input: input, preview: preview, supportsImages: supportsImages)
-        case WriterLocalTools.finish.path.description:
+        case Nodes.Delegation.Members.ask.path.description:
+            let receipt = try await invokeTool(resolved, command: call.name, input: input)
+            let question = try JSONDecoder().decode(DelegationQuestion.self, from: Data(receipt.utf8))
+            return .waiting(question: question.question, questionID: question.questionID)
+        case Nodes.Delegation.Members.finish.path.description:
+            let receipt = try await invokeTool(resolved, command: call.name, input: input)
+            let completion = try JSONDecoder().decode(DelegationCompletion.self, from: Data(receipt.utf8))
             await updateSubtitle("Saving project", input: input)
-            return .finished(try await finalize(args, sample: sample, input: input, preview: preview))
-        case WriterLocalTools.generateInsert.path.description:
-            return .write(try await prepareInsert(args, sample: sample, input: input))
+            return .finished(try await settleCompletion(completion, input: input, preview: preview))
+        case WriterWorkspaceActions.open, WriterWorkspaceActions.create, WriterWorkspaceActions.close:
+            return try await transition(resolved, alias: call.name, sample: sample, input: input, preview: preview)
+        case WriterWorkspaceActions.render:
+            return try await renderSelected(resolved, input: input, preview: preview, supportsImages: supportsImages)
         case WriterWorkspaceActions.search, WriterWorkspaceActions.page:
             return try await searchCatalog(resolved, input: input)
         case WriterWorkspaceActions.delete:

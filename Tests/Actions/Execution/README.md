@@ -1,8 +1,10 @@
 # Execution tests
 
+ChannelSchedulerTests exercises 60 paired waits behind stalled speech, round admission timeout, wakeup and cancellation, and global close reservations. AgentExecutionBoundaryTests checks that a rejected schedule fences later calls and completes cleanup without a second seal.
+
 ## Actions execution chain coverage
 
-BehaviorAssemblyTests installs explicit App fixtures through the production catalog validator and checks direct Tool receipt policy for whole Apps, child Nodes, individual member exceptions and the default for root and unregistered domains. Each installed path must have exactly one scheduled Action route and one direct Tool route, with the same App receipt policy.
+BehaviorAssemblyTests disables Workspace when no editor and renderer pair is available, includes the self-contained Delegation Node and installs explicit App fixtures through the production catalog validator and checks direct Tool receipt policy for whole Apps, child Nodes, individual member exceptions and the default for root and unregistered domains. Each installed path must have exactly one scheduled Action route and one direct Tool route, with the same App receipt policy.
 
 ActionsContainerTests verifies that a retained Shell, Channel and settled round release the installed directory on stop. It checks that round and input IDs remain distinct, results replay after shutdown, and direct dispatch rejects conflicting session or incarnation before effects.
 
@@ -16,7 +18,7 @@ ContainerContextTests also verifies that an explicitly encoded owner snapshot re
 
 ActionLifecycleTests checks cleanup failures with both local settlement and reliable terminal feedback. It covers failed delivery after diagnostic eviction, replay and expiry, empty execution batches, independent cancellation and collection for identical batch IDs in different sessions and endpoint incarnations, failed paired ends under all three feedback policies, multiple native stop errors in one scoped close, and sequential and concurrent execution-ID conflicts across scopes.
 
-AgentExecutionBoundaryTests checks observation-only rejection, input termination, overlapping owner retirement and lease release failures, and delivery and retry of the same scheduled completion. A gated direct call can outlive a correlated Shell round without contributing a ledger entry. ActionLifecycleTests checks that Action terminals retain the originating request identity.
+AgentExecutionBoundaryTests checks observation-only rejection, input termination, overlapping owner retirement and lease release failures, and delivery and retry of the same scheduled completion. A gated direct call can outlive a correlated Shell round without contributing a ledger entry. The production router test interrupts a submitted wait and finishes a new round on the same session. The timer and paired wait cases interrupt a sealed batch through the endpoint, observe cancellation, join cleanup twice and check that the original waiter still sees cancellation. ActionLifecycleTests checks that Action terminals retain the originating request identity.
 
 ActionLifecycleTests exercises standalone lease acquisition at the eight-resource limit and verifies that a nine-resource request fails with a capacity error.
 

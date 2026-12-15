@@ -90,11 +90,11 @@ A presentationText event carries literal text pending role-owned preparation. It
 | Input per generation | 65536 UTF-8 bytes |
 | Single tag / tag count | 4096 UTF-8 bytes / 1024 |
 | Attributes / incomplete entity | 32 per tag / 16 characters |
-| Lexical depth / paired groups | 8 / 32 |
+| Lexical depth / paired groups | 8 / 128 |
 | Pending sentence text | 2000 UTF-8 bytes, independent of soft character limits |
 | Native argument JSON | No fixed byte ceiling; string, numeric and boolean values |
 
-UTF-8 decoding handles arbitrary byte boundaries. Text segmentation uses sentence/safe-word boundaries and explicit soft limits of 1–2000 Characters; no timer flush exists. Text mapping returns at most eight ordered events per chunk; generation permits 120 calls. A generation admits up to 32 paired groups nested at most eight deep. Native Tool parsing is separate and creates no XML aliases or Channel/wait membership.
+UTF-8 decoding handles arbitrary byte boundaries. Text segmentation uses sentence/safe-word boundaries and explicit soft limits of 1–2000 Characters; no timer flush exists. Text mapping returns at most eight ordered events per chunk; generation permits 256 calls. A generation admits up to 128 paired groups nested at most eight deep. Native Tool parsing is separate and creates no XML aliases or Channel/wait membership.
 
 XML Action resolution discards undeclared attributes after raw input bounds validation; syntax parsing rejects duplicate attributes and enforces the limits above. For self-closing calls, an unknown alias or invalid required argument produces a non-executable CallRejection and counts toward the call bound. Invalid openings and mismatched closes terminate generation. Malformed XML, resource limits and cancellation terminate parsing. Finish flushes only normal completion; failed/cancelled models do not finish partial syntax or replay emitted effects.
 

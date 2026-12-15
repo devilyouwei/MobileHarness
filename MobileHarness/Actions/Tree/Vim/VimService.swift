@@ -180,6 +180,13 @@ public actor VimService: ArtifactStreaming {
             try machine.finishCommand()
             machine.recordLiteralInsert(entry: entry, text: typed, count: nil)
             return try await commit(&session, machine, operation: "insert")
+        case "prepareInsert":
+            try session.validate(args["reference"])
+            guard let instruction = args["instruction"], !instruction.isEmpty else {
+                throw VimError.invalidArgument("instruction is required")
+            }
+            return try await beginInsert(
+                &session, entryText: try required(args, "entry", limit: 256), instruction: instruction)
         case "beginInsert":
             try session.validate(args["reference"])
             return try await beginInsert(&session, entryText: try required(args, "entry", limit: 256))
@@ -500,7 +507,9 @@ public actor VimService: ArtifactStreaming {
 
     // MARK: Insertion
 
-    private func beginInsert(_ session: inout VimSession, entryText: String) async throws -> String {
+    private func beginInsert(_ session: inout VimSession, entryText: String, instruction: String? = nil) async throws
+        -> String
+    {
         let entry = try VimKeyNotation.parse(entryText)
         var machine = session.machine()
         guard let bufferID = machine.bufferID, let original = machine.state.buffers[bufferID]?.text else {
@@ -526,6 +535,15 @@ public actor VimService: ArtifactStreaming {
             separator: "\n")
         let after = ([String(lines[cursor.line].dropFirst(cursor.column))] + lines[(cursor.line + 1)...]).joined(
             separator: "\n")
+        if let instruction {
+            let line = cursor.line + 1
+            return try encode(
+                ArtifactEditPreparation(
+                    streamID: id, path: path, instruction: instruction,
+                    selection: .init(
+                        start: line, end: line, before: String(before.suffix(3000)), selected: removed,
+                        after: String(after.prefix(3000)))))
+        }
         let result: [String: String] = [
             "editingID": id, "path": path, "line": String(cursor.line + 1), "column": String(cursor.column + 1),
             "mode": machine.state.mode.rawValue, "selected": removed,

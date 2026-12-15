@@ -26,8 +26,9 @@ struct ToolDispatcher: Sendable {
         }
         return try executionAttachment(envelope.media, sequence: envelope.sequence)
     }
-    func dispatch(_ call: NodeInvocation, envelope: OutputEnvelope, owner: ExecutionOwner) async throws -> ToolResponse?
-    {
+    func dispatch(
+        _ call: NodeInvocation, envelope: OutputEnvelope, owner: ExecutionOwner, dependencies: ChannelBindings? = nil
+    ) async throws -> ToolResponse? {
         let request = call.functionRequest
         let descriptor = catalog.descriptor(for: request.actionPath, route: .tool)
         let snapshot =
@@ -41,7 +42,7 @@ struct ToolDispatcher: Sendable {
                     try await executor.invokeNode(
                         request, output: output, owner: owner, context: envelope.executionContext,
                         executionID: call.id, attachment: attachment,
-                        roundID: envelope.roundID)
+                        roundID: envelope.roundID, dependencies: dependencies)
                 }
                 let completion = try await node.call(request)
                 result = try ToolResponse.response(

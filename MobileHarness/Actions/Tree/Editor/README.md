@@ -24,6 +24,8 @@ flowchart LR
     Files --> Ports
 ```
 
+Workspace uses the editor’s single actor read of selection and open IDs to coordinate window transitions without reading file contents. Existing backend lifecycle admission still applies.
+
 ## Internal flow
 
 ```mermaid

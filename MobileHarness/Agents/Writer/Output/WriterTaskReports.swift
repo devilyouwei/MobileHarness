@@ -19,7 +19,7 @@ extension WriterAgent {
         }
         guard let selected, String(decoding: selected, as: UTF8.self) != "null" else { return }
         do {
-            _ = try await runWorkspaceCommand(
+            _ = try await invokeTool(
                 editingBackend.describe(subtitle: String(text.prefix(160))),
                 command: "describe", input: input)
         } catch {
@@ -291,7 +291,7 @@ extension WriterAgent {
         guard let id = input.taskScope?.id, let workspaceID = delegations[id]?.lastWorkspaceID else {
             return #"{"status":"unavailable","reason":"closed"}"#
         }
-        return try await runWorkspaceCommand(
+        return try await invokeTool(
             Nodes.Web.previewWorkspace(workspaceID: workspaceID).identified(), command: "preview", input: input)
     }
 }

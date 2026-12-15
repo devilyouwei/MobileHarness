@@ -158,6 +158,7 @@
                 .init(VisionActionApp.self, [actions.vision.app]),
                 vim.binding,
                 web.binding,
+                WorkspaceActionApp.bind(editor: artifacts, vim: vim.service, renderer: workspaceRenderer),
             ]
             let modules = try CapabilityModules.install(bindings)
             let assembly = try BehaviorAssembly(

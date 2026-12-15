@@ -5,138 +5,109 @@ import FunctionContracts
 import StorageCore
 import StorageTasks
 
-/// Workspace transitions. Each calls the editing backend's lifecycle Action and the Web render window Action in turn;
-/// the Apps keep their own state and Writer observes the result through the next State sample. Selecting a workspace
-/// parks the previously selected session in the backend, so every open workspace keeps its editor state.
+/// The authenticated assignment grants selection authority and records history attribution.
+/// Editing sessions and window effects belong to the Workspace Node.
+extension WriterDependencies: WorkspaceControlling {
+    func authorize(_ intent: WorkspaceIntent, input: any FunctionInput) async throws -> WorkspaceGrant {
+        try await writer.authorizeWorkspace(intent, binding: binding, invocation: input)
+    }
+
+    func attribute(_ workspaceID: String?, input: any FunctionInput) async throws {
+        try await writer.attributeWorkspace(workspaceID, binding: binding, invocation: input)
+    }
+}
+
 extension WriterAgent {
-    func openWorkspace(
-        _ raw: String?, sample: WriterWorkspaceSample, input: AgentInput, preview: WriterPreview
-    ) async throws -> WriterToolOutcome {
-        let workspaceID = try Self.validWorkspaceID(raw)
-        let record = try await readyWorkspace(workspaceID, command: "open")
-        return try await select(record, creating: false, sample: sample, input: input, preview: preview)
-    }
-
-    func createWorkspace(
-        _ args: [String: String], sample: WriterWorkspaceSample, input: AgentInput, preview: WriterPreview
-    ) async throws -> WriterToolOutcome {
-        guard let id = input.taskScope?.id else { throw CommunicationError.unauthorized }
-        guard let title = args["title"]?.trimmingCharacters(in: .whitespacesAndNewlines), !title.isEmpty else {
-            throw WriterToolFailure(try AgentPrompts.text("Writer/WorkspaceFeedback", "emptyTitle"))
-        }
-        let entry = args["entry"]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "index.html"
-        guard ArtifactFilePath.isFile(entry) else {
-            throw WriterToolFailure(
-                try AgentPrompts.text("Writer/WorkspaceFeedback", "invalidEntry"),
-                context: ["condition": "invalidEntry"])
-        }
-        let key = WriterDelegationState.CreationKey(title: title, entry: entry)
-        if let reserved = delegations[id]?.creations[key] {
-            let allocation = try await executions.workspace(reserved, agent: "writer")
-            if allocation.workspaceReady {
-                let next =
-                    sample.selected?.workspaceID == reserved
-                    ? try AgentPrompts.text("Writer/WorkspaceFeedback", "editExisting")
-                    : try AgentPrompts.text("Writer/WorkspaceFeedback", "openExisting")
-                throw WriterToolFailure(
-                    try AgentPrompts.text("Writer/WorkspaceFeedback", "alreadyCreated", ["workspaceID": reserved])
-                        + next,
-                    context: ["condition": "workspaceAlreadyCreated", "workspaceID": reserved, "entry": entry])
+    func authorizeWorkspace(_ intent: WorkspaceIntent, binding: WriterInvocation, invocation: any FunctionInput)
+        async throws -> WorkspaceGrant
+    {
+        try await validateInteraction(binding, input: invocation)
+        let id = binding.scope.id
+        guard let request = requests[id] else { throw CommunicationError.scopeClosed }
+        let workspaceID: String
+        switch intent {
+        case .open(let target):
+            workspaceID = try await readyWorkspace(target, command: "open").workspaceID
+        case .create(let title, let entry):
+            let key = WriterDelegationState.CreationKey(title: title, entry: entry)
+            if let reserved = delegations[id]?.creations[key] {
+                let allocation = try await executions.workspace(reserved, agent: "writer")
+                guard !allocation.workspaceReady else {
+                    let next = delegations[id]?.enteredWorkspaceID == reserved ? "editExisting" : "openExisting"
+                    throw WriterToolFailure(
+                        "workspaceAlreadyCreated: "
+                            + (try AgentPrompts.text(
+                                "Writer/WorkspaceFeedback", "alreadyCreated",
+                                ["workspaceID": reserved])) + (try AgentPrompts.text("Writer/WorkspaceFeedback", next)))
+                }
+                workspaceID = reserved
+            } else {
+                workspaceID = try await executions.createWorkspace(requestID: id, title: title).workspaceID
+                delegations[id, default: .init()].creations[key] = workspaceID
             }
-            // A retried initialization reuses its reservation.
-            return try await select(
-                allocation, creating: true, title: title, entry: entry, sample: sample, input: input, preview: preview)
+        case .close(let target):
+            workspaceID = target
+        case .render:
+            guard let entered = delegations[id]?.enteredWorkspaceID else {
+                throw WriterToolFailure(try AgentPrompts.text("Writer/WorkspaceFeedback", "noSelection"))
+            }
+            workspaceID = entered
         }
-        let allocation = try await executions.createWorkspace(requestID: id, title: title)
-        delegations[id, default: .init()].creations[key] = allocation.workspaceID
-        return try await select(
-            allocation, creating: true, title: title, entry: entry, sample: sample, input: input, preview: preview)
+        try await validateInteraction(binding, input: invocation)
+        return WorkspaceGrant(
+            backend: editingBackend == .vim ? .vim : .editor,
+            workspaceID: workspaceID, subtitle: String(request.goal.prefix(160)))
     }
 
-    func closeWorkspace(
-        _ raw: String?, sample: WriterWorkspaceSample, input: AgentInput, preview: WriterPreview
+    func attributeWorkspace(_ workspaceID: String?, binding: WriterInvocation, invocation: any FunctionInput)
+        async throws
+    {
+        try await validateInteraction(binding, input: invocation, checkRevisions: false)
+        let id = binding.scope.id
+        guard let input = inputs[id] else { throw CommunicationError.scopeClosed }
+        if let workspaceID {
+            try await attributeMessages(to: workspaceID, delegateID: id)
+            delegations[id, default: .init()].enteredWorkspaceID = workspaceID
+            delegations[id, default: .init()].lastWorkspaceID = workspaceID
+        } else {
+            try await releaseWorkspaceAttribution(input)
+        }
+    }
+
+    func transition(
+        _ call: NodeInvocation, alias: String, sample: WriterWorkspaceSample,
+        input: AgentInput, preview: WriterPreview
     ) async throws -> WriterToolOutcome {
-        let workspaceID = try Self.validWorkspaceID(raw)
-        let selected = sample.selected?.workspaceID == workspaceID
-        let open = selected || sample.openWorkspaceIDs.contains(workspaceID)
-        guard open || sample.renders.contains(where: { $0.workspaceID == workspaceID }) else {
-            throw WriterToolFailure(
-                try AgentPrompts.text("Writer/WorkspaceFeedback", "notOpen", ["workspaceID": workspaceID]),
-                context: ["command": "close", "workspaceID": workspaceID])
+        let selected = sample.selected?.workspaceID
+        let target = call.arguments["workspaceID"]
+        let closing = call.path == WriterWorkspaceActions.close
+        if closing ? selected == target : target == nil || selected != target {
+            await preview.resetForWorkspace()
         }
-        if selected { await preview.resetForWorkspace() }
-        if open {
-            _ = try await runWorkspaceCommand(
-                editingBackend.close(workspaceID: workspaceID), command: "close",
-                input: input)
+        let response: String
+        do {
+            response = try await invokeTool(call, command: alias, input: input)
+        } catch {
+            try await reconcileSelection(await sampleWorkspaces(), input: input)
+            throw error
         }
-        if selected { try await releaseWorkspaceAttribution(input) }
-        _ = try await runWorkspaceCommand(
-            Nodes.Web.closeWorkspace(workspaceID: workspaceID).identified(), command: "close", input: input)
-        return .transitioned(try Self.evidence(["workspaceID": workspaceID, "status": "closed"]))
+        guard !closing else { return .transitioned(response) }
+        await updateProgress(presentationCopy.text("Workspace opened."), input: input)
+        guard var fields = try? JSONDecoder().decode([String: String].self, from: Data(response.utf8)),
+            fields["alreadyOpen"] == "true"
+        else { return .transitioned(response) }
+        fields["note"] = try AgentPrompts.text(
+            "Writer/WorkspaceFeedback",
+            fields["status"] == "selected" ? "alreadySelected" : "alreadyOpen")
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        return .transitioned(String(decoding: try encoder.encode(fields), as: UTF8.self))
     }
 
     /// Clears the selection. The session and its windows stay open for the user.
     func deselectWorkspace(input: AgentInput) async throws {
-        _ = try await runWorkspaceCommand(editingBackend.deselect(), command: "deselect", input: input)
+        _ = try await invokeTool(editingBackend.deselect(), command: "deselect", input: input)
         try await releaseWorkspaceAttribution(input)
-    }
-
-    /// Selects a workspace and raises its window group: the backend restores the source window, then Web the render
-    /// window, which ends in front. Selecting the selected workspace again only raises its windows.
-    private func select(
-        _ allocation: WriterWorkspaceRecord, creating: Bool, title: String? = nil, entry: String? = nil,
-        sample: WriterWorkspaceSample, input: AgentInput, preview: WriterPreview
-    ) async throws -> WriterToolOutcome {
-        guard let scope = input.taskScope, let request = requests[scope.id] else {
-            throw CommunicationError.unauthorized
-        }
-        let reselecting = sample.selected?.workspaceID == allocation.workspaceID
-        if !reselecting { await preview.resetForWorkspace() }
-        let evidence: String
-        do {
-            evidence = try await runWorkspaceCommand(
-                editingBackend.enter(
-                    workspaceID: allocation.workspaceID, creating: creating, ready: allocation.workspaceReady,
-                    title: title, entry: entry, subtitle: String(request.goal.prefix(160))),
-                command: creating ? "create" : "open", input: input)
-        } catch {
-            // A failed open cannot grant entry to a selection left by another delegation.
-            try await reconcileSelection(await sampleWorkspaces(), input: input)
-            throw error
-        }
-        try await attributeMessages(to: allocation.workspaceID, delegateID: scope.id)
-        delegations[scope.id, default: .init()].enteredWorkspaceID = allocation.workspaceID
-        delegations[scope.id, default: .init()].lastWorkspaceID = allocation.workspaceID
-        // The source window is the edit target; a render window failure is reported but does not undo the selection.
-        let window: String
-        do {
-            window = try await runWorkspaceCommand(
-                Nodes.Web.openWorkspace(workspaceID: allocation.workspaceID).identified(), command: "open",
-                input: input)
-        } catch {
-            try Task.checkCancellation()
-            window = String(
-                decoding: try JSONEncoder().encode(["status": "unavailable", "detail": String(describing: error)]),
-                as: UTF8.self)
-        }
-        await updateProgress(presentationCopy.text("Workspace opened."), input: input)
-        var fields = (try? JSONDecoder().decode([String: String].self, from: Data(evidence.utf8))) ?? [:]
-        fields.removeValue(forKey: "windowID")
-        fields["status"] = creating ? "created" : reselecting ? "selected" : "opened"
-        // The workspaces now open, so the receipt itself shows that earlier ones stay open.
-        let open = sample.openWorkspaceIDs.union([allocation.workspaceID])
-        fields["openWorkspaces"] = open.sorted { $0.compare($1, options: .numeric) == .orderedAscending }
-            .joined(separator: ",")
-        let note: String?
-        if reselecting {
-            note = try AgentPrompts.text("Writer/WorkspaceFeedback", "alreadySelected")
-        } else if !creating && sample.openWorkspaceIDs.contains(allocation.workspaceID) {
-            note = try AgentPrompts.text("Writer/WorkspaceFeedback", "alreadyOpen")
-        } else {
-            note = nil
-        }
-        return .transitioned(try Self.evidence(fields, render: window, note: note))
     }
 
     private func attributeMessages(to workspaceID: String, delegateID: String) async throws {
@@ -169,7 +140,8 @@ extension WriterAgent {
         { allocation = nil }
         guard let allocation, allocation.workspaceReady else {
             throw WriterToolFailure(
-                try AgentPrompts.text("Writer/WorkspaceFeedback", "unavailable", ["workspaceID": workspaceID]),
+                "workspaceUnavailable: "
+                    + (try AgentPrompts.text("Writer/WorkspaceFeedback", "unavailable", ["workspaceID": workspaceID])),
                 context: ["command": command, "condition": "workspaceUnavailable", "workspaceID": workspaceID])
         }
         return allocation
@@ -180,17 +152,5 @@ extension WriterAgent {
             throw WriterToolFailure(try AgentPrompts.text("Writer/WorkspaceFeedback", "workspaceID"))
         }
         return raw
-    }
-
-    static func evidence(_ fields: [String: String], render: String? = nil, note: String? = nil) throws -> String {
-        var fields = fields
-        if let render, let window = try? JSONDecoder().decode([String: String].self, from: Data(render.utf8)) {
-            fields["renderWindowID"] = window["windowID"]
-            fields["renderWindowStatus"] = window["status"]
-        }
-        fields["note"] = note
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.sortedKeys]
-        return String(decoding: try encoder.encode(fields), as: UTF8.self)
     }
 }

@@ -1,4 +1,5 @@
 import Foundation
+import FunctionContracts
 
 /// Parses the Function Token protocol: natural text and a restricted XML syntax.
 /// Independent of model tokenizer boundaries. One instance per generation; errors are terminal.
@@ -187,7 +188,8 @@ public struct FunctionTokenParser: Sendable {
         if selfClosing { return .action(name: alias, parameters: params) }
         guard scopedActions.contains(alias)
         else { throw GenerationError.malformedMarkup }
-        guard scopeCount < 32, scopes.count < 8 else { throw GenerationError.limitExceeded }
+        guard scopeCount < ActionCallLimits.pairedGroupsPerScope, scopes.count < ActionCallLimits.pairedGroupDepth
+        else { throw GenerationError.limitExceeded }
         scopeCount += 1
         scopes.append(alias)
         return .scope(name: alias, boundary: .start, parameters: params)

@@ -1,0 +1,159 @@
+{
+  "sourceLanguage": "en",
+  "version": "1.0",
+  "strings": {
+    "Workspace.summary": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open, create, close and render workspaces for the current assignment."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "为当前委托打开、创建、关闭和渲染工作区。"
+          }
+        }
+      }
+    },
+    "open.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Select a saved workspace for editing and raise its source and render windows, without changing content. An open workspace resumes its editor state. Call alone."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选定已保存的工作区以便编辑，并将其源码与渲染窗口置前，不改动内容。已打开的工作区恢复原编辑状态。单独调用。"
+          }
+        }
+      }
+    },
+    "open.parameters.workspaceID.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exact workspace_N from the requester, the State or workspace.search."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用户、状态或 workspace.search 提供的准确 workspace_N。"
+          }
+        }
+      }
+    },
+    "create.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Create a workspace with an empty entry file, open it and select it for editing. Call alone."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "创建带空入口文件的工作区，打开并选定以便编辑。单独调用。"
+          }
+        }
+      }
+    },
+    "create.parameters.entry.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Workspace-relative entry path ending in .html, .md or .txt, such as docs/flowchart.md. Defaults to index.html. Pass the path only."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "相对工作区的入口路径，扩展名为 .html、.md 或 .txt，例如 docs/flowchart.md。默认 index.html。只传路径。"
+          }
+        }
+      }
+    },
+    "create.parameters.title.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nonempty display title in the user’s language."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用用户语言的非空显示标题。"
+          }
+        }
+      }
+    },
+    "close.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Close an open workspace's editing session and windows without changing content. Closing the selected workspace ends editing."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关闭已打开工作区的编辑会话和窗口，不改动内容。关闭选定的工作区即结束编辑。"
+          }
+        }
+      }
+    },
+    "close.parameters.workspaceID.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exact workspace_N of an open workspace."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已打开工作区的准确 workspace_N。"
+          }
+        }
+      }
+    },
+    "render.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Run the selected workspace in its Web render window and return page evidence or diagnostics. Required after changes before finish."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 Web 渲染窗口运行选定的工作区，返回页面证据或诊断。修改后 finish 前必须调用。"
+          }
+        }
+      }
+    }
+  }
+}

@@ -800,6 +800,74 @@
           }
         }
       }
+    },
+    "prepareInsert.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Generate source text into a Vim insertion. Call after positioning the cursor; the text streams separately."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 Vim 插入位置生成源码。先定位光标再调用；文本另行流式写入。"
+          }
+        }
+      }
+    },
+    "prepareInsert.parameters.reference.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Current reference from the Vim context."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vim context 中的当前 reference。"
+          }
+        }
+      }
+    },
+    "prepareInsert.parameters.entry.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Normal keys that start the insertion, such as i, a, A, o, O, ciw, ci{, cit or ggcG to replace the file."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "开始插入的 Normal 按键，例如 i、a、A、o、O、ciw、ci{、cit，或用 ggcG 替换整个文件。"
+          }
+        }
+      }
+    },
+    "prepareInsert.parameters.instruction.doc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "What to write at the cursor, with format and scope."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要在光标处写入的内容，包括格式和范围。"
+          }
+        }
+      }
     }
   }
 }

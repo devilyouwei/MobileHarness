@@ -228,12 +228,12 @@ Vim.Files.viewLines issues a session-local read reference for the visible source
 
 ### 5.3 Generated insertion
 
-Writer introduces a role-local `generateInsert(reference, entry, instruction)` tool. It belongs to the Writer role and is exposed by the Vim backend. Writer owns model selection, prompting, retry and source-generation completion. It calls the Vim lifecycle below through the selected backend streaming port. Direct clients may use the same Actions to supply literal content themselves.
+Writer exposes the installed `Vim.prepareInsert(reference, entry, instruction)` Action under the alias `generateInsert` for the Vim backend. Writer owns model selection, prompting, retry and source-generation completion. It calls the Vim lifecycle below through the selected backend streaming port. Direct clients may use the same Actions to supply literal content themselves.
 
 ```text
 Control request with native tools
   generateInsert(reference, entry="ciw", instruction="...")
-    beginInsert(reference, entry) -> vim_editing_N + frozen active viewport
+    Vim.prepareInsert(reference, entry, instruction) -> vim_editing_N + frozen active viewport
     Source request with no tool definitions
       text delta -> append(vim_editing_N, chunkSequence, literalText)
       text delta -> append(vim_editing_N, chunkSequence, literalText)
@@ -448,7 +448,7 @@ Actions/AGENTS.md applies to the subtree. The root catalog uses `keys.doc`, `key
 
 VimService binds the existing workspace session, source-file operations and write leases through the WorkspaceDraftAccess port. Both Apps operate on the same persisted workspace format. Each owns its buffers, commands, references and recovery namespace. Reuse existing public storage and presentation contracts. When reuse requires exposing a currently private Editor mechanism, define and review a narrow port at its owner and test behavior for both callers. Keep business code in its owning App and preserve the Support target boundaries. Vim calls its own handlers for its Actions.
 
-Writer/Workflow adds WriterEditingBackend.swift and adapts WriterControlDomain, WriterTools, WriterContentGeneration and WriterLocalTools to select the corresponding adapter. Writer/Output records the backend in request and result presentation. Assistant mounts either App by canonical path. Actions/Support/Contracts and CapabilityTree own the proposed request-bound State publication mechanism. Composition binds Vim's service and renderer independently. Storage's existing owners implement any required directory persistence extension. Tests reuse existing Actions and Agents/Writer directories. Register the new App, resources, documentation exclusions and Xcode navigation when implementation lands.
+Writer/Workflow adds WriterEditingBackend.swift and adapts WriterToolProjection, WriterToolRouting and WriterContentGeneration to select the corresponding adapter. Writer/Output records the backend in request and result presentation. Assistant mounts either App by canonical path. Actions/Support/Contracts and CapabilityTree own the proposed request-bound State publication mechanism. Composition binds Vim's service and renderer independently. Storage's existing owners implement any required directory persistence extension. Tests reuse existing Actions and Agents/Writer directories. Register the new App, resources, documentation exclusions and Xcode navigation when implementation lands.
 
 ## 8. Transactions, ownership and limits
 

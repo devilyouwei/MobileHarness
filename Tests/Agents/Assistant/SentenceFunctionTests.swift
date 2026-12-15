@@ -1,4 +1,5 @@
 import Foundation
+import FunctionContracts
 import ModelKit
 import StorageCore
 import Testing
@@ -116,14 +117,14 @@ private struct ExcessiveSentencesChat: ChatCapability {
     let availability: CapabilityAvailability = .available
     func chat(_ request: ChatRequest) throws -> InferenceSession<ChatEvent> {
         let pair = InferenceSession<ChatEvent>.make(limits: try StreamLimits(), estimatedBytes: { $0.estimatedBytes })
-        try pair.emitter.yield(.text(String(repeating: "句。", count: 61)))
+        try pair.emitter.yield(.text(String(repeating: "句。", count: ActionCallLimits.callsPerScope / 2 + 1)))
         try pair.emitter.yield(.finished(.stop))
         pair.emitter.finish()
         return pair.session
     }
 }
 
-@Test(.actionCatalog) func assistantSentenceBudgetFailsExplicitlyAfterSixtyPairs() async throws {
+@Test(.actionCatalog) func assistantSentenceBudgetFailsExplicitlyBeyondLogicalCallLimit() async throws {
     let agent = try AssistantAgent(
         promptRegistry: try publicPromptRegistry(),
         chat: ExcessiveSentencesChat(),
@@ -136,7 +137,7 @@ private struct ExcessiveSentencesChat: ChatCapability {
         AgentInput(id: UUID().uuidString, sessionID: UUID().uuidString, payload: .text("many")))
     var outputs = FixtureGenerationOutputs(agent: agent).makeAsyncIterator()
     var tokens: [AgentOutput] = []
-    for _ in 0..<120 {
+    for _ in 0..<ActionCallLimits.callsPerScope {
         let output = try #require(try await outputs.next()).output
         guard output.kind == .actionCall || output.kind == .nodeRequest else {
             Issue.record("Expected admitted sentence function token")
@@ -144,7 +145,7 @@ private struct ExcessiveSentencesChat: ChatCapability {
         }
         tokens.append(output)
     }
-    #expect(tokens.count == 120)
+    #expect(tokens.count == ActionCallLimits.callsPerScope)
     let terminal = try #require(try await outputs.next()).output
     guard case .control(let state) = terminal else {
         Issue.record("Expected explicit sentence limit failure")

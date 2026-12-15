@@ -4,6 +4,8 @@ The [Actions authoring API](../../MobileHarness/Actions/ActionMacros.swift) decl
 
 ## Ownership and generated members
 
+For typed String arguments, @Action accepts a literal values dictionary keyed by external argument name. The generated declaration publishes the choices and the adapter validates supplied values before calling the method. Optionality still follows the signature. Unknown keys, injected slots and non-string arguments cannot receive choices. Custom decoders use explicit ActionParameter metadata.
+
 ```mermaid
 flowchart LR
     Node[Final instance Node] --> Metadata[Canonical Node and member metadata]
@@ -29,7 +31,7 @@ final class NotesEditor: Sendable {
 
 ## Action metadata and binding
 
-The macro separates business parameters from invocation metadata and [injected protocols](../../MobileHarness/Actions/Support/Injection/README.md). Only business parameters appear in the request factory and wire schema. `ActionExecutionContext` reads metadata from FunctionInput. Each required service uses a two-part path such as `@Inject(.gateway.sender) _ gateway: any GatewayAccess`. The macro rejects duplicate paths and generates both the required slots and the typed resolver calls. Swift checks each route and protocol. The adapter invalidates injected services on return.
+The macro separates business parameters from invocation metadata and [injected protocols](../../MobileHarness/Actions/Support/Injection/README.md). Generated methods resolve business services via InvocationInjection for the current direct call or scheduled lease. They invalidate it on every return. Only business parameters appear in the request factory and wire schema. `ActionExecutionContext` reads metadata from FunctionInput. Each required service uses a two-part path such as `@Inject(.gateway.sender) _ gateway: any GatewayAccess`. The macro rejects duplicate paths and generates both the required slots and the typed resolver calls. Swift checks each route and protocol. The adapter invalidates injected services on return.
 
 System transactions declare `route: .context` and request `@Inject(.agent.prompt) _ prompt: any PromptContext`. They appear in the declaration and factory inventory and execute synchronously through the System transaction adapter. They cannot accept FunctionInput, asynchronous work or phase callbacks.
 

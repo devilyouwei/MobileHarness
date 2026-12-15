@@ -138,11 +138,11 @@ Beginning a model-generated reply, presenting its captions and playing its synth
 
 | Owner | Bound and failure policy |
 | --- | --- |
-| Input/output | 32 queued inputs plus reserved continuation/settlement admission; 256 output envelopes. Overflow rejects. Failed output yield marks the worker failed, clears inbox, cancels inference and closes output. |
+| Input/output | 32 queued inputs plus reserved continuation/settlement admission; 512 output envelopes. Overflow rejects. Failed output yield marks the worker failed, clears inbox, cancels inference and closes output. |
 | Full-duplex semantic state | 32 pending inputs, 16 background candidates, 16 KiB per item, 512 KiB pending text, 32 sources and 64 active inputs. Expanded batch accounting prevents hidden overflow. |
 | Mounted context | The complete Markdown and current user input use the Chat request budget. Peer task summaries use up to 3,072 UTF-8 bytes. The request adapter retires earlier unprotected conversation groups to preserve the current context. |
 | Pending rounds | 32 retained catalogs/request/call/result/resource snapshots. No admission from cancelled rounds. |
-| Round calls / observations | 120 calls including rejected/runtime reply-start work; 65,536 UTF-8 bytes of observation text. Reset each round, overflow fails without replay. |
+| Round calls / observations | 256 calls including rejected/runtime reply-start work; 65,536 UTF-8 bytes of observation text. Reset each round, overflow fails without replay. |
 | Private Task views | 256 identities, at most 32 live; only terminal views are retireable. |
 | Pending observation attachments | 32 MiB total, with request limits of five images, 64 messages and 64 KiB counted text/call fields. |
 | Native output transport | Four execution slots, 128 retained Tool work records and 32 round-seal workers. Overflow rejects; seal failure wakes the pump and joins cancellation. |

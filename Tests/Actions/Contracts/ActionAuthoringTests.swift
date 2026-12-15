@@ -612,9 +612,10 @@ private final class MediaStateOwner: Sendable {
 /// Static prompt budgets (UTF-8 bytes added by loading one App) for the production declarations.
 /// State samples are excluded because the fixture binds no production State readers.
 private let loadedAppBudgets: [String: Int] = [
-    "Album": 1_650, "Avatar": 2_300, "Camera": 4_200, "Device": 300, "Editor": 5_200, "Expression": 2_600,
+    "Album": 1_650, "Avatar": 2_300, "Camera": 4_200, "Delegation": 950, "Device": 300, "Editor": 5_200,
+    "Expression": 2_600,
     "History": 1_750, "NexArm": 6_400, "Settings": 500, "Speech": 1_250, "Task": 950, "UI": 2_550,
-    "Vim": 6_900, "Web": 3_250,
+    "Vim": 6_900, "Web": 3_250, "Workspace": 1_150,
 ]
 
 @Test(.actionCatalog, arguments: ["en", "zh-Hans"])
@@ -643,7 +644,8 @@ func loadingEachAppStaysWithinItsStaticPromptBudget(language: String) throws {
     #expect(guide == (try ActionShellPrompt(language: "en").markdown))
     #expect(!guide.isEmpty)
     #expect(!guide.contains("{{"))
-    #expect(guide.contains(String(ExecutionLimits.defaultPendingCallsPerChannel)))
+    #expect(guide.contains(String(ExecutionLimits.businessChannelCapacity)))
+    #expect(guide.contains(String(ExecutionLimits.rootChannelCapacity)))
 }
 
 @Test @MainActor func indexedLocalAppBindsOneDocumentAndRejectsInvalidConnections() async throws {
@@ -1282,12 +1284,12 @@ private struct LogSource: LogFixture {
     let origin: String
 }
 extension AgentPaths {
-    fileprivate var logger: DependencyPath<ScheduledInjection, any LogFixture> {
+    fileprivate var logger: DependencyPath<InvocationInjection, any LogFixture> {
         .init(slot: .tasks) { _ in LogSource(origin: "agent") }
     }
 }
 extension GatewayPaths {
-    fileprivate var logger: DependencyPath<ScheduledInjection, any LogFixture> {
+    fileprivate var logger: DependencyPath<InvocationInjection, any LogFixture> {
         .init(slot: .sender) { _ in LogSource(origin: "gateway") }
     }
 }
@@ -1329,6 +1331,82 @@ private final class InjectionFixture: Sendable {
     #expect(throws: ActionArguments.ValidationError.self) {
         try fixture.originsFromArguments(authoringInvocation(["label": "ok", "first": "forged"]))
     }
+}
+
+private final class DelegationProbe: AgentDependencies, DelegationControlling {
+    let id: String
+    let effects = Mutex<[String]>([])
+    var delegation: (any DelegationControlling)? { self }
+
+    init(_ id: String) { self.id = id }
+
+    func requestQuestion(_ question: String, input: any FunctionInput) async throws -> String {
+        effects.withLock { $0.append(question) }
+        return id
+    }
+    func requestCompletion(_ completion: DelegationCompletion, input: any FunctionInput) async throws {
+        effects.withLock { $0.append(completion.outcome.rawValue) }
+    }
+}
+
+@Test(.actionCatalog) @MainActor
+func directDelegationDependenciesAreInvocationScoped() async throws {
+    let host = ActionsContainer()
+    try host.configure(BehaviorAssembly(capabilityModules: [DelegationActionApp()]))
+    let executor = try host.configureExecution(resources: [])
+    try host.start()
+    let node = try host.root.node(Nodes.Delegation.self)
+    let first = DelegationProbe("one")
+    let second = DelegationProbe("two")
+    let ask = Nodes.Delegation.ask(question: "Which project?")
+    #expect(ask.call.parameters == ["question": "Which project?"])
+    async let one = node.call(ask, dependencies: .init(agent: first))
+    async let two = node.call(ask, dependencies: .init(agent: second))
+    let answers = try await (one, two)
+    #expect(answers.0.questionID == "one" && answers.1.questionID == "two")
+    await #expect { try await node.call(ask) } throws: { error in
+        (error as? ActionExecutionFailure)?.executionFailureCode == .missingDependency
+    }
+    await #expect(throws: (any Error).self) {
+        try await node.call(
+            Nodes.Delegation.ask(question: String(repeating: "字", count: 683)), dependencies: .init(agent: first))
+    }
+    await #expect(throws: (any Error).self) {
+        try await node.call(
+            Nodes.Delegation.finish(summary: "done", outcome: "unknown"), dependencies: .init(agent: second))
+    }
+    let finish = try await node.call(Nodes.Delegation.finish(summary: "saved"), dependencies: .init(agent: second))
+    #expect(finish.outcome == .artifact)
+    #expect(first.effects.withLock { $0 } == ["Which project?"])
+    #expect(second.effects.withLock { $0 } == ["Which project?", "artifact"])
+
+    let owner = ExecutionOwner(endpoint: "writer", incarnation: "test", sessionID: "session")
+    let channel = try await host.shell.register(owner: owner, dependencies: .init(agent: first))
+    let tools = ToolDispatcher(
+        catalog: try host.catalog(), executor: executor, feedback: .init(manager: AgentManager()))
+    let call = ask.identified(id: "provider")
+    let input = AgentInput(id: "input", sessionID: owner.sessionID, payload: .text("ask"))
+    let envelope = OutputEnvelope(source: .writer, context: input.context, output: .nodeRequest(call))
+    try await AgentToolFeedbackDelivery.$returnsToCaller.withValue(true) {
+        let unbound = try await tools.dispatch(call, envelope: envelope, owner: owner)
+        #expect(unbound?.isError == true && unbound?.callID == call.id)
+        let bound = try await tools.dispatch(
+            call, envelope: envelope, owner: owner,
+            dependencies: ActionShell.Dependencies(agent: second).bindDirect())
+        #expect(bound?.isError == false && bound?.callID == call.id)
+        #expect(bound?.value.contains("two") == true)
+    }
+    #expect(first.effects.withLock { $0.count } == 1)
+    #expect(second.effects.withLock { $0.count } == 3)
+
+    let fixture = InjectionFixture()
+    var invocation = authoringInvocation([:])
+    invocation.directBindings = ActionShell.Dependencies(gateway: ChannelSender()).bindDirect()
+    try fixture.captureFromArguments(invocation)
+    let retained = try #require(fixture.retained.withLock { $0 })
+    await #expect(throws: NodeError.self) { try await retained.send(to: "writer", text: "late") }
+    try await channel.close()
+    try await host.stop()
 }
 
 private final class ChannelSender: GatewayDependencies, PeerMessageSending {

@@ -38,12 +38,15 @@ public actor DirectExecutionDispatcher {
     }
 
     /// Local Nodes have no endpoint, inherited lease, feedback route or Agent workspace grant.
-    package func invokeNative(_ call: FunctionRequest, output: NodeOutput) async throws -> ActionCompletion {
+    package func invokeNative(_ call: FunctionRequest, output: NodeOutput, dependencies: ChannelBindings? = nil)
+        async throws -> ActionCompletion
+    {
         let id = UUID().uuidString
-        return try await dispatch(
-            .init(
-                call: call, context: .init(source: "", sessionID: "", inputID: id),
-                executionID: id, results: output), owner: nil)
+        var invocation = FunctionInvocation(
+            call: call, context: .init(source: "", sessionID: "", inputID: id),
+            executionID: id, results: output)
+        invocation.directBindings = dependencies
+        return try await dispatch(invocation, owner: nil)
     }
 
     private func dispatch(_ request: FunctionInvocation, owner: ExecutionOwner?) async throws -> ActionCompletion {
@@ -52,9 +55,11 @@ public actor DirectExecutionDispatcher {
         guard work.count < ExecutionLimits.concurrentDirectCalls else {
             throw ActionSchedulingError.directCapacityExceeded
         }
-        let input = FunctionInvocation(
+        var invocation = FunctionInvocation(
             call: request.call, context: request.context, executionID: request.executionID, results: request.results,
             attachment: request.attachment, executionOwner: owner, roundID: request.roundID)
+        invocation.directBindings = request.directBindings
+        let input = invocation
         let id = AdmissionKey(
             owner: owner, executionID: request.executionID, inputID: request.context.inputID,
             roundID: request.roundID)

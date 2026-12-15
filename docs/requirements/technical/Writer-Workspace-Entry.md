@@ -45,9 +45,9 @@ These decisions take precedence over conflicting text elsewhere in this proposal
 
 Items R0, S1, A2, WEB, W3–W6 and UI of [Implementation and acceptance](#implementation-and-acceptance) are implemented. The engineering and build results are in [Writer Workspace Entry validation](../../validation/Writer-Workspace-Entry.md). Real-model comparison of outer requests and native UI and device acceptance have not been run, so this requirement stays open. The implementation differs from this proposal in these points:
 
-- **Rendering tool.** The editing layer exposes a Writer-local `render` tool that calls `Web.renderWorkspace` for the selected workspace and attaches its screenshot, plus `web.inspect` and `web.navigate` aliases for the render window, instead of the raw Web workspace Actions.
+- **Rendering tool.** The editing layer exposes the `render` alias for `Workspace.render` which invokes Web rendering for the selected workspace and attaches its screenshot, plus `web.inspect` and `web.navigate` aliases for the render window, instead of the raw Web workspace Actions.
 - **Deletion.** `workspace.delete` accepts only an ID on the current catalog page and refuses a workspace that is open in an editing session.
-- **Close.** The backend's `closeWorkspace(workspaceID?)` releases that workspace's session and closes its source window; Writer closes the Web window separately.
+- **Close.** The backend's `closeWorkspace(workspaceID?)` releases that workspace's session and closes its source window; Workspace.close then closes the Web window.
 - **Catalog view.** The search view belongs to the editor identity and persists across delegations until another search or restart; it is not retired on release.
 - **Files.** `WriterWorkspaceEntryTools.swift` was not created; the outer tool set lives in [WriterToolProjection.swift](../../../MobileHarness/Agents/Writer/Workflow/WriterToolProjection.swift) and the routing in [WriterToolRouting.swift](../../../MobileHarness/Agents/Writer/Workflow/WriterToolRouting.swift). Root files `WriterToolRouting.swift` and `WriterWorkspaceState.swift` sample the States and route calls. The `Request` fields are `goal`, `followUps`, `language` and `text`.
 - **Experiments.** The [Writer experiment](../../../experiments/writer/README.md) simulates its own command set and does not exercise these layers; real-model evaluation of the layers needs a new task.
@@ -67,7 +67,7 @@ Actions maintains every workspace State and reflects it to Writer as prompt Stat
 - **History.** Each request and all its native calls and receipts stay in the originating domain. Restore only the target domain on return, with current requirements and fresh State. Carry short transition summaries across domains. Preserve failure feedback without copying a foreign tool round.
 - **One editable workspace.** Several workspaces may be open, but Writer can edit only the selected one.
 - **Editor identity.** Writer uses one fixed editor identity per Writer instance instead of `AgentTaskScope.workspaceEditorID(for: delegateID)`. Writer admits one delegation at a time. Each request still carries its delegation ID for history and authority.
-- **Tools.** `workspace.open` selects the workspace, opening its session and windows if needed, without changing any content. `workspace.create` creates a workspace, then opens and selects it. `workspace.close` releases a workspace's session and closes its windows without changing content; closing the selected workspace returns Writer to the outer layer. Opening, creating and closing are Writer-local composites: Writer calls the backend lifecycle Action and the Web window Action in sequence, and each App keeps its own window state. `finish` saves or publishes any changes, then clears the selection so the next delegation starts in the outer layer. The workspace stays open for the user. If clearing the selection fails, the failure is reported and the State shows the workspace as still selected.
+- **Tools.** `workspace.open` selects the workspace, opening its session and windows if needed, without changing any content. `workspace.create` creates a workspace, then opens and selects it. `workspace.close` releases a workspace's session and closes its windows without changing content; closing the selected workspace returns Writer to the outer layer. Workspace coordinates the backend lifecycle and Web windows under one Action. Each App keeps its own window state. `finish` saves or publishes any changes, then clears the selection so the next delegation starts in the outer layer. The workspace stays open for the user. If clearing the selection fails, the failure is reported and the State shows the workspace as still selected.
 - **Inherited selection.** Entry treats a previous selection as a candidate. When it matches, call workspace.open once to enter the existing session and raise its windows. Reopening the same target preserves editing history.
 - **Idle holding.** A workspace that is open but not selected holds no write lease. Deselecting releases it, and the first mutation after selection acquires it again and reloads the saved draft, so the user and other callers can still save.
 - **Restart.** Open-workspace State is in memory. After the app restarts, nothing is open or selected, drafts are retained and the directory shows the newest first page.
@@ -165,11 +165,13 @@ Freeze the outer tool declarations and their executable manifest for each Worksp
 | --- | --- | --- | --- |
 | `workspace.search` | Actions `Editor.searchWorkspaceCatalog` | Optional `query`, `page`, `order`, `type`, `from` and `to`. See the schema below. | Trim the query, read the requested catalog page and set it as the current view on success. An unfiltered call lists recent workspaces. Return `status`, `page`, `totalPages`, `totalItems` and `resultCount` for a valid page. The State carries the filter and the row details. |
 | `workspace.page` | Actions `Editor.pageWorkspaceCatalog` | Required integer `number` of at least 1. | Change only the page of the current view, keeping its query, order, type and dates, and return the same receipt. A page beyond `totalPages` returns `pageOutOfRange` and keeps the view. |
-| `workspace.open` | Writer-local `Agent.Writer.open` | Required string `workspaceID`, a valid `workspace_N`. | Resolve the ID, check readiness, open the backend session with its source window and the Web render window if not already open, and selection it. Content is unchanged. Return `status: opened` and the ID after Actions reports the workspace as selected. |
-| `workspace.close` | Writer-local `Agent.Writer.close` | Required string `workspaceID`. | Close the workspace's windows and backend session without changing content. Closing the selected workspace clears the selection. Return `status: closed`. |
-| `workspace.create` | Writer-local `Agent.Writer.create` | Required nonempty string `title`. Optional string `entry`. | Reserve an ID, initialize the entry file and enter in one call. Preserve the title in the requested language. The proposed default entry is `index.md`. Pass an explicit workspace-relative path for another format and apply existing path validation. Return `status: entered`, `workspaceID` and `created: true` after the binding commits. |
-| `ask` | Writer-local `Agent.Writer.ask` | Required nonempty string `question`, up to 2048 UTF-8 bytes. | Settle the call, persist the question and suspend inference until a matching requester answer or cancellation. If the question offers numbered choices, include each workspace ID beside its numbered title and persist the exact question text. |
+| `workspace.open` | Actions `Workspace.open` | Required string `workspaceID`, a valid `workspace_N`. | Resolve the ID, check readiness, open the backend session with its source window and the Web render window if not already open, and select it. Content is unchanged. Return `status: opened` and the ID after Actions reports the workspace as selected. |
+| `workspace.close` | Actions `Workspace.close` | Required string `workspaceID`. | Close the workspace's windows and backend session without changing content. Closing the selected workspace clears the selection. Return `status: closed`. |
+| `workspace.create` | Actions `Workspace.create` | Required nonempty string `title`. Optional string `entry`. | Reserve an ID, initialize the entry file and enter in one call. Preserve the title in the requested language. The default entry is `index.html`. Pass an explicit workspace-relative path for another format and apply existing path validation. Return `status: created` and `workspaceID` after the binding commits. |
+| `ask` | Actions `Delegation.ask` | Required nonempty string `question`, up to 2048 UTF-8 bytes. | Settle the call, persist the question and suspend inference until a matching requester answer or cancellation. If the question offers numbered choices, include each workspace ID beside its numbered title and persist the exact question text. |
 
+
+Both layers also expose `finish` through [Delegation.finish](../../../MobileHarness/Actions/Tree/Delegation/README.md). The editing layer uses [Workspace.render](../../../MobileHarness/Actions/Tree/Workspace/README.md) and, with Vim, `Vim.prepareInsert` under the alias `generateInsert`.
 
 The native parameter schemas use closed objects. The table above defines the localized tool descriptions and execution constraints. The following are the proposed provider-neutral parameter objects, keyed by tool alias.
 
@@ -220,7 +222,7 @@ ask:
   additionalProperties: false
 ```
 
-`Editor.searchWorkspaceCatalog` is the proposed canonical path because the existing Actions workspace catalog is owned under Editor. Project that same Action and both States for Writer regardless of editing backend. The alias retains the established `workspace.search` name. Keep the existing `Editor.searchWorkspaces` and `Vim.searchWorkspaces` cursor contracts for their existing consumers. Writer-local tools invoke backend lifecycle operations through the existing execution port. [Actions ownership](../../../MobileHarness/Actions/AGENTS.md) · [Existing Editor Actions](../../../MobileHarness/Actions/Tree/Editor/EditorActionApp.swift) · [Writer-local declarations](../../../MobileHarness/Agents/Writer/Workflow/WriterLocalTools.swift)
+`Editor.searchWorkspaceCatalog` is the proposed canonical path because the existing Actions workspace catalog is owned under Editor. Project that same Action and both States for Writer regardless of editing backend. The alias retains the established `workspace.search` name. Keep the existing `Editor.searchWorkspaces` and `Vim.searchWorkspaces` cursor contracts for their existing consumers. Writer projects installed Actions and supplies a scoped host port through the execution adapter. [Actions ownership](../../../MobileHarness/Actions/AGENTS.md) · [Existing Editor Actions](../../../MobileHarness/Actions/Tree/Editor/EditorActionApp.swift) · [Writer native tools](Typed-Node-Client.md#writer-native-tools-and-direct-injection)
 
 Entry by ID and explicit creation each require one model tool call. Search remains independent so Writer can compare candidates before committing to one. Creation reuses the existing delegation-owned reservation and retry path. If initialization or binding fails after allocation, retry the same reservation where recovery permits. If the session opened but binding failed, release the session before retrying. A cancellation or failed cleanup must carry its own outcome. [Current entry and reservation logic](../../../MobileHarness/Agents/Writer/Workflow/WorkspaceEntry/WriterWorkspaceTransitions.swift)
 
@@ -442,7 +444,8 @@ Agents/Writer/
   Input/
     WriterTaskAdmission.swift  From WriterTaskExecution: processMessage, acceptInput, startRequest
   Workflow/
-    WriterLocalTools.swift     Declarations of ask, finish, workspace.open/create/close and generateInsert
+    WriterToolProjection.swift Installed Actions and aliases for each layer
+    WriterToolRouting.swift    Receipt adaptation and workflow transitions
     Delegation/                Delegation run lifetime; issues no model request
       WriterDelegationRun.swift          run, runInLanguage, executeWorkflow, finalSubtitle, WriterRunTrace
       WriterDelegationCancellation.swift cancellation, background expiry
@@ -454,10 +457,9 @@ Agents/Writer/
       WriterContextWindow.swift          WriterBudget, trimming, excerpts and requirement absorption
       WriterToolOutcome.swift, WriterHistory.swift, WriterRecovery.swift, WriterDiagnostics.swift, WriterFailures.swift
     WorkspaceEntry/            Outer layer
-      WriterWorkspaceEntryTools.swift    Frozen outer tool set; workspace.search binds Editor.searchWorkspaceCatalog
       WriterWorkspaceEntryPrompt.swift   Fixed System prompt and the sampled State System message
-      WriterWorkspaceEntryOperations.swift search, delete and creation reservations
-      WriterWorkspaceTransitions.swift   open, create and close composites over the backend and Web Actions
+      WriterWorkspaceEntryOperations.swift search and delete
+      WriterWorkspaceTransitions.swift   reservation, authorization and attribution for Workspace Actions
     Editing/                   Inner layer
       WriterEditingBackend.swift, WriterContentGeneration.swift
       WriterEditingTools.swift           Backend editing aliases plus Web render Actions
@@ -472,7 +474,7 @@ WriterControlDomain.swift, WriterTools.swift, WriterTaskExecution.swift and Writ
 
 | Area | Files and intended changes |
 | --- | --- |
-| Writer prompt resources | [Writer.bundle](../../../MobileHarness/Agents/Writer/Resources/Writer.bundle/) owns the English and Simplified Chinese entry prompt, the State heading and localized native tool text. Instructions.md describes editing only. |
+| Writer prompt resources | [Writer.bundle](../../../MobileHarness/Agents/Writer/Resources/Writer.bundle/) owns the English and Simplified Chinese entry prompt, the State heading and runtime feedback. Localized Tool metadata belongs to Actions. Instructions.md describes editing only. |
 | Writer control and routing | The files listed in [Writer restructuring](#writer-restructuring). The outer layer exposes the D12 workspace tools. The inner layer exposes backend editing, Web render Actions, `workspace.open`, `workspace.create`, `workspace.close`, `ask`, `finish` and, for Vim, `generateInsert`. Both layers receive the directory, open-workspaces and context States. |
 | Actions and shared catalog | [EditorActionApp.swift](../../../MobileHarness/Actions/Tree/Editor/EditorActionApp.swift) declares `searchWorkspaceCatalog`, `workspaceCatalog` and `workspaceContext`. [ArtifactService.swift](../../../MobileHarness/Actions/Tree/Editor/ArtifactService.swift) keeps the per-delegation catalog view, retires it on release, records `opened_at` and persists descriptions on save or publish. [ArtifactWorkspace.swift](../../../MobileHarness/Actions/Tree/Editor/Workspace/ArtifactWorkspace.swift) maps paged metadata. Rendering moves to Web per [Workspace Rendering in Web](Workspace-Render-Web.md). |
 | Storage | [WorkspaceRepository.swift](../../../MobileHarness/Storage/Database/WriterWorkspaces/WorkspaceRepository.swift) and [SQLiteWorkspaceRepository.swift](../../../MobileHarness/Storage/Database/WriterWorkspaces/SQLiteWorkspaceRepository.swift) add numbered catalog pages, ordering, date filters, `content_updated_at`, `opened_at` and description updates. The schema is rebuilt without migration; unused columns and the cursor search are removed once no caller remains. Writer executions record every workspace a delegation edits. |

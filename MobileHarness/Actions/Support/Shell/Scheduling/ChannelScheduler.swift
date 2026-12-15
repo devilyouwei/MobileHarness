@@ -41,7 +41,9 @@ public actor ChannelScheduler {
     private let roots = Mutex(RootPool())
     private let fixedHostSources: Set<String>
     private let maximumRootLeases: Int
-    private let capacityPerChannel: Int
+    private let rootCapacity: Int
+    private let businessCapacity: Int
+    private var capacityWaiters: [UUID: CheckedContinuation<Void, Never>] = [:]
     private let maximumChannels: Int
     private let maximumTrackedScopes: Int
     let resources: ResourceCoordinator?
@@ -74,7 +76,7 @@ public actor ChannelScheduler {
     public init(
         fixedHostSources: Set<String> = [], maximumRootLeases: Int = ExecutionLimits.defaultRootLeases,
         executor: ActionsExecutionPort,
-        capacityPerChannel: Int = ExecutionLimits.defaultPendingCallsPerChannel,
+        capacityPerChannel: Int? = nil,
         maximumTrackedScopes: Int = ExecutionLimits.defaultTrackedScopes,
         maximumChannels: Int = ExecutionLimits.defaultNamedChannels,
         diagnosticCapacity: Int = ExecutionLimits.defaultDiagnosticCapacity,
@@ -87,7 +89,7 @@ public actor ChannelScheduler {
         deliverStart: @escaping @Sendable (ExecutionStart) async -> ActionResultDelivery = { _ in .accepted },
         deliverControl: @escaping @Sendable (ActionControlFeedback) async -> ActionResultDelivery = { _ in .closed }
     ) {
-        precondition(capacityPerChannel > 0 && maximumTrackedScopes > 0 && maximumChannels > 0)
+        precondition((capacityPerChannel ?? 1) > 0 && maximumTrackedScopes > 0 && maximumChannels > 0)
         precondition(maximumRootLeases > 0)
         self.fixedHostSources = fixedHostSources
         self.maximumRootLeases = maximumRootLeases
@@ -100,7 +102,9 @@ public actor ChannelScheduler {
         self.deliverControl = deliverControl
         self.onExecutionSnapshot = onExecutionSnapshot
         self.diagnostics = ActionDiagnostics(capacity: diagnosticCapacity)
-        self.capacityPerChannel = capacityPerChannel
+        // An explicit uniform ceiling is useful for constrained hosts.
+        self.rootCapacity = capacityPerChannel ?? ExecutionLimits.rootChannelCapacity
+        self.businessCapacity = capacityPerChannel ?? ExecutionLimits.businessChannelCapacity
         self.maximumTrackedScopes = maximumTrackedScopes
         self.maximumChannels = maximumChannels
     }
@@ -114,6 +118,7 @@ public actor ChannelScheduler {
             runtime: [
                 "inputs": .count(scopes.count), "channels": .count(tree.liveBusinessChannels.count),
                 "rootLeases": .count(roots.withLock { $0.registrations.count }),
+                "capacityWaiters": .count(capacityWaiters.count),
                 "preparing": .count(preparationCount), "trackedResults": .count(resultLedger.snapshot().count),
                 "pendingBoundaryPhases": .count(scopes.values.reduce(0) { $0 + $1.boundaryPhases }),
                 "expiredResults": .count(Int(clamping: resultLedger.expiredResults)),
@@ -258,6 +263,34 @@ public actor ChannelScheduler {
         return false
     }
 
+    // Only Round.push has a serialized producer and an owner that cancels pending admissions.
+    // Wait before taking any Channel reservation or prepared credential.
+    private func waitForCapacityChange(until deadline: ContinuousClock.Instant) async throws {
+        let id = UUID()
+        let timeout = Task {
+            do { try await Task.sleep(until: deadline, clock: .continuous) } catch { return }
+            wakeAdmission(id)
+        }
+        defer { timeout.cancel() }
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { capacityWaiters[id] = $0 }
+        } onCancel: {
+            Task { await self.wakeAdmission(id) }
+        }
+        try checkOpen()
+    }
+
+    private func wakeAdmission(_ id: UUID) {
+        capacityWaiters.removeValue(forKey: id)?.resume()
+    }
+
+    private func capacityDidChange() {
+        guard !capacityWaiters.isEmpty else { return }
+        let waiting = capacityWaiters.values
+        capacityWaiters.removeAll()
+        for waiter in waiting { waiter.resume() }
+    }
+
     private func admit(_ submitted: ScheduledAction) async throws -> String {
         try checkOpen()
         guard !submitted.executionID.isEmpty,
@@ -275,10 +308,30 @@ public actor ChannelScheduler {
             return submitted.executionID
         }
         let nodePath = submitted.channel
-        try tree.checkCapacity(for: nodePath, perChannel: capacityPerChannel, channels: maximumChannels)
         let root = SourceIdentity(submitted)
-        guard tree.pending(atRoot: root) + preparingRoots[root, default: 0] < capacityPerChannel else {
-            throw ActionSchedulingError.channelCapacityExceeded(submitted.envelope.source)
+        let deadline = ContinuousClock.now.advanced(by: ExecutionLimits.Scheduling.channelWaitTimeout)
+        while true {
+            do {
+                try tree.checkCapacity(for: nodePath, perChannel: businessCapacity, channels: maximumChannels)
+                guard tree.pending(atRoot: root) + preparingRoots[root, default: 0] < rootCapacity else {
+                    throw ActionSchedulingError.channelCapacityExceeded(submitted.envelope.source)
+                }
+                break
+            } catch let error as ActionSchedulingError {
+                guard case .channelCapacityExceeded(let name) = error, submitted.roundResults != nil,
+                    ContinuousClock.now < deadline
+                else { throw error }
+                // A pair holds its destination through close. Never wait for our own future closing tag.
+                if let state = scopes[key],
+                    state.stack.count(where: { $0.route.path.last == .node(name) }) >= businessCapacity
+                {
+                    throw error
+                }
+                try await waitForCapacityChange(until: deadline)
+                try checkRoot(submitted)
+                if try acknowledged(submitted, key: key) { return submitted.executionID }
+                if scopes[key] != nil { _ = try state(for: submitted) }
+            }
         }
         preparingRoots[root, default: 0] += 1
         preparationCount += 1
@@ -288,6 +341,7 @@ public actor ChannelScheduler {
             if preparingRoots[root] == 0 { preparingRoots[root] = nil }
             preparationCount -= 1
             tree.endPreparation(for: nodePath)
+            capacityDidChange()
         }
         let ticket = try await ActionTagRuntime.$current.withValue(.init(boundary: submitted.scope)) {
             try await executor.prepare(submitted.execution, .action)
@@ -419,6 +473,7 @@ public actor ChannelScheduler {
     /// Starts every phase the Channel Tree and lexical frames allow.
     func schedule() {
         for phase in tree.drain(readiness: readiness) { run(phase) }
+        capacityDidChange()
     }
 
     private func readiness(of phase: ScheduledPhase) -> ChannelTree.Readiness {

@@ -244,7 +244,9 @@ private actor OutputStreamReader {
 }
 
 /// Local FIFO name for scheduled execution output and its batch boundaries.
+@usableFromInline
 enum ExecutionOutputLane {
+    @usableFromInline static let maximumCapacity = 512
     static let scheduled = "scheduledActions"
 }
 
@@ -256,7 +258,7 @@ struct AgentOutputDispatcher<Value: Sendable>: Sendable {
 
     init(channels: Set<String>, capacities: [String: Int] = [:]) {
         let entries = channels.sorted().map { channel in
-            let range = 1...256
+            let range = 1...ExecutionOutputLane.maximumCapacity
             let capacity = min(
                 max(capacities[channel] ?? 16, range.lowerBound),
                 range.upperBound)

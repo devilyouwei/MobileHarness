@@ -1015,7 +1015,7 @@ extension LiveRuntimeTests {
     release.continuation.finish()
 }
 
-@Test(.actionCatalog) func everyDeclaredActionHasAnAppOrLocalExecutionOwner() throws {
+@Test(.actionCatalog) func everyDeclaredActionHasAnExecutionOwner() throws {
     var granted = Set<String>()
     func add(_ registry: CapabilityRegistry) {
         granted.formUnion(registry.actions.map(\.path.description))
@@ -1037,7 +1037,6 @@ extension LiveRuntimeTests {
                 state: ApplicationControlContextState())
         ).descriptor.capabilities)
     add(try WriterAgent.capabilities(directory: writerFixtureDirectory()))
-    granted.formUnion(AgentContracts.localToolPaths)
     let declared = Set(CapabilityModules.declarations.map(\.path.description))
     #expect(declared.isSubset(of: granted))
 }

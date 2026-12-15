@@ -472,8 +472,10 @@ let nodeContractSources = [
     "Tree/Speech/VoiceOutputHandling.swift",
     "Tree/Speech/VoicePerceptionHandling.swift",
     "Tree/Speech/VoicePresentationHandling.swift",
+    "Tree/Delegation/DelegationAccess.swift",
     "Tree/Task/ForegroundTaskAccess.swift",
     "Tree/UI/WindowCapabilities.swift",
+    "Tree/Workspace/WorkspaceAccess.swift",
 ]
 let otherTreeSources = try FileManager.default.subpathsOfDirectory(atPath: actionTree.path)
     .filter { $0.hasSuffix(".swift") }.map { "Tree/" + $0 }.filter { !nodeContractSources.contains($0) }

@@ -1,10 +1,12 @@
 # Agent core tests
 
+AgentArchitectureTests compares the installed catalog against projected grants across roles without adding local paths.
+
 ## Lifecycle and inputs
 
 PromptTreeTests binds independent Prompt Trees to root Channels and checks owner rejection, frozen views, ordered System commands, dictionary isolation, failed mutations and cleanup after session replacement. Diagnostics must return only the bound role’s GlobalState. RuntimeTests exercises the same scheduled workflow under two independently authorized producer identities.
 
-GenerationRoundTests exercises Shell result projection alongside direct Tool and local outcomes, a single Action batch per generation, failed opening before model dispatch, Tool completion during suspended Action admission, validation failure isolation and malformed XML after a running effect starts. The production session exercises failed Action settlement in both duplex modes. The transport fixture verifies that abort fences queued work and preserves another round. RuntimeTests and AgentSpecialistTests acknowledge opening before testing output overflow and pause. GenerationRoundTests runs the production AssistantGenerationTransport. Peer child fixtures use IndependentOutputWorkflow.consumeOutputs. Tests distinguish Node ownership from the Channel actually selected at execution.
+GenerationRoundTests checks the full 512-envelope scheduled output lane and its overflow before dispatch. It exercises Shell result projection alongside direct Tool and local outcomes, a single Action batch per generation, failed opening before model dispatch, Tool completion during suspended Action admission, validation failure isolation and malformed XML after a running effect starts. The production session exercises failed Action settlement in both duplex modes. The transport fixture verifies that abort fences queued work and preserves another round. RuntimeTests and AgentSpecialistTests acknowledge opening before testing output overflow and pause. GenerationRoundTests runs the production AssistantGenerationTransport. Peer child fixtures use IndependentOutputWorkflow.consumeOutputs. Tests distinguish Node ownership from the Channel actually selected at execution.
 
 AgentContainerTests covers production lifecycle admission, cold invalidation, startup cancellation, concurrent start/stop, partial rollback, mandatory pause, late resume fencing, terminal rejection and preservation of primary/cleanup failures. AgentSpecialistTests verifies that Assistant foreground changes do not control peer roles. [Production composition acceptance](../../App/Composition/README.md) verifies the identities of all six roles and isolation between iOS application scopes.
 

@@ -160,7 +160,7 @@ public actor WriterHistory {
                 let required = schema?["required"] as? [String] ?? []
                 let properties = schema?["properties"] as? [String: Any] ?? [:]
                 return [
-                    "path": toolPaths[tool.name] ?? "Agent.Writer." + tool.name, "alias": tool.name,
+                    "path": toolPaths[tool.name] ?? tool.name, "alias": tool.name,
                     "required": required,
                     "optional": properties.keys.filter { !required.contains($0) }.sorted(),
                     "definitionJSON": String(decoding: tool.declaration, as: UTF8.self),

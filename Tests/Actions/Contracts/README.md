@@ -1,6 +1,10 @@
 # Contract tests
 
+ActionAuthoringTests exercises two independent providers on a shared Node, missing ports, retained adapter rejection, malformed inputs and explicit provider execution while a Channel exists. ActionDeclarationTests verifies that only business arguments reach the catalog and uninstalled Tool paths fail coverage.
+
 Tests exercise function contracts and business capabilities through public interfaces and explicit fixtures. They cover observable behavior, failures, cancellation and cleanup. Model and physical-device cases use separate acceptance runs.
+
+Static prompt budgets include Delegation (950 UTF-8 bytes) and Workspace (1,150 bytes) in English and Simplified Chinese. The check measures loading one Node beyond the unloaded baseline.
 
 ## Files
 

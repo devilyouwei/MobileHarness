@@ -163,13 +163,14 @@ import Synchronization
             let installed = try ActionCapabilityDirectory(root: CapabilityModules.tree(for: assembly))
             tree = CapabilityTree(
                 directory: installed,
-                invoke: { [weak self] request, output in
+                invoke: { [weak self] request, output, dependencies in
                     guard let self else { throw NodeError.staleReference }
                     if request.actionPath.domain.isEmpty, try installed.action(at: request.actionPath).route == .context
                     {
                         throw NodeError.unsupported
                     }
-                    return try await self.engine().direct.invokeNative(request, output: output)
+                    return try await self.engine().direct.invokeNative(
+                        request, output: output, dependencies: dependencies)
                 },
                 attach: { [weak self] path in
                     guard let self, self.state == .running else { throw ActionsContainerError.unavailable }

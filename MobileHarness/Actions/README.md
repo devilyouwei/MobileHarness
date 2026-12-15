@@ -34,7 +34,7 @@ do {
 }
 ~~~
 
-For a host with additional services, pass `dependencies: .init(agent: agent, gateway: gateway)`. Registration reads each protocol property once. `@Inject(.agent.prompt)` gives a synchronous command a staged transaction. Scheduled handlers request `.agent.tasks`, `.agent.speaking` or `.gateway.sender`. The generated requests and model schemas contain only business arguments. Missing dependencies fail the affected execution before resource acquisition.
+For a host with additional services, pass `dependencies: .init(agent: agent, gateway: gateway)`. Registration reads each protocol property once. `@Inject(.agent.prompt)` gives a synchronous command a staged transaction. Scheduled and explicitly bound direct handlers request narrow business ports, including `.agent.delegation` and `.agent.workspace`. A plain direct call inherits no services. The generated requests and model schemas contain only business arguments. Missing dependencies fail the affected execution before resource acquisition.
 
 Reuse the prompt and channel across inputs until the role closes. Agent routing checks the producer with the manager before it installs a lease.
 
@@ -237,7 +237,7 @@ flowchart TB
     Catalog --> Prepare
     Prepare -->|scheduled credential| Channels["ChannelTree · route and wait for readiness"]
     Channels -->|check Channel dependencies| Permit["Shared resource admission"]
-    Prepare -->|direct credential · no Channel services| Permit
+    Prepare -->|direct credential · explicit ports only| Permit
     Permit --> Execute["FunctionExecutor · validate and invoke domain handler"]
     Execute -->|value, completion, or structured failure| Receipt["Execution outcome"]
     Receipt -->|settle scheduled phase and clear forwarding| Channels
@@ -268,7 +268,7 @@ The root uses the canonical catalog cap of 256 registered addresses and enforces
 
 | Root limit | Capacity | What counts |
 | --- | --- | --- |
-| Prepared invocations | 1,024 | Credentials retained by the execution port, including reserved closing phases. Execution consumes each credential once, including when execution capacity or permit checks reject the call. Discard releases its slot. Invalidation and stop discard ordinary preparations while allowing reserved closing phases. |
+| Prepared invocations | 4,096 | Credentials retained by the execution port, including reserved closing phases. Execution consumes each credential once, including when execution capacity or permit checks reject the call. Discard releases its slot. Invalidation and stop discard ordinary preparations while allowing reserved closing phases. |
 | Active executions | 256 | In-flight tasks for both Action and Tool calls once they reach the shared execution port. The slot remains occupied until the task returns, including joined cancellation cleanup. |
 | Long-lived workers | 8 | Workers registered at configuration and started with the root, such as camera event observation. |
 | Cleanup callbacks | 32 | Shutdown callbacks registered at configuration or added through `addCleanup`. Stop runs them in reverse registration order. |
@@ -321,7 +321,7 @@ setSceneActive joins native scene service invalidation. The Actions root and unr
 
 ## Business workflows and execution bindings
 
-[Web](Tree/Web/README.md) owns remote browsing, inspection, navigation and screenshot execution, and the workspace render windows with their render evidence. [Editor](Tree/Editor/README.md) owns the workspace catalog page, each caller's focused workspace, current workspace files, streaming edit transactions and source windows. [Vim](Tree/Vim/README.md) edits the same caller sessions through the FunctionContracts `WorkspaceDraftAccess` port that ArtifactService implements; it owns buffers, commands, references and its window, and commits whole text-file sets at the draft generation it read. ActionsBusinessAssembly injects foundation ports and returns a task-bound streaming continuation; short literal patches validate fresh read ownership and unique matches before atomic replacement; no development model runs inside Actions. Editor, Vim and Web do not call each other: Writer reads their States, sequences their Actions and owns the lifecycle. Assistant delegates the goal. Creating or opening a workspace focuses it for the caller's editor before file operations; Writer then opens its Web render window beside the source window. Web renders the current source through a host-injected `WorkspaceRendering` port and reports the rendered fingerprint, while Writer selects explicit rendering or per-edit streaming previews. Actions owns and joins scene preview restoration separately from scene admission, and a failed restoration is reported at its window.
+[Web](Tree/Web/README.md) owns remote browsing, inspection, navigation and screenshot execution, and the workspace render windows with their render evidence. [Editor](Tree/Editor/README.md) owns the workspace catalog page, each caller's focused workspace, current workspace files, streaming edit transactions and source windows. [Vim](Tree/Vim/README.md) edits the same caller sessions through the FunctionContracts `WorkspaceDraftAccess` port that ArtifactService implements; it owns buffers, commands, references and its window, and commits whole text-file sets at the draft generation it read. ActionsBusinessAssembly injects foundation ports and returns a task-bound streaming continuation; short literal patches validate fresh read ownership and unique matches before atomic replacement; no development model runs inside Actions. The [Workspace Node](Tree/Workspace/README.md) coordinates editor selection and Web operations through their existing services. [Delegation](Tree/Delegation/README.md) validates questions and completion requests. Writer reads live States and owns model decisions and task settlement. Assistant delegates the goal. Workspace focuses the caller’s editor before opening its companion Web window. Web renders the current source through a host-injected `WorkspaceRendering` port and reports the rendered fingerprint, while Writer selects explicit rendering or per-edit streaming previews. Actions owns and joins scene preview restoration separately from scene admission, and a failed restoration is reported at its window.
 
 Camera and Web provide their icons when creating UI windows. The foundation UI Window component owns icon admission, minimized size and native rendering.
 

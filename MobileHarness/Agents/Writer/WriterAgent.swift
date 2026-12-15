@@ -73,7 +73,7 @@ public actor WriterAgent: AgentReportingOnStop {
             + WriterToolProjection.editing(directory, backend: backend).registry.tools
         var tools: [ToolRegistration] = []
         for tool in projected
-        where !WriterLocalTools.contains(tool.path) && !tools.contains(where: { $0.path == tool.path }) {
+        where !tools.contains(where: { $0.path == tool.path }) {
             tools.append(tool)
         }
         let installed = Set(

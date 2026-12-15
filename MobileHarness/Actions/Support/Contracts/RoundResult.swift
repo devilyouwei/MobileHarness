@@ -101,10 +101,11 @@ package final class RoundResults: Sendable {
             state.terminals.removeAll()
             state.started.removeAll()
             state.calls.removeAll()
-            if let error {
-                state.outcome = .failure(error)
-            } else if values.count != count {
+            if values.count != count && (error == nil || error is CancellationError) {
+                // A cancellation without all terminal facts cannot confirm cleanup.
                 state.outcome = .failure(NodeError.missingValue)
+            } else if let error {
+                state.outcome = .failure(error)
             } else if values.contains(where: { $0.status == .partialFailure || $0.status == .failed }) {
                 state.outcome = .success(
                     values.contains { $0.status == .succeeded || $0.status == .partialFailure }

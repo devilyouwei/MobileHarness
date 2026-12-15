@@ -181,7 +181,7 @@ import StorageFiles
             try Task.checkCancellation()
             _ = try repositories()
             try AgentConfigurations.installDeclarations(
-                declarations, localTools: AgentContracts.localTools, translations: translations)
+                declarations, translations: translations)
             let maintenance = AgentMaintenancePorts(
                 artifacts: { [weak self] in
                     guard let self else { throw CancellationError() }

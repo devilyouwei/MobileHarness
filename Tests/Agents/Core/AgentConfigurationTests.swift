@@ -116,8 +116,11 @@ import Testing
     }
     var bounded = AgentGenerator(
         capabilities: model, textMapping: AssistantAgent.mapText, segmentation: try AssistantAgent.textSegmentation)
-    for _ in 0..<40 {
+    for _ in 0..<(ActionCallLimits.callsPerScope / 3) {
         #expect(try bounded.append("Hello<express emotion='smile'/>").count == 3)
+    }
+    for _ in 0..<(ActionCallLimits.callsPerScope % 3) {
+        #expect(try bounded.append("<express emotion='smile'/>").count == 1)
     }
     #expect(throws: GenerationError.limitExceeded) { try bounded.append("<express emotion='smile'/>") }
 }

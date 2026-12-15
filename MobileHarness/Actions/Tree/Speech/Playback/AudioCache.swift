@@ -2,6 +2,14 @@ import Foundation
 
 typealias SpeechFailureSink = @Sendable (String, String, any Error) -> Void
 
+enum SpeechBufferLimits {
+    static let jobs = 256
+    static let streams = 64
+    static let lookahead = 4
+    static let streamBytes = 8 * 1024 * 1024
+    static let bufferedBytes = 64 * 1024 * 1024
+}
+
 /// One voice run owns a bounded set of single-checkout PCM streams.
 actor AudioCache {
     struct Owner: Sendable, Equatable {
@@ -11,19 +19,26 @@ actor AudioCache {
     }
     private struct Entry {
         let owner: Owner
-        let audio: AudioStream
+        var audio: AudioStream?
+        let demand: @Sendable () async -> Void
         let cancel: @Sendable () async -> Void
         var started = false
         var leased = false
     }
     private let capacity: Int
     private let audioBytes: Int
+    private let budget: PCMBufferBudget
+    private var streams = 0
     private let report: SpeechFailureSink
     private var entries: [String: Entry] = [:]
     private var terminal: [(id: String, owner: Owner, error: any Error)] = []
     private var stopping: Task<Void, Never>?
 
-    init(capacity: Int = 32, audioBytes: Int = 8_388_608, report: @escaping SpeechFailureSink = { _, _, _ in }) {
+    init(
+        capacity: Int = SpeechBufferLimits.jobs, audioBytes: Int = SpeechBufferLimits.streamBytes,
+        totalBytes: Int = SpeechBufferLimits.bufferedBytes, report: @escaping SpeechFailureSink = { _, _, _ in }
+    ) {
+        self.budget = PCMBufferBudget(limit: totalBytes)
         precondition(capacity > 0 && audioBytes > 0)
         self.capacity = capacity
         self.audioBytes = audioBytes
@@ -40,14 +55,16 @@ actor AudioCache {
         }
     }
 
-    func register(_ id: String, owner: Owner, cancel: @escaping @Sendable () async -> Void) throws {
+    func register(
+        _ id: String, owner: Owner, demand: @escaping @Sendable () async -> Void = {},
+        cancel: @escaping @Sendable () async -> Void
+    ) throws {
         try checked("register") {
             guard entries[id] == nil, !terminal.contains(where: { $0.id == id }) else {
                 throw AudioCacheError.duplicate
             }
             guard entries.count < capacity else { throw AudioCacheError.capacityExceeded }
-            let audio = AudioStream(id: id, maximumBytes: audioBytes, report: report)
-            entries[id] = Entry(owner: owner, audio: audio, cancel: cancel)
+            entries[id] = Entry(owner: owner, demand: demand, cancel: cancel)
         }
     }
 
@@ -61,36 +78,46 @@ actor AudioCache {
         throw result.error
     }
 
-    func bufferedBytes() async -> Int {
-        var total = 0
-        for entry in entries.values { total += await entry.audio.bufferedBytes }
-        return total
+    func bufferedBytes() -> Int { budget.bytes }
+
+    private func materialize(_ id: String, entry: Entry) throws -> AudioStream {
+        if let audio = entry.audio { return audio }
+        guard streams < SpeechBufferLimits.streams else { throw AudioCacheError.capacityExceeded }
+        let audio = AudioStream(id: id, maximumBytes: audioBytes, budget: budget, report: report)
+        entries[id]?.audio = audio
+        streams += 1
+        return audio
     }
+
     func begin(_ id: String) throws -> AudioStream {
         try checked("begin") {
             let entry = try lookup(id)
             guard !entry.started else { throw AudioCacheError.duplicate }
+            let audio = try materialize(id, entry: entry)
             entries[id]?.started = true
-            return entry.audio
+            return audio
         }
     }
 
     func complete(_ id: String) async {
         guard let entry = entries[id], entry.started else { return }
-        await entry.audio.finish()
+        await entry.audio?.finish()
     }
 
     func validate(_ id: String, owner: Owner) throws {
         _ = try checked("validate") { try lookup(id, owner: owner) }
     }
 
-    func checkout(_ id: String, owner: Owner) throws -> AudioStream {
-        try checked("checkout") {
+    func checkout(_ id: String, owner: Owner) async throws -> AudioStream {
+        let (audio, entry) = try checked("checkout") {
             let entry = try lookup(id, owner: owner)
             guard !entry.leased else { throw AudioCacheError.duplicate }
+            let audio = try materialize(id, entry: entry)
             entries[id]?.leased = true
-            return entry.audio
+            return (audio, entry)
         }
+        if !entry.started { await entry.demand() }
+        return audio
     }
 
     func release(_ id: String, owner: Owner) async throws {
@@ -110,9 +137,12 @@ actor AudioCache {
     private func retire(_ id: String, error: (any Error)?) async {
         guard let entry = entries.removeValue(forKey: id) else { return }
         // Preserve the actual failure for a scheduled consumer that has not checked out yet.
-        if terminal.count == 128 { terminal.removeFirst() }
+        if terminal.count == SpeechBufferLimits.jobs { terminal.removeFirst() }
         terminal.append((id, entry.owner, error ?? AudioCacheError.missingAudio))
-        if let error { await entry.audio.fail(error) } else { await entry.audio.retire() }
+        if let audio = entry.audio {
+            if let error { await audio.fail(error) } else { await audio.retire() }
+            streams -= 1
+        }
         await entry.cancel()
     }
 

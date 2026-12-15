@@ -298,7 +298,7 @@ extension AssistantChatWorker {
             if let roundID {
                 guard ownsExecutionRound(roundID, input: input) else { return hasClosedExecutionRound(roundID) }
                 if let callID, executionStartedCalls[roundID]?.contains(callID) == true { return true }
-                guard executionStartedCalls[roundID, default: []].count < 128 else {
+                guard executionStartedCalls[roundID, default: []].count < ActionCallLimits.callsPerScope else {
                     throw CommunicationError.capacityExceeded
                 }
             } else if decisionTurn?.inputID != input.causality.inputID || decisionTurn?.sessionID != input.sessionID {

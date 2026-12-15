@@ -1,5 +1,7 @@
 # Assistant tests
 
+FunctionTokenParserTests and SentenceFunctionTests exercise the shared pair and logical call limits, including the first rejected group or sentence.
+
 ## Static instruction growth limits
 
 PromptTemplateTests bounds the assembled Assistant static instruction/catalog text to fewer than 26,000 UTF-8 bytes for base Skills and 40,000 with Photography. These thresholds measure static instruction growth. Dynamic State and complete-request limits are checked separately.

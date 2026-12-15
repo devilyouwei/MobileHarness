@@ -210,6 +210,14 @@ Initial lint flagged the existing XML label `agent_id`. A declaration-local nami
 
 No research-tool regressions, real-model experiments, manual native UI checks or physical-device tests were run. The fixture sender does not establish external transport acceptance. These checks do not individually certify every concurrency and contention scenario in NC-22 through NC-37.
 
+## Interruption of a sealed reply on 2026-12-15
+
+The [round interruption requirement](../requirements/technical/Typed-Node-Client.md#interrupting-a-sealed-reply) distinguishes a cancelled waiter from a failed stop. A deterministic test cancelled the endpoint, observed CancellationError on the sealed settlement and then requested explicit cleanup. Before the fix both the single wait and paired wait threw CancellationError during that last step. The original settlement must still replay cancellation.
+
+After the change, the [boundary tests](../../Tests/Actions/Execution/AgentExecutionBoundaryTests.swift) confirmed two cleanup joins without another effect and the same cancelled waiter. A separate test used the production router to interrupt a submitted wait and close another round in the same session. Both tests passed 100 repetitions. The duplex fixtures exercised successful continuation and the blocked state on actual cleanup failure. These tests use synthetic work and do not identify which bounded queue rejected the reported device input.
+
+The full check script exited successfully, including 1,344 IntegrationTests and 224 LiveRuntimeTests. NativePresentationTests stopped reporting at cameraNativeMetalDrawStopAndLayerHandoff. The other 13 cases passed separately. The Metal case returned no terminal result even on isolated reruns and remains unconfirmed. All five simulator schemes and the signed device build passed. The app was updated in place on an iPhone 17 Pro. Installation was verified without testing a live interruption. No research regressions or real-model experiments ran.
+
 ## Remaining acceptance
 
 The generated Swift surface uses namespaced factories and typed keys. Custom computed argument inventories retain their dynamic decoder. Host discovery is paged. Role tree queries use a mapped view, and a frozen publication supplies the manifest for one generation. Speech startup, acknowledged semantic input, diagnostics and joined teardown still use their dedicated session contracts. Removing those ports requires the parity checks listed in section 6.3 of the requirement.

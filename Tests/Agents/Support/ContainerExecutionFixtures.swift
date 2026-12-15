@@ -86,9 +86,9 @@ func fixtureExecutionPort(actions: [ActionBinding], tools: [ActionBinding] = [])
 extension ChannelScheduler {
     init(
         registry: ScheduledFixture, fixedHostSources: Set<String> = ["assistant", "writer", "fixture"],
-        capacityPerChannel: Int = 32, maximumTrackedScopes: Int = 64,
+        capacityPerChannel: Int? = nil, maximumTrackedScopes: Int = 64,
         maximumChannels: Int = 16, diagnosticCapacity: Int = 256, resources: ResourceCoordinator? = nil,
-        resultCapacity: Int = 512, resultDeliveryTimeout: Duration = .seconds(60), admission: ActionsAdmission? = nil,
+        resultCapacity: Int = 1024, resultDeliveryTimeout: Duration = .seconds(60), admission: ActionsAdmission? = nil,
         deliverResult: @escaping @Sendable (ActionResult) async -> ActionResultDelivery = { _ in .closed },
         onExecutionSnapshot: (@Sendable (ActionExecutionSnapshot) -> Void)? = nil,
         deliverStart: @escaping @Sendable (ExecutionStart) async -> ActionResultDelivery = { _ in .accepted }
@@ -241,8 +241,7 @@ extension CapabilityCoverage {
                     directResultPolicy: .returning))
         }
         try validate(
-            catalog: .init(revision: UUID(), entries: entries), capabilities: capabilities,
-            locallyExecutedTools: AgentContracts.localToolPaths)
+            catalog: .init(revision: UUID(), entries: entries), capabilities: capabilities)
     }
 }
 

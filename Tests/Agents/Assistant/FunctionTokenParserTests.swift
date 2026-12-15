@@ -468,7 +468,7 @@ func waitArgumentsReachTheActionUnmodified(_ value: String) throws {
         try depth.append(String(repeating: "<wait>", count: 9))
     }
     var groups = FunctionTokenParser(scopedActions: ["wait"])
-    _ = try groups.append(String(repeating: "<wait></wait>", count: 32))
+    _ = try groups.append(String(repeating: "<wait></wait>", count: ActionCallLimits.pairedGroupsPerScope))
     #expect(throws: GenerationError.limitExceeded) { try groups.append("<wait>") }
     var unfinished = FunctionTokenParser(scopedActions: ["wait"])
     _ = try unfinished.append("<wait>")

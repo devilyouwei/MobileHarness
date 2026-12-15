@@ -177,7 +177,7 @@ import StorageFiles
                         VisionPerceptionAgent.runtimeCapabilities(),
                         historyAgent.descriptor.capabilities, applicationControlAgent.descriptor.capabilities,
                         WriterAgent.capabilities(directory: business.capabilityDirectory),
-                    ], locallyExecutedTools: AgentContracts.localToolPaths)
+                    ])
                 let configuration = AgentRuntimeConfiguration(
                     policy: policy,
                     signalSummary: { input in

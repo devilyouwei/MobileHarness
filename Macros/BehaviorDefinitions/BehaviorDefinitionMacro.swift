@@ -28,6 +28,7 @@ private struct InstanceArguments {
     let takesInput: Bool
     var keys: [String] = []
     var requiredKeys: [String] = []
+    var validations: [String] = []
     var usesContext = false
     var usesPrompt = false
     var injections: [String] = []
@@ -46,20 +47,35 @@ private struct InstanceArguments {
 
     init(_ method: FunctionDeclSyntax) throws {
         let params = method.signature.parameterClause.parameters
+        var choices: [String: String] = [:]
         if let action = method.attributes.compactMap({ $0.as(AttributeSyntax.self) }).first(where: {
             $0.attributeName.trimmedDescription == "Action"
-        }), case .argumentList(let options) = action.arguments,
-            let route = options.first(where: { $0.label?.text == "route" })
-        {
-            guard [".context", ".scheduled"].contains(route.expression.trimmedDescription) else {
-                throw StateMacroError("Use a literal Action route.")
+        }), case .argumentList(let options) = action.arguments {
+            if let route = options.first(where: { $0.label?.text == "route" }) {
+                guard [".context", ".scheduled"].contains(route.expression.trimmedDescription) else {
+                    throw StateMacroError("Use a literal Action route.")
+                }
+                usesPrompt = route.expression.trimmedDescription == ".context"
             }
-            usesPrompt = route.expression.trimmedDescription == ".context"
+            if let values = options.first(where: { $0.label?.text == "values" }) {
+                guard let dictionary = values.expression.as(DictionaryExprSyntax.self) else {
+                    throw StateMacroError("Use a literal dictionary for Action values.")
+                }
+                if case .elements(let entries) = dictionary.content {
+                    for entry in entries {
+                        guard let literal = entry.key.as(StringLiteralExprSyntax.self), literal.segments.count == 1,
+                            let key = literal.segments.first?.as(StringSegmentSyntax.self)?.content.text,
+                            choices.updateValue(entry.value.trimmedDescription, forKey: key) == nil
+                        else { throw StateMacroError("Use unique literal argument names for Action values.") }
+                    }
+                }
+            }
         }
         takesInput = !params.isEmpty
         if params.count == 1, let first = params.first, Self.injection(first) == nil,
             ["any FunctionInput", "FunctionInput"].contains(first.type.trimmedDescription)
         {
+            guard choices.isEmpty else { throw StateMacroError("Use parameters for custom decoding.") }
             declaration = "[]"
             invocation = (first.firstName.text == "_" ? "" : first.firstName.text + ": ") + "input"
             return
@@ -67,6 +83,7 @@ private struct InstanceArguments {
         if params.count == 1, let first = params.first, Self.injection(first) == nil,
             first.type.trimmedDescription.replacingOccurrences(of: " ", with: "") == "[String:String]"
         {
+            guard choices.isEmpty else { throw StateMacroError("Use parameters for custom decoding.") }
             declaration = "[]"
             invocation = (first.firstName.text == "_" ? "" : first.firstName.text + ": ") + "input.call.parameters"
             return
@@ -111,12 +128,20 @@ private struct InstanceArguments {
             let literal = String(reflecting: key)
             keys.append(literal)
             if !optional { requiredKeys.append(literal) }
-            schema.append(".init(\(literal), type: .\(kind), required: \(!optional))")
+            var constraint = ""
+            if let values = choices.removeValue(forKey: key) {
+                guard base == "String" else { throw StateMacroError("Action values require a String argument.") }
+                constraint = ", values: " + values
+                validations.append(
+                    "try arguments.validateChoices(\(literal), values: \(values))")
+            }
+            schema.append(".init(\(literal), type: .\(kind), required: \(!optional)\(constraint))")
             let decoder = optional ? "optionalArgument" : "argument"
             args.append(
                 (label == "_" ? "" : label + ": ")
                     + "try arguments.\(decoder)(\(literal), as: \(base).self)")
         }
+        guard choices.isEmpty else { throw StateMacroError("Unknown argument in Action values.") }
         declaration = "[" + schema.joined(separator: ", ") + "]"
         invocation = args.joined(separator: ", ")
     }
@@ -187,7 +212,7 @@ public struct BehaviorDefinitionMacro: PeerMacro {
             let injection =
                 args.injections.isEmpty
                 ? ""
-                : "let injection = " + (args.usesPrompt ? "PromptInjection(prompt)" : "ScheduledInjection(input)")
+                : "let injection = " + (args.usesPrompt ? "PromptInjection(prompt)" : "InvocationInjection(input)")
                     + "; defer { injection.invalidate() }"
             let isAsync = function.signature.effectSpecifiers?.asyncSpecifier != nil
             let effects = (isAsync ? "async " : "") + "throws"
@@ -202,6 +227,7 @@ public struct BehaviorDefinitionMacro: PeerMacro {
                             \(setup)
                             \(injection)
                             try arguments.validateAllowedKeys([\(args.keys.joined(separator: ", "))], required: [\(args.requiredKeys.joined(separator: ", "))])
+                            \(args.validations.joined(separator: "\n"))
                             return \(call)self.\(name)(\(args.invocation))
                         }
                         """))

@@ -279,7 +279,47 @@ func directExecutionAdmitsCallsBehindTimerAndCancelsBeforeEffect(timedOpening: B
     #expect(await harness.engine.executionSnapshot().records.first { $0.id == job.id }?.phase == .cancelled)
     let settlement = try await handle.end()
     await #expect(throws: CancellationError.self) { try await settlement.wait() }
+    // The router joins the interrupted round after the endpoint has already stopped playback.
+    try await handle.cancel()
+    try await handle.cancel()
+    await #expect(throws: CancellationError.self) { try await settlement.wait() }
     #expect(await effects.count == 2)
+    try await harness.stop()
+}
+
+@Test(.actionCatalog, .timeLimit(.minutes(1))) @MainActor
+func interruptionAfterActionSubmissionAllowsAnotherRoundOnTheSameSession() async throws {
+    let harness = try await GatewayHarness()
+    try await harness.root.start()
+    let manager = AgentManager()
+    let router = AgentOutputRouter(
+        manager: manager, requests: AgentPeerTransport(manager: manager),
+        actions: try AgentActionPorts(harness.actions), sink: { _ in })
+    let agent = ActionFeedbackReceiver(
+        descriptor: .init(
+            category: .cognition, id: .assistant, name: "Interruption", inputs: [],
+            executionContracts: [ExecutionFeedback.contract, ExecutionFeedback.actionResultContract],
+            outputs: [.control, .actionCall], capabilities: try CapabilityRegistry(actions: [.fixtureWait])))
+    let session = UUID().uuidString
+    try await manager.register(agent, sessionID: session)
+    let identity = try await manager.identity(.assistant)
+    harness.caller.incarnation.withLock { $0 = identity }
+    func send(_ event: AgentOutput, round: String, call: String? = nil) async throws {
+        let input = AgentInput(id: round, sessionID: session, payload: .text("reply"))
+        _ = try await router.dispatch(
+            .init(source: .assistant, context: input.context, output: event, roundID: round, callID: call))
+    }
+    let first = UUID().uuidString
+    try await send(.roundStarted(first), round: first)
+    try await send(.actionCall(ActionCall(System.wait(time: 60))), round: first, call: UUID().uuidString)
+    try await send(.actionsSubmitted(first), round: first)
+    try await router.cancelCalls(for: agent, sessionID: session, interruptionID: UUID().uuidString)
+    let next = UUID().uuidString
+    try await send(.roundStarted(next), round: next)
+    try await send(.roundFinished(next), round: next)
+    #expect(await agent.finishedRounds == [first, next])
+    await router.shutdown()
+    await manager.stopAll()
     try await harness.stop()
 }
 
@@ -313,6 +353,45 @@ func directCallCanOutliveAnActionRoundWithoutJoiningItsLedger() async throws {
         throw error
     }
     try await harness.stop()
+}
+
+@Test(.actionCatalog) func rejectedScheduleFencesLaterCallsAndCancelsInsteadOfSealing() async throws {
+    let manager = AgentManager()
+    let agent = ActionFeedbackReceiver(
+        descriptor: .init(
+            category: .cognition, id: .assistant, name: "Burst", inputs: [],
+            executionContracts: [ExecutionFeedback.contract, ExecutionFeedback.actionResultContract],
+            outputs: [.control, .actionCall], capabilities: try CapabilityRegistry(actions: [.fixtureWait])))
+    let session = "burst"
+    try await manager.register(agent, sessionID: session)
+    let attempts = Mutex(0)
+    let boundaries = Mutex<[CallScope]>([])
+    let router = await AgentOutputRouter(
+        manager: manager, requests: AgentPeerTransport(manager: manager), tools: DirectFixture(),
+        hooks: .init(
+            beforeAdmission: {
+                attempts.withLock { $0 += 1 }
+                throw ActionSchedulingError.channelCapacityExceeded("assistant")
+            }, boundary: { boundary in boundaries.withLock { $0.append(boundary.scope) } }), sink: { _ in })
+    let input = AgentInput(id: "i", sessionID: session, payload: .text("count"))
+    func send(_ event: AgentOutput, call: String? = nil) async throws -> OutputExecutionResult {
+        try await router.execute(
+            .init(source: .assistant, context: input.context, output: event, roundID: "r", callID: call))
+    }
+    #expect(try await send(.roundStarted("r")).failure == nil)
+    let wait = AgentOutput.actionCall(ActionCall(System.wait(time: 1)))
+    let failure = try await send(wait, call: "first")
+    #expect(failure.failure?.contains("channelCapacityExceeded") == true)
+    let skipped = try await send(wait, call: "second")
+    #expect(skipped.failureCode == .cancelled)
+    #expect(skipped.failure == failure.failure)
+    #expect(try await send(.actionsSubmitted("r")).failure == nil)
+    #expect(try await send(.roundFinished("r")).failure == nil)
+    #expect(attempts.withLock { $0 } == 1)
+    #expect(boundaries.withLock { $0 } == [.start])
+    #expect(await agent.finishedRounds == ["r"])
+    await router.shutdown()
+    await manager.stopAll()
 }
 
 @Test(.actionCatalog) @MainActor func sealedActionBatchRejectsLateActionsAndReplaysSettlement() async throws {

@@ -258,7 +258,9 @@ private func containerInput(_ parameters: [String: String] = [:], path: ActionId
         path: containerPath, displayName: "Fixture", kind: .finite, completion: "Joined.", handler: { _ in })
     let root = try containerRoot([function])
     var tickets: [PreparedAction] = []
-    for _ in 0..<1024 { tickets.append(try await root.execution.prepare(containerInput(), .action)) }
+    for _ in 0..<ActionsContainerLimits.maximumPreparedInvocations {
+        tickets.append(try await root.execution.prepare(containerInput(), .action))
+    }
     await #expect(throws: ActionsContainerError.capacityExceeded) {
         try await root.execution.prepare(containerInput(), .action)
     }

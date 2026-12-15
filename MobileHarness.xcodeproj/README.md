@@ -12,6 +12,8 @@ HarnessKit supplies shared modules. The MOBILEHARNESS_BUILD_VARIANT=simulator va
 
 The [Injection group](../MobileHarness/Actions/Support/Injection/README.md), including [ChannelState](../MobileHarness/Actions/Support/Injection/ChannelState.swift), belongs to the Actions package target. AgentContainer, AgentFailure, the role containers and Support/AgentContainerLifecycle appear in their owning groups. Agents owns its failure channel. The UI package owns pages and native rendering resources. Workflows belong to their business modules.
 
+Writer projects its tool definitions from the Actions Tree folder, including Delegation and Workspace. Their string catalogs belong to the Actions build plugin.
+
 Source groups mirror physical directories and reference existing files. Current targets and source files define ownership. See the [architecture](../MobileHarness/README.md) and [App composition](../MobileHarness/App/Composition/README.md).
 
 ## Configuration and resources

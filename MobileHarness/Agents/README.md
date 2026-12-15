@@ -51,7 +51,7 @@ Cognition covers cognitive responsibilities. Perception includes sensory preproc
 | [AgentHostBindings.swift](AgentHostBindings.swift) | App-bound host request/binding contracts spanning role coordination. |
 | [AgentRuntimePorts.swift](AgentRuntimePorts.swift) | Runtime configuration, manager, output router, installed Actions access and isolated observation contracts. |
 
-Support owns reusable adapters and mechanisms, including Gateway assembly and observation open/close. Assistant owns AssistantChatWorker, its conversation history and typed workflow data, Decision policy and presentation; shared Chat owns neutral model driving/recording/message projection only. Root composition installs Writer-owned local native declarations with their owner identities. Shared configuration and coverage do not discover Writer implementations.
+Support owns reusable adapters and mechanisms, including Gateway assembly and observation open/close. Assistant owns AssistantChatWorker, its conversation history and typed workflow data, Decision policy and presentation; shared Chat owns neutral model driving/recording/message projection only. Root composition installs Actions declarations and their translations. Every role projects tools from this catalog and startup checks require a matching installed handler.
 
 ## Roles and internal structure
 
@@ -65,7 +65,7 @@ Support owns reusable adapters and mechanisms, including Gateway assembly and ob
 | [SpeechPerception](SpeechPerception/README.md) | Listening requests, ordered detection, recognition and sound-source facts; owns consent/half-duplex policy, admitted message publication and transcript messages. |
 | [Support](Support/README.md) | Cognitive Gateway adapters, policy, routing, coverage, Chat, Context and common lifecycle mechanisms. |
 
-Assistant alone interprets model-generated XML Action calls. Writer selects Actions-reflected tools from its selected editing backend and adapts them to provider definitions for its control requests and streams raw content in a separate stage. Each role owns its model selection, inference stages and output contract. The authoring template covers role integration and asset ownership.
+Assistant alone interprets model-generated XML Action calls. Writer selects Actions-reflected tools from Delegation, Workspace, Web and its chosen editing backend and adapts them to provider definitions for its control requests and streams raw content in a separate stage. Each role owns its model selection, inference stages and output contract. The authoring template covers role integration and asset ownership.
 
 AgentPromptRegistry provides complete text/media context and observations from Actions. Agents keeps private workflow data for execution and persistence. See [Actions context consumption](Support/Context/README.md).
 
@@ -109,7 +109,7 @@ AgentRuntimeAssembly captures the catalog, Shell and direct Tool executor togeth
 
 Assistant freezes the returned callable declarations for each request and consumes the accompanying text and media. Model-authored XML becomes ActionCall and follows the declaration’s dispatch route. Host workflows request individual observations through the injected Actions interface.
 
-Only Assistant generation sends scheduled ActionCall values. Other roles use direct Tools. Generated requests retain their FunctionRequest and receive a call ID through identified(). The provider parser validates native arguments against the visible schema and produces the same NodeInvocation. The bound receiver invokes node.call once after checking role and scope. Only provider events and persisted history use provider call objects.
+Only Assistant generation sends scheduled ActionCall values. Other roles use direct Tools. A producer implementing DirectDependenciesProviding can supply invocation-specific ports after validation of its task and ownership. Writer supplies authorization and attribution for Delegation and Workspace, with no automatic Channel lookup. Generated requests retain their FunctionRequest and receive a call ID through identified(). The provider parser validates native arguments against the visible schema and produces the same NodeInvocation. The bound receiver invokes node.call once after checking role and scope. Only provider events and persisted history use provider call objects.
 
 AgentExecutionPort submits local outputs through the shared output router, which retains the trusted producer, original call, session and round. Actions owns scheduler admission, resources and the ordered round result. Assistant projects scheduled facts into its conversation with direct Tool and session-local outcomes. Tools return their completion to the calling workflow. Scheduled work returns an execution ID and later delivers start, control and terminal feedback through in-process callbacks. Explicit cancellation joins the affected execution scope.
 

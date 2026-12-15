@@ -25,6 +25,35 @@ import UI
     #expect(WriterEditingBackend.configured(["MH_WRITER_EDITING_BACKEND": "unknown"]) == .vim)
 }
 
+@Test(.actionCatalog, arguments: ["en", "zh-Hans"])
+func writerProjectsInstalledActionsAndPreservesFinishChoices(language: String) throws {
+    try AgentPrompts.$language.withValue(language) {
+        let directory = try writerFixtureDirectory()
+        let entry = try WriterToolProjection.workspaceEntry(directory)
+        let editor = try WriterToolProjection.editing(directory, backend: .editor)
+        let vim = try WriterToolProjection.editing(directory, backend: .vim)
+        for layer in [entry, editor, vim] {
+            let paths = Dictionary(uniqueKeysWithValues: layer.registry.tools.map { ($0.alias, $0.path) })
+            #expect(paths["ask"] == "Delegation.ask")
+            #expect(paths["finish"] == "Delegation.finish")
+            for command in ["create", "open", "close"] {
+                #expect(paths["workspace." + command] == "Workspace." + command)
+            }
+            let definitions = try layer.definitions()
+            let finish = try #require(definitions.first { $0.name == "finish" })
+            let schema = try JSONDecoder().decode(NativeToolDefinition.self, from: finish.declaration).function
+            #expect(schema.description.contains(language == "zh-Hans" ? "委托" : "delegation"))
+            #expect(Set(schema.parameters.properties.keys) == ["summary", "outcome", "description"])
+            #expect(
+                schema.parameters.properties["outcome"]?.enum == ["artifact", "explanation", "declined", "cancelled"])
+        }
+        #expect(!entry.registry.tools.contains { $0.alias == "render" })
+        #expect(editor.registry.tools.first { $0.alias == "render" }?.path == "Workspace.render")
+        #expect(!editor.registry.tools.contains { $0.alias == "generateInsert" })
+        #expect(vim.registry.tools.first { $0.alias == "generateInsert" }?.path == "Vim.prepareInsert")
+    }
+}
+
 private actor WriterNativeFixture: ChatCapability {
     nonisolated var availability: CapabilityAvailability { .available }
     nonisolated let supportsToolCalls = true
@@ -371,6 +400,7 @@ func writerBackgroundRoleUsesDirectGatewayAndPublishesActualArtifact(mode: Int)
     let journal = WriterHistoryStore(
         records: try WriterRecordStore(repository: records.writerMessages, logs: records.logs))
     let assembly = try BehaviorAssembly(capabilityModules: [
+        DelegationActionApp(), WorkspaceActionApp(editor: artifacts, vim: nil, renderer: renderer),
         EditorActionApp(workspace: artifacts), WebActionApp(workspaces: renderer),
         UIIsland(activities: IslandActivities(island: islandService)),
     ])
@@ -1750,6 +1780,7 @@ func writerCompletesTwentyTasksWhileProgressReportsAreDropped() async throws {
     let islandService = await IslandPresentationService(state: islandState)
     let models = WriterModelCount()
     let assembly = try BehaviorAssembly(capabilityModules: [
+        DelegationActionApp(), WorkspaceActionApp(editor: artifacts, vim: nil, renderer: renderer),
         EditorActionApp(workspace: artifacts), WebActionApp(workspaces: renderer),
         UIIsland(activities: IslandActivities(island: islandService)),
     ])
@@ -2851,6 +2882,7 @@ func writerOwnsTargetSelectionAndCompletion(mode: String) async throws {
     let island = await IslandState()
     await island.setAvailable(true)
     let assembly = try BehaviorAssembly(capabilityModules: [
+        DelegationActionApp(), WorkspaceActionApp(editor: artifacts, vim: nil, renderer: renderer),
         EditorActionApp(workspace: artifacts), WebActionApp(workspaces: renderer),
         UIIsland(activities: IslandActivities(island: await IslandPresentationService(state: island))),
     ])

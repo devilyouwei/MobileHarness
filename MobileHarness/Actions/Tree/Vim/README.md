@@ -105,6 +105,8 @@ Each normal command, each insertion and each Ex command line is one undo unit. D
 
 Patterns are translated to ICU syntax. `\zs` becomes a bounded lookbehind and `\ze` a lookahead. Patterns that would need to match a line break fail with `unsupportedPattern`. In replacements, `\r` and `\n` both insert a line break.
 
+`prepareInsert(reference, entry, instruction)` uses the same guarded transaction as beginInsert and returns ArtifactEditPreparation with a stream ID, cursor context and the instruction. The host streams generated content separately. Invalid instructions fail before opening a transaction.
+
 ## Literal insertion
 
 `insert` and the begin/insertText/finish transaction insert text exactly as supplied; key notation is never interpreted. When an insertion starts on an empty line, a single trailing line break of the text completes that line instead of opening another one. A streamed transaction holds back a trailing line break until more text arrives, then drops it at finish. One insertion can be open per session; other mutations fail with `editingBusy`. Chunk sequences start at 1. Repeating the last chunk with the same text is accepted once; other sequences fail with `invalidChunkSequence`. Finish commits one undo unit, and repeating finish returns the retained receipt. Cancel restores the text before the insertion.

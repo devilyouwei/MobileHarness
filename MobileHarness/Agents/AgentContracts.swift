@@ -52,16 +52,6 @@ struct ListeningPolicyChange: Encodable, Sendable {
 
 /// Business communication schemas and freshness policy, assembled into the generic registry.
 public enum AgentContracts {
-    /// Role-owned local implementations are assembled here, never discovered by shared loaders.
-    public static var localTools: [AgentLocalTool] {
-        WriterLocalTools.all.map {
-            AgentLocalTool(owner: .writer, declaration: $0)
-        }
-    }
-    public static var localToolPaths: Set<String> {
-        Set(localTools.map { $0.declaration.path.description })
-    }
-
     public static var communication: CommunicationContracts {
         get throws {
             try CommunicationContracts(

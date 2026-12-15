@@ -12,6 +12,8 @@ Composition connects the compiled Apps to one ActionsContainer. The host supplie
 4. CapabilityModules.tree validates ownership and projects installed declarations, States and Events into the System directory. The [container](../ActionsContainer.swift) owns the shared capability tree and joins workers and cleanup.
 5. [AppSurfaceInstallation](AppSurfaceInstallation.swift) registers iOS pages and windows from bindings, then from self-contained contributors. A duplicate contributor or failed registration rolls back prior scopes in reverse order. Retirement checks for visible pages and live windows before removing registrations. Rollback failures retain the primary error.
 
+Workspace binds the same ArtifactService, VimService and Web renderer as the editing and browsing Nodes. Delegation is self-contained and obtains its task authority only at invocation.
+
 ## Live connections
 
 [ActionEndpoints](ActionEndpoints.swift) creates Speech, Camera and presentation endpoints for the root session. Voice binding rolls back Speech if presentation binding fails. [RuntimePresentation](RuntimePresentation.swift) forwards ongoing updates through weak voice and camera connections. App-specific processing stays with the [Apps](../Tree/README.md).

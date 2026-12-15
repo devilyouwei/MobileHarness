@@ -260,11 +260,17 @@ private actor RoundGate {
             await waitForAdmissions()
             do {
                 try await engine.finishBatchDelivery(round.batchID, owner: round.owner)
-                round.collected.settle(round, cancelled: true)
-                _ = try round.collected.result(round)
             } catch {
                 round.collected.settle(round, error: error)
                 throw error
+            }
+            round.collected.settle(round, cancelled: true)
+            do {
+                _ = try round.collected.result(round)
+            } catch is CancellationError {
+                // Endpoint interruption can settle end() first. Its waiter still sees cancellation,
+                // but the stop and delivery above have completed and every admission has a terminal.
+                return
             }
         }
         cancellation = task

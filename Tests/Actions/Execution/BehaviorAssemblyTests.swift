@@ -134,6 +134,7 @@ private func fixtureAssembly(_ endpoint: BehaviorEndpoint, interaction: Presenta
         VimActionApp.bind(vim: nil),
         .init(VisionActionApp.self, []),
         WebActionApp.bind(web: endpoint, ui: nil, workspaceRenderer: nil),
+        .init(WorkspaceActionApp.self, []),
     ]
     return try BehaviorAssembly(
         capabilityModules: CapabilityModules.install(bindings),

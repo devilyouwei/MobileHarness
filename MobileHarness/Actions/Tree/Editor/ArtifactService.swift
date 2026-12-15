@@ -734,6 +734,11 @@ public actor ArtifactService: ArtifactCapability, WorkspaceDraftAccess {
             presentation: presentation)
     }
 
+    /// Read activation and open sessions together without loading catalog entries or file contents.
+    func selection(editorID: String) -> (selected: String?, open: Set<String>) {
+        (sessions[editorID]?.id.rawValue, openWorkspaceIDs(editorID: editorID))
+    }
+
     public func openWorkspaceIDs(editorID: String) -> Set<String> {
         Set((parked[editorID]?.keys.map(\.rawValue) ?? []) + (sessions[editorID].map { [$0.id.rawValue] } ?? []))
     }
