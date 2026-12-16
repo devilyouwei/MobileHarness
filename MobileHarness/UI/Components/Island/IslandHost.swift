@@ -8,6 +8,12 @@ struct IslandPlacement: Equatable, Sendable {
     /// Black artwork is independent of the full-width status/content container.
     var isExpanded: Bool { frame.height > compact.height }
     var background: CGRect { isExpanded ? frame : compact }
+    /// The compact clipping shell also contains system status. Start expansion at the visible pill
+    /// so both the shell and its glass can travel past the final width together.
+    static func visibleFrame(shell: CGRect, backdrop: CGRect) -> CGRect {
+        backdrop.offsetBy(dx: shell.minX, dy: shell.minY)
+    }
+
     static func cornerRadius(for size: CGSize) -> CGFloat {
         min(50, min(size.width, size.height) / 2)
     }
@@ -285,7 +291,7 @@ enum IslandInteraction {
             }
             let container = surface.layer.presentation()?.frame ?? surface.frame
             let background = backdrop.layer.presentation()?.frame ?? backdrop.frame
-            let frame = background.offsetBy(dx: container.minX, dy: container.minY)
+            let frame = IslandPlacement.visibleFrame(shell: container, backdrop: background)
             return IslandInteraction.contains(point, frame: frame)
         }
         private func placeSurface(_ frame: CGRect) {
@@ -449,16 +455,25 @@ enum IslandInteraction {
             let statusVisual = statusBar.visualState
             let currentBackground = backdrop.layer.presentation()?.frame ?? backdrop.frame
             let cover = backdrop.visibleCover
+            let reduced = UIAccessibility.isReduceMotionEnabled
+            let opening = detail != nil && !continuing && !reduced
+            let startFrame =
+                opening
+                ? IslandPlacement.visibleFrame(shell: currentFrame, backdrop: currentBackground) : currentFrame
             animator?.stopAnimation(true)
             UIView.performWithoutAnimation {
-                placeSurface(currentFrame)
-                backdrop.place(currentBackground)
+                placeSurface(startFrame)
+                backdrop.place(opening ? surface.bounds : currentBackground)
                 backdrop.prepare(coverAlpha: cover, style: style)
-                statusBar.frame = IslandStatusBarLayout.contentFrame(viewport: source.bounds.size, shell: currentFrame)
+                statusBar.frame = IslandStatusBarLayout.contentFrame(viewport: source.bounds.size, shell: startFrame)
                 statusBar.restore(statusVisual)
                 hosting?.rootView = body
                 headerHosting?.rootView = headerBody
-                if let currentHeader { headerHosting?.view.frame = currentHeader }
+                if opening {
+                    headerHosting?.view.frame = next.headerCanvas(viewport: viewport, shell: startFrame)
+                } else if let currentHeader {
+                    headerHosting?.view.frame = currentHeader
+                }
                 hosting?.view.frame = backdrop.bounds
             }
             backgroundStyle = style
@@ -469,7 +484,6 @@ enum IslandInteraction {
             let revision = state.localRevision
             let token = UUID()
             animationID = token
-            let reduced = UIAccessibility.isReduceMotionEnabled
             if reduced {
                 placeSurface(next.frame)
                 if !continuing { hosting?.view.alpha = 0.7 }
@@ -478,12 +492,16 @@ enum IslandInteraction {
             if reduced {
                 backdrop.place(background)
             }
-            let opening = detail != nil && !continuing && !reduced
-            let animator = UIViewPropertyAnimator(
-                duration: reduced ? 0.12 : opening ? 0.46 : continuing ? 0.22 : 0.26,
-                controlPoint1: opening ? CGPoint(x: 0.28, y: 0.08) : CGPoint(x: 0.15, y: 0.55),
-                controlPoint2: opening ? CGPoint(x: 0.28, y: 1) : CGPoint(x: 0.32, y: 1)
-            ) {
+            let animator: UIViewPropertyAnimator
+            if opening {
+                animator = UIViewPropertyAnimator(duration: 0.46, dampingRatio: 0.74, animations: nil)
+            } else {
+                animator = UIViewPropertyAnimator(
+                    duration: reduced ? 0.12 : continuing ? 0.22 : 0.26,
+                    controlPoint1: CGPoint(x: 0.15, y: 0.55), controlPoint2: CGPoint(x: 0.32, y: 1),
+                    animations: nil)
+            }
+            animator.addAnimations {
                 self.surface.alpha = 1
                 self.placeSurface(next.frame)
                 self.backdrop.place(background)

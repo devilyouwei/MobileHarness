@@ -688,6 +688,29 @@ func islandSystemStatusesNeverOverlapBusinessOrLeaveViewport(_ width: CGFloat) {
             frame: compact.background))
 }
 
+@Test func islandExpansionStartsAtVisibleGlassAndKeepsOvershootInteractive() {
+    let viewport = CGSize(width: 402, height: 874)
+    let placement = IslandPlacement.resolve(
+        viewport: viewport, safeTop: 62, safeBottom: 34, expanded: true, detailHeight: 80)
+    let target = placement.frame
+    let start = placement.compact
+    for fraction in [CGFloat(0), 0.45, 1.03, 1] {
+        let glass = CGRect(
+            x: (start.minX - target.minX) * (1 - fraction), y: 0,
+            width: start.width + (target.width - start.width) * fraction,
+            height: start.height + (target.height - start.height) * fraction)
+        let visible = IslandPlacement.visibleFrame(shell: target, backdrop: glass)
+        #expect(visible.minY == target.minY)
+        if fraction == 0 { #expect(visible == start) }
+        if fraction == 1 { #expect(visible == target) }
+        if fraction > 1 {
+            let point = CGPoint(x: target.maxX + 1, y: target.midY)
+            #expect(IslandInteraction.contains(point, frame: visible))
+            #expect(!IslandInteraction.contains(point, frame: target))
+        }
+    }
+}
+
 @Test func islandHeaderCanvasKeepsIndicatorsAnchoredAsContentWidthChanges() throws {
     for viewport in [CGSize(width: 402, height: 874), CGSize(width: 874, height: 402)] {
         let safeTop = viewport.height > viewport.width ? 62.0 : 0
@@ -698,7 +721,7 @@ func islandSystemStatusesNeverOverlapBusinessOrLeaveViewport(_ width: CGFloat) {
                         viewport: viewport, safeTop: safeTop, safeBottom: 34, expanded: expanded,
                         detailHeight: 80, hasSecondary: hasSecondary, secondaryWidth: secondaryWidth)
                     let initial = placement.protected ?? placement.compact.insetBy(dx: 12, dy: 0)
-                    for fraction in [CGFloat(0), 0.13, 0.5, 0.91, 1] {
+                    for fraction in [CGFloat(0), 0.13, 0.5, 0.91, 1.03, 1] {
                         let shell = CGRect(
                             x: initial.minX + (placement.frame.minX - initial.minX) * fraction,
                             y: initial.minY + (placement.frame.minY - initial.minY) * fraction,
